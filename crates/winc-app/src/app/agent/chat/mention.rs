@@ -28,6 +28,25 @@ pub(crate) struct Mention {
     pub selected: usize,
     /// 补全的是开头的 `/命令`，不是 `@文件`。
     pub slash: bool,
+    /// 列表滚到的第一行：候选多于 [`MENTION_ROWS`] 时用（斜杠命令不截断）。
+    pub top: usize,
+}
+
+impl Mention {
+    /// 把选中的那一行滚进可见的 [`MENTION_ROWS`] 行里。
+    fn reveal(&mut self) {
+        if self.selected < self.top {
+            self.top = self.selected;
+        } else if self.selected >= self.top + MENTION_ROWS {
+            self.top = self.selected + 1 - MENTION_ROWS;
+        }
+    }
+
+    /// 滚轮滚动 `rows` 行（向下为正）。
+    pub(crate) fn scroll(&mut self, rows: isize) {
+        let max = self.results.len().saturating_sub(MENTION_ROWS);
+        self.top = self.top.saturating_add_signed(rows).min(max);
+    }
 }
 
 /// 一个补全候选。
@@ -130,6 +149,7 @@ impl App {
                     results,
                     selected: 0,
                     slash: true,
+                    top: 0,
                 });
                 self.request_redraw();
             }
@@ -156,6 +176,7 @@ impl App {
             results,
             selected: 0,
             slash: false,
+            top: 0,
         });
         self.request_redraw();
     }
@@ -170,8 +191,14 @@ impl App {
         }
         let n = mention.results.len();
         match key {
-            Key::Named(NamedKey::ArrowDown) => mention.selected = (mention.selected + 1) % n,
-            Key::Named(NamedKey::ArrowUp) => mention.selected = (mention.selected + n - 1) % n,
+            Key::Named(NamedKey::ArrowDown) => {
+                mention.selected = (mention.selected + 1) % n;
+                mention.reveal();
+            }
+            Key::Named(NamedKey::ArrowUp) => {
+                mention.selected = (mention.selected + n - 1) % n;
+                mention.reveal();
+            }
             Key::Named(NamedKey::Enter | NamedKey::Tab) => {
                 let selected = mention.selected;
                 self.accept_agent_mention(selected);
@@ -218,7 +245,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// `/查询` 的候选：当前 Agent 送来的命令，最多 [`MENTION_ROWS`] 个。
+    /// `/查询` 的候选：当前 Agent 送来的全部命令（列表可以滚动）。
     fn command_candidates(&self, query: &str) -> Vec<Candidate> {
         let chat = &self.agent.chat;
         let Some((backend, commands)) = &chat.commands else {
@@ -229,7 +256,6 @@ impl App {
         }
         rank_commands(commands, query)
             .into_iter()
-            .take(MENTION_ROWS)
             .map(|c| Candidate {
                 shown: format!("/{}", c.name),
                 path: PathBuf::new(),
@@ -464,5 +490,35 @@ mod tests {
             mentioned("比较 @a.rs 和 @b/c.rs 还有 @a.rs mail@x @"),
             vec!["a.rs", "b/c.rs"]
         );
+    }
+
+    #[test]
+    fn the_slash_list_keeps_every_command_and_scrolls_to_the_selection() {
+        let mut mention = Mention {
+            start: 0,
+            query: String::new(),
+            results: (0..20)
+                .map(|i| Candidate {
+                    shown: format!("/c{i}"),
+                    path: PathBuf::new(),
+                    dir: false,
+                    extra: false,
+                    detail: None,
+                })
+                .collect(),
+            selected: 0,
+            slash: true,
+            top: 0,
+        };
+        mention.selected = 10;
+        mention.reveal();
+        assert_eq!(mention.top, 10 + 1 - MENTION_ROWS);
+        mention.selected = 0;
+        mention.reveal();
+        assert_eq!(mention.top, 0);
+        mention.scroll(100);
+        assert_eq!(mention.top, 20 - MENTION_ROWS);
+        mention.scroll(-100);
+        assert_eq!(mention.top, 0);
     }
 }

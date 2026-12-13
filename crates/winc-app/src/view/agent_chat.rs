@@ -1572,12 +1572,31 @@ fn draw_mention(
         frame.text(small, (card.x + 10.0, base), empty, p.text_dim, card);
         return;
     }
-    for (index, candidate) in mention.results.iter().enumerate() {
+    let shown = crate::app::agent::chat::MENTION_ROWS;
+    let total = mention.results.len();
+    // 多于能显示的行数时，右边一条细滚动条。
+    if total > shown {
+        let track = Rect::new(card.right() - 5.0, card.y + 4.0, 3.0, card.h - 8.0);
+        let thumb_h = (track.h * shown as f32 / total as f32).max(12.0);
+        let thumb_y = track.y + (track.h - thumb_h) * mention.top as f32 / (total - shown) as f32;
+        frame.rounded(
+            Rect::new(track.x, thumb_y, track.w, thumb_h),
+            1.5,
+            p.text_dim,
+        );
+    }
+    let visible = mention
+        .results
+        .iter()
+        .enumerate()
+        .skip(mention.top)
+        .take(shown);
+    for (slot, (index, candidate)) in visible.enumerate() {
         let path = candidate.shown.trim_end_matches('/');
         let row = Rect::new(
             card.x + 4.0,
-            card.y + 4.0 + index as f32 * row_h,
-            card.w - 8.0,
+            card.y + 4.0 + slot as f32 * row_h,
+            card.w - 10.0,
             row_h,
         );
         if index == mention.selected {

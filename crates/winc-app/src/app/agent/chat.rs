@@ -977,6 +977,18 @@ impl App {
         if !self.agent_chat_shown() || !self.agent.chat.area.contains(x, y) {
             return false;
         }
+        // 补全列表上滚动的是列表。
+        let on_list = (self.agent.chat.hits.iter())
+            .any(|(rect, hit)| matches!(hit, ChatHit::Mention(_)) && rect.contains(x, y));
+        if on_list && let Some(mention) = self.agent.chat.mention.as_mut() {
+            let rows = match delta {
+                winit::event::MouseScrollDelta::LineDelta(_, lines) => -lines.round() as isize,
+                winit::event::MouseScrollDelta::PixelDelta(p) => -(p.y / 24.0).round() as isize,
+            };
+            mention.scroll(rows);
+            self.request_redraw();
+            return true;
+        }
         let dy = match delta {
             winit::event::MouseScrollDelta::LineDelta(_, lines) => -lines * 3.0 * 20.0,
             winit::event::MouseScrollDelta::PixelDelta(p) => {
