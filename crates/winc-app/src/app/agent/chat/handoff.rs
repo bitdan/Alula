@@ -24,14 +24,20 @@ pub(crate) enum MoreAction {
 }
 
 impl ChatState {
+    /// 当前对话所在的会话：Agent 报过的，或者正要续上的。Claude 要等这次会话里第一次提问后才报
+    /// 会话号，续上历史会话、还没提问时只能靠后者。
+    pub(crate) fn known_session(&self) -> Option<&str> {
+        (self.session.as_deref()).or(self.flow.resume.as_deref())
+    }
+
     /// 「⋯」菜单现在有的项，按显示顺序。
     pub(crate) fn more_actions(&self) -> Vec<MoreAction> {
         let mut out = vec![MoreAction::Export];
-        let idle = self.session.is_some() && !self.busy();
-        if self.backend == Backend::Codex && idle {
+        let idle = !self.busy();
+        if self.backend == Backend::Codex && idle && self.session.is_some() {
             out.extend([MoreAction::Review, MoreAction::Compact]);
         }
-        if idle {
+        if idle && self.known_session().is_some() {
             out.extend(
                 (Backend::ALL.iter())
                     .filter(|&&b| b != self.backend)
@@ -66,7 +72,7 @@ impl ChatState {
                     ),
                     MoreAction::CopyResume => (
                         t!("agent-chat-copy-resume").to_owned(),
-                        resume_command(self.backend, self.session.as_deref().unwrap_or("")),
+                        resume_command(self.backend, self.known_session().unwrap_or("")),
                     ),
                 };
                 let mut item = MenuItem::new(label, detail, false);
@@ -107,7 +113,7 @@ impl App {
             }
             MoreAction::Carry(to) => self.carry_agent_chat(to),
             MoreAction::CopyResume => {
-                if let Some(id) = chat.session.clone() {
+                if let Some(id) = chat.known_session().map(str::to_owned) {
                     let command = resume_command(chat.backend, &id);
                     self.set_clipboard(command, false);
                     self.flash(t!("agent-chat-resume-copied"));
@@ -123,7 +129,7 @@ impl App {
         if chat.busy() {
             return;
         }
-        let Some(id) = chat.session.clone() else {
+        let Some(id) = chat.known_session().map(str::to_owned) else {
             return;
         };
         let from = chat.backend;
@@ -187,5 +193,26 @@ mod tests {
         assert_eq!(items.len(), 5);
         assert_eq!(items[4].detail, "codex resume abc");
         assert!(items[3].separator && items[1].separator);
+    }
+
+    #[test]
+    fn a_resumed_session_can_be_carried_before_the_first_question() {
+        let mut chat = ChatState {
+            backend: Backend::Claude,
+            ..ChatState::default()
+        };
+        chat.flow.resume = Some("old".into());
+        assert_eq!(chat.known_session(), Some("old"));
+        assert_eq!(
+            chat.more_actions(),
+            [
+                MoreAction::Export,
+                MoreAction::Carry(Backend::Codex),
+                MoreAction::CopyResume
+            ]
+        );
+        assert_eq!(chat.more_items()[2].detail, "claude --resume old");
+        chat.session = Some("new".into());
+        assert_eq!(chat.known_session(), Some("new"));
     }
 }
