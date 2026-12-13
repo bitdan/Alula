@@ -36,7 +36,11 @@ agent-chat-declined = 已拒绝
 agent-chat-interrupted = 已中断
 agent-chat-turn-failed = 失败：{ $error }
 agent-chat-error = { $agent } 出错：{ $error }
-agent-chat-exited = { $agent } 已退出 { $error }
+agent-chat-exited = { $agent } 已退出
+agent-chat-exited-with = { $agent } 已退出：
+    { $error }
+agent-chat-not-found = 找不到 { $agent } 的命令行程序 { $program }：没有安装，或者安装 / 升级没有完成。装好后点「重试」，也可以在设置文件里用 { $key } 指定程序路径。
+agent-chat-path-missing = 设置里 { $key } 指定的 { $agent } 程序不存在：{ $path }
 agent-chat-retrying = { $agent } 正在重试：{ $error }
 agent-chat-export = 导出
 agent-chat-placeholder = 向 { $agent } 提问…（Enter 发送，Shift+Enter 换行，@ 引用文件）

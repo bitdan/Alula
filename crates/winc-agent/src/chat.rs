@@ -12,7 +12,7 @@
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -41,7 +41,7 @@ impl Backend {
     }
 
     /// 命令行程序的名字。
-    fn program(self) -> &'static str {
+    pub fn program(self) -> &'static str {
         match self {
             Backend::Claude => "claude",
             Backend::Codex => "codex",
@@ -577,23 +577,26 @@ impl Shared {
 
 impl Chat {
     /// 在目录 `cwd` 启动 `backend` 并建立会话；`resume` 是要续上的历史会话（[`SessionInfo::id`]），
-    /// 续上时先送出 [`Event::History`]。有新事件时调用 `wake`。
+    /// 续上时先送出 [`Event::History`]。`program` 是设置里指定的程序路径，为 `None` 时在 `PATH`
+    /// 里找。有新事件时调用 `wake`。
     ///
     /// # Errors
     ///
-    /// 找不到程序或无法启动时返回错误。
+    /// 找不到程序（错误里是 [`crate::launch::NotFound`]）或无法启动时返回错误。
     pub fn start(
         backend: Backend,
         cwd: &Path,
         settings: &Settings,
         resume: Option<&str>,
+        program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let mut args: Vec<&str> = backend.args().to_vec();
         if let (Backend::Claude, Some(id)) = (backend, resume) {
             args.extend(["--resume", id]);
         }
-        let mut command = program_command(backend.program(), &args);
+        let file = crate::launch::resolve(backend.program(), program)?;
+        let mut command = crate::launch::command(&file, &args);
         // 从 Claude Code 里启动的 Winc 带着这些变量：`claude` 看到会以为自己嵌在另一个会话里。
         for name in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] {
             command.env_remove(name);
@@ -618,15 +621,13 @@ impl Chat {
         opening.extend(shared.protocol().configure(settings));
         shared.send(opening);
 
-        let last_error = Arc::new(Mutex::new(None::<String>));
+        let last_error = Arc::new(Mutex::new(crate::launch::ErrorTail::default()));
         let errors = last_error.clone();
         thread::Builder::new()
             .name(format!("{}-stderr", backend.program()))
             .spawn(move || {
                 for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    if !line.trim().is_empty() {
-                        *errors.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
-                    }
+                    errors.lock().unwrap_or_else(|e| e.into_inner()).push(&line);
                 }
             })?;
 
@@ -766,7 +767,7 @@ fn read(
     shared: &Shared,
     tx: &Sender<Event>,
     wake: &(dyn Fn() + Send + Sync),
-    last_error: &Mutex<Option<String>>,
+    last_error: &Mutex<crate::launch::ErrorTail>,
 ) {
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         let handled = shared.protocol().handle(&line);
@@ -784,24 +785,6 @@ fn read(
     let error = last_error.lock().unwrap_or_else(|e| e.into_inner()).take();
     let _ = tx.send(Event::Exited(error));
     wake();
-}
-
-/// 运行命令行程序 `program`。Windows 上 npm 装的程序是 `.cmd`，经 `cmd /C` 才找得到；不弹控制台
-/// 窗口。
-fn program_command(program: &str, args: &[&str]) -> Command {
-    #[cfg(windows)]
-    {
-        let mut command = Command::new("cmd");
-        command.args(["/D", "/C", program]).args(args);
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-        command
-    }
-    #[cfg(not(windows))]
-    {
-        let mut command = Command::new(program);
-        command.args(args);
-        command
-    }
 }
 
 /// 工具输出最多留这么多字符。

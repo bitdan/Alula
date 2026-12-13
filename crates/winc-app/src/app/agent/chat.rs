@@ -663,7 +663,14 @@ impl App {
         flow.resume = resume.map(str::to_owned);
         flow.restore_history = resume.is_some() && self.agent.chat.session.is_none();
         let settings = self.agent.chat.settings();
-        match Chat::start(backend, &cwd, &settings, resume, wake) {
+        let program = match backend {
+            Backend::Claude => &self.config.agent_claude_path,
+            Backend::Codex => &self.config.agent_codex_path,
+        };
+        let program = (program.as_deref().map(str::trim))
+            .filter(|p| !p.is_empty())
+            .map(std::path::PathBuf::from);
+        match Chat::start(backend, &cwd, &settings, resume, program.as_deref(), wake) {
             Ok(chat) => {
                 self.agent.chat.flow.opening = backend == Backend::Codex;
                 self.agent.chat.flow.failed = false;
@@ -672,12 +679,30 @@ impl App {
             }
             Err(e) => {
                 self.agent.chat.flow.failed = backend == Backend::Codex;
-                let error = e.to_string();
-                let message = t!(
-                    "agent-chat-start-failed",
-                    agent = backend.name(),
-                    error = error
-                );
+                let message = match winc_agent::launch::not_found(&e) {
+                    Some(missing) => match &missing.custom {
+                        Some(path) => t!(
+                            "agent-chat-path-missing",
+                            agent = backend.name(),
+                            path = path.display().to_string(),
+                            key = format!("agent.{}Path", backend.program())
+                        ),
+                        None => t!(
+                            "agent-chat-not-found",
+                            agent = backend.name(),
+                            program = missing.program.clone(),
+                            key = format!("agent.{}Path", backend.program())
+                        ),
+                    },
+                    None => {
+                        let error = e.to_string();
+                        t!(
+                            "agent-chat-start-failed",
+                            agent = backend.name(),
+                            error = error
+                        )
+                    }
+                };
                 self.agent.chat.push(EntryKind::Error, message.clone());
                 self.notify(NoticeKind::Error, message);
                 false
@@ -862,11 +887,11 @@ impl App {
                 let chat = &mut self.agent.chat;
                 let agent = chat.backend.name();
                 chat.stop();
-                let error = error.unwrap_or_default();
-                chat.push(
-                    EntryKind::Note,
-                    t!("agent-chat-exited", agent = agent, error = error),
-                );
+                let note = match error {
+                    Some(error) => t!("agent-chat-exited-with", agent = agent, error = error),
+                    None => t!("agent-chat-exited", agent = agent),
+                };
+                chat.push(EntryKind::Note, note);
             }
         }
         // 只留有内容的说明：「一条回答说完了」时加的空段是分隔。

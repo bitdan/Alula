@@ -1072,7 +1072,11 @@ pub(super) const FORMAT: &[Field] = &[
 ];
 
 /// `agent` 一节。
-const AGENT: &[Field] = &[bool_field!("enabled", agent_enabled)];
+const AGENT: &[Field] = &[
+    bool_field!("enabled", agent_enabled),
+    string_field!("claudePath", agent_claude_path),
+    string_field!("codexPath", agent_codex_path),
+];
 
 /// 语言服务器的用户配置，命令按语言标识保存。
 const LSP: &[Field] = &[

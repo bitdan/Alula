@@ -498,6 +498,10 @@ pub struct Config {
     pub lsp_enabled: Option<bool>,
     /// 是否启用 Agent 接入（让内置终端里的 Claude Code 连上本窗口），默认为否。
     pub agent_enabled: Option<bool>,
+    /// Agent 面板启动 Claude 用的程序路径；没写时在 `PATH` 里找 `claude`。
+    pub agent_claude_path: Option<String>,
+    /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。
+    pub agent_codex_path: Option<String>,
     /// 是否为所有项目直接启动找到的语言服务器，不再询问，默认为否；为否时只直接启动用户为该
     /// 项目启用过的服务器。
     pub lsp_auto_start: Option<bool>,

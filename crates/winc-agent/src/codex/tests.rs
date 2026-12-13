@@ -333,6 +333,7 @@ fn codex_starts_and_opens_a_thread() {
         &dir,
         &Default::default(),
         None,
+        None,
         || {},
     )
     .expect("start codex");

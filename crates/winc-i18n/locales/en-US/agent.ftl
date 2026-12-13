@@ -36,7 +36,11 @@ agent-chat-declined = declined
 agent-chat-interrupted = Interrupted
 agent-chat-turn-failed = Failed: { $error }
 agent-chat-error = { $agent } error: { $error }
-agent-chat-exited = { $agent } exited { $error }
+agent-chat-exited = { $agent } exited
+agent-chat-exited-with = { $agent } exited:
+    { $error }
+agent-chat-not-found = Can't find the { $agent } CLI ({ $program }): it isn't installed, or an install or upgrade didn't finish. Install it and click Retry, or set the program path with { $key } in the settings file.
+agent-chat-path-missing = The { $agent } program set in { $key } doesn't exist: { $path }
 agent-chat-retrying = { $agent } is retrying: { $error }
 agent-chat-export = Export
 agent-chat-placeholder = Ask { $agent }… (Enter to send, Shift+Enter for a new line, @ to mention a file)
