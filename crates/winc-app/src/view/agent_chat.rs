@@ -1527,13 +1527,12 @@ fn draw_mention(
     let (mx, my) = app.mouse_position();
     if mention.results.is_empty() {
         let base = (card.y + 4.0 + row_h / 2.0 + size * 0.36).round();
-        frame.text(
-            small,
-            (card.x + 10.0, base),
-            t!("agent-chat-no-files"),
-            p.text_dim,
-            card,
-        );
+        let empty = if mention.slash {
+            t!("agent-chat-no-commands")
+        } else {
+            t!("agent-chat-no-files")
+        };
+        frame.text(small, (card.x + 10.0, base), empty, p.text_dim, card);
         return;
     }
     for (index, candidate) in mention.results.iter().enumerate() {
@@ -1550,6 +1549,14 @@ fn draw_mention(
             frame.rounded(row, 4.0, p.hover);
         }
         let base = (row.y + row.h / 2.0 + size * 0.36).round();
+        if let Some(detail) = &candidate.detail {
+            let end = frame.text(small, (row.x + 8.0, base), &candidate.shown, p.text, card);
+            let room = (row.right() - end - 18.0).max(0.0);
+            let detail = ellipsize(frame, small, detail, room);
+            frame.text(small, (end + 10.0, base), &detail, p.text_dim, card);
+            hits.push((row, ChatHit::Mention(index)));
+            continue;
+        }
         let (dir, name) = match path.rsplit_once('/') {
             Some((dir, name)) => (dir, name),
             None => ("", path),

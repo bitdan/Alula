@@ -146,14 +146,41 @@ fn steering_targets_only_the_active_turn_and_rejection_preserves_attachments() {
 fn opening_initializes_then_starts_a_thread() {
     let mut session = Session::default();
     let sent = session.opening(Path::new("F:/w"), None);
-    assert_eq!(sent.len(), 4);
+    assert_eq!(sent.len(), 5);
     assert!(sent[0].contains(r#""method":"initialize""#));
     assert!(sent[0].contains(r#""name":"winc""#));
     assert_eq!(sent[1], r#"{"method":"initialized"}"#);
     assert!(sent[2].contains(r#""method":"thread/start""#));
     assert!(sent[2].contains(r#""cwd":"F:/w""#));
     assert!(sent[3].contains(r#""method":"model/list""#));
+    assert!(sent[4].contains(r#""id":0,"method":"skills/list""#), "{}", sent[4]);
+    assert!(sent[4].contains(r#""cwds":["F:/w"]"#));
     assert!(!sent.iter().any(|line| line.contains("jsonrpc")));
+}
+
+#[test]
+fn skills_become_slash_commands_and_go_out_as_skill_input() {
+    let mut session = opened();
+    let listed = session.handle(
+        r#"{"id":0,"result":{"data":[{"cwd":"F:/w","errors":[],"skills":[{"name":"pdf","description":"PDF tools","path":"C:/s/pdf/SKILL.md","enabled":true}]}]}}"#,
+    );
+    let Some(Event::Commands(commands)) = listed.events.first() else {
+        panic!("{listed:?}");
+    };
+    assert_eq!(commands[0].name, "pdf");
+    ready(&mut session);
+    let sent = session.ask(vec![
+        Input::Text("合并这两个文件".into()),
+        Input::Skill {
+            name: "pdf".into(),
+            path: "C:/s/pdf/SKILL.md".into(),
+        },
+    ]);
+    assert!(
+        sent[0].contains(r#"{"name":"pdf","path":"C:/s/pdf/SKILL.md","type":"skill"}"#),
+        "{}",
+        sent[0]
+    );
 }
 
 #[test]

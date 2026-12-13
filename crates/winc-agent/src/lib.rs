@@ -18,9 +18,10 @@
 //! 唤醒函数；界面线程处理后用 [`Server::reply`] 答复。每个连接一个线程，不使用异步运行时。
 
 pub mod chat;
-pub mod launch;
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub mod commands;
+pub mod launch;
 pub mod lock;
 pub mod mcp;
 mod server;

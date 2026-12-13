@@ -195,6 +195,8 @@ pub(crate) struct ChatState {
     pub mention: Option<mention::Mention>,
     /// 按 `Esc` 关掉了补全的 `@` 的位置：光标离开这个 `@` 之前不再弹出。
     pub mention_closed: Option<usize>,
+    /// Agent 送来的 `/` 命令列表，属于哪个 Agent。
+    pub commands: Option<(Backend, Vec<winc_agent::commands::SlashCommand>)>,
     /// 本次会话改过的文件。
     pub changes: Vec<tools::SessionChange>,
     /// 状态条上展开着的一项。
@@ -243,6 +245,7 @@ impl Default for ChatState {
             changes: Vec::new(),
             mention: None,
             mention_closed: None,
+            commands: None,
             attachments: Vec::new(),
             live_dismissed: None,
             settings: std::collections::HashMap::new(),
@@ -600,6 +603,7 @@ impl App {
             .collect();
         let mut input = vec![Input::Text(message)];
         input.extend(images.into_iter().map(Input::Image));
+        input.extend(self.agent_skill_input(&text));
         if steer
             && !self
                 .agent
@@ -755,6 +759,7 @@ impl App {
             }
             Event::InputRejected { input, error } => chat.rejected(input, &error),
             Event::Proposal { id, text, done } => chat.propose(&id, &text, done),
+            Event::Commands(commands) => chat.commands = Some((chat.backend, commands)),
             Event::Models(models) => {
                 chat.fresh_models(models);
                 self.refresh_agent_menu();

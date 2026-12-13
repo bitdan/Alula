@@ -63,6 +63,7 @@ agent-chat-discard = 丢弃
 agent-chat-more-changes = 还有 { $count } 个文件
 agent-chat-discard-failed = 无法恢复 { $name }：{ $error }
 agent-chat-mentioned = 提到的文件（相对于工作目录，需要时自己读取）：
+agent-chat-no-commands = 没有匹配的命令
 agent-chat-no-files = 没有匹配的文件
 menu-attach-to-agent = 发送到 Agent
 menu-quote-to-agent = 引用

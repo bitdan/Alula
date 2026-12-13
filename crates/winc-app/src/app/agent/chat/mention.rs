@@ -26,6 +26,8 @@ pub(crate) struct Mention {
     pub results: Vec<Candidate>,
     /// 选中的候选。
     pub selected: usize,
+    /// 补全的是开头的 `/命令`，不是 `@文件`。
+    pub slash: bool,
 }
 
 /// 一个补全候选。
@@ -39,6 +41,8 @@ pub(crate) struct Candidate {
     pub dir: bool,
     /// 不在快速打开的文件表里（例如 Git 忽略的文件）。
     pub extra: bool,
+    /// `/命令` 的说明；文件候选为 `None`。
+    pub detail: Option<String>,
 }
 
 /// 光标前正在写的 `@查询`：`@` 在开头或空白之后，`@` 到光标之间没有空白。返回 `@` 的位置和
@@ -55,6 +59,38 @@ pub(crate) fn mention_query(text: &str, caret: usize) -> Option<(usize, &str)> {
         return None;
     }
     Some((at, query))
+}
+
+/// 输入框开头正在写的 `/命令`：文字以 `/` 开头，`/` 到光标之间没有空白。返回 `/` 之后的查询。
+pub(crate) fn slash_query(text: &str, caret: usize) -> Option<&str> {
+    let query = text.get(..caret)?.strip_prefix('/')?;
+    (!query.contains(char::is_whitespace)).then_some(query)
+}
+
+/// 按查询给命令排序：名字开头相同的在前，再是名字里有、说明里有的；不分大小写。
+fn rank_commands<'a>(
+    commands: &'a [winc_agent::commands::SlashCommand],
+    query: &str,
+) -> Vec<&'a winc_agent::commands::SlashCommand> {
+    let needle = query.to_lowercase();
+    let mut ranked: Vec<(u8, &winc_agent::commands::SlashCommand)> = commands
+        .iter()
+        .filter_map(|c| {
+            let name = c.name.to_lowercase();
+            let rank = if name.starts_with(&needle) {
+                0
+            } else if name.contains(&needle) {
+                1
+            } else if c.description.to_lowercase().contains(&needle) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, c))
+        })
+        .collect();
+    ranked.sort_by_key(|(rank, c)| (*rank, c.name.len()));
+    ranked.into_iter().map(|(_, c)| c).collect()
 }
 
 /// 文字里写到的 `@路径`（`@` 在开头或空白之后），按出现的先后，不重复。
@@ -79,6 +115,26 @@ impl App {
             return;
         }
         let field = &self.agent.chat.input;
+        if let Some(query) = slash_query(field.text(), field.caret()) {
+            if self.agent.chat.mention_closed == Some(0) {
+                return;
+            }
+            let same =
+                (self.agent.chat.mention.as_ref()).is_some_and(|m| m.slash && m.query == query);
+            if !same {
+                let query = query.to_owned();
+                let results = self.command_candidates(&query);
+                self.agent.chat.mention = Some(Mention {
+                    start: 0,
+                    query,
+                    results,
+                    selected: 0,
+                    slash: true,
+                });
+                self.request_redraw();
+            }
+            return;
+        }
         let Some((start, query)) = mention_query(field.text(), field.caret()) else {
             self.agent.chat.mention = None;
             self.agent.chat.mention_closed = None;
@@ -88,7 +144,7 @@ impl App {
             return;
         }
         let same = (self.agent.chat.mention.as_ref())
-            .is_some_and(|m| m.start == start && m.query == query);
+            .is_some_and(|m| !m.slash && m.start == start && m.query == query);
         if same {
             return;
         }
@@ -99,6 +155,7 @@ impl App {
             query,
             results,
             selected: 0,
+            slash: false,
         });
         self.request_redraw();
     }
@@ -142,7 +199,9 @@ impl App {
         let caret = field.caret();
         field.set_caret(mention.start, false);
         field.set_caret(caret, true);
-        if candidate.dir {
+        if mention.slash {
+            field.insert(&format!("{} ", candidate.shown));
+        } else if candidate.dir {
             field.insert(&format!("@{}", candidate.shown));
         } else {
             field.delete(crate::field::Unit::Char, false);
@@ -157,6 +216,47 @@ impl App {
         }
         self.reset_blink();
         self.request_redraw();
+    }
+
+    /// `/查询` 的候选：当前 Agent 送来的命令，最多 [`MENTION_ROWS`] 个。
+    fn command_candidates(&self, query: &str) -> Vec<Candidate> {
+        let chat = &self.agent.chat;
+        let Some((backend, commands)) = &chat.commands else {
+            return Vec::new();
+        };
+        if *backend != chat.backend {
+            return Vec::new();
+        }
+        rank_commands(commands, query)
+            .into_iter()
+            .take(MENTION_ROWS)
+            .map(|c| Candidate {
+                shown: format!("/{}", c.name),
+                path: PathBuf::new(),
+                dir: false,
+                extra: false,
+                detail: Some(if c.hint.is_empty() {
+                    c.description.clone()
+                } else {
+                    format!("{} — {}", c.hint, c.description)
+                }),
+            })
+            .collect()
+    }
+
+    /// 问题以 Codex 的某个 Skill（`/名字`）开头时，随消息带上的 Skill。
+    pub(in crate::app) fn agent_skill_input(&self, text: &str) -> Option<winc_agent::chat::Input> {
+        let chat = &self.agent.chat;
+        let name = text.strip_prefix('/')?.split_whitespace().next()?;
+        let (backend, commands) = chat.commands.as_ref()?;
+        if *backend != chat.backend {
+            return None;
+        }
+        let command = commands.iter().find(|c| c.name == name)?;
+        Some(winc_agent::chat::Input::Skill {
+            name: command.name.clone(),
+            path: command.skill.clone()?,
+        })
     }
 
     /// `@查询` 的候选，见模块说明。最多 [`MENTION_ROWS`] 个，不重复。
@@ -185,6 +285,7 @@ impl App {
                         path,
                         dir: false,
                         extra: false,
+                        detail: None,
                     };
                     push(&mut out, candidate);
                 }
@@ -210,6 +311,7 @@ impl App {
                     path: path.to_path_buf(),
                     dir: false,
                     extra: true,
+                    detail: None,
                 };
                 push(&mut out, candidate);
             }
@@ -259,6 +361,7 @@ fn list_dir(root: &Path, dir: &str, rest: &str) -> Vec<Candidate> {
                 path: entry.path(),
                 dir: is_dir,
                 extra: true,
+                detail: None,
             })
         })
         .collect();
@@ -269,6 +372,63 @@ fn list_dir(root: &Path, dir: &str, rest: &str) -> Vec<Candidate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn command(name: &str, description: &str) -> winc_agent::commands::SlashCommand {
+        winc_agent::commands::SlashCommand {
+            name: name.into(),
+            description: description.into(),
+            hint: String::new(),
+            skill: None,
+        }
+    }
+
+    #[test]
+    fn slash_queries_only_at_the_start_and_before_a_space() {
+        assert_eq!(slash_query("/com", 4), Some("com"));
+        assert_eq!(slash_query("/", 1), Some(""));
+        assert_eq!(slash_query("/compact now", 12), None);
+        assert_eq!(slash_query("a /com", 6), None);
+    }
+
+    #[test]
+    fn commands_whose_name_starts_with_the_query_come_first() {
+        let commands = [
+            command("recompact", "x"),
+            command("context", "show the compact view"),
+            command("compact", "summarize"),
+        ];
+        let names: Vec<&str> = rank_commands(&commands, "COMPACT")
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(names, ["compact", "recompact", "context"]);
+    }
+
+    #[test]
+    fn choosing_a_command_writes_it_and_codex_skills_ride_along() {
+        let mut app = crate::app::snapshot::blank_app(false);
+        app.agent.chat.saved_loaded = true;
+        app.agent.chat.backend = winc_agent::chat::Backend::Codex;
+        app.show_agent_chat_tab();
+        let mut skill = command("pdf", "PDF tools");
+        skill.skill = Some("C:/s/pdf/SKILL.md".into());
+        app.agent.chat.commands = Some((winc_agent::chat::Backend::Codex, vec![skill]));
+        app.focus = crate::app::Focus::AgentInput;
+        app.agent.chat.input.set_text("/p");
+        app.update_agent_mention();
+        let mention = app.agent.chat.mention.as_ref().unwrap();
+        assert!(mention.slash && mention.results[0].shown == "/pdf");
+        app.accept_agent_mention(0);
+        assert_eq!(app.agent.chat.input.text(), "/pdf ");
+        assert_eq!(
+            app.agent_skill_input("/pdf 合并"),
+            Some(winc_agent::chat::Input::Skill {
+                name: "pdf".into(),
+                path: "C:/s/pdf/SKILL.md".into()
+            })
+        );
+        assert_eq!(app.agent_skill_input("/other"), None);
+    }
 
     #[test]
     fn the_query_starts_at_a_standalone_at_sign() {

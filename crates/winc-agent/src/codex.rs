@@ -55,6 +55,7 @@ enum Pending {
     Compact,
     Steer(Vec<Input>),
     Models,
+    Skills,
     Sessions,
     Other,
 }
@@ -86,6 +87,9 @@ impl ConfigPolicy {
         Some(Self { approval, access })
     }
 }
+
+/// [`Session::skills_request`] 用的请求编号。
+const SKILLS_ID: u64 = 0;
 
 /// Codex 的协议状态。
 #[derive(Debug, Default)]
@@ -131,6 +135,18 @@ impl Session {
         .compact()
     }
 
+    /// 列出 Skills：用保留的编号 0，不占用其他请求的编号，同时只有一个在路上。
+    fn skills_request(&mut self, cwd: &str) -> String {
+        self.pending.insert(SKILLS_ID, Pending::Skills);
+        let params = Json::object([("cwds", Json::Array(vec![Json::String(cwd.into())]))]);
+        Json::object([
+            ("id", Json::Number(SKILLS_ID as f64)),
+            ("method", Json::String("skills/list".into())),
+            ("params", params),
+        ])
+        .compact()
+    }
+
     /// 启动时发出的消息：握手，接着建立会话。
     pub(crate) fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
         let info = Json::object([
@@ -146,7 +162,8 @@ impl Session {
             ),
         ]);
         let initialize = self.request("initialize", init, Pending::Initialize);
-        let cwd = ("cwd", Json::String(cwd.display().to_string()));
+        let cwd_text = cwd.display().to_string();
+        let cwd = ("cwd", Json::String(cwd_text.clone()));
         let thread = match resume {
             Some(id) => {
                 let params = Json::object([("threadId", Json::String(id.to_owned())), cwd]);
@@ -163,6 +180,7 @@ impl Session {
                 Json::object(Vec::<(&str, Json)>::new()),
                 Pending::Models,
             ),
+            self.skills_request(&cwd_text),
         ]
     }
 
@@ -319,6 +337,12 @@ impl Session {
         }
         let result = message.get("result").unwrap_or(&Json::Null);
         match kind {
+            Pending::Skills => {
+                let skills = crate::commands::codex(result);
+                if !skills.is_empty() {
+                    out.events.push(Event::Commands(skills));
+                }
+            }
             Pending::Models => {
                 let models = result.get("data").and_then(Json::as_array).unwrap_or(&[]);
                 let models: Vec<ModelInfo> = models
@@ -712,6 +736,11 @@ fn user_input(input: &Input) -> Json {
         Input::Image(path) => Json::object([
             ("type", Json::String("localImage".into())),
             ("path", Json::String(path.display().to_string())),
+        ]),
+        Input::Skill { name, path } => Json::object([
+            ("type", Json::String("skill".into())),
+            ("name", Json::String(name.clone())),
+            ("path", Json::String(path.clone())),
         ]),
     }
 }

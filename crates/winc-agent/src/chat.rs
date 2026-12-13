@@ -112,6 +112,13 @@ pub enum Input {
     Text(String),
     /// 本机的图片文件。
     Image(PathBuf),
+    /// Codex 的 Skill（[`crate::commands::SlashCommand::skill`]）；Claude 收到时写成 `/名字`。
+    Skill {
+        /// 名字。
+        name: String,
+        /// Skill 文件的路径。
+        path: String,
+    },
 }
 
 /// 一个文件的改动。
@@ -300,6 +307,8 @@ pub enum Event {
         /// Target or findings.
         text: String,
     },
+    /// 输入框 `/` 补全用的命令列表，见 [`crate::commands`]。
+    Commands(Vec<crate::commands::SlashCommand>),
     /// A one-line server notice.
     Hint(String),
     /// Actual model selected for this turn.

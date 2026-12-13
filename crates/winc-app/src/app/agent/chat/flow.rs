@@ -193,7 +193,7 @@ impl ChatState {
             .iter()
             .find_map(|i| match i {
                 Input::Text(text) => Some(text.lines().next().unwrap_or_default().to_owned()),
-                Input::Image(_) => None,
+                Input::Image(_) | Input::Skill { .. } => None,
             })
             .unwrap_or_default();
         self.flow.waiting.push_front(Submission { shown, input });

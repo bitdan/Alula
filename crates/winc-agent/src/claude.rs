@@ -135,6 +135,10 @@ fn answered(response: Option<&Json>, out: &mut Handled) {
     if !models.is_empty() {
         out.events.push(Event::Models(models));
     }
+    let commands = crate::commands::claude(body);
+    if !commands.is_empty() {
+        out.events.push(Event::Commands(commands));
+    }
     let mode = field(body, "current_permission_mode");
     if !mode.is_empty() {
         out.events.push(Event::Mode(mode.to_owned()));
@@ -183,6 +187,7 @@ impl Protocol for Session {
                 Input::Text(text) => text,
                 // Claude Code 能用读文件的工具看图片：给它路径。
                 Input::Image(path) => format!("（附图：{}）", path.display()),
+                Input::Skill { name, .. } => format!("/{name}"),
             })
             .collect::<Vec<_>>()
             .join("\n\n");
