@@ -14,6 +14,7 @@ mod activity;
 mod attach;
 mod flow;
 mod footer;
+mod history_search;
 mod mention;
 mod menu_keys;
 mod models;

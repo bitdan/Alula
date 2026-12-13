@@ -49,6 +49,7 @@ impl App {
 
                 let focus = self.focus;
                 match focus {
+                    Focus::AgentInput if self.type_into_history(Some(&text)) => {}
                     focus if focus.is_field() => self.edit_field(|field| field.insert(&text)),
                     Focus::Editor if self.diff_edit_text(&text) => {}
                     Focus::Editor => self.insert_typed_text(text),

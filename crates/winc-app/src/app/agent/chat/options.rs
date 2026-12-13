@@ -79,6 +79,8 @@ pub(crate) struct ChatMenu {
     pub sub: Option<Box<ChatMenu>>,
     /// 键盘移到的那一项，见 `menu_keys`。
     pub cursor: Option<usize>,
+    /// 历史会话菜单里打的搜索词，见 `history_search`。
+    pub query: String,
 }
 
 impl ChatState {
@@ -208,6 +210,7 @@ impl App {
                 note,
                 sub: None,
                 cursor: None,
+                query: String::new(),
             });
         }
         self.request_redraw();
@@ -238,6 +241,12 @@ impl App {
     /// 菜单 `kind` 底下的说明：模型列表还是上次记下的时，注明正在向 Agent 要最新的。
     fn agent_menu_note(&self, kind: MenuKind) -> String {
         let chat = &self.agent.chat;
+        if kind == MenuKind::History && chat.sessions.as_ref().is_some_and(|s| !s.is_empty()) {
+            return match chat.history_query() {
+                "" => t!("agent-chat-history-search-hint").to_owned(),
+                query => t!("agent-chat-history-searching", query = query),
+            };
+        }
         if kind == MenuKind::Model
             && !chat.flow.failed
             && !chat.models_fresh
@@ -265,6 +274,7 @@ impl App {
                 note: String::new(),
                 sub: None,
                 cursor: None,
+                query: String::new(),
             })),
             _ => None,
         };
@@ -354,11 +364,15 @@ impl App {
                 (items, String::new())
             }
             MenuKind::History => {
-                let items = (chat.session_items().into_iter())
+                let query = chat.history_query();
+                let all = chat.session_items();
+                let items = (chat.session_matches(query).into_iter())
+                    .filter_map(|i| all.get(i).cloned())
                     .map(|(title, when)| item(title, when, false))
                     .collect();
                 let empty = match chat.sessions {
                     None => t!("agent-chat-sessions-loading"),
+                    Some(_) if !query.trim().is_empty() => t!("agent-chat-no-matching-sessions"),
                     Some(_) => t!("agent-chat-no-sessions"),
                 };
                 (items, empty.to_owned())
@@ -377,6 +391,14 @@ impl App {
         }
         let Some(menu) = self.agent.chat.menu.take() else {
             return;
+        };
+        // 历史菜单里是过滤后的列表：换回在全部会话里的序号。
+        let index = match menu.kind {
+            MenuKind::History => match self.agent.chat.session_matches(&menu.query).get(index) {
+                Some(&at) => at,
+                None => return,
+            },
+            _ => index,
         };
         self.apply_agent_menu(menu.kind, index);
     }

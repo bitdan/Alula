@@ -69,6 +69,9 @@ impl App {
             Key::Named(NamedKey::ArrowLeft | NamedKey::Escape) if menu.sub.is_some() => {
                 menu.sub = None;
             }
+            Key::Named(NamedKey::Backspace) => return self.type_into_history(None),
+            Key::Character(text) => return self.type_into_history(Some(text)),
+            Key::Named(NamedKey::Space) => return self.type_into_history(Some(" ")),
             Key::Named(NamedKey::ArrowLeft) => return false,
             _ => return false,
         }
@@ -117,6 +120,7 @@ mod tests {
             note: String::new(),
             sub: None,
             cursor: None,
+            query: String::new(),
         };
         step(&mut menu, true);
         assert_eq!(menu.cursor, Some(1));
