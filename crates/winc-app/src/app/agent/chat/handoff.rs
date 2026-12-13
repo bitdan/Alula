@@ -1,0 +1,191 @@
+//! 顶栏「⋯」菜单：导出、审查、压缩，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
+//! 新会话（见 `winc_agent::carry`），切过去续上它，历史原样带过去。
+
+use winc_agent::chat::Backend;
+use winc_i18n::t;
+
+use super::options::MenuItem;
+use super::{ChatState, EntryKind};
+use crate::app::App;
+
+/// 「⋯」菜单里的一项。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MoreAction {
+    /// 在编辑器里打开整段对话。
+    Export,
+    /// Codex 审查未提交的更改。
+    Review,
+    /// Codex 压缩上下文。
+    Compact,
+    /// 换到另一个 Agent 继续。
+    Carry(Backend),
+    /// 复制在终端里续上这个会话的命令。
+    CopyResume,
+}
+
+impl ChatState {
+    /// 「⋯」菜单现在有的项，按显示顺序。
+    pub(crate) fn more_actions(&self) -> Vec<MoreAction> {
+        let mut out = vec![MoreAction::Export];
+        let idle = self.session.is_some() && !self.busy();
+        if self.backend == Backend::Codex && idle {
+            out.extend([MoreAction::Review, MoreAction::Compact]);
+        }
+        if idle {
+            out.extend(
+                (Backend::ALL.iter())
+                    .filter(|&&b| b != self.backend)
+                    .map(|&b| MoreAction::Carry(b)),
+            );
+            out.push(MoreAction::CopyResume);
+        }
+        out
+    }
+
+    /// 「⋯」菜单的各项。
+    pub(crate) fn more_items(&self) -> Vec<MenuItem> {
+        let mut carried = false;
+        (self.more_actions().into_iter())
+            .map(|action| {
+                let (label, detail) = match action {
+                    MoreAction::Export => (
+                        t!("agent-chat-export").to_owned(),
+                        t!("agent-chat-export-detail").to_owned(),
+                    ),
+                    MoreAction::Review => (
+                        t!("agent-chat-review").to_owned(),
+                        t!("agent-chat-review-detail").to_owned(),
+                    ),
+                    MoreAction::Compact => (
+                        t!("agent-chat-compact").to_owned(),
+                        t!("agent-chat-compact-detail").to_owned(),
+                    ),
+                    MoreAction::Carry(to) => (
+                        t!("agent-chat-carry", agent = to.name()),
+                        t!("agent-chat-carry-detail", agent = to.name()),
+                    ),
+                    MoreAction::CopyResume => (
+                        t!("agent-chat-copy-resume").to_owned(),
+                        resume_command(self.backend, self.session.as_deref().unwrap_or("")),
+                    ),
+                };
+                let mut item = MenuItem::new(label, detail, false);
+                // 分组：审查、压缩一组；换 Agent、复制命令一组。
+                let first_carry = matches!(action, MoreAction::Carry(_)) && !carried;
+                carried |= first_carry;
+                item.separator = first_carry || action == MoreAction::Review;
+                item
+            })
+            .collect()
+    }
+}
+
+/// 在终端里续上会话 `id` 的命令。
+fn resume_command(backend: Backend, id: &str) -> String {
+    match backend {
+        Backend::Claude => format!("claude --resume {id}"),
+        Backend::Codex => format!("codex resume {id}"),
+    }
+}
+
+impl App {
+    /// 选了「⋯」菜单的第 `index` 项。
+    pub(super) fn pick_more(&mut self, index: usize) {
+        let Some(action) = self.agent.chat.more_actions().get(index).copied() else {
+            return;
+        };
+        let chat = &self.agent.chat;
+        match action {
+            MoreAction::Export => self.export_agent_chat(),
+            MoreAction::Review | MoreAction::Compact if !chat.busy() => {
+                if let Some(session) = &chat.chat {
+                    match action {
+                        MoreAction::Review => session.review(),
+                        _ => session.compact_context(),
+                    };
+                }
+            }
+            MoreAction::Carry(to) => self.carry_agent_chat(to),
+            MoreAction::CopyResume => {
+                if let Some(id) = chat.session.clone() {
+                    let command = resume_command(chat.backend, &id);
+                    self.set_clipboard(command, false);
+                    self.flash(t!("agent-chat-resume-copied"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// 把当前会话换到 `to` 继续：写成 `to` 的新会话，切过去续上它。
+    fn carry_agent_chat(&mut self, to: Backend) {
+        let chat = &self.agent.chat;
+        if chat.busy() {
+            return;
+        }
+        let Some(id) = chat.session.clone() else {
+            return;
+        };
+        let from = chat.backend;
+        let cwd = self.agent_cwd();
+        let carried = match winc_agent::carry::carry(from, &id, &cwd, to) {
+            Ok(carried) => carried,
+            Err(error) => {
+                self.flash(t!("agent-chat-carry-failed", error = error));
+                return;
+            }
+        };
+        self.switch_agent(to);
+        self.new_agent_chat();
+        self.start_agent_chat(Some(&carried.id));
+        self.agent.chat.session = Some(carried.id.clone());
+        self.agent.chat.push(
+            EntryKind::Note,
+            t!(
+                "agent-chat-carried",
+                from = from.name(),
+                to = to.name(),
+                command = carried.command
+            ),
+        );
+        self.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn carrying_is_offered_only_for_an_idle_session_and_to_the_other_agent() {
+        let mut chat = ChatState {
+            backend: Backend::Claude,
+            ..ChatState::default()
+        };
+        assert_eq!(chat.more_actions(), [MoreAction::Export]);
+        chat.session = Some("abc".into());
+        assert_eq!(
+            chat.more_actions(),
+            [
+                MoreAction::Export,
+                MoreAction::Carry(Backend::Codex),
+                MoreAction::CopyResume
+            ]
+        );
+        chat.backend = Backend::Codex;
+        assert_eq!(
+            chat.more_actions(),
+            [
+                MoreAction::Export,
+                MoreAction::Review,
+                MoreAction::Compact,
+                MoreAction::Carry(Backend::Claude),
+                MoreAction::CopyResume
+            ]
+        );
+        let items = chat.more_items();
+        assert_eq!(items.len(), 5);
+        assert_eq!(items[4].detail, "codex resume abc");
+        assert!(items[3].separator && items[1].separator);
+    }
+}

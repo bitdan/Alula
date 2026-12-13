@@ -50,7 +50,7 @@ pub(crate) struct MenuItem {
 }
 
 impl MenuItem {
-    fn new(label: String, detail: String, checked: bool) -> Self {
+    pub(super) fn new(label: String, detail: String, checked: bool) -> Self {
         MenuItem {
             label,
             detail,
@@ -343,26 +343,7 @@ impl App {
                     .collect();
                 (items, t!("agent-chat-no-efforts").to_owned())
             }
-            MenuKind::More => {
-                let mut items = vec![item(
-                    t!("agent-chat-export").to_owned(),
-                    t!("agent-chat-export-detail").to_owned(),
-                    false,
-                )];
-                if chat.backend == Backend::Codex && chat.session.is_some() && !chat.busy() {
-                    items.push(item(
-                        t!("agent-chat-review").to_owned(),
-                        t!("agent-chat-review-detail").to_owned(),
-                        false,
-                    ));
-                    items.push(item(
-                        t!("agent-chat-compact").to_owned(),
-                        t!("agent-chat-compact-detail").to_owned(),
-                        false,
-                    ));
-                }
-                (items, String::new())
-            }
+            MenuKind::More => (chat.more_items(), String::new()),
             MenuKind::History => {
                 let query = chat.history_query();
                 let all = chat.session_items();
@@ -465,17 +446,7 @@ impl App {
                 chat.settings_mut().effort = Some(effort);
             }
             MenuKind::More => {
-                if index == 0 {
-                    self.export_agent_chat();
-                } else if !chat.busy()
-                    && let Some(session) = &chat.chat
-                {
-                    match index {
-                        1 => session.review(),
-                        2 => session.compact_context(),
-                        _ => return,
-                    };
-                }
+                self.pick_more(index);
                 return;
             }
             MenuKind::History => {

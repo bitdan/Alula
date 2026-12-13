@@ -522,7 +522,7 @@ fn is_agent(name: &str) -> bool {
 }
 
 /// Claude Code 记会话的目录：`<配置目录>/projects/<工作目录，字母、数字以外换成 ->`。
-fn project_dir(cwd: &Path) -> Option<PathBuf> {
+pub(crate) fn project_dir(cwd: &Path) -> Option<PathBuf> {
     let config = crate::lock::lock_dir()?.parent()?.to_path_buf();
     let name: String = (cwd.to_string_lossy().chars())
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })

@@ -19,6 +19,7 @@
 
 pub mod chat;
 pub(crate) mod claude;
+pub mod carry;
 pub(crate) mod codex;
 pub mod commands;
 pub mod launch;
