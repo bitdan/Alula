@@ -16,6 +16,7 @@ mod flow;
 mod mention;
 mod models;
 mod options;
+mod paste;
 mod question;
 mod saved;
 mod select;

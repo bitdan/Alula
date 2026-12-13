@@ -376,6 +376,7 @@ fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
             area
         }
         Some(DropZone::Open(None)) => app.editor_card(),
+        Some(DropZone::Agent) => app.agent.chat.area,
         Some(DropZone::Tree(_)) | None => return,
     };
     let area = area.inset(6.0, 6.0);

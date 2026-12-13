@@ -63,6 +63,7 @@ agent-chat-discard = Discard
 agent-chat-more-changes = { $count } more files
 agent-chat-discard-failed = Couldn't restore { $name }: { $error }
 agent-chat-mentioned = Files mentioned (relative to the working directory; read them as needed):
+agent-chat-image-paste-failed = Couldn't save the pasted image: { $error }
 agent-chat-no-commands = No matching commands
 agent-chat-no-files = No matching files
 menu-attach-to-agent = Send to Agent
