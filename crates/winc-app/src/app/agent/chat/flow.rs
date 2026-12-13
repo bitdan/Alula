@@ -323,6 +323,31 @@ mod tests {
     }
 
     #[test]
+    fn claude_queues_while_answering_but_cannot_steer() {
+        let mut app = blank_app(false);
+        app.agent.chat.saved_loaded = true;
+        app.agent.chat.backend = Backend::Claude;
+        app.show_agent_chat_tab();
+        app.agent.chat.saved_loaded = false;
+        app.agent.chat.flow.begin_turn();
+        app.agent.chat.input.set_text("再加一个测试");
+        shoot_if_asked(&mut app, "claude-queue");
+        let hits: Vec<ChatHit> = app.agent.chat.hits.iter().map(|(_, hit)| *hit).collect();
+        assert!(hits.contains(&ChatHit::Queue), "{hits:?}");
+        assert!(!hits.contains(&ChatHit::Steer));
+
+        app.agent
+            .chat
+            .flow
+            .enqueue("再加一个测试".into(), vec![Input::Text("x".into())]);
+        app.flush_agent_queue();
+        assert!(
+            app.agent.chat.flow.next_label().is_some(),
+            "waits for the turn"
+        );
+    }
+
+    #[test]
     fn failed_resume_keeps_its_target_and_draft_when_browsing_menus() {
         let mut app = blank_app(false);
         app.agent.chat.backend = Backend::Codex;

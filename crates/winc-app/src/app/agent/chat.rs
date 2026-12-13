@@ -586,10 +586,8 @@ impl App {
             self.agent.chat.input.set_text("");
             return;
         }
-        if self.agent.chat.busy() && self.agent.chat.backend != Backend::Codex {
-            self.flash(t!("agent-chat-busy"));
-            return;
-        }
+        // 只有 Codex 能把话追加进正在进行的一轮；Claude 的 Ctrl+Enter 也是排队。
+        let steer = steer && self.agent.chat.backend == Backend::Codex;
         if self.agent.chat.flow.failed {
             self.retry_agent_open(false);
             return;
@@ -628,14 +626,9 @@ impl App {
         }
         if steer {
             chat.push(EntryKind::User, shown);
-        } else if chat.backend == Backend::Codex {
+        } else {
             chat.flow.enqueue(shown, input);
             self.flush_agent_queue();
-        } else {
-            chat.push(EntryKind::User, shown);
-            if let Some(session) = &chat.chat {
-                session.ask(input);
-            }
         }
         self.request_redraw();
     }

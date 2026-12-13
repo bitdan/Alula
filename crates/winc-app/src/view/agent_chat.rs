@@ -259,11 +259,13 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let input = Rect::new(area.x + PAD, area.bottom() - PAD - box_h, box_w, box_h);
     field_box(app, frame, input, p.editor_bg, focused, false);
     let text_area = Rect::new(input.x + 8.0, input.y + 7.0, text_w, rows * AREA_LINE);
-    let placeholder = if app.agent.chat.backend == winc_agent::chat::Backend::Codex
-        && app.agent.chat.busy()
-        && app.agent.chat.questions.is_empty()
-    {
-        t!("agent-chat-queue-hint").to_owned()
+    let codex = app.agent.chat.backend == winc_agent::chat::Backend::Codex;
+    let placeholder = if app.agent.chat.busy() && app.agent.chat.questions.is_empty() {
+        if codex {
+            t!("agent-chat-queue-hint").to_owned()
+        } else {
+            t!("agent-chat-queue-hint-plain").to_owned()
+        }
     } else {
         t!(
             "agent-chat-placeholder",
@@ -343,12 +345,10 @@ fn draw_actions(
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> f32 {
     let chat = &app.agent.chat;
-    if chat.backend != winc_agent::chat::Backend::Codex
-        || !chat.questions.is_empty()
-        || !chat.approvals.is_empty()
-    {
+    if !chat.questions.is_empty() || !chat.approvals.is_empty() {
         return bottom;
     }
+    let codex = chat.backend == winc_agent::chat::Backend::Codex;
     let mut row = |title: &str, buttons: &[(&str, ChatHit, bool)]| {
         if bottom < area.y + BAR + BUTTON_H {
             return;
@@ -394,13 +394,11 @@ fn draw_actions(
             ],
         );
     } else if chat.busy() && !chat.input.text().trim().is_empty() {
-        row(
-            "",
-            &[
-                (t!("agent-chat-queue"), ChatHit::Queue, true),
-                (t!("agent-chat-steer"), ChatHit::Steer, false),
-            ],
-        );
+        let mut buttons = vec![(t!("agent-chat-queue"), ChatHit::Queue, true)];
+        if codex {
+            buttons.push((t!("agent-chat-steer"), ChatHit::Steer, false));
+        }
+        row("", &buttons);
     }
     if let Some(text) = chat.flow.next_label() {
         let mut buttons = vec![(t!("agent-chat-remove-next"), ChatHit::RemoveNext, false)];
