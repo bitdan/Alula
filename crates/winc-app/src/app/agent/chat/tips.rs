@@ -1,0 +1,74 @@
+//! 聊天面板上图标按钮的悬停提示（`Hover::AgentChat`，提示框由 `view::tooltip` 画）。
+
+use cpui_render::Rect;
+use winc_i18n::t;
+
+use super::{ChatHit, MenuKind};
+use crate::app::App;
+
+/// `hit` 是悬停片刻后显示提示的按钮。
+pub(crate) fn has_tip(hit: ChatHit) -> bool {
+    matches!(
+        hit,
+        ChatHit::New
+            | ChatHit::Menu(MenuKind::History | MenuKind::More)
+            | ChatHit::Send
+            | ChatHit::Detach(_)
+            | ChatHit::DismissLive
+            | ChatHit::CopyAnswer(_)
+    )
+}
+
+impl App {
+    /// 按钮 `hit` 的位置和提示；它不在面板上时为 `None`。
+    pub(crate) fn agent_chat_tip(&self, hit: ChatHit) -> Option<(Rect, String)> {
+        let chat = &self.agent.chat;
+        let rect = chat.hits.iter().find(|(_, h)| *h == hit)?.0;
+        let text = match hit {
+            ChatHit::New => t!("agent-chat-tip-new").to_owned(),
+            ChatHit::Menu(MenuKind::History) => t!("agent-chat-tip-history").to_owned(),
+            ChatHit::Menu(_) => t!("agent-chat-tip-more").to_owned(),
+            // 回答中这个按钮是停止。
+            ChatHit::Send if chat.busy() => format!("{} (Esc)", t!("agent-chat-tip-stop")),
+            ChatHit::Send => format!("{} (Enter)", t!("agent-chat-tip-send")),
+            ChatHit::Detach(_) => t!("agent-chat-tip-detach").to_owned(),
+            ChatHit::DismissLive => t!("agent-chat-tip-dismiss-live").to_owned(),
+            ChatHit::CopyAnswer(_) => t!("agent-chat-tip-copy-answer").to_owned(),
+            _ => return None,
+        };
+        Some((rect, text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Hover;
+    use crate::app::snapshot::{blank_app, shoot_if_asked};
+
+    #[test]
+    fn icon_buttons_in_the_panel_have_tips() {
+        let mut app = blank_app(false);
+        app.agent.chat.saved_loaded = true;
+        app.show_agent_chat_tab();
+        shoot_if_asked(&mut app, "agent-tips");
+        let (rect, _) = *app
+            .agent
+            .chat
+            .hits
+            .iter()
+            .find(|(_, h)| *h == ChatHit::New)
+            .unwrap();
+        let hover = app.hover_at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        assert_eq!(hover, Hover::AgentChat(ChatHit::New));
+        assert!(hover.has_tooltip());
+        let (_, text) = app.agent_chat_tip(ChatHit::New).unwrap();
+        assert!(!text.is_empty());
+        assert!(
+            app.agent_chat_tip(ChatHit::Send)
+                .unwrap()
+                .1
+                .contains("Enter")
+        );
+    }
+}

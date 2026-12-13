@@ -204,6 +204,7 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             crate::layout::with_key(t!("cmd-toggle-sidebar"), Some(Action::ToggleSidebar)),
         ),
         Hover::Browser => (app.layout.browser, t!("preview-browser-open").to_owned()),
+        Hover::AgentChat(hit) => app.agent_chat_tip(hit)?,
         Hover::RunFile => (
             app.layout.run_file,
             crate::layout::with_key(t!("cmd-run-current-file"), Some(Action::RunCurrentFile)),

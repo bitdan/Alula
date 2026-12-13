@@ -148,11 +148,16 @@ pub enum Hover {
     Blame(usize),
     /// 行尾当前行追溯标注，参数为行序号（从 0 起）。
     InlineBlame(usize),
+    /// Agent 聊天面板上的按钮（有提示的那些，见 `agent::chat::tips`）。
+    AgentChat(crate::app::agent::chat::ChatHit),
 }
 
 impl Hover {
     /// 是否为悬停足够久后会显示提示文字的按钮。
     pub fn has_tooltip(self) -> bool {
+        if let Hover::AgentChat(hit) = self {
+            return crate::app::agent::chat::has_tip(hit);
+        }
         matches!(
             self,
             Hover::TreeTool(_)

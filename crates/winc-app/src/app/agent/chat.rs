@@ -22,6 +22,7 @@ mod question;
 mod saved;
 mod select;
 mod status;
+mod tips;
 mod tools;
 
 pub(crate) use attach::Attachment;
@@ -31,6 +32,7 @@ pub(crate) use options::{ChatMenu, MenuKind, mode_label};
 pub(crate) use question::Asking;
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
 pub(crate) use status::{AgentRun, Strip};
+pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
 
 use std::collections::VecDeque;
@@ -571,6 +573,12 @@ impl App {
                 self.edit_field(|f| f.insert("\n"));
             }
             Key::Named(NamedKey::Enter) => self.send_agent_input(cmd && self.agent.chat.busy()),
+            // 回答中、输入框空着时 `Esc` 停止回答（同「Agent：停止回答」）；否则回到编辑区。
+            Key::Named(NamedKey::Escape)
+                if self.agent.chat.busy() && self.agent.chat.input.text().is_empty() =>
+            {
+                self.stop_agent();
+            }
             Key::Named(NamedKey::Escape) => {
                 self.ime.field_preedit.clear();
                 if self.editor.active.is_some() {
