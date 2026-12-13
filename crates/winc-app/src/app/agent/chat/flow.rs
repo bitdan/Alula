@@ -37,6 +37,8 @@ pub(crate) struct Flow {
     pub(super) resume: Option<String>,
     pub(super) restore_history: bool,
     pub(super) in_turn: bool,
+    /// 这一轮开始的时刻，见 `footer`。
+    pub(super) started: Option<std::time::Instant>,
     pub failed: bool,
     proposal: Option<Proposal>,
 }
@@ -102,6 +104,7 @@ impl Flow {
 
     pub(super) fn stop(&mut self) {
         self.in_turn = false;
+        self.started = None;
         self.opening = false;
         self.pause();
         if self.proposal.as_ref().is_some_and(|p| !p.ready) {
@@ -111,6 +114,7 @@ impl Flow {
 
     pub(super) fn begin_turn(&mut self) {
         self.in_turn = true;
+        self.started.get_or_insert_with(std::time::Instant::now);
         self.proposal = None;
     }
 }
@@ -162,6 +166,7 @@ impl ChatState {
 
     pub(super) fn finish_turn(&mut self, status: &str) {
         self.flow.in_turn = false;
+        self.record_took();
         if status != "completed" {
             self.flow.pause();
             self.flow.proposal = None;

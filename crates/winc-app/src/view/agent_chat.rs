@@ -181,12 +181,45 @@ const TOOL_H: f32 = 24.0;
 /// 一段的高度（不含段间距）。
 fn entry_height(entry: &Entry, rows: &[Row]) -> f32 {
     let body: f32 = rows.iter().map(|r| r.h).sum();
-    match entry.kind {
+    let foot = if entry.took.is_some() { FOOT } else { 0.0 };
+    foot + match entry.kind {
         EntryKind::User | EntryKind::Proposal => body + 2.0 * (BUBBLE - 2.0),
         EntryKind::Tool if rows.is_empty() => TOOL_H,
         EntryKind::Tool => TOOL_H + body + 6.0,
         _ => body,
     }
+}
+
+/// 一轮回答末尾那一行（用时、复制）的高度。
+const FOOT: f32 = SMALL_LINE + 4.0;
+
+/// 一轮回答末尾的一行：用时，右边一个「复制」。
+fn draw_footer(
+    app: &App,
+    frame: &mut Frame<'_>,
+    (index, took): (usize, std::time::Duration),
+    (x, bottom, width): (f32, f32, f32),
+    clip: Rect,
+    hits: &mut Vec<(Rect, ChatHit)>,
+) {
+    let p = &*app.palette;
+    let small = Font::ui(app.fonts.ui_small);
+    let line = Rect::new(x, bottom - SMALL_LINE, width, SMALL_LINE);
+    let base = baseline(line.y, SMALL_LINE);
+    let took = crate::app::agent::chat::took_text(took);
+    let end = frame.text(small, (x, base), &took, p.text_dim, clip);
+    let label = t!("agent-chat-copy-answer");
+    let w = frame.measure(small, label) + 12.0;
+    let button = Rect::new(end + 8.0, line.y, w, SMALL_LINE);
+    let (mx, my) = app.mouse_position();
+    let ink = if button.contains(mx, my) {
+        frame.rounded(button, 4.0, p.hover);
+        p.text
+    } else {
+        p.text_muted
+    };
+    frame.text(small, (button.x + 6.0, base), label, ink, clip);
+    hits.push((button, ChatHit::CopyAnswer(index)));
 }
 
 /// 把 `text` 按 `width` 折行：优先在空格处折，没有空格（中文、长路径）时在字符处折。
@@ -1126,6 +1159,9 @@ fn draw_transcript(
                     runs: &mut runs,
                 };
                 draw_rows(app, frame, rows, (x, y), width, area, pick);
+            }
+            if let Some(took) = entry.took {
+                draw_footer(app, frame, (i, took), (x, y + h, width), area, hits);
             }
         }
         if busy {

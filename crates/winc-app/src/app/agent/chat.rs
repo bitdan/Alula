@@ -13,6 +13,7 @@
 mod activity;
 mod attach;
 mod flow;
+mod footer;
 mod mention;
 mod models;
 mod options;
@@ -24,6 +25,7 @@ mod status;
 mod tools;
 
 pub(crate) use attach::Attachment;
+pub(crate) use footer::took_text;
 pub(crate) use mention::MENTION_ROWS;
 pub(crate) use options::{ChatMenu, MenuKind, mode_label};
 pub(crate) use question::Asking;
@@ -60,6 +62,8 @@ pub(crate) struct Entry {
     pub revision: u64,
     /// 工具块（`kind` 为 [`EntryKind::Tool`] 时）。
     pub tool: Option<Box<tools::Tool>>,
+    /// 这一轮用的时间：记在一轮的最后一段回答上，下面画一行「用时 · 复制」。
+    pub took: Option<std::time::Duration>,
 }
 
 /// 对话里一段的种类。
@@ -122,6 +126,8 @@ pub(crate) enum ChatHit {
     Mention(usize),
     /// 拿掉第几个附件。
     Detach(usize),
+    /// 复制第几段所在这一轮的回答。
+    CopyAnswer(usize),
     /// 跟着编辑器的附件不再带上。
     DismissLive,
     /// 审批卡片上实际提供的答复。
@@ -284,6 +290,7 @@ impl ChatState {
             text: text.into(),
             revision: self.next_revision,
             tool: None,
+            took: None,
         });
     }
 
@@ -531,6 +538,7 @@ impl App {
             }
             ChatHit::Mention(index) => self.accept_agent_mention(index),
             ChatHit::Detach(index) => self.detach_agent(index),
+            ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),
             ChatHit::Approve(decision) => self.answer_agent_approval(decision),
             ChatHit::Choose(i) => self.choose_agent_option(i),
