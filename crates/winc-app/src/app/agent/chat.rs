@@ -15,6 +15,7 @@ mod attach;
 mod flow;
 mod footer;
 mod mention;
+mod menu_keys;
 mod models;
 mod options;
 mod paste;
@@ -562,6 +563,9 @@ impl App {
     ) {
         use winit::keyboard::{Key, NamedKey};
         let shift = self.pointer.modifiers.shift_key();
+        if !cmd && self.agent_menu_key(&event.logical_key) {
+            return;
+        }
         if event.logical_key == Key::Named(NamedKey::Escape) && self.close_agent_menu() {
             return;
         }

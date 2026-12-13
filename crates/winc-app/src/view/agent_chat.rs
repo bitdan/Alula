@@ -683,6 +683,7 @@ fn draw_menu_items(
     };
     let mut y = card.y + 4.0;
     for (index, item) in menu.items.iter().enumerate() {
+        let keyed = menu.cursor == Some(index);
         if item.separator {
             let line = (y + SEP_H / 2.0).round();
             frame.rect(Rect::new(card.x + 8.0, line, card.w - 16.0, 1.0), p.border);
@@ -693,7 +694,7 @@ fn draw_menu_items(
         }
         let row = Rect::new(card.x + 4.0, y, card.w - 8.0, row_h);
         y += row_h;
-        if row.contains(mx, my) || (item.submenu && open_sub) {
+        if row.contains(mx, my) || keyed || (item.submenu && open_sub) {
             frame.rounded(row, 4.0, p.hover);
         }
         let (name_base, detail_base) = if item.detail.is_empty() {

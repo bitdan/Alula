@@ -77,6 +77,8 @@ pub(crate) struct ChatMenu {
     pub note: String,
     /// 开着的二级菜单（思考强度），锚在弹出它的那一行上。
     pub sub: Option<Box<ChatMenu>>,
+    /// 键盘移到的那一项，见 `menu_keys`。
+    pub cursor: Option<usize>,
 }
 
 impl ChatState {
@@ -205,6 +207,7 @@ impl App {
                 empty,
                 note,
                 sub: None,
+                cursor: None,
             });
         }
         self.request_redraw();
@@ -261,6 +264,7 @@ impl App {
                 empty,
                 note: String::new(),
                 sub: None,
+                cursor: None,
             })),
             _ => None,
         };

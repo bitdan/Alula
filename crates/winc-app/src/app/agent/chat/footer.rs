@@ -92,7 +92,9 @@ mod tests {
         app.show_agent_chat_tab();
         app.agent.chat.push(EntryKind::User, "391 是质数吗");
         app.agent.chat.flow.begin_turn();
-        app.agent.chat.push(EntryKind::Agent, "不是，391 = 17 × 23。");
+        app.agent
+            .chat
+            .push(EntryKind::Agent, "不是，391 = 17 × 23。");
         app.agent_chat_event(winc_agent::chat::Event::TurnDone {
             status: "completed".into(),
             error: None,
