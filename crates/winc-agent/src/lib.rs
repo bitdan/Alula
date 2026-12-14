@@ -17,9 +17,9 @@
 //! 本 crate 不依赖界面：需要界面回答的工具调用排进队列（[`Server::try_recv`]），同时调用启动时给的
 //! 唤醒函数；界面线程处理后用 [`Server::reply`] 答复。每个连接一个线程，不使用异步运行时。
 
+pub mod carry;
 pub mod chat;
 pub(crate) mod claude;
-pub mod carry;
 pub(crate) mod codex;
 pub mod commands;
 pub mod launch;

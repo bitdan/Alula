@@ -153,7 +153,11 @@ fn opening_initializes_then_starts_a_thread() {
     assert!(sent[2].contains(r#""method":"thread/start""#));
     assert!(sent[2].contains(r#""cwd":"F:/w""#));
     assert!(sent[3].contains(r#""method":"model/list""#));
-    assert!(sent[4].contains(r#""id":0,"method":"skills/list""#), "{}", sent[4]);
+    assert!(
+        sent[4].contains(r#""id":0,"method":"skills/list""#),
+        "{}",
+        sent[4]
+    );
     assert!(sent[4].contains(r#""cwds":["F:/w"]"#));
     assert!(!sent.iter().any(|line| line.contains("jsonrpc")));
 }
