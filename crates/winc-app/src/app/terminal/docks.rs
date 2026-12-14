@@ -436,6 +436,7 @@ impl App {
             let state = self.terminal.dock_mut(dock);
             state.maximized = maximized;
             state.grow = grow;
+            self.remember_session();
         }
     }
 
@@ -453,6 +454,7 @@ impl App {
         self.save_config();
         self.terminal_position_changed();
         self.relayout();
+        self.remember_session();
         self.request_redraw();
     }
 
