@@ -589,6 +589,19 @@ pub fn git(frame: &mut Frame<'_>, center: (f32, f32), scale: f32, color: Color, 
     draw(frame, icon, center, extent, STROKE, color, clip);
 }
 
+/// 绘制「提交」图标，约 15×7：一条横线穿过一个圆环。`scale` 同 [`git`]。
+pub fn commit(frame: &mut Frame<'_>, center: (f32, f32), scale: f32, color: Color, clip: Rect) {
+    draw(
+        frame,
+        Icon::Commit,
+        center,
+        15.0 * scale,
+        STROKE,
+        color,
+        clip,
+    );
+}
+
 /// 绘制「回滚」图标，12×10：一道折返后指向左侧的箭头，表示撤回改动。
 pub fn rollback(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     let (icon, extent) = (Icon::Rollback, fit(10.0, 16.0));

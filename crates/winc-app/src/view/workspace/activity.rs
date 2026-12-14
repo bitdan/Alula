@@ -41,7 +41,7 @@ pub(in crate::view) fn draw_activity_bar(app: &App, frame: &mut Frame<'_>) {
         match view {
             SidebarView::Files => icons::files(frame, at, ICON, color, clip),
             SidebarView::Search => icons::search(frame, at, ICON, color, clip),
-            SidebarView::Commit => icons::git(frame, at, ICON, color, clip),
+            SidebarView::Commit => icons::commit(frame, at, ICON, color, clip),
         }
         if view == SidebarView::Commit && app.commit_count_text().is_some() {
             draw_dot(frame, p.accent, rect, base, clip);
@@ -99,7 +99,7 @@ pub(in crate::view) fn draw_activity_tools(app: &mut App, frame: &mut Frame<'_>)
         };
         match item {
             StatusItem::Terminal => icons::terminal(frame, center(rect), color, bar),
-            _ => icons::history(frame, center(rect), color, bar),
+            _ => icons::git(frame, center(rect), ICON, color, bar),
         }
         hits.push((rect, item));
     }
