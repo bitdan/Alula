@@ -1,11 +1,14 @@
 //! 聊天面板记下来的东西，重启 Winc 后还在：选的 Agent、各 Agent 的设置（权限模式、模型、思考
-//! 强度），以及每个目录上一次的会话（哪个 Agent、会话编号）。
+//! 强度），以及各目录的会话（哪个 Agent、会话编号、标题、最后什么时候用过）。
 //!
 //! 存在状态文件 `state.json` 旁边的 `agent-chat.json`（本机的路径，不随账户漫游）。读不出来就当
 //! 没有：用 Agent 自己的默认。
 //!
-//! 上一次的会话：打开面板时，对话是空的、这个目录记着会话，就续上它，已有的消息放回对话里；对话
-//! 还在（关掉标签又打开）时也续上同一个会话，Agent 才记得前面说过什么。点「新对话」就忘掉它。
+//! 会话的记录：一个目录可以有几段，都列在面板顶栏的会话菜单里，点了续上。打开一个目录、又没有
+//! 停放着的会话时，自动续上这个目录最近的一段（Agent 是现在选的那个时）。对话内容不另存，续上时
+//! 由 Agent 从它自己的会话文件里读。
+//!
+//! 旧版每个目录只记一段（`last`），读进来时转成记录；写的时候只写新的格式。
 
 use std::path::{Path, PathBuf};
 
@@ -15,10 +18,34 @@ use winc_config::Json;
 use super::Session;
 use crate::app::App;
 
+/// 现在写的格式。读到更新的版本时只读不写，免得旧版 Winc 把它覆盖成自己的格式。
+const VERSION: u64 = 2;
+
+/// 最多记这么多段会话，多了删最旧的。
+const LIMIT: usize = 200;
+
+#[cfg(test)]
+thread_local! {
+    /// 测试里存放的文件；没设时不读不写，免得碰到真的记录。
+    static TEST_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 /// 存放的文件。
+#[cfg(not(test))]
 fn file() -> Option<PathBuf> {
     let state = winc_config::state_path()?;
     Some(state.parent()?.join("agent-chat.json"))
+}
+
+#[cfg(test)]
+fn file() -> Option<PathBuf> {
+    TEST_FILE.with(|f| f.borrow().clone())
+}
+
+/// 测试里把记录放到 `path`（`None` 时不读不写）。
+#[cfg(test)]
+pub(crate) fn use_file_for_test(path: Option<PathBuf>) {
+    TEST_FILE.with(|f| *f.borrow_mut() = path);
 }
 
 fn key(backend: Backend) -> &'static str {
@@ -32,6 +59,20 @@ fn backend_of(key: &str) -> Option<Backend> {
     Backend::ALL.into_iter().find(|b| self::key(*b) == key)
 }
 
+/// 一段会话的记录。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Record {
+    /// 会话的目录（作为键的写法，见 [`dir_key`]）。
+    pub dir: String,
+    pub backend: Backend,
+    /// Agent 的会话编号。
+    pub session: String,
+    /// 标题：第一个问题的第一行；不知道时为空。
+    pub title: String,
+    /// 最后用过的时刻（Unix 秒）；旧格式转来的为 0。
+    pub updated: u64,
+}
+
 /// 记下来的全部内容。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Saved {
@@ -39,12 +80,11 @@ pub(crate) struct Saved {
     pub backend: Option<Backend>,
     /// 各 Agent 的设置。
     pub settings: Vec<(Backend, Settings)>,
-    /// 各目录上一次的会话：目录、Agent、会话编号。
-    pub last: Vec<(String, Backend, String)>,
+    /// 各目录的会话，最近用过的在前。
+    pub sessions: Vec<Record>,
+    /// 文件是更新的版本写的：不写回去。
+    pub newer: bool,
 }
-
-/// 各目录最多记这么多个。
-const LAST_LIMIT: usize = 50;
 
 impl Saved {
     fn to_json(&self) -> Json {
@@ -60,24 +100,28 @@ impl Saved {
                 (key(*b).to_owned(), value)
             })
             .collect::<Vec<_>>();
-        let last = (self.last.iter())
-            .map(|(dir, b, id)| {
+        let sessions = (self.sessions.iter())
+            .map(|r| {
                 Json::object([
-                    ("dir", text(dir)),
-                    ("backend", text(key(*b))),
-                    ("session", text(id)),
+                    ("dir", text(&r.dir)),
+                    ("backend", text(key(r.backend))),
+                    ("session", text(&r.session)),
+                    ("title", text(&r.title)),
+                    ("updated", Json::Number(r.updated as f64)),
                 ])
             })
             .collect();
         Json::object([
+            ("version", Json::Number(VERSION as f64)),
             ("backend", self.backend.map_or(Json::Null, |b| text(key(b)))),
             ("settings", Json::object(settings)),
-            ("last", Json::Array(last)),
+            ("sessions", Json::Array(sessions)),
         ])
     }
 
     fn from_json(json: &Json) -> Self {
         let text = |j: &Json, k: &str| j.get(k).and_then(Json::as_str).map(str::to_owned);
+        let list = |k: &str| json.get(k).and_then(Json::as_array).unwrap_or(&[]);
         let backend = text(json, "backend").and_then(|k| backend_of(&k));
         let settings = (Backend::ALL.into_iter())
             .filter_map(|b| {
@@ -90,20 +134,26 @@ impl Saved {
                 Some((b, settings))
             })
             .collect();
-        let last = (json
-            .get("last")
-            .and_then(Json::as_array)
-            .unwrap_or(&[])
-            .iter())
-        .filter_map(|l| {
-            let backend = backend_of(&text(l, "backend")?)?;
-            Some((text(l, "dir")?, backend, text(l, "session")?))
-        })
-        .collect();
+        let record = |r: &Json| {
+            Some(Record {
+                dir: text(r, "dir")?,
+                backend: backend_of(&text(r, "backend")?)?,
+                session: text(r, "session")?,
+                title: text(r, "title").unwrap_or_default(),
+                updated: r.get("updated").and_then(Json::as_number).unwrap_or(0.0) as u64,
+            })
+        };
+        let mut sessions: Vec<Record> = list("sessions").iter().filter_map(record).collect();
+        // 旧格式：每个目录一段，没有标题和时刻。
+        if json.get("sessions").is_none() {
+            sessions = list("last").iter().filter_map(record).collect();
+        }
+        let version = json.get("version").and_then(Json::as_number).unwrap_or(1.0);
         Saved {
             backend,
             settings,
-            last,
+            sessions,
+            newer: version > VERSION as f64,
         }
     }
 
@@ -119,13 +169,13 @@ impl Saved {
             .unwrap_or_default()
     }
 
-    /// 写下来；写不进去就算了。
+    /// 写下来；写不进去、或文件是更新的版本写的就算了。
     #[allow(
         clippy::disallowed_methods,
         reason = "只访问本机：状态文件在本机的用户目录里"
     )]
     fn store(&self) {
-        let Some(path) = file() else {
+        let Some(path) = file().filter(|_| !self.newer) else {
             return;
         };
         if let Some(dir) = path.parent() {
@@ -134,28 +184,63 @@ impl Saved {
         let _ = std::fs::write(path, self.to_json().compact());
     }
 
-    /// 目录 `dir` 上一次的会话。
-    pub(crate) fn last_session(&self, dir: &str) -> Option<(Backend, String)> {
-        (self.last.iter())
-            .find(|(d, _, _)| d == dir)
-            .map(|(_, b, id)| (*b, id.clone()))
+    /// 目录 `dir` 的会话，最近用过的在前。
+    pub(crate) fn sessions_in<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = &'a Record> {
+        self.sessions.iter().filter(move |r| r.dir == dir)
     }
 
-    /// 记下（`session` 为 `None` 时忘掉）目录 `dir` 上一次的会话；最近的放最前。
-    fn set_last(&mut self, dir: &str, session: Option<(Backend, String)>) {
-        self.last.retain(|(d, _, _)| d != dir);
-        if let Some((backend, id)) = session {
-            self.last.insert(0, (dir.to_owned(), backend, id));
-            self.last.truncate(LAST_LIMIT);
+    /// 记下 `record`，放到最前；它接替了会话 `replaces` 时一起去掉那一条。标题空着时沿用原来的。
+    fn put(&mut self, mut record: Record, replaces: Option<&str>) {
+        let same = |r: &Record, id: &str| r.backend == record.backend && r.session == id;
+        let old = (self.sessions.iter())
+            .position(|r| same(r, &record.session) || replaces.is_some_and(|id| same(r, id)));
+        if let Some(old) = old.map(|at| self.sessions.remove(at))
+            && record.title.is_empty()
+        {
+            record.title = old.title;
         }
+        self.sessions
+            .retain(|r| !(same(r, &record.session) || replaces.is_some_and(|id| same(r, id))));
+        self.sessions.insert(0, record);
+        self.sessions.truncate(LIMIT);
+    }
+
+    /// 忘掉 `backend` 的会话 `id`。
+    fn drop_session(&mut self, backend: Backend, id: &str) {
+        self.sessions
+            .retain(|r| !(r.backend == backend && r.session == id));
     }
 }
 
-/// 记下（`session` 为 `None` 时忘掉）目录 `dir` 上一次的会话，别的选择不动。
-pub(crate) fn remember(dir: &Path, session: Option<(Backend, String)>) {
+/// 记下会话 `session`（它有 Agent 的会话编号时）；它接替了 Agent 的会话 `replaces` 时换掉那一条。
+pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
+    let Some(id) = session.session.clone() else {
+        return;
+    };
     let mut saved = Saved::load();
-    saved.set_last(&dir_key(dir), session);
+    let record = Record {
+        dir: dir_key(&session.dir),
+        backend: session.backend,
+        session: id,
+        title: session.title().unwrap_or_default(),
+        updated: now(),
+    };
+    saved.put(record, replaces);
     saved.store();
+}
+
+/// 忘掉 `backend` 的会话 `id`（续不上了）。
+pub(crate) fn forget(backend: Backend, id: &str) {
+    let mut saved = Saved::load();
+    saved.drop_session(backend, id);
+    saved.store();
+}
+
+/// 现在的 Unix 秒。
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 impl Session {
@@ -169,8 +254,8 @@ impl Session {
         }
     }
 
-    /// 现在的选择，连同各目录上一次的会话（从 `saved` 来）。
-    fn to_saved(&self, saved: &Saved) -> Saved {
+    /// 现在的选择，连同各会话的记录（从 `saved` 来）。
+    fn to_saved(&self, saved: Saved) -> Saved {
         let mut settings: Vec<(Backend, Settings)> = (self.settings.iter())
             .map(|(b, s)| (*b, s.clone()))
             .collect();
@@ -178,7 +263,7 @@ impl Session {
         Saved {
             backend: Some(self.backend),
             settings,
-            last: saved.last.clone(),
+            ..saved
         }
     }
 }
@@ -200,26 +285,24 @@ impl App {
         if !chat.saved_loaded {
             return;
         }
-        chat.to_saved(&Saved::load()).store();
+        chat.to_saved(Saved::load()).store();
     }
 
-    /// 记下（`session` 为 `None` 时忘掉）这个目录上一次的会话。
-    pub(super) fn save_agent_session(&self, session: Option<(Backend, String)>) {
-        let mut saved = Saved::load();
-        saved.set_last(&dir_key(&self.agent.chat.dir), session);
-        self.agent.chat.to_saved(&saved).store();
-    }
-
-    /// 这个目录上一次的会话，Agent 是现在选的那个时。
-    pub(super) fn saved_agent_session(&self) -> Option<String> {
+    /// 这个目录最近的一段会话，Agent 是现在选的那个、又没有正开着时。
+    pub(super) fn latest_agent_record(&self) -> Option<String> {
         let saved = Saved::load();
-        let (backend, id) = saved.last_session(&dir_key(&self.agent_cwd()))?;
-        (backend == self.agent.chat.backend).then_some(id)
+        let dir = dir_key(&self.agent_cwd());
+        let backend = self.agent.chat.backend;
+        let hub = self.link.shared.agents.borrow();
+        (saved.sessions_in(&dir))
+            .filter(|r| r.backend == backend && !hub.has_agent_session(backend, &r.session))
+            .map(|r| r.session.clone())
+            .next()
     }
 }
 
 /// 目录作为键的写法。
-fn dir_key(dir: &Path) -> String {
+pub(crate) fn dir_key(dir: &Path) -> String {
     dir.to_string_lossy().into_owned()
 }
 
@@ -227,8 +310,18 @@ fn dir_key(dir: &Path) -> String {
 mod tests {
     use super::*;
 
+    fn record(dir: &str, session: &str, title: &str) -> Record {
+        Record {
+            dir: dir.into(),
+            backend: Backend::Claude,
+            session: session.into(),
+            title: title.into(),
+            updated: 7,
+        }
+    }
+
     #[test]
-    fn saved_choices_round_trip_and_the_latest_session_comes_first() {
+    fn saved_choices_and_sessions_round_trip_with_the_latest_first() {
         let mut saved = Saved {
             backend: Some(Backend::Codex),
             settings: vec![(
@@ -239,19 +332,67 @@ mod tests {
                     effort: Some("high".into()),
                 },
             )],
-            last: Vec::new(),
+            ..Saved::default()
         };
-        saved.set_last("F:/a", Some((Backend::Claude, "1".into())));
-        saved.set_last("F:/b", Some((Backend::Codex, "2".into())));
-        saved.set_last("F:/a", Some((Backend::Claude, "3".into())));
-        assert_eq!(saved.last[0], ("F:/a".into(), Backend::Claude, "3".into()));
-        assert_eq!(saved.last.len(), 2);
+        saved.put(record("F:/a", "1", "一"), None);
+        saved.put(record("F:/b", "2", "二"), None);
+        saved.put(record("F:/a", "3", "三"), None);
+        // 再用一次：挪到最前，标题空着时沿用原来的。
+        saved.put(record("F:/a", "1", ""), None);
+        let ids = |s: &Saved, dir: &str| -> Vec<String> {
+            s.sessions_in(dir).map(|r| r.session.clone()).collect()
+        };
+        assert_eq!(ids(&saved, "F:/a"), ["1", "3"]);
+        assert_eq!(saved.sessions[0].title, "一");
         assert_eq!(Saved::from_json(&saved.to_json()), saved);
-        saved.set_last("F:/a", None);
-        assert_eq!(saved.last_session("F:/a"), None);
-        assert_eq!(
-            saved.last_session("F:/b"),
-            Some((Backend::Codex, "2".into()))
-        );
+
+        // Agent 换了会话编号：接替原来那条，不留两条。
+        saved.put(record("F:/a", "4", ""), Some("3"));
+        assert_eq!(ids(&saved, "F:/a"), ["4", "1"]);
+        assert_eq!(saved.sessions[0].title, "三");
+        saved.drop_session(Backend::Claude, "1");
+        assert_eq!(ids(&saved, "F:/a"), ["4"]);
+    }
+
+    #[test]
+    fn the_old_one_session_per_folder_format_is_migrated() {
+        let old = r#"{"backend":"claude","settings":{},"last":[
+            {"dir":"F:/a","backend":"codex","session":"x"},
+            {"dir":"F:/b","backend":"claude","session":"y"}]}"#;
+        let saved = Saved::from_json(&Json::parse(old).unwrap());
+        assert_eq!(saved.sessions.len(), 2);
+        assert_eq!(saved.sessions[0].backend, Backend::Codex);
+        assert_eq!(saved.sessions[1].session, "y");
+        assert!(!saved.newer);
+        // 写回去是新格式，读回来不变。
+        let json = saved.to_json();
+        assert!(json.get("last").is_none());
+        assert_eq!(Saved::from_json(&json), saved);
+    }
+
+    #[test]
+    fn a_file_from_a_newer_version_is_read_but_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-chat.json");
+        let newer = r#"{"version":99,"backend":"codex","sessions":[
+            {"dir":"F:/a","backend":"claude","session":"x","title":"t","updated":5,"more":1}]}"#;
+        std::fs::write(&path, newer).unwrap();
+        use_file_for_test(Some(path.clone()));
+        let saved = Saved::load();
+        assert!(saved.newer);
+        assert_eq!(saved.sessions_in("F:/a").count(), 1);
+        forget(Backend::Claude, "x");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+        use_file_for_test(None);
+    }
+
+    #[test]
+    fn sessions_are_kept_up_to_the_limit() {
+        let mut saved = Saved::default();
+        for i in 0..LIMIT + 5 {
+            saved.put(record("F:/a", &i.to_string(), ""), None);
+        }
+        assert_eq!(saved.sessions.len(), LIMIT);
+        assert_eq!(saved.sessions[0].session, (LIMIT + 4).to_string());
     }
 }

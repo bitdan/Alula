@@ -9,7 +9,7 @@ use winc_agent::chat::{
 };
 
 /// 在目录 `dir` 里放一个假的 `claude`：启动约 1 秒后答「one」，再过约 2 秒答「two」，然后一直不退出。
-fn fake_claude(dir: &Path) -> PathBuf {
+pub(in crate::app::agent) fn fake_claude(dir: &Path) -> PathBuf {
     let text = |text: &str| {
         format!(
             r#"{{"type":"stream_event","event":{{"type":"content_block_start","content_block":{{"type":"text"}}}}}}
@@ -56,7 +56,7 @@ fn fake_claude(dir: &Path) -> PathBuf {
 }
 
 /// 让窗口的会话接上假的 `claude`，排好两条消息，第一条已经发出。
-fn start_two_turns(app: &mut App, dir: &Path) {
+pub(in crate::app::agent) fn start_two_turns(app: &mut App, dir: &Path) {
     let program = fake_claude(dir);
     let settings = Settings::default();
     let chat = Chat::start(Backend::Claude, dir, &settings, None, Some(&program), || {});
@@ -69,13 +69,13 @@ fn start_two_turns(app: &mut App, dir: &Path) {
     assert!(session.send_waiting());
 }
 
-fn opened(dir: &Path) -> App {
+pub(in crate::app::agent) fn opened(dir: &Path) -> App {
     let mut app = blank_app(false);
     app.open_folder_now(dir);
     app
 }
 
-fn says(session: &Session) -> Vec<(EntryKind, String)> {
+pub(in crate::app::agent) fn says(session: &Session) -> Vec<(EntryKind, String)> {
     (session.entries.iter())
         .filter(|e| matches!(e.kind, EntryKind::User | EntryKind::Agent))
         .map(|e| (e.kind, e.text.clone()))

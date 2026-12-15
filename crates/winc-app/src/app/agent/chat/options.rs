@@ -30,6 +30,10 @@ pub(crate) enum MenuKind {
     More,
     /// 顶栏的历史会话。
     History,
+    /// 顶栏标题：本目录的会话，见 `switch`。
+    Sessions,
+    /// 输入框左下角的「＋」，见 `add`。
+    Add,
 }
 
 /// 菜单里的一项。
@@ -200,6 +204,9 @@ impl App {
             if kind == MenuKind::History {
                 self.list_agent_sessions();
             }
+            if kind == MenuKind::Sessions {
+                self.load_agent_records();
+            }
             let (items, empty) = self.agent_menu_items(kind);
             let note = self.agent_menu_note(kind);
             self.agent.view.menu = Some(ChatMenu {
@@ -212,6 +219,7 @@ impl App {
                 cursor: None,
                 query: String::new(),
             });
+            self.store_agent_switches();
         }
         self.request_redraw();
     }
@@ -236,6 +244,7 @@ impl App {
                 open.empty = empty;
             }
         }
+        self.store_agent_switches();
     }
 
     /// 菜单 `kind` 底下的说明：模型列表还是上次记下的时，注明正在向 Agent 要最新的。
@@ -351,6 +360,11 @@ impl App {
                 (items, t!("agent-chat-no-efforts").to_owned())
             }
             MenuKind::More => (chat.more_items(), String::new()),
+            MenuKind::Sessions => {
+                let records = &self.agent.view.records;
+                (self.agent_session_menu(records).0, String::new())
+            }
+            MenuKind::Add => (super::add::add_items(), String::new()),
             MenuKind::History => {
                 let query = self.agent.view.history_query();
                 let all = self.agent.view.session_items();
@@ -458,6 +472,14 @@ impl App {
             }
             MenuKind::History => {
                 self.resume_agent_session(index);
+                return;
+            }
+            MenuKind::Sessions => {
+                self.switch_agent_session(index);
+                return;
+            }
+            MenuKind::Add => {
+                self.pick_add_item(index);
                 return;
             }
         }

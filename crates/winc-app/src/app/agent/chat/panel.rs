@@ -58,6 +58,10 @@ pub(crate) struct ChatView {
     pub runs: Vec<ChatRun>,
     /// 折好的行的缓存，归绘制代码管。
     pub layout: crate::view::agent_chat::LayoutCache,
+    /// 会话菜单开着时本目录的记录，打开菜单时读出来。
+    pub records: Vec<super::saved::Record>,
+    /// 会话菜单各项点了换到哪里。
+    pub switches: Vec<super::switch::SwitchTo>,
 }
 
 impl Default for ChatView {
@@ -86,6 +90,8 @@ impl Default for ChatView {
             sel: None,
             runs: Vec::new(),
             layout: Default::default(),
+            records: Vec::new(),
+            switches: Vec::new(),
         }
     }
 }

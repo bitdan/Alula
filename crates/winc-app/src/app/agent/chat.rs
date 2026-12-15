@@ -11,6 +11,7 @@
 //! 第一次提问时才启动 Agent 的进程，跟着设置 `agent.enabled`：关掉时停下。
 
 mod activity;
+mod add;
 mod attach;
 mod flow;
 mod footer;
@@ -27,18 +28,20 @@ mod saved;
 mod select;
 mod session;
 mod status;
+mod switch;
 mod tips;
 mod tools;
 
+pub(crate) use add::attach_title;
 pub(crate) use attach::Attachment;
 pub(crate) use footer::took_text;
 pub(crate) use mention::MENTION_ROWS;
 pub(crate) use options::{ChatMenu, MenuKind, mode_label};
 pub(crate) use panel::ChatView;
 pub(crate) use question::Asking;
-pub(crate) use saved::remember;
+pub(crate) use saved::{forget, remember};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
-pub(crate) use session::{Effect, Session};
+pub(crate) use session::{Effect, Restore, Session};
 pub(crate) use status::{AgentRun, Strip};
 pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
@@ -189,11 +192,13 @@ impl App {
         if !self.agent.chat.models_fresh {
             self.agent.chat.load_cached_models();
         }
-        // 对话是空的：续上这个目录上一次的会话（没有时另起）。
-        let resume = if self.agent.chat.entries.is_empty() {
-            self.saved_agent_session()
-        } else {
-            None
+        // 对话是空的：续上记下来的会话（见 `Restore`；没有时另起）。
+        let restore = std::mem::replace(&mut self.agent.chat.restore, Restore::Nothing);
+        let resume = match restore {
+            _ if !self.agent.chat.entries.is_empty() => None,
+            Restore::Latest => self.latest_agent_record(),
+            Restore::Id(id) => Some(id),
+            Restore::Nothing => None,
         };
         self.start_agent_chat(resume.as_deref());
     }
@@ -273,7 +278,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 新对话：停下会话，清空对话。
+    /// 在这段会话里从头开始：停下 Agent，清空对话（记录留着，会话菜单里还能续上原来的）。
     fn new_agent_chat(&mut self) {
         let chat = &mut self.agent.chat;
         chat.stop();
@@ -284,7 +289,6 @@ impl App {
         view.sel = None;
         view.scroll = 0.0;
         view.follow = true;
-        self.save_agent_session(None);
         self.request_redraw();
     }
 
@@ -349,7 +353,7 @@ impl App {
                 }
             }
             ChatHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
-            ChatHit::New => self.new_agent_chat(),
+            ChatHit::New => self.new_agent_session(),
             ChatHit::Toggle(index) => self.toggle_agent_tool(index),
             ChatHit::Diff(index) => self.open_agent_tool_diff(index),
             ChatHit::Changes => self.toggle_agent_strip(Strip::Changes),
@@ -562,7 +566,8 @@ impl App {
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),
                 Effect::Sessions(list) => self.agent_sessions_listed(list),
-                Effect::Remember(session) => self.save_agent_session(session),
+                Effect::Remember(old) => remember(&self.agent.chat, old.as_deref()),
+                Effect::Forget(backend, id) => forget(backend, &id),
             }
         }
         self.request_redraw();
@@ -579,6 +584,7 @@ impl App {
         if !self.agent.chat.flow.waiting.is_empty() {
             self.flush_agent_queue();
         }
+        self.refresh_agent_sessions_menu();
         self.request_redraw();
     }
 

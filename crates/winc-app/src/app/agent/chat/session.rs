@@ -32,6 +32,10 @@ pub(crate) struct Session {
     pub(in crate::app::agent) draft: Option<Draft>,
     /// 从什么时候起闲着没人看，见 `hub`。
     pub(in crate::app::agent) idle_since: Option<Instant>,
+    /// 第一次启动 Agent 时续上哪段记下来的会话。
+    pub(in crate::app::agent) restore: Restore,
+    /// 记录里的标题：续上的对话还没读回来时显示它。
+    pub(in crate::app::agent) saved_title: Option<String>,
     pub flow: flow::Flow,
     /// 对话。
     pub entries: Vec<Entry>,
@@ -82,6 +86,8 @@ impl Default for Session {
             dir: PathBuf::new(),
             draft: None,
             idle_since: None,
+            restore: Restore::Latest,
+            saved_title: None,
             flow: flow::Flow::default(),
             entries: Vec::new(),
             approvals: VecDeque::new(),
@@ -106,6 +112,17 @@ impl Default for Session {
     }
 }
 
+/// 会话第一次启动 Agent 时续上哪段记下来的会话。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Restore {
+    /// 这个目录最近的一段（Agent 是选的那个时）：窗口打开一个目录时的会话。
+    Latest,
+    /// 会话菜单里选的那段。
+    Id(String),
+    /// 不续：点「＋」新开的，或者已经启动过。
+    Nothing,
+}
+
 /// 处理一个事件之后要窗口做的事。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Effect {
@@ -119,8 +136,10 @@ pub(crate) enum Effect {
     ModelsChanged,
     /// 历史会话的列表到了。
     Sessions(Vec<SessionInfo>),
-    /// 记下（`None` 是忘掉）这个目录上一次的会话。
-    Remember(Option<(Backend, String)>),
+    /// 记下这段会话（标题、最后用过的时刻）；它接替了 Agent 的另一个会话时带着那个编号。
+    Remember(Option<String>),
+    /// Agent 的这个会话续不上了：忘掉它。
+    Forget(Backend, String),
 }
 
 impl Session {
@@ -133,6 +152,16 @@ impl Session {
             saved_loaded: self.saved_loaded,
             ..Self::default()
         }
+    }
+
+    /// 标题：第一个问题的第一行；还没问过时为记录里的标题。
+    pub(crate) fn title(&self) -> Option<String> {
+        (self.entries.iter())
+            .find(|e| e.kind == EntryKind::User)
+            .and_then(|e| e.text.lines().next())
+            .map(str::to_owned)
+            .or_else(|| self.saved_title.clone())
+            .filter(|t| !t.trim().is_empty())
     }
 
     /// 取走 Agent 送来、还没处理的事件。
@@ -312,6 +341,10 @@ impl Session {
                     ),
                     _ => {}
                 }
+                // 标题和最后用过的时刻。
+                if self.session.is_some() {
+                    effects.push(Effect::Remember(None));
+                }
             }
             Event::Retrying(error) => {
                 let agent = self.backend.name();
@@ -337,15 +370,20 @@ impl Session {
             }
             Event::History(_) => {}
             Event::Session(id) => {
-                self.session = Some(id.clone());
-                effects.push(Effect::Remember(Some((self.backend, id))));
+                // 续上的会话换了编号：记录接替原来那条。
+                let old = (self.session.replace(id.clone()))
+                    .or_else(|| self.flow.resume.clone())
+                    .filter(|old| *old != id);
+                effects.push(Effect::Remember(old));
             }
             Event::Exited(error) => {
                 self.flow.failed = self.flow.opening;
                 // 还没建立会话就退出了（例如要续上的会话已经不在）：忘掉记下的会话，免得每次打开
                 // 面板都续不上。
-                if self.session.is_none() {
-                    effects.push(Effect::Remember(None));
+                if self.session.is_none()
+                    && let Some(id) = self.flow.resume.clone()
+                {
+                    effects.push(Effect::Forget(self.backend, id));
                 }
                 let agent = self.backend.name();
                 self.stop();
@@ -422,15 +460,12 @@ mod tests {
         assert!(chat.busy());
         assert!(chat.apply(Event::Text("好".into())).is_empty());
         let id = Event::Session("s1".into());
-        assert_eq!(
-            chat.apply(id),
-            [Effect::Remember(Some((Backend::Claude, "s1".into())))]
-        );
+        assert_eq!(chat.apply(id), [Effect::Remember(None)]);
         let done = Event::TurnDone {
             status: "completed".into(),
             error: None,
         };
-        assert!(chat.apply(done).is_empty());
+        assert_eq!(chat.apply(done), [Effect::Remember(None)]);
         assert!(!chat.busy());
         assert_eq!(chat.entries[0].text, "好");
         assert!(chat.entries[0].took.is_some());
@@ -441,10 +476,33 @@ mod tests {
     #[test]
     fn an_agent_that_exits_before_opening_a_session_is_forgotten() {
         let mut chat = Session::default();
-        assert_eq!(chat.apply(Event::Exited(None)), [Effect::Remember(None)]);
+        assert!(chat.apply(Event::Exited(None)).is_empty(), "没有要续的");
+        chat.flow.resume = Some("old".into());
+        let forget = Effect::Forget(Backend::Claude, "old".into());
+        assert_eq!(chat.apply(Event::Exited(None)), [forget]);
         chat.session = Some("s1".into());
         assert!(chat.apply(Event::Exited(None)).is_empty());
         assert_eq!(chat.session.as_deref(), Some("s1"), "can be resumed");
+    }
+
+    #[test]
+    fn a_resumed_session_that_gets_a_new_id_replaces_its_record() {
+        let mut chat = Session::default();
+        chat.flow.resume = Some("old".into());
+        let replaced = chat.apply(Event::Session("new".into()));
+        assert_eq!(replaced, [Effect::Remember(Some("old".into()))]);
+        let again = chat.apply(Event::Session("new".into()));
+        assert_eq!(again, [Effect::Remember(None)]);
+    }
+
+    #[test]
+    fn the_title_is_the_first_question_or_the_saved_one() {
+        let mut chat = Session::default();
+        assert_eq!(chat.title(), None);
+        chat.saved_title = Some("记下的".into());
+        assert_eq!(chat.title().as_deref(), Some("记下的"));
+        chat.push(EntryKind::User, "第一行\n第二行");
+        assert_eq!(chat.title().as_deref(), Some("第一行"));
     }
 
     #[test]

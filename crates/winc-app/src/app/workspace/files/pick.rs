@@ -56,6 +56,11 @@ pub enum Pick {
     DevelopmentPluginFolder,
     /// 安装插件压缩包。
     PluginArchive,
+    /// Agent 聊天输入框的「＋」：选文件（`folder` 为假）或文件夹作为附件。
+    AgentAttach {
+        /// 选文件夹。
+        folder: bool,
+    },
     /// 插件运行时输入选择已有文件。
     PluginInputFile {
         /// 选中的路径填入的位置。
@@ -100,6 +105,7 @@ impl Pick {
                 | Pick::AddFolder
                 | Pick::Download(_)
                 | Pick::PluginInputFolder { .. }
+                | Pick::AgentAttach { folder: true }
         )
     }
 }
@@ -124,6 +130,7 @@ impl App {
                 (name, dir)
             }
             Pick::FolderOf(dir) => (String::new(), Some(dir.clone())),
+            Pick::AgentAttach { .. } => (String::new(), self.editor.root().map(Path::to_path_buf)),
             Pick::KeyFile => (String::new(), crate::app::remote::key_dir()),
             Pick::SaveProject => self.project_save_place(),
             Pick::ExportSettings => (EXPORTED_SETTINGS.to_owned(), None),
@@ -163,6 +170,11 @@ impl App {
             let panel = match &kind {
                 Pick::Open | Pick::BackgroundImage | Pick::KeyFile => Panel::Open {
                     files: true,
+                    dir: dir.as_deref(),
+                    types: &[],
+                },
+                Pick::AgentAttach { folder } => Panel::Open {
+                    files: !folder,
                     dir: dir.as_deref(),
                     types: &[],
                 },
@@ -262,6 +274,14 @@ impl App {
                         types: None,
                     },
                     t!("settings-plugin-input-choose-folder"),
+                ),
+                Pick::AgentAttach { folder } => (
+                    Choose::Open {
+                        directory: *folder,
+                        dir: dir.as_deref(),
+                        types: None,
+                    },
+                    crate::app::agent::chat::attach_title(*folder),
                 ),
                 Pick::PluginInputSaveFile { .. } => (
                     Choose::Save {
@@ -410,6 +430,7 @@ impl App {
                 Pick::PluginInputFile { .. } => t!("settings-plugin-input-choose-file"),
                 Pick::PluginInputFolder { .. } => t!("settings-plugin-input-choose-folder"),
                 Pick::PluginInputSaveFile { .. } => t!("settings-plugin-input-save-file"),
+                Pick::AgentAttach { folder } => crate::app::agent::chat::attach_title(*folder),
             };
             // 对话框标题不带省略号；打开前先在界面线程防重入并禁用主窗口，避免重复弹窗竞态。
             let mut dialog = rfd::FileDialog::new().set_title(title.trim_end_matches('…'));
@@ -472,7 +493,8 @@ impl App {
                     | Pick::PluginArchive
                     | Pick::ImportSettings
                     | Pick::ImportKeymapFile
-                    | Pick::PluginInputFile { .. } => dialog.pick_file(),
+                    | Pick::PluginInputFile { .. }
+                    | Pick::AgentAttach { folder: false } => dialog.pick_file(),
                     Pick::OpenFolder
                     | Pick::PluginFolder
                     | Pick::DevelopmentPluginFolder
@@ -481,7 +503,8 @@ impl App {
                     | Pick::WorktreeFolder
                     | Pick::AddFolder
                     | Pick::Download(_)
-                    | Pick::PluginInputFolder { .. } => dialog.pick_folder(),
+                    | Pick::PluginInputFolder { .. }
+                    | Pick::AgentAttach { folder: true } => dialog.pick_folder(),
                     Pick::SaveAs(_)
                     | Pick::SaveProject
                     | Pick::ExportSettings
@@ -551,7 +574,8 @@ impl App {
             | Pick::ImportKeymapFile
             | Pick::PluginInputFile { .. }
             | Pick::PluginInputFolder { .. }
-            | Pick::PluginInputSaveFile { .. } => None,
+            | Pick::PluginInputSaveFile { .. }
+            | Pick::AgentAttach { .. } => None,
         };
 
         let Some(path) = path else { return };
@@ -573,6 +597,7 @@ impl App {
             Pick::PluginArchive => self.prepare_plugin(path, true),
             Pick::ImportSettings => self.import_settings(&path),
             Pick::ImportKeymapFile => self.import_keymap_file(&path),
+            Pick::AgentAttach { .. } => self.agent_attach_picked(path),
             Pick::PluginInputFile { field, .. }
             | Pick::PluginInputFolder { field, .. }
             | Pick::PluginInputSaveFile { field, .. } => match field {

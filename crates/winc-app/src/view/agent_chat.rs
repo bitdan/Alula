@@ -8,7 +8,7 @@ use winc_agent::chat::{Approval, ApprovalKind, Decision, Remember};
 use winc_i18n::t;
 
 use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
-use super::{field_box, ui_text_small};
+use super::ui_text_small;
 use crate::app::agent::chat::{
     ChatHit, ChatMenu, Entry, EntryKind, MenuKind, approval_text, mode_label,
 };
@@ -317,17 +317,35 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         &mut hits,
     );
 
-    // 底下的输入框：先按宽度折行，框高随行数，最多 `INPUT_ROWS` 行。
+    // 底下的输入框（同 Claude 的样子）：附件标签在框里最上面，接着是文字，最底下一行左边「＋」、
+    // 右边发送；Agent、模型、权限模式在框下面。先按宽度折行，框高随行数，最多 `INPUT_ROWS` 行。
     let focused = app.focus == Focus::AgentInput;
     let box_w = area.w - 2.0 * PAD;
-    let text_w = box_w - 16.0;
+    let text_w = box_w - 20.0;
+    let chips = layout_chips(app, frame, box_w - 16.0);
+    let chips_h = chips.height();
     let mut field = std::mem::take(&mut app.agent.view.input);
     let wrap_info = wrap_area_field(app, frame, text_w, &mut field, focused);
     let rows = (wrap_info.lines() as f32).clamp(2.0, INPUT_ROWS);
-    let box_h = rows * AREA_LINE + 14.0 + TOOLBAR;
-    let input = Rect::new(area.x + PAD, area.bottom() - PAD - box_h, box_w, box_h);
-    field_box(app, frame, input, p.editor_bg, focused, false);
-    let text_area = Rect::new(input.x + 8.0, input.y + 7.0, text_w, rows * AREA_LINE);
+    let box_h = chips_h + rows * AREA_LINE + 16.0 + TOOLBAR;
+    let options = Rect::new(area.x + PAD, area.bottom() - 6.0 - OPTIONS, box_w, OPTIONS);
+    let input = Rect::new(area.x + PAD, options.y - 2.0 - box_h, box_w, box_h);
+    let ring = if focused { p.accent } else { p.border };
+    frame.rounded(input.inset(-1.0, -1.0), INPUT_RADIUS + 1.0, ring);
+    frame.rounded(input, INPUT_RADIUS, p.editor_bg);
+    draw_chips(
+        app,
+        frame,
+        &chips,
+        (input.x + 8.0, input.y + 8.0),
+        &mut hits,
+    );
+    let text_area = Rect::new(
+        input.x + 10.0,
+        input.y + 8.0 + chips_h,
+        text_w,
+        rows * AREA_LINE,
+    );
     let codex = app.agent.chat.backend == winc_agent::chat::Backend::Codex;
     let placeholder = if app.agent.chat.busy() && app.agent.chat.questions.is_empty() {
         if codex {
@@ -358,10 +376,8 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     }
     let toolbar = Rect::new(input.x, input.bottom() - TOOLBAR, input.w, TOOLBAR);
     draw_toolbar(app, frame, toolbar, &mut hits);
+    draw_options(app, frame, options, &mut hits);
     let mut bottom = input.y - 6.0;
-
-    // 附件标签。
-    bottom = draw_attachments(app, frame, (area, bottom), &mut hits);
     bottom = draw_actions(app, frame, area, bottom, &mut hits);
 
     // 状态条：计划、子代理、改动；展开的一项画在它上方。
@@ -479,7 +495,7 @@ fn draw_actions(
     bottom
 }
 
-/// 顶栏：对话的标题（第一个问题），右边是「新对话」和「更多」。
+/// 顶栏：会话的标题（第一个问题），点了弹出本目录的会话菜单；右边是「新会话」「历史」和「更多」。
 fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
     let p = &*app.palette;
     let chat = &app.agent.chat;
@@ -508,32 +524,61 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         hits.push((rect, hit));
         right = rect.x - 2.0;
     }
-    let title = (chat.entries.iter())
-        .find(|e| e.kind == EntryKind::User)
-        .and_then(|e| e.text.lines().next())
-        .map_or_else(|| t!("agent-chat-title-new").to_owned(), str::to_owned);
+    let title = chat
+        .title()
+        .unwrap_or_else(|| t!("agent-chat-title-new").to_owned());
     let font = Font::ui(app.fonts.ui_small).bold();
-    let room = (right - bar.x - PAD - 4.0).max(0.0);
+    // 标题后面一个向下的箭头，整块是会话菜单的按钮。
+    const ARROW: f32 = 14.0;
+    let room = (right - bar.x - PAD - 4.0 - ARROW).max(0.0);
     let title = ellipsize(frame, font, &title, room);
+    let width = frame.measure(font, &title);
+    let button = Rect::new(bar.x + PAD - 4.0, y, width + ARROW + 8.0, BUTTON_H);
+    let kind = MenuKind::Sessions;
+    if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind) {
+        frame.rounded(button, 5.0, p.hover);
+    } else {
+        hover_fill(app, frame, button);
+    }
     let base = (bar.y + bar.h / 2.0 + app.fonts.ui_small * 0.36).round();
     frame.text(font, (bar.x + PAD, base), &title, p.text, bar);
+    let arrow = (bar.x + PAD + width + ARROW / 2.0 + 1.0, y + BUTTON_H / 2.0);
+    let down = crate::icons::Direction::Down;
+    crate::icons::chevron(frame, arrow, 7.0, down, p.text_dim, bar);
+    hits.push((button, ChatHit::Menu(kind)));
 }
 
-/// 输入框底部工具条的高度。
-const TOOLBAR: f32 = 28.0;
+/// 输入框最底下一行的高度。
+const TOOLBAR: f32 = 32.0;
+/// 输入框下面选项一行的高度。
+const OPTIONS: f32 = 24.0;
+/// 输入框的圆角。
+const INPUT_RADIUS: f32 = 10.0;
 
-/// 输入框底部的工具条：Agent、权限模式、模型（含思考强度）三个下拉，右边是发送（回答中是停止）。
+/// 输入框最底下一行：左边「＋」（添加附件、斜杠命令……），右边发送（回答中是停止）。
 fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
     let p = &*app.palette;
     let chat = &app.agent.chat;
-    let size = app.fonts.ui_small;
-    let small = Font::ui(size);
-    let h = TOOLBAR - 6.0;
-    let y = bar.y + 2.0;
-    let base = (y + h / 2.0 + size * 0.36).round();
+    let h = 24.0;
+    let y = bar.y + (bar.h - h) / 2.0 - 1.0;
+
+    // 左边：「＋」菜单。
+    let add = Rect::new(bar.x + 6.0, y, h, h);
+    let kind = MenuKind::Add;
+    if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind) {
+        frame.rounded(add, h / 2.0, p.hover);
+    } else {
+        let (mx, my) = app.mouse_position();
+        if add.contains(mx, my) {
+            frame.rounded(add, h / 2.0, p.hover);
+        }
+    }
+    let center = (add.x + h / 2.0, add.y + h / 2.0);
+    crate::icons::plus(frame, center, 12.0, p.text_muted, bar);
+    hits.push((add, ChatHit::Menu(kind)));
 
     // 右边：发送或停止。
-    let send = Rect::new(bar.right() - 6.0 - h, y, h, h);
+    let send = Rect::new(bar.right() - 8.0 - h, y, h, h);
     let busy = chat.busy();
     let ready = busy || !app.agent.view.input.text().trim().is_empty();
     let fill = match (busy, ready) {
@@ -554,22 +599,36 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         crate::icons::chevron(frame, center, 10.0, crate::icons::Direction::Up, ink, bar);
     }
     hits.push((send, ChatHit::Send));
+}
 
-    // 左边：三个下拉，放不下的截短。
+/// 输入框下面一行，靠右：Agent、模型（含思考强度）、权限模式三个下拉，放不下的截短。
+fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
+    let p = &*app.palette;
+    let chat = &app.agent.chat;
+    let size = app.fonts.ui_small;
+    let small = Font::ui(size);
+    let h = BUTTON_H;
+    let y = bar.y + (bar.h - h) / 2.0;
+    let base = (y + h / 2.0 + size * 0.36).round();
     let mode = mode_label(chat.mode().as_deref());
     let buttons = [
         (MenuKind::Agent, chat.backend.name().to_owned()),
-        (MenuKind::Mode, mode),
         (MenuKind::Model, chat.model_button()),
+        (MenuKind::Mode, mode),
     ];
-    let mut x = bar.x + 6.0;
-    for (kind, label) in buttons {
-        let room = (send.x - 6.0 - x - 22.0).max(0.0);
-        if room < 24.0 {
-            break;
-        }
-        let label = ellipsize(frame, small, &label, room.min(180.0));
-        let w = frame.measure(small, &label) + 22.0;
+    // 先量好宽度：总宽放不下时每个最多分到一样宽。
+    let share = ((bar.w - 4.0) / 3.0 - 20.0).max(24.0);
+    let labels: Vec<(MenuKind, String, f32)> = buttons
+        .into_iter()
+        .map(|(kind, label)| {
+            let label = ellipsize(frame, small, &label, share.min(180.0));
+            let w = frame.measure(small, &label) + 20.0;
+            (kind, label, w)
+        })
+        .collect();
+    let total: f32 = labels.iter().map(|(_, _, w)| w + 2.0).sum();
+    let mut x = (bar.right() - total).max(bar.x);
+    for (kind, label, w) in labels {
         let rect = Rect::new(x, y, w, h);
         let open = app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind);
         if open {
@@ -583,7 +642,7 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
             p.text_muted
         };
         frame.text(small, (x + 6.0, base), &label, ink, bar);
-        let arrow = (rect.right() - 9.0, y + h / 2.0);
+        let arrow = (rect.right() - 8.0, y + h / 2.0);
         let direction = if open {
             crate::icons::Direction::Up
         } else {
@@ -1671,15 +1730,23 @@ fn draw_mention(
 /// 附件标签的高度。
 const CHIP_H: f32 = 22.0;
 
-/// 输入框上方的附件标签：加上的在前，跟着编辑器的画得淡一些；放不下时折到上一行。每个标签右边
-/// 一个 `×`。返回上边。
-fn draw_attachments(
-    app: &App,
-    frame: &mut Frame<'_>,
-    (area, bottom): (Rect, f32),
-    hits: &mut Vec<(Rect, ChatHit)>,
-) -> f32 {
-    let mut chips: Vec<(String, ChatHit, bool, bool)> =
+/// 输入框里的附件标签：各标签的字、点 `×` 是什么、是否跟着编辑器、是否图片，以及排好的行
+/// （每行各标签的宽度和序号）。
+struct Chips {
+    items: Vec<(String, ChatHit, bool, bool)>,
+    rows: Vec<Vec<(f32, usize)>>,
+}
+
+impl Chips {
+    /// 占的高度；没有附件时为 0。
+    fn height(&self) -> f32 {
+        self.rows.len() as f32 * (CHIP_H + 4.0)
+    }
+}
+
+/// 在宽 `width` 里排好附件标签。
+fn layout_chips(app: &App, frame: &mut Frame<'_>, width: f32) -> Chips {
+    let mut items: Vec<(String, ChatHit, bool, bool)> =
         (app.agent.view.attachments.iter().enumerate())
             .map(|(i, a)| {
                 let image = matches!(a, crate::app::agent::chat::Attachment::Image(_));
@@ -1688,52 +1755,58 @@ fn draw_attachments(
             .collect();
     if let Some(live) = app.agent_shown_live() {
         let image = matches!(live, crate::app::agent::chat::Attachment::Image(_));
-        chips.push((
+        items.push((
             app.attachment_label(&live),
             ChatHit::DismissLive,
             true,
             image,
         ));
     }
-    if chips.is_empty() {
-        return bottom;
-    }
-    let p = &*app.palette;
-    let size = app.fonts.ui_small;
-    let small = Font::ui(size);
-    let (mx, my) = app.mouse_position();
-    let left = area.x + PAD;
-    let right = area.right() - PAD;
-    // 先排好行，再从下往上画。
-    let mut rows: Vec<Vec<(f32, usize)>> = vec![Vec::new()];
-    let mut x = left;
-    for (i, (label, _, _, image)) in chips.iter().enumerate() {
+    let small = Font::ui(app.fonts.ui_small);
+    let mut rows: Vec<Vec<(f32, usize)>> = Vec::new();
+    let mut x = 0.0;
+    for (i, (label, _, _, image)) in items.iter().enumerate() {
         let icon = if *image { "▣ " } else { "" };
         let text_w = frame
             .measure(small, &format!("{icon}{label}"))
-            .min(right - left - 30.0);
+            .min(width - 30.0);
         let w = text_w + 30.0;
-        if x + w > right && x > left {
+        if rows.is_empty() || x + w > width && x > 0.0 {
             rows.push(Vec::new());
-            x = left;
+            x = 0.0;
         }
         if let Some(row) = rows.last_mut() {
             row.push((w, i));
         }
         x += w + 4.0;
     }
-    let top = bottom - rows.len() as f32 * (CHIP_H + 4.0);
-    for (r, row) in rows.iter().enumerate() {
+    Chips { items, rows }
+}
+
+/// 从 (`left`, `top`) 起往下画排好的附件标签。
+fn draw_chips(
+    app: &App,
+    frame: &mut Frame<'_>,
+    chips: &Chips,
+    (left, top): (f32, f32),
+    hits: &mut Vec<(Rect, ChatHit)>,
+) {
+    let p = &*app.palette;
+    let size = app.fonts.ui_small;
+    let small = Font::ui(size);
+    let (mx, my) = app.mouse_position();
+    for (r, row) in chips.rows.iter().enumerate() {
         let y = top + r as f32 * (CHIP_H + 4.0);
         let mut x = left;
         for &(w, i) in row {
-            let (label, hit, live, image) = &chips[i];
+            let (label, hit, live, image) = &chips.items[i];
             let chip = Rect::new(x, y, w, CHIP_H);
             if *live {
-                frame.rounded(chip.inset(-1.0, -1.0), 5.0, p.border);
-                frame.rounded(chip, 4.0, p.editor_bg);
+                frame.rounded(chip.inset(-1.0, -1.0), 7.0, p.border);
+                frame.rounded(chip, 6.0, p.editor_bg);
             } else {
-                frame.rounded(chip, 4.0, p.selected_unfocused);
+                frame.rounded(chip.inset(-1.0, -1.0), 7.0, p.border);
+                frame.rounded(chip, 6.0, p.selected_unfocused);
             }
             let base = (y + CHIP_H / 2.0 + size * 0.36).round();
             let icon = if *image { "▣ " } else { "" };
@@ -1750,5 +1823,4 @@ fn draw_attachments(
             x += w + 4.0;
         }
     }
-    top - 2.0
 }

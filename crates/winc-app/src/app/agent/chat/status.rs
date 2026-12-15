@@ -135,7 +135,7 @@ impl ChatView {
 }
 
 /// 多久以前。
-fn ago(now: u64, then: u64) -> String {
+pub(super) fn ago(now: u64, then: u64) -> String {
     let secs = now.saturating_sub(then);
     match secs {
         0..60 => t!("git-time-just-now").to_owned(),
@@ -180,17 +180,16 @@ impl App {
         self.refresh_agent_menu();
     }
 
-    /// 选了历史会话第 `index` 个：重新启动 Agent 续上它。
+    /// 选了历史会话第 `index` 个：开着的就换过去，否则另开一段会话续上它（见 `switch`）。
     pub(super) fn resume_agent_session(&mut self, index: usize) {
-        let Some(id) = (self.agent.view.sessions.iter().flatten())
+        let Some(info) = (self.agent.view.sessions.iter().flatten())
             .nth(index)
-            .map(|s| s.id.clone())
+            .cloned()
         else {
             return;
         };
-        self.new_agent_chat();
-        self.start_agent_chat(Some(&id));
-        self.request_redraw();
+        let backend = self.agent.chat.backend;
+        self.open_agent_record(backend, &info.id, &info.title);
     }
 }
 

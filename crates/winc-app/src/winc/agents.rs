@@ -17,6 +17,12 @@ impl Winc {
             return;
         }
         let news = self.shared.agents.borrow_mut().poll(id);
+        if news.is_some() {
+            // 开着的会话菜单里有停放着的会话的状态。
+            for slot in &mut self.windows {
+                slot.app.refresh_agent_sessions_menu();
+            }
+        }
         if let Some((kind, text)) = news.flatten() {
             self.tell(kind, text);
         }

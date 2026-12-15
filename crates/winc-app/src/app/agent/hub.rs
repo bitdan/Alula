@@ -4,12 +4,16 @@
 //! 目录时连同输入到一半的草稿停放到这里（[`AgentHub::park`]），Agent 接着干活；再有窗口打开那个
 //! 目录时接回去（[`AgentHub::take`]）。同一个目录只会开在一个窗口里，不会有两个窗口要同一段。
 //!
+//! 一个目录可以有几段会话：窗口一次只看一段，在会话菜单里换到别的一段、或点「＋」新开一段时，
+//! 原来那段也停放到这里（见 `chat::switch`），按编号取回（[`AgentHub::take_id`]）。
+//!
 //! 停放期间照样收事件、记改动、发出排队的消息，只是没有界面。Agent 来了新事件时
 //! [`UserEvent::AgentSession`] 带着会话的编号，由 `crate::winc` 交给现在的主人。
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use winc_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::chat::{Effect, Session};
@@ -44,6 +48,22 @@ impl AgentHub {
     pub(crate) fn take(&mut self, dir: &Path) -> Option<Session> {
         let at = (self.parked.iter()).rposition(|s| winc_editor::same_folder(&s.dir, dir))?;
         Some(self.parked.remove(at))
+    }
+
+    /// 取走编号是 `id` 的会话。
+    pub(crate) fn take_id(&mut self, id: u64) -> Option<Session> {
+        let at = self.parked.iter().position(|s| s.id == id)?;
+        Some(self.parked.remove(at))
+    }
+
+    /// 停放着的、目录是 `dir` 的会话，最近停放的在前。
+    pub(crate) fn in_dir<'a>(&'a self, dir: &'a Path) -> impl Iterator<Item = &'a Session> {
+        (self.parked.iter().rev()).filter(move |s| winc_editor::same_folder(&s.dir, dir))
+    }
+
+    /// 停放着的会话里有续上了 `backend` 的会话 `id` 的。
+    pub(crate) fn has_agent_session(&self, backend: Backend, id: &str) -> bool {
+        (self.parked.iter()).any(|s| s.backend == backend && s.session.as_deref() == Some(id))
     }
 
     /// 停放着的会话 `id` 来了事件：处理它们，返回要告诉用户的话；不在这里时为 `None`。
@@ -101,7 +121,7 @@ impl Session {
     }
 
     /// 在等用户答复审批或问题。
-    fn asking(&self) -> bool {
+    pub(crate) fn asking(&self) -> bool {
         !self.approvals.is_empty() || !self.questions.is_empty()
     }
 
@@ -116,8 +136,10 @@ impl Session {
         for event in self.received() {
             for effect in self.apply(event) {
                 // 其余的都是给界面的：接回窗口时整个重画。
-                if let Effect::Remember(session) = effect {
-                    super::chat::remember(&self.dir, session);
+                match effect {
+                    Effect::Remember(old) => super::chat::remember(self, old.as_deref()),
+                    Effect::Forget(backend, id) => super::chat::forget(backend, &id),
+                    _ => {}
                 }
             }
             if self.chat.is_none() {
@@ -192,7 +214,7 @@ impl App {
     }
 
     /// 面板换成显示 `next`，原来的停放起来。
-    fn show_agent_session(&mut self, mut next: Session) {
+    pub(in crate::app::agent) fn show_agent_session(&mut self, mut next: Session) {
         let draft = self.agent.view.replace_draft(next.draft.take());
         let mut old = std::mem::replace(&mut self.agent.chat, next);
         old.draft = draft;
@@ -274,4 +296,4 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
