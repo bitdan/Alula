@@ -135,6 +135,8 @@ pub enum SidebarView {
     ///
     /// 只在 Git 模块开着、目录在仓库里时有。
     Commit,
+    /// Agent 任务的总览（见 `crate::app::agent::tasks`）：只在 `agent.enabled` 开着时有。
+    Tasks,
 }
 
 impl SidebarView {
@@ -148,6 +150,7 @@ impl SidebarView {
             SidebarView::Commit => {
                 with_key(t!("workspace-sidebar-commit"), Some(Action::ShowCommit))
             }
+            SidebarView::Tasks => t!("agent-tasks-title").to_owned(),
         }
     }
 }

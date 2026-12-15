@@ -26,6 +26,7 @@ use crate::layout::{drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use crate::theme::*;
 
 pub(crate) mod agent_chat;
+pub(crate) mod agent_tasks;
 mod alert;
 mod controls;
 mod dialog;

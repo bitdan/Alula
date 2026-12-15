@@ -1113,6 +1113,7 @@ impl App {
         if self.git.root.is_some() {
             views.push(crate::layout::SidebarView::Commit);
         }
+        views.extend(self.agent_tasks_view());
         views
     }
 

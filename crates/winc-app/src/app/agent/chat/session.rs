@@ -36,6 +36,10 @@ pub(crate) struct Session {
     pub(in crate::app::agent) restore: Restore,
     /// 记录里的标题：续上的对话还没读回来时显示它。
     pub(in crate::app::agent) saved_title: Option<String>,
+    /// 一轮结束或出错以后用户还没看过：`Some(true)` 是出错，`Some(false)` 是答完了。见 `tasks`。
+    pub(in crate::app::agent) unseen: Option<bool>,
+    /// 最近一次有动静的时刻：总览里组内按它排。
+    pub(in crate::app::agent) touched: Option<Instant>,
     pub flow: flow::Flow,
     /// 对话。
     pub entries: Vec<Entry>,
@@ -88,6 +92,8 @@ impl Default for Session {
             idle_since: None,
             restore: Restore::Latest,
             saved_title: None,
+            unseen: None,
+            touched: None,
             flow: flow::Flow::default(),
             entries: Vec::new(),
             approvals: VecDeque::new(),
@@ -218,6 +224,20 @@ impl Session {
     /// 处理 Agent 的一个事件，返回要窗口做的事。
     pub(in crate::app::agent) fn apply(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = Vec::new();
+        self.touched = Some(Instant::now());
+        match &event {
+            Event::TurnStarted => self.unseen = None,
+            Event::TurnDone { status, error } => {
+                self.unseen = match (status.as_str(), error) {
+                    ("interrupted", _) => None,
+                    (_, Some(_)) => Some(true),
+                    ("completed", _) => Some(false),
+                    _ => Some(true),
+                };
+            }
+            Event::OpenFailed(_) | Event::Exited(Some(_)) => self.unseen = Some(true),
+            _ => {}
+        }
         // 回答、工具、审批、问题、这一轮结束都说明这段思考结束了（模型列表之类不算）。
         if matches!(
             event,
@@ -404,8 +424,13 @@ impl Session {
         effects
     }
 
+    /// 这一轮从什么时候开始的；不在回答时为 `None`。
+    pub(crate) fn turn_started(&self) -> Option<Instant> {
+        self.flow.started
+    }
+
     /// 答复最前面的审批。
-    pub(super) fn approve(&mut self, decision: Decision) {
+    pub(crate) fn approve(&mut self, decision: Decision) {
         if !self
             .approvals
             .front()

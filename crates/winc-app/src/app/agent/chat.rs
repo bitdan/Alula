@@ -575,6 +575,7 @@ impl App {
 
     /// 取走 Agent 送来的事件（[`UserEvent::AgentSession`]）。
     pub(crate) fn poll_agent_chat(&mut self) {
+        let before = self.agent.chat.task_state();
         for event in self.agent.chat.received() {
             self.agent_chat_event(event);
             if self.agent.chat.chat.is_none() {
@@ -585,6 +586,9 @@ impl App {
             self.flush_agent_queue();
         }
         self.refresh_agent_sessions_menu();
+        if let Some(news) = self.agent.chat.news_since(before) {
+            self.tell_agent_news(self.agent.chat.id, news);
+        }
         self.request_redraw();
     }
 

@@ -79,6 +79,8 @@ pub enum NoticeAction {
     NewTerminal,
     /// 「接受」：接受 Agent 在这个差异标签里提议的修改（见 `crate::app::agent`）。
     AgentAccept(DocumentId),
+    /// 「查看」：显示这段 Agent 会话（见 `crate::app::agent::tasks`）。
+    AgentShow(u64),
     /// 「安装方法」：在浏览器中打开插件为需要的程序给出的 `https://` 页面。
     OpenUrl(String),
     /// 「允许」：允许当前项目开启用户已关闭的插件，参数为记录决定的键。
@@ -158,6 +160,7 @@ impl NoticeAction {
             NoticeAction::TrustGitRepository(_) => t!("workspace-notice-trust-repository"),
             NoticeAction::NewTerminal => t!("cmd-new-terminal"),
             NoticeAction::AgentAccept(_) => t!("agent-diff-accept"),
+            NoticeAction::AgentShow(_) => t!("agent-tasks-show"),
             NoticeAction::GrantPluginPermissions(_) | NoticeAction::AllowProjectPlugin(_) => {
                 t!("settings-plugin-allow")
             }
@@ -493,6 +496,7 @@ impl App {
             NoticeAction::ShowSetting(setting) => self.show_setting(setting),
             NoticeAction::NewTerminal => self.new_terminal_tab(),
             NoticeAction::AgentAccept(id) => self.agent_accept(id),
+            NoticeAction::AgentShow(id) => self.show_agent_news(id),
             NoticeAction::AllowProjectPlugin(key) => self.allow_project_plugin(key),
             NoticeAction::GrantPluginPermissions(grant) => {
                 let (approval, added) = *grant;

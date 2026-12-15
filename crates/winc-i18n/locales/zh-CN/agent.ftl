@@ -197,7 +197,20 @@ agent-chat-elicitation-unsupported = 已拒绝不支持的 MCP 输入请求
 
 # 没有窗口在看的会话。
 agent-chat-left = { $count } 个 Agent 仍在后台运行，再打开它的目录就能看到
-agent-chat-parked-asks = 「{ $name }」里的 { $agent } 在等你答复，打开这个目录处理
+agent-chat-parked-asks = 「{ $name }」里的 { $agent } 在等你答复
 agent-chat-parked-done = 「{ $name }」里的 { $agent } 这一轮结束了
 agent-chat-quit-confirm = 要退出并中断 { $count } 个没做完的 Agent 吗？
 agent-chat-quit-confirm-detail = 对话会留着，下次打开后可以接着问。
+
+## 任务总览
+agent-chat-parked-failed = 「{ $name }」里的 { $agent } 出错了
+agent-tasks-title = 任务
+agent-tasks-asking = 等你处理
+agent-tasks-failed = 出错
+agent-tasks-running = 运行中
+agent-tasks-done = 已完成
+agent-tasks-idle = 空闲
+agent-tasks-show = 查看
+agent-tasks-terminal = 终端
+agent-tasks-empty = 还没有 Agent 会话
+agent-tasks-empty-hint = 在 Agent 面板里提问，各窗口的会话都会列在这里

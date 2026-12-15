@@ -469,6 +469,7 @@ impl App {
                 SidebarView::Files => self.show_files(),
                 SidebarView::Search => self.show_global_search(false, None),
                 SidebarView::Commit => self.show_commit(),
+                SidebarView::Tasks => self.show_agent_tasks(),
             }
 
             return true;
@@ -483,6 +484,10 @@ impl App {
                 return false;
             }
             self.click_outline(x, y);
+            return true;
+        }
+
+        if self.click_agent_tasks(x, y) {
             return true;
         }
 

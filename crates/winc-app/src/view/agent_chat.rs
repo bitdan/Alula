@@ -1498,7 +1498,7 @@ fn visible(rect: Rect, clip: Rect) -> Option<Rect> {
 }
 
 /// 放不下时从后面截掉，加上「…」。
-fn ellipsize(frame: &mut Frame<'_>, font: Font, text: &str, room: f32) -> String {
+pub(super) fn ellipsize(frame: &mut Frame<'_>, font: Font, text: &str, room: f32) -> String {
     if frame.measure(font, text) <= room {
         return text.to_owned();
     }

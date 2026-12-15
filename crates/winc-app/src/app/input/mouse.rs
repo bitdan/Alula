@@ -247,7 +247,9 @@ impl App {
             }
             return;
         }
-        if !self.covered_by_overlay(x, y) && self.agent_chat_wheel((x, y), delta) {
+        if !self.covered_by_overlay(x, y)
+            && (self.agent_chat_wheel((x, y), delta) || self.agent_tasks_wheel((x, y), delta))
+        {
             return;
         }
         let wheel = move |app: &mut App| {

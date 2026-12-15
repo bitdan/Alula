@@ -55,6 +55,13 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
         return;
     }
 
+    if app.panels.sidebar.view == SidebarView::Tasks {
+        let bar = ContextBar::new(app, frame);
+        draw_context_bar(app, frame, &bar, app.layout.sidebar_header.right() - 8.0);
+        crate::view::agent_tasks::draw_agent_tasks(app, frame);
+        return;
+    }
+
     draw_project_header(app, frame);
     draw_tree(app, frame);
     if !app.outline_docked() {

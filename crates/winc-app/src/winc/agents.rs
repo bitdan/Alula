@@ -7,6 +7,7 @@ use winc_i18n::t;
 
 use super::Winc;
 use crate::app::agent::hub::NoticeKind;
+use crate::app::agent::tasks::{Overview, TaskAction};
 
 impl Winc {
     /// 会话 `id` 来了事件：看着它的窗口处理，没有时由停放它的 `AgentHub` 处理。
@@ -23,13 +24,31 @@ impl Winc {
                 slot.app.refresh_agent_sessions_menu();
             }
         }
-        if let Some((kind, text)) = news.flatten() {
-            self.tell(kind, text);
+        if let Some(news) = news.flatten()
+            && let Some(app) = (self.recent_editor_key(true)).and_then(|key| self.by_key(key))
+        {
+            app.tell_agent_news(id, news);
         }
     }
 
-    /// 处理完一个事件后：刷新没做完的会话数；刚关掉的窗口留下了会话时说一声。
+    /// 处理完一个事件后：做窗口在总览里点的事，刷新总览和没做完的会话数；刚关掉的窗口留下了
+    /// 会话时说一声。
     pub(super) fn settle_agents(&mut self) {
+        let actions = self.shared.agents.borrow_mut().take_actions();
+        for action in actions {
+            self.task_action(action);
+        }
+        let mut overview = Overview::default();
+        for slot in &mut self.windows {
+            slot.app.mark_agent_seen();
+            overview.sessions.extend(slot.app.agent_task_row());
+            overview.terminals.extend(slot.app.agent_terminal_rows());
+        }
+        if self.shared.agents.borrow_mut().set_overview(overview) {
+            for slot in &mut self.windows {
+                slot.app.request_redraw();
+            }
+        }
         let count = (self.windows.iter())
             .filter(|slot| slot.app.agent_active())
             .count();
@@ -40,6 +59,47 @@ impl Winc {
         };
         if let Some(count) = left {
             self.tell(NoticeKind::Info, t!("agent-chat-left", count = count));
+        }
+    }
+
+    /// 做窗口在总览里点的事（见 `crate::app::agent::tasks`）。
+    fn task_action(&mut self, action: TaskAction) {
+        match action {
+            TaskAction::Show { id, dir } => {
+                let slot = (self.windows.iter_mut()).find(|slot| slot.app.shows_agent_dir(&dir));
+                match slot {
+                    Some(slot) => {
+                        slot.app.show_agent_task(id);
+                    }
+                    // 窗口还没建好：下次再做。
+                    None => self
+                        .shared
+                        .agents
+                        .borrow_mut()
+                        .push_action(TaskAction::Show { id, dir }),
+                }
+            }
+            TaskAction::Answer {
+                id,
+                cards,
+                decision,
+            } => {
+                let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
+                match slot {
+                    Some(slot) => {
+                        slot.app.agent.chat.answer_card(cards, decision);
+                        slot.app.request_redraw();
+                    }
+                    None => {
+                        self.shared.agents.borrow_mut().answer(id, cards, decision);
+                    }
+                }
+            }
+            TaskAction::Terminal { window, tab } => {
+                if let Some(app) = self.by_key(window) {
+                    app.show_terminal_by_id(tab);
+                }
+            }
         }
     }
 

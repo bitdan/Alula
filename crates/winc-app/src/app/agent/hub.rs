@@ -34,6 +34,10 @@ pub(crate) struct AgentHub {
     quitting: bool,
     /// 刚关掉的窗口留下了没做完的会话，还没告诉用户。
     left: bool,
+    /// 各处会话的汇总，见 `tasks`。
+    pub(super) overview: super::tasks::Overview,
+    /// 窗口在总览里点了、要交给会话的主人做的事。
+    pub(super) actions: Vec<super::tasks::TaskAction>,
 }
 
 impl AgentHub {
@@ -48,6 +52,15 @@ impl AgentHub {
     pub(crate) fn take(&mut self, dir: &Path) -> Option<Session> {
         let at = (self.parked.iter()).rposition(|s| winc_editor::same_folder(&s.dir, dir))?;
         Some(self.parked.remove(at))
+    }
+
+    /// 停放着的会话。
+    pub(crate) fn parked(&self) -> impl Iterator<Item = &Session> {
+        self.parked.iter()
+    }
+
+    pub(crate) fn parked_mut(&mut self) -> impl Iterator<Item = &mut Session> {
+        self.parked.iter_mut()
     }
 
     /// 取走编号是 `id` 的会话。
@@ -132,7 +145,7 @@ impl Session {
 
     /// 没有窗口时处理 Agent 送来的事件。返回要告诉用户的话：开始等答复了，或者做完了。
     fn poll_parked(&mut self) -> Option<(NoticeKind, String)> {
-        let (asking, active) = (self.asking(), self.active());
+        let before = self.task_state();
         for event in self.received() {
             for effect in self.apply(event) {
                 // 其余的都是给界面的：接回窗口时整个重画。
@@ -147,17 +160,7 @@ impl Session {
             }
         }
         self.send_waiting();
-        let agent = self.backend.name();
-        let name = winc_editor::display_name(&self.dir);
-        if self.asking() && !asking {
-            let text = t!("agent-chat-parked-asks", agent = agent, name = name);
-            Some((NoticeKind::Warning, text))
-        } else if active && !self.active() {
-            let text = t!("agent-chat-parked-done", agent = agent, name = name);
-            Some((NoticeKind::Info, text))
-        } else {
-            None
-        }
+        self.news_since(before)
     }
 
     /// 闲着又没有窗口在看（`watched`）满 [`IDLE`] 时结束进程；还没满时返回到点的时刻。

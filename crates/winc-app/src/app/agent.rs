@@ -13,6 +13,7 @@
 
 pub(crate) mod chat;
 pub(crate) mod hub;
+pub(crate) mod tasks;
 
 use std::path::{Path, PathBuf};
 
@@ -63,6 +64,8 @@ pub(crate) struct AgentState {
     pub(crate) view: chat::ChatView,
     /// `chat` 是按哪个目录选的，见 [`hub`]。
     place: hub::Place,
+    /// 侧栏「任务」视图上一帧画出来的可点的地方，见 [`tasks`]。
+    pub(crate) tasks: tasks::TasksView,
 }
 
 /// 一个等待审查的 `openDiff`。
