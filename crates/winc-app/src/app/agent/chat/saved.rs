@@ -17,6 +17,7 @@ use winc_config::Json;
 
 use super::Session;
 use crate::app::App;
+use crate::app::agent::tasks::TaskInfo;
 
 /// 现在写的格式。读到更新的版本时只读不写，免得旧版 Winc 把它覆盖成自己的格式。
 const VERSION: u64 = 2;
@@ -71,6 +72,8 @@ pub(crate) struct Record {
     pub title: String,
     /// 最后用过的时刻（Unix 秒）；旧格式转来的为 0。
     pub updated: u64,
+    /// 工作树任务：仓库、分支、基准（见 `tasks::new`）。
+    pub task: Option<TaskInfo>,
 }
 
 /// 记下来的全部内容。
@@ -102,12 +105,20 @@ impl Saved {
             .collect::<Vec<_>>();
         let sessions = (self.sessions.iter())
             .map(|r| {
+                let task = r.task.as_ref().map_or(Json::Null, |t| {
+                    Json::object([
+                        ("repo", text(&dir_key(&t.repo))),
+                        ("branch", text(&t.branch)),
+                        ("base", text(&t.base)),
+                    ])
+                });
                 Json::object([
                     ("dir", text(&r.dir)),
                     ("backend", text(key(r.backend))),
                     ("session", text(&r.session)),
                     ("title", text(&r.title)),
                     ("updated", Json::Number(r.updated as f64)),
+                    ("task", task),
                 ])
             })
             .collect();
@@ -141,6 +152,13 @@ impl Saved {
                 session: text(r, "session")?,
                 title: text(r, "title").unwrap_or_default(),
                 updated: r.get("updated").and_then(Json::as_number).unwrap_or(0.0) as u64,
+                task: r.get("task").and_then(|t| {
+                    Some(TaskInfo {
+                        repo: PathBuf::from(text(t, "repo")?),
+                        branch: text(t, "branch")?,
+                        base: text(t, "base").unwrap_or_default(),
+                    })
+                }),
             })
         };
         let mut sessions: Vec<Record> = list("sessions").iter().filter_map(record).collect();
@@ -202,7 +220,13 @@ impl Saved {
         self.sessions
             .retain(|r| !(same(r, &record.session) || replaces.is_some_and(|id| same(r, id))));
         self.sessions.insert(0, record);
-        self.sessions.truncate(LIMIT);
+        // 超出时删最旧的普通会话；工作树任务的不自动删。
+        while self.sessions.len() > LIMIT {
+            match self.sessions.iter().rposition(|r| r.task.is_none()) {
+                Some(at) => self.sessions.remove(at),
+                None => break,
+            };
+        }
     }
 
     /// 忘掉 `backend` 的会话 `id`。
@@ -224,6 +248,7 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
         session: id,
         title: session.title().unwrap_or_default(),
         updated: now(),
+        task: session.task.clone(),
     };
     saved.put(record, replaces);
     saved.store();
@@ -317,6 +342,7 @@ mod tests {
             session: session.into(),
             title: title.into(),
             updated: 7,
+            task: None,
         }
     }
 

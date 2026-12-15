@@ -628,6 +628,37 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         .collect();
     let total: f32 = labels.iter().map(|(_, _, w)| w + 2.0).sum();
     let mut x = (bar.right() - total).max(bar.x);
+    // 左边：在当前目录还是新工作树里做（见 `tasks::new`），只在会话还没开始时有。
+    if app.agent_task_place_shown() {
+        let worktree = app.agent.view.new_worktree;
+        let label = if worktree {
+            t!("agent-task-place-worktree")
+        } else {
+            t!("agent-task-place-here")
+        };
+        let room = (x - bar.x - 24.0).max(0.0);
+        let label = ellipsize(frame, small, label, room);
+        let w = frame.measure(small, &label) + 20.0;
+        if w <= x - bar.x {
+            let rect = Rect::new(bar.x, y, w, h);
+            let open = (app.agent.view.menu.as_ref()).is_some_and(|m| m.kind == MenuKind::Place);
+            if open {
+                frame.rounded(rect, 5.0, p.hover);
+            } else {
+                hover_fill(app, frame, rect);
+            }
+            let ink = if worktree { p.accent } else { p.text_muted };
+            frame.text(small, (rect.x + 6.0, base), &label, ink, bar);
+            let arrow = (rect.right() - 8.0, y + h / 2.0);
+            let direction = if open {
+                crate::icons::Direction::Up
+            } else {
+                crate::icons::Direction::Down
+            };
+            crate::icons::chevron(frame, arrow, 7.0, direction, p.text_dim, bar);
+            hits.push((rect, ChatHit::Menu(MenuKind::Place)));
+        }
+    }
     for (kind, label, w) in labels {
         let rect = Rect::new(x, y, w, h);
         let open = app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind);

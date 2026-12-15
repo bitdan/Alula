@@ -16,6 +16,8 @@ pub(crate) type Draft = (TextField, Vec<Attachment>);
 pub(crate) struct ChatView {
     /// 辅助栏里有这个标签。
     pub open: bool,
+    /// 输入框下面选了「新工作树」：第一个问题发出时建工作树，见 `tasks::new`。
+    pub new_worktree: bool,
     /// 标签正在显示。
     pub in_panel: bool,
     /// 在右侧（否则在下方）的辅助栏。
@@ -69,6 +71,7 @@ impl Default for ChatView {
         let nowhere = Rect::new(0.0, 0.0, 0.0, 0.0);
         Self {
             open: false,
+            new_worktree: false,
             in_panel: false,
             right: true,
             input: TextField::default(),

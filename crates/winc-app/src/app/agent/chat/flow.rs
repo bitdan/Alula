@@ -33,9 +33,9 @@ enum Delivery {
 pub(crate) struct Flow {
     pub(super) waiting: std::collections::VecDeque<Submission>,
     delivery: Delivery,
-    pub(super) opening: bool,
-    pub(super) resume: Option<String>,
-    pub(super) restore_history: bool,
+    pub(in crate::app::agent) opening: bool,
+    pub(in crate::app::agent) resume: Option<String>,
+    pub(in crate::app::agent) restore_history: bool,
     pub(super) in_turn: bool,
     /// 这一轮开始的时刻，见 `footer`。
     pub(super) started: Option<std::time::Instant>,
@@ -44,7 +44,12 @@ pub(crate) struct Flow {
 }
 
 impl Flow {
-    pub(super) fn enqueue(&mut self, shown: String, input: Vec<Input>) {
+    /// 丢掉排着的问题。
+    pub(in crate::app::agent) fn drop_waiting(&mut self) {
+        self.waiting.clear();
+    }
+
+    pub(in crate::app::agent) fn enqueue(&mut self, shown: String, input: Vec<Input>) {
         self.waiting.push_back(Submission { shown, input });
     }
 

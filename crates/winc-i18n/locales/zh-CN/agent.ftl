@@ -214,3 +214,17 @@ agent-tasks-show = 查看
 agent-tasks-terminal = 终端
 agent-tasks-empty = 还没有 Agent 会话
 agent-tasks-empty-hint = 在 Agent 面板里提问，各窗口的会话都会列在这里
+
+agent-tasks-preparing = 准备中
+agent-task-new = 新建任务
+agent-task-place-here = 当前目录
+agent-task-place-here-detail = 直接在打开的目录里改
+agent-task-place-worktree = 新工作树
+agent-task-place-worktree-detail = 从当前分支建一个 agent/… 分支的工作树，在那里改，主目录不受影响。
+agent-task-place-dirty = 主目录里没提交的改动不会带过去。
+agent-task-creating = 正在从 { $base } 建工作树，分支 { $branch }……
+agent-task-ready = 工作树建好了：{ $dir }
+agent-task-failed = 建工作树失败：{ $error }
+    问题已放回输入框，可以改了再发。
+agent-task-lost = 后台任务意外结束
+agent-task-no-repo = 这个目录不在本机的 Git 仓库里，只能在当前目录做

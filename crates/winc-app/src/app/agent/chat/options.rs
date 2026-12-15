@@ -34,6 +34,8 @@ pub(crate) enum MenuKind {
     Sessions,
     /// 输入框左下角的「＋」，见 `add`。
     Add,
+    /// 输入框下面的「当前目录 / 新工作树」，见 `tasks::new`。
+    Place,
 }
 
 /// 菜单里的一项。
@@ -365,6 +367,7 @@ impl App {
                 (self.agent_session_menu(records).0, String::new())
             }
             MenuKind::Add => (super::add::add_items(), String::new()),
+            MenuKind::Place => (self.agent_place_items(), String::new()),
             MenuKind::History => {
                 let query = self.agent.view.history_query();
                 let all = self.agent.view.session_items();
@@ -380,6 +383,23 @@ impl App {
                 (items, empty.to_owned())
             }
         }
+    }
+
+    /// 「当前目录 / 新工作树」菜单。
+    fn agent_place_items(&self) -> Vec<MenuItem> {
+        let worktree = self.agent.view.new_worktree;
+        let mut detail = t!("agent-task-place-worktree-detail").to_owned();
+        if self.agent_task_dirty() {
+            detail = format!("{detail} {}", t!("agent-task-place-dirty"));
+        }
+        vec![
+            MenuItem::new(
+                t!("agent-task-place-here").to_owned(),
+                t!("agent-task-place-here-detail").to_owned(),
+                !worktree,
+            ),
+            MenuItem::new(t!("agent-task-place-worktree").to_owned(), detail, worktree),
+        ]
     }
 
     /// 选了开着的菜单里的第 `index` 项。
@@ -480,6 +500,12 @@ impl App {
             }
             MenuKind::Add => {
                 self.pick_add_item(index);
+                return;
+            }
+            MenuKind::Place => {
+                self.agent.view.new_worktree = index == 1;
+                self.set_focus(crate::app::Focus::AgentInput);
+                self.request_redraw();
                 return;
             }
         }

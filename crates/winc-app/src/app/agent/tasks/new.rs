@@ -1,0 +1,434 @@
+//! 新建任务：在新工作树里让 Agent 干活。
+//!
+//! 输入框下面的「当前目录 / 新工作树」选了新工作树时，发出第一个问题不直接交给 Agent，而是：
+//!
+//! 1. 从问题里取个分支名（`agent/fix-login`，取不出来时 `agent/task`），目录按
+//!    `git.worktreeRoot` 放；
+//! 2. 后台 `git worktree add -b <分支> <目录> <当前分支>`，再按 `git.worktreeCopy` 复制被忽略的文件；
+//! 3. 建好后在那个目录启动 Agent，发出问题。
+//!
+//! 准备期间会话是「准备中」，问题排在队里。会话可以停放（换目录、关窗口），工作树建好时由它现在的
+//! 主人（窗口或 `AgentHub`）接着启动。建工作树失败时不留目录，问题放回输入框。不自动打开新窗口，
+//! 也不自动删已经建好的工作树。
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+
+use winc_agent::chat::Chat;
+use winc_i18n::t;
+
+use super::super::chat::{EntryKind, Session};
+use crate::app::App;
+use crate::app::UserEvent;
+use crate::winc::WindowProxy;
+
+/// 会话是在哪个仓库的哪个分支上的工作树任务。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TaskInfo {
+    /// 主工作树的目录。
+    pub repo: PathBuf,
+    /// 新建的分支。
+    pub branch: String,
+    /// 从哪个分支（或提交）建的。
+    pub base: String,
+}
+
+/// 有事件时唤醒主线程。
+pub(crate) type Wake = Box<dyn Fn() + Send + Sync>;
+
+/// 发 `UserEvent::AgentSession(id)` 唤醒主线程。
+pub(crate) fn wake_session(proxy: WindowProxy, id: u64) -> Wake {
+    let proxy = std::sync::Mutex::new(proxy);
+    Box::new(move || {
+        if let Ok(proxy) = proxy.lock() {
+            let _ = proxy.send_event(UserEvent::AgentSession(id));
+        }
+    })
+}
+
+/// 正在准备的工作树。
+pub(crate) struct Prep {
+    /// 后台做完时送来：成功时是要告诉用户的话（复制了几个文件，可能为空）。
+    done: mpsc::Receiver<Result<String, String>>,
+    /// 启动 Agent 时交给它：有事件时唤醒主线程。
+    wake: Wake,
+    program: Option<PathBuf>,
+    /// 失败时放回输入框的问题。
+    prompt: String,
+}
+
+impl std::fmt::Debug for Prep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Prep")
+            .field("prompt", &self.prompt)
+            .finish()
+    }
+}
+
+/// 准备的结果。
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Prepared {
+    /// 还在做。
+    Not,
+    /// 建好了，Agent 启动了（或启动失败，已写在对话里）。
+    Ready,
+    /// 失败了：问题要放回输入框。
+    Failed(String),
+}
+
+/// 从问题 `prompt` 取分支名：英文和数字的前几个词，用 `-` 连起来，放在 `agent/` 下；取不出来时
+/// （例如全是中文）用 `task`。和 `taken` 里的重名时加序号。
+pub(crate) fn branch_name(prompt: &str, taken: impl Fn(&str) -> bool) -> String {
+    let words: Vec<String> = (prompt.split(|c: char| !c.is_ascii_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase)
+        .take(5)
+        .collect();
+    let mut slug = String::new();
+    for word in &words {
+        if !slug.is_empty() && slug.len() + 1 + word.len() > 32 {
+            break;
+        }
+        if !slug.is_empty() {
+            slug.push('-');
+        }
+        slug.push_str(&word[..word.len().min(32)]);
+    }
+    if slug.is_empty() {
+        slug = "task".to_owned();
+    }
+    let base = format!("agent/{slug}");
+    let mut name = base.clone();
+    let mut n = 2;
+    while taken(&name) {
+        name = format!("{base}-{n}");
+        n += 1;
+    }
+    name
+}
+
+impl Session {
+    /// 准备好了没有；好了就启动 Agent，排着的问题发出去。
+    pub(crate) fn poll_prep(&mut self) -> Prepared {
+        let Some(prep) = &self.prep else {
+            return Prepared::Not;
+        };
+        let result = match prep.done.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return Prepared::Not,
+            Err(mpsc::TryRecvError::Disconnected) => Err(t!("agent-task-lost").to_owned()),
+        };
+        let Some(prep) = self.prep.take() else {
+            return Prepared::Not;
+        };
+        self.touched = Some(std::time::Instant::now());
+        match result {
+            Ok(summary) => {
+                let dir = self.dir.display().to_string();
+                let mut text = t!("agent-task-ready", dir = dir);
+                if !summary.is_empty() {
+                    text = format!("{text}\n{summary}");
+                }
+                self.push(EntryKind::Note, text);
+                if self.launch(prep.wake, prep.program, None).is_ok() {
+                    self.send_waiting();
+                }
+                Prepared::Ready
+            }
+            Err(error) => {
+                self.push(EntryKind::Error, t!("agent-task-failed", error = error));
+                self.flow.drop_waiting();
+                self.task = None;
+                self.saved_title = None;
+                self.unseen = Some(true);
+                Prepared::Failed(prep.prompt)
+            }
+        }
+    }
+
+    /// 在 `self.dir` 启动选中的 Agent，`resume` 是要续上的历史会话。失败时写进对话，返回要提示的话。
+    pub(in crate::app::agent) fn launch(
+        &mut self,
+        wake: Wake,
+        program: Option<PathBuf>,
+        resume: Option<&str>,
+    ) -> Result<(), String> {
+        use winc_agent::chat::Backend;
+
+        let backend = self.backend;
+        // 对话还在（会话停下了）：续上同一个会话，Agent 才记得前面说过什么。
+        let continued = (!self.entries.is_empty())
+            .then(|| self.session.clone())
+            .flatten();
+        let resume = resume.or(continued.as_deref());
+        self.flow.resume = resume.map(str::to_owned);
+        self.flow.restore_history = resume.is_some() && self.session.is_none();
+        let settings = self.settings();
+        match Chat::start(
+            backend,
+            &self.dir,
+            &settings,
+            resume,
+            program.as_deref(),
+            wake,
+        ) {
+            Ok(chat) => {
+                self.flow.opening = backend == Backend::Codex;
+                self.flow.failed = false;
+                self.chat = Some(chat);
+                Ok(())
+            }
+            Err(e) => {
+                self.flow.failed = backend == Backend::Codex;
+                let message = match winc_agent::launch::not_found(&e) {
+                    Some(missing) => match &missing.custom {
+                        Some(path) => t!(
+                            "agent-chat-path-missing",
+                            agent = backend.name(),
+                            path = path.display().to_string(),
+                            key = format!("agent.{}Path", backend.program())
+                        ),
+                        None => t!(
+                            "agent-chat-not-found",
+                            agent = backend.name(),
+                            program = missing.program.clone(),
+                            key = format!("agent.{}Path", backend.program())
+                        ),
+                    },
+                    None => {
+                        let error = e.to_string();
+                        t!(
+                            "agent-chat-start-failed",
+                            agent = backend.name(),
+                            error = error
+                        )
+                    }
+                };
+                self.push(EntryKind::Error, message.clone());
+                Err(message)
+            }
+        }
+    }
+}
+
+impl App {
+    /// 输入框下面能选「新工作树」：Agent 开着、本机目录在 Git 仓库里、这段会话还什么都没问过
+    /// （打开面板时预先启动的 Agent 不算）。
+    pub(crate) fn agent_task_place_shown(&self) -> bool {
+        let chat = &self.agent.chat;
+        self.agent_wanted()
+            && self
+                .git
+                .root
+                .as_deref()
+                .is_some_and(|r| !winc_backend::is_remote(r))
+            && chat.entries.is_empty()
+            && !chat.busy()
+            && chat.prep.is_none()
+            && chat.task.is_none()
+    }
+
+    /// 选了「新工作树」，发出问题时建工作树（见本模块）。
+    pub(crate) fn agent_wants_worktree(&self) -> bool {
+        self.agent.view.new_worktree && self.agent_task_place_shown()
+    }
+
+    /// 主目录有没提交的改动：新工作树里看不到它们，菜单里写明。
+    pub(crate) fn agent_task_dirty(&self) -> bool {
+        self.git
+            .status
+            .as_ref()
+            .is_some_and(|s| !s.entries.is_empty())
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "只用于本机目录：远端仓库不显示「新工作树」"
+    )]
+    /// 把第一个问题 `prompt`（界面上显示 `shown`，发给 Agent 的是 `input`）变成工作树任务：
+    /// 后台建工作树，建好后启动 Agent 发出去。返回是否开始了。
+    pub(in crate::app::agent) fn start_agent_task(
+        &mut self,
+        prompt: &str,
+        shown: String,
+        input: Vec<winc_agent::chat::Input>,
+    ) -> bool {
+        let Some(proxy) = self.link.proxy.clone() else {
+            return false;
+        };
+        let Some(repo) = self.worktree_main_path().map(Path::to_path_buf) else {
+            return false;
+        };
+        // 基准：当前分支；分离的 `HEAD` 或还不知道时用 `HEAD`。
+        let base = match self.git.status.as_ref().and_then(|s| s.head.as_ref()) {
+            Some(winc_editor::git::Head::Branch(name)) => name.clone(),
+            _ => "HEAD".to_owned(),
+        };
+        let branches: Vec<String> = (self.git.branches.iter())
+            .filter(|b| !b.remote)
+            .map(|b| b.name.clone())
+            .collect();
+        let branch = branch_name(prompt, |name| {
+            branches.iter().any(|b| b == name)
+                || self.new_worktree_dir(name).is_some_and(|d| d.exists())
+        });
+        let Some(dir) = self.new_worktree_dir(&branch) else {
+            return false;
+        };
+        let program = self.agent_program(self.agent.chat.backend);
+        let (sender, done) = mpsc::channel();
+        let chat = &mut self.agent.chat;
+        // 打开面板时在主目录预先启动的 Agent 不要了：建好工作树后在那里另起。
+        if chat.chat.take().is_some()
+            && let Some(id) = chat.session.take()
+        {
+            crate::app::agent::chat::forget(chat.backend, &id);
+        }
+        chat.flow.opening = false;
+        chat.flow.failed = false;
+        chat.flow.resume = None;
+        chat.dir.clone_from(&dir);
+        chat.task = Some(TaskInfo {
+            repo: repo.clone(),
+            branch: branch.clone(),
+            base: base.clone(),
+        });
+        chat.prep = Some(Prep {
+            done,
+            wake: wake_session(proxy, chat.id),
+            program,
+            prompt: prompt.to_owned(),
+        });
+        chat.saved_title = prompt.lines().next().map(str::to_owned);
+        chat.push(
+            EntryKind::Note,
+            t!(
+                "agent-task-creating",
+                branch = branch.as_str(),
+                base = base.as_str()
+            ),
+        );
+        chat.flow.enqueue(shown, input);
+        self.agent.view.new_worktree = false;
+
+        let target = self.git_path_arg(&dir);
+        let globs = self.config.git_worktree_copy.clone();
+        let id = self.agent.chat.id;
+        self.spawn_git(UserEvent::AgentSession(id), move |git| {
+            let result = git
+                .map_err(|e| crate::app::git::unusable(&e))
+                .and_then(|git| {
+                    let args = [
+                        "worktree",
+                        "add",
+                        "-b",
+                        &branch,
+                        "--end-of-options",
+                        &target,
+                        &base,
+                    ];
+                    git.operate(&repo, &args)?;
+                    let cancel = winc_editor::format::Cancel::default();
+                    // 复制失败不算失败：工作树已经建好，照样开始，只说明一下。
+                    Ok(match git.copy_ignored(&repo, &dir, &globs, &cancel) {
+                        Ok(0) => String::new(),
+                        Ok(n) => t!("git-worktree-copied-ignored", count = n),
+                        Err(e) => e,
+                    })
+                });
+            let _ = sender.send(result);
+        });
+        true
+    }
+
+    /// 本窗口的会话准备好了没有；失败时把问题放回输入框（输入框空着时）。
+    pub(in crate::app::agent) fn poll_agent_prep(&mut self) {
+        if let Prepared::Failed(prompt) = self.agent.chat.poll_prep()
+            && self.agent.view.input.text().trim().is_empty()
+        {
+            self.agent.view.input.set_text(&prompt);
+            let end = self.agent.view.input.text().chars().count();
+            self.agent.view.input.set_caret(end, false);
+            self.agent.view.new_worktree = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::agent::hub::tests::fake_claude;
+    use crate::app::agent::tasks::TaskState;
+
+    /// 一段在 `dir` 准备工作树的会话，问题已经排好；返回送结果的一端。
+    fn preparing(dir: &Path) -> (Session, mpsc::Sender<Result<String, String>>) {
+        let (sender, done) = mpsc::channel();
+        let mut session = Session::default();
+        session.dir = dir.to_path_buf();
+        session.task = Some(TaskInfo {
+            repo: dir.to_path_buf(),
+            branch: "agent/fix".into(),
+            base: "dev".into(),
+        });
+        session.prep = Some(Prep {
+            done,
+            wake: Box::new(|| {}),
+            program: Some(fake_claude(dir)),
+            prompt: "fix it".into(),
+        });
+        session.queue_for_test("fix it");
+        (session, sender)
+    }
+
+    #[test]
+    fn the_agent_starts_in_the_worktree_once_it_is_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut session, sender) = preparing(dir.path());
+        assert_eq!(session.task_state(), TaskState::Preparing);
+        assert_eq!(session.poll_prep(), Prepared::Not);
+        sender.send(Ok("copied 2 files".into())).unwrap();
+        assert_eq!(session.poll_prep(), Prepared::Ready);
+        assert!(session.prep.is_none() && session.chat.is_some());
+        assert!(session.task.is_some(), "还是工作树任务");
+        let kinds: Vec<EntryKind> = session.entries.iter().map(|e| e.kind).collect();
+        assert_eq!(
+            kinds,
+            [EntryKind::Note, EntryKind::User],
+            "说了建好了，问题发出去了"
+        );
+        assert!(session.entries[0].text.contains("copied 2 files"));
+        assert_eq!(session.task_state(), TaskState::Running);
+    }
+
+    #[test]
+    fn a_failed_worktree_gives_the_prompt_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut session, sender) = preparing(dir.path());
+        sender.send(Err("branch exists".into())).unwrap();
+        assert_eq!(session.poll_prep(), Prepared::Failed("fix it".into()));
+        assert!(session.chat.is_none() && session.task.is_none());
+        assert_eq!(session.task_state(), TaskState::Failed);
+        assert!(!session.send_waiting(), "排着的问题丢掉了");
+        assert!(session.entries.iter().any(|e| e.kind == EntryKind::Error));
+
+        // 准备的线程没了也算失败。
+        let (mut session, sender) = preparing(dir.path());
+        drop(sender);
+        assert!(matches!(session.poll_prep(), Prepared::Failed(_)));
+    }
+
+    #[test]
+    fn the_branch_comes_from_the_words_of_the_prompt() {
+        let none = |_: &str| false;
+        assert_eq!(
+            branch_name("Fix the login timeout, please!", none),
+            "agent/fix-the-login-timeout-please"
+        );
+        assert_eq!(branch_name("修复 login 超时 bug", none), "agent/login-bug");
+        assert_eq!(branch_name("修复登录超时", none), "agent/task");
+        let taken = |n: &str| n == "agent/task" || n == "agent/task-2";
+        assert_eq!(branch_name("修", taken), "agent/task-3");
+        let long = "aaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbb cc";
+        assert_eq!(branch_name(long, none), "agent/aaaaaaaaaaaaaaaaaaaa");
+    }
+}

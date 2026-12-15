@@ -40,6 +40,10 @@ pub(crate) struct Session {
     pub(in crate::app::agent) unseen: Option<bool>,
     /// 最近一次有动静的时刻：总览里组内按它排。
     pub(in crate::app::agent) touched: Option<Instant>,
+    /// 这段会话是工作树任务：在哪个仓库、哪个分支，见 `tasks::new`。
+    pub(crate) task: Option<crate::app::agent::tasks::TaskInfo>,
+    /// 正在准备工作树。
+    pub(in crate::app::agent) prep: Option<crate::app::agent::tasks::Prep>,
     pub flow: flow::Flow,
     /// 对话。
     pub entries: Vec<Entry>,
@@ -94,6 +98,8 @@ impl Default for Session {
             saved_title: None,
             unseen: None,
             touched: None,
+            task: None,
+            prep: None,
             flow: flow::Flow::default(),
             entries: Vec::new(),
             approvals: VecDeque::new(),
@@ -183,7 +189,7 @@ impl Session {
     }
 
     /// 在对话末尾加一段。
-    pub(super) fn push(&mut self, kind: EntryKind, text: impl Into<String>) {
+    pub(in crate::app::agent) fn push(&mut self, kind: EntryKind, text: impl Into<String>) {
         self.next_revision += 1;
         self.entries.push(Entry {
             kind,

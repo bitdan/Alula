@@ -20,6 +20,8 @@ use crate::app::agent::tasks::{TaskHit, TaskRow, TaskState, TermRow};
 
 /// 左右的留白。
 const PAD: f32 = 10.0;
+/// 「新建任务」一行的高度。
+const NEW_H: f32 = 32.0;
 /// 分组标题一行的高度。
 const GROUP_H: f32 = 26.0;
 /// 一段会话两行字的高度。
@@ -42,6 +44,17 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let small = Font::ui(size);
     let bold = small.bold();
     let (mx, my) = app.mouse_position();
+
+    // 最上面一行「＋ 新建任务」，不跟着滚动。
+    let new = Rect::new(area.x + 4.0, area.y + 4.0, area.w - 8.0, NEW_H - 4.0);
+    if new.contains(mx, my) {
+        frame.rect_clipped(new, 5.0, p.hover, area);
+    }
+    let base = (new.y + new.h / 2.0 + size * 0.36).round();
+    let plus = format!("＋  {}", t!("agent-task-new"));
+    frame.text(small, (area.x + PAD, base), &plus, p.text, area);
+    hits.push((new, TaskHit::New));
+    let area = Rect::new(area.x, area.y + NEW_H, area.w, (area.h - NEW_H).max(0.0));
 
     if overview.sessions.is_empty() && overview.terminals.is_empty() {
         let base = (area.y + 28.0).round();
@@ -148,7 +161,9 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
             );
             frame.text(small, (title_x, base), &title, p.text, area);
             // 第二行：目录，运行中时加上用了多久。
-            let mut detail = winc_editor::display_name(&row.dir).into_owned();
+            // 工作树任务写分支，否则写目录。
+            let mut detail = (row.branch.clone())
+                .unwrap_or_else(|| winc_editor::display_name(&row.dir).into_owned());
             if let (TaskState::Running, Some(since)) = (state, row.since) {
                 let took = crate::app::agent::chat::took_text(now.saturating_duration_since(since));
                 detail = format!("{detail} · {took}");
@@ -222,7 +237,9 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     }
     // 卡片上的按钮先于整行。
     hits.sort_by_key(|(_, hit)| !matches!(hit, TaskHit::Answer(..)));
-    hits.retain(|(rect, _)| rect.bottom() > area.y && rect.y < area.bottom());
+    hits.retain(|(rect, hit)| {
+        *hit == TaskHit::New || (rect.bottom() > area.y && rect.y < area.bottom())
+    });
     app.agent.tasks.hits = hits;
 }
 
@@ -231,6 +248,7 @@ fn state_color(p: &crate::theme::Palette, state: TaskState) -> Color {
     match state {
         TaskState::Asking => p.warning,
         TaskState::Failed => p.error,
+        TaskState::Preparing => p.text_muted,
         TaskState::Running => p.accent,
         TaskState::Done => p.git_added,
         TaskState::Idle => p.text_dim,

@@ -26,6 +26,8 @@ pub(crate) enum TaskState {
     Asking,
     /// 上一轮失败、启动失败或意外退出，还没看过。
     Failed,
+    /// 正在建工作树。
+    Preparing,
     /// 正在回答。
     Running,
     /// 一轮答完，还没看过。
@@ -35,9 +37,10 @@ pub(crate) enum TaskState {
 }
 
 impl TaskState {
-    pub(crate) const ALL: [TaskState; 5] = [
+    pub(crate) const ALL: [TaskState; 6] = [
         TaskState::Asking,
         TaskState::Failed,
+        TaskState::Preparing,
         TaskState::Running,
         TaskState::Done,
         TaskState::Idle,
@@ -48,6 +51,7 @@ impl TaskState {
         match self {
             TaskState::Asking => t!("agent-tasks-asking"),
             TaskState::Failed => t!("agent-tasks-failed"),
+            TaskState::Preparing => t!("agent-tasks-preparing"),
             TaskState::Running => t!("agent-tasks-running"),
             TaskState::Done => t!("agent-tasks-done"),
             TaskState::Idle => t!("agent-tasks-idle"),
@@ -62,6 +66,8 @@ impl Session {
             TaskState::Asking
         } else if self.unseen == Some(true) {
             TaskState::Failed
+        } else if self.prep.is_some() {
+            TaskState::Preparing
         } else if self.busy() {
             TaskState::Running
         } else if self.unseen == Some(false) {
@@ -73,7 +79,7 @@ impl Session {
 
     /// 总览里的一行；空白的（还什么都没做的）不列。
     fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
-        if self.entries.is_empty() && !self.active() {
+        if self.entries.is_empty() && !self.active() && self.prep.is_none() {
             return None;
         }
         let card = (self.approvals.front())
@@ -95,6 +101,7 @@ impl Session {
             title: self
                 .title()
                 .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
+            branch: self.task.as_ref().map(|t| t.branch.clone()),
             backend: self.backend,
             state: self.task_state(),
             since: self.turn_started(),
@@ -113,6 +120,8 @@ pub(crate) struct TaskRow {
     pub window: Option<WindowKey>,
     pub dir: PathBuf,
     pub title: String,
+    /// 工作树任务的分支。
+    pub branch: Option<String>,
     pub backend: Backend,
     pub state: TaskState,
     /// 这一轮从什么时候开始的（运行中时）。
@@ -252,7 +261,7 @@ impl Session {
                 NoticeKind::Info,
                 t!("agent-chat-parked-done", agent = agent, name = name),
             )),
-            TaskState::Running | TaskState::Idle => None,
+            TaskState::Running | TaskState::Preparing | TaskState::Idle => None,
         }
     }
 
@@ -270,6 +279,8 @@ impl Session {
 /// 侧栏「任务」视图上能点的地方。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TaskHit {
+    /// 「新建任务」：在新工作树里开一段。
+    New,
     /// 一段会话：打开它。
     Session(TaskRow),
     /// 卡片上的「允许」「拒绝」。
@@ -325,6 +336,7 @@ impl App {
             .find(|(rect, _)| rect.contains(x, y))
             .map(|(_, hit)| hit.clone());
         match hit {
+            Some(TaskHit::New) => self.new_agent_task(),
             Some(TaskHit::Session(row)) => self.open_agent_task(&row),
             Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
             Some(TaskHit::Terminal(row)) => self.open_agent_terminal(&row),
@@ -353,6 +365,22 @@ impl App {
         self.agent.tasks.scroll = (self.agent.tasks.scroll + dy).max(0.0);
         self.request_redraw();
         true
+    }
+
+    /// 「新建任务」：打开聊天，新开一段，选好「新工作树」，等用户写问题。不在 Git 仓库里时只在
+    /// 当前目录做。
+    pub(crate) fn new_agent_task(&mut self) {
+        self.open_agent_chat();
+        if !self.agent_chat_shown() {
+            return;
+        }
+        self.new_agent_session();
+        self.agent.view.new_worktree = self.agent_task_place_shown();
+        if !self.agent.view.new_worktree {
+            self.flash(t!("agent-task-no-repo"));
+        }
+        self.set_focus(crate::app::Focus::AgentInput);
+        self.request_redraw();
     }
 
     /// 本窗口的会话在总览里的一行。
@@ -502,6 +530,10 @@ impl App {
         winc_editor::same_folder(&self.agent_cwd(), dir) && self.editor.root().is_some()
     }
 }
+
+mod new;
+
+pub(crate) use new::{Prep, Prepared, TaskInfo, wake_session};
 
 #[cfg(test)]
 mod tests;

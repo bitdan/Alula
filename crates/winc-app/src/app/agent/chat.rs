@@ -46,11 +46,11 @@ pub(crate) use status::{AgentRun, Strip};
 pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
 
-use winc_agent::chat::{ApprovalKind, Backend, Chat, Decision, Event, Input};
+use winc_agent::chat::{ApprovalKind, Backend, Decision, Event, Input};
 use winc_i18n::t;
 
 use crate::app::lifecycle::notice::NoticeKind;
-use crate::app::{App, Focus, UserEvent};
+use crate::app::{App, Focus};
 use crate::field::TextField;
 
 /// 随提问带上的选中代码最多这么多字符。
@@ -462,7 +462,9 @@ impl App {
             self.flash(t!("agent-chat-not-steerable"));
             return;
         }
-        if self.agent.chat.chat.is_none() && !self.start_agent_chat(None) {
+        let task = self.agent_wants_worktree();
+        let preparing = self.agent.chat.prep.is_some();
+        if !task && !preparing && self.agent.chat.chat.is_none() && !self.start_agent_chat(None) {
             return;
         }
         let chat = &mut self.agent.chat;
@@ -472,11 +474,13 @@ impl App {
         view.attachments.clear();
         view.live_dismissed = None;
         view.follow = true;
-        let mut shown = text;
+        let mut shown = text.clone();
         if !labels.is_empty() {
             shown.push_str(&format!("\n\n↳ {}", labels.join(" · ")));
         }
-        if steer {
+        if task {
+            self.start_agent_task(&text, shown, input);
+        } else if steer {
             chat.push(EntryKind::User, shown);
         } else {
             chat.flow.enqueue(shown, input);
@@ -485,76 +489,39 @@ impl App {
         self.request_redraw();
     }
 
-    /// 在打开的目录（没有时在当前目录）启动选中的 Agent，`resume` 是要续上的历史会话；失败时
-    /// 提示，返回是否启动了。
+    /// 在打开的目录（没有时在当前目录；工作树任务在它的工作树里）启动选中的 Agent，`resume` 是
+    /// 要续上的历史会话；失败时提示，返回是否启动了。
     fn start_agent_chat(&mut self, resume: Option<&str>) -> bool {
         let Some(proxy) = self.link.proxy.clone() else {
             return false;
         };
-        let proxy = std::sync::Mutex::new(proxy);
-        let id = self.agent.chat.id;
-        let wake = move || {
-            if let Ok(proxy) = proxy.lock() {
-                let _ = proxy.send_event(UserEvent::AgentSession(id));
-            }
-        };
-        let cwd = self.agent_cwd();
-        self.agent.chat.dir.clone_from(&cwd);
-        let backend = self.agent.chat.backend;
-        // 对话还在（会话停下了）：续上同一个会话，Agent 才记得前面说过什么。
-        let continued = (!self.agent.chat.entries.is_empty())
-            .then(|| self.agent.chat.session.clone())
-            .flatten();
-        let resume = resume.or(continued.as_deref());
-        let flow = &mut self.agent.chat.flow;
-        flow.resume = resume.map(str::to_owned);
-        flow.restore_history = resume.is_some() && self.agent.chat.session.is_none();
-        let settings = self.agent.chat.settings();
-        let program = match backend {
-            Backend::Claude => &self.config.agent_claude_path,
-            Backend::Codex => &self.config.agent_codex_path,
-        };
-        let program = (program.as_deref().map(str::trim))
-            .filter(|p| !p.is_empty())
-            .map(std::path::PathBuf::from);
-        match Chat::start(backend, &cwd, &settings, resume, program.as_deref(), wake) {
-            Ok(chat) => {
-                self.agent.chat.flow.opening = backend == Backend::Codex;
-                self.agent.chat.flow.failed = false;
-                self.agent.chat.chat = Some(chat);
-                true
-            }
-            Err(e) => {
-                self.agent.chat.flow.failed = backend == Backend::Codex;
-                let message = match winc_agent::launch::not_found(&e) {
-                    Some(missing) => match &missing.custom {
-                        Some(path) => t!(
-                            "agent-chat-path-missing",
-                            agent = backend.name(),
-                            path = path.display().to_string(),
-                            key = format!("agent.{}Path", backend.program())
-                        ),
-                        None => t!(
-                            "agent-chat-not-found",
-                            agent = backend.name(),
-                            program = missing.program.clone(),
-                            key = format!("agent.{}Path", backend.program())
-                        ),
-                    },
-                    None => {
-                        let error = e.to_string();
-                        t!(
-                            "agent-chat-start-failed",
-                            agent = backend.name(),
-                            error = error
-                        )
-                    }
-                };
-                self.agent.chat.push(EntryKind::Error, message.clone());
+        // 工作树还在建：建好时自己启动（见 `tasks::new`）。
+        if self.agent.chat.prep.is_some() {
+            return false;
+        }
+        if self.agent.chat.task.is_none() {
+            self.agent.chat.dir = self.agent_cwd();
+        }
+        let program = self.agent_program(self.agent.chat.backend);
+        let wake = crate::app::agent::tasks::wake_session(proxy, self.agent.chat.id);
+        match self.agent.chat.launch(wake, program, resume) {
+            Ok(()) => true,
+            Err(message) => {
                 self.notify(NoticeKind::Error, message);
                 false
             }
         }
+    }
+
+    /// 设置里指定的 `backend` 的程序；没指定时为 `None`（在 PATH 里找）。
+    pub(super) fn agent_program(&self, backend: Backend) -> Option<std::path::PathBuf> {
+        let program = match backend {
+            Backend::Claude => &self.config.agent_claude_path,
+            Backend::Codex => &self.config.agent_codex_path,
+        };
+        (program.as_deref().map(str::trim))
+            .filter(|p| !p.is_empty())
+            .map(std::path::PathBuf::from)
     }
 
     /// 把 Agent 的一个事件交给会话，再做它要窗口做的事。
@@ -576,6 +543,7 @@ impl App {
     /// 取走 Agent 送来的事件（[`UserEvent::AgentSession`]）。
     pub(crate) fn poll_agent_chat(&mut self) {
         let before = self.agent.chat.task_state();
+        self.poll_agent_prep();
         for event in self.agent.chat.received() {
             self.agent_chat_event(event);
             if self.agent.chat.chat.is_none() {

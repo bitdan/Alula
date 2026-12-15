@@ -220,3 +220,17 @@ agent-tasks-show = Show
 agent-tasks-terminal = Terminal
 agent-tasks-empty = No agent sessions yet
 agent-tasks-empty-hint = Ask in the Agent panel; sessions from every window show up here
+
+agent-tasks-preparing = Preparing
+agent-task-new = New task
+agent-task-place-here = Current folder
+agent-task-place-here-detail = Work directly in the open folder
+agent-task-place-worktree = New worktree
+agent-task-place-worktree-detail = Create a worktree on a new agent/… branch from the current branch and work there; the main folder stays untouched.
+agent-task-place-dirty = Uncommitted changes in the main folder are not carried over.
+agent-task-creating = Creating a worktree from { $base } on branch { $branch }…
+agent-task-ready = Worktree ready: { $dir }
+agent-task-failed = Could not create the worktree: { $error }
+    Your prompt is back in the input box.
+agent-task-lost = The background job ended unexpectedly
+agent-task-no-repo = This folder is not in a local Git repository; the task runs in the current folder

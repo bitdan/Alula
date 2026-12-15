@@ -267,7 +267,7 @@ impl App {
         }
     }
 
-    fn worktree_main_path(&self) -> Option<&Path> {
+    pub(in crate::app) fn worktree_main_path(&self) -> Option<&Path> {
         (self.git.worktrees.first().map(|w| w.path.as_path())).or(self.git.root.as_deref())
     }
 

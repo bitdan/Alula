@@ -146,6 +146,14 @@ impl Session {
     /// 没有窗口时处理 Agent 送来的事件。返回要告诉用户的话：开始等答复了，或者做完了。
     fn poll_parked(&mut self) -> Option<(NoticeKind, String)> {
         let before = self.task_state();
+        if let super::tasks::Prepared::Failed(prompt) = self.poll_prep()
+            && self.draft.is_none()
+        {
+            // 建工作树失败：问题留作草稿，接回窗口时在输入框里。
+            let mut input = crate::field::TextField::default();
+            input.set_text(&prompt);
+            self.draft = Some((input, Vec::new()));
+        }
         for event in self.received() {
             for effect in self.apply(event) {
                 // 其余的都是给界面的：接回窗口时整个重画。

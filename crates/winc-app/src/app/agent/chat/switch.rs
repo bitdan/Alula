@@ -138,7 +138,7 @@ impl App {
     }
 
     /// 「＋」：另开一段会话，原来的停放起来接着跑。原来那段还什么都没做时就用它。
-    pub(super) fn new_agent_session(&mut self) {
+    pub(in crate::app::agent) fn new_agent_session(&mut self) {
         let draft =
             !self.agent.view.input.text().is_empty() || !self.agent.view.attachments.is_empty();
         if self.agent.chat.untouched() && !draft {
