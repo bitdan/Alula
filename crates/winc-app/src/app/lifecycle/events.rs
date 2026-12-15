@@ -3,8 +3,8 @@
 use winc_config::WindowFrame;
 
 use super::placement::{
-    DEFAULT_HEIGHT, DEFAULT_WIDTH, MIN_HEIGHT, MIN_WIDTH, place, place_default, screens,
-    window_position,
+    DEFAULT_HEIGHT, DEFAULT_WIDTH, MIN_HEIGHT, MIN_WIDTH, place, place_default, place_settings,
+    screens, window_position,
 };
 use super::*;
 
@@ -28,16 +28,25 @@ impl ApplicationHandler<UserEvent> for App {
         self.request_wallpaper(((expected.0 as f32, expected.1 as f32), scale));
 
         let (title, saved, frame, width, height, min_w, min_h) = if self.is_settings_window() {
-            let w = f64::from(crate::theme::SETTINGS_W + 60.0);
-            let h = f64::from(crate::theme::SETTINGS_H + 60.0);
+            let zoom = self.zoom();
+            let (min_w, min_h) = super::appearance::settings_window_min(zoom);
+            let default = (
+                (f64::from(crate::theme::SETTINGS_W) * f64::from(zoom)).round(),
+                (f64::from(crate::theme::SETTINGS_H) * f64::from(zoom)).round(),
+            );
+            let saved = self.saved_window_frame();
+            let parent = self.opening.parent_bounds.take();
+            let screens = screens(event_loop);
+            let (placed_frame, placed) =
+                place_settings(saved, parent, default, (min_w, min_h), &screens);
             (
                 winc_i18n::t!("settings-title").to_owned(),
-                None,
-                None,
-                w,
-                h,
-                660.0_f64,
-                480.0_f64,
+                saved,
+                placed_frame.map(|f| (f, placed.position)),
+                placed.width,
+                placed.height,
+                min_w,
+                min_h,
             )
         } else {
             let title =
@@ -48,7 +57,6 @@ impl ApplicationHandler<UserEvent> for App {
             let cascade = self.opening.cascade.take().map(|(at, scale)| WindowFrame {
                 position: Some(at),
                 scale,
-                maximized: false,
                 ..saved.unwrap_or(WindowFrame {
                     position: None,
                     width: DEFAULT_WIDTH,
@@ -829,7 +837,7 @@ impl App {
                 self.copy_finished(&copying);
                 self.copied_into_tree(copies, failures);
             }
-            UserEvent::Reopen => self.show_window(),
+            UserEvent::Reopen => self.reopen_window(),
             #[cfg(target_os = "macos")]
             UserEvent::OfferMoveToApplications => self.offer_move_to_applications(),
             #[cfg(target_os = "macos")]
@@ -1003,11 +1011,8 @@ impl App {
             }
         }
 
-        let tooltip_at = self
-            .overlays
-            .tooltip
-            .since
-            .map(|since| since + TOOLTIP_DELAY);
+        let delay = self.tooltip_delay();
+        let tooltip_at = self.overlays.tooltip.since.map(|since| since + delay);
 
         if self.pointer.hover.has_tooltip() && !self.overlays.tooltip.shown {
             let show = tooltip_at.is_none_or(|at| now >= at);

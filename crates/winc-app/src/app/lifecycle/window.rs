@@ -285,18 +285,35 @@ impl App {
     /// 最小化期间系统报告的位置不在屏幕上，Windows 上为 (-32000, -32000)。本窗口隐藏，
     /// 或最小化且没有记下正常显示的位置时返回 `None`，新窗口改用上次关闭窗口时记下的位置。
     pub(crate) fn cascade_from(&self) -> Option<((f64, f64), f64)> {
+        let bounds = self.window_bounds()?;
+        Some((
+            super::placement::cascaded(bounds.position, bounds.scale),
+            bounds.scale,
+        ))
+    }
+
+    /// 返回本窗口的外框范围；用于将独立设置窗口居中显示在来源窗口所在的显示器上。隐藏或无法取得
+    /// 有效位置时返回 `None`。
+    pub(crate) fn window_bounds(&self) -> Option<super::WindowBounds> {
         let window = self.window.handle.as_ref()?;
         if self.window.hidden {
             return None;
         }
-        let (at, scale) = if window.is_minimized() == Some(true) {
+        if window.is_minimized() == Some(true) {
             let frame = self.window.frame?;
-            (frame.position?, frame.scale)
-        } else {
-            let at = window.outer_position().ok()?;
-            ((f64::from(at.x), f64::from(at.y)), window.scale_factor())
-        };
-        Some((super::placement::cascaded(at, scale), scale))
+            return Some(super::WindowBounds {
+                position: frame.position?,
+                size: (frame.width * frame.scale, frame.height * frame.scale),
+                scale: frame.scale,
+            });
+        }
+        let at = window.outer_position().ok()?;
+        let size = window.outer_size();
+        Some(super::WindowBounds {
+            position: (f64::from(at.x), f64::from(at.y)),
+            size: (f64::from(size.width), f64::from(size.height)),
+            scale: window.scale_factor(),
+        })
     }
 
     /// 窗口建不起来（系统窗口或渲染器）：还有别的窗口时只放弃这一个（标成关掉，应用层去掉它），
@@ -1093,8 +1110,12 @@ impl App {
         // 等反而常常错过一次刷新。
         let searching =
             self.bars.find.open || self.bars.find.pending_jump.is_some() || self.vim_highlights();
-        self.frame.dirty |=
-            self.caches.highlight_pending || (searching && !self.bars.search.is_complete());
+        // 表格中的查找不推进文本结果：此时不按文本搜索的完成状态要求下一帧。
+        let table = self.table_find_subject()
+            && (self.bars.find.open || self.preview.table_search.has_pending());
+        self.frame.dirty |= self.caches.highlight_pending
+            || (searching && !table && !self.bars.search.is_complete())
+            || self.table_find_scanning();
         // 终端查找同样按时间片进行：这一帧之后再找一个时间片，没找完就马上绘制下一帧。
         self.frame.dirty |= self.terminal_find_tick();
         // 动画帧按显示器的刷新率安排。winit 在 macOS 上请求重画后立即绘制，不等待屏幕刷新，

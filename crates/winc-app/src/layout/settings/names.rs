@@ -182,8 +182,14 @@ impl Setting {
             S::AgentModule => "agent.enabled",
             S::RemoteRememberPasswords => "remote.rememberPasswords",
             S::RemoteGitIdentity => "remote.gitIdentity",
-            // 各台主机的设置合在 `remote.hosts` 一项中，按主机逐项改写。
-            S::HostShell | S::HostServerDir | S::HostEnv(_) | S::AddHostEnv => return None,
+            S::RemoteServerDir => "remote.serverDir",
+            // 全局和各台主机的环境变量与主机设置按项改写。
+            S::RemoteEnv(_)
+            | S::AddRemoteEnv
+            | S::HostShell
+            | S::HostServerDir
+            | S::HostEnv(_)
+            | S::AddHostEnv => return None,
             S::GitTree
             | S::FormatCommand(_)
             | S::FixCommand(_)
@@ -195,7 +201,9 @@ impl Setting {
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
-            S::Website | S::Repository | S::Community | S::Sponsor | S::License => return None,
+            S::Website | S::Repository | S::Community | S::Discord | S::Sponsor | S::License => {
+                return None;
+            }
             S::KeySearch => return None,
             S::Keymap
             | S::KeyMatches
@@ -350,6 +358,7 @@ impl Setting {
             Setting::Website => t!("settings-website"),
             Setting::Repository => "GitHub",
             Setting::Community => "Telegram",
+            Setting::Discord => "Discord",
             Setting::Sponsor => t!("settings-sponsor"),
             Setting::License => t!("settings-license"),
             Setting::Updates => t!("settings-updates"),
@@ -466,6 +475,9 @@ impl Setting {
             Setting::AgentModule => t!("settings-agent-module"),
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::RemoteGitIdentity => t!("settings-remote-git-identity"),
+            Setting::RemoteServerDir => t!("settings-host-server-dir"),
+            Setting::RemoteEnv(name) => name,
+            Setting::AddRemoteEnv => t!("settings-host-env-add"),
             Setting::HostShell => t!("settings-host-shell"),
             Setting::HostServerDir => t!("settings-host-server-dir"),
             Setting::HostEnv(name) => name,

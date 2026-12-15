@@ -758,6 +758,12 @@ fn draw_body(
     let body = parts.body;
     let (ascent, descent) = (app.metrics.mono.ascent, app.metrics.mono.descent);
     let tab_width = app.editor.active_tab_width();
+    let mut lsp_hits = Vec::new();
+    let diag_doc = view.new.path.as_deref().and_then(|path| {
+        app.editor.documents.iter().position(|d| {
+            d.diff.is_none() && d.path.as_deref() == Some(path) && d.has_diagnostics()
+        })
+    });
     let brace = code_fold::matching_brace(view, edit);
     // 光标只在编辑区有焦点时绘制。
     let carets_shown = edit.editing && app.focus == Focus::Editor;
@@ -824,6 +830,9 @@ fn draw_body(
     // 同一行的各段共用字符、分段和着色，切换到另一行时才重新读取。
     let mut loaded = None;
     let mut breaks = Breaks::default();
+    let mut guide_indent = [0usize; 2];
+    let cell = app.metrics.cell;
+    let indent_unit = tab_width.max(1);
     for &DrawnRow {
         side,
         row,
@@ -836,6 +845,7 @@ fn draw_body(
         let baseline = baseline_in(band, ascent, descent);
         let (line, hunk, part) = match view.rows[side][row] {
             SideRow::Fold { gap, ref lines } => {
+                guide_indent[side] = 0;
                 // 折叠的一段：绘制一条淡色底（不绘制上下边线，边线在中间一栏处会断开），行号栏中
                 // 一对朝外的小箭头表示可以展开；悬停时底色加深。
                 let hovered = app.pointer.hover == Hover::Diff(DiffTarget::Fold(gap));
@@ -965,6 +975,10 @@ fn draw_body(
         if loaded != Some((side, line)) {
             loaded = Some((side, line));
             line_chars(text_side, line, &mut chars);
+            let rope_line = text_side.text.line(line);
+            if !text::is_blank(rope_line) {
+                guide_indent[side] = text::indent_cells(rope_line, tab_width);
+            }
             breaks = match view_wrap[side] {
                 Some((width, tab)) => wrap::breaks(&chars, width, app.cell_rule(tab)),
                 None => Breaks::default(),
@@ -987,6 +1001,24 @@ fn draw_body(
         let origin_x = pane.text.x + DIFF_TEXT_PAD - scroll.x;
         let axis = app.metrics.text_x(origin_x);
         let at = |col: usize| axis.x(row_x.x_of(col.saturating_sub(range.start)));
+
+        // 缩进参考线与长行参考线（`editor.rulers`）：绘制在改动底色之上、文字与选区之下，
+        // 与普通编辑区保持一致，且不穿过折叠的未改动行条。
+        for level in (0..guide_indent[side]).step_by(indent_unit) {
+            if part == 0 || level < breaks.indent / text::SUB {
+                let x = (origin_x + level as f32 * cell).round();
+                frame.rect_clipped(Rect::new(x, y, 1.0, lh), 0.0, p.indent_guide, pane.text);
+            }
+        }
+        for &column in &app.config.editor_rulers {
+            let x = (origin_x + column as f32 * cell).round();
+            frame.rect_clipped(
+                Rect::new(x, y, 1.0, lh),
+                0.0,
+                p.indent_guide_active,
+                pane.text,
+            );
+        }
 
         // 改动的字符：含文字的改动不带首尾的空白，只含空白的改动照常标出。
         if let (Some(h), Some(shade)) = (hunk, shade)
@@ -1146,6 +1178,54 @@ fn draw_body(
             (&row_x, text::Gaps::NONE),
             clip,
         );
+
+        // 未暂存差异的工作树一侧复用当前文件的诊断标记与悬停命中范围（并排右侧，单栏新增及上下文行）。
+        if side == RIGHT
+            && let Some(doc_idx) = diag_doc
+        {
+            let source = &app.editor.documents[doc_idx];
+            let line_end = line_start + chars.len();
+            for (nth, (diag_range, diagnostic)) in source.diagnostics(line..line + 1).enumerate() {
+                let start = diag_range.start.max(line_start);
+                let end = diag_range.end.min(line_end);
+                if start > end {
+                    continue;
+                }
+                let c0 = start - line_start;
+                let c1 = end - line_start;
+                let visible = (c0 < range.end && c1 > range.start)
+                    || (c0 == c1 && (range.contains(&c0) || (last && c0 == range.end)));
+                if !visible {
+                    continue;
+                }
+                let a = at(c0.max(range.start));
+                let b = at(c1.min(range.end)).max(a + CURLY_STEP);
+                let left = a.max(pane.text.x);
+                let right = b.min(pane.text.right());
+                if left >= right || y >= pane.text.bottom() || y + lh <= pane.text.y {
+                    continue;
+                }
+                let severe = !matches!(
+                    diagnostic.severity,
+                    Some(winc_lsp::Severity::Information | winc_lsp::Severity::Hint)
+                );
+                let curly = severe || !(diagnostic.tags.unnecessary || diagnostic.tags.deprecated);
+                if curly {
+                    let line_y = super::editor::underline_rect(a, b, y, lh).y;
+                    let color = super::editor::severity_color(p, diagnostic.severity);
+                    draw_curly_underline(frame, (a, b), line_y, color, pane.text);
+                }
+                let top = y.max(pane.text.y);
+                let bottom = (y + lh).min(pane.text.bottom());
+                lsp_hits.push(crate::app::hits::DiagnosticHit {
+                    rect: Rect::new(left, top, right - left, bottom - top),
+                    doc: source.id,
+                    line,
+                    nth,
+                    gutter: false,
+                });
+            }
+        }
 
         if last && view.collapsed_code_fold(side, line).is_some() {
             let x = axis.x(row_x.end() + text::SUB);
@@ -1383,6 +1463,7 @@ fn draw_body(
     }
 
     transfer::draw_arrows(app, frame, view, parts, hits, row_y, hunk_y);
+    app.hits.lsp_diagnostics.extend(lsp_hits);
     drawn
 }
 

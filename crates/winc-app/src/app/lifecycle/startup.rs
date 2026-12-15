@@ -130,6 +130,7 @@ impl App {
                 images: preview::images::ImageJobs::default(),
                 tables: preview::tables::TableJobs::default(),
                 table_layout: Default::default(),
+                table_search: Default::default(),
                 split: preview::images::SplitPreview::default(),
                 markdown: preview::markdown::MarkdownPreview::default(),
                 pdf: preview::pdf::PdfPreview::default(),
@@ -276,6 +277,7 @@ impl App {
             },
             opening: crate::app::lifecycle::Opening {
                 cascade: None,
+                parent_bounds: None,
                 fullscreen: false,
                 terminal: false,
                 #[cfg(all(unix, not(target_os = "macos")))]
