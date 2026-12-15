@@ -49,7 +49,7 @@ impl Session {
     }
 
     /// Codex 异步提问没有 RPC 编号，结束本轮后仍可作为下一轮的输入。
-    pub(super) fn clear_turn_requests(&mut self) {
+    pub(in crate::app::agent) fn clear_turn_requests(&mut self) {
         if self.backend != Backend::Codex {
             return;
         }

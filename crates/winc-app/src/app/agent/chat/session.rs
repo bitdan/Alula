@@ -152,6 +152,9 @@ pub(crate) enum Effect {
     Remember(Option<String>),
     /// Agent 的这个会话续不上了：忘掉它。
     Forget(Backend, String),
+    /// 自动续上的会话续不上（例如 Codex 预先建好、还没问过问题的会话没写进文件）：另起一段，
+    /// 排着的问题发到新的里去。
+    StartFresh,
 }
 
 impl Session {
@@ -266,7 +269,23 @@ impl Session {
                 self.model = Some(model).filter(|m| !m.is_empty());
             }
             Event::OpenFailed(error) => {
+                // 打开面板时自动续的会话续不上（多半是 Codex 预先建好、没问过问题、没写进文件
+                // 的）：忘掉它，另起一段，用户不用管。用户自己选的会话续不上时照旧停下，
+                // 不把问题发到别的会话里。
+                let talked = (self.entries.iter())
+                    .any(|e| matches!(e.kind, EntryKind::User | EntryKind::Agent));
+                let stale = (self.session.is_none() && self.flow.auto_resume && !talked)
+                    .then(|| self.flow.resume.take())
+                    .flatten();
                 self.stop();
+                if let Some(id) = stale {
+                    self.flow.auto_resume = false;
+                    self.flow.deliver();
+                    effects.push(Effect::Forget(self.backend, id));
+                    self.push(EntryKind::Note, t!("agent-chat-resume-lost"));
+                    effects.push(Effect::StartFresh);
+                    return effects;
+                }
                 self.flow.failed = true;
                 self.push(
                     EntryKind::Error,
@@ -400,7 +419,12 @@ impl Session {
                 let old = (self.session.replace(id.clone()))
                     .or_else(|| self.flow.resume.clone())
                     .filter(|old| *old != id);
-                effects.push(Effect::Remember(old));
+                // 预先启动、还没问过问题的会话不记：Codex 要等第一个问题才把会话写进文件，
+                // 记下来以后续不上。问过以后这一轮结束时再记。
+                let asked = self.entries.iter().any(|e| e.kind == EntryKind::User);
+                if asked || old.is_some() {
+                    effects.push(Effect::Remember(old));
+                }
             }
             Event::Exited(error) => {
                 self.flow.failed = self.flow.opening;
@@ -487,6 +511,10 @@ mod tests {
     #[test]
     fn events_change_the_session_and_only_ask_the_window_for_the_rest() {
         let mut chat = Session::default();
+        // 还没问过问题（预先启动）：不记。
+        assert!(chat.apply(Event::Session("s0".into())).is_empty());
+        chat.session = None;
+        chat.push(EntryKind::User, "问");
         assert!(chat.apply(Event::TurnStarted).is_empty());
         assert!(chat.busy());
         assert!(chat.apply(Event::Text("好".into())).is_empty());
@@ -498,8 +526,8 @@ mod tests {
         };
         assert_eq!(chat.apply(done), [Effect::Remember(None)]);
         assert!(!chat.busy());
-        assert_eq!(chat.entries[0].text, "好");
-        assert!(chat.entries[0].took.is_some());
+        assert_eq!(chat.entries[1].text, "好");
+        assert!(chat.entries[1].took.is_some());
         let retry = chat.apply(Event::Retrying("503".into()));
         assert!(matches!(&retry[..], [Effect::Flash(text)] if text.contains("503")));
     }
@@ -523,7 +551,32 @@ mod tests {
         let replaced = chat.apply(Event::Session("new".into()));
         assert_eq!(replaced, [Effect::Remember(Some("old".into()))]);
         let again = chat.apply(Event::Session("new".into()));
-        assert_eq!(again, [Effect::Remember(None)]);
+        assert!(again.is_empty(), "没问过问题、也没接替谁：不用再记");
+    }
+
+    #[test]
+    fn an_automatic_resume_that_fails_is_forgotten_and_a_new_session_starts() {
+        let mut chat = Session::default();
+        chat.flow.resume = Some("gone".into());
+        chat.flow.auto_resume = true;
+        chat.queue_for_test("问");
+        let effects = chat.apply(Event::OpenFailed("no rollout found".into()));
+        assert_eq!(
+            effects,
+            [
+                Effect::Forget(Backend::Claude, "gone".into()),
+                Effect::StartFresh
+            ]
+        );
+        assert!(!chat.flow.failed && chat.flow.resume.is_none());
+        assert_eq!(chat.entries.last().map(|e| e.kind), Some(EntryKind::Note));
+
+        // 用户自己选的：照旧停下，记着要续的会话。
+        let mut chat = Session::default();
+        chat.flow.resume = Some("picked".into());
+        assert!(chat.apply(Event::OpenFailed("x".into())).is_empty());
+        assert!(chat.flow.failed);
+        assert_eq!(chat.flow.resume.as_deref(), Some("picked"));
     }
 
     #[test]

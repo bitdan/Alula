@@ -7,6 +7,8 @@ use super::*;
 pub enum MenuTarget {
     /// Agent 对话：鼠标下的第几段（没有选中的字时菜单作用于它）。
     AgentChat(Option<usize>),
+    /// 「任务」视图里的一段会话（会话编号）。
+    AgentTask(u64),
     /// 插件列表顶部的「添加插件」菜单。
     InstallPlugin,
     /// 已安装的插件目录。

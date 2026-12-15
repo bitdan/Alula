@@ -193,6 +193,10 @@ pub(crate) enum TaskAction {
     },
     /// 切到窗口 `window` 的终端标签 `tab`。
     Terminal { window: WindowKey, tab: u16 },
+    /// 停下会话 `id` 正在回答的这一轮。
+    Stop { id: u64 },
+    /// 结束会话 `id` 的进程，对话留着（移除工作树之前）。
+    Release { id: u64 },
 }
 
 impl AgentHub {
@@ -231,6 +235,13 @@ impl AgentHub {
         std::mem::take(&mut self.actions)
     }
 
+    /// 对停放着的会话 `id` 做 `f`。
+    pub(crate) fn with_parked(&mut self, id: u64, f: impl FnOnce(&mut Session)) {
+        if let Some(session) = self.parked_mut().find(|s| s.id == id) {
+            f(session);
+        }
+    }
+
     /// 停放着的会话 `id` 卡片上的审批：还是 `cards` 那个时答复。返回是否答复了。
     pub(crate) fn answer(&mut self, id: u64, cards: u64, decision: Decision) -> bool {
         self.parked_mut()
@@ -262,6 +273,24 @@ impl Session {
                 t!("agent-chat-parked-done", agent = agent, name = name),
             )),
             TaskState::Running | TaskState::Preparing | TaskState::Idle => None,
+        }
+    }
+
+    /// 结束进程，对话留着。
+    pub(crate) fn release(&mut self) {
+        if self.chat.is_some() {
+            self.stop();
+        }
+    }
+
+    /// 停下正在回答的这一轮，排着的问题先不发。
+    pub(crate) fn interrupt_turn(&mut self) {
+        self.flow.pause();
+        if let Some(chat) = &self.chat
+            && chat.busy()
+        {
+            chat.interrupt();
+            self.clear_turn_requests();
         }
     }
 
@@ -531,8 +560,11 @@ impl App {
     }
 }
 
+mod menu;
 mod new;
 
+pub(crate) use menu::Removing;
+pub use menu::TaskCommand;
 pub(crate) use new::{Prep, Prepared, TaskInfo, wake_session};
 
 #[cfg(test)]

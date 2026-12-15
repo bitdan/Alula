@@ -194,12 +194,14 @@ impl App {
         }
         // 对话是空的：续上记下来的会话（见 `Restore`；没有时另起）。
         let restore = std::mem::replace(&mut self.agent.chat.restore, Restore::Nothing);
+        let auto = matches!(restore, Restore::Latest);
         let resume = match restore {
             _ if !self.agent.chat.entries.is_empty() => None,
             Restore::Latest => self.latest_agent_record(),
             Restore::Id(id) => Some(id),
             Restore::Nothing => None,
         };
+        self.agent.chat.flow.auto_resume = auto && resume.is_some();
         self.start_agent_chat(resume.as_deref());
     }
 
@@ -535,6 +537,9 @@ impl App {
                 Effect::Sessions(list) => self.agent_sessions_listed(list),
                 Effect::Remember(old) => remember(&self.agent.chat, old.as_deref()),
                 Effect::Forget(backend, id) => forget(backend, &id),
+                Effect::StartFresh => {
+                    self.start_agent_chat(None);
+                }
             }
         }
         self.request_redraw();

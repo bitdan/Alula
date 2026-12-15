@@ -228,3 +228,10 @@ agent-task-failed = 建工作树失败：{ $error }
     问题已放回输入框，可以改了再发。
 agent-task-lost = 后台任务意外结束
 agent-task-no-repo = 这个目录不在本机的 Git 仓库里，只能在当前目录做
+agent-task-menu-open = 打开
+agent-task-menu-open-window = 在新窗口打开
+agent-task-menu-stop = 停止回答
+agent-task-menu-remove = 移除任务…
+agent-task-stop-first = Agent 还在回答或等你处理，先停止它再移除任务
+agent-task-remove-elsewhere = 「{ $name }」不在本窗口的仓库里，在它所在仓库的窗口里移除
+agent-chat-resume-lost = 上次的会话续不上（Agent 那边没有它的记录），已另起一段，问题照常发出。

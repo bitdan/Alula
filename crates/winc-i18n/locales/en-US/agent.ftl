@@ -234,3 +234,10 @@ agent-task-failed = Could not create the worktree: { $error }
     Your prompt is back in the input box.
 agent-task-lost = The background job ended unexpectedly
 agent-task-no-repo = This folder is not in a local Git repository; the task runs in the current folder
+agent-task-menu-open = Open
+agent-task-menu-open-window = Open in New Window
+agent-task-menu-stop = Stop Answering
+agent-task-menu-remove = Remove Task…
+agent-task-stop-first = The agent is still answering or waiting for you; stop it before removing the task
+agent-task-remove-elsewhere = “{ $name }” is not in this window’s repository; remove it from a window of its repository
+agent-chat-resume-lost = The last session could not be resumed (the agent has no record of it); started a new one and your message goes there.

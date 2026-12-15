@@ -6,6 +6,7 @@ use std::time::Instant;
 use winc_i18n::t;
 
 use super::Winc;
+use crate::app::agent::chat::Session;
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::tasks::{Overview, TaskAction};
 
@@ -37,6 +38,14 @@ impl Winc {
         let actions = self.shared.agents.borrow_mut().take_actions();
         for action in actions {
             self.task_action(action);
+        }
+        // 工作树已经移除的任务：会话不要了。
+        let removed = self.shared.agents.borrow_mut().take_removed();
+        for id in removed {
+            let dropped = (self.windows.iter_mut()).any(|slot| slot.app.drop_agent_task(id));
+            if !dropped {
+                self.shared.agents.borrow_mut().drop_task(id);
+            }
         }
         let mut overview = Overview::default();
         for slot in &mut self.windows {
@@ -92,6 +101,22 @@ impl Winc {
                     }
                     None => {
                         self.shared.agents.borrow_mut().answer(id, cards, decision);
+                    }
+                }
+            }
+            TaskAction::Stop { id } | TaskAction::Release { id } => {
+                let release = matches!(action, TaskAction::Release { .. });
+                let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
+                match (slot, release) {
+                    (Some(slot), false) => slot.app.agent.chat.interrupt_turn(),
+                    (Some(slot), true) => slot.app.stop_agent_session(),
+                    (None, false) => {
+                        let mut hub = self.shared.agents.borrow_mut();
+                        hub.with_parked(id, |s| s.interrupt_turn());
+                    }
+                    (None, true) => {
+                        let mut hub = self.shared.agents.borrow_mut();
+                        hub.with_parked(id, Session::release);
                     }
                 }
             }

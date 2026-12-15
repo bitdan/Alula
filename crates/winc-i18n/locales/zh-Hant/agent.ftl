@@ -228,3 +228,10 @@ agent-task-failed = 建立工作樹失敗：{ $error }
     問題已放回輸入框，可以改了再送出。
 agent-task-lost = 背景工作意外結束
 agent-task-no-repo = 這個目錄不在本機的 Git 存放庫裡，只能在目前目錄做
+agent-task-menu-open = 開啟
+agent-task-menu-open-window = 在新視窗開啟
+agent-task-menu-stop = 停止回答
+agent-task-menu-remove = 移除任務…
+agent-task-stop-first = Agent 還在回答或等你處理，先停止它再移除任務
+agent-task-remove-elsewhere = 「{ $name }」不在本視窗的存放庫裡，請在它所在存放庫的視窗裡移除
+agent-chat-resume-lost = 上次的工作階段接不上（Agent 那邊沒有它的紀錄），已另起一段，問題照常送出。

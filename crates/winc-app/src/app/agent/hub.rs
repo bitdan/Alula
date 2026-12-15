@@ -27,7 +27,7 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub(crate) struct AgentHub {
-    parked: Vec<Session>,
+    pub(super) parked: Vec<Session>,
     /// 各窗口正在看的会话里有几段没做完；每处理完一个事件刷新一次。
     in_windows: usize,
     /// 正在逐个请各窗口退出：要不要中断 Agent 已经问过。
@@ -38,6 +38,8 @@ pub(crate) struct AgentHub {
     pub(super) overview: super::tasks::Overview,
     /// 窗口在总览里点了、要交给会话的主人做的事。
     pub(super) actions: Vec<super::tasks::TaskAction>,
+    /// 等着被移除的工作树任务，见 `tasks::menu`。
+    pub(super) removing: Vec<super::tasks::Removing>,
 }
 
 impl AgentHub {

@@ -36,6 +36,8 @@ pub(crate) struct Flow {
     pub(in crate::app::agent) opening: bool,
     pub(in crate::app::agent) resume: Option<String>,
     pub(in crate::app::agent) restore_history: bool,
+    /// `resume` 是打开面板时自动挑的（本目录最近的一段），不是用户选的：续不上就另起一段。
+    pub(in crate::app::agent) auto_resume: bool,
     pub(super) in_turn: bool,
     /// 这一轮开始的时刻，见 `footer`。
     pub(super) started: Option<std::time::Instant>,
@@ -99,7 +101,12 @@ impl Flow {
         }
     }
 
-    pub(super) fn pause(&mut self) {
+    /// 排着的问题照常按顺序发出。
+    pub(super) fn deliver(&mut self) {
+        self.delivery = Delivery::Automatic;
+    }
+
+    pub(in crate::app::agent) fn pause(&mut self) {
         self.delivery = if self.waiting.is_empty() {
             Delivery::Automatic
         } else {
