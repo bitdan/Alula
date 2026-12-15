@@ -1,0 +1,121 @@
+//! 聊天面板在一个窗口里的显示状态：输入框、滚动、菜单、选中的字，以及上一帧画出来的位置。
+//!
+//! 会话本身在 [`super::Session`]，这里的东西丢了也不影响 Agent 在做的事。
+
+use cpui_render::Rect;
+use winc_agent::chat::SessionInfo;
+
+use super::{Attachment, ChatHit, ChatMenu, ChatPoint, ChatRun, Strip, mention};
+use crate::field::TextField;
+
+/// 没发出去的内容：输入框和附件。
+pub(crate) type Draft = (TextField, Vec<Attachment>);
+
+/// 聊天面板的显示状态。
+#[derive(Debug)]
+pub(crate) struct ChatView {
+    /// 辅助栏里有这个标签。
+    pub open: bool,
+    /// 标签正在显示。
+    pub in_panel: bool,
+    /// 在右侧（否则在下方）的辅助栏。
+    pub right: bool,
+    /// 输入框。
+    pub input: TextField,
+    /// 对话的滚动量（距顶部的逻辑像素）。
+    pub scroll: f32,
+    /// 跟着最新的内容：对话滚到底部时为真。
+    pub follow: bool,
+    /// 上一帧画出的可点的地方。
+    pub hits: Vec<(Rect, ChatHit)>,
+    /// 画 `hits` 时会话的 [`super::Session::cards`]。
+    pub cards: u64,
+    /// 上一帧的对话区域（滚轮用）。
+    pub transcript: Rect,
+    /// 上一帧整个面板的区域。
+    pub area: Rect,
+    /// 上一帧图标栏里 Agent 按钮的位置；没画时为 `None`。
+    pub button: Option<Rect>,
+    /// 开着的下拉菜单。
+    pub menu: Option<ChatMenu>,
+    /// 加上的附件。
+    pub attachments: Vec<Attachment>,
+    /// 点了 `×` 的跟着编辑器的附件：编辑器里的选区还是它时不再带上。
+    pub live_dismissed: Option<Attachment>,
+    /// 正在补全的 `@文件`。
+    pub mention: Option<mention::Mention>,
+    /// 按 `Esc` 关掉了补全的 `@` 的位置：光标离开这个 `@` 之前不再弹出。
+    pub mention_closed: Option<usize>,
+    /// 状态条上展开着的一项。
+    pub strip: Option<Strip>,
+    /// 点了一次「全部丢弃」，等再点一次确认。
+    pub confirm_discard: bool,
+    /// 历史会话；还在读时为 `None`。
+    pub sessions: Option<Vec<SessionInfo>>,
+    /// 对话里选中的字：（起点，拖到的地方）。
+    pub sel: Option<(ChatPoint, ChatPoint)>,
+    /// 上一帧画出来的各行字（按位置找字用）。
+    pub runs: Vec<ChatRun>,
+    /// 折好的行的缓存，归绘制代码管。
+    pub layout: crate::view::agent_chat::LayoutCache,
+}
+
+impl Default for ChatView {
+    fn default() -> Self {
+        let nowhere = Rect::new(0.0, 0.0, 0.0, 0.0);
+        Self {
+            open: false,
+            in_panel: false,
+            right: true,
+            input: TextField::default(),
+            scroll: 0.0,
+            follow: true,
+            hits: Vec::new(),
+            cards: 0,
+            transcript: nowhere,
+            area: nowhere,
+            button: None,
+            menu: None,
+            attachments: Vec::new(),
+            live_dismissed: None,
+            mention: None,
+            mention_closed: None,
+            strip: None,
+            confirm_discard: false,
+            sessions: None,
+            sel: None,
+            runs: Vec::new(),
+            layout: Default::default(),
+        }
+    }
+}
+
+impl ChatView {
+    /// 换成看另一段会话：输入框和附件换成它的草稿，属于上一段的显示状态都清掉（面板开在哪里
+    /// 不变）。返回换下来的草稿，空的为 `None`。
+    pub(in crate::app::agent) fn replace_draft(&mut self, next: Option<Draft>) -> Option<Draft> {
+        let (input, attachments) = next.unwrap_or_default();
+        let old = std::mem::replace(
+            self,
+            Self {
+                open: self.open,
+                in_panel: self.in_panel,
+                right: self.right,
+                transcript: self.transcript,
+                area: self.area,
+                button: self.button,
+                input,
+                attachments,
+                ..Self::default()
+            },
+        );
+        let draft = (old.input, old.attachments);
+        (!draft.0.text().is_empty() || !draft.1.is_empty()).then_some(draft)
+    }
+
+    /// 换了一段对话：收起属于上一段的列表和确认。
+    pub(super) fn forget_conversation(&mut self) {
+        self.strip = None;
+        self.confirm_discard = false;
+    }
+}

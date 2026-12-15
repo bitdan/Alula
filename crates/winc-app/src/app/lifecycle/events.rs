@@ -635,6 +635,8 @@ impl App {
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
             UserEvent::Agent => self.poll_agent(),
+            UserEvent::AgentSession(_) => self.poll_agent_chat(),
+            UserEvent::AgentQuit(ok) => self.agent_quit_confirmed(ok),
             UserEvent::Definitions => {
                 self.poll_definitions();
                 self.poll_lsp_places();
@@ -1163,13 +1165,15 @@ impl App {
     }
 
     /// 退出前是否需要询问用户：开了关闭前确认，存在退出时不会写入备份的未保存文档
-    /// （[`App::kept_on_quit`]），或终端中有程序在运行（[`App::terminal_busy`]）。
+    /// （[`App::kept_on_quit`]），终端中有程序在运行（[`App::terminal_busy`]），或有 Agent
+    /// 没做完。
     ///
     /// macOS 上为假时 `⌘Q`、注销和关机直接退出，退出前在 [`App::prepare_exit`] 中写入备份；为真时
     /// 取消本次退出，回到事件循环询问，注销和关机也随之中断。
     pub(crate) fn asks_before_quit(&self) -> bool {
         self.config.confirm_close == Some(true)
             || self.terminal_busy()
+            || self.link.shared.agents.borrow().active() > 0
             || !self.unsaved_on_quit().is_empty()
     }
 

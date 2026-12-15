@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use winc_agent::chat::{Backend, ModelInfo, Settings};
 use winc_config::Json;
 
-use super::ChatState;
+use super::Session;
 
 /// 缓存文件。
 fn cache_file() -> Option<PathBuf> {
@@ -110,7 +110,7 @@ fn from_json(json: &Json) -> Option<ModelInfo> {
     })
 }
 
-impl ChatState {
+impl Session {
     /// 换成 `backend` 时：先用上次记下的列表，等 Agent 给出最新的。
     pub(super) fn load_cached_models(&mut self) {
         self.models = cached(self.backend);

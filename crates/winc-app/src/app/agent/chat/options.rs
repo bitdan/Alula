@@ -12,7 +12,7 @@ use cpui_render::Rect;
 use winc_agent::chat::{Backend, ModelInfo, Settings};
 use winc_i18n::t;
 
-use super::{ChatHit, ChatState};
+use super::{ChatHit, Session};
 use crate::app::App;
 
 /// 哪一个下拉菜单。
@@ -83,7 +83,7 @@ pub(crate) struct ChatMenu {
     pub query: String,
 }
 
-impl ChatState {
+impl Session {
     /// 现在这个 Agent 的设置。
     pub(crate) fn settings(&self) -> Settings {
         self.settings
@@ -183,12 +183,12 @@ impl App {
     pub(super) fn toggle_agent_menu(&mut self, kind: MenuKind, anchor: Rect) {
         if self
             .agent
-            .chat
+            .view
             .menu
             .as_ref()
             .is_some_and(|m| m.kind == kind)
         {
-            self.agent.chat.menu = None;
+            self.agent.view.menu = None;
         } else {
             // 模型列表要有会话才有：先启动（只握手）。
             if kind == MenuKind::Model
@@ -202,7 +202,7 @@ impl App {
             }
             let (items, empty) = self.agent_menu_items(kind);
             let note = self.agent_menu_note(kind);
-            self.agent.chat.menu = Some(ChatMenu {
+            self.agent.view.menu = Some(ChatMenu {
                 kind,
                 anchor,
                 items,
@@ -218,16 +218,16 @@ impl App {
 
     /// 模型列表到了：开着的模型菜单跟着更新。
     pub(super) fn refresh_agent_menu(&mut self) {
-        let Some(kind) = self.agent.chat.menu.as_ref().map(|m| m.kind) else {
+        let Some(kind) = self.agent.view.menu.as_ref().map(|m| m.kind) else {
             return;
         };
         let (items, empty) = self.agent_menu_items(kind);
-        let sub = (self.agent.chat.menu.as_ref())
+        let sub = (self.agent.view.menu.as_ref())
             .and_then(|m| m.sub.as_ref())
             .map(|s| s.kind)
             .map(|kind| self.agent_menu_items(kind));
         let note = self.agent_menu_note(kind);
-        if let Some(menu) = self.agent.chat.menu.as_mut() {
+        if let Some(menu) = self.agent.view.menu.as_mut() {
             menu.items = items;
             menu.empty = empty;
             menu.note = note;
@@ -241,8 +241,15 @@ impl App {
     /// 菜单 `kind` 底下的说明：模型列表还是上次记下的时，注明正在向 Agent 要最新的。
     fn agent_menu_note(&self, kind: MenuKind) -> String {
         let chat = &self.agent.chat;
-        if kind == MenuKind::History && chat.sessions.as_ref().is_some_and(|s| !s.is_empty()) {
-            return match chat.history_query() {
+        if kind == MenuKind::History
+            && self
+                .agent
+                .view
+                .sessions
+                .as_ref()
+                .is_some_and(|s| !s.is_empty())
+        {
+            return match self.agent.view.history_query() {
                 "" => t!("agent-chat-history-search-hint").to_owned(),
                 query => t!("agent-chat-history-searching", query = query),
             };
@@ -262,7 +269,7 @@ impl App {
     fn toggle_agent_submenu(&mut self, index: usize) {
         let anchor = self.agent_hit_rect(ChatHit::Pick(index));
         let (items, empty) = self.agent_menu_items(MenuKind::Effort);
-        let Some(menu) = self.agent.chat.menu.as_mut() else {
+        let Some(menu) = self.agent.view.menu.as_mut() else {
             return;
         };
         menu.sub = match (menu.sub.take(), anchor) {
@@ -345,13 +352,13 @@ impl App {
             }
             MenuKind::More => (chat.more_items(), String::new()),
             MenuKind::History => {
-                let query = chat.history_query();
-                let all = chat.session_items();
-                let items = (chat.session_matches(query).into_iter())
+                let query = self.agent.view.history_query();
+                let all = self.agent.view.session_items();
+                let items = (self.agent.view.session_matches(query).into_iter())
                     .filter_map(|i| all.get(i).cloned())
                     .map(|(title, when)| item(title, when, false))
                     .collect();
-                let empty = match chat.sessions {
+                let empty = match self.agent.view.sessions {
                     None => t!("agent-chat-sessions-loading"),
                     Some(_) if !query.trim().is_empty() => t!("agent-chat-no-matching-sessions"),
                     Some(_) => t!("agent-chat-no-sessions"),
@@ -363,19 +370,19 @@ impl App {
 
     /// 选了开着的菜单里的第 `index` 项。
     pub(super) fn pick_agent_menu(&mut self, index: usize) {
-        let opens_sub = (self.agent.chat.menu.as_ref())
+        let opens_sub = (self.agent.view.menu.as_ref())
             .and_then(|m| m.items.get(index))
             .is_some_and(|i| i.submenu);
         if opens_sub {
             self.toggle_agent_submenu(index);
             return;
         }
-        let Some(menu) = self.agent.chat.menu.take() else {
+        let Some(menu) = self.agent.view.menu.take() else {
             return;
         };
         // 历史菜单里是过滤后的列表：换回在全部会话里的序号。
         let index = match menu.kind {
-            MenuKind::History => match self.agent.chat.session_matches(&menu.query).get(index) {
+            MenuKind::History => match self.agent.view.session_matches(&menu.query).get(index) {
                 Some(&at) => at,
                 None => return,
             },
@@ -386,7 +393,7 @@ impl App {
 
     /// 选了二级菜单里的第 `index` 项：选好就把两级菜单一起关掉。
     pub(super) fn pick_agent_submenu(&mut self, index: usize) {
-        let Some(sub) = self.agent.chat.menu.take().and_then(|m| m.sub) else {
+        let Some(sub) = self.agent.view.menu.take().and_then(|m| m.sub) else {
             return;
         };
         self.apply_agent_menu(sub.kind, index);
@@ -464,7 +471,7 @@ impl App {
 
     /// 点在聊天面板里但不在菜单上：关掉菜单。返回是否关了。
     pub(super) fn close_agent_menu(&mut self) -> bool {
-        let closed = self.agent.chat.menu.take().is_some();
+        let closed = self.agent.view.menu.take().is_some();
         if closed {
             self.request_redraw();
         }
@@ -473,7 +480,7 @@ impl App {
 
     /// 弹出菜单的按钮 `hit` 上一帧画在哪。
     pub(super) fn agent_hit_rect(&self, hit: ChatHit) -> Option<Rect> {
-        (self.agent.chat.hits.iter())
+        (self.agent.view.hits.iter())
             .find(|(_, h)| *h == hit)
             .map(|(rect, _)| *rect)
     }
@@ -496,7 +503,7 @@ mod tests {
 
     #[test]
     fn the_choice_falls_back_to_what_the_agent_said_then_the_default() {
-        let mut chat = ChatState {
+        let mut chat = Session {
             backend: Backend::Codex,
             models: vec![model("a", &["low", "medium"], true), model("b", &[], false)],
             ..Default::default()

@@ -459,6 +459,10 @@ pub enum UserEvent {
     TerminalShells(Vec<terminal::shells::ShellChoice>),
     /// 退出或关闭窗口前的确认结果（终端中有程序在运行）：用户确认时为真，取消时为假。
     TerminalQuit(bool),
+    /// 编号为参数的 Agent 会话来了事件，由 `winc` 交给看着它的窗口，或者停放它的 `AgentHub`。
+    AgentSession(u64),
+    /// 退出前的确认结果（还有 Agent 没做完）：用户确认时为真。
+    AgentQuit(bool),
     /// 关闭前确认（`confirm_close`）的结果：用户确认时为真，取消时为假。
     CloseConfirmed(bool),
     /// 确认框中确认把文字粘贴到指定的终端标签（多行文字，且程序未开启括号粘贴）。

@@ -28,7 +28,7 @@ fn step(menu: &mut ChatMenu, down: bool) {
 impl App {
     /// 菜单开着时自己处理的键。返回是否处理了。
     pub(in crate::app) fn agent_menu_key(&mut self, key: &Key) -> bool {
-        let Some(menu) = self.agent.chat.menu.as_mut() else {
+        let Some(menu) = self.agent.view.menu.as_mut() else {
             return false;
         };
         // 二级菜单开着且键盘在里面时，键作用于它。
@@ -83,7 +83,7 @@ impl App {
     fn enter_agent_submenu(&mut self) {
         if let Some(sub) = self
             .agent
-            .chat
+            .view
             .menu
             .as_mut()
             .and_then(|m| m.sub.as_deref_mut())
@@ -140,15 +140,15 @@ mod tests {
         app.show_agent_chat_tab();
         crate::app::snapshot::shoot_if_asked(&mut app, "agent-menu-keys");
         app.press_agent_chat(ChatHit::Menu(MenuKind::Mode));
-        assert!(app.agent.chat.menu.is_some());
+        assert!(app.agent.view.menu.is_some());
         let down = Key::Named(NamedKey::ArrowDown);
         assert!(app.agent_menu_key(&down));
         assert!(app.agent_menu_key(&down));
-        let menu = app.agent.chat.menu.as_ref().unwrap();
+        let menu = app.agent.view.menu.as_ref().unwrap();
         let at = menu.cursor.unwrap();
         let label = menu.items[at].label.clone();
         assert!(app.agent_menu_key(&Key::Named(NamedKey::Enter)));
-        assert!(app.agent.chat.menu.is_none(), "picking closes the menu");
+        assert!(app.agent.view.menu.is_none(), "picking closes the menu");
         let mode = app.agent.chat.mode();
         assert_eq!(
             super::super::mode_label(mode.as_deref()),

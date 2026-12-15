@@ -12,7 +12,7 @@
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{ChildStdin, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -535,10 +535,11 @@ pub(crate) struct Handled {
     pub send: Vec<String>,
 }
 
-/// 运行中的 Agent。释放时关掉它的标准输入（它随之退出），并结束进程。
+/// 运行中的 Agent。释放时关掉它的标准输入，并结束它和它启动的进程。
 pub struct Chat {
     backend: Backend,
-    child: Child,
+    /// 只为释放时结束整棵进程树。
+    _tree: crate::tree::Tree,
     shared: Arc<Shared>,
     events: Receiver<Event>,
     /// 不经 Agent 进程的事件（读历史会话）从这里送出。
@@ -615,11 +616,11 @@ impl Chat {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = command.spawn()?;
+        let mut tree = crate::tree::Tree::spawn(&mut command)?;
+        let child = tree.child();
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
-            let _ = child.kill();
             return Err(io::Error::other(format!("{} 没有管道", backend.program())));
         };
         let shared = Arc::new(Shared {
@@ -656,7 +657,7 @@ impl Chat {
             .spawn(move || read(stdout, &reader, &out, &*waker, &last_error))?;
         Ok(Self {
             backend,
-            child,
+            _tree: tree,
             shared,
             events,
             tx,
@@ -766,8 +767,6 @@ impl Chat {
 impl Drop for Chat {
     fn drop(&mut self) {
         *self.shared.stdin.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 

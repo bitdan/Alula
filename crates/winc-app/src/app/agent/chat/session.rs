@@ -1,0 +1,470 @@
+//! 一段 Agent 会话：进程、对话、审批和问题、排队的消息、改过的文件和设置。
+//!
+//! 这里不碰窗口。Agent 的事件由 [`Session::apply`] 处理，只改会话自己的状态；要窗口做的事作为
+//! [`Effect`] 返回，由持有会话的一方去做。面板怎么显示它（滚动、菜单、选中的字）在
+//! [`super::ChatView`]。
+
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use winc_agent::chat::{
+    Approval, Backend, Chat, Decision, Event, ModelInfo, PlanStep, Remember, SessionInfo, Settings,
+};
+use winc_agent::commands::SlashCommand;
+use winc_i18n::t;
+
+use super::panel::Draft;
+use super::{AgentRun, Asking, Entry, EntryKind, activity, approval_text, flow, tools};
+
+/// 一段会话。
+#[derive(Debug)]
+pub(crate) struct Session {
+    /// 在本进程里的编号：Agent 的事件靠它找到会话，停下再启动、换窗口都不变。
+    pub id: u64,
+    /// 选中的 Agent。
+    pub backend: Backend,
+    /// 运行中的进程；还没提问或已退出时为 `None`。
+    pub(in crate::app::agent) chat: Option<Chat>,
+    /// Agent 工作的目录。
+    pub(in crate::app::agent) dir: PathBuf,
+    /// 停放期间留着的草稿；窗口在看时草稿在 `ChatView` 里，这里为 `None`。
+    pub(in crate::app::agent) draft: Option<Draft>,
+    /// 从什么时候起闲着没人看，见 `hub`。
+    pub(in crate::app::agent) idle_since: Option<Instant>,
+    pub flow: flow::Flow,
+    /// 对话。
+    pub entries: Vec<Entry>,
+    /// 等待答复的审批，最前面的显示在卡片上。
+    pub approvals: VecDeque<Approval>,
+    /// Agent 问的、还没答的问题，最前面的显示在卡片上。
+    pub questions: VecDeque<Asking>,
+    /// 审批、问题的卡片换过几次：面板据此判断画着的按钮是不是还对着现在的请求。
+    pub cards: u64,
+    /// 正在写的思考块：第几段、什么时候开始的。
+    pub thinking: Option<(usize, Instant)>,
+    /// 尚未完成的工具，按条目编号查找对应的工具块。
+    pub(super) live_commands: HashMap<String, activity::LiveCommand>,
+    /// Agent 用的模型；会话建立后才知道。
+    pub model: Option<String>,
+    /// 各 Agent 的设置。
+    pub settings: HashMap<Backend, Settings>,
+    /// 现在这个 Agent 能选的模型：先是上次记下的，Agent 给出最新的后换掉。
+    pub models: Vec<ModelInfo>,
+    /// `models` 是这次 Agent 给出的最新列表。
+    pub models_fresh: bool,
+    /// 已经读出记下来的选择（第一次打开面板时读）。
+    pub saved_loaded: bool,
+    /// 这段对话的会话编号：会话停下后再提问时续上它。
+    pub session: Option<String>,
+    /// Agent 说的现在的权限模式。
+    pub agent_mode: Option<String>,
+    /// Agent 说的现在的思考强度。
+    pub agent_effort: Option<String>,
+    /// Agent 送来的 `/` 命令列表，属于哪个 Agent。
+    pub commands: Option<(Backend, Vec<SlashCommand>)>,
+    /// 本次会话改过的文件。
+    pub changes: Vec<tools::SessionChange>,
+    /// Agent 现在的计划。
+    pub plan: Vec<PlanStep>,
+    /// 这次会话的子代理。
+    pub agents: Vec<AgentRun>,
+    pub(super) next_revision: u64,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            backend: Backend::Claude,
+            chat: None,
+            dir: PathBuf::new(),
+            draft: None,
+            idle_since: None,
+            flow: flow::Flow::default(),
+            entries: Vec::new(),
+            approvals: VecDeque::new(),
+            questions: VecDeque::new(),
+            cards: 0,
+            thinking: None,
+            live_commands: HashMap::new(),
+            model: None,
+            settings: HashMap::new(),
+            models: Vec::new(),
+            models_fresh: false,
+            saved_loaded: false,
+            session: None,
+            agent_mode: None,
+            agent_effort: None,
+            commands: None,
+            changes: Vec::new(),
+            plan: Vec::new(),
+            agents: Vec::new(),
+            next_revision: 0,
+        }
+    }
+}
+
+/// 处理一个事件之后要窗口做的事。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Effect {
+    /// 在状态栏说一句。
+    Flash(String),
+    /// 对话接上了历史：滚到最底下。
+    Follow,
+    /// 改动列表变了：「全部丢弃」要重新确认。
+    ChangesRecorded,
+    /// 模型列表到了：开着的菜单跟着更新。
+    ModelsChanged,
+    /// 历史会话的列表到了。
+    Sessions(Vec<SessionInfo>),
+    /// 记下（`None` 是忘掉）这个目录上一次的会话。
+    Remember(Option<(Backend, String)>),
+}
+
+impl Session {
+    /// 另起一段空白的会话，Agent 和各项选择同这一段。
+    pub(in crate::app::agent) fn fresh(&self) -> Self {
+        Self {
+            backend: self.backend,
+            settings: self.settings.clone(),
+            models: self.models.clone(),
+            saved_loaded: self.saved_loaded,
+            ..Self::default()
+        }
+    }
+
+    /// 取走 Agent 送来、还没处理的事件。
+    pub(in crate::app::agent) fn received(&self) -> Vec<Event> {
+        (self.chat.iter())
+            .flat_map(|chat| std::iter::from_fn(|| chat.try_recv()))
+            .collect()
+    }
+
+    /// 是否正在回答。
+    pub(crate) fn busy(&self) -> bool {
+        self.flow.in_turn || self.chat.as_ref().is_some_and(Chat::busy)
+    }
+
+    /// 在对话末尾加一段。
+    pub(super) fn push(&mut self, kind: EntryKind, text: impl Into<String>) {
+        self.next_revision += 1;
+        self.entries.push(Entry {
+            kind,
+            text: text.into(),
+            revision: self.next_revision,
+            tool: None,
+            took: None::<Duration>,
+        });
+    }
+
+    /// 接在 Agent 的回答后面；最后一段不是回答时另起一段。
+    pub(super) fn append_answer(&mut self, text: &str) {
+        self.next_revision += 1;
+        match self.entries.last_mut() {
+            Some(last) if last.kind == EntryKind::Agent => {
+                last.text.push_str(text);
+                last.revision = self.next_revision;
+            }
+            _ => self.push(EntryKind::Agent, text),
+        }
+    }
+
+    /// 结束当前会话（换 Agent、新对话、设置关掉）。
+    pub(in crate::app::agent) fn stop(&mut self) {
+        self.finish_commands();
+        self.flow.stop();
+        for agent in &mut self.agents {
+            agent.done.get_or_insert(false);
+        }
+        self.chat = None;
+        self.approvals.clear();
+        self.questions.clear();
+        self.cards_changed();
+        self.thought();
+        self.model = None;
+    }
+
+    /// 处理 Agent 的一个事件，返回要窗口做的事。
+    pub(in crate::app::agent) fn apply(&mut self, event: Event) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        // 回答、工具、审批、问题、这一轮结束都说明这段思考结束了（模型列表之类不算）。
+        if matches!(
+            event,
+            Event::Text(_)
+                | Event::Proposal { .. }
+                | Event::ToolActivity { .. }
+                | Event::CommandDone { .. }
+                | Event::Step { .. }
+                | Event::Files(_)
+                | Event::Approval(_)
+                | Event::Question(_)
+                | Event::TurnDone { .. }
+                | Event::Error(_)
+        ) {
+            self.thought();
+        }
+        match event {
+            Event::Ready { model } => {
+                self.flow.opening = false;
+                self.model = Some(model).filter(|m| !m.is_empty());
+            }
+            Event::OpenFailed(error) => {
+                self.stop();
+                self.flow.failed = true;
+                self.push(
+                    EntryKind::Error,
+                    t!("agent-chat-open-failed", error = error),
+                );
+            }
+            Event::InputRejected { input, error } => self.rejected(input, &error),
+            Event::Proposal { id, text, done } => self.propose(&id, &text, done),
+            Event::Commands(commands) => self.commands = Some((self.backend, commands)),
+            Event::Models(models) => {
+                self.fresh_models(models);
+                effects.push(Effect::ModelsChanged);
+            }
+            Event::Mode(mode) => self.agent_mode = Some(mode),
+            Event::Effort(effort) => self.agent_effort = Some(effort),
+            Event::TurnStarted => self.flow.begin_turn(),
+            Event::Text(text) => self.append_answer(&text),
+            Event::Thinking(text) => self.think(&text),
+            Event::ThinkingDone => self.thought(),
+            Event::Question(question) => self.ask_user(question),
+            Event::Resolved(id) => self.resolve_request(&id),
+            Event::Compaction(done) => self.push(
+                EntryKind::Note,
+                if done {
+                    t!("agent-chat-compacted")
+                } else {
+                    t!("agent-chat-compacting")
+                },
+            ),
+            Event::Review { done, text } => {
+                let label = if done {
+                    t!("agent-chat-review-ended")
+                } else {
+                    t!("agent-chat-review-started")
+                };
+                self.push(EntryKind::Note, label.to_owned());
+                if !text.is_empty() {
+                    if done {
+                        self.append_answer(&text);
+                        self.push(EntryKind::Note, String::new());
+                    } else {
+                        self.push(EntryKind::Note, text);
+                    }
+                }
+            }
+            Event::Hint(text) => self.push(EntryKind::Note, text),
+            Event::ModelRerouted(model) => {
+                self.push(EntryKind::Note, t!("agent-chat-rerouted", model = model))
+            }
+            Event::McpStartupFailed(server) => self.push(
+                EntryKind::Note,
+                t!("agent-chat-mcp-failed", server = server),
+            ),
+            Event::ElicitationUnsupported => {
+                self.push(EntryKind::Note, t!("agent-chat-elicitation-unsupported"))
+            }
+            Event::SecretSkipped => self.push(EntryKind::Note, t!("agent-chat-secret-skipped")),
+            Event::ApprovalUnsupported => {
+                self.push(EntryKind::Note, t!("agent-chat-approval-unsupported"));
+            }
+            // 下一段回答另起：中间可能隔着工具。
+            Event::MessageDone => self.push(EntryKind::Note, String::new()),
+            Event::ToolActivity {
+                id,
+                action,
+                outcome,
+            } => self.tool_activity(id, action, outcome),
+            Event::CommandDelta { id, delta } => self.command_delta(&id, &delta),
+            Event::CommandDone {
+                command,
+                exit,
+                status,
+                output,
+            } => self.tool_activity(
+                String::new(),
+                winc_agent::chat::ToolAction::Command(command),
+                Some(winc_agent::chat::ToolOutcome {
+                    exit,
+                    status,
+                    output,
+                }),
+            ),
+            Event::Step { text, ok, output } => self.step_done(text, ok, &output),
+            Event::Files(changes) => {
+                self.files_changed(&changes);
+                effects.push(Effect::ChangesRecorded);
+            }
+            Event::Approval(approval) => self.approvals.push_back(approval),
+            Event::TurnDone { status, error } => {
+                self.finish_commands();
+                self.clear_turn_requests();
+                self.finish_turn(&status);
+                match (status.as_str(), error) {
+                    ("interrupted", _) => self.push(EntryKind::Note, t!("agent-chat-interrupted")),
+                    (_, Some(error)) => self.push(
+                        EntryKind::Error,
+                        t!("agent-chat-turn-failed", error = error),
+                    ),
+                    _ => {}
+                }
+            }
+            Event::Retrying(error) => {
+                let agent = self.backend.name();
+                let message = t!("agent-chat-retrying", agent = agent, error = error);
+                effects.push(Effect::Flash(message));
+            }
+            Event::Error(error) => {
+                let message = t!(
+                    "agent-chat-error",
+                    agent = self.backend.name(),
+                    error = error
+                );
+                self.push(EntryKind::Error, message);
+            }
+            Event::Plan(plan) => self.set_plan(plan),
+            Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
+            Event::Sessions(list) => effects.push(Effect::Sessions(list)),
+            // 对话还在时续上的会话：消息已经在对话里了。
+            Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {
+                self.flow.restore_history = false;
+                self.restore(past);
+                effects.push(Effect::Follow);
+            }
+            Event::History(_) => {}
+            Event::Session(id) => {
+                self.session = Some(id.clone());
+                effects.push(Effect::Remember(Some((self.backend, id))));
+            }
+            Event::Exited(error) => {
+                self.flow.failed = self.flow.opening;
+                // 还没建立会话就退出了（例如要续上的会话已经不在）：忘掉记下的会话，免得每次打开
+                // 面板都续不上。
+                if self.session.is_none() {
+                    effects.push(Effect::Remember(None));
+                }
+                let agent = self.backend.name();
+                self.stop();
+                let note = match error {
+                    Some(error) => t!("agent-chat-exited-with", agent = agent, error = error),
+                    None => t!("agent-chat-exited", agent = agent),
+                };
+                self.push(EntryKind::Note, note);
+            }
+        }
+        // 只留有内容的说明：「一条回答说完了」时加的空段是分隔。
+        if let [.., a, b] = &self.entries[..]
+            && a.text.is_empty()
+            && b.text.is_empty()
+        {
+            self.entries.pop();
+        }
+        effects
+    }
+
+    /// 答复最前面的审批。
+    pub(super) fn approve(&mut self, decision: Decision) {
+        if !self
+            .approvals
+            .front()
+            .is_some_and(|a| a.decisions.contains(&decision))
+        {
+            return;
+        }
+        let Some(approval) = self.approvals.pop_front() else {
+            return;
+        };
+        self.cards_changed();
+        if !self
+            .chat
+            .as_ref()
+            .is_some_and(|s| s.approve(&approval.id, decision))
+        {
+            return;
+        }
+        let result = match (decision, approval.remember) {
+            (Decision::Deny, _) => t!("agent-chat-declined"),
+            (Decision::Cancel, _) => t!("agent-chat-turn-cancelled"),
+            (Decision::AllowAndRemember, Remember::Session) => t!("agent-chat-allowed-session"),
+            (Decision::AllowAndRemember, _) => t!("agent-chat-allowed-always"),
+            (Decision::Allow, _) => t!("agent-chat-allowed"),
+        };
+        let what = approval_text(&approval.what);
+        // 允许改的文件改完以后另有工具块，这里只记一句。
+        self.push(EntryKind::Note, format!("{what} · {result}"));
+    }
+}
+
+#[cfg(test)]
+impl Session {
+    pub(crate) fn queue_for_test(&mut self, text: &str) {
+        let input = vec![winc_agent::chat::Input::Text(text.into())];
+        self.flow.enqueue(text.into(), input);
+    }
+
+    pub(crate) fn push_for_test(&mut self, kind: EntryKind, text: &str) {
+        self.push(kind, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_change_the_session_and_only_ask_the_window_for_the_rest() {
+        let mut chat = Session::default();
+        assert!(chat.apply(Event::TurnStarted).is_empty());
+        assert!(chat.busy());
+        assert!(chat.apply(Event::Text("好".into())).is_empty());
+        let id = Event::Session("s1".into());
+        assert_eq!(
+            chat.apply(id),
+            [Effect::Remember(Some((Backend::Claude, "s1".into())))]
+        );
+        let done = Event::TurnDone {
+            status: "completed".into(),
+            error: None,
+        };
+        assert!(chat.apply(done).is_empty());
+        assert!(!chat.busy());
+        assert_eq!(chat.entries[0].text, "好");
+        assert!(chat.entries[0].took.is_some());
+        let retry = chat.apply(Event::Retrying("503".into()));
+        assert!(matches!(&retry[..], [Effect::Flash(text)] if text.contains("503")));
+    }
+
+    #[test]
+    fn an_agent_that_exits_before_opening_a_session_is_forgotten() {
+        let mut chat = Session::default();
+        assert_eq!(chat.apply(Event::Exited(None)), [Effect::Remember(None)]);
+        chat.session = Some("s1".into());
+        assert!(chat.apply(Event::Exited(None)).is_empty());
+        assert_eq!(chat.session.as_deref(), Some("s1"), "can be resumed");
+    }
+
+    #[test]
+    fn changed_files_are_resolved_against_the_directory_of_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut chat = Session {
+            dir: dir.path().to_path_buf(),
+            ..Session::default()
+        };
+        let change = winc_agent::chat::FileChange {
+            path: "a.txt".into(),
+            kind: "update".into(),
+            original: Some("one".into()),
+            written: None,
+            diff: "@@ -1 +1 @@\n-one\n+two".into(),
+        };
+        let effects = chat.apply(Event::Files(vec![change]));
+        assert_eq!(effects, [Effect::ChangesRecorded]);
+        assert_eq!(chat.changes[0].path, dir.path().join("a.txt"));
+        let tool = chat.entries[0].tool.as_ref().unwrap();
+        assert!(tool.title.ends_with(" a.txt"), "{}", tool.title);
+    }
+}

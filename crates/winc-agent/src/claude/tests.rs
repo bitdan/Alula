@@ -320,6 +320,34 @@ fn user_text_skips_tool_results_meta_and_command_output() {
 }
 
 #[test]
+#[ignore = "需要本机的 claude"]
+fn claude_starts_and_lists_its_models() {
+    let dir = std::env::temp_dir();
+    let chat = crate::chat::Chat::start(
+        crate::chat::Backend::Claude,
+        &dir,
+        &Default::default(),
+        None,
+        None,
+        || {},
+    )
+    .expect("start claude");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        match chat.try_recv() {
+            Some(Event::Models(models)) => {
+                assert!(!models.is_empty());
+                return;
+            }
+            Some(Event::Exited(error)) => panic!("exited: {error:?}"),
+            Some(Event::Error(error)) => panic!("error: {error}"),
+            _ => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+    panic!("no models within 30s");
+}
+
+#[test]
 #[ignore = "读本机的 Claude Code 会话文件"]
 fn lists_this_machines_sessions() {
     let list = sessions(Path::new("F:\\project\\Winc"));

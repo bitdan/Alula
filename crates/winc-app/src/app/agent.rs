@@ -12,6 +12,7 @@
 //! 默认关闭；关闭时不监听端口、不写锁文件，终端的环境也不变。
 
 pub(crate) mod chat;
+pub(crate) mod hub;
 
 use std::path::{Path, PathBuf};
 
@@ -56,8 +57,12 @@ pub(crate) struct AgentState {
     last_selection: Option<(DocumentId, u64, usize, usize)>,
     /// 等待用户审查的差异，最新的在末尾。
     diffs: Vec<PendingDiff>,
-    /// 右侧辅助栏的 Agent 聊天，见 [`chat`]。
-    pub(crate) chat: chat::ChatState,
+    /// Agent 聊天的会话，见 [`chat`]。
+    pub(crate) chat: chat::Session,
+    /// 本窗口的聊天面板怎么显示它。
+    pub(crate) view: chat::ChatView,
+    /// `chat` 是按哪个目录选的，见 [`hub`]。
+    place: hub::Place,
 }
 
 /// 一个等待审查的 `openDiff`。
@@ -144,6 +149,7 @@ impl App {
 
     /// 每帧绘制前：服务开着时推送选区的变化、发现已关掉的差异标签（视为拒绝）。
     pub(in crate::app) fn agent_tick(&mut self) {
+        self.sync_agent_folder();
         self.agent_chat_tick();
         if self.agent.server.is_none() {
             // 设置是在设置页以外改的（直接编辑配置文件）：开着的服务随之停下。
@@ -221,7 +227,6 @@ impl App {
         for request in requests {
             self.agent_request(request);
         }
-        self.poll_agent_chat();
         self.request_redraw();
     }
 

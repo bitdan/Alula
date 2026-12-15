@@ -722,7 +722,7 @@ impl App {
                 .unwrap_or(Target::SearchDock(part));
         }
         // 辅助栏的 Agent 聊天（标签栏以下）：交给 `click_panel`。
-        if self.agent_chat_shown() && self.agent.chat.area.contains(x, y) {
+        if self.agent_chat_shown() && self.agent.view.area.contains(x, y) {
             let hit = self
                 .agent_chat_hit(x, y)
                 .filter(|&h| crate::app::agent::chat::has_tip(h));

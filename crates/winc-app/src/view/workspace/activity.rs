@@ -65,7 +65,7 @@ fn draw_dot(frame: &mut Frame<'_>, color: Color, button: Rect, ring: Color, clip
 pub(in crate::view) fn draw_activity_tools(app: &mut App, frame: &mut Frame<'_>) {
     use crate::app::StatusItem;
 
-    app.agent.chat.button = None;
+    app.agent.view.button = None;
     if !app.activity_tools_shown() {
         return;
     }
@@ -128,5 +128,5 @@ fn draw_agent_button(app: &mut App, frame: &mut Frame<'_>, bar: Rect, at: usize)
         p.text_muted
     };
     icons::sparkle(frame, center(rect), color, bar);
-    app.agent.chat.button = Some(rect);
+    app.agent.view.button = Some(rect);
 }

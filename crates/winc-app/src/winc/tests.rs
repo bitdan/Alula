@@ -35,6 +35,12 @@ impl Winc {
         self.settle()
     }
 
+    /// 测试用：Agent 会话 `id` 来了事件，与唤醒事件到达后相同。
+    pub(crate) fn agent_session_for_test(&mut self, id: u64) {
+        self.agent_session(id);
+        self.settle();
+    }
+
     /// 测试用：记下其他窗口开着的目录。
     pub(crate) fn remember_windows_for_test(&mut self) {
         self.remember_windows();

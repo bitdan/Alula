@@ -3,7 +3,7 @@
 use winc_agent::chat::{Backend, Input};
 use winc_i18n::t;
 
-use super::{ChatState, EntryKind};
+use super::{EntryKind, Session};
 use crate::app::{App, Focus};
 
 /// 入队时固定选区、路径和图片，发出时活动文档可能已经变了。
@@ -119,14 +119,12 @@ impl Flow {
     }
 }
 
-impl ChatState {
+impl Session {
     pub(super) fn reset_conversation(&mut self) {
         self.flow = Flow::default();
         self.changes.clear();
-        self.confirm_discard = false;
         self.plan.clear();
         self.agents.clear();
-        self.strip = None;
         self.session = None;
     }
 
@@ -192,6 +190,26 @@ impl ChatState {
             })
     }
 
+    /// 发出排队的下一条，返回是否发了。正在回答、有审批或问题没答时不发。
+    pub(in crate::app::agent) fn send_waiting(&mut self) -> bool {
+        if self.busy()
+            || self.chat.is_none()
+            || !self.questions.is_empty()
+            || !self.approvals.is_empty()
+        {
+            return false;
+        }
+        let Some(submission) = self.flow.take_next() else {
+            return false;
+        };
+        self.flow.begin_turn();
+        self.push(EntryKind::User, submission.shown);
+        if let Some(chat) = &self.chat {
+            chat.ask(submission.input);
+        }
+        true
+    }
+
     pub(super) fn rejected(&mut self, input: Vec<Input>, error: &str) {
         self.flow.in_turn = self.chat.as_ref().is_some_and(winc_agent::chat::Chat::busy);
         let shown = input
@@ -211,23 +229,10 @@ impl ChatState {
 }
 
 impl App {
-    /// 在取完一批事件后发送，先完成历史恢复、提问和审批处理。
+    /// 在取完一批事件后发送排队的下一条，见 [`Session::send_waiting`]。
     pub(super) fn flush_agent_queue(&mut self) {
-        let chat = &mut self.agent.chat;
-        if chat.busy()
-            || chat.chat.is_none()
-            || !chat.questions.is_empty()
-            || !chat.approvals.is_empty()
-        {
-            return;
-        }
-        if let Some(submission) = chat.flow.take_next() {
-            chat.flow.begin_turn();
-            chat.follow = true;
-            chat.push(EntryKind::User, submission.shown);
-            if let Some(session) = &chat.chat {
-                session.ask(submission.input);
-            }
+        if self.agent.chat.send_waiting() {
+            self.agent.view.follow = true;
         }
     }
 
@@ -279,7 +284,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Backend, ChatHit, ChatState, EntryKind, Input};
+    use super::super::{Backend, ChatHit, EntryKind, Input, Session};
     use crate::app::snapshot::{blank_app, shoot_if_asked};
     use winc_agent::chat::{Event, Past};
 
@@ -300,7 +305,7 @@ mod tests {
             done: true,
         });
         let has = |app: &super::App, action| {
-            app.agent.chat.hits.iter().any(|(rect, hit)| {
+            app.agent.view.hits.iter().any(|(rect, hit)| {
                 *hit == action
                     && rect.w > 2.0
                     && rect.h > 2.0
@@ -308,7 +313,7 @@ mod tests {
                         == Some(action)
             })
         };
-        app.agent.chat.input.set_text("也要支持英文");
+        app.agent.view.input.set_text("也要支持英文");
         shoot_if_asked(&mut app, "codex-queue");
         assert!(has(&app, ChatHit::Steer) && has(&app, ChatHit::Queue));
         assert!(!has(&app, ChatHit::ExecutePlan));
@@ -320,7 +325,7 @@ mod tests {
         assert!(has(&app, ChatHit::RevisePlan) && has(&app, ChatHit::ExecutePlan));
         app.press_agent_chat(ChatHit::RevisePlan);
         assert_eq!(app.agent.chat.mode().as_deref(), Some("plan"));
-        assert_eq!(app.agent.chat.input.text(), "也要支持英文");
+        assert_eq!(app.agent.view.input.text(), "也要支持英文");
         app.agent_chat_event(Event::OpenFailed("thread not found".into()));
         shoot_if_asked(&mut app, "codex-retry");
         assert!(has(&app, ChatHit::RetryOpen) && has(&app, ChatHit::FreshSession));
@@ -335,9 +340,9 @@ mod tests {
         app.show_agent_chat_tab();
         app.agent.chat.saved_loaded = false;
         app.agent.chat.flow.begin_turn();
-        app.agent.chat.input.set_text("再加一个测试");
+        app.agent.view.input.set_text("再加一个测试");
         shoot_if_asked(&mut app, "claude-queue");
-        let hits: Vec<ChatHit> = app.agent.chat.hits.iter().map(|(_, hit)| *hit).collect();
+        let hits: Vec<ChatHit> = app.agent.view.hits.iter().map(|(_, hit)| *hit).collect();
         assert!(hits.contains(&ChatHit::Queue), "{hits:?}");
         assert!(!hits.contains(&ChatHit::Steer));
 
@@ -358,7 +363,7 @@ mod tests {
         app.agent.chat.backend = Backend::Codex;
         app.agent.chat.flow.resume = Some("gone".into());
         app.agent
-            .chat
+            .view
             .input
             .set_text("do not send to a different thread");
         app.agent_chat_event(Event::OpenFailed("not found".into()));
@@ -366,15 +371,15 @@ mod tests {
         assert_eq!(app.agent.chat.flow.resume.as_deref(), Some("gone"));
         assert!(app.agent.chat.flow.failed);
         assert_eq!(
-            app.agent.chat.input.text(),
+            app.agent.view.input.text(),
             "do not send to a different thread"
         );
-        assert!(app.agent.chat.sessions.is_some());
+        assert!(app.agent.view.sessions.is_some());
     }
 
     #[test]
     fn after_a_pause_send_next_does_not_approve_the_entire_queue() {
-        let mut chat = ChatState::default();
+        let mut chat = Session::default();
         for text in ["one", "two"] {
             chat.flow
                 .enqueue(text.into(), vec![Input::Text(text.into())]);
@@ -388,7 +393,7 @@ mod tests {
 
     #[test]
     fn final_proposal_replaces_the_draft_and_requires_a_successful_turn() {
-        let mut chat = ChatState {
+        let mut chat = Session {
             backend: Backend::Codex,
             ..Default::default()
         };
@@ -409,7 +414,7 @@ mod tests {
 
     #[test]
     fn historical_plan_is_readable_but_only_the_last_can_be_executed() {
-        let mut chat = ChatState {
+        let mut chat = Session {
             backend: Backend::Codex,
             ..Default::default()
         };
@@ -426,12 +431,11 @@ mod tests {
         assert!(chat.can_use_proposal());
         chat.reset_conversation();
         assert!(!chat.can_use_proposal());
-        assert!(!chat.confirm_discard);
     }
 
     #[test]
     fn failed_or_cancelled_turn_keeps_the_queue_paused_until_explicit_send() {
-        let mut chat = ChatState::default();
+        let mut chat = Session::default();
         for text in ["first", "second"] {
             chat.flow
                 .enqueue(text.into(), vec![Input::Text(text.into())]);

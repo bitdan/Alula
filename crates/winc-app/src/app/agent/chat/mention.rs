@@ -130,20 +130,20 @@ impl App {
     /// 每帧：按光标前的文字更新补全。
     pub(in crate::app) fn update_agent_mention(&mut self) {
         if self.focus != Focus::AgentInput || !self.agent_chat_shown() {
-            self.agent.chat.mention = None;
+            self.agent.view.mention = None;
             return;
         }
-        let field = &self.agent.chat.input;
+        let field = &self.agent.view.input;
         if let Some(query) = slash_query(field.text(), field.caret()) {
-            if self.agent.chat.mention_closed == Some(0) {
+            if self.agent.view.mention_closed == Some(0) {
                 return;
             }
             let same =
-                (self.agent.chat.mention.as_ref()).is_some_and(|m| m.slash && m.query == query);
+                (self.agent.view.mention.as_ref()).is_some_and(|m| m.slash && m.query == query);
             if !same {
                 let query = query.to_owned();
                 let results = self.command_candidates(&query);
-                self.agent.chat.mention = Some(Mention {
+                self.agent.view.mention = Some(Mention {
                     start: 0,
                     query,
                     results,
@@ -156,21 +156,21 @@ impl App {
             return;
         }
         let Some((start, query)) = mention_query(field.text(), field.caret()) else {
-            self.agent.chat.mention = None;
-            self.agent.chat.mention_closed = None;
+            self.agent.view.mention = None;
+            self.agent.view.mention_closed = None;
             return;
         };
-        if self.agent.chat.mention_closed == Some(start) {
+        if self.agent.view.mention_closed == Some(start) {
             return;
         }
-        let same = (self.agent.chat.mention.as_ref())
+        let same = (self.agent.view.mention.as_ref())
             .is_some_and(|m| !m.slash && m.start == start && m.query == query);
         if same {
             return;
         }
         let query = query.to_owned();
         let results = self.mention_candidates(&query);
-        self.agent.chat.mention = Some(Mention {
+        self.agent.view.mention = Some(Mention {
             start,
             query,
             results,
@@ -183,7 +183,7 @@ impl App {
 
     /// 补全开着时自己处理的键：↑ ↓ 选，`Enter`、`Tab` 写进去，`Esc` 关掉。返回是否处理了。
     pub(in crate::app) fn agent_mention_key(&mut self, key: &Key) -> bool {
-        let Some(mention) = self.agent.chat.mention.as_mut() else {
+        let Some(mention) = self.agent.view.mention.as_mut() else {
             return false;
         };
         if mention.results.is_empty() {
@@ -204,8 +204,8 @@ impl App {
                 self.accept_agent_mention(selected);
             }
             Key::Named(NamedKey::Escape) => {
-                self.agent.chat.mention_closed = Some(mention.start);
-                self.agent.chat.mention = None;
+                self.agent.view.mention_closed = Some(mention.start);
+                self.agent.view.mention = None;
             }
             _ => return false,
         }
@@ -216,13 +216,13 @@ impl App {
     /// 选第 `index` 个候选：`@查询` 从输入框里拿掉，文件成为附件；文件夹写成 `@文件夹/` 接着
     /// 补全。
     pub(in crate::app) fn accept_agent_mention(&mut self, index: usize) {
-        let Some(mention) = self.agent.chat.mention.take() else {
+        let Some(mention) = self.agent.view.mention.take() else {
             return;
         };
         let Some(candidate) = mention.results.get(index).cloned() else {
             return;
         };
-        let field = &mut self.agent.chat.input;
+        let field = &mut self.agent.view.input;
         let caret = field.caret();
         field.set_caret(mention.start, false);
         field.set_caret(caret, true);
@@ -234,11 +234,11 @@ impl App {
             field.delete(crate::field::Unit::Char, false);
             if !self
                 .agent
-                .chat
+                .view
                 .attachments
                 .contains(&super::Attachment::File(candidate.path.clone()))
             {
-                (self.agent.chat.attachments).push(super::Attachment::File(candidate.path));
+                (self.agent.view.attachments).push(super::Attachment::File(candidate.path));
             }
         }
         self.reset_blink();
@@ -440,12 +440,12 @@ mod tests {
         skill.skill = Some("C:/s/pdf/SKILL.md".into());
         app.agent.chat.commands = Some((winc_agent::chat::Backend::Codex, vec![skill]));
         app.focus = crate::app::Focus::AgentInput;
-        app.agent.chat.input.set_text("/p");
+        app.agent.view.input.set_text("/p");
         app.update_agent_mention();
-        let mention = app.agent.chat.mention.as_ref().unwrap();
+        let mention = app.agent.view.mention.as_ref().unwrap();
         assert!(mention.slash && mention.results[0].shown == "/pdf");
         app.accept_agent_mention(0);
-        assert_eq!(app.agent.chat.input.text(), "/pdf ");
+        assert_eq!(app.agent.view.input.text(), "/pdf ");
         assert_eq!(
             app.agent_skill_input("/pdf 合并"),
             Some(winc_agent::chat::Input::Skill {

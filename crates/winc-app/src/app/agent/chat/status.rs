@@ -7,7 +7,7 @@
 use winc_agent::chat::{Past, PlanStep, SessionInfo, StepStatus};
 use winc_i18n::t;
 
-use super::{ChatState, EntryKind};
+use super::{ChatView, EntryKind, Session};
 use crate::app::App;
 
 /// 状态条上的一项。
@@ -32,7 +32,7 @@ pub(crate) struct AgentRun {
     pub done: Option<bool>,
 }
 
-impl ChatState {
+impl Session {
     /// 状态条上要显示的各项。
     pub(crate) fn strip_items(&self) -> Vec<Strip> {
         let mut out = Vec::new();
@@ -78,9 +78,9 @@ impl ChatState {
         }
     }
 
-    /// 展开着的列表；它已经没有内容时为 `None`。
-    pub(crate) fn open_strip(&self) -> Option<Strip> {
-        self.strip.filter(|s| self.strip_items().contains(s))
+    /// 面板上展开的是 `strip` 时要画的列表；它已经没有内容时为 `None`。
+    pub(crate) fn open_strip(&self, strip: Option<Strip>) -> Option<Strip> {
+        strip.filter(|s| self.strip_items().contains(s))
     }
 
     /// 新的计划。
@@ -119,9 +119,10 @@ impl ChatState {
             }
         }
         self.push(EntryKind::Note, t!("agent-chat-resumed"));
-        self.follow = true;
     }
+}
 
+impl ChatView {
     /// 历史会话菜单的各项：标题和多久以前。
     pub(crate) fn session_items(&self) -> Vec<(String, String)> {
         let now = std::time::SystemTime::now()
@@ -147,13 +148,13 @@ fn ago(now: u64, then: u64) -> String {
 impl App {
     /// 点了状态条上的 `item`：展开着的是它时收起，否则展开它。
     pub(super) fn toggle_agent_strip(&mut self, item: Strip) {
-        let chat = &mut self.agent.chat;
-        chat.strip = if chat.open_strip() == Some(item) {
+        let view = &mut self.agent.view;
+        view.strip = if self.agent.chat.open_strip(view.strip) == Some(item) {
             None
         } else {
             Some(item)
         };
-        chat.confirm_discard = false;
+        view.confirm_discard = false;
         self.request_redraw();
     }
 
@@ -161,13 +162,13 @@ impl App {
     pub(super) fn list_agent_sessions(&mut self) {
         // 只显示缓存，不能为了打开菜单覆盖等待重试的会话。
         if self.agent.chat.flow.failed {
-            self.agent.chat.sessions.get_or_insert_with(Vec::new);
+            self.agent.view.sessions.get_or_insert_with(Vec::new);
             return;
         }
         if self.agent.chat.chat.is_none() && !self.start_agent_chat(None) {
             return;
         }
-        self.agent.chat.sessions = None;
+        self.agent.view.sessions = None;
         if let Some(chat) = &self.agent.chat.chat {
             chat.list_sessions();
         }
@@ -175,13 +176,13 @@ impl App {
 
     /// 会话列表到了。
     pub(super) fn agent_sessions_listed(&mut self, list: Vec<SessionInfo>) {
-        self.agent.chat.sessions = Some(list);
+        self.agent.view.sessions = Some(list);
         self.refresh_agent_menu();
     }
 
     /// 选了历史会话第 `index` 个：重新启动 Agent 续上它。
     pub(super) fn resume_agent_session(&mut self, index: usize) {
-        let Some(id) = (self.agent.chat.sessions.iter().flatten())
+        let Some(id) = (self.agent.view.sessions.iter().flatten())
             .nth(index)
             .map(|s| s.id.clone())
         else {
@@ -199,7 +200,7 @@ mod tests {
 
     #[test]
     fn unnamed_codex_agent_uses_its_id_until_it_gets_a_title() {
-        let mut chat = ChatState::default();
+        let mut chat = Session::default();
         chat.agent_run("worker".into(), String::new(), None);
         assert_eq!(chat.agents[0].title, "worker");
         chat.agent_run("worker".into(), "build".into(), None);
@@ -209,7 +210,7 @@ mod tests {
 
     #[test]
     fn sub_agents_update_in_place_and_the_strip_shows_what_has_content() {
-        let mut chat = ChatState::default();
+        let mut chat = Session::default();
         assert!(chat.strip_items().is_empty());
         chat.agent_run("a".into(), "查".into(), None);
         chat.agent_run("a".into(), String::new(), Some(true));
@@ -221,8 +222,8 @@ mod tests {
             status: StepStatus::Done,
         }]);
         assert_eq!(chat.strip_items(), vec![Strip::Plan, Strip::Agents]);
-        chat.strip = Some(Strip::Changes);
-        assert_eq!(chat.open_strip(), None);
+        assert_eq!(chat.open_strip(Some(Strip::Changes)), None);
+        assert_eq!(chat.open_strip(Some(Strip::Plan)), Some(Strip::Plan));
     }
 
     #[test]

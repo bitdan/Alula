@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use winc_agent::chat::{Backend, Settings};
 use winc_config::Json;
 
-use super::ChatState;
+use super::Session;
 use crate::app::App;
 
 /// 存放的文件。
@@ -151,7 +151,14 @@ impl Saved {
     }
 }
 
-impl ChatState {
+/// 记下（`session` 为 `None` 时忘掉）目录 `dir` 上一次的会话，别的选择不动。
+pub(crate) fn remember(dir: &Path, session: Option<(Backend, String)>) {
+    let mut saved = Saved::load();
+    saved.set_last(&dir_key(dir), session);
+    saved.store();
+}
+
+impl Session {
     /// 用记下来的选择：Agent 和各 Agent 的设置。
     pub(super) fn apply_saved(&mut self, saved: &Saved) {
         if let Some(backend) = saved.backend {
@@ -178,7 +185,7 @@ impl ChatState {
 
 impl App {
     /// 第一次打开面板时读出记下来的选择。
-    pub(super) fn load_agent_saved(&mut self) {
+    pub(in crate::app::agent) fn load_agent_saved(&mut self) {
         if self.agent.chat.saved_loaded {
             return;
         }
@@ -199,7 +206,7 @@ impl App {
     /// 记下（`session` 为 `None` 时忘掉）这个目录上一次的会话。
     pub(super) fn save_agent_session(&self, session: Option<(Backend, String)>) {
         let mut saved = Saved::load();
-        saved.set_last(&dir_key(&self.agent_cwd()), session);
+        saved.set_last(&dir_key(&self.agent.chat.dir), session);
         self.agent.chat.to_saved(&saved).store();
     }
 

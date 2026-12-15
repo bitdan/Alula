@@ -27,6 +27,7 @@ pub mod lock;
 pub mod mcp;
 mod server;
 mod token;
+mod tree;
 
 pub use mcp::{Call, Diagnostic, DiagnosticFile, EditorTab, Position, Reply, Selection};
 pub use server::{Options, Request, RequestKey, Server};

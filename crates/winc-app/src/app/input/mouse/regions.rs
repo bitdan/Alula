@@ -586,7 +586,7 @@ impl App {
             (
                 Focus::AgentInput,
                 self.agent_chat_shown(),
-                &self.agent.chat.input,
+                &self.agent.view.input,
             ),
         ];
 

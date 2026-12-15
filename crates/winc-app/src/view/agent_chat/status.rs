@@ -32,7 +32,7 @@ pub(super) fn draw_strip(
     let small = Font::ui(size);
     let y = bottom - STRIP_H;
     let base = (y + STRIP_H / 2.0 + size * 0.36).round();
-    let open = chat.open_strip();
+    let open = chat.open_strip(app.agent.view.strip);
     let mut x = area.x + PAD;
     for item in items {
         let label = chat.strip_label(item);

@@ -3,7 +3,7 @@
 use winc_agent::chat::{OUTPUT_LIMIT, ToolAction, ToolOutcome};
 use winc_i18n::t;
 
-use super::{COMMAND_LIMIT, ChatState, Tool, short_command, tools::clip_lines};
+use super::{COMMAND_LIMIT, Session, Tool, short_command, tools::clip_lines};
 
 #[derive(Debug)]
 pub(super) struct LiveCommand {
@@ -29,7 +29,7 @@ fn title(action: &ToolAction) -> String {
     text.trim_end().chars().take(COMMAND_LIMIT).collect()
 }
 
-impl ChatState {
+impl Session {
     pub(super) fn tool_activity(
         &mut self,
         id: String,

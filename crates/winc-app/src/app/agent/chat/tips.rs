@@ -23,7 +23,7 @@ impl App {
     /// 按钮 `hit` 的位置和提示；它不在面板上时为 `None`。
     pub(crate) fn agent_chat_tip(&self, hit: ChatHit) -> Option<(Rect, String)> {
         let chat = &self.agent.chat;
-        let rect = chat.hits.iter().find(|(_, h)| *h == hit)?.0;
+        let rect = self.agent.view.hits.iter().find(|(_, h)| *h == hit)?.0;
         let text = match hit {
             ChatHit::New => t!("agent-chat-tip-new").to_owned(),
             ChatHit::Menu(MenuKind::History) => t!("agent-chat-tip-history").to_owned(),
@@ -54,7 +54,7 @@ mod tests {
         shoot_if_asked(&mut app, "agent-tips");
         let (rect, _) = *app
             .agent
-            .chat
+            .view
             .hits
             .iter()
             .find(|(_, h)| *h == ChatHit::New)

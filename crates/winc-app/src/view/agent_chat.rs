@@ -32,24 +32,24 @@ mod status;
 
 use markdown::{CELL_PAD, Row, RowKind, Sizes, Span, Style};
 
-use crate::app::agent::chat::{ChatPoint, ChatRun, ChatState, chars_in};
+use crate::app::agent::chat::{ChatPoint, ChatRun, ChatView, chars_in};
 
 /// 第 `entry` 段排好了几行（还没排过时为 `None`）。
-pub(crate) fn row_count(chat: &ChatState, entry: usize) -> Option<usize> {
-    Some(chat.layout.entries.get(entry)?.as_ref()?.2.len())
+pub(crate) fn row_count(view: &ChatView, entry: usize) -> Option<usize> {
+    Some(view.layout.entries.get(entry)?.as_ref()?.2.len())
 }
 
 /// 第 `entry` 段第 `row` 行的字。
-pub(crate) fn row_text(chat: &ChatState, entry: usize, row: usize) -> Option<String> {
-    Some(chat.layout.entries.get(entry)?.as_ref()?.2.get(row)?.text())
+pub(crate) fn row_text(view: &ChatView, entry: usize, row: usize) -> Option<String> {
+    Some(view.layout.entries.get(entry)?.as_ref()?.2.get(row)?.text())
 }
 
 /// 从 `from` 到 `to`（`from` 在前）的字：同一段里折下来的行直接接上，别的行之间换行，段与段之间
 /// 空一行；从行首选起的列表行带上项目符号。
-pub(crate) fn selection_text(chat: &ChatState, from: ChatPoint, to: ChatPoint) -> String {
+pub(crate) fn selection_text(view: &ChatView, from: ChatPoint, to: ChatPoint) -> String {
     let mut out = String::new();
     let mut last: Option<usize> = None;
-    let slots = chat.layout.entries.iter().enumerate();
+    let slots = view.layout.entries.iter().enumerate();
     for (i, slot) in slots.take(to.entry + 1).skip(from.entry) {
         let Some((_, _, rows)) = slot else {
             continue;
@@ -138,8 +138,39 @@ pub(crate) struct LayoutCache {
     entries: Vec<Option<(u64, u32, Vec<Row>)>>,
 }
 
-/// 提问的气泡里文字离边的距离。
+/// 计划的卡片里文字离边的距离。
 const BUBBLE: f32 = 8.0;
+/// 提问的气泡里文字离左右边、上下边的距离。
+const ASK_PAD: (f32, f32) = (12.0, 7.0);
+/// 提问的气泡最多占对话宽度的这么多，左边总留着空，一眼看出是谁说的。
+const ASK_SHARE: f32 = 0.85;
+/// 每次提问前面比段间距多留的空。
+const TURN_GAP: f32 = 10.0;
+
+/// 对话宽 `width` 时，提问的气泡里文字最宽多少。
+fn ask_width(width: f32) -> f32 {
+    (width * ASK_SHARE - 2.0 * ASK_PAD.0).max(1.0)
+}
+
+/// 提问的气泡里文字离上边、下边的距离：代码块的底色会多出一点，挨着边时让开。
+fn ask_insets(rows: &[Row]) -> (f32, f32) {
+    let inset = |row: Option<&Row>| match row.map(|r| r.kind) {
+        Some(RowKind::Code { .. }) => ASK_PAD.1 + 4.0,
+        _ => ASK_PAD.1,
+    };
+    (inset(rows.first()), inset(rows.last()))
+}
+
+/// 提问的各行实际占多宽（不超过 `max`）：气泡跟着内容收窄。代码块和分隔线铺满。
+fn rows_width(frame: &mut Frame<'_>, rows: &[Row], max: f32) -> f32 {
+    let mut edges = Vec::new();
+    let widths = rows.iter().map(|row| match row.kind {
+        RowKind::Code { .. } | RowKind::Rule => max,
+        RowKind::Table { .. } => row.cells.last().map_or(0.0, |c| c.x + c.w),
+        _ => char_edges(frame, &row.spans, row.size, row.indent, &mut edges),
+    });
+    widths.fold(0.0, f32::max).ceil().min(max)
+}
 
 /// 一段排好的行：提问和回答按 Markdown，过程说明和出错是纯文字，差异按代码。
 fn layout_entry(app: &App, frame: &mut Frame<'_>, entry: &Entry, width: f32) -> Vec<Row> {
@@ -149,7 +180,7 @@ fn layout_entry(app: &App, frame: &mut Frame<'_>, entry: &Entry, width: f32) -> 
     };
     let mut measure = |font: Font, text: &str| frame.measure(font, text);
     match entry.kind {
-        EntryKind::User => markdown::layout(&entry.text, width - 2.0 * BUBBLE, sizes, &mut measure),
+        EntryKind::User => markdown::layout(&entry.text, ask_width(width), sizes, &mut measure),
         EntryKind::Agent => markdown::layout(&entry.text, width, sizes, &mut measure),
         EntryKind::Proposal => {
             markdown::layout(&entry.text, width - 2.0 * BUBBLE, sizes, &mut measure)
@@ -183,7 +214,11 @@ fn entry_height(entry: &Entry, rows: &[Row]) -> f32 {
     let body: f32 = rows.iter().map(|r| r.h).sum();
     let foot = if entry.took.is_some() { FOOT } else { 0.0 };
     foot + match entry.kind {
-        EntryKind::User | EntryKind::Proposal => body + 2.0 * (BUBBLE - 2.0),
+        EntryKind::User => {
+            let (top, bottom) = ask_insets(rows);
+            top + body + bottom
+        }
+        EntryKind::Proposal => body + 2.0 * (BUBBLE - 2.0),
         EntryKind::Tool if rows.is_empty() => TOOL_H,
         EntryKind::Tool => TOOL_H + body + 6.0,
         _ => body,
@@ -265,10 +300,11 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let card = app.terminal_dock_card(dock);
     let top = card.y + crate::app::terminal::header_height(card);
     let area = Rect::new(card.x, top, card.w, (card.bottom() - top).max(0.0));
-    app.agent.chat.area = area;
+    app.agent.view.area = area;
+    app.agent.view.cards = app.agent.chat.cards;
     let mut hits = Vec::new();
     if area.w < 60.0 || area.h < 80.0 {
-        app.agent.chat.hits = hits;
+        app.agent.view.hits = hits;
         return;
     }
     let p = app.palette.clone();
@@ -285,7 +321,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let focused = app.focus == Focus::AgentInput;
     let box_w = area.w - 2.0 * PAD;
     let text_w = box_w - 16.0;
-    let mut field = std::mem::take(&mut app.agent.chat.input);
+    let mut field = std::mem::take(&mut app.agent.view.input);
     let wrap_info = wrap_area_field(app, frame, text_w, &mut field, focused);
     let rows = (wrap_info.lines() as f32).clamp(2.0, INPUT_ROWS);
     let box_h = rows * AREA_LINE + 14.0 + TOOLBAR;
@@ -316,7 +352,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
             focused,
         )
     });
-    app.agent.chat.input = field;
+    app.agent.view.input = field;
     if focused {
         app.ime.cursor = caret;
     }
@@ -332,7 +368,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let strip_top = status::draw_strip(app, frame, (area, bottom), &mut hits);
     if strip_top < bottom {
         bottom = strip_top - 4.0;
-        match app.agent.chat.open_strip() {
+        match app.agent.chat.open_strip(app.agent.view.strip) {
             Some(crate::app::agent::chat::Strip::Changes) => {
                 bottom = draw_changes(app, frame, (area, bottom), &mut hits) - 6.0;
             }
@@ -359,14 +395,14 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         area.w,
         (bottom - separator.bottom()).max(0.0),
     );
-    app.agent.chat.transcript = transcript;
+    app.agent.view.transcript = transcript;
     draw_transcript(app, frame, transcript, &mut hits);
     // `@文件` 补全盖在输入框上方，点击先算它。
     let mut popup = Vec::new();
     draw_mention(app, frame, (area, input.y - 4.0), &mut popup);
     draw_menu(app, frame, area, &mut popup);
     popup.append(&mut hits);
-    app.agent.chat.hits = popup;
+    app.agent.view.hits = popup;
 }
 
 /// 输入框上方的待发消息和当前可用操作。审批和提问优先。
@@ -426,7 +462,7 @@ fn draw_actions(
                 (t!("agent-chat-revise"), ChatHit::RevisePlan, false),
             ],
         );
-    } else if chat.busy() && !chat.input.text().trim().is_empty() {
+    } else if chat.busy() && !app.agent.view.input.text().trim().is_empty() {
         let mut buttons = vec![(t!("agent-chat-queue"), ChatHit::Queue, true)];
         if codex {
             buttons.push((t!("agent-chat-steer"), ChatHit::Steer, false));
@@ -455,7 +491,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         ChatHit::Menu(MenuKind::History),
     ] {
         let rect = Rect::new(right - BUTTON_H, y, BUTTON_H, BUTTON_H);
-        let open = matches!(hit, ChatHit::Menu(kind) if chat.menu.as_ref().is_some_and(|m| m.kind == kind));
+        let open = matches!(hit, ChatHit::Menu(kind) if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind));
         if open {
             frame.rounded(rect, 5.0, p.hover);
         } else {
@@ -499,7 +535,7 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     // 右边：发送或停止。
     let send = Rect::new(bar.right() - 6.0 - h, y, h, h);
     let busy = chat.busy();
-    let ready = busy || !chat.input.text().trim().is_empty();
+    let ready = busy || !app.agent.view.input.text().trim().is_empty();
     let fill = match (busy, ready) {
         (true, _) => p.error,
         (false, true) => p.accent,
@@ -535,7 +571,7 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         let label = ellipsize(frame, small, &label, room.min(180.0));
         let w = frame.measure(small, &label) + 22.0;
         let rect = Rect::new(x, y, w, h);
-        let open = chat.menu.as_ref().is_some_and(|m| m.kind == kind);
+        let open = app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind);
         if open {
             frame.rounded(rect, 5.0, p.hover);
         } else {
@@ -566,7 +602,7 @@ fn is_open_mode(mode: &str) -> bool {
 
 /// 开着的下拉菜单：在按钮上方弹出，每项名字、说明，选中的打勾；有二级菜单时在旁边再弹一张。
 fn draw_menu(app: &App, frame: &mut Frame<'_>, area: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
-    let Some(menu) = &app.agent.chat.menu else {
+    let Some(menu) = &app.agent.view.menu else {
         return;
     };
     let card = menu_card(app, frame, menu, area, None);
@@ -1029,7 +1065,7 @@ fn draw_transcript(
     let p = app.palette.clone();
     let width = area.w - 2.0 * PAD;
     let busy = app.agent.chat.busy();
-    app.agent.chat.runs.clear();
+    app.agent.view.runs.clear();
     if app.agent.chat.entries.is_empty() {
         let text = t!("agent-chat-empty", agent = app.agent.chat.backend.name());
         let font = Font::ui(app.fonts.ui_small);
@@ -1046,7 +1082,7 @@ fn draw_transcript(
     }
 
     // 排版（用缓存）。
-    let mut cache = std::mem::take(&mut app.agent.chat.layout);
+    let mut cache = std::mem::take(&mut app.agent.view.layout);
     let key = width.to_bits();
     let entries = std::mem::take(&mut app.agent.chat.entries);
     cache.entries.resize(entries.len(), None);
@@ -1058,10 +1094,10 @@ fn draw_transcript(
             cache.entries[i] = Some((entry.revision, key, rows));
         }
     }
-    // 各段的位置。空的段（分隔）不占地方；提问后的第一段回答前写上 Agent 的名字。
+    // 各段的位置。空的段（分隔）不占地方；提问靠右、回答靠左，不用写是谁说的，只有计划
+    // 前面写一行「实施计划」。
     let mut blocks = Vec::new();
     let mut y = GAP;
-    let mut after_user = false;
     for (i, entry) in entries.iter().enumerate() {
         let rows = cache.entries[i]
             .as_ref()
@@ -1069,17 +1105,14 @@ fn draw_transcript(
         if entry.kind != EntryKind::Tool && (rows.is_empty() || entry.text.is_empty()) {
             continue;
         }
-        let label = match entry.kind {
-            EntryKind::User | EntryKind::Proposal => true,
-            EntryKind::Agent => after_user,
-            _ => false,
-        };
-        after_user = entry.kind == EntryKind::User;
-        if label {
+        if entry.kind == EntryKind::User && !blocks.is_empty() {
+            y += TURN_GAP;
+        }
+        if entry.kind == EntryKind::Proposal {
             y += SMALL_LINE;
         }
         let h = entry_height(entry, rows);
-        blocks.push((i, y, h, label));
+        blocks.push((i, y, h));
         y += h + GAP;
     }
     if busy {
@@ -1087,37 +1120,31 @@ fn draw_transcript(
     }
     let total = y;
 
-    let chat = &mut app.agent.chat;
+    let view = &mut app.agent.view;
     let max = (total - area.h).max(0.0);
-    if chat.follow {
-        chat.scroll = max;
+    if view.follow {
+        view.scroll = max;
     }
-    chat.scroll = chat.scroll.clamp(0.0, max);
-    if chat.scroll >= max - 1.0 {
-        chat.follow = true;
+    view.scroll = view.scroll.clamp(0.0, max);
+    if view.scroll >= max - 1.0 {
+        view.follow = true;
     }
-    let scroll = chat.scroll;
-    let agent = chat.backend.name();
-    let sel = chat.sel;
+    let scroll = view.scroll;
+    let sel = view.sel;
     let mut runs = Vec::new();
 
     frame.within(area, |frame| {
         let small = Font::ui(app.fonts.ui_small);
-        for &(i, top, h, label) in &blocks {
+        for &(i, top, h) in &blocks {
             let entry = &entries[i];
             let y = area.y + top - scroll;
             if y + h < area.y - SMALL_LINE || y > area.bottom() + SMALL_LINE {
                 continue;
             }
             let x = area.x + PAD;
-            if label {
-                let name = match entry.kind {
-                    EntryKind::User => t!("agent-chat-you"),
-                    EntryKind::Proposal => t!("agent-chat-proposal"),
-                    _ => agent,
-                };
+            if entry.kind == EntryKind::Proposal {
                 let at = (x, baseline(y - SMALL_LINE, SMALL_LINE));
-                frame.text(small, at, name, p.text_dim, area);
+                frame.text(small, at, t!("agent-chat-proposal"), p.text_dim, area);
             }
             let rows = cache.entries[i]
                 .as_ref()
@@ -1132,20 +1159,26 @@ fn draw_transcript(
                     runs: &mut runs,
                 };
                 draw_rows(app, frame, rows, (x, y + TOOL_H + 2.0), width, area, pick);
-            } else if matches!(entry.kind, EntryKind::User | EntryKind::Proposal) {
-                let fill = if entry.kind == EntryKind::Proposal {
-                    p.popup_bg
-                } else {
-                    p.accent_fill
+            } else if entry.kind == EntryKind::User {
+                // 提问：靠右的浅色气泡，右边和输入框对齐。
+                let text_w = rows_width(frame, rows, ask_width(width));
+                let w = text_w + 2.0 * ASK_PAD.0;
+                let bubble = Rect::new(x + width - w, y, w, h);
+                frame.rounded(bubble, 10.0, p.hover);
+                let inner = (bubble.x + ASK_PAD.0, y + ask_insets(rows).0);
+                let pick = Pick {
+                    entry: i,
+                    sel,
+                    runs: &mut runs,
                 };
-                frame.rounded(Rect::new(x - 4.0, y, width + 8.0, h), 8.0, fill);
-                if entry.kind == EntryKind::Proposal {
-                    frame.rounded(
-                        Rect::new(x - 4.0, y + 4.0, 2.0, (h - 8.0).max(0.0)),
-                        1.0,
-                        p.accent,
-                    );
-                }
+                draw_rows(app, frame, rows, inner, text_w, area, pick);
+            } else if entry.kind == EntryKind::Proposal {
+                frame.rounded(Rect::new(x - 4.0, y, width + 8.0, h), 8.0, p.popup_bg);
+                frame.rounded(
+                    Rect::new(x - 4.0, y + 4.0, 2.0, (h - 8.0).max(0.0)),
+                    1.0,
+                    p.accent,
+                );
                 let inner = (x - 4.0 + BUBBLE, y + BUBBLE - 2.0);
                 let pick = Pick {
                     entry: i,
@@ -1178,8 +1211,8 @@ fn draw_transcript(
         }
     });
     app.agent.chat.entries = entries;
-    app.agent.chat.layout = cache;
-    app.agent.chat.runs = runs;
+    app.agent.view.layout = cache;
+    app.agent.view.runs = runs;
 }
 
 /// 画排好的行，左上角在 (`x`, `y`)。
@@ -1462,7 +1495,7 @@ fn draw_changes(
     let counts = format!("+{added} −{deleted}");
     frame.text(small, (end + 8.0, base), &counts, p.text_muted, card);
     let mut right = head.right() - 6.0;
-    let discard = if chat.confirm_discard {
+    let discard = if app.agent.view.confirm_discard {
         t!("agent-chat-discard-confirm")
     } else {
         t!("agent-chat-discard-all")
@@ -1473,7 +1506,8 @@ fn draw_changes(
     ] {
         let w = frame.measure(small, label) + 12.0;
         let button = Rect::new(right - w, head.y + 3.0, w, head.h - 6.0);
-        if button.contains(mx, my) || (hit == ChatHit::DiscardAll && chat.confirm_discard) {
+        if button.contains(mx, my) || (hit == ChatHit::DiscardAll && app.agent.view.confirm_discard)
+        {
             frame.rounded(button, 4.0, p.hover);
         }
         frame.text(small, (button.x + 6.0, base), label, ink, card);
@@ -1512,7 +1546,7 @@ fn draw_changes(
         let counts = format!("+{} −{}", change.added, change.deleted);
         let w = frame.measure(small, &counts);
         frame.text(small, (right - w - 4.0, base), &counts, p.text_muted, card);
-        let name = app.agent_display_path(&change.path);
+        let name = app.agent.chat.display_path(&change.path);
         let room = (right - w - 12.0 - (row.x + 20.0)).max(0.0);
         let name = ellipsize(frame, small, &name, room);
         let ink = if change.created { p.git_added } else { p.text };
@@ -1541,7 +1575,7 @@ fn draw_mention(
     (area, bottom): (Rect, f32),
     hits: &mut Vec<(Rect, ChatHit)>,
 ) {
-    let Some(mention) = &app.agent.chat.mention else {
+    let Some(mention) = &app.agent.view.mention else {
         return;
     };
     let p = &*app.palette;
@@ -1645,13 +1679,13 @@ fn draw_attachments(
     (area, bottom): (Rect, f32),
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> f32 {
-    let chat = &app.agent.chat;
-    let mut chips: Vec<(String, ChatHit, bool, bool)> = (chat.attachments.iter().enumerate())
-        .map(|(i, a)| {
-            let image = matches!(a, crate::app::agent::chat::Attachment::Image(_));
-            (app.attachment_label(a), ChatHit::Detach(i), false, image)
-        })
-        .collect();
+    let mut chips: Vec<(String, ChatHit, bool, bool)> =
+        (app.agent.view.attachments.iter().enumerate())
+            .map(|(i, a)| {
+                let image = matches!(a, crate::app::agent::chat::Attachment::Image(_));
+                (app.attachment_label(a), ChatHit::Detach(i), false, image)
+            })
+            .collect();
     if let Some(live) = app.agent_shown_live() {
         let image = matches!(live, crate::app::agent::chat::Attachment::Image(_));
         chips.push((

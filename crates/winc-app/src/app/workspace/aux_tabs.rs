@@ -61,7 +61,7 @@ impl App {
         match tab {
             AuxTab::Outline => self.config.outline_position == Some(OutlinePosition::Right),
             AuxTab::Result(tab) => self.result_tab_right(tab),
-            AuxTab::Agent => self.agent.chat.right,
+            AuxTab::Agent => self.agent.view.right,
         }
     }
 
@@ -78,7 +78,7 @@ impl App {
     pub(crate) fn aux_tabs_in(&self, dock: Dock) -> Vec<AuxTab> {
         let outline = self.outline_docked().then_some(AuxTab::Outline);
         let results = self.result_tabs().into_iter().map(AuxTab::Result);
-        let agent = self.agent.chat.open.then_some(AuxTab::Agent);
+        let agent = self.agent.view.open.then_some(AuxTab::Agent);
         (outline.into_iter().chain(results).chain(agent))
             .filter(|&tab| self.aux_tab_dock(tab) == dock)
             .collect()
@@ -130,7 +130,7 @@ impl App {
         match self.shown_aux_tab_in(dock) {
             Some(AuxTab::Outline) => self.panels.outline.in_panel = false,
             Some(AuxTab::Result(_)) => self.search_dialog.in_panel = false,
-            Some(AuxTab::Agent) => self.agent.chat.in_panel = false,
+            Some(AuxTab::Agent) => self.agent.view.in_panel = false,
             None => {}
         }
     }
@@ -174,7 +174,7 @@ impl App {
                     self.panels.outline.in_panel = false;
                 }
                 if self.aux_tab_dock(AuxTab::Agent) == self.aux_tab_dock(tab) {
-                    self.agent.chat.in_panel = false;
+                    self.agent.view.in_panel = false;
                 }
                 self.show_result_tab(result);
             }
@@ -242,7 +242,7 @@ impl App {
                 sides.retain(|(t, _)| *t != result);
                 sides.push((result, right));
             }
-            AuxTab::Agent => self.agent.chat.right = right,
+            AuxTab::Agent => self.agent.view.right = right,
         }
         if shown {
             self.show_aux_tab(tab);

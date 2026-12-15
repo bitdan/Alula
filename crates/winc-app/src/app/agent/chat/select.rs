@@ -89,7 +89,7 @@ fn class(c: char) -> u8 {
 impl App {
     /// 鼠标下的字的位置。`near` 为真时（拖着选）不在字上也取最近的一行，拖出头尾时停在头尾。
     pub(crate) fn agent_text_at(&self, x: f32, y: f32, near: bool) -> Option<ChatPoint> {
-        let runs = &self.agent.chat.runs;
+        let runs = &self.agent.view.runs;
         let on = runs
             .iter()
             .position(|r| r.rect.y <= y && y < r.rect.bottom());
@@ -118,7 +118,7 @@ impl App {
     pub(super) fn press_agent_text(&mut self, x: f32, y: f32) -> bool {
         let count = self.click_count(x, y);
         let Some(at) = self.agent_text_at(x, y, false) else {
-            self.agent.chat.sel = None;
+            self.agent.view.sel = None;
             return false;
         };
         let sel = match count {
@@ -126,14 +126,14 @@ impl App {
             3 => self.agent_entry_range(at.entry),
             _ => None,
         };
-        self.agent.chat.sel = Some(sel.unwrap_or((at, at)));
+        self.agent.view.sel = Some(sel.unwrap_or((at, at)));
         self.pointer.drag = Drag::AgentText;
         true
     }
 
     /// 拖着选到 (`x`, `y`)；拖出对话区上下边缘时按超出的距离和经过的时间滚动。
     pub(in crate::app) fn drag_agent_text(&mut self, x: f32, y: f32) {
-        let area = self.agent.chat.transcript;
+        let area = self.agent.view.transcript;
         let outside = if y < area.y {
             y - area.y
         } else if y > area.bottom() {
@@ -145,32 +145,32 @@ impl App {
             self.pointer.drag_scrolled_at = None;
         } else {
             let step = self.drag_scroll_lines(outside.abs() / SCROLL_LINE) * SCROLL_LINE;
-            let chat = &mut self.agent.chat;
+            let view = &mut self.agent.view;
             // 滚到底的上限在绘制时夹住；往上拖时不再跟着新内容走。
-            chat.scroll = (chat.scroll + step.copysign(outside)).max(0.0);
+            view.scroll = (view.scroll + step.copysign(outside)).max(0.0);
             if outside < 0.0 {
-                chat.follow = false;
+                view.follow = false;
             }
         }
         if let (Some((anchor, _)), Some(head)) =
-            (self.agent.chat.sel, self.agent_text_at(x, y, true))
+            (self.agent.view.sel, self.agent_text_at(x, y, true))
         {
-            self.agent.chat.sel = Some((anchor, head));
+            self.agent.view.sel = Some((anchor, head));
             self.request_redraw();
         }
     }
 
     /// 拖选停在对话区上下边缘以外、那个方向还能滚：每帧接着滚。
     pub(in crate::app) fn agent_drag_autoscrolling(&self) -> bool {
-        let chat = &self.agent.chat;
+        let view = &self.agent.view;
         let y = self.pointer.mouse.1;
-        (y < chat.transcript.y && chat.scroll > 0.0)
-            || (y > chat.transcript.bottom() && !chat.follow)
+        (y < view.transcript.y && view.scroll > 0.0)
+            || (y > view.transcript.bottom() && !view.follow)
     }
 
     /// `at` 所在的词。
     fn agent_word_at(&self, at: ChatPoint) -> Option<(ChatPoint, ChatPoint)> {
-        let text = crate::view::agent_chat::row_text(&self.agent.chat, at.entry, at.row)?;
+        let text = crate::view::agent_chat::row_text(&self.agent.view, at.entry, at.row)?;
         let chars: Vec<char> = text.chars().collect();
         if chars.is_empty() {
             return None;
@@ -187,9 +187,9 @@ impl App {
 
     /// 第 `entry` 段从头到尾。
     fn agent_entry_range(&self, entry: usize) -> Option<(ChatPoint, ChatPoint)> {
-        let rows = crate::view::agent_chat::row_count(&self.agent.chat, entry)?;
+        let rows = crate::view::agent_chat::row_count(&self.agent.view, entry)?;
         let last = rows.checked_sub(1)?;
-        let len = crate::view::agent_chat::row_text(&self.agent.chat, entry, last)?
+        let len = crate::view::agent_chat::row_text(&self.agent.view, entry, last)?
             .chars()
             .count();
         let point = |row, ch| ChatPoint { entry, row, ch };
@@ -198,11 +198,11 @@ impl App {
 
     /// 选中的字；没有选中时为 `None`。
     fn agent_selected_text(&self) -> Option<String> {
-        let (a, b) = self.agent.chat.sel?;
+        let (a, b) = self.agent.view.sel?;
         if a == b {
             return None;
         }
-        let text = crate::view::agent_chat::selection_text(&self.agent.chat, a.min(b), a.max(b));
+        let text = crate::view::agent_chat::selection_text(&self.agent.view, a.min(b), a.max(b));
         (!text.trim().is_empty()).then_some(text)
     }
 
@@ -219,7 +219,7 @@ impl App {
     /// 输入框没有选中的字、对话里有选中的字时，把对话里选中的字复制下来，返回是否复制了。
     pub(in crate::app) fn copy_agent_selection(&mut self) -> bool {
         if self.focus != Focus::AgentInput
-            || self.agent.chat.input.selection().0 != self.agent.chat.input.selection().1
+            || self.agent.view.input.selection().0 != self.agent.view.input.selection().1
         {
             return false;
         }
@@ -237,7 +237,7 @@ impl App {
         x: f32,
         y: f32,
     ) -> Option<MenuTarget> {
-        if !self.agent_chat_shown() || !self.agent.chat.transcript.contains(x, y) {
+        if !self.agent_chat_shown() || !self.agent.view.transcript.contains(x, y) {
             return None;
         }
         let entry = self
@@ -245,17 +245,17 @@ impl App {
             .map(|at| at.entry)
             .or_else(|| self.agent_entry_at(y));
         // 点在选区外：选区不算数。
-        if let (Some((a, b)), Some(at)) = (self.agent.chat.sel, self.agent_text_at(x, y, false))
+        if let (Some((a, b)), Some(at)) = (self.agent.view.sel, self.agent_text_at(x, y, false))
             && !(a.min(b) <= at && at <= a.max(b))
         {
-            self.agent.chat.sel = None;
+            self.agent.view.sel = None;
         }
         Some(MenuTarget::AgentChat(entry))
     }
 
     /// 纵坐标 `y` 上的一段（按上一帧画出来的行找）。
     fn agent_entry_at(&self, y: f32) -> Option<usize> {
-        let runs = &self.agent.chat.runs;
+        let runs = &self.agent.view.runs;
         let near = runs.iter().min_by(|a, b| {
             let d = |r: &ChatRun| (r.rect.y + r.rect.h / 2.0 - y).abs();
             d(a).total_cmp(&d(b))
@@ -307,7 +307,7 @@ impl App {
                 }
             })
             .collect();
-        let input = &mut self.agent.chat.input;
+        let input = &mut self.agent.view.input;
         let mut all = input.text().trim_end().to_owned();
         if !all.is_empty() {
             all.push_str("\n\n");
@@ -317,7 +317,7 @@ impl App {
         input.set_text(&all);
         let end = input.text().len();
         input.set_caret(end, false);
-        self.agent.chat.sel = None;
+        self.agent.view.sel = None;
         self.set_focus(Focus::AgentInput);
         self.reset_blink();
     }

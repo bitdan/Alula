@@ -78,9 +78,9 @@ impl App {
     /// 跟着编辑器、这次要带上的附件：没被 `×` 掉，也不和加上的重复。
     pub(crate) fn agent_shown_live(&self) -> Option<Attachment> {
         let live = self.agent_live_attachment()?;
-        let chat = &self.agent.chat;
+        let view = &self.agent.view;
         let hidden =
-            chat.live_dismissed.as_ref() == Some(&live) || chat.attachments.contains(&live);
+            view.live_dismissed.as_ref() == Some(&live) || view.attachments.contains(&live);
         (!hidden).then_some(live)
     }
 
@@ -90,8 +90,8 @@ impl App {
             self.flash(t!("agent-chat-disabled"));
             return;
         }
-        if !self.agent.chat.attachments.contains(&attachment) {
-            self.agent.chat.attachments.push(attachment);
+        if !self.agent.view.attachments.contains(&attachment) {
+            self.agent.view.attachments.push(attachment);
         }
         if self.agent_chat_shown() {
             self.set_focus(Focus::AgentInput);
@@ -125,22 +125,22 @@ impl App {
 
     /// 拿掉第 `index` 个加上的附件。
     pub(super) fn detach_agent(&mut self, index: usize) {
-        let chat = &mut self.agent.chat;
-        if index < chat.attachments.len() {
-            chat.attachments.remove(index);
+        let view = &mut self.agent.view;
+        if index < view.attachments.len() {
+            view.attachments.remove(index);
         }
         self.request_redraw();
     }
 
     /// 这一处选区（或图片）不再自动带上。
     pub(super) fn dismiss_agent_live(&mut self) {
-        self.agent.chat.live_dismissed = self.agent_live_attachment();
+        self.agent.view.live_dismissed = self.agent_live_attachment();
         self.request_redraw();
     }
 
     /// 这次要发的全部附件：加上的，加上跟着编辑器的。
     pub(super) fn agent_attachments_to_send(&self) -> Vec<Attachment> {
-        let mut all = self.agent.chat.attachments.clone();
+        let mut all = self.agent.view.attachments.clone();
         all.extend(self.agent_shown_live());
         all
     }

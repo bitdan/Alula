@@ -14,5 +14,17 @@ winc-config.workspace = true
 # 同步的 WebSocket：每个连接一个线程，沿用上游的线程模型，不引入异步运行时。
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 
+# 停下 Agent 时连同它启动的进程一起结束：Unix 按进程组，Windows 按作业对象。
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
 [lints]
 workspace = true

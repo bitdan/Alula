@@ -22,9 +22,13 @@ fn the_first_original_and_latest_snapshot_are_kept_across_edits() {
     let path = dir.path().join("edits.txt");
     let mut app = App::for_test(Default::default(), Default::default());
     fs::write(&path, "two").unwrap();
-    app.agent_files_changed(&[change(&path, "update", None, "@@ -1 +1 @@\n-one\n+two")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", None, "@@ -1 +1 @@\n-one\n+two")]);
     fs::write(&path, "three").unwrap();
-    app.agent_files_changed(&[change(&path, "update", None, "@@ -1 +1 @@\n-two\n+three")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", None, "@@ -1 +1 @@\n-two\n+three")]);
     assert_eq!(app.agent.chat.changes.len(), 1);
     let change = &app.agent.chat.changes[0];
     assert_eq!(change.original.as_deref(), Some("one"));
@@ -40,7 +44,7 @@ fn a_stale_patch_cannot_overwrite_a_save_even_with_an_explicit_original() {
     let path = dir.path().join("saved.txt");
     let mut app = App::for_test(Default::default(), Default::default());
     fs::write(&path, "agent\nmy changes\n").unwrap();
-    app.agent_files_changed(&[change(
+    app.agent.chat.files_changed(&[change(
         &path,
         "update",
         Some("before\nsecond\n"),
@@ -56,7 +60,9 @@ fn an_add_already_replaced_before_the_notification_is_not_deleted() {
     let path = dir.path().join("replaced.txt");
     let mut app = App::for_test(Default::default(), Default::default());
     fs::write(&path, "saved by a person").unwrap();
-    app.agent_files_changed(&[change(&path, "add", Some(""), "+agent")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "add", Some(""), "+agent")]);
     assert!(!app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "saved by a person");
 }
@@ -69,7 +75,7 @@ fn discard_restores_an_empty_file_and_only_removes_a_real_addition() {
     let mut app = App::for_test(Default::default(), Default::default());
     fs::write(&path, "filled").unwrap();
     fs::write(&new, "created").unwrap();
-    app.agent_files_changed(&[
+    app.agent.chat.files_changed(&[
         change(&path, "update", Some(""), "+filled"),
         change(&new, "add", Some(""), "+created"),
     ]);
@@ -91,7 +97,7 @@ fn discard_all_keeps_later_saves_and_continues_with_safe_files() {
     for path in [&saved, &new, &safe] {
         fs::write(path, "agent").unwrap();
     }
-    app.agent_files_changed(&[
+    app.agent.chat.files_changed(&[
         change(&saved, "update", Some("before"), ""),
         change(&new, "add", Some(""), ""),
         change(&safe, "update", Some("original"), ""),
@@ -113,7 +119,9 @@ fn discard_checks_unsaved_changes_even_in_an_inactive_tab() {
     let path = dir.path().join("dirty.txt");
     let mut app = App::for_test(Default::default(), Default::default());
     fs::write(&path, "agent").unwrap();
-    app.agent_files_changed(&[change(&path, "update", Some("before"), "")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", Some("before"), "")]);
     let index = app.editor.open(&path);
     app.run(winc_editor::Command::Insert("mine ".into()));
     app.editor.new_untitled();
@@ -130,11 +138,17 @@ fn a_save_between_agent_edits_cannot_be_discarded() {
     let path = dir.path().join("mixed.txt");
     let mut app = App::for_test(Default::default(), Default::default());
     fs::write(&path, "one").unwrap();
-    app.agent_files_changed(&[change(&path, "update", Some("before"), "")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", Some("before"), "")]);
     fs::write(&path, "two").unwrap();
-    app.agent_files_changed(&[change(&path, "update", Some("human"), "")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", Some("human"), "")]);
     fs::write(&path, "three").unwrap();
-    app.agent_files_changed(&[change(&path, "update", Some("two"), "")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", Some("two"), "")]);
     assert!(!app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "three");
 }
@@ -144,7 +158,9 @@ fn a_recreated_file_is_not_overwritten_on_discard() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("deleted.txt");
     let mut app = App::for_test(Default::default(), Default::default());
-    app.agent_files_changed(&[change(&path, "delete", Some("before"), "")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "delete", Some("before"), "")]);
     fs::write(&path, "").unwrap();
     assert!(!app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "");
@@ -158,11 +174,15 @@ fn codex_deletion_can_be_reversed_only_with_a_matching_diff() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("deleted.txt");
     let mut app = App::for_test(Default::default(), Default::default());
-    app.agent_files_changed(&[change(&path, "delete", None, "@@ -1 +0,0 @@\n-before")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "delete", None, "@@ -1 +0,0 @@\n-before")]);
     assert!(app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "before\n");
     fs::remove_file(&path).unwrap();
-    app.agent_files_changed(&[change(&path, "delete", None, "not a patch")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "delete", None, "not a patch")]);
     assert!(!app.discard_agent_change(0));
     assert!(!path.exists());
 }
@@ -173,7 +193,9 @@ fn a_user_deletion_is_not_undone() {
     let path = dir.path().join("gone.txt");
     let mut app = App::for_test(Default::default(), Default::default());
     fs::write(&path, "one").unwrap();
-    app.agent_files_changed(&[change(&path, "update", None, "@@ -1 +1 @@\n-before\n+one")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", None, "@@ -1 +1 @@\n-before\n+one")]);
     fs::remove_file(&path).unwrap();
     assert!(!app.discard_agent_change(0));
     assert!(!path.exists());
@@ -184,14 +206,20 @@ fn discard_needs_a_reliable_original_and_post_edit_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("unknown.txt");
     let mut app = App::for_test(Default::default(), Default::default());
-    app.agent_files_changed(&[change(&path, "update", Some("before"), "")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", Some("before"), "")]);
     assert!(!app.discard_agent_change(0));
     assert!(!path.exists());
     app.keep_agent_changes();
     fs::write(&path, "one").unwrap();
-    app.agent_files_changed(&[change(&path, "update", None, "invalid")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", None, "invalid")]);
     fs::write(&path, "two").unwrap();
-    app.agent_files_changed(&[change(&path, "update", Some("one"), "")]);
+    app.agent
+        .chat
+        .files_changed(&[change(&path, "update", Some("one"), "")]);
     assert!(!app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "two");
 }

@@ -60,7 +60,7 @@ impl App {
 
     /// (`x`, `y`) 在显示着的 Agent 面板上：拖进来的文件放到这里成为附件。
     pub(in crate::app) fn agent_chat_drop_at(&self, x: f32, y: f32) -> bool {
-        self.agent_chat_shown() && self.agent.chat.area.contains(x, y)
+        self.agent_chat_shown() && self.agent.view.area.contains(x, y)
     }
 }
 
@@ -75,7 +75,7 @@ mod tests {
         app.agent.chat.saved_loaded = true;
         app.show_agent_chat_tab();
         shoot_if_asked(&mut app, "agent-drop");
-        let area = app.agent.chat.area;
+        let area = app.agent.view.area;
         assert!(area.w > 0.0 && area.h > 0.0, "the panel was laid out");
         let (x, y) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
         assert_eq!(app.drop_zone(x, y), DropZone::Agent);

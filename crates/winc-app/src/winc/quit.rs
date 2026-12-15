@@ -135,6 +135,7 @@ impl Winc {
 
     /// 记下各窗口退出时的现场并写入磁盘。
     pub(super) fn record_exit(&mut self) {
+        self.stop_agents();
         // 当前窗口最后记现场：下次启动打开的是它的目录（`State::last`）。
         let active = self.active_key();
         self.windows.sort_by_key(|slot| Some(slot.key) == active);
@@ -151,6 +152,7 @@ impl Winc {
     /// 该窗口正在进行其他询问（例如关闭标签时的保存确认）时，退出请求不会打断该询问，
     /// 记为推迟。
     fn ask_to_quit(&mut self, key: WindowKey) {
+        self.shared.agents.borrow_mut().set_quitting(true);
         let deferred = self.by_key(key).is_some_and(|app| {
             app.request_quit();
             !app.closing.quit_requested && app.closing_pending() && !app.quit_pending()
@@ -162,6 +164,7 @@ impl Winc {
 
     /// 终止退出流程：已经同意退出的窗口保持打开，标签不关闭，备份继续写入。
     fn cancel_quit(&mut self) {
+        self.shared.agents.borrow_mut().set_quitting(false);
         self.quitting = None;
         // 为重新启动、完成更新而发起的退出（`relaunch::request`、`updates::restart`）被取消后，
         // 之后的退出不再重新启动，也不再启动新版本。

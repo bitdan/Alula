@@ -11,7 +11,7 @@ use winc_backend::fs;
 use winc_editor::diff_view::{DiffSide, DiffView};
 use winc_i18n::t;
 
-use super::{ChatState, EntryKind};
+use super::{EntryKind, Session};
 use crate::app::App;
 
 /// 工具块的输出最多显示这么多行。
@@ -71,7 +71,7 @@ impl FileSnapshot {
     }
 }
 
-impl ChatState {
+impl Session {
     /// 在对话末尾加一个工具块。
     pub(super) fn push_tool(&mut self, tool: Tool) {
         let title = tool.title.clone();
@@ -125,7 +125,6 @@ impl ChatState {
                 deleted,
             }),
         }
-        self.confirm_discard = false;
     }
 }
 
@@ -161,15 +160,15 @@ fn counts(diff: &str) -> (usize, usize) {
     (added, deleted)
 }
 
-impl App {
+impl Session {
     /// 用完了一个别的工具。
-    pub(super) fn agent_step_done(&mut self, text: String, ok: bool, output: &str) {
+    pub(super) fn step_done(&mut self, text: String, ok: bool, output: &str) {
         let result = if ok {
             String::new()
         } else {
             t!("agent-chat-failed").to_owned()
         };
-        self.agent.chat.push_tool(Tool {
+        self.push_tool(Tool {
             title: text,
             result,
             ok,
@@ -182,20 +181,19 @@ impl App {
     }
 
     /// 改了文件：记下原文，每个文件一块。
-    pub(super) fn agent_files_changed(&mut self, changes: &[FileChange]) {
+    pub(super) fn files_changed(&mut self, changes: &[FileChange]) {
         for change in changes {
-            let path = self.agent_change_path(&change.path);
+            // Agent 给的路径可能是相对于工作目录的。
+            let path = self.dir.join(&change.path);
             let (added, deleted) = counts(&change.diff);
-            self.agent
-                .chat
-                .record_change(&path, change, (added, deleted));
+            self.record_change(&path, change, (added, deleted));
             let verb = match change.kind.as_str() {
                 "add" => t!("agent-chat-tool-add"),
                 "delete" => t!("agent-chat-tool-delete"),
                 _ => t!("agent-chat-tool-update"),
             };
-            let name = self.agent_display_path(&path);
-            self.agent.chat.push_tool(Tool {
+            let name = self.display_path(&path);
+            self.push_tool(Tool {
                 title: format!("{verb} {name}"),
                 result: format!("+{added} −{deleted}"),
                 ok: true,
@@ -208,19 +206,15 @@ impl App {
         }
     }
 
-    /// Agent 给的路径（可能是相对于工作目录的）对应的完整路径。
-    fn agent_change_path(&self, path: &str) -> PathBuf {
-        let path = PathBuf::from(path);
-        if path.is_absolute() {
-            return path;
-        }
-        let root = (self.editor.root().map(Path::to_path_buf))
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_default();
-        root.join(path)
-    }
-
     /// 写在界面上的路径：工作目录里的写相对路径。
+    pub(crate) fn display_path(&self, path: &Path) -> String {
+        let shown = path.strip_prefix(&self.dir).unwrap_or(path);
+        shown.display().to_string()
+    }
+}
+
+impl App {
+    /// 编辑器里的文件写在界面上的路径：打开的目录里的写相对路径。
     pub(crate) fn agent_display_path(&self, path: &Path) -> String {
         let shown = self
             .editor
@@ -241,7 +235,7 @@ impl App {
             tool.open = !tool.open;
             entry.revision = revision;
             // 点开最后一块时不要被「跟着最新内容」拉走。
-            chat.follow = false;
+            self.agent.view.follow = false;
         }
         self.request_redraw();
     }
@@ -303,7 +297,7 @@ impl App {
         if index < chat.changes.len() {
             chat.changes.remove(index);
         }
-        chat.confirm_discard = false;
+        self.agent.view.confirm_discard = false;
         self.request_redraw();
     }
 
@@ -311,7 +305,7 @@ impl App {
     pub(super) fn keep_agent_changes(&mut self) {
         let chat = &mut self.agent.chat;
         chat.changes.clear();
-        chat.confirm_discard = false;
+        self.agent.view.confirm_discard = false;
         self.request_redraw();
     }
 
@@ -320,7 +314,7 @@ impl App {
         let Some(change) = self.agent.chat.changes.get(index) else {
             return false;
         };
-        let name = self.agent_display_path(&change.path);
+        let name = self.agent.chat.display_path(&change.path);
         let document_path = self.editor.document_path(&change.path);
         if self
             .editor
@@ -377,12 +371,12 @@ impl App {
 
     /// 「全部丢弃」：第一次点只是要求确认，再点一次才丢弃。
     pub(super) fn discard_agent_changes(&mut self) {
-        if !self.agent.chat.confirm_discard {
-            self.agent.chat.confirm_discard = true;
+        if !self.agent.view.confirm_discard {
+            self.agent.view.confirm_discard = true;
             self.request_redraw();
             return;
         }
-        self.agent.chat.confirm_discard = false;
+        self.agent.view.confirm_discard = false;
         let mut index = 0;
         while index < self.agent.chat.changes.len() {
             if !self.discard_agent_change(index) {

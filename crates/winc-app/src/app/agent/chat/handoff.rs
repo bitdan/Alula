@@ -5,7 +5,7 @@ use winc_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::options::MenuItem;
-use super::{ChatState, EntryKind};
+use super::{EntryKind, Session};
 use crate::app::App;
 
 /// 「⋯」菜单里的一项。
@@ -23,7 +23,7 @@ pub(crate) enum MoreAction {
     CopyResume,
 }
 
-impl ChatState {
+impl Session {
     /// 当前对话所在的会话：Agent 报过的，或者正要续上的。Claude 要等这次会话里第一次提问后才报
     /// 会话号，续上历史会话、还没提问时只能靠后者。
     pub(crate) fn known_session(&self) -> Option<&str> {
@@ -164,9 +164,9 @@ mod tests {
 
     #[test]
     fn carrying_is_offered_only_for_an_idle_session_and_to_the_other_agent() {
-        let mut chat = ChatState {
+        let mut chat = Session {
             backend: Backend::Claude,
-            ..ChatState::default()
+            ..Session::default()
         };
         assert_eq!(chat.more_actions(), [MoreAction::Export]);
         chat.session = Some("abc".into());
@@ -197,9 +197,9 @@ mod tests {
 
     #[test]
     fn a_resumed_session_can_be_carried_before_the_first_question() {
-        let mut chat = ChatState {
+        let mut chat = Session {
             backend: Backend::Claude,
-            ..ChatState::default()
+            ..Session::default()
         };
         chat.flow.resume = Some("old".into());
         assert_eq!(chat.known_session(), Some("old"));

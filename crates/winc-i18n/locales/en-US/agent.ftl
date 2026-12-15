@@ -185,3 +185,16 @@ agent-chat-hook-prompt = Hook prompt
 agent-chat-dynamic-tool = Dynamic tool
 agent-chat-sleep = Wait { $ms } ms
 agent-chat-elicitation-unsupported = Declined an unsupported MCP input request
+
+# Sessions no window is showing.
+agent-chat-left = { $count ->
+    [one] 1 agent is still running in the background. Reopen its folder to see it
+   *[other] { $count } agents are still running in the background. Reopen their folders to see them
+}
+agent-chat-parked-asks = { $agent } in “{ $name }” is waiting for your reply. Open that folder to answer
+agent-chat-parked-done = { $agent } in “{ $name }” finished its turn
+agent-chat-quit-confirm = { $count ->
+    [one] Quit and interrupt 1 unfinished agent?
+   *[other] Quit and interrupt { $count } unfinished agents?
+}
+agent-chat-quit-confirm-detail = The conversations are kept. You can continue them next time.

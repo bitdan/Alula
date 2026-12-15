@@ -185,3 +185,10 @@ agent-chat-hook-prompt = 钩子提示
 agent-chat-dynamic-tool = 动态工具
 agent-chat-sleep = 等待 { $ms } 毫秒
 agent-chat-elicitation-unsupported = 已拒绝不支持的 MCP 输入请求
+
+# 没有窗口在看的会话。
+agent-chat-left = { $count } 个 Agent 仍在后台运行，再打开它的目录就能看到
+agent-chat-parked-asks = 「{ $name }」里的 { $agent } 在等你答复，打开这个目录处理
+agent-chat-parked-done = 「{ $name }」里的 { $agent } 这一轮结束了
+agent-chat-quit-confirm = 要退出并中断 { $count } 个没做完的 Agent 吗？
+agent-chat-quit-confirm-detail = 对话会留着，下次打开后可以接着问。

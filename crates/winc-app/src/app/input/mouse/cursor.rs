@@ -173,7 +173,7 @@ impl App {
             )
             || matches!(target, Target::MarkdownText(None))
             || (matches!(target, Target::LogText) && self.log_text_at(x, y, false).is_some())
-            || (self.agent.chat.transcript.contains(x, y)
+            || (self.agent.view.transcript.contains(x, y)
                 && self.agent_chat_hit(x, y).is_none()
                 && self.agent_text_at(x, y, false).is_some());
 
