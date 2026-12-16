@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+winc-version.workspace = true
 # JSON 用 winc-config 自带的最小实现，不引入 serde。
 winc-config.workspace = true
 # 同步的 WebSocket：每个连接一个线程，沿用上游的线程模型，不引入异步运行时。

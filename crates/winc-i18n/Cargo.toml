@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+winc-version.workspace = true
 fluent-bundle.workspace = true
 unic-langid.workspace = true
 sys-locale.workspace = true

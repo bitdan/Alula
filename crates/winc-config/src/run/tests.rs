@@ -38,7 +38,7 @@ fn the_template_is_valid_and_never_overwrites() {
     let (configs, problems) = load_run_configs(&root);
     assert_eq!(configs.len(), 1);
     assert_eq!(configs[0].cwd.as_deref(), Some("."));
-    assert_eq!(configs[0].command, "echo \"Hello from Winc\"");
+    assert_eq!(configs[0].command, "echo \"Hello from Alula\"");
     assert!(problems.is_empty());
 
     std::fs::write(run_configs_path(&root), "{}").unwrap();

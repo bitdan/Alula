@@ -6,7 +6,7 @@ use std::path::Path;
 use super::*;
 
 /// 导出文件的默认文件名。
-pub(in crate::app) const EXPORTED_SETTINGS: &str = "winc-settings.json";
+pub(in crate::app) const EXPORTED_SETTINGS: &str = "alula-settings.json";
 
 /// 选择要导入的文件时列出的扩展名：导出的文件是 JSON，配置文件允许注释。
 pub(in crate::app) const SETTINGS_EXTENSIONS: &[&str] = &["json", "jsonc"];

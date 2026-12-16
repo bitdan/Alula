@@ -32,6 +32,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     (
         "winc-app",
         &[
+            "winc-agent",
             "winc-backend",
             "winc-config",
             "winc-core",
@@ -73,7 +74,13 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-syntax",
         ],
     ),
-    ("winc-config", &["winc-backend", "winc-i18n", "winc-syntax"]),
+    ("winc-agent", &["winc-config", "winc-version"]),
+    // 产品名取自 `winc-version`。
+    ("winc-i18n", &["winc-version"]),
+    (
+        "winc-config",
+        &["winc-backend", "winc-i18n", "winc-syntax", "winc-version"],
+    ),
     ("winc-preview", &["winc-backend", "winc-core", "winc-i18n"]),
     ("winc-syntax", &["winc-core"]),
     ("winc-vim", &["winc-core"]),

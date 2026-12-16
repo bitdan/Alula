@@ -159,7 +159,7 @@ pub(crate) fn own_address() -> Option<&'static Path> {
     OWN.get().map(PathBuf::as_path)
 }
 
-/// 返回当前用户私有目录中名为 `winc-{name}.{extension}` 的文件路径。
+/// 返回当前用户私有目录中名为 `alula-{name}.{extension}` 的文件路径。
 ///
 /// 套接字（`extension` 为 `sock`）的路径长度超出系统的限制时返回 `None`。
 pub(crate) fn private_file(name: &str, extension: &str) -> Option<PathBuf> {
@@ -182,7 +182,11 @@ pub(crate) fn private_file(name: &str, extension: &str) -> Option<PathBuf> {
         Some(dir)
     })?;
     // 测试使用另一套名字，避免把目标交给本机正在运行的 winc 并使其切换到前台。
-    let prefix = if cfg!(test) { "winc-test" } else { "winc" };
+    let prefix = if cfg!(test) {
+        "winc-test"
+    } else {
+        winc_version::product::COMMAND
+    };
     let path = dir.join(format!("{prefix}-{name}.{extension}"));
     // 只有套接字的路径受这个限制；锁文件等其他文件不受限，Windows 上的数据目录常常更长。
     let fits = extension != "sock" || path.as_os_str().len() <= LIMIT;
@@ -674,7 +678,7 @@ mod imp {
     }
 }
 
-/// 返回整个应用的命名管道名，格式为 `\\.\pipe\winc-<用户名>-app`。
+/// 返回整个应用的命名管道名，格式为 `\\.\pipe\alula-<用户名>-app`。
 ///
 /// 便携版的管道名中另有便携数据目录的散列（见 [`path_tag`]）：便携版与安装版、不同位置的便携版
 /// 各自是独立的应用，不互相转交目标。
@@ -688,7 +692,11 @@ pub fn app_pipe_name() -> PathBuf {
 fn pipe_name(role: &str) -> PathBuf {
     let user = std::env::var("USERNAME").unwrap_or_default();
     // 测试使用另一套名字，避免把目标交给本机正在运行的 winc 并使其切换到前台。
-    let prefix = if cfg!(test) { "winc-test" } else { "winc" };
+    let prefix = if cfg!(test) {
+        "winc-test"
+    } else {
+        winc_version::product::COMMAND
+    };
     let tag = (winc_config::files::portable_dir())
         .map(|dir| format!("-{:016x}", path_tag(&dir)))
         .unwrap_or_default();

@@ -33,7 +33,7 @@ export function releaseAssets(platform, version) {
   if (!specifications[platform]) throw new Error(`unsupported release platform: ${platform}`);
   const assets = specifications[platform].map(([directory, suffix, role]) => ({
     directory, extension: suffix, update: role === "update", feed: role === "feed",
-    name: role === "feed" ? suffix : `Winc-${version}-${platform}${suffix}`,
+    name: role === "feed" ? suffix : `Alula-${version}-${platform}${suffix}`,
   }));
   const archMachine = { "linux-x64": "x86_64", "linux-arm64": "aarch64" }[platform];
   if (archMachine && /^\d+\.\d+\.\d+$/.test(version)) {

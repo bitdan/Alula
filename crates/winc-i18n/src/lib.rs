@@ -3,6 +3,7 @@
 //! 文案以 Fluent 格式写在 `locales/<语言标签>/<领域>.ftl`，编译时嵌入程序。代码以消息 id 引用文案：
 //! `t!("id")` 返回 `&'static str`，`t!("id", name = value)` 代入参数后返回 `String`。
 
+mod brand;
 mod catalog;
 mod locale;
 #[cfg(test)]
@@ -47,7 +48,7 @@ fn bundle(locale: Locale) -> &'static Bundle {
         // 隔离符会作为不可见字符进入复制的文本和宽度计算。
         bundle.set_use_isolating(false);
         for (file, source) in catalog::sources(locale) {
-            let resource = FluentResource::try_new((*source).to_owned())
+            let resource = FluentResource::try_new(brand::apply(source))
                 .unwrap_or_else(|(_, errors)| panic!("{}/{file}.ftl：{errors:?}", locale.tag()));
             bundle
                 .add_resource(resource)

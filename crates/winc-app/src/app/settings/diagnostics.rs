@@ -282,7 +282,7 @@ fn diagnostic(problem: &ConfigProblem) -> Diagnostic {
         },
         severity: Some(Severity::Warning),
         message: format!("{}  {}", problem.field, problem.message),
-        source: Some("Winc".into()),
+        source: Some(winc_version::product::NAME.into()),
         code: None,
         tags: Default::default(),
     }

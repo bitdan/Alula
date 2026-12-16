@@ -1183,9 +1183,9 @@ fn preferred_color(folder: &Path) -> usize {
 ///
 /// 各平台按自己的约定：
 ///
-/// - macOS：`~/Library/Application Support/winc/state.json`
-/// - Linux：`$XDG_STATE_HOME/winc/state.json`，未设置时为 `~/.local/state/winc/state.json`
-/// - Windows：`%LOCALAPPDATA%\winc\state.json`（不随账户漫游：内容都是本机路径）
+/// - macOS：`~/Library/Application Support/alula/state.json`
+/// - Linux：`$XDG_STATE_HOME/alula/state.json`，未设置时为 `~/.local/state/alula/state.json`
+/// - Windows：`%LOCALAPPDATA%\alula\state.json`（不随账户漫游：内容都是本机路径）
 ///
 /// 便携版放在便携数据目录中（见 [`crate::files::portable_dir`]）。
 pub fn state_path() -> Option<PathBuf> {
@@ -1208,11 +1208,11 @@ pub(crate) fn user_state_dir() -> Option<PathBuf> {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .or_else(home)
-            .map(|dir| dir.join("winc"))
+            .map(|dir| dir.join(winc_version::product::DIR))
     } else {
         crate::files::xdg_dir("XDG_STATE_HOME")
             .or_else(|| home().map(|home| home.join(".local").join("state")))
-            .map(|dir| dir.join("winc"))
+            .map(|dir| dir.join(winc_version::product::DIR))
     }
 }
 

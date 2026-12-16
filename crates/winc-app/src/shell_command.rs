@@ -76,7 +76,7 @@ pub(crate) fn placement() -> Option<Placement> {
 fn macos_placement(exe: &std::path::Path) -> Option<Placement> {
     bundle_of(exe)?;
     Some(Placement {
-        link: "/usr/local/bin/winc".into(),
+        link: format!("/usr/local/bin/{}", winc_version::product::COMMAND).into(),
         target: exe.to_path_buf(),
     })
 }
@@ -115,7 +115,7 @@ pub(crate) fn current_appimage() -> Option<std::path::PathBuf> {
 #[cfg(target_os = "linux")]
 fn appimage_placement(appimage: &std::path::Path, home: &std::path::Path) -> Option<Placement> {
     (appimage.is_absolute() && home.is_absolute()).then(|| Placement {
-        link: home.join(".local/bin/winc"),
+        link: home.join(".local/bin").join(winc_version::product::COMMAND),
         target: appimage.to_path_buf(),
     })
 }

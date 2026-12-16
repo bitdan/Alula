@@ -150,8 +150,8 @@ impl Session {
     /// 启动时发出的消息：握手，接着建立会话。
     pub(crate) fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
         let info = Json::object([
-            ("name", Json::String("winc".into())),
-            ("title", Json::String("Winc".into())),
+            ("name", Json::String(winc_version::product::COMMAND.into())),
+            ("title", Json::String(winc_version::product::NAME.into())),
             ("version", Json::String(env!("CARGO_PKG_VERSION").into())),
         ]);
         let init = Json::object([

@@ -122,7 +122,11 @@ pub fn run() {
             return;
         }
         Ok(args) if args.version => {
-            println!("winc {}", winc_version::VERSION);
+            println!(
+                "{} {}",
+                winc_version::product::COMMAND,
+                winc_version::VERSION
+            );
             return;
         }
         Ok(args) => args,
@@ -137,7 +141,10 @@ pub fn run() {
 
     // 便携版首次运行时导入用户目录中的配置和状态，须在读取配置之前；测量时不读写状态，不导入。
     if !bench.silent() {
-        winc_config::files::import_into_portable();
+        // 都没有时改从上游 Winc 的目录导入，已有的设置不会丢失。
+        if !winc_config::files::import_into_portable() {
+            winc_config::files::import_from_upstream();
+        }
     }
 
     // 配置中某个服务器的一项写了无法识别的键时，按内置服务器的设置节提示应写入的位置。

@@ -337,7 +337,9 @@ impl App {
         } else {
             var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|home| home.join(".cache")))
         };
-        base.map_or_else(std::env::temp_dir, |base| base.join("winc"))
+        base.map_or_else(std::env::temp_dir, |base| {
+            base.join(winc_version::product::DIR)
+        })
     }
 
     /// 收下后台完成的编译。

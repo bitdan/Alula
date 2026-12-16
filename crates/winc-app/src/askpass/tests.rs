@@ -136,7 +136,11 @@ fn a_credential_is_stored_only_when_the_user_chose_to_remember() {
 fn git_stores_and_reuses_a_credential_through_the_helper() {
     use std::process::{Command, Stdio};
 
-    let name = format!("winc{}", std::env::consts::EXE_SUFFIX);
+    let name = format!(
+        "{}{}",
+        winc_version::product::COMMAND,
+        std::env::consts::EXE_SUFFIX
+    );
     let Some(program) = std::env::current_exe()
         .ok()
         .and_then(|test| Some(test.parent()?.parent()?.join(name)))

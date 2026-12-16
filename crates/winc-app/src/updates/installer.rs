@@ -101,7 +101,7 @@ pub fn prepare(
     progress: &dyn Fn(u8),
 ) -> Result<PathBuf, String> {
     let kind = kind_at(exe).ok_or_else(|| t!("settings-updates-error-location").to_owned())?;
-    let dir = std::env::temp_dir().join("winc-update");
+    let dir = std::env::temp_dir().join(format!("{}-update", winc_version::product::COMMAND));
     prepare_in(&dir, item, key, kind, progress)
 }
 

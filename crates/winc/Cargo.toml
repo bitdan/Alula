@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
+# 程序名须与 `winc_version::product::COMMAND` 一致。
+[[bin]]
+name = "alula"
+path = "src/main.rs"
+
 [dependencies]
 winc-app.workspace = true
 

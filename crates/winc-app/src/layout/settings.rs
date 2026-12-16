@@ -276,10 +276,13 @@ pub enum Setting {
     /// 「关于」页的源代码仓库（GitHub）链接。
     Repository,
     /// 「关于」页的社区群组（Telegram）链接。
+    #[allow(dead_code)] // 上游的链接，本产品不列出
     Community,
     /// 「关于」页的 Discord 邀请链接。
+    #[allow(dead_code)] // 上游的链接，本产品不列出
     Discord,
     /// 「关于」页的赞助页链接。
+    #[allow(dead_code)] // 上游的链接，本产品不列出
     Sponsor,
     /// 「关于」页的开源许可：许可证名称，链接到许可证全文。
     License,

@@ -248,7 +248,10 @@ impl Protocol for Session {
 
     fn approve(&mut self, id: &Json, decision: Decision) -> Vec<String> {
         if matches!(decision, Decision::Deny | Decision::Cancel) {
-            return self.deny(id, "用户在 Winc 里拒绝了".to_owned());
+            return self.deny(
+                id,
+                format!("用户在 {} 里拒绝了", winc_version::product::NAME),
+            );
         }
         // 已经收回的请求不用答。
         let Some((input, suggestions)) = id.as_str().and_then(|id| self.asked.remove(id)) else {
@@ -493,7 +496,11 @@ impl Session {
             return;
         }
         if field(request, "subtype") != "can_use_tool" {
-            let error = format!("Winc 不支持 {}", field(request, "subtype"));
+            let error = format!(
+                "{} 不支持 {}",
+                winc_version::product::NAME,
+                field(request, "subtype")
+            );
             out.send.push(control_response(&id, Err(error)));
             return;
         }

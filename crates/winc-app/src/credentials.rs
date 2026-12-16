@@ -69,15 +69,15 @@ mod imp {
 }
 
 /// Git 的 HTTP(S) 凭据在系统凭据存储中所属的服务名，用户在系统的钥匙串工具中按此名称查找。
-const GIT: &str = "Winc Git";
+const GIT: &str = "Alula Git";
 /// Git 操作用到的私钥口令所属的服务名。
-const KEY: &str = "Winc SSH Key";
+const KEY: &str = "Alula SSH Key";
 /// 远程连接的 SSH 登录密码所属的服务名，与 [`GIT`] 分开：关闭其中一类时只清除这一类。
-const SSH: &str = "Winc SSH";
+const SSH: &str = "Alula SSH";
 /// 插件机密设置所属的服务名，与其他服务名分开。
-const PLUGIN: &str = "Winc Plugin";
+const PLUGIN: &str = "Alula Plugin";
 /// 社区插件列表访问 GitHub 接口所用令牌的服务名，与插件机密设置分开，插件读不到。
-const GITHUB: &str = "Winc GitHub";
+const GITHUB: &str = "Alula GitHub";
 /// GitHub 令牌的条目名。
 const GITHUB_ENTRY: &str = "token";
 

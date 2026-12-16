@@ -127,8 +127,10 @@ impl Session {
                 }
             }
             _ => {
-                out.send
-                    .push(error(-32601.0, format!("Winc 不支持 {method}")));
+                out.send.push(error(
+                    -32601.0,
+                    format!("{} 不支持 {method}", winc_version::product::NAME),
+                ));
                 return;
             }
         };

@@ -3427,6 +3427,7 @@ dependencies = [
  "libc",
  "tungstenite",
  "winc-config",
+ "winc-version",
  "windows-sys 0.59.0",
 ]
 
@@ -3493,6 +3494,7 @@ dependencies = [
  "winc-backend",
  "winc-i18n",
  "winc-syntax",
+ "winc-version",
 ]
 
 [[package]]
@@ -3541,6 +3543,7 @@ dependencies = [
  "fluent-syntax",
  "sys-locale",
  "unic-langid",
+ "winc-version",
 ]
 
 [[package]]

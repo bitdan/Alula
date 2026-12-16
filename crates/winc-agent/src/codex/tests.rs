@@ -148,7 +148,7 @@ fn opening_initializes_then_starts_a_thread() {
     let sent = session.opening(Path::new("F:/w"), None);
     assert_eq!(sent.len(), 5);
     assert!(sent[0].contains(r#""method":"initialize""#));
-    assert!(sent[0].contains(r#""name":"winc""#));
+    assert!(sent[0].contains(r#""name":"alula""#));
     assert_eq!(sent[1], r#"{"method":"initialized"}"#);
     assert!(sent[2].contains(r#""method":"thread/start""#));
     assert!(sent[2].contains(r#""cwd":"F:/w""#));

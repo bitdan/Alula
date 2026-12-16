@@ -71,7 +71,7 @@ function existingDraft(releases, tag) {
 }
 
 function releaseNotes(version) {
-  const stem = `Winc-${version}`;
+  const stem = `Alula-${version}`;
   const archX64 = releaseAssets("linux-x64", version).find((asset) => asset.directory === "arch");
   const archArm64 = releaseAssets("linux-arm64", version).find((asset) => asset.directory === "arch");
   return `### ⏬ Download

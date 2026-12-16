@@ -563,11 +563,9 @@ impl SettingsPage {
                     t!("settings-group-links"),
                     vec![
                         S::ReleaseNotes,
-                        S::Website,
                         S::Repository,
-                        S::Community,
-                        S::Discord,
-                        S::Sponsor,
+                        // 上游项目；上游的社区和赞助页与本产品无关，不列出。
+                        S::Website,
                         S::License,
                     ],
                 ),

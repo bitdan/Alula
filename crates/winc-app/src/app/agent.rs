@@ -123,7 +123,7 @@ impl App {
         let proxy = std::sync::Mutex::new(proxy);
         let options = Options {
             folders,
-            ide_name: "Winc".to_owned(),
+            ide_name: winc_version::product::NAME.to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
         };
         let wake = move || {

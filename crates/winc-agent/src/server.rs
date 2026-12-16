@@ -355,7 +355,7 @@ pub(crate) fn start_for_test(
     let token = new_token();
     let options = Options {
         folders,
-        ide_name: "Winc".to_owned(),
+        ide_name: winc_version::product::NAME.to_owned(),
         version: "test".to_owned(),
     };
     let server = Server::with_listener(listener, None, token.clone(), options, Arc::new(wake));
