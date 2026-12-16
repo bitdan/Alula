@@ -1,37 +1,13 @@
-<!-- Open pull requests against `dev`. Use a `type: subject` title, for example
-     `fix: keep the cursor column after undo`. -->
+<!-- 请提到 feature/agent-ide 分支 / Open against `feature/agent-ide` -->
 
-## Summary
+## 改了什么，为什么 / What and why
 
-<!-- What does this change, and why? Link the issue it resolves, for example "Fixes #123":
-     a pull request without one becomes a draft. -->
 
-## Change type
 
-- [ ] Bug fix
-- [ ] Feature
-- [ ] Performance
-- [ ] Refactor
-- [ ] Documentation
-- [ ] Build / tooling
+## 验证 / Verification
 
-## Verification
-
-<!-- Check what you ran, and name the platforms you tested on. -->
+<!-- 写明跑过什么、在哪个系统上试过；界面改动请附截图 / What you ran and where; screenshots for visible changes -->
 
 - [ ] `cargo fmt --all --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-- [ ] `cargo xtask test --all`
-- [ ] Tested by hand on: <!-- macOS / Linux / Windows -->
-
-## Screenshots
-
-<!-- For visible changes, add before and after screenshots. Delete this section otherwise. -->
-
-## Checklist
-
-- [ ] The change is focused and does not include unrelated refactoring or formatting.
-- [ ] Tests cover the fixed bug or the new behavior.
-- [ ] New interface text is added in both English and Simplified Chinese.
-- [ ] Startup time, memory use, and large files are not made slower (run `cargo xtask bench` when in doubt).
-- [ ] I have read and agree to the [Contributor License Agreement](https://github.com/DEEIX-AI/Winc/blob/HEAD/.github/CLA.md).
+- [ ] `cargo test --workspace --no-fail-fast`
