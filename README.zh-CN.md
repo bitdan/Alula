@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/winc-app/assets/icon.svg" alt="Alula" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Alula · 轻羽</h1>
 
 <p align="center">
-  更轻、更快、更顺手的桌面编辑器。
+  快捷、流畅、灵活，让 Claude Code 和 Codex 直接在编辑器里干活。
 </p>
 
 <p align="center">
@@ -13,204 +13,121 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
-  <a href="https://discord.gg/6jd567tUkH"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join-5865f2?logo=discord&logoColor=white" /></a>
-  <a href="https://winc.si/zh-cn/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
+  <a href="https://github.com/DEEIX-AI/Winc"><img alt="基于" src="https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-DEEIX--AI%2FWinc-black" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
-  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-<p align="center">
-  <a href="https://winc.si/zh-cn/downloads"><img alt="下载 Winc" src="./.github/assets/download-zh.svg" /></a>
-</p>
+> [!NOTE]
+> Alula 是 [Winc](https://github.com/DEEIX-AI/Winc) 的修改版，由个人维护，与 Winc 的作者和 DEEIX AI 没有隶属关系，也未经其认可。只想要一个轻快的编辑器、不需要 Agent，请直接使用 [Winc](https://github.com/DEEIX-AI/Winc)。
 
-## 概述
+## 为什么有 Alula
 
-winc 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器：约 0.1 秒启动，打开大文件也保持轻量，每一次输入和滚动都即时响应。
+Winc 是一个启动快、占用低、编辑和 Git 都很顺手的编辑器，我们很喜欢它。但我们每天还要同时用几个编程 Agent，希望会话、审批和改动审查就在编辑器里完成，也希望用竖向的图标栏来切换这些视图。
 
-Winc 读作 /wɪŋk/，同 wink（眨眼）。
+Winc 的维护者已经明确，这两件事目前都不在 Winc 的计划内：
 
-一次眨眼约 100–400 毫秒，Winc 从冷启动到首帧显示只需 95 毫秒：眨眼之间，工作区已经就绪。
+- **Agent**：Winc 专注轻量、编辑和 Git，Agent 可以在内置终端里运行，内置 Agent 会话会让它变成另一类产品（见 [#650 的说明](https://github.com/DEEIX-AI/Winc/pull/650#issuecomment-7250618036)）；以后这类功能可能由插件提供（见 [#1553](https://github.com/DEEIX-AI/Winc/pull/1553#issuecomment-7610182765)）。
+- **界面布局**：有人提议加入竖向的活动栏，得到的答复是暂不计划更改外观（见 [#859](https://github.com/DEEIX-AI/Winc/issues/859#issuecomment-7332263861)）；之后提议让这些按钮的位置可以配置，也不在计划内（见 [#1828](https://github.com/DEEIX-AI/Winc/issues/1828#issuecomment-7727044454)）。
 
-| 指标 | 结果 |
-| --- | --- |
-| 冷启动到第一帧 | 95 ms |
-| 打开 100 MB 文件时的内存占用 | 35 MB |
-| 打开 3.9 GB、4100 万行的文件 | 154 ms |
-| 按键到画面更新 | 1.0 ms |
-| 滚动时每帧耗时 | 0.6 ms |
+我们理解并尊重这个取舍，所以不要求上游改变方向，而是另开一个项目：
 
-在 macOS 上测得，随硬件和系统负载略有不同。
+- **Alula 做什么**：在 Winc 的基础上加入 Agent 工作流，并为它调整界面。
+- **Alula 不做什么**：不替代 Winc。编辑器本身的能力来自 Winc，我们会持续合并上游的更新。
 
-## 功能
+Alula（小翼羽）是鸟翼前缘的一小簇羽毛，让鸟在低速时也能飞得稳。
+
+## 比 Winc 多了什么
+
+Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。需要先安装并登录 [Claude Code](https://claude.com/claude-code) 或 [Codex](https://github.com/openai/codex) 的命令行程序；账号和费用由各自的服务管理。
 
 | 方面 | 能力 |
 | --- | --- |
-| 编辑 | 多光标、查找替换、拆分窗格、系统输入法、GB 级文件中流畅滚动，以及可用于预览、文件树和 Git 日志的 Vim 模式 |
-| 语法 | 常见编程语言、标记语言、数据和配置格式的高亮，以及不依赖语言服务器的跳转定义和查找用法 |
-| 格式化 | 调用 rustfmt、Prettier、Black、Ruff、gofmt 等外部工具格式化整个文件 |
-| 预览 | Markdown（含公式和 Mermaid 图）、图片、SVG、PDF 和 LaTeX（macOS 和 Windows；Linux 上预览 PDF 需安装 poppler-utils）、Word 文档、表格，随时切回源代码 |
-| Git | 并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、按块暂存、按行勾选提交、推送、提交图、逐行追溯 |
-| 项目 | 文件树、快速打开、遵循 `.gitignore` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
-| 终端 | 内置终端，支持拆分窗格和标签页组，自动加载项目内的 Python 虚拟环境；在 `.winc/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
-| 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
-| 界面 | 十六套内置的浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文和简体中文界面 |
-| 模块 | Git、终端和 SSH 远程均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
-| 更新 | 三个平台都有签名的应用内更新，更新后可在应用内查看更新日志 |
+| 聊天面板 | 在编辑器右侧与 Claude 或 Codex 对话（`Ctrl+Alt+I`，macOS 为 `⌥⌘I`），可选模型、思考强度和权限模式，带上选中的代码、文件和图片 |
+| 审批与审查 | 在面板里允许或拒绝命令和改动；查看每个文件的差异，逐个或全部保留、丢弃 |
+| 多会话 | 同一目录可以有多段会话；换目录或新开会话后，原来的接着跑 |
+| 任务视图 | 集中列出各窗口的 Agent 会话，显示运行中、等你处理、出错等状态 |
+| 工作树任务 | 让 Agent 在独立的 Git 工作树和分支里改，主目录不受影响；可与基准分支比较，也可以先运行项目的准备命令 |
+| 换 Agent 继续 | 把一段会话从 Claude 转给 Codex，或反过来，对话历史一起带过去 |
+| 终端接入 | 在内置终端里运行的 `claude` 会连上当前窗口：能看到选区，提出的修改以差异打开 |
+| 图标栏 | 可选的竖向图标栏，切换文件、搜索、提交、Agent 和终端 |
 
-触摸屏上可点按按钮和定位光标、双击选词、滑动滚动、拖动滚动条和分隔条，长按 500 毫秒打开右键菜单。Windows 上的标题栏和窗口边缘也支持触摸操作，吸附效果与鼠标一致。
+工作树只隔离文件，**不是安全沙箱**：在全自动模式下，Agent 仍能以你的权限运行命令。
 
-图片、SVG 和 PDF 预览可按住 Ctrl（macOS 为 ⌘）滚动、双指捏合，或按 Ctrl/⌘ 加 `+`、`-`、`0` 缩放，鼠标所指的位置保持不动。放大后滚动或拖动查看，双击恢复适应窗口。
+## 来自 Winc 的能力
 
-要让某个项目的 Python 文件使用 Pyright，可在该目录的 `.winc/config.json` 中写入 `{"lsp":{"select":{"python":"pyright-langserver"}}}`。程序名从该语言已配置的命令中选，未配置命令时可选内置服务器。要使用项目自己环境中安装的服务器（`.venv`、`node_modules/.bin` 等），可将值写为 `"environment"`。首次启动选中的服务器时，Winc 会请你确认。名称无法识别时，Winc 自动改用默认服务器并显示警告。
+多光标编辑和 Vim 模式、语法高亮、语言服务器、外部格式化工具、Markdown / PDF / 图片 / 表格预览、Git 差异与提交图、内置终端、SSH 远程和 WSL、插件与主题，这些都来自 Winc。完整说明和性能数据见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md)。
 
-## 平台
+现有的 Winc 插件、项目里的 `.winc/` 配置和 `.winc-project` 文件可以继续使用。
 
-| 平台 | 要求 | 安装包 |
-| --- | --- | --- |
-| macOS | macOS 11 及以上，Apple 芯片或 Intel | 磁盘映像、Homebrew |
-| Linux | x86_64 或 ARM64，glibc 2.28 及以上，X11 或 Wayland | AppImage、deb、rpm、Arch 软件源 |
-| Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP、winget、Scoop |
+## 现状
 
-可从 [winc.si](https://winc.si/zh-cn/downloads) 下载，所有版本见 [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases)。winc 主要在 macOS 上开发和测试。
+Alula 还在早期，**尚未发布安装包**，目前需要从源代码构建。
 
-macOS 上也可以通过 Homebrew 安装，安装的版本在应用内更新。
+- 主要在 Windows 10 上开发和使用；macOS 和 Linux 上还没有验证。
+- 应用内更新没有开启；SSH 远程所需的服务程序还没有下载来源。
 
-```sh
-brew install --cask winc
-```
+## 从源代码构建
 
-Windows 上也可以通过 winget 或 Scoop 安装。winget 安装的版本在应用内更新，Scoop 安装的版本用 `scoop update winc` 更新。
+需要 Rust，`rust-toolchain.toml` 会自动选用对应的工具链。Windows（PowerShell 7）：
 
 ```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
+cargo build --release -p winc -p winc-pty
+./release/windows/conpty.ps1 -Destination target/release
+./target/release/alula.exe
 ```
 
-在 Arch Linux 及 CachyOS、Omarchy 等基于 Arch 的发行版（x86_64）上，可从官方软件源安装 winc，之后随 `sudo pacman -Syu` 更新。
+macOS 和 Linux：
 
 ```bash
-sudo pacman -S winc
+cargo build --release -p winc -p winc-pty
+./target/release/alula
 ```
 
-也可以改用 winc 的签名软件源，它同时提供 Arch Linux ARM（aarch64）的包。以下命令添加该软件源并排在其他软件源之前，使 pacman 从中安装和更新 winc；已添加过的再运行一次即可调整顺序。
+`winc-pty` 是内置终端的辅助程序，要与 `alula` 放在同一目录。
 
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
+## 与 Winc 同时安装
 
-便携 ZIP 把设置和状态保存在 `winc.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中。
+Alula 有自己的程序名（`alula`）、数据目录和系统登记，可以与 Winc 同时安装、同时运行。第一次启动时，会把 Winc 的设置、插件和最近打开的目录复制一份过来，不改动 Winc 的数据；保存过的密码和令牌不会带过来。
 
 ## 命令行
 
 ```bash
-winc .                  # 打开当前目录
-winc -a .               # 将当前目录添加到当前窗口
-winc file.rs:12:5       # 打开文件并跳到指定的行和列
-winc --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
-cargo build 2>&1 | winc -   # 读取标准输入
+alula .                  # 打开当前目录
+alula file.rs:12:5       # 打开文件并跳到指定的行和列
+alula --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
+cargo build 2>&1 | alula -   # 读取标准输入
 ```
 
-Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `winc` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Winc → 安装 winc 命令…」，或在命令面板中运行「Shell 命令：安装 winc 命令」；AppImage 请使用命令面板。
-
-macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `winc --new-instance`。
-
-## 从源代码构建
-
-需要 Rust 1.99.1，`rust-toolchain.toml` 会自动选用工具链。
-
-```bash
-cargo run --release                 # 构建并运行
-cargo run --release -- <路径>        # 打开文件或目录
-```
-
-版本同步、签名配置和发布流程见[发布说明](release/README.md)。
+运行 `alula --help` 查看全部选项。
 
 ## 开发
 
 ```bash
-cargo xtask test                    # 在 macOS 和 Linux 上只测和 HEAD 相比改动涉及的 crate
-cargo xtask test --all              # 在 macOS 和 Linux 上测试整个 workspace
+cargo test --workspace --no-fail-fast
 cargo clippy --workspace --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo xtask bench                   # 测启动、内存、滚动，对照性能预算
 ```
 
-在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
+内部 crate 沿用 `winc-*` 的名字，便于合并上游。Alula 自己的部分主要在：
 
-界面由 Rust 编写，窗口用 winit，渲染由 [CPUI](https://github.com/DEEIX-AI/cpui) 的渲染层 `cpui-render` 在 CPU 上完成。
-
-代码按 crate 分层：
-
-| crate | 职责 |
+| 位置 | 内容 |
 | --- | --- |
-| `winc-core` | 文本、编辑、撤销、差异等与界面无关的基础 |
-| `winc-syntax` | 语法高亮：语言定义在构建前编译成 DFA 查找表 |
-| `winc-editor` | 文档、文件树、查找、Git、格式化等编辑器逻辑 |
-| `winc-vim` | Vim 模式的无界面部分：按键记法、命令表、命令的解析与求值 |
-| `winc-backend` | 文件系统的访问入口，区分本机路径与远端主机上的路径 |
-| `winc-server` | 运行在远端主机上的服务进程，经 SSH 为本机执行文件操作 |
-| `winc-watch` | 在文件所在的机器上监视目录（WSL 发行版内、远端主机上） |
-| `winc-preview` | 图片、SVG、Markdown、PDF、Word 文档、表格预览 |
-| `winc-typeset` | Markdown 预览的排版 |
-| `winc-pty` | 终端仿真和伪终端的辅助进程 |
-| `winc-config` | 配置和状态文件 |
-| `winc-i18n` | 界面文案（Fluent 语言包） |
-| `winc-version` | 产品版本号，取自 `VERSION` 文件 |
-| `winc-app` | 应用本体：窗口、事件、各个界面 |
-| `winc` | 可执行文件的入口，只调用 `winc-app` |
-| `xtask` | 开发自动化：测试、基准、打包 |
+| `crates/winc-agent` | 与 Claude Code、Codex 通信，会话转换 |
+| `crates/winc-app/src/app/agent` | 聊天面板、任务视图、工作树任务 |
+| `crates/winc-version/src/product.rs` | 产品名、命令名和各链接 |
 
-## 参与贡献
+其余 crate 的职责见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md#开发)。
 
-欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
+## 反馈
 
-## 赞助
+- Alula 的问题、Agent 相关的建议：提到[本仓库的 Issues](https://github.com/bitdan/Winc/issues)，请不要提给 Winc。
+- 在官方 Winc 上也能复现的问题：提到 [Winc 的 Issues](https://github.com/DEEIX-AI/Winc/issues)，修复后我们会合并过来。
 
-Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 的开发与维护。
+## 致谢
 
-- **个人**：爱发电按月支持，或微信扫码赞赏
-- **企业**：接受赞助与合作，来信请注明来意
-- **基础设施**：提供 CI 运行器、服务器等资源
-
-个人赞助请前往官方页面 [winc.si/sponsor](https://winc.si/sponsor)，或：
-
-<details>
-<summary>爱发电与微信赞赏码</summary>
-<br>
-
-爱发电：[afdian.com/a/chenyme](https://afdian.com/a/chenyme)
-
-<img src="https://winc.si/sponsor/wechat.jpg" alt="微信赞赏码" width="220">
-
-</details>
-
-企业与基础设施赞助请联系 [support@deeix.com](mailto:support@deeix.com) 或 [chenyme03@gmail.com](mailto:chenyme03@gmail.com)。
-
-Windows 版本的签名由 [SignPath.io](https://signpath.io) 提供，证书由 [SignPath Foundation](https://signpath.org) 签发，详见[代码签名政策](.github/SECURITY.md#code-signing-policy)。
-
-希望列入赞助者名单？请发邮件至 [support@deeix.com](mailto:support@deeix.com)，注明昵称，可附想说的话。
-
-## 联系我们
-
-- 网站：[winc.si](https://winc.si)
-- 邮箱：[support@deeix.com](mailto:support@deeix.com)
-- Telegram：[t.me/deeix_chat](https://t.me/deeix_chat)
-- Discord：[discord.gg/6jd567tUkH](https://discord.gg/6jd567tUkH)
-- QQ 群：260867503
-- X：[@DEEIX_AI](https://x.com/DEEIX_AI)
-
-<img src="./.github/assets/qq-group.jpg" alt="QQ 群 260867503 的二维码" width="200" />
-
-## 友情链接
-
-- [CPUI](https://github.com/DEEIX-AI/cpui)
-- [Rust](https://www.rust-lang.org)
-- [DEEIX AI](https://deeix.com)
-- [LINUX DO](https://linux.do)
+感谢 [Chenyme、DEEIX AI 和 Winc 的所有贡献者](https://github.com/DEEIX-AI/Winc/graphs/contributors)。没有 Winc 和界面库 [CPUI](https://github.com/DEEIX-AI/cpui)，就没有 Alula。喜欢这个编辑器的话，欢迎去[给 Winc 点个 Star](https://github.com/DEEIX-AI/Winc)，或[赞助 Winc](https://winc.si/zh-cn/sponsor)。
 
 ## 许可证
 
-winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。
+Alula 与 Winc 一样，以 [GNU General Public License v3.0 or later](LICENSE) 授权。Winc 的版权归 Chenyme 和 DEEIX AI 所有，修改说明和第三方声明见 [NOTICE](NOTICE)。
