@@ -3,7 +3,6 @@
 use winc_agent::chat::{Approval, ApprovalKind, Event, Remember};
 
 use super::*;
-use crate::app::agent::chat::EntryKind;
 use crate::app::agent::hub::tests::opened;
 use crate::winc::Winc;
 
@@ -57,6 +56,21 @@ fn the_state_follows_the_session_and_news_is_told_once() {
         error: None,
     });
     assert_eq!(session.task_state(), TaskState::Idle);
+}
+
+#[test]
+fn a_session_with_only_startup_notes_is_not_listed() {
+    let mut session = Session::default();
+    assert!(session.task_row(None).is_none());
+    session.apply(Event::Hint("MCP 服务启动失败".into()));
+    session.push_for_test(EntryKind::Error, "启动失败");
+    assert!(session.task_row(None).is_none());
+    // 建工作树失败后停放着：问题还在草稿里，要找得到。
+    session.draft = Some(Default::default());
+    assert!(session.task_row(None).is_some());
+    session.draft = None;
+    session.push_for_test(EntryKind::User, "问");
+    assert!(session.task_row(None).is_some());
 }
 
 #[test]

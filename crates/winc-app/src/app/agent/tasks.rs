@@ -13,7 +13,7 @@ use std::time::Instant;
 use winc_agent::chat::{ApprovalKind, Backend, Decision};
 use winc_i18n::t;
 
-use super::chat::{Session, approval_text};
+use super::chat::{EntryKind, Session, approval_text};
 use super::hub::AgentHub;
 use crate::app::lifecycle::notice::NoticeKind;
 use crate::app::{App, NoticeAction};
@@ -77,9 +77,16 @@ impl Session {
         }
     }
 
-    /// 总览里的一行；空白的（还什么都没做的）不列。
+    /// 还没有对话：是空的，或者只有启动时的提示和报错。停放时输入框里留着字的算有。
+    fn no_talk(&self) -> bool {
+        let only_notes =
+            (self.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error));
+        only_notes && (self.entries.is_empty() || self.draft.is_none())
+    }
+
+    /// 总览里的一行；还没有对话、也没在做什么的不列。
     fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
-        if self.entries.is_empty() && !self.active() && self.prep.is_none() {
+        if self.no_talk() && !self.active() && self.prep.is_none() {
             return None;
         }
         let card = (self.approvals.front())
