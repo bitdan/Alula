@@ -1,0 +1,176 @@
+//! 会话提供的动态选项只在本连接生效，尤其不能用上次的授权范围覆盖新会话。
+use super::{EntryKind, MenuKind, Session, flow::Submission, options::MenuItem};
+use crate::app::App;
+use winc_agent::chat::{Capability, Choice, Input, SessionOptions, Settings};
+use winc_i18n::t;
+
+const LOGIN: &[u8] = b"agy login";
+
+impl App {
+    pub(super) fn prefill_agent_login(&mut self) {
+        if self.agent.chat.login_required {
+            // 只在新标签里预填，不向已有程序输入，也不附加回车。
+            self.terminal.pending_input = Some(LOGIN.to_vec());
+            self.new_terminal_tab();
+        }
+    }
+}
+
+fn label(choices: &[Choice], value: Option<&str>) -> Option<String> {
+    let value = value?;
+    Some(
+        choices
+            .iter()
+            .find(|item| item.value == value)
+            .map_or(value, |item| &item.name)
+            .into(),
+    )
+}
+
+impl Session {
+    pub(super) fn dynamic_options(&self) -> bool {
+        self.backend.supports(Capability::SessionOptions)
+    }
+
+    pub(super) fn reset_session_options(&mut self) {
+        self.options = SessionOptions::default();
+        self.agent_title = None;
+        self.login_required = false;
+    }
+
+    pub(super) fn install_options(&mut self, options: SessionOptions) {
+        self.model.clone_from(&options.current.model);
+        self.agent_mode.clone_from(&options.current.mode);
+        self.agent_effort.clone_from(&options.current.effort);
+        self.options = options;
+    }
+
+    pub(super) fn protocol_failure(&mut self, message: &str) {
+        self.stop();
+        self.flow.failed = true;
+        self.unseen = Some(true);
+        self.push(EntryKind::Error, message);
+    }
+
+    pub(super) fn require_login(&mut self, input: Option<Vec<Input>>) {
+        if let Some(input) = input {
+            let shown = input
+                .iter()
+                .find_map(|item| match item {
+                    Input::Text(s) => Some(s.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            self.flow.waiting.push_front(Submission { shown, input });
+        }
+        self.protocol_failure(t!("agent-acp-auth"));
+        self.login_required = true;
+    }
+
+    pub(super) fn offers_commands(&self) -> bool {
+        !self.dynamic_options()
+            || self
+                .commands
+                .as_ref()
+                .is_some_and(|(backend, items)| *backend == self.backend && !items.is_empty())
+    }
+
+    pub(crate) fn offers(&self, kind: MenuKind) -> bool {
+        if !self.dynamic_options() {
+            return true;
+        }
+        match kind {
+            MenuKind::History => self.options.history,
+            MenuKind::Model => !self.options.models.is_empty() || !self.options.efforts.is_empty(),
+            MenuKind::Mode => !self.options.modes.is_empty(),
+            MenuKind::Effort => !self.options.efforts.is_empty(),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn session_mode_label(&self) -> Option<String> {
+        label(&self.options.modes, self.options.current.mode.as_deref())
+    }
+
+    pub(super) fn session_model_button(&self) -> String {
+        let options = &self.options;
+        let model = label(&options.models, options.current.model.as_deref())
+            .unwrap_or_else(|| t!("agent-chat-model-default").into());
+        match label(&options.efforts, options.current.effort.as_deref()) {
+            Some(effort) => format!("{model} · {effort}"),
+            None => model,
+        }
+    }
+
+    fn choices(&self, kind: MenuKind) -> Option<(&[Choice], Option<&str>)> {
+        if !self.dynamic_options() {
+            return None;
+        }
+        let options = &self.options;
+        match kind {
+            MenuKind::Mode => Some((&options.modes, options.current.mode.as_deref())),
+            MenuKind::Model => Some((&options.models, options.current.model.as_deref())),
+            MenuKind::Effort => Some((&options.efforts, options.current.effort.as_deref())),
+            _ => None,
+        }
+    }
+
+    pub(super) fn session_menu(&self, kind: MenuKind) -> Option<Vec<MenuItem>> {
+        if kind == MenuKind::Add && !self.offers_commands() {
+            return Some(super::add::available_items(false));
+        }
+        let (choices, current) = self.choices(kind)?;
+        let mut items: Vec<_> = choices
+            .iter()
+            .map(|choice| {
+                MenuItem::new(
+                    choice.name.clone(),
+                    choice.description.clone(),
+                    Some(choice.value.as_str()) == current,
+                )
+            })
+            .collect();
+        if kind == MenuKind::Model && self.offers(MenuKind::Effort) {
+            let mut effort = MenuItem::new(t!("agent-chat-effort").into(), String::new(), false);
+            effort.value = label(
+                &self.options.efforts,
+                self.options.current.effort.as_deref(),
+            )
+            .unwrap_or_default();
+            effort.submenu = true;
+            effort.separator = !items.is_empty();
+            items.push(effort);
+        }
+        Some(items)
+    }
+
+    pub(super) fn pick_session_option(&mut self, kind: MenuKind, index: usize) -> bool {
+        let Some((choices, current)) = self.choices(kind) else {
+            return false;
+        };
+        let Some(choice) = choices.get(index) else {
+            return true;
+        };
+        if current == Some(choice.value.as_str()) {
+            return true;
+        }
+        let value = Some(choice.value.clone());
+        let mut settings = Settings::default();
+        match kind {
+            MenuKind::Mode => {
+                self.flow.pause();
+                settings.mode = value;
+            }
+            MenuKind::Model => settings.model = value,
+            MenuKind::Effort => settings.effort = value,
+            _ => return false,
+        }
+        if let Some(chat) = &self.chat {
+            chat.configure(&settings);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

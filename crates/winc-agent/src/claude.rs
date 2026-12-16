@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 
 use winc_config::Json;
 
-mod image;
+pub(crate) mod image;
 mod notes;
 mod requests;
 

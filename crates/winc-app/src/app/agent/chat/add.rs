@@ -38,7 +38,12 @@ pub(crate) fn attach_title(folder: bool) -> &'static str {
 
 /// 「＋」菜单的各项：名字，右边灰字是在输入框里直接打的字。
 pub(super) fn add_items() -> Vec<MenuItem> {
+    available_items(true)
+}
+
+pub(super) fn available_items(commands: bool) -> Vec<MenuItem> {
     (ITEMS.iter())
+        .filter(|&&kind| commands || kind != AddItem::Command)
         .map(|kind| {
             let (label, key) = match kind {
                 AddItem::File => (t!("agent-chat-add-file"), ""),
@@ -62,8 +67,10 @@ impl App {
             Some(AddItem::File) => self.pick(Pick::AgentAttach { folder: false }),
             Some(AddItem::Folder) => self.pick(Pick::AgentAttach { folder: true }),
             Some(AddItem::Mention) => self.type_into_agent_input("@", false),
-            Some(AddItem::Command) => self.type_into_agent_input("/", true),
-            None => {}
+            Some(AddItem::Command) if self.agent.chat.offers_commands() => {
+                self.type_into_agent_input("/", true)
+            }
+            _ => {}
         }
         self.request_redraw();
     }

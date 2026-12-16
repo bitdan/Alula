@@ -347,11 +347,15 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         text_w,
         rows * AREA_LINE,
     );
-    let codex = app.agent.chat.backend == winc_agent::chat::Backend::Codex;
+    let steer = app
+        .agent
+        .chat
+        .backend
+        .supports(winc_agent::chat::Capability::Steer);
     let placeholder = if app.agent.chat.plan_waiting() {
         t!("agent-chat-revise-hint").to_owned()
     } else if app.agent.chat.busy() && app.agent.chat.questions.is_empty() {
-        if codex {
+        if steer {
             t!("agent-chat-queue-hint").to_owned()
         } else {
             t!("agent-chat-queue-hint-plain").to_owned()
@@ -436,7 +440,7 @@ fn draw_actions(
     if !chat.questions.is_empty() || !chat.approvals.is_empty() {
         return bottom;
     }
-    let codex = chat.backend == winc_agent::chat::Backend::Codex;
+    let steer = chat.backend.supports(winc_agent::chat::Capability::Steer);
     let mut row = |title: &str, buttons: &[(&str, ChatHit, bool)]| {
         if bottom < area.y + BAR + BUTTON_H {
             return;
@@ -478,6 +482,14 @@ fn draw_actions(
                 ],
             ),
         }
+    } else if chat.login_required {
+        row(
+            "",
+            &[
+                (t!("agent-chat-retry"), ChatHit::RetryOpen, true),
+                (t!("agent-acp-login"), ChatHit::Login, false),
+            ],
+        );
     } else if chat.flow.failed {
         row(
             "",
@@ -496,7 +508,7 @@ fn draw_actions(
         );
     } else if chat.busy() && !app.agent.view.input.text().trim().is_empty() {
         let mut buttons = vec![(t!("agent-chat-queue"), ChatHit::Queue, true)];
-        if codex {
+        if steer {
             buttons.push((t!("agent-chat-steer"), ChatHit::Steer, false));
         }
         row("", &buttons);
@@ -522,6 +534,9 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         ChatHit::New,
         ChatHit::Menu(MenuKind::History),
     ] {
+        if hit == ChatHit::Menu(MenuKind::History) && !chat.offers(MenuKind::History) {
+            continue;
+        }
         let rect = Rect::new(right - BUTTON_H, y, BUTTON_H, BUTTON_H);
         let open = matches!(hit, ChatHit::Menu(kind) if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind));
         if open {
@@ -626,7 +641,9 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     let h = BUTTON_H;
     let y = bar.y + (bar.h - h) / 2.0;
     let base = (y + h / 2.0 + size * 0.36).round();
-    let mode = mode_label(chat.mode().as_deref());
+    let mode = chat
+        .session_mode_label()
+        .unwrap_or_else(|| mode_label(chat.mode().as_deref()));
     let buttons = [
         (MenuKind::Agent, chat.backend.name().to_owned()),
         (MenuKind::Model, chat.model_button()),
@@ -636,6 +653,7 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     let share = ((bar.w - 4.0) / 3.0 - 20.0).max(24.0);
     let labels: Vec<(MenuKind, String, f32)> = buttons
         .into_iter()
+        .filter(|(kind, _)| chat.offers(*kind))
         .map(|(kind, label)| {
             let label = ellipsize(frame, small, &label, share.min(180.0));
             let w = frame.measure(small, &label) + 20.0;

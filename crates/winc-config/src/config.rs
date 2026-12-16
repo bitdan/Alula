@@ -554,6 +554,8 @@ pub struct Config {
     pub agent_claude_path: Option<String>,
     /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。
     pub agent_codex_path: Option<String>,
+    /// 用户指定的 Antigravity 程序或启动脚本；未设置时在 PATH 中查找 agy。
+    pub agent_antigravity_path: Option<String>,
     /// 是否启用插件模块，默认为否。
     pub plugins_enabled: Option<bool>,
     /// 插件是否启用，按插件标识保存。项目中的值只在当前项目生效。
@@ -1479,5 +1481,7 @@ pub fn project_config_path(root: &Path) -> PathBuf {
     root.join(".winc").join("config.json")
 }
 
+#[cfg(test)]
+mod agent_tests;
 #[cfg(test)]
 mod tests;

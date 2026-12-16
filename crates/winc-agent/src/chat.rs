@@ -19,6 +19,10 @@ use std::thread;
 
 use winc_config::Json;
 
+mod capabilities;
+pub use crate::acp::{Choice, SessionOptions};
+pub use capabilities::Capability;
+
 /// 能对话的 Agent。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Backend {
@@ -26,17 +30,20 @@ pub enum Backend {
     Claude,
     /// Codex。
     Codex,
+    /// Antigravity CLI。
+    Antigravity,
 }
 
 impl Backend {
     /// 全部 Agent，按界面上的顺序。
-    pub const ALL: [Backend; 2] = [Backend::Claude, Backend::Codex];
+    pub const ALL: [Backend; 3] = [Backend::Claude, Backend::Codex, Backend::Antigravity];
 
     /// 界面上的名字。
     pub fn name(self) -> &'static str {
         match self {
             Backend::Claude => "Claude",
             Backend::Codex => "Codex",
+            Backend::Antigravity => "Antigravity",
         }
     }
 
@@ -45,6 +52,7 @@ impl Backend {
         match self {
             Backend::Claude => "claude",
             Backend::Codex => "codex",
+            Backend::Antigravity => "agy",
         }
     }
 
@@ -53,6 +61,7 @@ impl Backend {
         match self {
             Backend::Claude => crate::claude::ARGS,
             Backend::Codex => &["app-server"],
+            Backend::Antigravity => &["acp"],
         }
     }
 
@@ -66,6 +75,7 @@ impl Backend {
         match self {
             Backend::Claude => &["default", "plan", "acceptEdits", "bypassPermissions"],
             Backend::Codex => &["plan", "read-only", "auto", "full-access"],
+            Backend::Antigravity => &[],
         }
     }
 
@@ -73,6 +83,7 @@ impl Backend {
         match self {
             Backend::Claude => Box::<crate::claude::Session>::default(),
             Backend::Codex => Box::<crate::codex::Session>::default(),
+            Backend::Antigravity => Box::<crate::acp::Session>::default(),
         }
     }
 }
@@ -453,6 +464,16 @@ pub enum Event {
     ModeChanged(String),
     /// 额度提醒。
     RateLimit(RateLimit),
+    /// 会话实际提供的选项和能力。
+    SessionOptions(Box<SessionOptions>),
+    /// 需要在外部完成身份验证。若提问被拒绝，保留输入供重试。
+    AuthenticationRequired(Option<Vec<Input>>),
+    /// 服务端提供的会话标题。
+    SessionTitle(String),
+    /// 握手版本不兼容或不支持加载指定会话。
+    IncompatibleSession,
+    /// 协议消息超过读取上限。
+    MessageTooLarge,
 }
 
 /// 计划里的一步。
@@ -679,7 +700,7 @@ impl Chat {
         let (out, waker) = (tx.clone(), wake.clone());
         thread::Builder::new()
             .name(format!("{}-stdout", backend.program()))
-            .spawn(move || read(stdout, &reader, &out, &*waker, &last_error))?;
+            .spawn(move || read(stdout, backend, &reader, &out, &*waker, &last_error))?;
         Ok(Self {
             backend,
             _tree: tree,
@@ -807,12 +828,29 @@ impl Drop for Chat {
 
 fn read(
     stdout: std::process::ChildStdout,
+    backend: Backend,
     shared: &Shared,
     tx: &Sender<Event>,
     wake: &(dyn Fn() + Send + Sync),
     last_error: &Mutex<crate::launch::ErrorTail>,
 ) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+    let mut reader = BufReader::new(stdout);
+    loop {
+        let line = if backend == Backend::Antigravity {
+            match crate::acp::lines::next(&mut reader) {
+                Ok(Some(line)) => line,
+                Err(e) if e.kind() == io::ErrorKind::FileTooLarge => {
+                    let _ = tx.send(Event::MessageTooLarge);
+                    break;
+                }
+                _ => break,
+            }
+        } else {
+            let Some(Ok(line)) = (&mut reader).lines().next() else {
+                break;
+            };
+            line
+        };
         let handled = shared.protocol().handle(&line);
         shared.send(handled.send);
         if handled.events.is_empty() {

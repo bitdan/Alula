@@ -1,0 +1,175 @@
+use super::*;
+use crate::app::agent::chat::{ChatHit, handoff::MoreAction};
+use crate::app::snapshot::{blank_app, shoot_if_asked};
+use winc_agent::chat::{Approval, ApprovalKind, Backend, Decision, Event, Remember};
+use winc_config::Json;
+
+#[test]
+fn login_card_preserves_queue_resume_and_unsent_draft() {
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    app.agent.chat.backend = Backend::Antigravity;
+    app.show_agent_chat_tab();
+    app.agent.view.input.set_text("草稿");
+    let chat = &mut app.agent.chat;
+    chat.flow.resume = Some("s".into());
+    chat.flow.auto_resume = true;
+    chat.flow.opening = true;
+    chat.queue_for_test("原来的问题");
+    assert!(chat.apply(Event::AuthenticationRequired(None)).is_empty());
+    assert!(chat.flow.failed && chat.login_required);
+    assert_eq!(chat.flow.resume.as_deref(), Some("s"));
+    assert!(chat.entries.last().unwrap().text.contains("agy login"));
+    assert!(
+        chat.entries
+            .last()
+            .unwrap()
+            .text
+            .contains(r#""modelProvider": "gemini""#)
+    );
+    shoot_if_asked(&mut app, "acp-login");
+    let has = |hit| app.agent.view.hits.iter().any(|(_, h)| *h == hit);
+    assert!(has(ChatHit::Login) && has(ChatHit::RetryOpen));
+    assert!(!has(ChatHit::FreshSession));
+    assert!(!has(ChatHit::Menu(MenuKind::History)));
+    assert!(!has(ChatHit::Menu(MenuKind::Model)));
+    assert!(!has(ChatHit::Menu(MenuKind::Mode)));
+    assert_eq!(LOGIN, b"agy login");
+    app.press_agent_chat(ChatHit::RetryOpen);
+    assert_eq!(app.agent.view.input.text(), "草稿");
+    assert_eq!(app.agent.chat.flow.waiting[0].shown, "原来的问题");
+}
+
+#[test]
+fn session_options_follow_the_server_and_do_not_offer_carry() {
+    let mut chat = Session {
+        backend: Backend::Antigravity,
+        session: Some("s".into()),
+        ..Session::default()
+    };
+    assert!(!chat.offers_commands());
+    chat.apply(Event::Commands(vec![winc_agent::commands::SlashCommand {
+        name: "help".into(),
+        description: String::new(),
+        hint: String::new(),
+        skill: None,
+    }]));
+    assert!(chat.offers_commands());
+    let mut options = SessionOptions::default();
+    options.history = true;
+    let choice = Choice {
+        value: "v".into(),
+        name: "From server".into(),
+        description: "Detail".into(),
+    };
+    options.models.push(choice.clone());
+    options.modes.push(choice.clone());
+    options.efforts.push(choice);
+    options.current = Settings {
+        model: Some("v".into()),
+        mode: Some("v".into()),
+        effort: Some("v".into()),
+    };
+    chat.apply(Event::SessionOptions(Box::new(options)));
+    for kind in [MenuKind::Mode, MenuKind::Model, MenuKind::Effort] {
+        assert!(chat.offers(kind));
+        let items = chat.session_menu(kind).unwrap();
+        assert!(items[0].checked);
+        assert_eq!(items[0].label, "From server");
+        assert_eq!(items[0].detail, "Detail");
+    }
+    assert_eq!(chat.model_button(), "From server · From server");
+    assert_eq!(chat.more_actions(), [MoreAction::Export]);
+    assert_eq!(chat.fresh().settings(), Settings::default());
+    assert!(chat.offers(MenuKind::History));
+    chat.stop();
+    assert!(!chat.offers_commands());
+    assert!(!chat.offers(MenuKind::History));
+}
+
+#[test]
+fn cancel_clears_the_card_without_marking_the_turn_as_failed() {
+    let mut chat = Session {
+        backend: Backend::Antigravity,
+        ..Session::default()
+    };
+    chat.apply(Event::TurnStarted);
+    chat.apply(Event::Approval(Approval {
+        id: Json::Number(1.0),
+        what: ApprovalKind::Tool {
+            name: "edit".into(),
+            detail: String::new(),
+        },
+        remember: Remember::No,
+        decisions: vec![Decision::Deny],
+    }));
+    chat.clear_turn_requests();
+    assert!(chat.approvals.is_empty());
+    chat.apply(Event::TurnDone {
+        status: "interrupted".into(),
+        error: None,
+    });
+    assert_eq!(chat.entries.last().unwrap().text, t!("agent-acp-stopped"));
+    assert_eq!(chat.unseen, None);
+}
+
+#[cfg(windows)]
+#[test]
+fn discard_uses_the_absolute_path_from_an_acp_diff() {
+    use std::{fs, path::Path, time::Duration};
+    use winc_agent::chat::Chat;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edited.txt");
+    fs::write(&path, "after").unwrap();
+    // 用假进程送出带多余斜杠的真实临时路径，原样经过协议解析、界面记录和丢弃。
+    let wire = Json::String(format!(
+        "/{}",
+        path.display().to_string().replace('\\', "/")
+    ));
+    let update = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"t","status":"completed","content":[{"type":"diff","path":PATH,"oldText":"before","newText":"after"}]}}}"#;
+    fs::write(
+        dir.path().join("update.json"),
+        update.replace("PATH", &wire.compact()),
+    )
+    .unwrap();
+    let script = dir.path().join("fake.cmd");
+    fs::write(&script, [
+        "@echo off",
+        "set /p init=",
+        r#"echo {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}"#,
+        "set /p open=",
+        r#"echo {"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#,
+        "set /p prompt=",
+        "type update.json",
+        "",
+    ].join("\r\n")).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let chat = Chat::start(
+        Backend::Antigravity,
+        dir.path(),
+        &Settings::default(),
+        None,
+        Some(&script),
+        move || {
+            let _ = tx.send(());
+        },
+    )
+    .unwrap();
+    chat.ask(vec![Input::Text("edit".into())]);
+    let files = loop {
+        match chat.try_recv() {
+            Some(Event::Files(files)) => break files,
+            Some(Event::Exited(error)) => panic!("{error:?}"),
+            Some(_) => {}
+            None => rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+        }
+    };
+    assert!(Path::new(&files[0].path).is_absolute());
+    let mut app = App::for_test(Default::default(), Default::default());
+    app.agent.chat.dir = dir.path().join("workspace");
+    app.agent.chat.files_changed(&files);
+    assert_eq!(app.agent.chat.changes[0].path, path);
+    assert!(app.discard_agent_change(0));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "before");
+}

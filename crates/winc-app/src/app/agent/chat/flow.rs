@@ -9,8 +9,8 @@ use crate::app::{App, Focus};
 /// 入队时固定选区、路径和图片，发出时活动文档可能已经变了。
 #[derive(Debug)]
 pub(super) struct Submission {
-    shown: String,
-    input: Vec<Input>,
+    pub(super) shown: String,
+    pub(super) input: Vec<Input>,
 }
 
 #[derive(Debug)]
@@ -134,6 +134,7 @@ impl Flow {
 impl Session {
     pub(super) fn reset_conversation(&mut self) {
         self.flow = Flow::default();
+        self.reset_session_options();
         self.changes.clear();
         self.plan.clear();
         self.agents.clear();
@@ -186,7 +187,8 @@ impl Session {
     }
 
     pub(crate) fn can_use_proposal(&self) -> bool {
-        self.backend == Backend::Codex
+        self.backend
+            .supports(winc_agent::chat::Capability::Proposal)
             && !self.busy()
             && !self.flow.opening
             && !self.flow.failed
@@ -262,7 +264,10 @@ impl App {
         };
         // 不把原会话的指令自动交给另一个会话，保留队列供用户确认。
         self.agent.chat.flow.pause();
-        self.start_agent_chat(resume.as_deref());
+        let retry_login = self.agent.chat.login_required && !new;
+        if self.start_agent_chat(resume.as_deref()) && retry_login {
+            self.agent.chat.flow.deliver();
+        }
     }
 
     pub(super) fn act_on_proposal(&mut self, execute: bool) {

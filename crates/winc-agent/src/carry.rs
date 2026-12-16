@@ -76,6 +76,7 @@ pub fn carry(from: Backend, id: &str, cwd: &Path, to: Backend) -> Result<Carried
         return Err(format!("already a {} session", to.name()));
     }
     let items = match from {
+        Backend::Antigravity => return Err(from.name().into()),
         Backend::Claude => {
             let path = claude_session_path(cwd, id).ok_or("no Claude Code config folder")?;
             claude_items(&path)
@@ -92,6 +93,7 @@ pub fn carry(from: Backend, id: &str, cwd: &Path, to: Backend) -> Result<Carried
     }
     let now = now_ms();
     let carried = match to {
+        Backend::Antigravity => return Err(to.name().into()),
         Backend::Claude => {
             let dir = crate::claude::project_dir(cwd).ok_or("no Claude Code config folder")?;
             write_claude(&dir, cwd, &items, now, &newest_claude_version(&dir))

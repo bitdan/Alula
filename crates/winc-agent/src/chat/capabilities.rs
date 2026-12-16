@@ -1,0 +1,47 @@
+//! 界面按操作判断支持情况；由握手决定的选项另见 `SessionOptions`。
+use super::Backend;
+
+/// 不必启动进程就能确定的能力。
+#[derive(Clone, Copy, Debug)]
+pub enum Capability {
+    /// 等到会话建立后才发送首条消息。
+    WaitForReady,
+    /// 把补充内容并入当前轮。
+    Steer,
+    /// 本轮结束或打断时撤走同步请求。
+    TurnRequests,
+    /// 支持执行和修改计划稿。
+    Proposal,
+    /// 模式菜单可显式恢复配置文件的设置。
+    ConfiguredMode,
+    /// 内置审查。
+    Review,
+    /// 压缩上下文。
+    Compact,
+    /// 能在本地读写会话，换 Agent 继续。
+    Carry,
+    /// 从会话动态取得选项。
+    SessionOptions,
+}
+
+impl Backend {
+    /// 是否提供这项能力。
+    pub fn supports(self, capability: Capability) -> bool {
+        use Capability::*;
+        match capability {
+            WaitForReady | Steer | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
+            Proposal | ConfiguredMode | Review => self == Self::Codex,
+            Compact | Carry => matches!(self, Self::Claude | Self::Codex),
+            SessionOptions => self == Self::Antigravity,
+        }
+    }
+
+    /// 用户配置和会话记录使用的键。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
+        }
+    }
+}

@@ -50,10 +50,7 @@ pub(crate) fn use_file_for_test(path: Option<PathBuf>) {
 }
 
 fn key(backend: Backend) -> &'static str {
-    match backend {
-        Backend::Claude => "claude",
-        Backend::Codex => "codex",
-    }
+    backend.key()
 }
 
 fn backend_of(key: &str) -> Option<Backend> {
@@ -250,7 +247,11 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
         dir: dir_key(&session.dir),
         backend: session.backend,
         session: id,
-        title: session.first_question().unwrap_or_default(),
+        title: session
+            .agent_title
+            .clone()
+            .or_else(|| session.first_question())
+            .unwrap_or_default(),
         name: session.name.clone(),
         updated: now(),
         task: session.task.clone(),

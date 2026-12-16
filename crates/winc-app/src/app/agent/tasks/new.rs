@@ -171,7 +171,7 @@ impl Session {
         program: Option<PathBuf>,
         resume: Option<&str>,
     ) -> Result<(), String> {
-        use winc_agent::chat::Backend;
+        use winc_agent::chat::Capability;
 
         let backend = self.backend;
         // 对话还在（会话停下了）：续上同一个会话，Agent 才记得前面说过什么。
@@ -196,26 +196,27 @@ impl Session {
             wake,
         ) {
             Ok(chat) => {
-                self.flow.opening = backend == Backend::Codex;
+                self.flow.opening = backend.supports(Capability::WaitForReady);
                 self.flow.failed = false;
+                self.login_required = false;
                 self.chat = Some(chat);
                 Ok(())
             }
             Err(e) => {
-                self.flow.failed = backend == Backend::Codex;
+                self.flow.failed = backend.supports(Capability::WaitForReady);
                 let message = match winc_agent::launch::not_found(&e) {
                     Some(missing) => match &missing.custom {
                         Some(path) => t!(
                             "agent-chat-path-missing",
                             agent = backend.name(),
                             path = path.display().to_string(),
-                            key = format!("agent.{}Path", backend.program())
+                            key = format!("agent.{}Path", backend.key())
                         ),
                         None => t!(
                             "agent-chat-not-found",
                             agent = backend.name(),
                             program = missing.program.clone(),
-                            key = format!("agent.{}Path", backend.program())
+                            key = format!("agent.{}Path", backend.key())
                         ),
                     },
                     None => {

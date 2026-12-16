@@ -9,7 +9,7 @@
 //! 强度的二级菜单。
 
 use cpui_render::Rect;
-use winc_agent::chat::{Backend, ModelInfo, Settings};
+use winc_agent::chat::{Backend, Capability, ModelInfo, Settings};
 use winc_i18n::t;
 
 use super::{ChatHit, Session};
@@ -92,6 +92,9 @@ pub(crate) struct ChatMenu {
 impl Session {
     /// 现在这个 Agent 的设置。
     pub(crate) fn settings(&self) -> Settings {
+        if self.dynamic_options() {
+            return Settings::default();
+        }
         self.settings
             .get(&self.backend)
             .cloned()
@@ -128,6 +131,9 @@ impl Session {
 
     /// 工具条上模型按钮的字：模型名，能选思考强度时后面跟着强度。
     pub(crate) fn model_button(&self) -> String {
+        if self.dynamic_options() {
+            return self.session_model_button();
+        }
         let model = self.model_label();
         match self.effort().filter(|_| self.has_efforts()) {
             Some(effort) => format!("{model} · {}", effort_label(&effort)),
@@ -242,6 +248,10 @@ impl App {
         let Some(kind) = self.agent.view.menu.as_ref().map(|m| m.kind) else {
             return;
         };
+        if !self.agent.chat.offers(kind) {
+            self.agent.view.menu = None;
+            return;
+        }
         let (items, empty) = self.agent_menu_items(kind);
         let sub = (self.agent.view.menu.as_ref())
             .and_then(|m| m.sub.as_ref())
@@ -252,6 +262,9 @@ impl App {
             menu.items = items;
             menu.empty = empty;
             menu.note = note;
+            if !self.agent.chat.offers(MenuKind::Effort) {
+                menu.sub = None;
+            }
             if let (Some(open), Some((items, empty))) = (menu.sub.as_mut(), sub) {
                 open.items = items;
                 open.empty = empty;
@@ -314,6 +327,9 @@ impl App {
     fn agent_menu_items(&self, kind: MenuKind) -> (Vec<MenuItem>, String) {
         let chat = &self.agent.chat;
         let item = MenuItem::new;
+        if let Some(items) = chat.session_menu(kind) {
+            return (items, String::new());
+        }
         match kind {
             MenuKind::Agent => {
                 let items = (Backend::ALL.iter())
@@ -330,7 +346,7 @@ impl App {
                     })
                     .collect();
                 // Codex 不说现在的模式：不选时按它自己的配置。
-                if chat.backend == Backend::Codex {
+                if chat.backend.supports(Capability::ConfiguredMode) {
                     let detail = t!("agent-mode-config-detail").to_owned();
                     let label = t!("agent-mode-config").to_owned();
                     items.insert(0, item(label, detail, current.is_none()));
@@ -447,6 +463,10 @@ impl App {
     /// 按菜单 `kind` 的第 `index` 项改设置。
     fn apply_agent_menu(&mut self, kind: MenuKind, index: usize) {
         let chat = &mut self.agent.chat;
+        if chat.pick_session_option(kind, index) {
+            self.request_redraw();
+            return;
+        }
         match kind {
             MenuKind::Agent => {
                 if let Some(&backend) = Backend::ALL.get(index) {
@@ -455,15 +475,15 @@ impl App {
                 return;
             }
             MenuKind::Mode => {
-                let codex = chat.backend == Backend::Codex;
+                let configured = chat.backend.supports(Capability::ConfiguredMode);
                 let modes = chat.backend.modes();
                 // Codex 的第一项是「按配置」。
-                let mode = match (codex, index) {
+                let mode = match (configured, index) {
                     (true, 0) => None,
                     (true, i) => modes.get(i - 1).map(|m| (*m).to_owned()),
                     (false, i) => modes.get(i).map(|m| (*m).to_owned()),
                 };
-                if mode.is_none() && !codex {
+                if mode.is_none() && !configured {
                     return;
                 }
                 // 改了授权范围后，已排队的消息要让用户重新确认发送。

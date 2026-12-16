@@ -1,0 +1,106 @@
+//! 加载期间的通知只用来恢复对话，历史差异不能当作刚写入的文件。
+use super::{Event, Handled, Json, Pending, Session, array, field, string, text};
+use crate::chat::{Past, SessionInfo};
+use std::collections::HashSet;
+
+#[derive(Default)]
+pub(super) struct History {
+    pub past: Vec<Past>,
+    message: String,
+    sessions: Vec<SessionInfo>,
+    cursors: HashSet<String>,
+}
+
+impl History {
+    pub(super) fn replay(&mut self, update: &Json) {
+        let value = text(field(update, "content"), "text");
+        let id = text(update, "messageId");
+        match text(update, "sessionUpdate") {
+            role @ ("user_message_chunk" | "agent_message_chunk") if !value.is_empty() => {
+                let user = role == "user_message_chunk";
+                if id == self.message
+                    && let Some(last) = self.past.last_mut()
+                {
+                    match last {
+                        Past::Assistant(s) if !user => return s.push_str(value),
+                        Past::User(s) if user => return s.push_str(value),
+                        _ => {}
+                    }
+                }
+                self.message = id.into();
+                self.past.push(if user {
+                    Past::User(value.into())
+                } else {
+                    Past::Assistant(value.into())
+                });
+            }
+            "tool_call" => self.past.push(Past::Step(super::updates::tool_title(text(
+                update, "title",
+            )))),
+            _ => {}
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn list(&mut self) -> Vec<String> {
+        if !self.options.history || self.pending.values().any(|p| matches!(p, Pending::List)) {
+            return vec![];
+        }
+        self.history.sessions.clear();
+        self.history.cursors.clear();
+        let params = Json::object([("cwd", string(&self.cwd))]);
+        vec![self.request("session/list", params, Pending::List)]
+    }
+
+    pub(super) fn listed(&mut self, result: &Json, out: &mut Handled) {
+        for item in array(result, "sessions") {
+            let id = text(item, "sessionId");
+            let title = text(item, "title");
+            if !id.is_empty() {
+                self.history.sessions.push(SessionInfo {
+                    id: id.into(),
+                    title: if title.is_empty() { id } else { title }.into(),
+                    updated: timestamp(text(item, "updatedAt")).unwrap_or_default(),
+                });
+            }
+        }
+        let cursor = text(result, "nextCursor");
+        if !cursor.is_empty() && self.history.cursors.insert(cursor.into()) {
+            let params = Json::object([("cwd", string(&self.cwd)), ("cursor", string(cursor))]);
+            out.send
+                .push(self.request("session/list", params, Pending::List));
+        } else {
+            let mut sessions = std::mem::take(&mut self.history.sessions);
+            sessions.sort_by_key(|s| std::cmp::Reverse(s.updated));
+            out.events.push(Event::Sessions(sessions));
+        }
+    }
+}
+
+// RFC 3339 转 Unix 秒，忽略小数秒。
+fn timestamp(value: &str) -> Option<u64> {
+    let number = |i, j| value.get(i..j)?.parse::<i64>().ok();
+    let y = number(0, 4)?;
+    let m = number(5, 7)?;
+    let day = number(8, 10)?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let year = y - i64::from(m <= 2);
+    let month = if m <= 2 { m + 9 } else { m - 3 };
+    let days =
+        365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day - 719469;
+    let mut seconds =
+        days * 86400 + number(11, 13)? * 3600 + number(14, 16)? * 60 + number(17, 19)?;
+    if !value.ends_with('Z') {
+        let at = value.len().checked_sub(6)?;
+        let offset = number(at + 1, at + 3)? * 3600 + number(at + 4, at + 6)? * 60;
+        seconds += match value.as_bytes()[at] {
+            b'+' => -offset,
+            b'-' => offset,
+            _ => return None,
+        };
+    }
+    seconds.try_into().ok()
+}

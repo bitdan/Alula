@@ -19,10 +19,7 @@ fn cache_file() -> Option<PathBuf> {
 
 /// 缓存文件里 Agent 的键。
 fn key(backend: Backend) -> &'static str {
-    match backend {
-        Backend::Claude => "claude",
-        Backend::Codex => "codex",
-    }
+    backend.key()
 }
 
 /// 读出缓存的整个文件。

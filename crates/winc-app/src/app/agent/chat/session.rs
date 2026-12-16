@@ -50,6 +50,9 @@ pub(crate) struct Session {
     /// 正在准备工作树。
     pub(in crate::app::agent) prep: Option<crate::app::agent::tasks::Prep>,
     pub flow: flow::Flow,
+    pub login_required: bool,
+    pub(super) options: winc_agent::chat::SessionOptions,
+    pub(super) agent_title: Option<String>,
     /// 对话。
     pub entries: Vec<Entry>,
     /// 等待答复的审批，最前面的显示在卡片上。
@@ -107,6 +110,9 @@ impl Default for Session {
             task: None,
             prep: None,
             flow: flow::Flow::default(),
+            login_required: false,
+            options: Default::default(),
+            agent_title: None,
             entries: Vec::new(),
             approvals: VecDeque::new(),
             questions: VecDeque::new(),
@@ -179,7 +185,10 @@ impl Session {
 
     /// 标题：用户起的名字，没有时是第一个问题。
     pub(crate) fn title(&self) -> Option<String> {
-        self.name.clone().or_else(|| self.first_question())
+        self.name
+            .clone()
+            .or_else(|| self.agent_title.clone())
+            .or_else(|| self.first_question())
     }
 
     /// 用户改名；空的是改回第一个问题。有记录时一起改。
@@ -258,6 +267,10 @@ impl Session {
             agent.done.get_or_insert(false);
         }
         self.chat = None;
+        self.options = Default::default();
+        if self.dynamic_options() {
+            self.commands = None;
+        }
         self.approvals.clear();
         self.questions.clear();
         self.cards_changed();
@@ -299,6 +312,14 @@ impl Session {
             self.thought();
         }
         match event {
+            Event::SessionOptions(options) => {
+                self.install_options(*options);
+                effects.push(Effect::ModelsChanged);
+            }
+            Event::SessionTitle(title) => self.agent_title = Some(title),
+            Event::AuthenticationRequired(input) => self.require_login(input),
+            Event::IncompatibleSession => self.protocol_failure(t!("agent-acp-incompatible")),
+            Event::MessageTooLarge => self.protocol_failure(t!("agent-acp-too-large")),
             Event::Ready { model } => {
                 self.flow.opening = false;
                 self.model = Some(model).filter(|m| !m.is_empty());
@@ -329,7 +350,12 @@ impl Session {
             }
             Event::InputRejected { input, error } => self.rejected(input, &error),
             Event::Proposal { id, text, done } => self.propose(&id, &text, done),
-            Event::Commands(commands) => self.commands = Some((self.backend, commands)),
+            Event::Commands(commands) => {
+                self.commands = Some((self.backend, commands));
+                if self.dynamic_options() {
+                    effects.push(Effect::ModelsChanged);
+                }
+            }
             Event::Models(models) => {
                 self.fresh_models(models);
                 effects.push(Effect::ModelsChanged);
@@ -414,6 +440,12 @@ impl Session {
                 self.clear_turn_requests();
                 self.finish_turn(&status);
                 match (status.as_str(), error) {
+                    ("interrupted", _) if self.dynamic_options() => {
+                        self.push(EntryKind::Note, t!("agent-acp-stopped"))
+                    }
+                    ("failed", None) if self.dynamic_options() => {
+                        self.push(EntryKind::Error, t!("agent-chat-failed"))
+                    }
                     ("interrupted", _) => self.push(EntryKind::Note, t!("agent-chat-interrupted")),
                     (_, Some(error)) => self.push(
                         EntryKind::Error,

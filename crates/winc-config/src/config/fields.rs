@@ -1248,6 +1248,7 @@ const AGENT: &[Field] = &[
     bool_field!("enabled", agent_enabled),
     string_field!("claudePath", agent_claude_path),
     string_field!("codexPath", agent_codex_path),
+    string_field!("antigravityPath", agent_antigravity_path),
 ];
 
 /// 在 `fields` 中找键名为 `key` 的一项。

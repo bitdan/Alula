@@ -8,7 +8,7 @@ use winc_config::Json;
 const LIMIT: u64 = 5 * 1024 * 1024 / 4 * 3;
 
 /// 文件 `path` 的图片块；读不了、太大或不是接口支持的格式时为 `None`。
-pub(super) fn block(path: &Path) -> Option<Json> {
+pub(crate) fn block(path: &Path) -> Option<Json> {
     if std::fs::metadata(path).ok()?.len() > LIMIT {
         return None;
     }

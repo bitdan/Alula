@@ -10,6 +10,7 @@
 //!
 //! 第一次提问时才启动 Agent 的进程，跟着设置 `agent.enabled`：关掉时停下。
 
+mod acp;
 mod activity;
 mod add;
 mod attach;
@@ -48,7 +49,7 @@ pub(crate) use status::{AgentRun, Strip};
 pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
 
-use winc_agent::chat::{ApprovalKind, Backend, Decision, Event, Input};
+use winc_agent::chat::{ApprovalKind, Backend, Capability, Decision, Event, Input};
 use winc_i18n::t;
 
 use crate::app::lifecycle::notice::NoticeKind;
@@ -152,6 +153,8 @@ pub(crate) enum ChatHit {
     RetrySetup,
     SkipSetup,
     RemoveTask,
+    /// 打开终端并填好登录命令。
+    Login,
 }
 
 impl App {
@@ -348,6 +351,7 @@ impl App {
             ChatHit::Steer => self.send_agent_input(true),
             ChatHit::RevisePlan => self.act_on_proposal(false),
             ChatHit::ExecutePlan => self.act_on_proposal(true),
+            ChatHit::Login => self.prefill_agent_login(),
             ChatHit::RetryOpen => self.retry_agent_open(false),
             ChatHit::FreshSession => self.retry_agent_open(true),
             ChatHit::RemoveNext => self.agent.chat.flow.remove_next(),
@@ -452,8 +456,7 @@ impl App {
             self.agent.view.input.set_text("");
             return;
         }
-        // 只有 Codex 能把话追加进正在进行的一轮；Claude 的 Ctrl+Enter 也是排队。
-        let steer = steer && self.agent.chat.backend == Backend::Codex;
+        let steer = steer && self.agent.chat.backend.supports(Capability::Steer);
         if self.agent.chat.flow.failed {
             self.retry_agent_open(false);
             return;
@@ -541,6 +544,7 @@ impl App {
         let program = match backend {
             Backend::Claude => &self.config.agent_claude_path,
             Backend::Codex => &self.config.agent_codex_path,
+            Backend::Antigravity => &self.config.agent_antigravity_path,
         };
         (program.as_deref().map(str::trim))
             .filter(|p| !p.is_empty())

@@ -1,7 +1,7 @@
 //! 顶栏「⋯」菜单：导出、审查、压缩，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
 //! 新会话（见 `winc_agent::carry`），切过去续上它，历史原样带过去。
 
-use winc_agent::chat::Backend;
+use winc_agent::chat::{Backend, Capability};
 use winc_i18n::t;
 
 use super::options::MenuItem;
@@ -34,16 +34,20 @@ impl Session {
     pub(crate) fn more_actions(&self) -> Vec<MoreAction> {
         let mut out = vec![MoreAction::Export];
         let idle = !self.busy();
-        if self.backend == Backend::Codex && idle && self.session.is_some() {
+        if self.backend.supports(Capability::Review) && idle && self.session.is_some() {
             out.extend([MoreAction::Review, MoreAction::Compact]);
-        } else if self.backend == Backend::Claude && idle && self.known_session().is_some() {
+        } else if self.backend.supports(Capability::Compact)
+            && !self.backend.supports(Capability::Review)
+            && idle
+            && self.known_session().is_some()
+        {
             // 审查在 Claude 里是斜杠命令。
             out.push(MoreAction::Compact);
         }
-        if idle && self.known_session().is_some() {
+        if self.backend.supports(Capability::Carry) && idle && self.known_session().is_some() {
             out.extend(
                 (Backend::ALL.iter())
-                    .filter(|&&b| b != self.backend)
+                    .filter(|&&b| b != self.backend && b.supports(Capability::Carry))
                     .map(|&b| MoreAction::Carry(b)),
             );
             out.push(MoreAction::CopyResume);
@@ -82,10 +86,10 @@ impl Session {
                 // 分组：审查、压缩一组；换 Agent、复制命令一组。
                 let first_carry = matches!(action, MoreAction::Carry(_)) && !carried;
                 carried |= first_carry;
-                let claude = self.backend == Backend::Claude;
+                let separate_compact = !self.backend.supports(Capability::Review);
                 item.separator = first_carry
                     || action == MoreAction::Review
-                    || (claude && action == MoreAction::Compact);
+                    || (separate_compact && action == MoreAction::Compact);
                 item
             })
             .collect()
@@ -97,6 +101,7 @@ fn resume_command(backend: Backend, id: &str) -> String {
     match backend {
         Backend::Claude => format!("claude --resume {id}"),
         Backend::Codex => format!("codex resume {id}"),
+        Backend::Antigravity => String::new(),
     }
 }
 
