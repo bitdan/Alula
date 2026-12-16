@@ -15,15 +15,15 @@
         {
           "glass" : true,
           "image-name" : "w-accent.svg",
-          "name" : "Blue Accent"
+          "name" : "Right Feathers"
         },
         {
           "glass" : true,
           "image-name" : "w-body.svg",
-          "name" : "W Body"
+          "name" : "Left Feather"
         }
       ],
-      "name" : "Winc Mark",
+      "name" : "Alula Mark",
       "shadow" : {
         "kind" : "neutral",
         "opacity" : 0.45

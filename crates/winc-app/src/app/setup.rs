@@ -1,6 +1,6 @@
 //! 首次设置：第一次运行时开始页只显示语言、外观、主题和模块几项，点击「继续」后是快捷键一页
 //! （选用键位方案，或从本机的其他编辑器导入），点击「完成」后换回开始操作和最近目录。页面出现
-//! 之前播放一段启动动画：应用图标在窗口中央逐层出现（底板、丝带、圆点），停留片刻后淡出，
+//! 之前播放一段启动动画：应用图标在窗口中央逐层出现（底板、左羽、右羽、短羽），停留片刻后淡出，
 //! 之后标题和各行逐个淡入。
 
 use std::time::Duration;
@@ -41,14 +41,45 @@ pub(in crate::app) const OUTRO: Duration = Duration::from_millis(380);
 /// 应用图标，与各平台安装包的图标同一份。
 pub(crate) const ICON: &str = include_str!("../../assets/icon.svg");
 
-/// 图标中底板、丝带和圆点三层各自开始的位置（SVG 源码中的标记）。
-const LAYERS: [&str; 3] = ["<!-- 四周透明 -->", "<!-- 丝带轮廓与折面 -->", "<circle"];
+/// 图标中底板开始的位置（SVG 源码中的标记）。
+const TILE: &str = "<!-- 四周透明 -->";
 
-/// 丝带从左到右显露时，裁剪矩形右边缘的起点和终点（SVG 用户单位）：略宽于丝带的左右两端。
-const RIBBON_SPAN: (f32, f32) = (150.0, 860.0);
+/// 图标中的一片羽翼：展开时绕根部由小变大，并从偏开的角度转到位。
+struct Feather {
+    /// 这一层开始的位置（SVG 源码中的标记）。
+    mark: &'static str,
+    /// 根部的位置（SVG 用户单位）。
+    root: (f32, f32),
+    /// 展开之前偏开的角度（度，顺时针为正）。
+    turn: f32,
+    /// 展开的起止进度。
+    span: (f32, f32),
+}
 
-/// 圆点落下之前在最终位置上方的距离（SVG 用户单位），约为圆点直径。
-const DOT_DROP: f32 = 120.0;
+/// 三片羽翼，按 SVG 源码中的顺序，也是依次展开的顺序。
+const FEATHERS: [Feather; 3] = [
+    Feather {
+        mark: "<!-- 左羽 -->",
+        root: (176.0, 800.0),
+        turn: -24.0,
+        span: (0.24, 0.66),
+    },
+    Feather {
+        mark: "<!-- 右羽 -->",
+        root: (850.0, 800.0),
+        turn: 24.0,
+        span: (0.40, 0.82),
+    },
+    Feather {
+        mark: "<!-- 短羽 -->",
+        root: (402.0, 800.0),
+        turn: -18.0,
+        span: (0.60, 1.0),
+    },
+];
+
+/// 羽翼展开之前的大小，占原大的比例。
+const FOLDED: f32 = 0.45;
 
 /// 「首次设置」中快捷键一页的状态。
 #[derive(Debug, Default)]
@@ -202,9 +233,8 @@ pub(crate) fn splash(t: f32) -> Option<Splash> {
 
 /// 返回逐层出现进行到 `build`（0 到 1）时应用图标 `icon` 的 RGBA 像素，边长 `size`（物理像素）。
 ///
-/// 三层依次出现：底板淡入并从略小回弹到原大，丝带从左到右显露，圆点从上方落下并回弹；没有圆点
-/// 的款式只有前两层。`build` 为 1 时与应用图标相同。图标的源码中找不到底板和丝带的标记时始终
-/// 返回完整的图标。
+/// 底板先淡入并从略小回弹到原大，三片羽翼随后依次从根部展开（见 [`FEATHERS`]）。`build` 为 1 时
+/// 与应用图标相同。图标的源码中找不到各层的标记时始终返回完整的图标。
 pub(crate) fn logo_frame(icon: winc_config::AppIcon, size: u32, build: f32) -> Vec<u8> {
     let source = super::settings::app_icon::svg(icon);
     let svg = posed(source, build).unwrap_or_else(|| source.to_owned());
@@ -212,53 +242,44 @@ pub(crate) fn logo_frame(icon: winc_config::AppIcon, size: u32, build: f32) -> V
 }
 
 /// 返回逐层出现进行到 `build` 时图标源码 `icon` 的 SVG 源码：在各层外套一个分组，写入当前的
-/// 变换、不透明度和裁剪；找不到底板和丝带的标记时返回 `None`。
+/// 变换和不透明度；找不到某一层的标记时返回 `None`。
 fn posed(icon: &str, build: f32) -> Option<String> {
     use std::fmt::Write as _;
-    let tile_at = icon.find(LAYERS[0])?;
-    let ribbon_at = tile_at + icon[tile_at..].find(LAYERS[1])?;
-    let end = ribbon_at + icon[ribbon_at..].find("</svg>")?;
-    // 圆点是可有可无的一层。
-    let dot_at = icon[ribbon_at..end]
-        .find(LAYERS[2])
-        .map(|at| ribbon_at + at);
-    let ribbon_end = dot_at.unwrap_or(end);
+    let tile_at = icon.find(TILE)?;
+    let mut starts = Vec::with_capacity(FEATHERS.len() + 1);
+    let mut at = tile_at;
+    for feather in &FEATHERS {
+        at += icon[at..].find(feather.mark)?;
+        starts.push(at);
+    }
+    starts.push(at + icon[at..].find("</svg>")?);
 
-    let tile_opacity = stage(build, 0.0, 0.26);
-    let tile_scale = 0.82 + 0.18 * overshoot(span(build, 0.0, 0.42));
-    let reveal = stage(build, 0.28, 0.82);
-    let right = RIBBON_SPAN.0 + (RIBBON_SPAN.1 - RIBBON_SPAN.0) * reveal;
-    let dot_opacity = stage(build, 0.70, 0.84);
-    let dot_rise = DOT_DROP * (1.0 - overshoot(span(build, 0.70, 1.0)));
-
+    let opacity = stage(build, 0.0, 0.26);
+    let scale = 0.82 + 0.18 * overshoot(span(build, 0.0, 0.42));
     let mut svg = String::with_capacity(icon.len() + 512);
     svg.push_str(&icon[..tile_at]);
-    let scale = format!("scale({tile_scale:.4},{tile_scale:.4})");
-    let about_center = format!("translate(512,512) {scale} translate(-512,-512)");
     let _ = write!(
         svg,
-        r#"<g opacity="{tile_opacity:.3}" transform="{about_center}">"#
+        r#"<g opacity="{opacity:.3}" transform="translate(512,512) scale({scale:.4}) translate(-512,-512)">"#
     );
-    svg.push_str(&icon[tile_at..ribbon_at]);
+    svg.push_str(&icon[tile_at..starts[0]]);
     svg.push_str("</g>");
-    let shown = format!(r#"<rect x="0" y="0" width="{right:.1}" height="1024"/>"#);
-    let _ = write!(
-        svg,
-        r#"<defs><clipPath id="introReveal">{shown}</clipPath></defs>"#
-    );
-    svg.push_str(r#"<g clip-path="url(#introReveal)">"#);
-    svg.push_str(&icon[ribbon_at..ribbon_end]);
-    svg.push_str("</g>");
-    if let Some(dot_at) = dot_at {
+    for (feather, layer) in FEATHERS.iter().zip(starts.windows(2)) {
+        let (start, end) = feather.span;
+        let opacity = stage(build, start, start + (end - start) * 0.4);
+        let open = overshoot(span(build, start, end));
+        let scale = FOLDED + (1.0 - FOLDED) * open;
+        let turn = feather.turn * (1.0 - open);
+        let (x, y) = feather.root;
         let _ = write!(
             svg,
-            r#"<g opacity="{dot_opacity:.3}" transform="translate(0,{:.1})">"#,
-            -dot_rise
+            r#"<g opacity="{opacity:.3}" transform="translate({x},{y}) rotate({turn:.2}) scale({scale:.4}) translate({},{})">"#,
+            -x, -y
         );
-        svg.push_str(&icon[dot_at..end]);
+        svg.push_str(&icon[layer[0]..layer[1]]);
         svg.push_str("</g>");
     }
-    svg.push_str(&icon[end..]);
+    svg.push_str(&icon[starts[FEATHERS.len()]..]);
     Some(svg)
 }
 
