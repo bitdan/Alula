@@ -82,7 +82,7 @@ impl App {
             })
             .take(RECORDS_SHOWN);
         for record in saved {
-            let title = Some(record.title.clone())
+            let title = Some(record.name.clone().unwrap_or_else(|| record.title.clone()))
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(untitled);
             let mut detail = format!(
@@ -174,7 +174,10 @@ impl App {
                 next.load_cached_models();
             }
             next.restore = Restore::Id(id.to_owned());
-            next.saved_title = Some(title.to_owned()).filter(|t| !t.is_empty());
+            next.name = super::saved_name(backend, id);
+            // 菜单里显示的可能是名字，不当成第一个问题。
+            next.saved_title =
+                Some(title.to_owned()).filter(|t| !t.is_empty() && next.name.as_ref() != Some(t));
             next.dir = dir;
             next
         });

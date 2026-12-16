@@ -5,7 +5,8 @@
 //! 1. 从问题里取个分支名（`agent/fix-login`，取不出来时 `agent/task`），目录按
 //!    `git.worktreeRoot` 放；
 //! 2. 后台 `git worktree add -b <分支> <目录> <当前分支>`，再按 `git.worktreeCopy` 复制被忽略的文件；
-//! 3. 建好后在那个目录启动 Agent，发出问题。
+//! 3. 仓库有准备命令时在新工作树里运行（见 `setup`）；
+//! 4. 在那个目录启动 Agent，发出问题。
 //!
 //! 准备期间会话是「准备中」，问题排在队里。会话可以停放（换目录、关窗口），工作树建好时由它现在的
 //! 主人（窗口或 `AgentHub`）接着启动。建工作树失败时不留目录，问题放回输入框。不自动打开新窗口，
@@ -18,6 +19,7 @@ use winc_agent::chat::Chat;
 use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
+use super::setup::{Step, Stop, run_setup, sending};
 use crate::app::App;
 use crate::app::UserEvent;
 use crate::winc::WindowProxy;
@@ -48,13 +50,36 @@ pub(crate) fn wake_session(proxy: WindowProxy, id: u64) -> Wake {
 
 /// 正在准备的工作树。
 pub(crate) struct Prep {
-    /// 后台做完时送来：成功时是要告诉用户的话（复制了几个文件，可能为空）。
-    done: mpsc::Receiver<Result<String, String>>,
+    /// 后台做完一步送来一步。
+    pub(super) steps: mpsc::Receiver<Step>,
     /// 启动 Agent 时交给它：有事件时唤醒主线程。
-    wake: Wake,
-    program: Option<PathBuf>,
+    pub(super) wake: Wake,
+    pub(super) program: Option<PathBuf>,
     /// 失败时放回输入框的问题。
-    prompt: String,
+    pub(super) prompt: String,
+    /// 工作树已经建好了。
+    pub(super) made: bool,
+    /// 正在运行的准备命令。
+    pub(super) command: Option<String>,
+    /// 准备命令失败了，等用户选。
+    pub(super) stuck: bool,
+    /// 用户不等准备命令了：它结束后照样启动 Agent。
+    pub(super) skip: bool,
+    pub(super) stop: Stop,
+}
+
+impl Prep {
+    /// 还在做，不是等用户选。
+    pub(crate) fn working(&self) -> bool {
+        !self.stuck
+    }
+
+    /// 终止正在运行的准备命令。
+    pub(super) fn interrupt(&self) {
+        if self.command.is_some() {
+            self.stop.0.cancel();
+        }
+    }
 }
 
 impl std::fmt::Debug for Prep {
@@ -74,6 +99,8 @@ pub(crate) enum Prepared {
     Ready,
     /// 失败了：问题要放回输入框。
     Failed(String),
+    /// 准备命令失败了，等用户选重试还是跳过；问题还排着。
+    Stuck,
 }
 
 /// 从问题 `prompt` 取分支名：英文和数字的前几个词，用 `-` 连起来，放在 `agent/` 下；取不出来时
@@ -108,40 +135,31 @@ pub(crate) fn branch_name(prompt: &str, taken: impl Fn(&str) -> bool) -> String 
 }
 
 impl Session {
-    /// 准备好了没有；好了就启动 Agent，排着的问题发出去。
+    /// 处理后台送来的进展；准备好了就启动 Agent，排着的问题发出去。
     pub(crate) fn poll_prep(&mut self) -> Prepared {
-        let Some(prep) = &self.prep else {
-            return Prepared::Not;
-        };
-        let result = match prep.done.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return Prepared::Not,
-            Err(mpsc::TryRecvError::Disconnected) => Err(t!("agent-task-lost").to_owned()),
-        };
-        let Some(prep) = self.prep.take() else {
-            return Prepared::Not;
-        };
-        self.touched = Some(std::time::Instant::now());
-        match result {
-            Ok(summary) => {
-                let dir = self.dir.display().to_string();
-                let mut text = t!("agent-task-ready", dir = dir);
-                if !summary.is_empty() {
-                    text = format!("{text}\n{summary}");
+        loop {
+            let Some(prep) = self.prep.as_ref().filter(|p| !p.stuck) else {
+                return Prepared::Not;
+            };
+            let step = match prep.steps.try_recv() {
+                Ok(step) => step,
+                Err(mpsc::TryRecvError::Empty) => return Prepared::Not,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let lost = t!("agent-task-lost").to_owned();
+                    if prep.made {
+                        Step::Done(winc_agent::chat::ToolOutcome {
+                            exit: None,
+                            status: "failed".into(),
+                            output: lost,
+                        })
+                    } else {
+                        Step::Failed(lost)
+                    }
                 }
-                self.push(EntryKind::Note, text);
-                if self.launch(prep.wake, prep.program, None).is_ok() {
-                    self.send_waiting();
-                }
-                Prepared::Ready
-            }
-            Err(error) => {
-                self.push(EntryKind::Error, t!("agent-task-failed", error = error));
-                self.flow.drop_waiting();
-                self.task = None;
-                self.saved_title = None;
-                self.unseen = Some(true);
-                Prepared::Failed(prep.prompt)
+            };
+            self.touched = Some(std::time::Instant::now());
+            if let Some(result) = self.prep_step(step) {
+                return result;
             }
         }
     }
@@ -161,6 +179,11 @@ impl Session {
             .then(|| self.session.clone())
             .flatten();
         let resume = resume.or(continued.as_deref());
+        if let Some(id) = resume
+            && self.name.is_none()
+        {
+            self.name = crate::app::agent::chat::saved_name(backend, id);
+        }
         self.flow.resume = resume.map(str::to_owned);
         self.flow.restore_history = resume.is_some() && self.session.is_none();
         let settings = self.settings();
@@ -213,7 +236,7 @@ impl Session {
 
 impl App {
     /// 输入框下面能选「新工作树」：Agent 开着、本机目录在 Git 仓库里、这段会话还什么都没问过
-    /// （打开面板时预先启动的 Agent 不算）。
+    /// （打开面板时预先启动的 Agent 不算；建工作树失败后留下的说明也不算，这样再发一次还是去建）。
     pub(crate) fn agent_task_place_shown(&self) -> bool {
         let chat = &self.agent.chat;
         self.agent_wanted()
@@ -222,7 +245,7 @@ impl App {
                 .root
                 .as_deref()
                 .is_some_and(|r| !winc_backend::is_remote(r))
-            && chat.entries.is_empty()
+            && (chat.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error))
             && !chat.busy()
             && chat.prep.is_none()
             && chat.task.is_none()
@@ -276,8 +299,16 @@ impl App {
             return false;
         };
         let program = self.agent_program(self.agent.chat.backend);
-        let (sender, done) = mpsc::channel();
+        // 只运行同意过的；没同意过的在这之前已经问过了。
+        let setup = (!self.agent.view.skip_setup)
+            .then(|| self.approved_agent_setup(&repo))
+            .flatten();
+        let shell = self.format.formatter.shell().clone();
+        let (sender, steps) = mpsc::channel();
         let chat = &mut self.agent.chat;
+        let send = sending(sender, wake_session(proxy.clone(), chat.id));
+        let stop = Stop::default();
+        let stopped = stop.0.clone();
         // 打开面板时在主目录预先启动的 Agent 不要了：建好工作树后在那里另起。
         if chat.chat.take().is_some()
             && let Some(id) = chat.session.take()
@@ -294,10 +325,15 @@ impl App {
             base: base.clone(),
         });
         chat.prep = Some(Prep {
-            done,
+            steps,
             wake: wake_session(proxy, chat.id),
             program,
             prompt: prompt.to_owned(),
+            made: false,
+            command: None,
+            stuck: false,
+            skip: false,
+            stop,
         });
         chat.saved_title = prompt.lines().next().map(str::to_owned);
         chat.push(
@@ -314,6 +350,7 @@ impl App {
         let target = self.git_path_arg(&dir);
         let globs = self.config.git_worktree_copy.clone();
         let id = self.agent.chat.id;
+        let made = dir.clone();
         self.spawn_git(UserEvent::AgentSession(id), move |git| {
             let result = git
                 .map_err(|e| crate::app::git::unusable(&e))
@@ -336,14 +373,22 @@ impl App {
                         Err(e) => e,
                     })
                 });
-            let _ = sender.send(result);
+            match result {
+                Ok(summary) => send(Step::Made(summary)),
+                Err(error) => return send(Step::Failed(error)),
+            }
+            match setup {
+                Some(setup) => run_setup(&shell, &setup, &made, &stopped, send),
+                None => send(Step::Ready),
+            }
         });
         true
     }
 
     /// 本窗口的会话准备好了没有；失败时把问题放回输入框（输入框空着时）。
     pub(in crate::app::agent) fn poll_agent_prep(&mut self) {
-        if let Prepared::Failed(prompt) = self.agent.chat.poll_prep()
+        let prepared = self.agent.chat.poll_prep();
+        if let Prepared::Failed(prompt) = prepared
             && self.agent.view.input.text().trim().is_empty()
         {
             self.agent.view.input.set_text(&prompt);
@@ -360,9 +405,9 @@ mod tests {
     use crate::app::agent::hub::tests::fake_claude;
     use crate::app::agent::tasks::TaskState;
 
-    /// 一段在 `dir` 准备工作树的会话，问题已经排好；返回送结果的一端。
-    fn preparing(dir: &Path) -> (Session, mpsc::Sender<Result<String, String>>) {
-        let (sender, done) = mpsc::channel();
+    /// 一段在 `dir` 准备工作树的会话，问题已经排好；返回送进展的一端。
+    fn preparing(dir: &Path) -> (Session, mpsc::Sender<Step>) {
+        let (sender, steps) = mpsc::channel();
         let mut session = Session::default();
         session.dir = dir.to_path_buf();
         session.task = Some(TaskInfo {
@@ -371,10 +416,15 @@ mod tests {
             base: "dev".into(),
         });
         session.prep = Some(Prep {
-            done,
+            steps,
             wake: Box::new(|| {}),
             program: Some(fake_claude(dir)),
             prompt: "fix it".into(),
+            made: false,
+            command: None,
+            stuck: false,
+            skip: false,
+            stop: Stop::default(),
         });
         session.queue_for_test("fix it");
         (session, sender)
@@ -386,7 +436,9 @@ mod tests {
         let (mut session, sender) = preparing(dir.path());
         assert_eq!(session.task_state(), TaskState::Preparing);
         assert_eq!(session.poll_prep(), Prepared::Not);
-        sender.send(Ok("copied 2 files".into())).unwrap();
+        sender.send(Step::Made("copied 2 files".into())).unwrap();
+        assert_eq!(session.poll_prep(), Prepared::Not);
+        sender.send(Step::Ready).unwrap();
         assert_eq!(session.poll_prep(), Prepared::Ready);
         assert!(session.prep.is_none() && session.chat.is_some());
         assert!(session.task.is_some(), "还是工作树任务");
@@ -404,7 +456,7 @@ mod tests {
     fn a_failed_worktree_gives_the_prompt_back() {
         let dir = tempfile::tempdir().unwrap();
         let (mut session, sender) = preparing(dir.path());
-        sender.send(Err("branch exists".into())).unwrap();
+        sender.send(Step::Failed("branch exists".into())).unwrap();
         assert_eq!(session.poll_prep(), Prepared::Failed("fix it".into()));
         assert!(session.chat.is_none() && session.task.is_none());
         assert_eq!(session.task_state(), TaskState::Failed);
@@ -415,6 +467,79 @@ mod tests {
         let (mut session, sender) = preparing(dir.path());
         drop(sender);
         assert!(matches!(session.poll_prep(), Prepared::Failed(_)));
+    }
+
+    fn setup_done(exit: Option<i64>, status: &str) -> Step {
+        Step::Done(winc_agent::chat::ToolOutcome {
+            exit,
+            status: status.into(),
+            output: String::new(),
+        })
+    }
+
+    #[test]
+    fn a_failed_setup_command_waits_and_can_be_skipped() {
+        use crate::app::agent::tasks::SetupState;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (mut session, sender) = preparing(dir.path());
+        assert_eq!(session.setup_state(), None, "还在建工作树");
+        for step in [
+            Step::Made(String::new()),
+            Step::Command("npm install".into()),
+            Step::Output("added 3".into()),
+        ] {
+            sender.send(step).unwrap();
+        }
+        assert_eq!(session.poll_prep(), Prepared::Not);
+        assert_eq!(session.setup_state(), Some(SetupState::Running));
+        assert_eq!(session.task_state(), TaskState::Preparing);
+        sender.send(setup_done(Some(1), "completed")).unwrap();
+        assert_eq!(session.poll_prep(), Prepared::Stuck);
+        assert_eq!(session.setup_state(), Some(SetupState::Stuck));
+        session.unseen = None;
+        assert_eq!(session.task_state(), TaskState::Failed, "看过也还是出错");
+        let tool = session.entries[1].tool.as_ref().unwrap();
+        assert!(!tool.ok && tool.detail.contains("added 3"), "{tool:?}");
+        assert!(session.chat.is_none() && session.task.is_some());
+
+        session.skip_setup();
+        assert!(session.prep.is_none() && session.chat.is_some());
+        assert_eq!(session.task_state(), TaskState::Running, "问题发出去了");
+    }
+
+    #[test]
+    fn skipping_a_running_setup_stops_it_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut session, sender) = preparing(dir.path());
+        sender.send(Step::Made(String::new())).unwrap();
+        sender.send(Step::Command("sleep".into())).unwrap();
+        session.poll_prep();
+        let cancel = session.prep.as_ref().unwrap().stop.0.clone();
+        session.skip_setup();
+        assert!(cancel.is_cancelled());
+        assert!(session.chat.is_none(), "等它结束");
+        sender.send(setup_done(None, "interrupted")).unwrap();
+        assert_eq!(session.poll_prep(), Prepared::Ready);
+        assert!(session.chat.is_some());
+
+        // 移除任务、退出时先终止命令，停下来等用户选，不启动 Agent。
+        let (mut session, sender) = preparing(dir.path());
+        assert!(session.active(), "退出前要问");
+        sender.send(Step::Made(String::new())).unwrap();
+        sender.send(Step::Command("sleep".into())).unwrap();
+        session.poll_prep();
+        session.release();
+        assert!(session.prep.as_ref().unwrap().stop.0.is_cancelled());
+        sender.send(setup_done(None, "interrupted")).unwrap();
+        assert_eq!(session.poll_prep(), Prepared::Stuck);
+        assert!(session.chat.is_none() && !session.active());
+
+        // 会话不要了：正在运行的命令跟着终止。
+        let (session, _sender) = preparing(dir.path());
+        let cancel = session.prep.as_ref().unwrap().stop.0.clone();
+        drop(session);
+        assert!(cancel.is_cancelled());
     }
 
     #[test]

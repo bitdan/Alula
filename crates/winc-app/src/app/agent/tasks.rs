@@ -64,7 +64,7 @@ impl Session {
     pub(crate) fn task_state(&self) -> TaskState {
         if self.asking() {
             TaskState::Asking
-        } else if self.unseen == Some(true) {
+        } else if self.unseen == Some(true) || self.setup_state() == Some(SetupState::Stuck) {
             TaskState::Failed
         } else if self.prep.is_some() {
             TaskState::Preparing
@@ -102,6 +102,7 @@ impl Session {
                 .title()
                 .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
             branch: self.task.as_ref().map(|t| t.branch.clone()),
+            base: self.task.as_ref().map(|t| t.base.clone()),
             backend: self.backend,
             state: self.task_state(),
             since: self.turn_started(),
@@ -122,6 +123,8 @@ pub(crate) struct TaskRow {
     pub title: String,
     /// 工作树任务的分支。
     pub branch: Option<String>,
+    /// 工作树任务从哪个分支建的；从分离的提交建的是 `HEAD`。
+    pub base: Option<String>,
     pub backend: Backend,
     pub state: TaskState,
     /// 这一轮从什么时候开始的（运行中时）。
@@ -197,6 +200,14 @@ pub(crate) enum TaskAction {
     Stop { id: u64 },
     /// 结束会话 `id` 的进程，对话留着（移除工作树之前）。
     Release { id: u64 },
+    /// 在开着工作树 `dir` 的窗口里和分支 `base` 比较；`since` 是什么时候点的。
+    Compare {
+        dir: PathBuf,
+        base: String,
+        since: Instant,
+    },
+    /// 会话 `id` 改名；空的是改回第一个问题。
+    Rename { id: u64, name: String },
 }
 
 impl AgentHub {
@@ -280,6 +291,10 @@ impl Session {
     pub(crate) fn release(&mut self) {
         if self.chat.is_some() {
             self.stop();
+        }
+        // 正在运行的准备命令占着工作树；终止后停在「重试 / 跳过」。
+        if let Some(prep) = &self.prep {
+            prep.interrupt();
         }
     }
 
@@ -562,10 +577,12 @@ impl App {
 
 mod menu;
 mod new;
+mod setup;
 
-pub(crate) use menu::Removing;
 pub use menu::TaskCommand;
+pub(crate) use menu::{COMPARE_WAIT, Removing};
 pub(crate) use new::{Prep, Prepared, TaskInfo, wake_session};
+pub(crate) use setup::{SetupAnswer, SetupState};
 
 #[cfg(test)]
 mod tests;

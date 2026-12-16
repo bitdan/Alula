@@ -645,6 +645,7 @@ impl App {
             UserEvent::Agent => self.poll_agent(),
             UserEvent::AgentSession(_) => self.poll_agent_chat(),
             UserEvent::AgentQuit(ok) => self.agent_quit_confirmed(ok),
+            UserEvent::AgentSetup(answer) => self.agent_setup_answered(*answer),
             UserEvent::Definitions => {
                 self.poll_definitions();
                 self.poll_lsp_places();

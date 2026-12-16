@@ -12,6 +12,7 @@ use super::ui_text_small;
 use crate::app::agent::chat::{
     ChatHit, ChatMenu, Entry, EntryKind, MenuKind, approval_text, mode_label,
 };
+use crate::app::agent::tasks::SetupState;
 use crate::app::{App, Focus};
 
 /// 顶上一行的高度。
@@ -464,7 +465,20 @@ fn draw_actions(
         }
         bottom = y - 5.0;
     };
-    if chat.flow.failed {
+    if let Some(state) = chat.setup_state() {
+        let skip = (t!("agent-task-setup-skip"), ChatHit::SkipSetup, false);
+        match state {
+            SetupState::Running => row(t!("agent-task-setup-running"), &[skip]),
+            SetupState::Stuck => row(
+                "",
+                &[
+                    (t!("agent-chat-retry"), ChatHit::RetrySetup, true),
+                    skip,
+                    (t!("agent-task-menu-remove"), ChatHit::RemoveTask, false),
+                ],
+            ),
+        }
+    } else if chat.flow.failed {
         row(
             "",
             &[

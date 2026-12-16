@@ -122,17 +122,15 @@ impl AgentHub {
     /// 结束全部停放的会话的进程，对话留着。
     pub(crate) fn stop_all(&mut self) {
         for session in &mut self.parked {
-            if session.chat.is_some() {
-                session.stop();
-            }
+            session.release();
         }
     }
 }
 
 impl Session {
-    /// 没做完：在回答，或等用户答复。
+    /// 没做完：在回答、在准备工作树，或等用户答复。
     pub(crate) fn active(&self) -> bool {
-        self.busy() || self.asking()
+        self.busy() || self.asking() || self.prep.as_ref().is_some_and(|p| p.working())
     }
 
     /// 在等用户答复审批或问题。
@@ -254,9 +252,7 @@ impl App {
 
     /// 结束本窗口会话的进程，对话留着。
     pub(crate) fn stop_agent_session(&mut self) {
-        if self.agent.chat.chat.is_some() {
-            self.agent.chat.stop();
-        }
+        self.agent.chat.release();
     }
 
     /// 聊天标签关着、会话又闲够久时结束进程，见 [`Session::rest`]。

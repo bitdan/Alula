@@ -115,6 +115,18 @@ impl QuestionView {
         }
     }
 
+    /// 返回「重命名会话」对话框的内容：一个输入框。
+    pub(super) fn rename_task() -> Self {
+        Self {
+            title: t!("agent-task-rename-title").to_owned(),
+            inputs: vec![QuestionInput {
+                label: t!("workspace-group-rename-label"),
+                placeholder: t!("agent-task-rename-placeholder"),
+            }],
+            ..Self::rename_group()
+        }
+    }
+
     /// 返回「按路径筛选」对话框的内容：一个输入框。
     pub(super) fn log_path() -> Self {
         Self {

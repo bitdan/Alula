@@ -17,6 +17,9 @@ use winc_i18n::t;
 use super::panel::Draft;
 use super::{AgentRun, Asking, Entry, EntryKind, activity, approval_text, flow, tools};
 
+/// 会话的名字最多这么多字符。
+const NAME_LIMIT: usize = 100;
+
 /// 一段会话。
 #[derive(Debug)]
 pub(crate) struct Session {
@@ -34,6 +37,8 @@ pub(crate) struct Session {
     pub(in crate::app::agent) idle_since: Option<Instant>,
     /// 第一次启动 Agent 时续上哪段记下来的会话。
     pub(in crate::app::agent) restore: Restore,
+    /// 用户起的名字，比第一个问题优先。
+    pub(in crate::app::agent) name: Option<String>,
     /// 记录里的标题：续上的对话还没读回来时显示它。
     pub(in crate::app::agent) saved_title: Option<String>,
     /// 一轮结束或出错以后用户还没看过：`Some(true)` 是出错，`Some(false)` 是答完了。见 `tasks`。
@@ -95,6 +100,7 @@ impl Default for Session {
             draft: None,
             idle_since: None,
             restore: Restore::Latest,
+            name: None,
             saved_title: None,
             unseen: None,
             touched: None,
@@ -171,8 +177,35 @@ impl Session {
         }
     }
 
-    /// 标题：第一个问题的第一行；还没问过时为记录里的标题。
+    /// 标题：用户起的名字，没有时是第一个问题。
     pub(crate) fn title(&self) -> Option<String> {
+        self.name.clone().or_else(|| self.first_question())
+    }
+
+    /// 用户改名；空的是改回第一个问题。有记录时一起改。
+    pub(crate) fn rename(&mut self, name: &str) {
+        let name: String = (name
+            .trim()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .chars())
+        .take(NAME_LIMIT)
+        .collect();
+        self.name = Some(name).filter(|n| !n.is_empty());
+        // 选了历史会话、还没启动 Agent 时也改它的记录。
+        let restoring = match &self.restore {
+            Restore::Id(id) => Some(id.as_str()),
+            _ => None,
+        };
+        if let Some(id) = self.known_session().or(restoring) {
+            super::saved::rename(self.backend, id, self.name.clone());
+        }
+    }
+
+    /// 第一个问题的第一行；还没问过时为记录里的标题。
+    pub(super) fn first_question(&self) -> Option<String> {
         (self.entries.iter())
             .find(|e| e.kind == EntryKind::User)
             .and_then(|e| e.text.lines().next())

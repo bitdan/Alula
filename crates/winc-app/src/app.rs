@@ -463,6 +463,8 @@ pub enum UserEvent {
     AgentSession(u64),
     /// 退出前的确认结果（还有 Agent 没做完）：用户确认时为真。
     AgentQuit(bool),
+    /// 确认框中回答了要不要在新工作树里运行准备命令。
+    AgentSetup(Box<agent::tasks::SetupAnswer>),
     /// 关闭前确认（`confirm_close`）的结果：用户确认时为真，取消时为假。
     CloseConfirmed(bool),
     /// 确认框中确认把文字粘贴到指定的终端标签（多行文字，且程序未开启括号粘贴）。

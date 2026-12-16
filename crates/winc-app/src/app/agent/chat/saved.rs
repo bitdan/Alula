@@ -70,6 +70,8 @@ pub(crate) struct Record {
     pub session: String,
     /// 标题：第一个问题的第一行；不知道时为空。
     pub title: String,
+    /// 用户起的名字。
+    pub name: Option<String>,
     /// 最后用过的时刻（Unix 秒）；旧格式转来的为 0。
     pub updated: u64,
     /// 工作树任务：仓库、分支、基准（见 `tasks::new`）。
@@ -117,6 +119,7 @@ impl Saved {
                     ("backend", text(key(r.backend))),
                     ("session", text(&r.session)),
                     ("title", text(&r.title)),
+                    ("name", opt(&r.name)),
                     ("updated", Json::Number(r.updated as f64)),
                     ("task", task),
                 ])
@@ -151,6 +154,7 @@ impl Saved {
                 backend: backend_of(&text(r, "backend")?)?,
                 session: text(r, "session")?,
                 title: text(r, "title").unwrap_or_default(),
+                name: text(r, "name").filter(|n| !n.trim().is_empty()),
                 updated: r.get("updated").and_then(Json::as_number).unwrap_or(0.0) as u64,
                 task: r.get("task").and_then(|t| {
                     Some(TaskInfo {
@@ -246,7 +250,8 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
         dir: dir_key(&session.dir),
         backend: session.backend,
         session: id,
-        title: session.title().unwrap_or_default(),
+        title: session.first_question().unwrap_or_default(),
+        name: session.name.clone(),
         updated: now(),
         task: session.task.clone(),
     };
@@ -259,6 +264,24 @@ pub(crate) fn forget(backend: Backend, id: &str) {
     let mut saved = Saved::load();
     saved.drop_session(backend, id);
     saved.store();
+}
+
+/// `backend` 的会话 `id` 改名（`None` 是去掉名字），次序和时刻不变。
+pub(super) fn rename(backend: Backend, id: &str, name: Option<String>) {
+    let mut saved = Saved::load();
+    let record = (saved.sessions.iter_mut()).find(|r| r.backend == backend && r.session == id);
+    if let Some(record) = record {
+        record.name = name;
+        saved.store();
+    }
+}
+
+/// 记录里 `backend` 的会话 `id` 的名字。
+pub(in crate::app::agent) fn saved_name(backend: Backend, id: &str) -> Option<String> {
+    let saved = Saved::load();
+    (saved.sessions.into_iter())
+        .find(|r| r.backend == backend && r.session == id)
+        .and_then(|r| r.name)
 }
 
 /// 现在的 Unix 秒。
@@ -341,6 +364,7 @@ mod tests {
             backend: Backend::Claude,
             session: session.into(),
             title: title.into(),
+            name: None,
             updated: 7,
             task: None,
         }
@@ -409,6 +433,39 @@ mod tests {
         assert_eq!(saved.sessions_in("F:/a").count(), 1);
         forget(Backend::Claude, "x");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+        use_file_for_test(None);
+    }
+
+    #[test]
+    fn a_name_is_kept_apart_from_the_title_and_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        use_file_for_test(Some(dir.path().join("agent-chat.json")));
+        let mut session = Session {
+            session: Some("x".into()),
+            ..Session::default()
+        };
+        session.push_for_test(super::super::EntryKind::User, "第一个问题");
+        remember(&session, None);
+        session.rename("修登录");
+        let record = Saved::load().sessions[0].clone();
+        assert_eq!(record.title, "第一个问题");
+        assert_eq!(record.name.as_deref(), Some("修登录"));
+        assert_eq!(saved_name(Backend::Claude, "x").as_deref(), Some("修登录"));
+        // 之后的轮次再记一遍，名字还在。
+        remember(&session, None);
+        assert_eq!(saved_name(Backend::Claude, "x").as_deref(), Some("修登录"));
+        // 从菜单里选了它、还没启动 Agent 时改名，也记下来。
+        let mut waiting = Session {
+            restore: super::super::session::Restore::Id("x".into()),
+            ..Session::default()
+        };
+        waiting.rename("修登录页");
+        assert_eq!(
+            saved_name(Backend::Claude, "x").as_deref(),
+            Some("修登录页")
+        );
+        session.rename("");
+        assert_eq!(saved_name(Backend::Claude, "x"), None);
         use_file_for_test(None);
     }
 

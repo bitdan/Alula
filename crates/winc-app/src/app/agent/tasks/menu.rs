@@ -1,4 +1,7 @@
-//! 「任务」视图的右键菜单：打开、在新窗口打开、停止回答、移除任务。
+//! 「任务」视图的右键菜单：打开、在新窗口打开、重命名、停止回答、与基准分支比较、移除任务。
+//!
+//! 比较（只对工作树任务）用 Git 日志的分支比较，它只看自己窗口的仓库，所以先打开工作树的窗口，等
+//! 那里的 Git 状态读好了再比。它只比较已提交的内容，有没提交的改动时说一声。
 //!
 //! 移除任务（只对工作树任务）：会话在回答或等你处理时先要停下。然后结束 Agent 的进程（它的工作
 //! 目录在工作树里，Windows 上占着目录就移不走），走位置选择器「移除工作树」的同一套流程：工作树在
@@ -17,12 +20,17 @@ use crate::app::{App, NoticeKind};
 /// 等工作树被移除最多等多久：用户在确认框里取消了，就不再看。
 const REMOVE_WAIT: Duration = Duration::from_secs(10 * 60);
 
+/// 等工作树的窗口打开、读好 Git 状态最多等多久。
+pub(crate) const COMPARE_WAIT: Duration = Duration::from_secs(30);
+
 /// 右键菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskCommand {
     Open,
     OpenWindow,
+    Rename,
     Stop,
+    Compare,
     Remove,
 }
 
@@ -31,7 +39,9 @@ impl TaskCommand {
         match self {
             TaskCommand::Open => t!("agent-task-menu-open"),
             TaskCommand::OpenWindow => t!("agent-task-menu-open-window"),
+            TaskCommand::Rename => t!("agent-task-menu-rename"),
             TaskCommand::Stop => t!("agent-task-menu-stop"),
+            TaskCommand::Compare => t!("agent-task-menu-compare"),
             TaskCommand::Remove => t!("agent-task-menu-remove"),
         }
     }
@@ -78,10 +88,15 @@ impl App {
         let mut menu = vec![
             item(TaskCommand::Open, true),
             item(TaskCommand::OpenWindow, !here),
+            item(TaskCommand::Rename, true),
             item(TaskCommand::Stop, busy),
         ];
         if row.branch.is_some() {
             menu.push(MenuEntry::Separator);
+            // 从分离的提交建的没有可比的分支。
+            let based = row.base.as_deref().is_some_and(|b| b != "HEAD");
+            let made = row.state != TaskState::Preparing;
+            menu.push(item(TaskCommand::Compare, based && made));
             menu.push(item(TaskCommand::Remove, row.state != TaskState::Preparing));
         }
         menu
@@ -106,6 +121,12 @@ impl App {
                 let request = crate::winc::Request::NewWindow(Some(row.dir.clone()));
                 self.link.shared.request(request);
             }
+            TaskCommand::Rename => self.ask_rename_task(id),
+            TaskCommand::Compare => {
+                if let Some(base) = row.base.clone() {
+                    self.ask_compare_task(row.dir.clone(), base);
+                }
+            }
             TaskCommand::Stop => {
                 if self.agent.chat.id == id {
                     self.stop_agent();
@@ -119,8 +140,66 @@ impl App {
         self.request_redraw();
     }
 
+    /// 和基准分支 `base` 比较工作树 `dir`：不在本窗口时先打开它的窗口。
+    fn ask_compare_task(&mut self, dir: PathBuf, base: String) {
+        if self.can_compare_agent_task(&dir) {
+            self.compare_agent_task(base);
+            return;
+        }
+        let action = TaskAction::Compare {
+            dir: dir.clone(),
+            base,
+            since: Instant::now(),
+        };
+        self.link.shared.agents.borrow_mut().push_action(action);
+        let request = crate::winc::Request::NewWindow(Some(dir));
+        self.link.shared.request(request);
+    }
+
+    /// 本窗口开着工作树 `dir`，Git 状态也读好了。
+    pub(crate) fn can_compare_agent_task(&self, dir: &std::path::Path) -> bool {
+        self.shows_agent_dir(dir) && self.git.status.is_some()
+    }
+
+    /// 在本窗口比较当前分支和 `base`。
+    pub(crate) fn compare_agent_task(&mut self, base: String) {
+        let dirty = self.agent_task_dirty();
+        self.git_compare_branch(format!("refs/heads/{base}"), base, false);
+        if dirty {
+            self.flash(t!("agent-task-compare-dirty"));
+        }
+        self.request_redraw();
+    }
+
+    /// 打开会话 `id` 的重命名对话框。
+    fn ask_rename_task(&mut self, id: u64) {
+        let name = if self.agent.chat.id == id {
+            self.agent.chat.name.clone()
+        } else {
+            self.agent_task_by_id(id).map(|row| row.title)
+        };
+        let mut field = crate::app::TextField::default();
+        field.set_text(name.as_deref().unwrap_or_default());
+        self.show_form_dialog(
+            crate::app::git::form::FormKind::RenameTask(id),
+            field,
+            crate::layout::DialogPart::Branch,
+        );
+    }
+
+    /// 会话 `id` 改名为 `name`；空的是改回第一个问题。
+    pub(in crate::app) fn rename_agent_task(&mut self, id: u64, name: String) {
+        if self.agent.chat.id == id {
+            self.agent.chat.rename(&name);
+            self.request_redraw();
+            return;
+        }
+        let action = TaskAction::Rename { id, name };
+        self.link.shared.agents.borrow_mut().push_action(action);
+    }
+
     /// 移除工作树任务 `row`（见本模块）。
-    fn remove_agent_task(&mut self, row: &TaskRow) {
+    pub(super) fn remove_agent_task(&mut self, row: &TaskRow) {
         if matches!(row.state, TaskState::Running | TaskState::Asking) {
             self.notify(NoticeKind::Warning, t!("agent-task-stop-first"));
             return;
@@ -243,6 +322,7 @@ mod tests {
             [
                 (TaskCommand::Open, true),
                 (TaskCommand::OpenWindow, false),
+                (TaskCommand::Rename, true),
                 (TaskCommand::Stop, false)
             ]
         );
@@ -257,12 +337,61 @@ mod tests {
             .apply(winc_agent::chat::Event::TurnStarted);
         winc.settle_for_test();
         let menu = commands(&winc.app(a).agent_task_menu(id));
-        assert_eq!(menu[2], (TaskCommand::Stop, true));
-        assert_eq!(menu[3], (TaskCommand::Remove, true));
+        assert_eq!(menu[3], (TaskCommand::Stop, true));
+        assert_eq!(menu[4], (TaskCommand::Compare, true));
+        assert_eq!(menu[5], (TaskCommand::Remove, true));
         // 还在回答：先要停下。
         let row = winc.app(a).agent_task_by_id(id).unwrap();
         winc.app(a).remove_agent_task(&row);
         assert!(winc.app(a).link.shared.agents.borrow().removing.is_empty());
+    }
+
+    #[test]
+    fn comparing_waits_for_the_window_of_the_worktree_but_not_forever() {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut winc = Winc::new(None, None);
+        let a = winc.add_detached(opened(one.path()));
+        winc.app(a).sync_agent_folder();
+        winc.app(a)
+            .ask_compare_task(two.path().to_path_buf(), "dev".into());
+        winc.settle_for_test();
+        let waiting = |winc: &mut Winc| winc.app(a).link.shared.agents.borrow().actions.len();
+        assert_eq!(waiting(&mut winc), 1, "窗口还没开");
+        if let TaskAction::Compare { since, .. } =
+            &mut winc.app(a).link.shared.agents.borrow_mut().actions[0]
+        {
+            *since = Instant::now().checked_sub(COMPARE_WAIT).unwrap();
+        }
+        winc.settle_for_test();
+        assert_eq!(waiting(&mut winc), 0);
+    }
+
+    #[test]
+    fn a_session_is_renamed_wherever_it_is() {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut winc = Winc::new(None, None);
+        let a = winc.add_detached(opened(one.path()));
+        let b = winc.add_detached(opened(two.path()));
+        for key in [a, b] {
+            winc.app(key).sync_agent_folder();
+        }
+        winc.app(a)
+            .agent
+            .chat
+            .push_for_test(crate::app::agent::chat::EntryKind::User, "第一个问题");
+        let id = winc.app(a).agent.chat.id;
+        let title = |winc: &mut Winc| {
+            winc.settle_for_test();
+            winc.app(b).agent_task_by_id(id).unwrap().title
+        };
+        assert_eq!(title(&mut winc), "第一个问题");
+        winc.app(b).rename_agent_task(id, " 修登录 \n".into());
+        assert_eq!(title(&mut winc), "修登录");
+        // 停放着也能改；空的改回第一个问题。
+        winc.app(a).request_close_window();
+        winc.settle_for_test();
+        winc.app(b).rename_agent_task(id, "  ".into());
+        assert_eq!(title(&mut winc), "第一个问题");
     }
 
     #[test]

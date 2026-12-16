@@ -40,6 +40,7 @@ pub(crate) use mention::MENTION_ROWS;
 pub(crate) use options::{ChatMenu, MenuKind, mode_label};
 pub(crate) use panel::ChatView;
 pub(crate) use question::Asking;
+pub(in crate::app::agent) use saved::saved_name;
 pub(crate) use saved::{forget, remember};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
 pub(crate) use session::{Effect, Restore, Session};
@@ -147,6 +148,10 @@ pub(crate) enum ChatHit {
     ConfirmChoice,
     /// 不回答问题。
     SkipQuestion,
+    /// 工作树的准备命令：再运行一次、不等它、移除任务。
+    RetrySetup,
+    SkipSetup,
+    RemoveTask,
 }
 
 impl App {
@@ -375,6 +380,9 @@ impl App {
             ChatHit::Approve(decision) => self.click_agent_approval(decision),
             ChatHit::Choose(i) => self.choose_agent_option(i),
             ChatHit::ConfirmChoice => self.confirm_agent_options(),
+            ChatHit::RetrySetup => self.retry_agent_setup(),
+            ChatHit::SkipSetup => self.skip_agent_setup(),
+            ChatHit::RemoveTask => self.remove_stuck_agent_task(),
             ChatHit::SkipQuestion => {
                 self.skip_agent_question();
                 self.flush_agent_queue();
@@ -429,7 +437,7 @@ impl App {
     }
 
     /// 把输入框里的问题发出去，连同选中的代码（或当前的图片）。
-    fn send_agent_input(&mut self, steer: bool) {
+    pub(in crate::app::agent) fn send_agent_input(&mut self, steer: bool) {
         let text = self.agent.view.input.text().trim().to_owned();
         if text.is_empty() {
             return;
@@ -448,6 +456,13 @@ impl App {
         let steer = steer && self.agent.chat.backend == Backend::Codex;
         if self.agent.chat.flow.failed {
             self.retry_agent_open(false);
+            return;
+        }
+        // 仓库的准备命令还没同意过：先问，问题留在输入框里，回答后再发。
+        if self.agent_wants_worktree()
+            && let Some(repo) = self.worktree_main_path().map(std::path::Path::to_path_buf)
+            && self.ask_agent_setup(&repo, false)
+        {
             return;
         }
         let attachments = self.agent_attachments_to_send();

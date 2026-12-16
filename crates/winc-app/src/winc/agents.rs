@@ -8,7 +8,7 @@ use winc_i18n::t;
 use super::Winc;
 use crate::app::agent::chat::Session;
 use crate::app::agent::hub::NoticeKind;
-use crate::app::agent::tasks::{Overview, TaskAction};
+use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction};
 
 impl Winc {
     /// 会话 `id` 来了事件：看着它的窗口处理，没有时由停放它的 `AgentHub` 处理。
@@ -117,6 +117,32 @@ impl Winc {
                     (None, true) => {
                         let mut hub = self.shared.agents.borrow_mut();
                         hub.with_parked(id, Session::release);
+                    }
+                }
+            }
+            TaskAction::Compare { dir, base, since } => {
+                let mut windows = self.windows.iter_mut();
+                let slot = windows.find(|slot| slot.app.can_compare_agent_task(&dir));
+                match slot {
+                    Some(slot) => slot.app.compare_agent_task(base),
+                    // 窗口还没建好，或者还没读好 Git 状态：下次再做，太久了就算了。
+                    None if since.elapsed() < COMPARE_WAIT => {
+                        let action = TaskAction::Compare { dir, base, since };
+                        self.shared.agents.borrow_mut().push_action(action);
+                    }
+                    None => {}
+                }
+            }
+            TaskAction::Rename { id, name } => {
+                let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
+                match slot {
+                    Some(slot) => {
+                        slot.app.agent.chat.rename(&name);
+                        slot.app.request_redraw();
+                    }
+                    None => {
+                        let mut hub = self.shared.agents.borrow_mut();
+                        hub.with_parked(id, |s| s.rename(&name));
                     }
                 }
             }
