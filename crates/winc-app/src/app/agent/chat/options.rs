@@ -102,6 +102,17 @@ impl Session {
         self.settings.entry(self.backend).or_default()
     }
 
+    /// Agent 的权限模式变了（例如批准计划后离开规划模式）：选过的跟着变，返回选项是否变了。
+    pub(super) fn mode_changed(&mut self, mode: String) -> bool {
+        self.agent_mode = Some(mode.clone());
+        let chosen = &mut self.settings_mut().mode;
+        let changed = chosen.as_ref().is_some_and(|m| *m != mode);
+        if changed {
+            *chosen = Some(mode);
+        }
+        changed
+    }
+
     /// 现在的权限模式：选了的，否则 Agent 说的；都没有时为 `None`（用 Agent 自己的设置）。
     pub(crate) fn mode(&self) -> Option<String> {
         self.settings().mode.or_else(|| self.agent_mode.clone())

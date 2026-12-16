@@ -151,8 +151,8 @@ fn interrupts_and_unknown_control_requests() {
     assert_eq!(
         failed.events,
         vec![Event::TurnDone {
-            status: "failed".into(),
-            error: Some("error_during_execution".into())
+            status: "interrupted".into(),
+            error: None
         }]
     );
 }

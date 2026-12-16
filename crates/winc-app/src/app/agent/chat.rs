@@ -23,6 +23,7 @@ mod models;
 mod options;
 mod panel;
 mod paste;
+mod plan;
 mod question;
 mod saved;
 mod select;
@@ -371,7 +372,7 @@ impl App {
             ChatHit::Detach(index) => self.detach_agent(index),
             ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),
-            ChatHit::Approve(decision) => self.agent.chat.approve(decision),
+            ChatHit::Approve(decision) => self.click_agent_approval(decision),
             ChatHit::Choose(i) => self.choose_agent_option(i),
             ChatHit::ConfirmChoice => self.confirm_agent_options(),
             ChatHit::SkipQuestion => {
@@ -435,6 +436,11 @@ impl App {
         }
         // Agent 在等问题的答案：写的就是答案。
         if self.answer_agent_question_text(&text) {
+            self.agent.view.input.set_text("");
+            return;
+        }
+        // 计划在等批准：写的是修改意见。
+        if self.revise_agent_plan(&text) {
             self.agent.view.input.set_text("");
             return;
         }
@@ -540,6 +546,7 @@ impl App {
                 Effect::StartFresh => {
                     self.start_agent_chat(None);
                 }
+                Effect::ChoicesChanged => self.save_agent_choices(),
             }
         }
         self.request_redraw();
@@ -714,6 +721,7 @@ pub(crate) fn approval_text(what: &ApprovalKind) -> String {
             let tool = format!("{name} {detail}");
             t!("agent-chat-ask-tool", tool = tool.trim_end())
         }
+        ApprovalKind::Plan => t!("agent-chat-ask-plan").to_owned(),
     }
 }
 

@@ -262,7 +262,7 @@ pub(crate) fn forget(backend: Backend, id: &str) {
 }
 
 /// 现在的 Unix 秒。
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())

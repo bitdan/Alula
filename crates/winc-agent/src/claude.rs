@@ -10,6 +10,8 @@
 //!   `control_request`（`subtype` 为 `can_use_tool`），本端答 `control_response`（`allow` 带原样的
 //!   参数，或 `deny`）。
 //!
+//! 其他控制请求（批准计划、MCP 要输入、收回请求）见 `requests`，提示类消息见 `notes`。
+//!
 //! 计划：Claude 用 `TodoWrite`（每次给出完整的清单），或者 `TaskCreate`、`TaskUpdate`（逐条加、改，
 //! 编号从 1 起依次给）记待办，本端从工具的参数整理出 [`Event::Plan`]。子代理是 `Agent`（旧名
 //! `Task`）工具，从调用到结果算它在跑。
@@ -23,11 +25,15 @@
 //! `effortLevel` 改（Claude 对它不做校验，改了是否生效看不出来）。没选的项用 Claude Code 自己的
 //! 设置（`~/.claude/settings.json` 等），允许规则也是。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use winc_config::Json;
+
+mod image;
+mod notes;
+mod requests;
 
 use crate::chat::{
     Approval, ApprovalKind, Decision, Event, FileChange, Handled, Input, ModelInfo, Past, PlanStep,
@@ -79,6 +85,16 @@ pub(crate) struct Session {
     questions: HashMap<String, Vec<String>>,
     /// `TaskCreate` 记下的待办：编号和这一步。
     tasks: Vec<(String, PlanStep)>,
+    /// 等待答复的 MCP 表单。
+    elicitations: HashMap<String, Question>,
+    /// 说过的提示，不重复说。
+    said: HashSet<(&'static str, String)>,
+    /// 会话建立了（来过 `init`）。
+    started: bool,
+    /// 已经说过这次压缩完了。
+    compacted: bool,
+    /// 发了打断，这一轮的结束算「已停止」而不是出错。
+    interrupting: bool,
 }
 
 impl Session {
@@ -181,21 +197,29 @@ impl Protocol for Session {
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {
         self.busy = true;
+        self.interrupting = false;
+        let mut content = Vec::new();
         let text = input
             .into_iter()
             .map(|part| match part {
                 Input::Text(text) => text,
-                // Claude Code 能用读文件的工具看图片：给它路径。
-                Input::Image(path) => format!("（附图：{}）", path.display()),
+                // 图片直接发；路径也写上，它要处理这个文件时用得到，发不了图片时能自己读。
+                Input::Image(path) => {
+                    content.extend(image::block(&path));
+                    format!("（附图：{}）", path.display())
+                }
                 Input::Skill { name, .. } => format!("/{name}"),
             })
             .collect::<Vec<_>>()
             .join("\n\n");
-        let content = Json::Array(vec![Json::object([
+        content.push(Json::object([
             ("type", Json::String("text".into())),
             ("text", Json::String(text)),
-        ])]);
-        let message = Json::object([("role", Json::String("user".into())), ("content", content)]);
+        ]));
+        let message = Json::object([
+            ("role", Json::String("user".into())),
+            ("content", Json::Array(content)),
+        ]);
         let line = Json::object([
             ("type", Json::String("user".into())),
             ("message", message),
@@ -209,36 +233,51 @@ impl Protocol for Session {
         if !self.busy {
             return Vec::new();
         }
+        self.interrupting = true;
         let request = Json::object([("subtype", Json::String("interrupt".into()))]);
         vec![self.control_request("", request)]
     }
 
+    /// Claude Code 里压缩就是一条斜杠命令，单独算一轮。
+    fn compact_context(&mut self) -> Option<String> {
+        if self.busy {
+            return None;
+        }
+        self.ask(vec![Input::Text("/compact".into())]).pop()
+    }
+
     fn approve(&mut self, id: &Json, decision: Decision) -> Vec<String> {
-        let (input, suggestions) = (id.as_str())
-            .and_then(|id| self.asked.remove(id))
-            .unwrap_or_else(|| (Json::object::<&str>([]), Json::Null));
-        let reply = if matches!(decision, Decision::Deny | Decision::Cancel) {
-            Json::object([
-                ("behavior", Json::String("deny".into())),
-                ("message", Json::String("用户在 Winc 里拒绝了".into())),
-            ])
-        } else {
-            let mut fields = vec![
-                ("behavior", Json::String("allow".into())),
-                ("updatedInput", input),
-            ];
-            // 总是允许：把 Claude 建议的允许规则交回，它记下来，以后同样的操作不再问。
-            if decision == Decision::AllowAndRemember && suggestions.as_array().is_some() {
-                fields.push(("updatedPermissions", suggestions));
-            }
-            Json::object(fields)
+        if matches!(decision, Decision::Deny | Decision::Cancel) {
+            return self.deny(id, "用户在 Winc 里拒绝了".to_owned());
+        }
+        // 已经收回的请求不用答。
+        let Some((input, suggestions)) = id.as_str().and_then(|id| self.asked.remove(id)) else {
+            return Vec::new();
         };
-        vec![control_response(id, Ok(reply))]
+        let mut fields = vec![
+            ("behavior", Json::String("allow".into())),
+            ("updatedInput", input),
+        ];
+        // 总是允许：把 Claude 建议的允许规则交回，它记下来，以后同样的操作不再问。
+        if decision == Decision::AllowAndRemember && suggestions.as_array().is_some() {
+            fields.push(("updatedPermissions", suggestions));
+        }
+        vec![control_response(id, Ok(Json::object(fields)))]
+    }
+
+    fn refuse(&mut self, id: &Json, reason: &str) -> Vec<String> {
+        self.deny(id, requests::said_by_user(reason))
     }
 
     fn answer(&mut self, id: &Json, answers: Option<Vec<Vec<String>>>) -> Vec<String> {
         let key = id.as_str().unwrap_or_default();
-        let keys = self.questions.remove(key).unwrap_or_default();
+        if let Some(form) = self.elicitations.remove(key) {
+            let (action, content) = crate::elicit::reply(&form, answers);
+            return vec![requests::elicit_reply(id, action, content)];
+        }
+        let Some(keys) = self.questions.remove(key) else {
+            return Vec::new();
+        };
         let input = self.asked.remove(key).map(|(input, _)| input);
         let (Some(answers), Some(Json::Object(mut fields))) = (answers, input) else {
             let reply = Json::object([
@@ -269,15 +308,12 @@ impl Protocol for Session {
         };
         let text = |key: &str| message.get(key).and_then(Json::as_str).unwrap_or("");
         match text("type") {
-            "system" if text("subtype") == "init" => {
-                out.events.push(Event::Ready {
-                    model: text("model").to_owned(),
-                });
-                if !text("session_id").is_empty() {
-                    out.events
-                        .push(Event::Session(text("session_id").to_owned()));
-                }
+            "system" => self.system(&message, &mut out),
+            "rate_limit_event" => {
+                let info = message.get("rate_limit_info").unwrap_or(&Json::Null);
+                self.rate_limit(info, &mut out);
             }
+            "control_cancel_request" => self.cancelled(&message, &mut out),
             "stream_event" => self.stream(message.get("event").unwrap_or(&Json::Null), &mut out),
             "assistant" => {
                 for block in blocks(&message) {
@@ -306,6 +342,10 @@ impl Protocol for Session {
                         let id = field(block, "tool_use_id");
                         let tool = self.tools.remove(id);
                         if let Some((name, input)) = tool {
+                            // 批准还是要改，卡片和对话里已经有了。
+                            if name == requests::EXIT_PLAN {
+                                continue;
+                            }
                             if is_agent(&name) {
                                 out.events.push(Event::SubAgent {
                                     id: id.to_owned(),
@@ -330,12 +370,20 @@ impl Protocol for Session {
                 self.busy = false;
                 self.in_text = false;
                 let failed = message.get("is_error").and_then(Json::as_bool) == Some(true);
-                let error = failed.then(|| match text("result") {
+                // 打断的一轮 Claude 也报成出错；旧版本没有 `terminal_reason`。
+                let stopped = (std::mem::take(&mut self.interrupting) && failed)
+                    || text("terminal_reason").starts_with("aborted");
+                let error = (failed && !stopped).then(|| match text("result") {
                     "" => text("subtype").to_owned(),
                     result => result.to_owned(),
                 });
+                let status = match (stopped, failed) {
+                    (true, _) => "interrupted",
+                    (false, true) => "failed",
+                    (false, false) => "completed",
+                };
                 out.events.push(Event::TurnDone {
-                    status: if failed { "failed" } else { "completed" }.to_owned(),
+                    status: status.to_owned(),
                     error,
                 });
             }
@@ -346,6 +394,19 @@ impl Protocol for Session {
 }
 
 impl Session {
+    /// 拒绝请求 `id`；已经收回的不用答。
+    fn deny(&mut self, id: &Json, message: String) -> Vec<String> {
+        let asked = id.as_str().and_then(|id| self.asked.remove(id));
+        if asked.is_none() {
+            return Vec::new();
+        }
+        let reply = Json::object([
+            ("behavior", Json::String("deny".into())),
+            ("message", Json::String(message)),
+        ]);
+        vec![control_response(id, Ok(reply))]
+    }
+
     /// 记待办的工具：整理出现在的计划。
     fn planned(&mut self, name: &str, input: &Json, out: &mut Handled) {
         let step = |text: &str, status: &str| PlanStep {
@@ -427,6 +488,10 @@ impl Session {
     fn control(&mut self, message: &Json, out: &mut Handled) {
         let id = message.get("request_id").cloned().unwrap_or(Json::Null);
         let request = message.get("request").unwrap_or(&Json::Null);
+        if field(request, "subtype") == "elicitation" {
+            self.elicit(&id, request, out);
+            return;
+        }
         if field(request, "subtype") != "can_use_tool" {
             let error = format!("Winc 不支持 {}", field(request, "subtype"));
             out.send.push(control_response(&id, Err(error)));
@@ -436,6 +501,10 @@ impl Session {
         let input = request.get("input").cloned().unwrap_or(Json::Null);
         if name == "AskUserQuestion" {
             self.ask_user(id, input, out);
+            return;
+        }
+        if name == requests::EXIT_PLAN {
+            self.plan_ready(id, input, out);
             return;
         }
         let what = match name {
@@ -609,6 +678,13 @@ pub(crate) fn history(cwd: &Path, id: &str) -> Vec<Past> {
                         "tool_use" => {
                             let name = field(block, "name");
                             let input = block.get("input").unwrap_or(&Json::Null);
+                            if name == requests::EXIT_PLAN && !field(input, "plan").is_empty() {
+                                out.push(Past::Proposal {
+                                    text: field(input, "plan").trim().to_owned(),
+                                    actionable: false,
+                                });
+                                continue;
+                            }
                             let text = match name {
                                 "Bash" | "PowerShell" => format!("$ {}", field(input, "command")),
                                 _ => format!("{name} {}", detail(name, input)),
@@ -625,11 +701,11 @@ pub(crate) fn history(cwd: &Path, id: &str) -> Vec<Past> {
     out
 }
 
-/// 会话文件里一条用户自己的提问的文字；工具结果、元数据和命令输出（以 `<` 开头的）不算。
+/// 会话文件里一条用户自己的提问的文字；工具结果、元数据、压缩后的摘要、打断的记号和命令输出
+/// （以 `<` 开头的）不算。
 fn user_text(message: &Json) -> Option<String> {
-    if field(message, "type") != "user"
-        || message.get("isMeta").and_then(Json::as_bool) == Some(true)
-    {
+    let flag = |key: &str| message.get(key).and_then(Json::as_bool) == Some(true);
+    if field(message, "type") != "user" || flag("isMeta") || flag("isCompactSummary") {
         return None;
     }
     let content = message.get("message").and_then(|m| m.get("content"))?;
@@ -644,7 +720,8 @@ fn user_text(message: &Json) -> Option<String> {
         _ => return None,
     };
     let text = text.trim();
-    (!text.is_empty() && !text.starts_with('<')).then(|| text.to_owned())
+    let ours = text.starts_with('<') || text.starts_with("[Request interrupted by user");
+    (!text.is_empty() && !ours).then(|| text.to_owned())
 }
 
 fn field<'a>(json: &'a Json, key: &str) -> &'a str {
@@ -716,6 +793,14 @@ fn tool_done(name: &str, input: &Json, done: Done<'_>) -> Event {
             if let Some(result) = result {
                 apply_result(&mut change, result);
             }
+            // 规划时写的计划文件在 Claude 自己的目录里，不是项目的改动。
+            if is_plan_file(Path::new(&change.path)) {
+                return Event::Step {
+                    text: format!("{name} {}", detail(name, input)),
+                    ok,
+                    output: String::new(),
+                };
+            }
             Event::Files(vec![change])
         }
         _ => Event::Step {
@@ -726,6 +811,13 @@ fn tool_done(name: &str, input: &Json, done: Done<'_>) -> Event {
             output,
         },
     }
+}
+
+/// 是规划模式写计划的文件（`<配置目录>/plans/`）。
+fn is_plan_file(path: &Path) -> bool {
+    crate::lock::lock_dir()
+        .and_then(|ide| Some(ide.parent()?.join("plans")))
+        .is_some_and(|plans| path.starts_with(plans))
 }
 
 /// 用改文件工具的结构化结果补全改动：改之前的内容（新建时为空）、实际的差异和路径。
@@ -839,3 +931,7 @@ fn edit_change(name: &str, input: &Json) -> FileChange {
 #[cfg(test)]
 #[path = "claude/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "claude/parity_tests.rs"]
+mod parity_tests;

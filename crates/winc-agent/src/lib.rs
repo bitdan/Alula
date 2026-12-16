@@ -22,6 +22,7 @@ pub mod chat;
 pub(crate) mod claude;
 pub(crate) mod codex;
 pub mod commands;
+pub(crate) mod elicit;
 pub mod launch;
 pub mod lock;
 pub mod mcp;

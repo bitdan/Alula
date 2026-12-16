@@ -218,6 +218,9 @@ pub enum ApprovalKind {
         /// 参数的简短说明。
         detail: String,
     },
+    /// 按计划开始做：计划的正文是前面的 [`Event::Proposal`]。拒绝时可以带上修改意见，
+    /// 见 [`Chat::refuse`]。
+    Plan,
 }
 
 /// Agent 问用户的一组问题（Claude 的 `AskUserQuestion`、Codex 的 `item/tool/requestUserInput`），
@@ -291,6 +294,19 @@ pub struct ToolOutcome {
     pub status: String,
     /// 最终输出，可能为空或截短。
     pub output: String,
+}
+
+/// 用量额度快用完或用完了。文字由界面按语言拼。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RateLimit {
+    /// 哪一种额度：`five_hour`、`seven_day`（可能带模型名后缀），或 Agent 给的其他名字。
+    pub window: String,
+    /// 已用的比例，0 到 1。
+    pub used: Option<f64>,
+    /// 什么时候重置（Unix 秒）。
+    pub resets: Option<u64>,
+    /// 已经用完，请求被拒绝。
+    pub rejected: bool,
 }
 
 /// 对话的进展。
@@ -432,6 +448,11 @@ pub enum Event {
     Sessions(Vec<SessionInfo>),
     /// 续上的会话里已有的消息，见 [`Chat::start`] 的 `resume`。
     History(Vec<Past>),
+    /// 权限模式变了：用户刚选的，或 Agent 自己改的（批准计划后离开规划模式）。
+    /// 区别于 [`Event::Mode`]，那是启动时 Agent 自己的设置，不代表用户的选择。
+    ModeChanged(String),
+    /// 额度提醒。
+    RateLimit(RateLimit),
 }
 
 /// 计划里的一步。
@@ -518,6 +539,10 @@ pub(crate) trait Protocol: Send {
     }
     /// 答复审批 `id`。
     fn approve(&mut self, id: &Json, decision: Decision) -> Vec<String>;
+    /// 拒绝审批 `id`，把 `reason` 告诉 Agent；不能带理由的 Agent 只拒绝。
+    fn refuse(&mut self, id: &Json, _reason: &str) -> Vec<String> {
+        self.approve(id, Decision::Deny)
+    }
     /// 答复问题 `id`：每个问题选的答案（或自己写的）；`None` 是不回答。
     fn answer(&mut self, id: &Json, answers: Option<Vec<Vec<String>>>) -> Vec<String>;
     /// 改设置：Claude 马上生效，Codex 从下一轮起生效。
@@ -693,7 +718,7 @@ impl Chat {
         self.shared.send(send);
     }
 
-    /// Request context compaction on an idle Codex thread.
+    /// 压缩上下文，返回是否发出了；正在回答时不发。
     pub fn compact_context(&self) -> bool {
         let Some(line) = self.shared.protocol().compact_context() else {
             return false;
@@ -729,6 +754,16 @@ impl Chat {
     /// 答复审批。请求已结束或选项不可用时返回 `false`。
     pub fn approve(&self, id: &Json, decision: Decision) -> bool {
         let send = self.shared.protocol().approve(id, decision);
+        if send.is_empty() {
+            return false;
+        }
+        self.shared.send(send);
+        true
+    }
+
+    /// 拒绝审批并说明理由（例如对计划的修改意见）。返回是否发出了。
+    pub fn refuse(&self, id: &Json, reason: &str) -> bool {
+        let send = self.shared.protocol().refuse(id, reason);
         if send.is_empty() {
             return false;
         }

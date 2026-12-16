@@ -347,7 +347,9 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         rows * AREA_LINE,
     );
     let codex = app.agent.chat.backend == winc_agent::chat::Backend::Codex;
-    let placeholder = if app.agent.chat.busy() && app.agent.chat.questions.is_empty() {
+    let placeholder = if app.agent.chat.plan_waiting() {
+        t!("agent-chat-revise-hint").to_owned()
+    } else if app.agent.chat.busy() && app.agent.chat.questions.is_empty() {
         if codex {
             t!("agent-chat-queue-hint").to_owned()
         } else {
@@ -906,7 +908,7 @@ fn draw_approval(
         ApprovalKind::Permissions { reason, .. }
         | ApprovalKind::Command { reason, .. }
         | ApprovalKind::Files { reason, .. } => reason.as_deref(),
-        ApprovalKind::Tool { .. } => None,
+        ApprovalKind::Tool { .. } | ApprovalKind::Plan => None,
     };
     let mut detail = Vec::new();
     if let Some(reason) = reason {
@@ -929,7 +931,11 @@ fn draw_approval(
     let mut right = edge;
     let mut by = bottom - 8.0 - BUTTON_H;
     for &decision in approval.decisions.iter().rev() {
+        let plan = *what == ApprovalKind::Plan;
         let label = match decision {
+            Decision::AllowAndRemember if plan => t!("agent-chat-plan-auto"),
+            Decision::Allow if plan => t!("agent-chat-plan-ask"),
+            Decision::Deny if plan => t!("agent-chat-plan-revise"),
             Decision::Allow => t!("agent-chat-allow"),
             Decision::AllowAndRemember => match approval.remember {
                 Remember::No => continue,
@@ -981,7 +987,11 @@ fn draw_approval(
         y += SMALL_LINE;
     }
     for (label, decision, rect) in buttons {
-        let primary = decision == Decision::Allow;
+        // 计划的第一种方式是推荐的。
+        let primary = match what {
+            ApprovalKind::Plan => decision == Decision::AllowAndRemember,
+            _ => decision == Decision::Allow,
+        };
         if primary {
             frame.rounded(rect, 5.0, p.accent);
         } else {

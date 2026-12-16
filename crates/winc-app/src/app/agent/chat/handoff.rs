@@ -15,7 +15,7 @@ pub(crate) enum MoreAction {
     Export,
     /// Codex 审查未提交的更改。
     Review,
-    /// Codex 压缩上下文。
+    /// 压缩上下文。
     Compact,
     /// 换到另一个 Agent 继续。
     Carry(Backend),
@@ -36,6 +36,9 @@ impl Session {
         let idle = !self.busy();
         if self.backend == Backend::Codex && idle && self.session.is_some() {
             out.extend([MoreAction::Review, MoreAction::Compact]);
+        } else if self.backend == Backend::Claude && idle && self.known_session().is_some() {
+            // 审查在 Claude 里是斜杠命令。
+            out.push(MoreAction::Compact);
         }
         if idle && self.known_session().is_some() {
             out.extend(
@@ -79,7 +82,10 @@ impl Session {
                 // 分组：审查、压缩一组；换 Agent、复制命令一组。
                 let first_carry = matches!(action, MoreAction::Carry(_)) && !carried;
                 carried |= first_carry;
-                item.separator = first_carry || action == MoreAction::Review;
+                let claude = self.backend == Backend::Claude;
+                item.separator = first_carry
+                    || action == MoreAction::Review
+                    || (claude && action == MoreAction::Compact);
                 item
             })
             .collect()
@@ -174,6 +180,7 @@ mod tests {
             chat.more_actions(),
             [
                 MoreAction::Export,
+                MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CopyResume
             ]
@@ -207,11 +214,12 @@ mod tests {
             chat.more_actions(),
             [
                 MoreAction::Export,
+                MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CopyResume
             ]
         );
-        assert_eq!(chat.more_items()[2].detail, "claude --resume old");
+        assert_eq!(chat.more_items()[3].detail, "claude --resume old");
         chat.session = Some("new".into());
         assert_eq!(chat.known_session(), Some("new"));
     }

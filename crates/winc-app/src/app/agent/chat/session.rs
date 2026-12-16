@@ -155,6 +155,8 @@ pub(crate) enum Effect {
     /// 自动续上的会话续不上（例如 Codex 预先建好、还没问过问题的会话没写进文件）：另起一段，
     /// 排着的问题发到新的里去。
     StartFresh,
+    /// 选项（权限模式）随 Agent 变了：存下来，下次打开不回到旧的。
+    ChoicesChanged,
 }
 
 impl Session {
@@ -426,6 +428,15 @@ impl Session {
                     effects.push(Effect::Remember(old));
                 }
             }
+            Event::ModeChanged(mode) => {
+                if self.mode_changed(mode) {
+                    effects.push(Effect::ChoicesChanged);
+                }
+            }
+            Event::RateLimit(limit) => {
+                let now = super::saved::now();
+                self.push(EntryKind::Note, super::plan::limit_text(&limit, now));
+            }
             Event::Exited(error) => {
                 self.flow.failed = self.flow.opening;
                 // 还没建立会话就退出了（例如要续上的会话已经不在）：忘掉记下的会话，免得每次打开
@@ -477,6 +488,10 @@ impl Session {
             .as_ref()
             .is_some_and(|s| s.approve(&approval.id, decision))
         {
+            return;
+        }
+        if approval.what == winc_agent::chat::ApprovalKind::Plan {
+            self.push(EntryKind::Note, super::plan::approved_text(decision));
             return;
         }
         let result = match (decision, approval.remember) {
