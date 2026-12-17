@@ -156,7 +156,7 @@ impl Session {
             && self.draft.is_none()
         {
             // 建工作树失败：问题留作草稿，接回窗口时在输入框里。
-            let mut input = crate::field::TextField::default();
+            let mut input = crate::field::TextField::multiline();
             input.set_text(&prompt);
             self.draft = Some((input, Vec::new()));
         }

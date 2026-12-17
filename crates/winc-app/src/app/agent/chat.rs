@@ -504,7 +504,7 @@ impl App {
         }
         let chat = &mut self.agent.chat;
         let view = &mut self.agent.view;
-        view.input = TextField::default();
+        view.input = TextField::multiline();
         view.mention = None;
         view.attachments.clear();
         view.live_dismissed = None;
@@ -644,6 +644,14 @@ impl App {
             }
         };
         let view = &mut self.agent.view;
+        // 输入框里的字超出了框：滚动的是它，上限在绘制时按行数收紧。
+        let text = &mut view.input.view;
+        let rows = text.rows.last().map_or(0, |row| row + 1);
+        if text.area.contains(x, y) && rows as f32 * text.line_height > text.area.h {
+            text.scroll = (text.scroll + dy).max(0.0);
+            self.request_redraw();
+            return true;
+        }
         view.scroll = (view.scroll + dy).max(0.0);
         view.follow = false;
         self.request_redraw();

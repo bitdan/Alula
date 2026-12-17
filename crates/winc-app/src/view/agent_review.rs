@@ -5,7 +5,7 @@ use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
 
 use super::agent_chat::ellipsize;
-use super::fields::draw_form_field;
+use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
 use crate::app::agent::review::{Purpose, ReviewHit};
 use crate::app::{App, Focus};
 
@@ -15,6 +15,8 @@ const CARD: (f32, f32) = (460.0, 64.0);
 const PAD: f32 = 10.0;
 /// 按钮的高度。
 const BUTTON_H: f32 = 24.0;
+/// 输入框最多显示几行，再多就在框里滚动。
+const INPUT_ROWS: f32 = 8.0;
 
 /// 绘制浮在差异上的卡片，记下能点的地方。
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
@@ -93,6 +95,11 @@ fn draw_card(app: &App, frame: &mut Frame<'_>, card: Rect) {
     frame.rounded(card, 8.0, p.popup_bg);
 }
 
+/// 写着 `label` 的按钮有多宽。
+fn button_w(frame: &mut Frame<'_>, font: Font, label: &str) -> f32 {
+    frame.measure(font, label) + 18.0
+}
+
 /// 从 `right` 往左画一个按钮，返回它的左边。
 fn draw_button(
     app: &App,
@@ -103,7 +110,7 @@ fn draw_button(
 ) -> f32 {
     let p = &*app.palette;
     let font = Font::ui(app.fonts.ui_small);
-    let w = frame.measure(font, label) + 18.0;
+    let w = button_w(frame, font, label);
     let rect = Rect::new(right - w, y, w, BUTTON_H);
     let (mx, my) = app.mouse_position();
     let (fill, ink) = match (primary, rect.contains(mx, my)) {
@@ -118,7 +125,7 @@ fn draw_button(
     rect.x
 }
 
-/// 紧挨着选区的输入框：第一行写说的是哪一段，第二行输入。选区下面放不下时画在上面。
+/// 紧挨着选区的输入框：第一行写说的是哪一段，下面输入，行数多了往下长。选区下面放不下时画在上面。
 fn draw_input(
     app: &mut App,
     frame: &mut Frame<'_>,
@@ -136,41 +143,57 @@ fn draw_input(
     let x = (input.anchor.0)
         .min(area.right() - PAD - w)
         .max(area.x + PAD);
-    let below = input.anchor.1 + 4.0;
-    let y = if below + CARD.1 <= area.bottom() - PAD {
-        below
-    } else {
-        (input.anchor.1 - app.fonts.line_height - CARD.1 - 4.0).max(area.y + PAD)
-    };
-    let card = Rect::new(x, y, w, CARD.1);
-    draw_card(app, frame, card);
-    cards.push(card);
-
     let p = app.palette.clone();
     let small = Font::ui(app.fonts.ui_small);
-    let label = ellipsize(frame, small, &input.quote.label(), w - 2.0 * PAD);
-    let base = (card.y + 18.0).round();
-    frame.text(small, (card.x + PAD, base), &label, p.text_muted, card);
-
-    let row = card.bottom() - PAD - BUTTON_H;
     let (send, placeholder) = match input.purpose {
         Purpose::Ask => (t!("agent-review-ask"), t!("agent-review-ask-hint")),
         Purpose::Comment(_) => (t!("agent-comments-save"), t!("agent-comments-hint")),
     };
     let send = (send, ReviewHit::Submit, true);
-    let mut left = draw_button(app, frame, send, (card.right() - PAD, row), hits);
-    if let Purpose::Comment(Some(_)) = input.purpose {
-        let delete = (t!("agent-comments-delete"), ReviewHit::Delete, false);
-        left = draw_button(app, frame, delete, (left - 6.0, row), hits);
-    }
-    let line = Rect::new(card.x + PAD, row, left - 8.0 - card.x - PAD, BUTTON_H);
+    let delete = matches!(input.purpose, Purpose::Comment(Some(_)))
+        .then(|| (t!("agent-comments-delete"), ReviewHit::Delete, false));
+    // 先按宽度折行，才知道卡片多高、放在上面还是下面。
+    let buttons = button_w(frame, small, send.0)
+        + delete.map_or(0.0, |(label, ..)| button_w(frame, small, label) + 6.0);
+    let line_w = w - 2.0 * PAD - buttons - 8.0;
     let focused = app.focus == Focus::ReviewInput;
+    let text_w = (line_w - 14.0).max(0.0);
+    let wrap = wrap_area_field(app, frame, text_w, &mut input.field, focused);
+    let rows = (wrap.lines() as f32).clamp(1.0, INPUT_ROWS);
+    let line_h = BUTTON_H + (rows - 1.0) * AREA_LINE;
+    let h = CARD.1 - BUTTON_H + line_h;
+    let below = input.anchor.1 + 4.0;
+    let y = if below + h <= area.bottom() - PAD {
+        below
+    } else {
+        (input.anchor.1 - app.fonts.line_height - h - 4.0).max(area.y + PAD)
+    };
+    let card = Rect::new(x, y, w, h);
+    draw_card(app, frame, card);
+    cards.push(card);
+    let label = ellipsize(frame, small, &input.quote.label(), w - 2.0 * PAD);
+    let base = (card.y + 18.0).round();
+    frame.text(small, (card.x + PAD, base), &label, p.text_muted, card);
+    let row = card.bottom() - PAD - BUTTON_H;
+    let left = draw_button(app, frame, send, (card.right() - PAD, row), hits);
+    if let Some(delete) = delete {
+        draw_button(app, frame, delete, (left - 6.0, row), hits);
+    }
+    let line = Rect::new(card.x + PAD, card.bottom() - PAD - line_h, line_w, line_h);
     let ring = if focused { p.accent } else { p.border };
     frame.rounded(line.inset(-1.0, -1.0), 6.0, ring);
     frame.rounded(line, 5.0, p.editor_bg);
-    let field = Rect::new(line.x + 7.0, line.y, (line.w - 14.0).max(0.0), line.h);
+    let field = Rect::new(line.x + 7.0, line.y + 2.0, text_w, rows * AREA_LINE);
     let caret = frame.within(line, |frame| {
-        draw_form_field(app, frame, field, &mut input.field, placeholder, focused)
+        draw_area_field(
+            app,
+            frame,
+            field,
+            &mut input.field,
+            wrap,
+            placeholder,
+            focused,
+        )
     });
     if focused {
         app.ime.cursor = caret;

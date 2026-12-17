@@ -81,4 +81,41 @@ mod tests {
         assert_eq!(app.drop_zone(x, y), DropZone::Agent);
         assert_ne!(app.drop_zone(area.x - 20.0, y), DropZone::Agent);
     }
+
+    /// 粘贴的多行文字整段留在输入框里，框跟着长高，太长时在框里滚动；发出以后、换一段会话以后
+    /// 也一样。
+    #[test]
+    fn pasted_lines_stay_whole_and_the_box_grows() {
+        use crate::app::Focus;
+        let mut app = blank_app(false);
+        app.agent.chat.saved_loaded = true;
+        app.show_agent_chat_tab();
+        app.set_focus(Focus::AgentInput);
+        let text = "已经实现，参考现有的选人功能。\r\n\r\n在提交弹窗中：\r\n- 展示名称和状态。\r\n\
+                    - 默认选中原来的人，支持搜索。\r\n- 不可用的账号禁止选择。\r\n- 支持刷新状态。";
+        let whole = text.replace("\r\n", "\n");
+        app.edit_field(|field| field.insert(text));
+        assert_eq!(app.agent.view.input.text(), whole);
+        shoot_if_asked(&mut app, "agent-paste-lines");
+        let height = |app: &crate::app::App| app.agent.view.input.view.area.h;
+        assert_eq!(height(&app), 7.0 * 20.0, "七行都露出来");
+
+        // 很长时框不再长高，滚轮在框里滚动。
+        app.edit_field(|field| field.insert(&"\n又一行".repeat(40)));
+        shoot_if_asked(&mut app, "agent-paste-long");
+        let view = &app.agent.view.input.view;
+        assert!(view.area.h <= 12.0 * 20.0 && view.scroll > 0.0);
+        let (area, before) = (view.area, view.scroll);
+        let up = winit::event::MouseScrollDelta::LineDelta(0.0, 1.0);
+        assert!(app.agent_chat_wheel((area.x + 5.0, area.y + 5.0), up));
+        assert!(app.agent.view.input.view.scroll < before);
+
+        app.agent.view.replace_draft(None);
+        app.edit_field(|field| field.insert("一\n二"));
+        assert_eq!(app.agent.view.input.text(), "一\n二");
+        app.agent
+            .chat
+            .push(crate::app::agent::chat::EntryKind::User, whole);
+        shoot_if_asked(&mut app, "agent-paste-sent");
+    }
 }

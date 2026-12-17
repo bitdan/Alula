@@ -202,7 +202,7 @@ impl App {
         self.agent.review.input = Some(ReviewInput {
             purpose,
             quote,
-            field: TextField::default(),
+            field: TextField::multiline(),
             doc,
             anchor,
         });
@@ -244,7 +244,7 @@ impl App {
         }
     }
 
-    /// 输入框里的按键：`Enter` 提交，`Esc` 关掉。
+    /// 输入框里的按键：`Enter` 提交，`Shift+Enter` 换行，`Esc` 关掉。
     pub(in crate::app) fn on_key_review_input(
         &mut self,
         event: &winit::event::KeyEvent,
@@ -252,8 +252,19 @@ impl App {
         cmd: bool,
     ) {
         use winit::keyboard::{Key, NamedKey};
+        let shift = self.pointer.modifiers.shift_key();
         match &event.logical_key {
+            Key::Named(NamedKey::Enter) if shift => {
+                self.edit_field(|f| f.insert("\n"));
+            }
             Key::Named(NamedKey::Enter) => self.submit_review_input(),
+            Key::Named(key @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if !cmd => {
+                let down = *key == NamedKey::ArrowDown;
+                if let Some(input) = &mut self.agent.review.input {
+                    input.field.move_vertical(down, shift);
+                }
+                self.reset_blink();
+            }
             Key::Named(NamedKey::Escape) => self.close_review_input(),
             _ => self.on_key_field(event, base, cmd),
         }

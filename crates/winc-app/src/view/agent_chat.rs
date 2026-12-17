@@ -24,7 +24,7 @@ const SMALL_LINE: f32 = 17.0;
 /// 段与段的间距。
 const GAP: f32 = 8.0;
 /// 输入框最多显示几行，再多就在框里滚动。
-const INPUT_ROWS: f32 = 8.0;
+const INPUT_ROWS: f32 = 12.0;
 /// 按钮的高度。
 const BUTTON_H: f32 = 22.0;
 
@@ -365,7 +365,9 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let chips_h = chips.height();
     let mut field = std::mem::take(&mut app.agent.view.input);
     let wrap_info = wrap_area_field(app, frame, text_w, &mut field, focused);
-    let rows = (wrap_info.lines() as f32).clamp(2.0, INPUT_ROWS);
+    // 面板矮时留出大半给对话。
+    let most = (area.h * 0.4 / AREA_LINE).floor().clamp(2.0, INPUT_ROWS);
+    let rows = (wrap_info.lines() as f32).clamp(2.0, most);
     let box_h = chips_h + rows * AREA_LINE + 16.0 + TOOLBAR;
     let options = Rect::new(area.x + PAD, area.bottom() - 6.0 - OPTIONS, box_w, OPTIONS);
     let input = Rect::new(area.x + PAD, options.y - 2.0 - box_h, box_w, box_h);

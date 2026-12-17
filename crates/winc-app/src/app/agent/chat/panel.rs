@@ -81,7 +81,7 @@ impl Default for ChatView {
             skip_setup: false,
             in_panel: false,
             right: true,
-            input: TextField::default(),
+            input: TextField::multiline(),
             scroll: 0.0,
             follow: true,
             hits: Vec::new(),
@@ -112,7 +112,7 @@ impl ChatView {
     /// 换成看另一段会话：输入框和附件换成它的草稿，属于上一段的显示状态都清掉（面板开在哪里
     /// 不变）。返回换下来的草稿，空的为 `None`。
     pub(in crate::app::agent) fn replace_draft(&mut self, next: Option<Draft>) -> Option<Draft> {
-        let (input, attachments) = next.unwrap_or_default();
+        let (input, attachments) = next.unwrap_or_else(|| (TextField::multiline(), Vec::new()));
         let old = std::mem::replace(
             self,
             Self {
