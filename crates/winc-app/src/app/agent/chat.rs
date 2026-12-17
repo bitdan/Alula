@@ -26,6 +26,7 @@ mod panel;
 mod paste;
 mod plan;
 mod question;
+pub(crate) mod refs;
 mod saved;
 mod select;
 mod session;
@@ -553,6 +554,10 @@ impl App {
 
     /// 把 Agent 的一个事件交给会话，再做它要窗口做的事。
     fn agent_chat_event(&mut self, event: Event) {
+        // 改过文件、一轮结束：回答里说的文件可能刚建出来。
+        if matches!(event, Event::Files(_) | Event::TurnDone { .. }) {
+            self.agent.view.refs.forget_missing();
+        }
         for effect in self.agent.chat.apply(event) {
             match effect {
                 Effect::Flash(message) => self.flash(message),
@@ -597,6 +602,7 @@ impl App {
             self.agent.chat.stop();
         }
         self.update_agent_mention();
+        self.poll_agent_refs();
     }
 
     /// 滚轮在聊天面板上时滚动对话，返回是否处理了。

@@ -163,6 +163,9 @@ impl App {
         self.end_stale_text_drag();
         let (text_drag, dropped) = (self.pointer.drag, self.text_drop());
         self.pointer.drag = Drag::None;
+        if button == MouseButton::Left && text_drag == Drag::AgentText {
+            self.release_agent_text();
+        }
         if let Drag::MoveText { at, .. } = text_drag {
             self.release_text_drag(at, dropped);
         }

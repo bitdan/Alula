@@ -33,6 +33,7 @@ mod status;
 
 use markdown::{CELL_PAD, Row, RowKind, Sizes, Span, Style};
 
+use crate::app::agent::chat::refs::SeenRef;
 use crate::app::agent::chat::{ChatPoint, ChatRun, ChatView, chars_in};
 
 /// 第 `entry` 段排好了几行（还没排过时为 `None`）。
@@ -81,11 +82,47 @@ pub(crate) fn selection_text(view: &ChatView, from: ChatPoint, to: ChatPoint) ->
     out.trim_end().to_owned()
 }
 
-/// 画一行字时记下的东西：第几段、选区、记到哪里。
+/// 画对话时记下的东西：各行字和各处引用的位置。
+#[derive(Default)]
+struct Drawn {
+    runs: Vec<ChatRun>,
+    refs: Vec<SeenRef>,
+}
+
+impl Drawn {
+    /// 画一段字，返回它的右端：是引用时记下位置，点得动的用链接的颜色。
+    fn span(
+        &mut self,
+        app: &App,
+        frame: &mut Frame<'_>,
+        (span, size): (&Span, f32),
+        (x, base): (f32, f32),
+        (row, clip): (Rect, Rect),
+    ) -> f32 {
+        let p = &*app.palette;
+        let opens = (span.link.as_deref()).is_some_and(|link| app.agent.view.refs.opens(link));
+        let color = match span.style {
+            _ if opens => p.accent,
+            // 打不开的链接和正文一样。
+            Style::Link => p.text,
+            style => span_color(p, style),
+        };
+        let font = markdown::font(span.style, size);
+        let end = frame.text(font, (x, base), &span.text, color, clip);
+        if let Some(link) = &span.link
+            && let Some(seen) = visible(Rect::new(x, row.y, end - x, row.h), clip)
+        {
+            self.refs.push((seen, link.clone()));
+        }
+        end
+    }
+}
+
+/// 画一行字时用的：第几段、选区、记到哪里。
 struct Pick<'a> {
     entry: usize,
     sel: Option<(ChatPoint, ChatPoint)>,
-    runs: &'a mut Vec<ChatRun>,
+    drawn: &'a mut Drawn,
 }
 
 impl Pick<'_> {
@@ -104,7 +141,7 @@ impl Pick<'_> {
             let band = Rect::new(left, rect.y, edges[e - 1] - left, rect.h);
             frame.rect_clipped(band, 2.0, app.palette.selection, clip);
         }
-        self.runs.push(ChatRun {
+        self.drawn.runs.push(ChatRun {
             entry: self.entry,
             row,
             rect,
@@ -1198,6 +1235,7 @@ fn draw_transcript(
     let width = area.w - 2.0 * PAD;
     let busy = app.agent.chat.busy();
     app.agent.view.runs.clear();
+    app.agent.view.seen_refs.clear();
     if app.agent.chat.entries.is_empty() {
         let text = t!("agent-chat-empty", agent = app.agent.chat.backend.name());
         let font = Font::ui(app.fonts.ui_small);
@@ -1263,7 +1301,7 @@ fn draw_transcript(
     }
     let scroll = view.scroll;
     let sel = view.sel;
-    let mut runs = Vec::new();
+    let mut drawn = Drawn::default();
 
     frame.within(area, |frame| {
         let small = Font::ui(app.fonts.ui_small);
@@ -1288,7 +1326,7 @@ fn draw_transcript(
                 let pick = Pick {
                     entry: i,
                     sel,
-                    runs: &mut runs,
+                    drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, (x, y + TOOL_H + 2.0), width, area, pick);
             } else if entry.kind == EntryKind::User {
@@ -1301,7 +1339,7 @@ fn draw_transcript(
                 let pick = Pick {
                     entry: i,
                     sel,
-                    runs: &mut runs,
+                    drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, inner, text_w, area, pick);
             } else if entry.kind == EntryKind::Proposal {
@@ -1315,14 +1353,14 @@ fn draw_transcript(
                 let pick = Pick {
                     entry: i,
                     sel,
-                    runs: &mut runs,
+                    drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, inner, width - 2.0 * BUBBLE, area, pick);
             } else {
                 let pick = Pick {
                     entry: i,
                     sel,
-                    runs: &mut runs,
+                    drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, (x, y), width, area, pick);
             }
@@ -1344,7 +1382,9 @@ fn draw_transcript(
     });
     app.agent.chat.entries = entries;
     app.agent.view.layout = cache;
-    app.agent.view.runs = runs;
+    app.agent.view.runs = drawn.runs;
+    app.agent.view.seen_refs = drawn.refs;
+    app.check_agent_refs();
 }
 
 /// 画排好的行，左上角在 (`x`, `y`)。
@@ -1393,7 +1433,7 @@ fn draw_rows(
                 edges,
                 clip,
             );
-            draw_table_row(app, frame, row, (x, y), (top, end), clip);
+            draw_table_row(app, frame, row, (x, y), (top, end), clip, pick.drawn);
             y += row.h;
             continue;
         }
@@ -1435,15 +1475,16 @@ fn draw_rows(
         }
         let mut cx = x + row.indent;
         for span in &row.spans {
-            let font = markdown::font(span.style, row.size);
-            let color = span_color(p, span.style);
             if span.style == Style::Code {
+                let font = markdown::font(span.style, row.size);
                 let w = frame.measure(font, &span.text);
                 let h = (row.size * 1.3).round();
                 let bg = Rect::new(cx - 2.0, (y + (row.h - h) / 2.0).round(), w + 4.0, h);
                 frame.rounded(bg, 3.0, p.hover);
             }
-            cx = frame.text(font, (cx, base), &span.text, color, clip);
+            let line = Rect::new(x, y, width, row.h);
+            let at = (cx, base);
+            cx = (pick.drawn).span(app, frame, (span, row.size), at, (line, clip));
         }
         y += row.h;
     }
@@ -1457,6 +1498,7 @@ fn draw_table_row(
     (x, y): (f32, f32),
     (top, end): (bool, bool),
     clip: Rect,
+    drawn: &mut Drawn,
 ) {
     let p = &*app.palette;
     let Some(last) = row.cells.last() else {
@@ -1479,9 +1521,9 @@ fn draw_table_row(
         let cell_clip = Rect::new(x + cell.x, y, cell.w - CELL_PAD / 2.0, row.h).intersect(clip);
         let mut cx = x + cell.x + CELL_PAD;
         for span in &cell.spans {
-            let font = markdown::font(span.style, row.size);
-            let color = span_color(p, span.style);
-            cx = frame.text(font, (cx, base), &span.text, color, cell_clip);
+            let at = (cx, base);
+            let bounds = (Rect::new(x, y, w, row.h), cell_clip);
+            cx = drawn.span(app, frame, (span, row.size), at, bounds);
         }
     }
 }

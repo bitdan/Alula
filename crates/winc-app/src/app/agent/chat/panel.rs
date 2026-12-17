@@ -60,6 +60,10 @@ pub(crate) struct ChatView {
     pub sel: Option<(ChatPoint, ChatPoint)>,
     /// 上一帧画出来的各行字（按位置找字用）。
     pub runs: Vec<ChatRun>,
+    /// 上一帧画出来的文件引用和网址，包括打不开的。
+    pub seen_refs: Vec<super::refs::SeenRef>,
+    /// 查过的文件引用。
+    pub refs: super::refs::Refs,
     /// 折好的行的缓存，归绘制代码管。
     pub layout: crate::view::agent_chat::LayoutCache,
     /// 会话菜单开着时本目录的记录，打开菜单时读出来。
@@ -95,6 +99,8 @@ impl Default for ChatView {
             sessions: None,
             sel: None,
             runs: Vec::new(),
+            seen_refs: Vec::new(),
+            refs: Default::default(),
             layout: Default::default(),
             records: Vec::new(),
             switches: Vec::new(),

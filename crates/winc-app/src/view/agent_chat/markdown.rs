@@ -5,8 +5,12 @@
 //! 不像标准 Markdown 那样并成一段：回答里的换行多半是有意的。回答还在生成时，没有收尾的代码块
 //! 照样按代码显示。
 
+use std::sync::Arc;
+
 use cpui_render::Font;
 use winc_syntax::TokenKind;
+
+use crate::app::agent::chat::refs::{self, Reference};
 
 /// 一段文字的样式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +47,20 @@ impl Style {
 pub(crate) struct Span {
     pub text: String,
     pub style: Style,
+    /// 指向的网址或文件；文件在不在、点不点得动要到绘制时才知道。
+    pub link: Option<Arc<Reference>>,
+}
+
+/// 接在一行的末尾：样式和指向都相同时并进前一段。
+fn push_span(spans: &mut Vec<Span>, text: &str, style: Style, link: Option<&Arc<Reference>>) {
+    match spans.last_mut() {
+        Some(last) if last.style == style && last.link.as_ref() == link => last.text.push_str(text),
+        _ => spans.push(Span {
+            text: text.to_owned(),
+            style,
+            link: link.cloned(),
+        }),
+    }
 }
 
 /// 一行的种类。
@@ -329,16 +347,15 @@ fn list_item(line: &str) -> Option<(String, &str)> {
 /// 行内的粗体、斜体、行内代码和链接。没有收尾的记号按原样显示。
 pub(crate) fn inline(text: &str, base: Style) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
-    let mut push = |text: &str, style: Style| {
-        if text.is_empty() {
-            return;
+    let mut push = |text: &str, style: Style, link: Option<Reference>| {
+        if !text.is_empty() {
+            push_span(&mut spans, text, style, link.map(Arc::new).as_ref());
         }
-        match spans.last_mut() {
-            Some(last) if last.style == style => last.text.push_str(text),
-            _ => spans.push(Span {
-                text: text.to_owned(),
-                style,
-            }),
+    };
+    // 正文里直接写的路径和网址。
+    let words = |text, style, push: &mut dyn FnMut(&str, Style, Option<Reference>)| {
+        for (word, link) in refs::words(text) {
+            push(word, style, link);
         }
     };
     let mut rest = text;
@@ -346,22 +363,22 @@ pub(crate) fn inline(text: &str, base: Style) -> Vec<Span> {
         // 下一个记号的位置。
         let next = rest.find(['`', '*', '[']);
         let Some(at) = next else {
-            push(rest, base);
+            words(rest, base, &mut push);
             break;
         };
-        push(&rest[..at], base);
+        words(&rest[..at], base, &mut push);
         let tail = &rest[at..];
         if let Some(body) = tail.strip_prefix('`')
             && let Some(end) = body.find('`')
         {
-            push(&body[..end], Style::Code);
+            push(&body[..end], Style::Code, refs::parse_file(&body[..end]));
             rest = &body[end + 1..];
         } else if let Some(body) = tail.strip_prefix("**")
             && let Some(end) = body.find("**")
             && end > 0
         {
             for span in inline(&body[..end], Style::Bold) {
-                push(&span.text, span.style);
+                push(&span.text, span.style, span.link.as_deref().cloned());
             }
             rest = &body[end + 2..];
         } else if let Some(body) = tail.strip_prefix('*')
@@ -369,17 +386,18 @@ pub(crate) fn inline(text: &str, base: Style) -> Vec<Span> {
             && let Some(end) = body.find('*')
             && end > 0
         {
-            push(&body[..end], Style::Italic);
+            words(&body[..end], Style::Italic, &mut push);
             rest = &body[end + 1..];
         } else if let Some(body) = tail.strip_prefix('[')
             && let Some(close) = body.find("](")
             && let Some(end) = body[close + 2..].find(')')
         {
-            push(&body[..close], Style::Link);
+            let target = refs::parse_link(&body[close + 2..close + 2 + end]);
+            push(&body[..close], Style::Link, target);
             rest = &body[close + 2 + end + 1..];
         } else {
             let one = tail.chars().next().map_or(1, char::len_utf8);
-            push(&tail[..one], base);
+            push(&tail[..one], base, None);
             rest = &tail[one..];
         }
     }
@@ -512,6 +530,7 @@ pub(crate) fn plain(
         let spans = vec![Span {
             text: line.to_owned(),
             style,
+            link: None,
         }];
         wrap_into(
             &mut rows,
@@ -569,6 +588,7 @@ fn code_text(
         let spans = vec![Span {
             text: line.to_owned(),
             style,
+            link: None,
         }];
         let kind = RowKind::Code {
             first: false,
@@ -763,6 +783,7 @@ fn token_span(chars: &[char], kind: TokenKind) -> Span {
     Span {
         text: chars.iter().collect(),
         style: Style::Token(kind),
+        link: None,
     }
 }
 
@@ -813,13 +834,6 @@ fn wrap_into(
         cells: Vec::new(),
         soft,
     };
-    let push_piece = |row: &mut Vec<Span>, text: &str, style: Style| match row.last_mut() {
-        Some(last) if last.style == style => last.text.push_str(text),
-        _ => row.push(Span {
-            text: text.to_owned(),
-            style,
-        }),
-    };
     for span in spans {
         let f = font(span.style, size);
         for piece in pieces(&span.text) {
@@ -847,12 +861,12 @@ fn wrap_into(
                         rows.push(new_row(std::mem::take(&mut row), marker.take(), soft));
                         w = 0.0;
                     }
-                    push_piece(&mut row, s, span.style);
+                    push_span(&mut row, s, span.style, span.link.as_ref());
                     w += cw;
                 }
                 pw = 0.0;
             } else {
-                push_piece(&mut row, piece, span.style);
+                push_span(&mut row, piece, span.style, span.link.as_ref());
             }
             w += pw;
         }
