@@ -595,6 +595,31 @@ fn inline_review_tracks_a_turn_and_reports_findings() {
     assert!(!s.busy());
 }
 
+/// 真实的 codex 0.178：审查里又开一轮内层的，只通知它开始，结束的是外层。
+#[test]
+fn the_inner_turn_of_a_review_does_not_hide_its_end() {
+    let inner = r#"{"method":"turn/started","params":{"turn":{"id":"inner"}}}"#;
+    let reply = r#"{"id":4,"result":{"turn":{"id":"review"}}}"#;
+    let done =
+        r#"{"method":"turn/completed","params":{"turn":{"id":"review","status":"completed"}}}"#;
+    for lines in [
+        [reply, inner, done],
+        [inner, reply, done],
+        [inner, done, reply],
+    ] {
+        let mut s = opened();
+        ready(&mut s);
+        assert!(s.review().is_some());
+        let events: Vec<Event> = (lines.iter()).flat_map(|l| s.handle(l).events).collect();
+        assert!(!s.busy(), "{lines:?}");
+        let ended = |e: &&Event| matches!(e, Event::TurnDone { .. });
+        assert_eq!(events.iter().filter(ended).count(), 1, "{lines:?}");
+        // 之后的普通一轮照常。
+        s.handle(r#"{"method":"turn/started","params":{"turn":{"id":"next"}}}"#);
+        assert_eq!(s.turn.as_deref(), Some("next"));
+    }
+}
+
 #[test]
 fn manual_compaction_accepts_both_completion_formats() {
     let mut s = opened();

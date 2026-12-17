@@ -100,6 +100,8 @@ pub(crate) struct Session {
     pending: HashMap<u64, Pending>,
     thread: Option<String>,
     turn: Option<String>,
+    /// 正在审查的那一轮。审查时服务端还会开一轮内层的，只通知它开始，结束只通知外层这一轮。
+    review_turn: Option<String>,
     /// 请求已经发出，但还没有轮次编号。停止操作等编号到达后补发。
     interrupt_on_start: bool,
     /// 启动时的实际审批策略、沙箱。turn/start 设置会延续到后续轮次。
@@ -393,6 +395,7 @@ impl Session {
                     .and_then(|t| t.get("id"))
                     .and_then(Json::as_str)
                 {
+                    self.review_turn = Some(id.to_owned());
                     self.started(id, out);
                 } else if self.turn.is_none() {
                     self.interrupt_on_start = false;
@@ -488,7 +491,10 @@ impl Session {
             }
             "turn/started" => {
                 let turn = params.get("turn").and_then(|t| t.get("id"));
-                if let Some(id) = turn.and_then(Json::as_str) {
+                // 审查的内层一轮不能顶掉外层的编号，否则等不到它结束；答复还没到时也先不认。
+                let reviewing = self.review_turn.is_some()
+                    || (self.pending.values()).any(|p| matches!(p, Pending::Review));
+                if let Some(id) = turn.and_then(Json::as_str).filter(|_| !reviewing) {
                     self.started(id, out);
                 }
                 out.events.push(Event::TurnStarted);
@@ -511,6 +517,7 @@ impl Session {
                 self.changes.clear();
                 out.send.extend(self.clear_turn_requests());
                 self.turn = None;
+                self.review_turn = None;
                 let turn = params.get("turn").unwrap_or(&Json::Null);
                 let status = turn.get("status").and_then(Json::as_str).unwrap_or("");
                 let error = turn.get("error").and_then(|e| e.get("message"));
