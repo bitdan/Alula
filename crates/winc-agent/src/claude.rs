@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 
 use winc_config::Json;
 
+mod context;
 mod history;
 pub(crate) mod image;
 mod notes;
@@ -90,6 +91,7 @@ const DETAIL_LIMIT: usize = 120;
 pub(crate) struct Session {
     busy: bool,
     next_id: u64,
+    usage: context::Requests,
     /// 调用过的工具：编号 → （工具名，参数），工具的结果只带编号。
     tools: HashMap<String, (String, Json)>,
     /// 等待答复的权限请求：编号 → 参数（允许时原样交回）和 Claude 建议的允许规则（「总是允许」时
@@ -256,6 +258,10 @@ impl Protocol for Session {
         vec![self.control_request("", request)]
     }
 
+    fn request_context_usage(&mut self) -> Option<String> {
+        self.usage_request()
+    }
+
     /// Claude Code 里压缩就是一条斜杠命令，单独算一轮。
     fn compact_context(&mut self) -> Option<String> {
         if self.busy {
@@ -386,7 +392,7 @@ impl Protocol for Session {
                 }
             }
             "control_request" => self.control(&message, &mut out),
-            "control_response" => answered(message.get("response"), &mut out),
+            "control_response" => self.control_answer(message.get("response"), &mut out),
             "result" => {
                 self.busy = false;
                 self.in_text = false;
@@ -410,6 +416,7 @@ impl Protocol for Session {
             }
             _ => {}
         }
+        self.refresh_usage(&mut out);
         out
     }
 }

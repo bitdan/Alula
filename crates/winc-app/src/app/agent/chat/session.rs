@@ -86,6 +86,8 @@ pub(crate) struct Session {
     pub saved_loaded: bool,
     /// 这段对话的会话编号：会话停下后再提问时续上它。
     pub session: Option<String>,
+    /// 这个会话最近一次上报的上下文用量。
+    pub context: Option<Box<winc_agent::chat::ContextUsage>>,
     /// Agent 说的现在的权限模式。
     pub agent_mode: Option<String>,
     /// Agent 说的现在的思考强度。
@@ -137,6 +139,7 @@ impl Default for Session {
             models_fresh: false,
             saved_loaded: false,
             session: None,
+            context: None,
             agent_mode: None,
             agent_effort: None,
             commands: None,
@@ -272,6 +275,7 @@ impl Session {
             agent.done.get_or_insert(false);
         }
         self.chat = None;
+        self.context = None;
         self.options = Default::default();
         if self.dynamic_options() {
             self.commands = None;
@@ -317,6 +321,7 @@ impl Session {
             self.thought();
         }
         match event {
+            Event::Context(usage) => self.context = Some(usage),
             Event::SessionOptions(options) => {
                 self.install_options(*options);
                 effects.push(Effect::ModelsChanged);
@@ -494,6 +499,9 @@ impl Session {
                 let old = (self.session.replace(id.clone()))
                     .or_else(|| self.flow.resume.clone())
                     .filter(|old| *old != id);
+                if old.is_some() {
+                    self.context = None;
+                }
                 // 预先启动、还没问过问题的会话不记：Codex 要等第一个问题才把会话写进文件，
                 // 记下来以后续不上。问过以后这一轮结束时再记。
                 let asked = self.entries.iter().any(|e| e.kind == EntryKind::User);

@@ -20,8 +20,10 @@ use std::thread;
 use winc_config::Json;
 
 mod capabilities;
+pub mod context;
 pub use crate::acp::{Choice, SessionOptions};
 pub use capabilities::Capability;
+pub use context::ContextUsage;
 
 /// 能对话的 Agent。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -474,6 +476,8 @@ pub enum Event {
     IncompatibleSession,
     /// 协议消息超过读取上限。
     MessageTooLarge,
+    /// 当前会话的上下文用量。
+    Context(Box<ContextUsage>),
 }
 
 /// 计划里的一步。
@@ -574,6 +578,10 @@ pub(crate) trait Protocol: Send {
     }
     /// 打断正在进行的一轮。
     fn interrupt(&mut self) -> Vec<String>;
+    /// 主动查询上下文用量；由服务端推送的协议无须查询。
+    fn request_context_usage(&mut self) -> Option<String> {
+        None
+    }
     fn compact_context(&mut self) -> Option<String> {
         None
     }
@@ -768,6 +776,14 @@ impl Chat {
     pub fn ask(&self, input: Vec<Input>) {
         let send = self.shared.protocol().ask(input);
         self.shared.send(send);
+    }
+
+    /// 请求最新的上下文用量，结果见 [`Event::Context`]。
+    pub fn request_context_usage(&self) {
+        let line = self.shared.protocol().request_context_usage();
+        if let Some(line) = line {
+            self.shared.send(vec![line]);
+        }
     }
 
     /// 压缩上下文，返回是否发出了；正在回答时不发。

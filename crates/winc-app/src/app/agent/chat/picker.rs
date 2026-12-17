@@ -109,12 +109,17 @@ impl App {
         self.request_redraw();
     }
 
-    /// 会话菜单上滚动了 `dy`；鼠标不在菜单上时返回假。
-    pub(super) fn scroll_agent_sessions(&mut self, (x, y): (f32, f32), dy: f32) -> bool {
+    /// 会话或上下文菜单上滚动了 `dy`；鼠标不在菜单上时返回假。
+    pub(super) fn scroll_agent_menu(&mut self, (x, y): (f32, f32), dy: f32) -> bool {
         let over = (self.agent.view.hits.iter())
             .any(|(rect, hit)| *hit == ChatHit::MenuBody && rect.contains(x, y));
         if over {
-            let scroll = &self.agent.view.picker.scroll;
+            let view = &self.agent.view;
+            let scroll = match view.menu.as_ref().map(|m| m.kind) {
+                Some(MenuKind::Context) => &view.context.scroll,
+                Some(MenuKind::Sessions) => &view.picker.scroll,
+                _ => return false,
+            };
             scroll.set((scroll.get() + dy).max(0.0));
             self.request_redraw();
         }

@@ -11,7 +11,9 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
     matches!(
         hit,
         ChatHit::New
-            | ChatHit::Menu(MenuKind::More | MenuKind::Sessions | MenuKind::Add)
+            | ChatHit::Menu(
+                MenuKind::More | MenuKind::Sessions | MenuKind::Add | MenuKind::Context
+            )
             | ChatHit::Send
             | ChatHit::Detach(_)
             | ChatHit::DismissLive
@@ -28,6 +30,7 @@ impl App {
             ChatHit::New => t!("agent-chat-tip-new").to_owned(),
             ChatHit::Menu(MenuKind::Sessions) => t!("agent-chat-tip-sessions").to_owned(),
             ChatHit::Menu(MenuKind::Add) => t!("agent-chat-tip-add").to_owned(),
+            ChatHit::Menu(MenuKind::Context) => t!("agent-context-title").to_owned(),
             ChatHit::Menu(_) => t!("agent-chat-tip-more").to_owned(),
             // 回答中这个按钮是停止。
             ChatHit::Send if chat.busy() => format!("{} (Esc)", t!("agent-chat-tip-stop")),

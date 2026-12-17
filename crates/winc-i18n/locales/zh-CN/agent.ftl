@@ -338,3 +338,21 @@ agent-turn-file-title = { $name }（本轮改动）
 agent-turn-none = Agent 这一轮还没有改文件
 agent-turn-no-next = 后面没有 Agent 的改动了
 agent-turn-no-previous = 前面没有 Agent 的改动了
+
+## 上下文
+agent-context-title = 上下文
+agent-context-used = 已使用 { $percent }%
+agent-context-count = 已使用
+agent-context-prompt = 系统提示
+agent-context-tools = 系统工具
+agent-context-mcp = MCP 工具
+agent-context-instructions = MCP 服务器说明
+agent-context-agents = 自定义智能体
+agent-context-memory = 记忆文件
+agent-context-skills = Skills
+agent-context-messages = 消息
+agent-context-buffer = 自动压缩预留
+agent-context-free = 可用空间
+agent-context-deferred = { $name }（延迟加载）
+agent-context-remaining = 距自动压缩还剩 { $tokens }
+agent-context-compact = 压缩会话

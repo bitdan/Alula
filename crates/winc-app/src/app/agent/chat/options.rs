@@ -36,6 +36,8 @@ pub(crate) enum MenuKind {
     Add,
     /// 输入框下面的「当前目录 / 新工作树」，见 `tasks::new`。
     Place,
+    /// 上下文用量和压缩。
+    Context,
 }
 
 /// 菜单里的一项。
@@ -240,6 +242,9 @@ impl App {
             {
                 self.start_agent_chat(None);
             }
+            if kind == MenuKind::Context {
+                self.open_context_panel();
+            }
             if kind == MenuKind::Sessions {
                 self.agent.view.picker.reset();
                 self.load_agent_records();
@@ -401,6 +406,7 @@ impl App {
             ),
             MenuKind::Add => (super::add::add_items(), String::new()),
             MenuKind::Place => (self.agent_place_items(), String::new()),
+            MenuKind::Context => (Vec::new(), String::new()),
         }
     }
 
@@ -520,6 +526,7 @@ impl App {
                 self.pick_add_item(index);
                 return;
             }
+            MenuKind::Context => return,
             MenuKind::Place => {
                 self.agent.view.new_worktree = index == 1;
                 self.set_focus(crate::app::Focus::AgentInput);

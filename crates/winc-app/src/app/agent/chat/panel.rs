@@ -55,6 +55,8 @@ pub(crate) struct ChatView {
     pub confirm_discard: bool,
     /// 会话菜单的滚动、范围和「更多」。
     pub picker: super::picker::Picker,
+    /// 上下文面板的滚动和展开状态。
+    pub context: super::context::Panel,
     /// 对话里选中的字：（起点，拖到的地方）。
     pub sel: Option<(ChatPoint, ChatPoint)>,
     /// 上一帧画出来的各行字（按位置找字用）。
@@ -96,6 +98,7 @@ impl Default for ChatView {
             strip: None,
             confirm_discard: false,
             picker: Default::default(),
+            context: Default::default(),
             sel: None,
             runs: Vec::new(),
             seen_refs: Vec::new(),
@@ -132,6 +135,7 @@ impl ChatView {
 
     /// 换了一段对话：收起属于上一段的列表和确认。
     pub(super) fn forget_conversation(&mut self) {
+        self.menu = None;
         self.strip = None;
         self.confirm_discard = false;
     }

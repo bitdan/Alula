@@ -161,6 +161,7 @@ impl Session {
         self.plan.clear();
         self.agents.clear();
         self.session = None;
+        self.context = None;
     }
 
     pub(super) fn propose(&mut self, id: &str, text: &str, done: bool) {

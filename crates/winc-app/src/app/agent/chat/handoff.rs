@@ -118,12 +118,10 @@ impl App {
         let chat = &self.agent.chat;
         match action {
             MoreAction::Export => self.export_agent_chat(),
-            MoreAction::Review | MoreAction::Compact if !chat.busy() => {
+            MoreAction::Compact => self.compact_agent_chat(),
+            MoreAction::Review if !chat.busy() => {
                 if let Some(session) = &chat.chat {
-                    match action {
-                        MoreAction::Review => session.review(),
-                        _ => session.compact_context(),
-                    };
+                    session.review();
                 }
             }
             MoreAction::Carry(to) => self.carry_agent_chat(to),

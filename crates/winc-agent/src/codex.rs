@@ -471,6 +471,11 @@ impl Session {
             | "model/rerouted"
             | "mcpServer/startupStatus/updated" => self.hint(method, params, out),
             "thread/compacted" => self.compacted(params, out),
+            "thread/tokenUsage/updated" if self.thread.is_some() && text("threadId").is_some() => {
+                if let Some(usage) = crate::chat::ContextUsage::codex(params) {
+                    out.events.push(Event::Context(Box::new(usage)));
+                }
+            }
             "item/plan/delta" => {
                 if let (Some(id), Some(delta)) = (text("itemId"), text("delta")) {
                     out.events.push(Event::Proposal {

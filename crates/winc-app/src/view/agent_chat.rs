@@ -28,6 +28,7 @@ const INPUT_ROWS: f32 = 12.0;
 /// 按钮的高度。
 const BUTTON_H: f32 = 22.0;
 
+mod context;
 mod markdown;
 mod sessions;
 mod side;
@@ -460,7 +461,9 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     // `@文件` 补全盖在输入框上方，点击先算它。
     let mut popup = Vec::new();
     draw_mention(app, frame, (area, input.y - 4.0), &mut popup);
-    if !sessions::draw(app, frame, area, &hits, &mut popup) {
+    if !sessions::draw(app, frame, area, &hits, &mut popup)
+        && !context::draw(app, frame, area, &hits, &mut popup)
+    {
         draw_menu(app, frame, area, &mut popup);
     }
     popup.append(&mut hits);
@@ -692,6 +695,7 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     let total: f32 = labels.iter().map(|(_, _, w)| w + 2.0).sum();
     let mut x = (bar.right() - total).max(bar.x);
     // 左边：在当前目录还是新工作树里做（见 `tasks::new`），只在会话还没开始时有。
+    let mut left = bar.x;
     if app.agent_task_place_shown() {
         let worktree = app.agent.view.new_worktree;
         let label = if worktree {
@@ -720,8 +724,10 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
             };
             crate::icons::chevron(frame, arrow, 7.0, direction, p.text_dim, bar);
             hits.push((rect, ChatHit::Menu(MenuKind::Place)));
+            left = rect.right() + 2.0;
         }
     }
+    context::button(app, frame, Rect::new(left, y, x - left, h), hits);
     for (kind, label, w) in labels {
         let rect = Rect::new(x, y, w, h);
         let open = app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind);

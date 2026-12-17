@@ -14,6 +14,7 @@ mod acp;
 mod activity;
 mod add;
 mod attach;
+mod context;
 mod flow;
 mod footer;
 mod handoff;
@@ -166,6 +167,10 @@ pub(crate) enum ChatHit {
     SessionScope,
     /// 会话菜单上别的地方：点了没有反应。
     MenuBody,
+    /// 展开或收起上下文用量的一组明细。
+    ContextGroup(usize),
+    /// 压缩当前会话。
+    Compact,
 }
 
 impl App {
@@ -358,6 +363,8 @@ impl App {
             ChatHit::Pick(index) => self.pick_agent_menu(index),
             ChatHit::SessionScope => self.toggle_agent_session_scope(),
             ChatHit::MenuBody => {}
+            ChatHit::ContextGroup(index) => self.toggle_context_group(index),
+            ChatHit::Compact => self.compact_agent_chat(),
             ChatHit::SubPick(index) => self.pick_agent_submenu(index),
             ChatHit::Send if self.agent.chat.busy() => self.stop_agent(),
             ChatHit::Send | ChatHit::Queue => self.send_agent_input(false),
@@ -630,6 +637,16 @@ impl App {
         if !self.agent_chat_shown() || !self.agent.view.area.contains(x, y) {
             return false;
         }
+        let dy = match delta {
+            winit::event::MouseScrollDelta::LineDelta(_, lines) => -lines * 3.0 * 20.0,
+            winit::event::MouseScrollDelta::PixelDelta(p) => {
+                let scale = (self.frame.renderer.as_ref()).map_or(1.0, |r| r.scale());
+                -(p.y as f32) / scale
+            }
+        };
+        if self.scroll_agent_menu((x, y), dy) {
+            return true;
+        }
         // 补全列表上滚动的是列表。
         let on_list = (self.agent.view.hits.iter())
             .any(|(rect, hit)| matches!(hit, ChatHit::Mention(_)) && rect.contains(x, y));
@@ -640,16 +657,6 @@ impl App {
             };
             mention.scroll(rows);
             self.request_redraw();
-            return true;
-        }
-        let dy = match delta {
-            winit::event::MouseScrollDelta::LineDelta(_, lines) => -lines * 3.0 * 20.0,
-            winit::event::MouseScrollDelta::PixelDelta(p) => {
-                let scale = (self.frame.renderer.as_ref()).map_or(1.0, |r| r.scale());
-                -(p.y as f32) / scale
-            }
-        };
-        if self.scroll_agent_sessions((x, y), dy) {
             return true;
         }
         let view = &mut self.agent.view;
@@ -699,6 +706,8 @@ impl App {
                     | ChatHit::SubPick(_)
                     | ChatHit::Menu(_)
                     | ChatHit::SessionScope
+                    | ChatHit::ContextGroup(_)
+                    | ChatHit::Compact
                     | ChatHit::MenuBody
             )
         ) && self.close_agent_menu()

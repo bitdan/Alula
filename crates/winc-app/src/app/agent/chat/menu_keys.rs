@@ -31,6 +31,9 @@ impl App {
         let Some(menu) = self.agent.view.menu.as_mut() else {
             return false;
         };
+        if menu.kind == super::MenuKind::Context {
+            return self.context_panel_key(key);
+        }
         // 二级菜单开着且键盘在里面时，键作用于它。
         let in_sub = menu.sub.as_ref().is_some_and(|s| s.cursor.is_some());
         match key {

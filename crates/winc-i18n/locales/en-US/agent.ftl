@@ -356,3 +356,21 @@ agent-turn-file-title = { $name } (this turn)
 agent-turn-none = The Agent has not changed any files in this turn
 agent-turn-no-next = No more Agent changes below
 agent-turn-no-previous = No more Agent changes above
+
+## Context
+agent-context-title = Context
+agent-context-used = { $percent }% used
+agent-context-count = Tokens used
+agent-context-prompt = System prompt
+agent-context-tools = System tools
+agent-context-mcp = MCP tools
+agent-context-instructions = MCP server instructions
+agent-context-agents = Custom agents
+agent-context-memory = Memory files
+agent-context-skills = Skills
+agent-context-messages = Messages
+agent-context-buffer = Autocompact buffer
+agent-context-free = Free space
+agent-context-deferred = { $name } (deferred)
+agent-context-remaining = { $tokens } until auto-compaction
+agent-context-compact = Compact conversation
