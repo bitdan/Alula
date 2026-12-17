@@ -120,6 +120,18 @@ impl Winc {
                     }
                 }
             }
+            TaskAction::Resume { record, since } => {
+                let dir = std::path::PathBuf::from(&record.dir);
+                let slot = (self.windows.iter_mut()).find(|slot| slot.app.shows_agent_dir(&dir));
+                match slot {
+                    Some(slot) => slot.app.resume_agent_record(&record),
+                    None if since.elapsed() < COMPARE_WAIT => {
+                        let action = TaskAction::Resume { record, since };
+                        self.shared.agents.borrow_mut().push_action(action);
+                    }
+                    None => {}
+                }
+            }
             TaskAction::Compare { dir, base, since } => {
                 let mut windows = self.windows.iter_mut();
                 let slot = windows.find(|slot| slot.app.can_compare_agent_task(&dir));

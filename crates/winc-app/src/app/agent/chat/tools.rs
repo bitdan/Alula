@@ -198,23 +198,42 @@ impl Session {
             let path = self.dir.join(&change.path);
             let (added, deleted) = counts(&change.diff);
             self.record_change(&path, change, (added, deleted));
-            let verb = match change.kind.as_str() {
-                "add" => t!("agent-chat-tool-add"),
-                "delete" => t!("agent-chat-tool-delete"),
-                _ => t!("agent-chat-tool-update"),
-            };
-            let name = self.display_path(&path);
-            self.push_tool(Tool {
-                title: format!("{verb} {name}"),
-                result: format!("+{added} −{deleted}"),
-                ok: true,
-                detail: clip_lines(&change.diff),
-                diff: true,
-                file: Some(path),
-                open: false,
-                thinking: false,
-            });
+            self.push_change(path, change, (added, deleted), true);
         }
+    }
+
+    /// 续上的会话以前改过的文件：只显示，不算这次的改动，也没有原文可以比较。
+    pub(super) fn past_files(&mut self, changes: &[FileChange]) {
+        for change in changes {
+            let path = self.dir.join(&change.path);
+            self.push_change(path, change, counts(&change.diff), false);
+        }
+    }
+
+    /// 改了一个文件的块；`compare` 时带「差异」按钮。
+    fn push_change(
+        &mut self,
+        path: PathBuf,
+        change: &FileChange,
+        (added, deleted): (usize, usize),
+        compare: bool,
+    ) {
+        let verb = match change.kind.as_str() {
+            "add" => t!("agent-chat-tool-add"),
+            "delete" => t!("agent-chat-tool-delete"),
+            _ => t!("agent-chat-tool-update"),
+        };
+        let name = self.display_path(&path);
+        self.push_tool(Tool {
+            title: format!("{verb} {name}"),
+            result: format!("+{added} −{deleted}"),
+            ok: true,
+            detail: clip_lines(&change.diff),
+            diff: true,
+            file: compare.then_some(path),
+            open: false,
+            thinking: false,
+        });
     }
 
     /// 写在界面上的路径：工作目录里的写相对路径。

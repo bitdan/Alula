@@ -13,7 +13,7 @@ use std::time::Instant;
 use winc_agent::chat::{ApprovalKind, Backend, Decision};
 use winc_i18n::t;
 
-use super::chat::{EntryKind, Session, approval_text};
+use super::chat::{EntryKind, Record, Session, approval_text};
 use super::hub::AgentHub;
 use crate::app::lifecycle::notice::NoticeKind;
 use crate::app::{App, NoticeAction};
@@ -111,6 +111,7 @@ impl Session {
             branch: self.task.as_ref().map(|t| t.branch.clone()),
             base: self.task.as_ref().map(|t| t.base.clone()),
             backend: self.backend,
+            session: self.session.clone(),
             state: self.task_state(),
             since: self.turn_started(),
             touched: self.touched,
@@ -133,6 +134,8 @@ pub(crate) struct TaskRow {
     /// 工作树任务从哪个分支建的；从分离的提交建的是 `HEAD`。
     pub base: Option<String>,
     pub backend: Backend,
+    /// Agent 的会话编号。
+    pub session: Option<String>,
     pub state: TaskState,
     /// 这一轮从什么时候开始的（运行中时）。
     pub since: Option<Instant>,
@@ -215,6 +218,8 @@ pub(crate) enum TaskAction {
     },
     /// 会话 `id` 改名；空的是改回第一个问题。
     Rename { id: u64, name: String },
+    /// 在开着它的目录的窗口里续上只有记录的会话 `record`；`since` 是什么时候点的。
+    Resume { record: Record, since: Instant },
 }
 
 impl AgentHub {
@@ -339,6 +344,10 @@ pub(crate) enum TaskHit {
     Answer(TaskRow, Decision),
     /// 终端里的 Agent：切到那个标签。
     Terminal(TermRow),
+    /// 「空闲」的标题：展开或收起这一组。
+    Idle,
+    /// 「历史会话」：打开会话菜单。
+    History,
 }
 
 /// 侧栏「任务」视图在一个窗口里的显示状态。
@@ -348,6 +357,8 @@ pub(crate) struct TasksView {
     pub hits: Vec<(cpui_render::Rect, TaskHit)>,
     /// 列表的滚动量（逻辑像素）。
     pub scroll: f32,
+    /// 「空闲」展开着；平时收着，免得盖过要处理的。
+    pub idle_open: bool,
     /// 上一帧列表的区域（滚轮用）。
     pub area: Option<cpui_render::Rect>,
 }
@@ -392,6 +403,10 @@ impl App {
             Some(TaskHit::Session(row)) => self.open_agent_task(&row),
             Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
             Some(TaskHit::Terminal(row)) => self.open_agent_terminal(&row),
+            Some(TaskHit::Idle) => {
+                self.agent.tasks.idle_open = !self.agent.tasks.idle_open;
+            }
+            Some(TaskHit::History) => self.open_agent_history(),
             None => return self.agent.tasks.area.is_some_and(|a| a.contains(x, y)),
         }
         self.request_redraw();
@@ -588,7 +603,7 @@ mod new;
 mod setup;
 
 pub use menu::TaskCommand;
-pub(crate) use menu::{COMPARE_WAIT, Removing};
+pub(crate) use menu::{COMPARE_WAIT, Removing, archive};
 pub(crate) use new::{Prep, Prepared, TaskInfo, wake_session};
 pub(crate) use setup::{SetupAnswer, SetupState};
 

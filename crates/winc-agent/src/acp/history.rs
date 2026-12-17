@@ -34,9 +34,11 @@ impl History {
                     Past::Assistant(value.into())
                 });
             }
-            "tool_call" => self.past.push(Past::Step(super::updates::tool_title(text(
-                update, "title",
-            )))),
+            "tool_call" => self.past.push(Past::Step {
+                text: super::updates::tool_title(text(update, "title")),
+                ok: true,
+                output: String::new(),
+            }),
             _ => {}
         }
     }

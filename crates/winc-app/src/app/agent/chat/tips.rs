@@ -11,9 +11,7 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
     matches!(
         hit,
         ChatHit::New
-            | ChatHit::Menu(
-                MenuKind::History | MenuKind::More | MenuKind::Sessions | MenuKind::Add
-            )
+            | ChatHit::Menu(MenuKind::More | MenuKind::Sessions | MenuKind::Add)
             | ChatHit::Send
             | ChatHit::Detach(_)
             | ChatHit::DismissLive
@@ -28,7 +26,6 @@ impl App {
         let rect = self.agent.view.hits.iter().find(|(_, h)| *h == hit)?.0;
         let text = match hit {
             ChatHit::New => t!("agent-chat-tip-new").to_owned(),
-            ChatHit::Menu(MenuKind::History) => t!("agent-chat-tip-history").to_owned(),
             ChatHit::Menu(MenuKind::Sessions) => t!("agent-chat-tip-sessions").to_owned(),
             ChatHit::Menu(MenuKind::Add) => t!("agent-chat-tip-add").to_owned(),
             ChatHit::Menu(_) => t!("agent-chat-tip-more").to_owned(),

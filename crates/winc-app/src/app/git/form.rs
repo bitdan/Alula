@@ -59,6 +59,8 @@ pub(crate) enum FormKind {
     RenameGroup(PathBuf),
     /// 为编号是参数的 Agent 会话起名字。
     RenameTask(u64),
+    /// 为只有记录的 Agent 会话起名字：Agent 和它的会话编号。
+    RenameSession(winc_agent::chat::Backend, String),
     /// 交互式变基。
     Rebase(Box<RebaseForm>),
     /// 连接远端主机：主机、端口，见 [`crate::app::remote`]。
@@ -125,7 +127,9 @@ impl FormKind {
             FormKind::LogPath => Some(QuestionView::log_path()),
             FormKind::AddRepository => Some(QuestionView::add_repository()),
             FormKind::RenameGroup(_) => Some(QuestionView::rename_group()),
-            FormKind::RenameTask(_) => Some(QuestionView::rename_task()),
+            FormKind::RenameTask(_) | FormKind::RenameSession(..) => {
+                Some(QuestionView::rename_task())
+            }
             FormKind::Worktree
             | FormKind::Branch { .. }
             | FormKind::Clone(_)
@@ -547,15 +551,17 @@ impl App {
                     dir: None,
                 }
             }
-            FormKind::RenameGroup(_) | FormKind::RenameTask(_) => FormPlan {
-                problem: None,
-                problem_in: None,
-                confirm: t!("workspace-group-rename-button"),
-                enabled: true,
-                base: String::new(),
-                base_enabled: false,
-                dir: None,
-            },
+            FormKind::RenameGroup(_) | FormKind::RenameTask(_) | FormKind::RenameSession(..) => {
+                FormPlan {
+                    problem: None,
+                    problem_in: None,
+                    confirm: t!("workspace-group-rename-button"),
+                    enabled: true,
+                    base: String::new(),
+                    base_enabled: false,
+                    dir: None,
+                }
+            }
             FormKind::AddRepository => FormPlan {
                 problem: None,
                 problem_in: None,
@@ -785,6 +791,13 @@ impl App {
             self.rename_agent_task(id, name);
             return;
         }
+        if let FormKind::RenameSession(backend, id) = &dialog.kind {
+            let (backend, id) = (*backend, id.clone());
+            let name = dialog.name.text().to_owned();
+            self.close_form_dialog();
+            self.rename_agent_record(backend, &id, &name);
+            return;
+        }
         if matches!(dialog.kind, FormKind::AddRepository) {
             let path = self.repository_input_path(dialog.name.text());
             self.close_form_dialog();
@@ -831,6 +844,7 @@ impl App {
             | FormKind::CompareRevision { .. }
             | FormKind::RenameGroup(_)
             | FormKind::RenameTask(_)
+            | FormKind::RenameSession(..)
             | FormKind::LogPath
             | FormKind::AddRepository => {}
             FormKind::Clone(_) => self.submit_clone(),

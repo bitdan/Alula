@@ -191,3 +191,55 @@ impl App {
         self.show_agent_session(next);
     }
 }
+
+#[test]
+fn idle_sessions_stay_folded_until_asked_for_and_history_is_one_click_away() {
+    use crate::app::snapshot::{blank_app, shoot_if_asked};
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    app.show_agent_chat_tab();
+    let row = |id: u64, title: &str, state| TaskRow {
+        id,
+        window: None,
+        dir: PathBuf::from("app"),
+        title: title.into(),
+        branch: None,
+        base: None,
+        backend: Backend::Claude,
+        session: None,
+        state,
+        since: None,
+        touched: None,
+        card: None,
+    };
+    let rows = [
+        row(91, "修复登录超时", TaskState::Running),
+        row(92, "看看上游更新", TaskState::Idle),
+        row(93, "统计热门项目", TaskState::Idle),
+    ];
+    app.link.shared.agents.borrow_mut().overview.sessions = rows.to_vec();
+    app.show_agent_tasks();
+    app.relayout();
+    let shown = |app: &App| {
+        let sessions = (app.agent.tasks.hits.iter())
+            .filter(|(_, hit)| matches!(hit, TaskHit::Session(_)))
+            .count();
+        assert!(app.agent_tasks_shown());
+        sessions
+    };
+    let click = |app: &mut App, hit: &TaskHit| {
+        let rect = (app.agent.tasks.hits.iter())
+            .find(|(_, h)| h == hit)
+            .unwrap()
+            .0;
+        assert!(app.click_agent_tasks(rect.x + 5.0, rect.y + 5.0));
+    };
+    shoot_if_asked(&mut app, "agent-tasks-folded");
+    assert_eq!(shown(&app), 1);
+    click(&mut app, &TaskHit::Idle);
+    shoot_if_asked(&mut app, "agent-tasks-open");
+    assert_eq!(shown(&app), 3);
+    click(&mut app, &TaskHit::History);
+    let menu = app.agent.view.menu.as_ref().unwrap();
+    assert_eq!(menu.kind, crate::app::agent::chat::MenuKind::Sessions);
+}

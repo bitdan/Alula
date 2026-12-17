@@ -108,6 +108,13 @@ impl App {
             return;
         }
 
+        if self.on_agent_sessions_menu(x, y) {
+            if let Some(target) = self.agent_session_context_target(x, y) {
+                self.open_context_menu(target, (x, y));
+            }
+            return;
+        }
+
         if let Some(target) = self.agent_chat_context_target(x, y) {
             self.open_context_menu(target, (x, y));
             return;
@@ -429,6 +436,7 @@ impl App {
             MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
             MenuTarget::AgentChat(entry) => self.agent_chat_menu(*entry),
             MenuTarget::AgentTask(id) => self.agent_task_menu(*id),
+            MenuTarget::AgentSession(target) => self.agent_session_context_menu(target),
             MenuTarget::Editor(id) => 'editor: {
                 let Some(doc) = self.editor.document(*id) else {
                     return;

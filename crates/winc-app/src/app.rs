@@ -477,6 +477,12 @@ pub enum UserEvent {
     TerminalImageSaved(u16, Result<PathBuf, String>),
     /// 粘贴到 Agent 输入框的图片已在后台存为文件：文件的路径或失败的原因。
     AgentImageSaved(Result<PathBuf, String>),
+    /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
+    AgentSessionsListed(
+        winc_agent::chat::Backend,
+        PathBuf,
+        Result<Vec<winc_agent::chat::SessionInfo>, std::io::ErrorKind>,
+    ),
     /// 确认框中确认日志中对一个提交的操作（签出该提交、硬重置）。
     GitLogConfirmed(git::log::LogConfirmed),
     /// 确认框中确认移除参数所指的工作树；第二个参数是一并删除的分支（勾选「同时删除分支」时）。

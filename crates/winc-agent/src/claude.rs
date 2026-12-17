@@ -31,12 +31,15 @@ use std::path::{Path, PathBuf};
 
 use winc_config::Json;
 
+mod history;
 pub(crate) mod image;
 mod notes;
 mod requests;
 
+pub(crate) use history::past as history;
+
 use crate::chat::{
-    Approval, ApprovalKind, Decision, Event, FileChange, Handled, Input, ModelInfo, Past, PlanStep,
+    Approval, ApprovalKind, Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep,
     Protocol, Question, QuestionItem, QuestionOption, Remember, SessionInfo, Settings, StepStatus,
 };
 
@@ -666,58 +669,6 @@ pub(crate) fn sessions(cwd: &Path) -> Vec<SessionInfo> {
                 .take(80)
                 .collect();
             out.push(SessionInfo { id, title, updated });
-        }
-    }
-    out
-}
-
-/// 会话 `id` 里已有的消息：提问、回答的文字和用过的工具。
-pub(crate) fn history(cwd: &Path, id: &str) -> Vec<Past> {
-    let path = project_dir(cwd).map(|d| d.join(format!("{id}.jsonl")));
-    let Some(file) = path.and_then(|p| std::fs::File::open(p).ok()) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for line in BufReader::new(file).lines().map_while(Result::ok) {
-        let Some(message) = Json::parse(&line) else {
-            continue;
-        };
-        if message.get("isSidechain").and_then(Json::as_bool) == Some(true) {
-            continue;
-        }
-        match field(&message, "type") {
-            "user" => {
-                if let Some(text) = user_text(&message) {
-                    out.push(Past::User(text));
-                }
-            }
-            "assistant" => {
-                for block in blocks(&message) {
-                    match field(block, "type") {
-                        "text" if !field(block, "text").trim().is_empty() => {
-                            out.push(Past::Assistant(field(block, "text").to_owned()));
-                        }
-                        "tool_use" => {
-                            let name = field(block, "name");
-                            let input = block.get("input").unwrap_or(&Json::Null);
-                            if name == requests::EXIT_PLAN && !field(input, "plan").is_empty() {
-                                out.push(Past::Proposal {
-                                    text: field(input, "plan").trim().to_owned(),
-                                    actionable: false,
-                                });
-                                continue;
-                            }
-                            let text = match name {
-                                "Bash" | "PowerShell" => format!("$ {}", field(input, "command")),
-                                _ => format!("{name} {}", detail(name, input)),
-                            };
-                            out.push(Past::Step(text.trim_end().to_owned()));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
         }
     }
     out

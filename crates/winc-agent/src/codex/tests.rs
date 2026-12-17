@@ -1,4 +1,5 @@
 use super::*;
+use crate::chat::{Past, ToolAction, ToolOutcome};
 
 fn opened() -> Session {
     let mut session = Session::default();
@@ -444,7 +445,14 @@ fn resuming_lists_history_and_plans_and_sessions_come_through() {
     let events = session.handle(reply).events;
     assert!(events.contains(&Event::History(vec![
         Past::User("问".into()),
-        Past::Step("$ ls".into()),
+        Past::Tool {
+            action: ToolAction::Command("ls".into()),
+            outcome: ToolOutcome {
+                exit: None,
+                status: "completed".into(),
+                output: String::new(),
+            },
+        },
         Past::Assistant("答".into()),
     ])));
     let plan = r#"{"method":"turn/plan/updated","params":{"plan":[{"step":"a","status":"inProgress"},{"step":"b","status":"pending"}]}}"#;

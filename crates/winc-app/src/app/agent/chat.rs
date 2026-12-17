@@ -24,6 +24,7 @@ mod models;
 mod options;
 mod panel;
 mod paste;
+pub(crate) mod picker;
 mod plan;
 mod question;
 pub(crate) mod refs;
@@ -43,7 +44,7 @@ pub(crate) use options::{ChatMenu, MenuKind, mode_label};
 pub(crate) use panel::ChatView;
 pub(crate) use question::Asking;
 pub(in crate::app::agent) use saved::saved_name;
-pub(crate) use saved::{forget, remember};
+pub(crate) use saved::{Record, forget, remember};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
 pub(crate) use session::{Effect, Restore, Session};
 pub(crate) use status::{AgentRun, Strip};
@@ -161,6 +162,10 @@ pub(crate) enum ChatHit {
     SideUse,
     /// 「查看本轮改动」，见 `review::turn`。
     TurnDiff,
+    /// 会话菜单的「本项目 / 全部项目」，见 `picker`。
+    SessionScope,
+    /// 会话菜单上别的地方：点了没有反应。
+    MenuBody,
 }
 
 impl App {
@@ -351,6 +356,8 @@ impl App {
                 }
             }
             ChatHit::Pick(index) => self.pick_agent_menu(index),
+            ChatHit::SessionScope => self.toggle_agent_session_scope(),
+            ChatHit::MenuBody => {}
             ChatHit::SubPick(index) => self.pick_agent_submenu(index),
             ChatHit::Send if self.agent.chat.busy() => self.stop_agent(),
             ChatHit::Send | ChatHit::Queue => self.send_agent_input(false),
@@ -572,7 +579,6 @@ impl App {
                 Effect::Follow => self.agent.view.follow = true,
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),
-                Effect::Sessions(list) => self.agent_sessions_listed(list),
                 Effect::Remember(old) => remember(&self.agent.chat, old.as_deref()),
                 Effect::Forget(backend, id) => forget(backend, &id),
                 Effect::StartFresh => {
@@ -643,6 +649,9 @@ impl App {
                 -(p.y as f32) / scale
             }
         };
+        if self.scroll_agent_sessions((x, y), dy) {
+            return true;
+        }
         let view = &mut self.agent.view;
         // 输入框里的字超出了框：滚动的是它，上限在绘制时按行数收紧。
         let text = &mut view.input.view;
@@ -685,7 +694,13 @@ impl App {
         // 菜单开着时，点菜单以外的地方只是关掉它（点别的弹出按钮则换成那个菜单）。
         if !matches!(
             hit,
-            Some(ChatHit::Pick(_) | ChatHit::SubPick(_) | ChatHit::Menu(_))
+            Some(
+                ChatHit::Pick(_)
+                    | ChatHit::SubPick(_)
+                    | ChatHit::Menu(_)
+                    | ChatHit::SessionScope
+                    | ChatHit::MenuBody
+            )
         ) && self.close_agent_menu()
         {
             return true;

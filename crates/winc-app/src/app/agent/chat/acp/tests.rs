@@ -31,7 +31,6 @@ fn login_card_preserves_queue_resume_and_unsent_draft() {
     let has = |hit| app.agent.view.hits.iter().any(|(_, h)| *h == hit);
     assert!(has(ChatHit::Login) && has(ChatHit::RetryOpen));
     assert!(!has(ChatHit::FreshSession));
-    assert!(!has(ChatHit::Menu(MenuKind::History)));
     assert!(!has(ChatHit::Menu(MenuKind::Model)));
     assert!(!has(ChatHit::Menu(MenuKind::Mode)));
     assert_eq!(LOGIN, b"agy login");
@@ -56,7 +55,6 @@ fn session_options_follow_the_server_and_do_not_offer_carry() {
     }]));
     assert!(chat.offers_commands());
     let mut options = SessionOptions::default();
-    options.history = true;
     let choice = Choice {
         value: "v".into(),
         name: "From server".into(),
@@ -81,10 +79,8 @@ fn session_options_follow_the_server_and_do_not_offer_carry() {
     assert_eq!(chat.model_button(), "From server · From server");
     assert_eq!(chat.more_actions(), [MoreAction::Export]);
     assert_eq!(chat.fresh().settings(), Settings::default());
-    assert!(chat.offers(MenuKind::History));
     chat.stop();
     assert!(!chat.offers_commands());
-    assert!(!chat.offers(MenuKind::History));
 }
 
 #[test]

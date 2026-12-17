@@ -28,6 +28,7 @@ pub mod launch;
 pub mod lock;
 pub mod mcp;
 mod server;
+pub mod sessions;
 mod token;
 mod tree;
 

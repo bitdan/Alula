@@ -37,11 +37,12 @@ mod activity;
 mod approvals;
 mod elicitation;
 mod hints;
+mod history;
 
 #[cfg(test)]
 use crate::chat::ApprovalKind;
 use crate::chat::{
-    Decision, Event, FileChange, Handled, Input, ModelInfo, Past, PlanStep, Protocol, Question,
+    Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep, Protocol, Question,
     QuestionItem, QuestionOption, SessionInfo, Settings, StepStatus,
 };
 
@@ -149,8 +150,8 @@ impl Session {
         .compact()
     }
 
-    /// 启动时发出的消息：握手，接着建立会话。
-    pub(crate) fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
+    /// 握手的两条消息。
+    fn handshake(&mut self) -> Vec<String> {
         let info = Json::object([
             ("name", Json::String(winc_version::product::COMMAND.into())),
             ("title", Json::String(winc_version::product::NAME.into())),
@@ -163,7 +164,15 @@ impl Session {
                 Json::object([("experimentalApi", Json::Bool(true))]),
             ),
         ]);
-        let initialize = self.request("initialize", init, Pending::Initialize);
+        vec![
+            self.request("initialize", init, Pending::Initialize),
+            Json::object([("method", Json::String("initialized".into()))]).compact(),
+        ]
+    }
+
+    /// 启动时发出的消息：握手，接着建立会话。
+    pub(crate) fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
+        let mut out = self.handshake();
         let cwd_text = cwd.display().to_string();
         let cwd = ("cwd", Json::String(cwd_text.clone()));
         let thread = match resume {
@@ -173,9 +182,7 @@ impl Session {
             }
             None => self.request("thread/start", Json::object([cwd]), Pending::ThreadStart),
         };
-        vec![
-            initialize,
-            Json::object([("method", Json::String("initialized".into()))]).compact(),
+        out.extend([
             thread,
             self.request(
                 "model/list",
@@ -183,7 +190,8 @@ impl Session {
                 Pending::Models,
             ),
             self.skills_request(&cwd_text),
-        ]
+        ]);
+        out
     }
 
     /// 列出目录 `cwd` 下的历史会话。
@@ -381,7 +389,7 @@ impl Session {
                 let turns = (result.get("thread").and_then(|t| t.get("turns")))
                     .and_then(Json::as_array)
                     .unwrap_or(&[]);
-                let past = history(turns);
+                let past = history::past(turns);
                 if !past.is_empty() {
                     out.events.push(Event::History(past));
                 }
@@ -682,45 +690,6 @@ fn async_answer(titles: &[String], answers: &[Vec<String>]) -> String {
 /// 历史会话最多列这么多个。
 const SESSION_LIMIT: usize = 50;
 
-/// 续上的会话里已有的消息：各轮的提问、回答、命令和改的文件。
-fn history(turns: &[Json]) -> Vec<Past> {
-    let mut out = Vec::new();
-    for (index, turn) in turns.iter().enumerate() {
-        for item in turn.get("items").and_then(Json::as_array).unwrap_or(&[]) {
-            let text = |key: &str| item.get(key).and_then(Json::as_str).unwrap_or("");
-            match text("type") {
-                "userMessage" => {
-                    let parts = item.get("content").and_then(Json::as_array).unwrap_or(&[]);
-                    let said: Vec<&str> = (parts.iter())
-                        .filter_map(|p| p.get("text").and_then(Json::as_str))
-                        .collect();
-                    if !said.is_empty() {
-                        out.push(Past::User(said.join("\n")));
-                    }
-                }
-                "agentMessage" if !text("text").trim().is_empty() => {
-                    out.push(Past::Assistant(text("text").to_owned()));
-                }
-                "plan" if !text("text").trim().is_empty() => {
-                    out.push(Past::Proposal {
-                        text: text("text").to_owned(),
-                        actionable: index + 1 == turns.len()
-                            && turn.get("status").and_then(Json::as_str) == Some("completed"),
-                    });
-                }
-                "commandExecution" => out.push(Past::Step(format!("$ {}", text("command")))),
-                "fileChange" => {
-                    for change in file_changes(item) {
-                        out.push(Past::Step(format!("{} {}", change.kind, change.path)));
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    out
-}
-
 /// 审批的答复。
 pub(crate) fn decision(id: &Json, decision: Decision) -> String {
     let decision = match decision {
@@ -848,8 +817,10 @@ impl Protocol for Session {
         Session::opening(self, cwd, resume)
     }
 
-    fn sessions(&mut self, cwd: &Path) -> Vec<String> {
-        Session::sessions(self, cwd)
+    fn listing(&mut self, cwd: &Path) -> Vec<String> {
+        let mut out = self.handshake();
+        out.extend(Session::sessions(self, cwd));
+        out
     }
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {

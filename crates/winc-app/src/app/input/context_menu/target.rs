@@ -9,6 +9,8 @@ pub enum MenuTarget {
     AgentChat(Option<usize>),
     /// 「任务」视图里的一段会话（会话编号）。
     AgentTask(u64),
+    /// 会话菜单里的一行。
+    AgentSession(crate::app::agent::chat::picker::SessionTarget),
     /// 插件列表顶部的「添加插件」菜单。
     InstallPlugin,
     /// 已安装的插件目录。

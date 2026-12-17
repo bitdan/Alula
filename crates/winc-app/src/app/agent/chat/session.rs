@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use winc_agent::chat::{
-    Approval, Backend, Chat, Decision, Event, ModelInfo, PlanStep, Remember, SessionInfo, Settings,
+    Approval, Backend, Chat, Decision, Event, ModelInfo, PlanStep, Remember, Settings,
 };
 use winc_agent::commands::SlashCommand;
 use winc_i18n::t;
@@ -19,6 +19,13 @@ use super::{AgentRun, Asking, Entry, EntryKind, activity, approval_text, flow, t
 
 /// 会话的名字最多这么多字符。
 const NAME_LIMIT: usize = 100;
+
+/// 用户起的名字：只要第一行，去掉两头的空白；空的是 `None`。
+pub(super) fn clean_name(name: &str) -> Option<String> {
+    let line = name.trim().lines().next().unwrap_or_default().trim();
+    let name: String = line.chars().take(NAME_LIMIT).collect();
+    Some(name).filter(|n| !n.is_empty())
+}
 
 /// 一段会话。
 #[derive(Debug)]
@@ -164,8 +171,6 @@ pub(crate) enum Effect {
     ChangesRecorded,
     /// 模型列表到了：开着的菜单跟着更新。
     ModelsChanged,
-    /// 历史会话的列表到了。
-    Sessions(Vec<SessionInfo>),
     /// 记下这段会话（标题、最后用过的时刻）；它接替了 Agent 的另一个会话时带着那个编号。
     Remember(Option<String>),
     /// Agent 的这个会话续不上了：忘掉它。
@@ -202,16 +207,7 @@ impl Session {
 
     /// 用户改名；空的是改回第一个问题。有记录时一起改。
     pub(crate) fn rename(&mut self, name: &str) {
-        let name: String = (name
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .chars())
-        .take(NAME_LIMIT)
-        .collect();
-        self.name = Some(name).filter(|n| !n.is_empty());
+        self.name = clean_name(name);
         // 选了历史会话、还没启动 Agent 时也改它的记录。
         let restoring = match &self.restore {
             Restore::Id(id) => Some(id.as_str()),
@@ -484,7 +480,8 @@ impl Session {
             }
             Event::Plan(plan) => self.set_plan(plan),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
-            Event::Sessions(list) => effects.push(Effect::Sessions(list)),
+            // 会话菜单另外去读，见 `picker`。
+            Event::Sessions(_) => {}
             // 对话还在时续上的会话：消息已经在对话里了。
             Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {
                 self.flow.restore_history = false;

@@ -1,13 +1,12 @@
 //! 输入框上方的状态条：计划（Agent 的待办）、子代理、本次会话的改动，各一个按钮，没有内容的不
 //! 显示；点一个按钮在状态条上方展开它的列表，同一时间只展开一个。
 //!
-//! 还有顶栏的历史会话：点开列出这个目录下的会话（Claude 读会话文件，Codex 问 App Server），选一个
-//! 就重新启动 Agent 续上它，已有的消息放回对话里。
+//! 还有续上历史会话时把已有的消息放回对话里，样子和正在对话时一样。
 
-use winc_agent::chat::{Past, PlanStep, SessionInfo, StepStatus};
+use winc_agent::chat::{Past, PlanStep, StepStatus};
 use winc_i18n::t;
 
-use super::{ChatView, EntryKind, Session};
+use super::{EntryKind, Session};
 use crate::app::App;
 
 /// 状态条上的一项。
@@ -115,22 +114,22 @@ impl Session {
                     self.push(EntryKind::Agent, text);
                     self.push(EntryKind::Note, String::new());
                 }
-                Past::Step(text) => self.push(EntryKind::Note, format!("› {text}")),
+                Past::Tool { action, outcome } => {
+                    self.tool_activity(String::new(), action, Some(outcome));
+                }
+                Past::Step { text, ok, output } => self.step_done(text, ok, &output),
+                Past::Files(changes) => self.past_files(&changes),
+                Past::Review { done } => {
+                    let label = if done {
+                        t!("agent-chat-review-ended")
+                    } else {
+                        t!("agent-chat-review-started")
+                    };
+                    self.push(EntryKind::Note, label.to_owned());
+                }
             }
         }
         self.push(EntryKind::Note, t!("agent-chat-resumed"));
-    }
-}
-
-impl ChatView {
-    /// 历史会话菜单的各项：标题和多久以前。
-    pub(crate) fn session_items(&self) -> Vec<(String, String)> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        (self.sessions.iter().flatten())
-            .map(|s| (s.title.clone(), ago(now, s.updated)))
-            .collect()
     }
 }
 
@@ -157,44 +156,12 @@ impl App {
         view.confirm_discard = false;
         self.request_redraw();
     }
-
-    /// 打开历史会话菜单时：请 Agent 列出会话（还没有会话时先启动，只握手）。
-    pub(super) fn list_agent_sessions(&mut self) {
-        // 只显示缓存，不能为了打开菜单覆盖等待重试的会话。
-        if self.agent.chat.flow.failed {
-            self.agent.view.sessions.get_or_insert_with(Vec::new);
-            return;
-        }
-        if self.agent.chat.chat.is_none() && !self.start_agent_chat(None) {
-            return;
-        }
-        self.agent.view.sessions = None;
-        if let Some(chat) = &self.agent.chat.chat {
-            chat.list_sessions();
-        }
-    }
-
-    /// 会话列表到了。
-    pub(super) fn agent_sessions_listed(&mut self, list: Vec<SessionInfo>) {
-        self.agent.view.sessions = Some(list);
-        self.refresh_agent_menu();
-    }
-
-    /// 选了历史会话第 `index` 个：开着的就换过去，否则另开一段会话续上它（见 `switch`）。
-    pub(super) fn resume_agent_session(&mut self, index: usize) {
-        let Some(info) = (self.agent.view.sessions.iter().flatten())
-            .nth(index)
-            .cloned()
-        else {
-            return;
-        };
-        let backend = self.agent.chat.backend;
-        self.open_agent_record(backend, &info.id, &info.title);
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use winc_agent::chat::{FileChange, ToolAction, ToolOutcome};
+
     use super::*;
 
     #[test]
@@ -223,6 +190,55 @@ mod tests {
         assert_eq!(chat.strip_items(), vec![Strip::Plan, Strip::Agents]);
         assert_eq!(chat.open_strip(Some(Strip::Changes)), None);
         assert_eq!(chat.open_strip(Some(Strip::Plan)), Some(Strip::Plan));
+    }
+
+    #[test]
+    fn a_resumed_conversation_folds_its_commands_like_a_live_one() {
+        let mut app = crate::app::snapshot::blank_app(false);
+        app.agent.chat.saved_loaded = true;
+        app.agent.chat.backend = winc_agent::chat::Backend::Codex;
+        let command = |command: &str, exit: i64, output: &str| Past::Tool {
+            action: ToolAction::Command(command.into()),
+            outcome: ToolOutcome {
+                exit: Some(exit),
+                status: if exit == 0 { "completed" } else { "failed" }.into(),
+                output: output.into(),
+            },
+        };
+        app.agent.chat.restore(vec![
+            Past::User("README 末尾加一行".into()),
+            command(
+                r#""C:\Program Files\PowerShell\7\pwsh.exe" -Command 'Add-Content README.md x'"#,
+                0,
+                "ok",
+            ),
+            Past::Files(vec![FileChange {
+                path: "README.md".into(),
+                kind: "update".into(),
+                diff: "@@ -1 +1,2 @@\n a\n+x\n".into(),
+                original: None,
+                written: None,
+            }]),
+            Past::Assistant("加好了。".into()),
+            Past::Review { done: false },
+            command("git diff", 1, "fatal"),
+            Past::Review { done: true },
+            Past::Assistant("没有问题。".into()),
+        ]);
+        let chat = &app.agent.chat;
+        let tools: Vec<(&str, bool)> = (chat.entries.iter())
+            .filter_map(|e| e.tool.as_deref())
+            .map(|t| (t.title.as_str(), t.ok))
+            .collect();
+        assert_eq!(tools.len(), 3);
+        assert_eq!(tools[0], ("$ Add-Content README.md x", true));
+        assert!(tools[1].0.ends_with("README.md"));
+        assert_eq!(tools[2], ("$ git diff", false));
+        assert!(chat.changes.is_empty(), "以前的改动不算这次的");
+        let users = (chat.entries.iter()).filter(|e| e.kind == EntryKind::User);
+        assert_eq!(users.count(), 1);
+        app.show_agent_chat_tab();
+        crate::app::snapshot::shoot_if_asked(&mut app, "agent-restored");
     }
 
     #[test]

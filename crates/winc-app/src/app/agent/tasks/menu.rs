@@ -172,7 +172,7 @@ impl App {
     }
 
     /// 打开会话 `id` 的重命名对话框。
-    fn ask_rename_task(&mut self, id: u64) {
+    pub(in crate::app::agent) fn ask_rename_task(&mut self, id: u64) {
         let name = if self.agent.chat.id == id {
             self.agent.chat.name.clone()
         } else {

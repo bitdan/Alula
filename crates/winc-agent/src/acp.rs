@@ -25,7 +25,8 @@ pub(crate) struct Session {
     options: SessionOptions,
     images: bool,
     history: history::History,
-    list_requested: bool,
+    /// 只列历史会话，不建立会话。
+    only_list: bool,
     queued: Option<Vec<Input>>,
     turn: Option<Turn>,
     requests: HashMap<String, requests::Request>,
@@ -93,6 +94,14 @@ impl Session {
             return;
         }
         self.options.history = load && field(sessions, "list").as_object().is_some();
+        if self.only_list {
+            if self.options.history {
+                out.send.extend(self.list());
+            } else {
+                out.events.push(Event::IncompatibleSession);
+            }
+            return;
+        }
         self.images = field(field(caps, "promptCapabilities"), "image").as_bool() == Some(true);
         let mut params = vec![
             ("cwd", string(&self.cwd)),
@@ -106,9 +115,6 @@ impl Session {
         };
         out.send
             .push(self.request(method, Json::object(params), Pending::Open));
-        if self.list_requested {
-            out.send.extend(self.list());
-        }
     }
 
     fn opened(&mut self, result: &Json, out: &mut Handled) {
@@ -254,9 +260,9 @@ impl Protocol for Session {
         vec![self.request("initialize", params, Pending::Initialize)]
     }
 
-    fn sessions(&mut self, _cwd: &Path) -> Vec<String> {
-        self.list_requested = true;
-        self.list()
+    fn listing(&mut self, cwd: &Path) -> Vec<String> {
+        self.only_list = true;
+        self.opening(cwd, None)
     }
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {

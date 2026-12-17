@@ -3,7 +3,6 @@
 //! 会话本身在 [`super::Session`]，这里的东西丢了也不影响 Agent 在做的事。
 
 use cpui_render::Rect;
-use winc_agent::chat::SessionInfo;
 
 use super::{Attachment, ChatHit, ChatMenu, ChatPoint, ChatRun, Strip, mention};
 use crate::field::TextField;
@@ -54,8 +53,8 @@ pub(crate) struct ChatView {
     pub strip: Option<Strip>,
     /// 点了一次「全部丢弃」，等再点一次确认。
     pub confirm_discard: bool,
-    /// 历史会话；还在读时为 `None`。
-    pub sessions: Option<Vec<SessionInfo>>,
+    /// 会话菜单的滚动、范围和「更多」。
+    pub picker: super::picker::Picker,
     /// 对话里选中的字：（起点，拖到的地方）。
     pub sel: Option<(ChatPoint, ChatPoint)>,
     /// 上一帧画出来的各行字（按位置找字用）。
@@ -66,7 +65,7 @@ pub(crate) struct ChatView {
     pub refs: super::refs::Refs,
     /// 折好的行的缓存，归绘制代码管。
     pub layout: crate::view::agent_chat::LayoutCache,
-    /// 会话菜单开着时本目录的记录，打开菜单时读出来。
+    /// 会话菜单开着时全部的记录，打开菜单时读出来。
     pub records: Vec<super::saved::Record>,
     /// 会话菜单各项点了换到哪里。
     pub switches: Vec<super::switch::SwitchTo>,
@@ -96,7 +95,7 @@ impl Default for ChatView {
             mention_closed: None,
             strip: None,
             confirm_discard: false,
-            sessions: None,
+            picker: Default::default(),
             sel: None,
             runs: Vec::new(),
             seen_refs: Vec::new(),

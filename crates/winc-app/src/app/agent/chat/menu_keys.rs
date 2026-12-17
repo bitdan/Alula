@@ -1,5 +1,5 @@
 //! 用键盘操作开着的下拉菜单：↑ ↓ 移动，`Enter` 选，`→` 打开二级菜单（思考强度），`←` 和
-//! `Esc` 先关二级菜单、再关菜单。键盘移到的那一项记在 [`super::ChatMenu::cursor`]，画成悬停的
+//! `Esc` 先关二级菜单、再关菜单。在会话菜单里打字是搜索。键盘移到的那一项记在 [`super::ChatMenu::cursor`]，画成悬停的
 //! 样子；鼠标照常可用。
 
 use winit::keyboard::{Key, NamedKey};
@@ -40,6 +40,7 @@ impl App {
                     Some(sub) if in_sub => step(sub, down),
                     _ => step(menu, down),
                 }
+                self.agent.view.picker.reveal.set(true);
             }
             Key::Named(NamedKey::Enter | NamedKey::Tab) => {
                 if in_sub {
@@ -47,7 +48,8 @@ impl App {
                     self.pick_agent_submenu(at);
                 } else {
                     let Some(at) = menu.cursor else {
-                        return false;
+                        // 会话菜单里是在搜索，不能把输入框里的话发出去。
+                        return menu.kind == super::MenuKind::Sessions;
                     };
                     self.pick_agent_menu(at);
                     self.enter_agent_submenu();
@@ -107,6 +109,7 @@ mod tests {
             value: String::new(),
             submenu: false,
             separator: false,
+            row: Default::default(),
         }
     }
 

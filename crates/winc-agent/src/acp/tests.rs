@@ -268,12 +268,7 @@ fn options_are_session_specific_and_model_changes_replace_efforts() {
 #[test]
 fn list_and_load_replay_history_without_registering_old_edits() {
     let mut s = ready();
-    assert!(
-        s.sessions(Path::new("."))
-            .first()
-            .unwrap()
-            .contains("session/list")
-    );
+    assert!(s.list().first().unwrap().contains("session/list"));
     let first=s.handle(r#"{"id":3,"result":{"sessions":[{"sessionId":"s","title":"old","updatedAt":"1970-01-01T00:00:01Z"}],"nextCursor":"next"}}"#);
     assert!(first.send[0].contains("next"));
     let out=s.handle(r#"{"id":4,"result":{"sessions":[{"sessionId":"other","updatedAt":"1970-01-01T08:00:30.123+08:00"}]}}"#);
@@ -295,10 +290,29 @@ fn list_and_load_replay_history_without_registering_old_edits() {
         Event::History(vec![
             Past::User("Q".into()),
             Past::Assistant("AB".into()),
-            Past::Step("Edit".into())
+            Past::Step {
+                text: "Edit".into(),
+                ok: true,
+                output: String::new(),
+            }
         ])
     );
     assert_eq!(opened.events[1], Event::Session("s".into()));
+}
+
+#[test]
+fn listing_asks_for_the_sessions_without_opening_one() {
+    let mut s = Session::default();
+    let first = s.listing(Path::new("."));
+    assert!(first.len() == 1 && first[0].contains("initialize"));
+    let out = s.handle(INITIALIZED);
+    assert!(out.send.len() == 1 && out.send[0].contains("session/list"));
+
+    let mut s = Session::default();
+    s.listing(Path::new("."));
+    let out = s.handle(r#"{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}"#);
+    assert_eq!(out.events, [Event::IncompatibleSession], "不会列的");
+    assert!(out.send.is_empty());
 }
 
 #[test]
@@ -398,7 +412,7 @@ fn absent_capabilities_and_unknown_options_do_not_enable_actions() {
     session.opening(Path::new("."), None);
     session.handle(r#"{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"load_session":true,"session_capabilities":{"list":{}}}}}"#);
     session.handle(r#"{"id":2,"result":{"sessionId":"s"}}"#);
-    assert!(session.sessions(Path::new(".")).is_empty());
+    assert!(session.list().is_empty());
     assert!(!session.images);
     assert!(session.options.models.is_empty());
     session.ask(input());
@@ -516,5 +530,7 @@ fn preview_and_completion_share_a_drive_path_and_history_title() {
         &mut resumed,
         r#"{"sessionUpdate":"tool_call","title":"File /C:/a.txt"}"#,
     );
-    assert_eq!(resumed.history.past, [Past::Step("File C:/a.txt".into())]);
+    assert!(
+        matches!(&resumed.history.past[..], [Past::Step { text, .. }] if text == "File C:/a.txt")
+    );
 }

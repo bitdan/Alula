@@ -12,8 +12,10 @@ use cpui_render::Rect;
 use winc_agent::chat::{Backend, Capability, ModelInfo, Settings};
 use winc_i18n::t;
 
+use super::switch::SwitchTo;
 use super::{ChatHit, Session};
 use crate::app::App;
+use crate::app::agent::tasks::TaskState;
 
 /// 哪一个下拉菜单。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,9 +30,7 @@ pub(crate) enum MenuKind {
     Effort,
     /// 顶栏的「更多」：导出对话……
     More,
-    /// 顶栏的历史会话。
-    History,
-    /// 顶栏标题：本目录的会话，见 `switch`。
+    /// 顶栏标题：正在进行的和聊过的会话，见 `switch`。
     Sessions,
     /// 输入框左下角的「＋」，见 `add`。
     Add,
@@ -53,6 +53,21 @@ pub(crate) struct MenuItem {
     pub submenu: bool,
     /// 上面画一条分隔线。
     pub separator: bool,
+    /// 只有会话菜单用的。
+    pub row: SessionRow,
+}
+
+/// 会话菜单里一行的样子，见 `view::agent_chat::sessions`。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SessionRow {
+    /// 它是一组的第一行：上面写这组的名字。
+    pub heading: Option<String>,
+    /// 前面的点：开着的会话的状态。
+    pub dot: Option<TaskState>,
+    /// 点它展开或收起下面的几行；值是现在展开着吗。
+    pub fold: Option<bool>,
+    /// 是展开出来的，往里缩。
+    pub child: bool,
 }
 
 impl MenuItem {
@@ -64,6 +79,7 @@ impl MenuItem {
             value: String::new(),
             submenu: false,
             separator: false,
+            row: SessionRow::default(),
         }
     }
 }
@@ -85,7 +101,7 @@ pub(crate) struct ChatMenu {
     pub sub: Option<Box<ChatMenu>>,
     /// 键盘移到的那一项，见 `menu_keys`。
     pub cursor: Option<usize>,
-    /// 历史会话菜单里打的搜索词，见 `history_search`。
+    /// 会话菜单里打的搜索词，见 `history_search`。
     pub query: String,
 }
 
@@ -224,10 +240,8 @@ impl App {
             {
                 self.start_agent_chat(None);
             }
-            if kind == MenuKind::History {
-                self.list_agent_sessions();
-            }
             if kind == MenuKind::Sessions {
+                self.agent.view.picker.reset();
                 self.load_agent_records();
             }
             let (items, empty) = self.agent_menu_items(kind);
@@ -263,6 +277,7 @@ impl App {
             .map(|kind| self.agent_menu_items(kind));
         let note = self.agent_menu_note(kind);
         if let Some(menu) = self.agent.view.menu.as_mut() {
+            menu.cursor = menu.cursor.filter(|&at| at < items.len());
             menu.items = items;
             menu.empty = empty;
             menu.note = note;
@@ -280,19 +295,6 @@ impl App {
     /// 菜单 `kind` 底下的说明：模型列表还是上次记下的时，注明正在向 Agent 要最新的。
     fn agent_menu_note(&self, kind: MenuKind) -> String {
         let chat = &self.agent.chat;
-        if kind == MenuKind::History
-            && self
-                .agent
-                .view
-                .sessions
-                .as_ref()
-                .is_some_and(|s| !s.is_empty())
-        {
-            return match self.agent.view.history_query() {
-                "" => t!("agent-chat-history-search-hint").to_owned(),
-                query => t!("agent-chat-history-searching", query = query),
-            };
-        }
         if kind == MenuKind::Model
             && !chat.flow.failed
             && !chat.models_fresh
@@ -393,26 +395,12 @@ impl App {
                 (items, t!("agent-chat-no-efforts").to_owned())
             }
             MenuKind::More => (chat.more_items(), String::new()),
-            MenuKind::Sessions => {
-                let records = &self.agent.view.records;
-                (self.agent_session_menu(records).0, String::new())
-            }
+            MenuKind::Sessions => (
+                self.agent_session_menu().0,
+                t!("agent-chat-no-matching-sessions").to_owned(),
+            ),
             MenuKind::Add => (super::add::add_items(), String::new()),
             MenuKind::Place => (self.agent_place_items(), String::new()),
-            MenuKind::History => {
-                let query = self.agent.view.history_query();
-                let all = self.agent.view.session_items();
-                let items = (self.agent.view.session_matches(query).into_iter())
-                    .filter_map(|i| all.get(i).cloned())
-                    .map(|(title, when)| item(title, when, false))
-                    .collect();
-                let empty = match self.agent.view.sessions {
-                    None => t!("agent-chat-sessions-loading"),
-                    Some(_) if !query.trim().is_empty() => t!("agent-chat-no-matching-sessions"),
-                    Some(_) => t!("agent-chat-no-sessions"),
-                };
-                (items, empty.to_owned())
-            }
         }
     }
 
@@ -442,16 +430,15 @@ impl App {
             self.toggle_agent_submenu(index);
             return;
         }
+        // 「更多」里的一行只是展开，菜单还开着。
+        if (self.agent.view.menu.as_ref()).is_some_and(|m| m.kind == MenuKind::Sessions)
+            && let Some(&SwitchTo::Own(backend)) = self.agent.view.switches.get(index)
+        {
+            self.toggle_agent_own(backend);
+            return;
+        }
         let Some(menu) = self.agent.view.menu.take() else {
             return;
-        };
-        // 历史菜单里是过滤后的列表：换回在全部会话里的序号。
-        let index = match menu.kind {
-            MenuKind::History => match self.agent.view.session_matches(&menu.query).get(index) {
-                Some(&at) => at,
-                None => return,
-            },
-            _ => index,
         };
         self.apply_agent_menu(menu.kind, index);
     }
@@ -523,10 +510,6 @@ impl App {
             }
             MenuKind::More => {
                 self.pick_more(index);
-                return;
-            }
-            MenuKind::History => {
-                self.resume_agent_session(index);
                 return;
             }
             MenuKind::Sessions => {

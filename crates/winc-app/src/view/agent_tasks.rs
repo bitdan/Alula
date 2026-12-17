@@ -8,7 +8,12 @@
 //!     $ npm install jsonwebtoken   [允许] [拒绝]
 //! 运行中 1
 //!   ◐ 补充导出测试                 Codex
+//! › 空闲 3
+//! ──────────────────────────────────
+//! 历史会话…
 //! ```
+//!
+//! 「空闲」平时收着，点标题展开；以前的会话不列在这里，点最下面一行去会话菜单里找。
 
 use cpui_render::{Color, Font, Frame, Rect};
 use winc_agent::chat::Decision;
@@ -22,6 +27,8 @@ use crate::app::agent::tasks::{TaskHit, TaskRow, TaskState, TermRow};
 const PAD: f32 = 10.0;
 /// 「新建任务」一行的高度。
 const NEW_H: f32 = 32.0;
+/// 「历史会话…」一行的高度。
+const HISTORY_H: f32 = 36.0;
 /// 分组标题一行的高度。
 const GROUP_H: f32 = 26.0;
 /// 一段会话两行字的高度。
@@ -54,7 +61,39 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let plus = format!("＋  {}", t!("agent-task-new"));
     frame.text(small, (area.x + PAD, base), &plus, p.text, area);
     hits.push((new, TaskHit::New));
-    let area = Rect::new(area.x, area.y + NEW_H, area.w, (area.h - NEW_H).max(0.0));
+
+    // 最下面一行「历史会话…」，也不跟着滚动。
+    let history = Rect::new(
+        area.x + 4.0,
+        area.bottom() - HISTORY_H + 4.0,
+        area.w - 8.0,
+        HISTORY_H - 8.0,
+    );
+    if history.contains(mx, my) {
+        frame.rect_clipped(history, 5.0, p.hover, area);
+    }
+    let line = Rect::new(area.x, (area.bottom() - HISTORY_H).round(), area.w, 1.0);
+    frame.rect(line, p.border);
+    let icon = (area.x + PAD + 4.5, history.y + history.h / 2.0);
+    crate::icons::history(frame, icon, p.text_muted, area);
+    let base = (history.y + history.h / 2.0 + size * 0.36).round();
+    let label = t!("agent-sessions-history");
+    frame.text(
+        small,
+        (area.x + PAD + 18.0, base),
+        label,
+        p.text_muted,
+        area,
+    );
+    hits.push((history, TaskHit::History));
+    let area = Rect::new(
+        area.x,
+        area.y + NEW_H,
+        area.w,
+        (area.h - NEW_H - HISTORY_H).max(0.0),
+    );
+    let idle_open = app.agent.tasks.idle_open;
+    let folded = |state: TaskState| state == TaskState::Idle && !idle_open;
 
     if overview.sessions.is_empty() && overview.terminals.is_empty() {
         let base = (area.y + 28.0).round();
@@ -91,6 +130,8 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
                 .count();
             if count + terms == 0 {
                 0.0
+            } else if folded(state) {
+                GROUP_H
             } else {
                 GROUP_H + count as f32 * ROW_H + cards as f32 * CARD_H + terms as f32 * TERM_H
             }
@@ -120,14 +161,27 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
         // 分组标题：状态和个数。
         let base = (y + GROUP_H / 2.0 + size * 0.36).round();
         let label = format!("{}  {}", state.label(), rows.len() + terms.len());
-        frame.text(
-            bold,
-            (area.x + PAD, base),
-            &label,
-            state_color(&p, state),
-            area,
-        );
+        let mut label_x = area.x + PAD;
+        if state == TaskState::Idle {
+            let head = Rect::new(area.x + 4.0, y, area.w - 8.0, GROUP_H);
+            if head.contains(mx, my) && area.contains(mx, my) {
+                frame.rect_clipped(head, 5.0, p.hover, area);
+            }
+            let direction = if idle_open {
+                crate::icons::Direction::Down
+            } else {
+                crate::icons::Direction::Right
+            };
+            let center = (area.x + PAD + 4.5, y + GROUP_H / 2.0);
+            crate::icons::chevron(frame, center, 7.0, direction, p.text_dim, area);
+            label_x += 14.0;
+            hits.push((head, TaskHit::Idle));
+        }
+        frame.text(bold, (label_x, base), &label, state_color(&p, state), area);
         y += GROUP_H;
+        if folded(state) {
+            continue;
+        }
 
         for row in rows {
             let rect = Rect::new(
@@ -238,13 +292,14 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     // 卡片上的按钮先于整行。
     hits.sort_by_key(|(_, hit)| !matches!(hit, TaskHit::Answer(..)));
     hits.retain(|(rect, hit)| {
-        *hit == TaskHit::New || (rect.bottom() > area.y && rect.y < area.bottom())
+        matches!(hit, TaskHit::New | TaskHit::History)
+            || (rect.bottom() > area.y && rect.y < area.bottom())
     });
     app.agent.tasks.hits = hits;
 }
 
 /// 状态的颜色。
-fn state_color(p: &crate::theme::Palette, state: TaskState) -> Color {
+pub(super) fn state_color(p: &crate::theme::Palette, state: TaskState) -> Color {
     match state {
         TaskState::Asking => p.warning,
         TaskState::Failed => p.error,

@@ -76,15 +76,14 @@ impl Session {
     }
 
     pub(crate) fn offers(&self, kind: MenuKind) -> bool {
-        // 追问固定用只读的 Claude，也不续别的会话。
-        if self.side && matches!(kind, MenuKind::Agent | MenuKind::Mode | MenuKind::History) {
+        // 追问固定用只读的 Claude。
+        if self.side && matches!(kind, MenuKind::Agent | MenuKind::Mode) {
             return false;
         }
         if !self.dynamic_options() {
             return true;
         }
         match kind {
-            MenuKind::History => self.options.history,
             MenuKind::Model => !self.options.models.is_empty() || !self.options.efforts.is_empty(),
             MenuKind::Mode => !self.options.modes.is_empty(),
             MenuKind::Effort => !self.options.efforts.is_empty(),

@@ -57,7 +57,7 @@ impl Backend {
     }
 
     /// 程序的参数。
-    fn args(self) -> &'static [&'static str] {
+    pub(crate) fn args(self) -> &'static [&'static str] {
         match self {
             Backend::Claude => crate::claude::ARGS,
             Backend::Codex => &["app-server"],
@@ -79,7 +79,7 @@ impl Backend {
         }
     }
 
-    fn protocol(self) -> Box<dyn Protocol> {
+    pub(crate) fn protocol(self) -> Box<dyn Protocol> {
         match self {
             Backend::Claude => Box::<crate::claude::Session>::default(),
             Backend::Codex => Box::<crate::codex::Session>::default(),
@@ -455,7 +455,7 @@ pub enum Event {
         /// 结束时是否成功。
         done: Option<bool>,
     },
-    /// 这个目录下的历史会话，新的在前；见 [`Chat::list_sessions`]。
+    /// 这个目录下的历史会话，新的在前；见 [`crate::sessions`]。
     Sessions(Vec<SessionInfo>),
     /// 续上的会话里已有的消息，见 [`Chat::start`] 的 `resume`。
     History(Vec<Past>),
@@ -532,16 +532,38 @@ pub enum Past {
         /// 可继续修改或执行。
         actionable: bool,
     },
-    /// 用过的工具或运行过的命令：一句说明。
-    Step(String),
+    /// 运行过的命令、调用过的 MCP 工具等，连同结果。
+    Tool {
+        /// 做了什么。
+        action: ToolAction,
+        /// 结果。
+        outcome: ToolOutcome,
+    },
+    /// 用过的别的工具。
+    Step {
+        /// 一句说明。
+        text: String,
+        /// 是否成功。
+        ok: bool,
+        /// 输出。
+        output: String,
+    },
+    /// 改过的文件，只用来显示：不带原文。
+    Files(Vec<FileChange>),
+    /// 开始或结束（`done`）审查工作区的改动。
+    Review {
+        /// 结束了。
+        done: bool,
+    },
 }
 
 /// 一种 Agent 的协议：不碰进程，便于测试。每个方法返回要发给 Agent 的若干行。
 pub(crate) trait Protocol: Send {
     /// 启动后马上要发的消息（握手、建立会话）；`resume` 是要续上的会话。
     fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String>;
-    /// 列出目录 `cwd` 下的历史会话；不经 Agent 进程的（Claude 读文件）返回空。
-    fn sessions(&mut self, _cwd: &Path) -> Vec<String> {
+    /// 代替 [`Protocol::opening`]：只握手，列出目录 `cwd` 下的历史会话，不建立会话（见
+    /// [`crate::sessions`]）。不经 Agent 进程的（Claude 读文件）返回空。
+    fn listing(&mut self, _cwd: &Path) -> Vec<String> {
         Vec::new()
     }
     /// 提问。
@@ -588,10 +610,6 @@ pub struct Chat {
     _tree: crate::tree::Tree,
     shared: Arc<Shared>,
     events: Receiver<Event>,
-    /// 不经 Agent 进程的事件（读历史会话）从这里送出。
-    tx: Sender<Event>,
-    wake: Arc<dyn Fn() + Send + Sync>,
-    cwd: PathBuf,
 }
 
 impl std::fmt::Debug for Chat {
@@ -738,26 +756,7 @@ impl Chat {
             _tree: tree,
             shared,
             events,
-            tx,
-            wake,
-            cwd: cwd.to_path_buf(),
         })
-    }
-
-    /// 列出这个目录下的历史会话，结果以 [`Event::Sessions`] 送出。
-    pub fn list_sessions(&self) {
-        let send = self.shared.protocol().sessions(&self.cwd);
-        if self.backend != Backend::Claude {
-            self.shared.send(send);
-            return;
-        }
-        let (tx, wake, cwd) = (self.tx.clone(), self.wake.clone(), self.cwd.clone());
-        let _ = thread::Builder::new()
-            .name("claude-sessions".into())
-            .spawn(move || {
-                let _ = tx.send(Event::Sessions(crate::claude::sessions(&cwd)));
-                wake();
-            });
     }
 
     /// 对话的 Agent。

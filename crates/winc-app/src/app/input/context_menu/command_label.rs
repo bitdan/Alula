@@ -46,6 +46,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CommentOnDiff => t!("menu-comment-on-diff"),
         MenuCommand::QuoteToAgent => t!("menu-quote-to-agent"),
         MenuCommand::AgentTask(command) => command.label(),
+        MenuCommand::AgentSession(command) => command.label(),
         MenuCommand::CopyReference => t!("cmd-copy-reference"),
         MenuCommand::Rename => t!("cmd-rename-file"),
         MenuCommand::Delete => t!("cmd-delete-file"),

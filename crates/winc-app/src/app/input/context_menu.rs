@@ -213,6 +213,8 @@ pub enum MenuCommand {
     QuoteToAgent,
     /// 「任务」视图右键菜单里的一项，见 `crate::app::agent::tasks`。
     AgentTask(crate::app::agent::tasks::TaskCommand),
+    /// 会话菜单右键菜单里的一项，见 `crate::app::agent::chat::picker`。
+    AgentSession(crate::app::agent::chat::picker::SessionCommand),
     CopyRelativePath,
     CopyFileName,
     /// 将文件树中选中的文件复制为 Markdown 提示词。

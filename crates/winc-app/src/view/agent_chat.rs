@@ -29,6 +29,7 @@ const INPUT_ROWS: f32 = 12.0;
 const BUTTON_H: f32 = 22.0;
 
 mod markdown;
+mod sessions;
 mod side;
 mod status;
 
@@ -459,7 +460,9 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     // `@文件` 补全盖在输入框上方，点击先算它。
     let mut popup = Vec::new();
     draw_mention(app, frame, (area, input.y - 4.0), &mut popup);
-    draw_menu(app, frame, area, &mut popup);
+    if !sessions::draw(app, frame, area, &hits, &mut popup) {
+        draw_menu(app, frame, area, &mut popup);
+    }
     popup.append(&mut hits);
     app.agent.view.hits = popup;
 }
@@ -565,14 +568,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
     let chat = &app.agent.chat;
     let y = bar.y + (bar.h - BUTTON_H) / 2.0;
     let mut right = bar.right() - PAD + 4.0;
-    for hit in [
-        ChatHit::Menu(MenuKind::More),
-        ChatHit::New,
-        ChatHit::Menu(MenuKind::History),
-    ] {
-        if hit == ChatHit::Menu(MenuKind::History) && !chat.offers(MenuKind::History) {
-            continue;
-        }
+    for hit in [ChatHit::Menu(MenuKind::More), ChatHit::New] {
         let rect = Rect::new(right - BUTTON_H, y, BUTTON_H, BUTTON_H);
         let open = matches!(hit, ChatHit::Menu(kind) if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind));
         if open {
@@ -583,9 +579,6 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         match hit {
             ChatHit::New => crate::icons::plus(frame, center, 12.0, p.text_muted, bar),
-            ChatHit::Menu(MenuKind::History) => {
-                crate::icons::history(frame, center, p.text_muted, bar);
-            }
             _ => crate::icons::more(frame, center, p.text_muted, bar),
         }
         hits.push((rect, hit));
