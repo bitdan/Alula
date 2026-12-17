@@ -460,6 +460,10 @@ impl App {
             self.settings.cache = None;
         }
         settle(&mut self.settings.mode_slide, |s| s.1);
+        settle(&mut self.settings.plugin_tab_slide, |s| s.1);
+        settle(&mut self.settings.plugin_subtab_slide, |s| s.1);
+        settle(&mut self.settings.plugin_detail_fade, |c| *c);
+        settle(&mut self.settings.plugin_body_fade, |c| *c);
         settle(&mut self.overlays.tooltip.leaving, |l| l.3);
         if let Some(bar) = &mut self.disk.loads.bar {
             bar.settle();
@@ -481,6 +485,7 @@ impl App {
             let state = self.terminal.dock_mut(dock);
             settle(&mut state.motion, |m| m.clock);
             settle(&mut state.grow, |c| *c);
+            settle(&mut state.theme_fade, |(_, _, c)| *c);
         }
         settle(&mut self.preview.markdown.motion, |m| m.clock);
         settle(&mut self.http.finished, |f| f.clock);
@@ -605,8 +610,10 @@ impl App {
             || self.terminal.strip.animating()
             || self.terminal.primary.motion.is_some()
             || self.terminal.primary.grow.is_some()
+            || self.terminal.primary.theme_fade.is_some()
             || self.terminal.other.motion.is_some()
             || self.terminal.other.grow.is_some()
+            || self.terminal.other.theme_fade.is_some()
             || self.motion.module_fx.moving()
             || self.motion.tool_fold.moving()
             || self.scrollbars_animating()
@@ -625,6 +632,7 @@ impl App {
             || (self.disk.loads.bar).is_some_and(|b| b.clock.is_some())
             || self.http_animating()
             || self.plugin_buttons_spinning()
+            || self.plugin_settings_animating()
             || ((self.git.branch.running.is_some()
                 || self.git.branch.finished.is_some()
                 || self.commit_refreshing()

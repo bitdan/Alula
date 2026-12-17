@@ -335,7 +335,8 @@ impl App {
     fn agent_editors(&self) -> Vec<EditorTab> {
         let active = self.editor.active().map(|d| d.id);
         (self.editor.documents.iter())
-            .filter(|d| d.diff.is_none() && !d.terminal)
+            // 只供差异编辑用的源文档没有标签，不算打开着。
+            .filter(|d| d.diff.is_none() && !d.terminal && self.editor.has_tab(d.id))
             .filter_map(|d| {
                 Some(EditorTab {
                     path: d.path.clone()?,

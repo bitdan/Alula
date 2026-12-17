@@ -30,6 +30,7 @@ mod signature;
 mod symbols;
 pub(crate) mod tip;
 mod tree_marks;
+pub(crate) use tree_marks::DiagSummary;
 mod vue;
 mod workspace;
 
@@ -817,6 +818,10 @@ impl App {
                         .get(key)
                         .and_then(|server| server.project_scope().map(Path::to_path_buf))
                 },
+                initialize_timeout: self
+                    .config
+                    .lsp_initialize_timeout
+                    .map(std::time::Duration::from_secs),
             };
             let result = (self.lsp_hub().borrow_mut()).start(key, self.lsp_owner(), launch);
             if let Err(wake) = result {

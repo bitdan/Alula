@@ -163,7 +163,15 @@ impl ApplicationHandler<UserEvent> for App {
         // 画好，提交后解除遮蔽（见 `App::redraw`）。
         #[cfg(windows)]
         {
-            self.touch.window_input = crate::windows::WindowInput::new(&window);
+            // 系统设置变化时经窗口自己的代理通知应用，没有代理时不通知。
+            let proxy = self.link.proxy.clone();
+            let theme_changed = Box::new(move |theme| {
+                if let Some(proxy) = &proxy {
+                    let _ = proxy.send_event(UserEvent::SystemThemeChanged(theme));
+                }
+            });
+            self.touch.window_input =
+                crate::windows::WindowInput::new(&window, self.window.controls, theme_changed);
             // 同时把窗口的圆角偏好设为圆角：标题栏由应用绘制时，系统默认不一定绘制圆角。
             self.window.corners_supported = crate::windows::request_round_corners(&window);
             crate::windows::keep_shadow(
@@ -184,7 +192,8 @@ impl ApplicationHandler<UserEvent> for App {
             crate::macos::make_invisible(&window);
         }
 
-        // macOS、Windows 上没有固定主题时，窗口建好后才能查询系统外观。
+        // macOS 上没有固定主题时，窗口建好后才能查询系统外观。Windows、X11、Wayland 上建窗口之前
+        // 就已定下。
         let theme = theme.or_else(|| window.theme()).unwrap_or(Theme::Dark);
         self.palette = self.theme_palette(theme == Theme::Dark);
 
@@ -230,9 +239,14 @@ impl ApplicationHandler<UserEvent> for App {
         let renderer = FrameRenderer::unpooled(renderer);
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
-        // 默认的款式就是可执行文件和应用包自带的图标，不必再设置。
+        // 默认的款式就是可执行文件和应用包自带的图标，窗口上不必再设置。
         if self.app_icon() != winc_config::AppIcon::default() {
             self.apply_window_icon();
+        }
+        // 快捷方式上还留着以前选的款式时，换回默认的图标。
+        #[cfg(windows)]
+        if self.app_icon() == winc_config::AppIcon::default() {
+            self.sync_shortcut_icons();
         }
         self.start_setup_intro();
         self.note_window_frame();
@@ -463,6 +477,7 @@ impl App {
                     self.update_terminal_link();
                 }
                 self.update_text_link();
+                self.text_drag_modifiers_changed();
                 // 按住主修饰键时行尾追溯标注变为链接。
                 if matches!(self.pointer.hover, Hover::InlineBlame(_)) {
                     self.update_cursor_icon();
@@ -551,7 +566,7 @@ impl App {
     ///
     /// 焦点移走时，文件树里输入名字的一行和终端标签的改名框随之收尾；输入框已不在时，焦点
     /// 回到文件树和终端。日志已不显示时，日志的输入框把焦点交还编辑区。每个事件处理完之后
-    /// 也核对一次，兜住后台任务的完成。
+    /// 也核对一次，兜住后台任务的完成。焦点离开编辑区时，插件命令输出的卡片随之收起。
     pub(in crate::app) fn settle_focus(&mut self) {
         if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
             self.finish_name_input();
@@ -573,6 +588,7 @@ impl App {
         if matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch) && !self.log_active() {
             self.focus = Focus::Editor;
         }
+        self.settle_command_popup();
     }
 
     /// 按下的修饰键变为 `state`：按下新的修饰键时收起悬停卡片，指针在语言提示卡片上或其中有
@@ -604,6 +620,7 @@ impl App {
             self.refresh_plugin_secrets();
         } else {
             self.cancel_chord();
+            self.dismiss_command_popup();
             // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
             self.dismiss_popup();
             self.close_tab_switch();
@@ -674,6 +691,7 @@ impl App {
             | UserEvent::GitCommit
             | UserEvent::GitBase
             | UserEvent::GitOperated
+            | UserEvent::TerminalEnvironment
             | UserEvent::RemoteConnected
             | UserEvent::RemoteListed
             | UserEvent::FolderListed
@@ -699,7 +717,8 @@ impl App {
             | UserEvent::Replaced
             | UserEvent::Wrapped
             | UserEvent::Compared
-            | UserEvent::FilesCompared) => self.finished(done),
+            | UserEvent::FilesCompared
+            | UserEvent::RelatedFound) => self.finished(done),
             UserEvent::Rediffed => self.poll_rediffs(),
             UserEvent::HexFetched => self.request_redraw(),
             UserEvent::Outline => self.poll_outline(),
@@ -896,6 +915,18 @@ impl App {
                 });
                 if let Some(command) = command {
                     self.run_menu_command(command);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            UserEvent::NativeMenuClosed(id) => {
+                if self.overlays.native_menu == Some(id) {
+                    self.overlays.native_menu = None;
+                    if self.popup().is_none() {
+                        self.overlays.menu_button = None;
+                    }
+                    // 系统跟踪菜单时收走了这次按下的松开：它保持的布局到此结束。
+                    self.end_pane_hold_after_press();
+                    self.request_redraw();
                 }
             }
             #[cfg(target_os = "macos")]

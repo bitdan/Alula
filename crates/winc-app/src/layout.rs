@@ -3,8 +3,6 @@
 //! 坐标和尺寸的单位均为逻辑像素，原点在窗口左上角。[`Layout::compute`] 根据窗口大小和界面
 //! 状态一次算出主要区域；查找条、快速打开面板、设置页等的内部部件由各自的 `*Parts` 类型计算。
 
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use cpui_render::{Color, Frame, Rect};
 
 use winc_config::ThemeChoice;
@@ -126,7 +124,8 @@ impl Layout {
     ///   第二项为 0。
     /// - `gutter_width`：行号栏的宽度。
     /// - `status_height`：窗口底部留给状态栏的高度。
-    /// - `left_end`：应用在顶栏左端绘制的窗口按钮的右端，左端没有按钮时为 0。
+    /// - `left_end`：顶栏左端的窗口按钮（红绿灯或应用绘制的窗口按钮）的右端，左端没有按钮时
+    ///   为 0。
     #[allow(clippy::too_many_arguments)]
     pub fn compute(
         width: f32,
@@ -550,6 +549,8 @@ pub enum Scrollbar {
     Picker,
     /// 「在文件中查找」对话框或底部「搜索」标签中结果列表的竖直滚动条。
     SearchResults,
+    /// 「在文件中查找」对话框或底部「搜索」标签中预览区的水平滚动条。
+    SearchPreview,
     /// 提交视图改动列表的竖直滚动条。
     Commit,
     /// 文件视图底部大纲符号列表的竖直滚动条。

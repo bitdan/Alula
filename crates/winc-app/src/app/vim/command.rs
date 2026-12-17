@@ -521,7 +521,9 @@ impl App {
                     self.save_by_id(id);
                 }
             }
-            _ => self.save_active(),
+            _ => {
+                self.run_action(crate::keymap::Action::Save);
+            }
         }
     }
 
@@ -784,6 +786,7 @@ impl App {
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
+        self.overlays.picker.wsl_distros = false;
         self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;

@@ -21,7 +21,7 @@ use winc_preview::markdown::{self, Markdown};
 use winc_preview::svg;
 
 use super::images::system_glyphs;
-use targets::{download, is_remote, load_downloaded};
+use targets::{download, is_remote, load_data_image, load_downloaded};
 pub(crate) use targets::{image_path, local_target, percent_decode};
 use winit::keyboard::{Key, NamedKey};
 
@@ -748,6 +748,27 @@ impl App {
         if self.preview.markdown.doc != Some(id) {
             self.preview.markdown.reset(Some(id));
             self.keep_markdown_drag_current();
+        }
+        // Markdown 只看预览时沿用与 EPUB 相同的块级阅读位置记录，恢复会话后回到上次阅读处；
+        // 切回分栏时离开记录，避免与分栏的源码滚动同步互相覆盖。
+        if let Some(doc) = self.editor.active()
+            && doc.unsupported.is_none()
+            && doc.preview_kind() == Some(PreviewKind::Markdown)
+        {
+            if doc.preview_mode() == PreviewMode::Preview {
+                if !self.preview.markdown.book.tracking()
+                    && let Some(path) = doc.path.clone()
+                {
+                    let fresh = !self.preview.markdown.scrolls.contains_key(&id)
+                        && !matches!(
+                            self.preview.markdown.pending_anchor,
+                            Some((target, _)) if target == id
+                        );
+                    self.begin_book(path, fresh);
+                }
+            } else if self.preview.markdown.book.tracking() {
+                self.preview.markdown.leave_book();
+            }
         }
         let options = self.markdown_options();
         let md = &mut self.preview.markdown;

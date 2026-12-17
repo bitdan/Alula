@@ -125,3 +125,101 @@ fn split_markdown_wheel_up_from_bottom() {
     assert_eq!(app.preview.markdown.scroll(), bottom);
     assert_eq!(app.editor.active().unwrap().scroll_line, max);
 }
+
+#[test]
+fn markdown_loads_base64_and_svg_data_images_without_remote_images() {
+    use std::time::{Duration, Instant};
+
+    use crate::app::preview::markdown::{ImageSlot, image_path};
+
+    // 1x1 PNG 与 4x4 SVG（后者使用 HTML <img> 且逗号后带空白）。
+    let png_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let svg_url = "data:image/svg+xml;base64, PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0IiBoZWlnaHQ9IjQiLz4=";
+    let md = format!("![png]({png_url})\n\n<img src=\"{svg_url}\" alt=\"svg\">\n");
+
+    let (mut app, dir) = live_doc("markdown-base64-images", &md);
+    app.config.markdown_remote_images = Some(false);
+    app.paint_now();
+
+    // 未保存文档（doc = None）且禁用远程图片时也能解析 data:image/... 路径键。
+    let png_key = image_path(None, png_url, false).expect("png data key");
+    let svg_key = image_path(None, svg_url, false).expect("svg data key");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        app.poll_markdown();
+        let ready = |key: &PathBuf| {
+            matches!(
+                app.preview.markdown.images.get(key),
+                Some(ImageSlot::Ready { .. })
+            )
+        };
+        if ready(&png_key) && ready(&svg_key) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let size_of = |key: &PathBuf| match app.preview.markdown.images.get(key) {
+        Some(ImageSlot::Ready { width, height, .. }) => Some((*width, *height)),
+        _ => None,
+    };
+    assert_eq!(size_of(&png_key), Some((1, 1)));
+    assert_eq!(size_of(&svg_key), Some((4, 4)));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn code_block_wrap_toggle_persists_state_and_enables_horizontal_scroller() {
+    let long_code = format!(
+        "```rust\nfn build_pipeline(input: &str) -> Result<String, Error> {{\n    let long_value = \"{}\";\n    Ok(format!(\"{{input}}: {{long_value}}\"))\n}}\n```\n",
+        "segment_".repeat(26)
+    );
+    let (mut app, dir) = live_doc("md-code-wrap-toggle", &long_code);
+    app.set_preview_mode(PreviewMode::Preview);
+    paint(&mut app);
+
+    // 默认开启自动换行：长代码行折成多行，不创建横向滚动区域。
+    let laid = app
+        .preview
+        .markdown
+        .layout
+        .as_ref()
+        .expect("markdown layout");
+    let wrapped_height = laid.blocks[0].block.height;
+    assert!(laid.blocks[0].block.scrolls.is_empty());
+
+    // 悬停代码块露出换行切换按钮，点击后切换到横向滚动并记住状态。
+    let code_rect = app.hits.markdown_codes[0];
+    app.on_mouse_move(code_rect.x + 12.0, code_rect.y + 12.0);
+    shoot_if_asked(&mut app, "md-code-wrap-on");
+    let idx = app
+        .hits
+        .markdown_links
+        .iter()
+        .position(|(_, url, ..)| url == crate::app::preview::markdown::laid::CODE_WRAP)
+        .expect("code block hover should expose wrap toggle button");
+    app.open_markdown_link(idx);
+    assert!(app.state.markdown_code_nowrap);
+
+    // State 持久化往返保留 `markdown_code_nowrap`。
+    let roundtrip = winc_config::State::parse(&app.state.to_json());
+    assert!(roundtrip.markdown_code_nowrap);
+
+    // 重排后代码块单行显示并注册横向 Scroller（高度小于折行态）。
+    shoot_if_asked(&mut app, "md-code-wrap-off");
+    let laid = app
+        .preview
+        .markdown
+        .layout
+        .as_ref()
+        .expect("markdown layout");
+    let block = &laid.blocks[0].block;
+    assert!(block.height < wrapped_height);
+    assert_eq!(block.scrolls.len(), 1);
+    assert!(block.scrolls[0].max() > 0.0);
+    assert!(block.scrolls[0].bg.is_some());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

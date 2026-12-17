@@ -1,7 +1,6 @@
 //! 独立设置窗口与编辑窗口之间的交接。
 
 use super::{Recipient, SettingsTarget, Winc, WindowKey};
-use cpui_render::FontSystem;
 use std::path::PathBuf;
 use std::sync::Arc;
 use winc_config::State;
@@ -46,6 +45,8 @@ pub enum EditorRequest {
     CommunityOverview(String, String),
     /// 在阅读标签中显示已读入内存的更新日志：标题、正文。
     Changelog(String, Arc<str>),
+    /// 运行插件命令：命令的完整标识。
+    RunPluginCommand(String),
 }
 
 impl Winc {
@@ -194,7 +195,8 @@ impl Winc {
                 ))
             })
             .unwrap_or_default();
-        let fonts = match fonts.map_or_else(|| FontSystem::new(&font_set(&config)), Ok) {
+        let fonts = match fonts.map_or_else(|| crate::app::new_font_system(&font_set(&config)), Ok)
+        {
             Ok(fonts) => fonts,
             Err(e) => {
                 eprintln!("winc: 无法初始化设置窗口渲染：{e}");
@@ -218,6 +220,7 @@ impl Winc {
         app.state = (template.state_path.as_deref())
             .map(State::load_from)
             .unwrap_or_default();
+        app.git.commit.set_flat(!app.git_commit_tree_on());
         app.store.state_path = template.state_path;
         app.backup.root = template.backup_root;
         self.add(key, app);

@@ -158,6 +158,10 @@ pub fn run() {
         .as_deref()
         .map(Config::load_with_source)
         .unwrap_or_default();
+    // 在初始化 NSApplication 之前把界面语言同步到 AppleLanguages，使系统面板、菜单与 Sparkle 一致；
+    // 须在确定界面语言之前，跟随系统时系统语言不再含上次写入的值。
+    #[cfg(target_os = "macos")]
+    macos::sync_apple_languages(config.language.unwrap_or_default());
     let locale = config.language.unwrap_or_default().resolve();
     set_locale(locale);
     winc_core::movement::set_word_separators(config.word_separators.as_deref());
@@ -182,6 +186,7 @@ pub fn run() {
     // 在创建窗口之前读入文件，使第一帧即可显示内容。
     let mut editor = Editor::default();
     editor.tab_width = config.tab_width.unwrap_or(editor.tab_width);
+    editor.set_indent_defaults(config.insert_spaces, config.tab_width);
 
     // 最近打开的目录和上次的现场。测量时不读也不写：测量对象只能是命令行给出的样本文件，
     // 且样本目录不能进入用户的最近列表。
@@ -246,7 +251,10 @@ pub fn run() {
         .and_then(winc_config::terminal_outputs_dir)
     {
         let keep = (state.terminal_outputs())
-            .filter(|_| config.terminal_restore_output != Some(false))
+            .filter(|_| {
+                config.terminal_restore_session != Some(false)
+                    && config.terminal_restore_output != Some(false)
+            })
             .map(str::to_owned)
             .collect();
         app::terminal::output::prune_in_background(dir, keep);
@@ -401,7 +409,7 @@ pub fn run() {
     winc.watch_themes(themes_dir);
     let (key, proxy) = winc.reserve();
     // 字体在建窗口之前加载，界面状态一开始就按真实的字体度量排版。
-    let fonts = match cpui_render::FontSystem::new(&app::font_set(&config)) {
+    let fonts = match app::new_font_system(&app::font_set(&config)) {
         Ok(fonts) => fonts,
         Err(e) => {
             eprintln!("winc: 无法初始化渲染：{e}");
@@ -415,7 +423,9 @@ pub fn run() {
     winc_editor::proxy::configure(&app.config);
     app.store.config_path = config_path;
     app.config_notice(&problems);
-    app.git.commit.set_flat(!state.commit_tree);
+    app.git
+        .commit
+        .set_flat(!app.config.git_commit_tree.unwrap_or(state.commit_tree));
     let sort = crate::app::CommitSort::from_key(&state.commit_sort);
     app.git.commit.set_sort(sort);
     app.editor.diff_unified = app.config.diff_inline == Some(true);

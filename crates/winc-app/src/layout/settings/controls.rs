@@ -116,6 +116,7 @@ impl Setting {
             | Setting::TabWidth
             | Setting::MaxTabs
             | Setting::GitScanDepth
+            | Setting::LspInitializeTimeout
             | Setting::AiTimeout => SettingControl::Stepper,
             Setting::Theme => SettingControl::Themes,
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
@@ -144,6 +145,7 @@ impl Setting {
             | Setting::VimFindBar
             | Setting::VimRelativeNumber
             | Setting::VimYankHighlight
+            | Setting::InsertSpaces
             | Setting::WordWrap
             | Setting::AlignColumns
             | Setting::WholeLines
@@ -225,6 +227,7 @@ impl Setting {
             | Setting::TerminalCursorBlinking
             | Setting::TerminalCopyOnSelect
             | Setting::TerminalConfirmClose
+            | Setting::TerminalRestoreSession
             | Setting::TerminalRestoreOutput
             | Setting::TerminalPrompt
             | Setting::TerminalGitEditor
@@ -278,6 +281,7 @@ impl Setting {
             | Setting::AutoSave
             | Setting::CursorStyle
             | Setting::TerminalCursorStyle
+            | Setting::TerminalTheme
             | Setting::SmoothCaret
             | Setting::TerminalRightClick
             | Setting::GitOpenWorktree
@@ -304,7 +308,6 @@ impl Setting {
             | Setting::PluginForgetInputs(_)
             | Setting::PluginResetAll(_) => SettingControl::Action,
             Setting::PluginsEmpty
-            | Setting::CommunityNotice
             | Setting::CommunityStatus
             | Setting::PluginRememberedEmpty(_)
             | Setting::PluginRememberedValue(..)
@@ -342,7 +345,11 @@ impl Setting {
             | Setting::PluginRun(..)
             | Setting::PluginLog(_)
             | Setting::CommunityPlugin(_) => SettingControl::Button,
-            Setting::ExportSettings | Setting::ImportSettings => SettingControl::Button,
+            Setting::OpenConfig
+            | Setting::ExportSettings
+            | Setting::ImportSettings
+            | Setting::GitTrustedRepo(_)
+            | Setting::GitClearTrustedRepos => SettingControl::Button,
         }
     }
 }
@@ -440,10 +447,10 @@ impl ActionButton {
     }
 }
 
-/// 返回插件开关旁的菜单按钮位置。
+/// 返回社区插件详情操作栏中主按钮右侧的「⋯」菜单按钮位置。
 pub(crate) fn plugin_menu_rect(control: Rect) -> Rect {
     Rect::new(
-        control.x - SETTINGS_CONTROL_H - SETTINGS_INSET,
+        control.right() + 6.0,
         control.y + (control.h - SETTINGS_CONTROL_H) / 2.0,
         SETTINGS_CONTROL_H,
         SETTINGS_CONTROL_H,
@@ -507,6 +514,14 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         }
         SettingControl::Button if setting == Setting::CommunityLoad => {
             (SETTINGS_CHOICE_W, SETTINGS_CONTROL_H)
+        }
+        SettingControl::Button
+            if matches!(
+                setting,
+                Setting::CommunityPlugin(_) | Setting::PluginLog(_) | Setting::PluginRun(..)
+            ) =>
+        {
+            (76.0, SETTINGS_CONTROL_H)
         }
         SettingControl::Button => (SETTINGS_BUTTON_W, SETTINGS_CONTROL_H),
         SettingControl::Switch => (SETTINGS_SWITCH_W, SETTINGS_SWITCH_H),

@@ -714,6 +714,33 @@ pub fn push_small(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip:
     draw(frame, icon, center, extent, 1.25, color, clip);
 }
 
+/// 绘制小号五角星收藏图标，约 10.5×10.5：`filled` 为真时实心（已收藏），否则仅描边（未收藏）。
+pub fn star(frame: &mut Frame<'_>, center: (f32, f32), filled: bool, color: Color, clip: Rect) {
+    // 五角星的视觉重心略低于外接圆圆心，轻微下移 0.35px 与行内文字光学居中对齐。
+    let (cx, cy) = (center.0, center.1 + 0.35);
+    let ring = |scale: f32| -> [Stroke; 10] {
+        let outer = 5.2 * scale;
+        let inner = 2.25 * scale;
+        let mut pts = [(0.0_f32, 0.0_f32); 10];
+        for (i, pt) in pts.iter_mut().enumerate() {
+            let angle = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+            let r = if i % 2 == 0 { outer } else { inner };
+            *pt = (cx + r * angle.cos(), cy + r * angle.sin());
+        }
+        std::array::from_fn(|i| {
+            let (x0, y0) = pts[i];
+            let (x1, y1) = pts[(i + 1) % 10];
+            Stroke::Line(x0, y0, x1, y1)
+        })
+    };
+    if filled {
+        for scale in [0.24_f32, 0.5, 0.76] {
+            frame.stroke(&ring(scale), 1.35, color, clip);
+        }
+    }
+    frame.stroke(&ring(1.0), 1.15, color, clip);
+}
+
 /// 绘制列表各行名字前面的引用图标，约 12×10，笔宽 1.25 逻辑像素：与 [`branch_small`] 同样粗细，
 /// 用在小号文字旁。图形与 [`ref_mark`] 相同，按列表的行放大，横向不再压在 9 以内。
 pub fn ref_icon(
@@ -771,6 +798,31 @@ pub fn sidebar(frame: &mut Frame<'_>, center: (f32, f32), open: bool, color: Col
     };
     let center = frame_center(center);
     draw(frame, icon, center, FRAME, STROKE, color, clip);
+}
+
+/// 右侧详情栏开关图标，与 [`sidebar`] 左右镜像：`open` 为真时右侧竖线贯通，为假时收成右侧小竖横。
+pub fn sidebar_right(
+    frame: &mut Frame<'_>,
+    center: (f32, f32),
+    open: bool,
+    color: Color,
+    clip: Rect,
+) {
+    let center = frame_center(center);
+    if open {
+        draw(frame, Icon::PanelRight, center, FRAME, STROKE, color, clip);
+    } else {
+        draw_turned(
+            frame,
+            Icon::SidebarCollapsed,
+            center,
+            FRAME,
+            PI,
+            STROKE,
+            color,
+            clip,
+        );
+    }
 }
 
 /// 绘制「在对话框中打开」图标，约 13×11，与侧栏标题行上的「刷新」「全部折叠」等同高、同笔宽、
@@ -924,6 +976,24 @@ pub fn shrink(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rec
 /// 绘制「复制」图标，约 12×12：两张错开叠放的圆角方块，前面一张完整，后面一张只露出左上角。
 pub fn copy(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     draw(frame, Icon::Copy, center, 11.5, STROKE, color, clip);
+}
+
+/// 绘制「自动换行」图标，约 12×12：上方一行、中间向右折返带左箭头、左下短线。
+pub fn code_wrap(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
+    let strokes = [
+        // 顶行
+        Stroke::Line(cx - 5.0, cy - 4.0, cx + 5.0, cy - 4.0),
+        // 中行折返弧（向右后向下折回左）
+        Stroke::Line(cx - 5.0, cy, cx + 3.0, cy),
+        Stroke::Arc(cx + 3.0, cy + 2.0, 2.0, -FRAC_PI_2, FRAC_PI_2),
+        Stroke::Line(cx + 3.0, cy + 4.0, cx - 0.5, cy + 4.0),
+        // 折返左箭头
+        Stroke::Line(cx + 1.2, cy + 2.3, cx - 0.5, cy + 4.0),
+        Stroke::Line(cx + 1.2, cy + 5.7, cx - 0.5, cy + 4.0),
+        // 左下短线
+        Stroke::Line(cx - 5.0, cy + 4.0, cx - 2.8, cy + 4.0),
+    ];
+    frame.stroke(&strokes, STROKE, color, clip);
 }
 
 /// 绘制图标集里的一个图标：外形约 12 逻辑像素见方，中心在 `center`。

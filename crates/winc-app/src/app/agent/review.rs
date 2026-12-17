@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use cpui_render::Rect;
 use winc_editor::DocumentId;
-use winc_editor::diff_view::{DiffView, LEFT, RIGHT};
+use winc_editor::diff_view::{DiffView, LEFT};
 use winc_i18n::t;
 
 use super::chat::CONTEXT_LIMIT;
@@ -125,13 +125,11 @@ impl App {
     fn diff_quote(&self) -> Option<(Quote, (f32, f32))> {
         let doc = self.editor.active()?;
         let view = doc.diff.as_deref()?;
-        let (side, rope, range) = if view.editing {
-            let path = view.new.path.as_deref()?;
-            let source = (self.editor.documents.iter())
-                .find(|d| d.diff.is_none() && d.path.as_deref() == Some(path))?;
+        let (side, rope, range) = if let Some(side) = view.editing {
+            let source = self.diff_editing_doc(view)?;
             let selection = source.selection;
             (
-                RIGHT,
+                side,
                 source.text().rope()?,
                 (selection.from(), selection.to()),
             )
