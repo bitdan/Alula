@@ -1,10 +1,12 @@
-//! 审查 Agent 的改动：在差异里选中代码，就地追问（见 [`side`]），或者写意见（见 [`comments`]）。
+//! 审查 Agent 的改动：在差异里选中代码，就地追问（见 [`side`]），或者写意见（见
+//! [`comments`]）；看清这一轮改了什么（见 [`turn`]）。
 //!
 //! 选中的代码记成一段 [`Quote`]（文件、哪一侧、第几行、原文）；紧挨着选区弹出一行输入框
 //! （[`ReviewInput`]），`Enter` 提交，焦点回到差异。绘制在 `crate::view::agent_review`。
 
 pub(crate) mod comments;
 mod side;
+pub(crate) mod turn;
 
 use std::path::PathBuf;
 
@@ -77,6 +79,8 @@ pub(crate) struct Review {
     /// 写好还没发的意见，见 [`comments`]。
     comments: Vec<comments::Comment>,
     next_comment: u64,
+    /// 各文档里本轮 Agent 改过的行，见 [`turn`]。
+    turn_marks: turn::TurnMarks,
     /// 上一帧画出的浮在差异上的卡片，和上面能点的地方。
     pub cards: Vec<Rect>,
     pub hits: Vec<(Rect, ReviewHit)>,
@@ -323,5 +327,7 @@ impl App {
     }
 }
 
+// 测试里 `[1..2]` 说的就是只有一处的行区间。
 #[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)]
 mod tests;

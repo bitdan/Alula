@@ -159,6 +159,8 @@ pub(crate) enum ChatHit {
     /// 追问里的「返回差异」「用到主会话」，见 `review::side`。
     SideBack,
     SideUse,
+    /// 「查看本轮改动」，见 `review::turn`。
+    TurnDiff,
 }
 
 impl App {
@@ -393,6 +395,7 @@ impl App {
             ChatHit::RemoveTask => self.remove_stuck_agent_task(),
             ChatHit::SideBack => self.return_to_diff(),
             ChatHit::SideUse => self.use_side_answer(),
+            ChatHit::TurnDiff => self.open_agent_turn(),
             ChatHit::SkipQuestion => {
                 self.skip_agent_question();
                 self.flush_agent_queue();
@@ -595,6 +598,7 @@ impl App {
             self.flush_agent_queue();
         }
         self.refresh_agent_sessions_menu();
+        self.refresh_agent_turn();
         if let Some(news) = self.agent.chat.news_since(before) {
             self.tell_agent_news(self.agent.chat.id, news);
         }
@@ -608,6 +612,7 @@ impl App {
         }
         self.update_agent_mention();
         self.poll_agent_refs();
+        self.update_turn_marks();
     }
 
     /// 滚轮在聊天面板上时滚动对话，返回是否处理了。

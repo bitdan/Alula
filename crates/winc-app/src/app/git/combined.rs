@@ -28,9 +28,11 @@ mod commit;
 mod find;
 mod scroll;
 mod selection;
+mod turn;
 
 use commit::Arrival;
 pub(crate) use commit::Source;
+pub(crate) use turn::{TurnSection, TurnSource};
 
 use find::FindText;
 
@@ -270,6 +272,11 @@ impl App {
         (self.combined_tab()).is_some_and(|tab| Some(tab.doc) == active && tab.inside.is_none())
     }
 
+    /// 合并差异标签显示的是未提交的更改，不是一个提交或者 Agent 的一轮改动。
+    pub(crate) fn combined_shows_changes(&self) -> bool {
+        (self.combined_tab()).is_some_and(|t| t.source == Source::Changes)
+    }
+
     /// 当前标签是不是提交视图中文件的差异：标题栏上有「合并差异视图」开关。
     pub(crate) fn diff_combinable(&self) -> bool {
         let active = self.editor.active().map(|d| d.id);
@@ -439,8 +446,8 @@ impl App {
             return;
         }
         match self.combined_index() {
-            Some(index) if self.combined_commit().is_none() => self.activate_tab(index),
-            // 正在显示一个提交：换回未提交的更改。
+            Some(index) if self.combined_shows_changes() => self.activate_tab(index),
+            // 正在显示一个提交、Agent 的一轮改动：换回未提交的更改。
             Some(index) => {
                 self.activate_tab(index);
                 self.start_combined_in(index);
@@ -550,7 +557,7 @@ impl App {
         if self.git.combined.is_some() && self.combined_index().is_none() {
             self.git.combined = None;
         }
-        // 显示提交时内容不随工作区变化。
+        // 显示提交时内容不随工作区变化，Agent 的一轮改动由 `turn` 更新。
         if self
             .combined_tab()
             .is_none_or(|t| t.source != Source::Changes)
@@ -1091,7 +1098,7 @@ impl App {
             self.open_combined(Some((path, kind)));
             return;
         }
-        if !self.combined_active() || self.combined_commit().is_some() {
+        if !self.combined_active() || !self.combined_shows_changes() {
             return;
         }
         let Some((i, offset)) = self.combined_anchor() else {
@@ -1197,6 +1204,9 @@ impl App {
     pub(in crate::app) fn open_combined_diff(&mut self, i: usize) {
         if self.combined_commit().is_some() {
             return self.open_commit_section(i);
+        }
+        if self.combined_turn().is_some() {
+            return self.open_turn_section(i);
         }
         let Some(section) = self.combined_tab().and_then(|t| t.sections.get(i)) else {
             return;

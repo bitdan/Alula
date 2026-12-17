@@ -347,7 +347,7 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         CombinedHit::FoldFiles,
     ];
     for hit in buttons.into_iter().filter(|hit| match hit {
-        CombinedHit::View => commit.is_none(),
+        CombinedHit::View => app.combined_shows_changes(),
         CombinedHit::FoldFiles => !sections.is_empty(),
         _ => true,
     }) {

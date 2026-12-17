@@ -245,6 +245,7 @@ impl Screen<'_> {
             self.draw_number(frame, row, number);
         }
         self.draw_change_marks(frame, row);
+        self.draw_agent_marks(frame, row);
         self.draw_blame(frame, row);
         if line_numbers {
             if self.doc.lsp_attached() && self.lsp_action == Some(row.line) {

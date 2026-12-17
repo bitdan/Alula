@@ -22,6 +22,8 @@ pub(crate) enum Source {
     Changes,
     /// 一个提交的更改。
     Commit(CommitSource),
+    /// Agent 一轮里的改动。
+    Turn(TurnSource),
 }
 
 /// 合并差异标签显示的提交。
@@ -61,7 +63,7 @@ impl Source {
     pub(crate) fn commit(&self) -> Option<&CommitSource> {
         match self {
             Source::Commit(commit) => Some(commit),
-            Source::Changes => None,
+            Source::Changes | Source::Turn(_) => None,
         }
     }
 }
@@ -317,8 +319,11 @@ impl App {
         }
     }
 
-    /// 合并差异标签的标题：显示提交时是短提交号和说明的首行。
+    /// 合并差异标签的标题：显示提交时是短提交号和说明的首行，显示 Agent 的一轮改动时说明是它。
     pub(super) fn commit_title(&self) -> Option<String> {
+        if self.combined_turn().is_some() {
+            return Some(t!("agent-turn-title").to_owned());
+        }
         Some(self.combined_tab()?.source.commit()?.title.clone())
     }
 }

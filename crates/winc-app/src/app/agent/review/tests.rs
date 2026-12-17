@@ -3,6 +3,7 @@
 use winc_agent::chat::{
     Approval, ApprovalKind, Backend, Decision, Event, FileChange, Question, QuestionItem, Remember,
 };
+use winc_core::Lines;
 use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT, ReadSelection};
 
 use super::{Purpose, ReviewHit};
@@ -348,4 +349,134 @@ fn comments_stay_with_their_folder() {
     assert_eq!(app.review_comments().count(), 1);
     app.review_discard_answered(true);
     assert_eq!(app.review_comments().count(), 0);
+}
+
+fn edited(path: &std::path::Path, before: &str, after: &str) -> Event {
+    std::fs::write(path, after).unwrap();
+    Event::Files(vec![FileChange {
+        path: path.display().to_string(),
+        kind: if before.is_empty() { "add" } else { "update" }.into(),
+        diff: String::new(),
+        original: Some(before.into()),
+        written: Some(after.into()),
+    }])
+}
+
+/// 打开一个目录，Agent 这一轮改了 `a.txt` 的第 2 行、新建了 `b.txt`。
+fn turn_done(dir: &std::path::Path) -> App {
+    let mut app = opened(dir);
+    app.sync_agent_folder();
+    app.config.agent_enabled = Some(true);
+    app.agent.chat.saved_loaded = true;
+    app.agent.chat.apply(Event::TurnStarted);
+    let a = dir.join("a.txt");
+    app.agent
+        .chat
+        .apply(edited(&a, "one\ntwo\nthree\n", "one\nTWO\nthree\n"));
+    app.agent
+        .chat
+        .apply(edited(&dir.join("b.txt"), "", "new\n"));
+    app.agent.chat.apply(done());
+    app
+}
+
+#[test]
+fn the_turn_diff_lists_every_file_and_keeps_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = turn_done(dir.path());
+    app.run_action(crate::keymap::Action::AgentTurnDiff);
+    shoot_if_asked(&mut app, "agent-turn-diff");
+    let tab = app.combined_tab().unwrap();
+    let names = |tab: &crate::app::git::combined::CombinedTab| {
+        (tab.sections.iter())
+            .map(|s| {
+                let name = winc_editor::display_name(&s.path).into_owned();
+                (name, s.stats())
+            })
+            .collect::<Vec<_>>()
+    };
+    let (a, b) = ("a.txt".to_owned(), "b.txt".to_owned());
+    assert_eq!(
+        names(tab),
+        [(a.clone(), Some((1, 1))), (b.clone(), Some((1, 0)))]
+    );
+    assert!(app.combined_active() && !app.combined_shows_changes());
+
+    // 同一轮里又改了一次：标签跟上，左侧仍是这一轮开始时的内容。
+    app.agent.chat.apply(edited(
+        &dir.path().join("a.txt"),
+        "one\nTWO\nthree\n",
+        "one\nTWO\nthree\nfour\n",
+    ));
+    app.refresh_agent_turn();
+    assert_eq!(
+        names(app.combined_tab().unwrap()),
+        [(a.clone(), Some((2, 1))), (b, Some((1, 0)))]
+    );
+
+    // 差异里照样能选代码来问。
+    app.with_combined_section(0, |app| select(app, RIGHT, (4, 7)));
+    app.git.combined.as_mut().unwrap().current = Some(0);
+    let (quote, _) = app.review_quote().unwrap();
+    assert_eq!(
+        (quote.label(), quote.text),
+        ("a.txt:2".into(), "TWO".into())
+    );
+
+    // 单独打开一个文件。
+    app.open_combined_diff(0);
+    let view = app.editor.active().unwrap().diff.as_deref().unwrap();
+    assert_eq!(view.old.text.to_string(), "one\ntwo\nthree\n");
+
+    // 只聊天的一轮不清掉上一轮的改动，改了文件的才换。
+    app.agent.chat.apply(Event::TurnStarted);
+    assert_eq!(app.agent.chat.turn_files(), 2);
+    app.agent
+        .chat
+        .apply(edited(&dir.path().join("b.txt"), "new\n", "newer\n"));
+    assert_eq!(app.agent.chat.turn_files(), 1);
+}
+
+#[test]
+fn the_editor_marks_agent_lines_and_steps_through_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = turn_done(dir.path());
+    app.open_path(&dir.path().join("a.txt"));
+    app.agent_chat_tick();
+    shoot_if_asked(&mut app, "agent-line-marks");
+    let id = app.editor.active().unwrap().id;
+    assert_eq!(app.agent_line_marks(id), [1..2]);
+
+    // 用户在上面加一行，标记跟着走；改了那一行就不算 Agent 的了。
+    app.select(0, 0);
+    app.run(winc_editor::Command::Insert("zero\n".into()));
+    app.agent_chat_tick();
+    assert_eq!(app.agent_line_marks(id), [2..3]);
+
+    app.select(0, 0);
+    app.step_agent_change(true);
+    let line = |app: &App| {
+        let doc = app.editor.active().unwrap();
+        (
+            doc.name().into_owned(),
+            doc.text().line_of(doc.selection.head),
+        )
+    };
+    assert_eq!(line(&app), ("a.txt".to_owned(), 2));
+    // 这个文件里没有了：到下一个文件，再回来。
+    app.step_agent_change(true);
+    assert_eq!(line(&app), ("b.txt".to_owned(), 0));
+    app.step_agent_change(false);
+    assert_eq!(line(&app), ("a.txt".to_owned(), 2));
+
+    app.run(winc_editor::Command::Insert("mine ".into()));
+    app.agent_chat_tick();
+    assert!(app.agent_line_marks(id).is_empty());
+
+    // 看着追问时标记还在。
+    app.step_agent_change(true);
+    let b = app.editor.active().unwrap().id;
+    app.show_side_session();
+    app.agent_chat_tick();
+    assert_eq!(app.agent_line_marks(b), [0..1]);
 }

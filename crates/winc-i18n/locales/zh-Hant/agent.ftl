@@ -318,3 +318,13 @@ agent-comments-item =
     { $code }
     ```
     意見：{ $note }
+
+## 本輪改動
+agent-turn-title = Agent 本輪的改動
+agent-turn-open = 本輪差異
+agent-turn-side-before = 本輪之前
+agent-turn-side-now = 現在
+agent-turn-file-title = { $name }（本輪改動）
+agent-turn-none = Agent 這一輪還沒有改檔案
+agent-turn-no-next = 後面沒有 Agent 的改動了
+agent-turn-no-previous = 前面沒有 Agent 的改動了

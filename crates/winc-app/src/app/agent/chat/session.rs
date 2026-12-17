@@ -87,6 +87,8 @@ pub(crate) struct Session {
     pub commands: Option<(Backend, Vec<SlashCommand>)>,
     /// 本次会话改过的文件。
     pub changes: Vec<tools::SessionChange>,
+    /// 最近一次改过文件的那一轮里的改动。
+    pub turn: crate::app::agent::review::turn::Turn,
     /// Agent 现在的计划。
     pub plan: Vec<PlanStep>,
     /// 这次会话的子代理。
@@ -132,6 +134,7 @@ impl Default for Session {
             agent_effort: None,
             commands: None,
             changes: Vec::new(),
+            turn: Default::default(),
             plan: Vec::new(),
             agents: Vec::new(),
             next_revision: 0,

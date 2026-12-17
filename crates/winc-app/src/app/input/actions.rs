@@ -452,6 +452,9 @@ impl App {
             StopAgent => self.stop_agent(),
             AskAgent => self.ask_about_diff(),
             CommentOnDiff => self.comment_on_diff(),
+            AgentTurnDiff => self.open_agent_turn(),
+            NextAgentChange => self.step_agent_change(true),
+            PreviousAgentChange => self.step_agent_change(false),
 
             // 日志里 `⌘F` 是提交筛选输入框，不进入分支、标签搜索。
             Find if self.log_find_target() => {

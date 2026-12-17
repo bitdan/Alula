@@ -13,6 +13,7 @@ use winc_i18n::t;
 
 use super::{EntryKind, Session};
 use crate::app::App;
+use crate::app::agent::review::turn::Edit;
 
 /// 工具块的输出最多显示这么多行。
 const DETAIL_LINES: usize = 200;
@@ -104,6 +105,16 @@ impl Session {
             unpatch(now, &edit.diff)
         });
         let created = edit.kind == "add" && edit.original.as_deref() == Some("");
+        self.record_turn_edit(&Edit {
+            path,
+            before: original.as_deref(),
+            after: after.as_ref().map(|state| match state {
+                FileSnapshot::Text(text) => text.as_str(),
+                FileSnapshot::Missing => "",
+            }),
+            created,
+            deleted: edit.kind == "delete",
+        });
         match self.changes.iter_mut().find(|c| c.path == path) {
             Some(change) => {
                 // 用户可能在两次 Agent 写入中间保存过。后来的写入不能抹掉这个冲突。

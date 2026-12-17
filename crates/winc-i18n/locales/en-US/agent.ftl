@@ -336,3 +336,13 @@ agent-comments-item =
     { $code }
     ```
     Comment: { $note }
+
+## Changes of the current turn
+agent-turn-title = Agent Changes This Turn
+agent-turn-open = Turn Diff
+agent-turn-side-before = Before this turn
+agent-turn-side-now = Now
+agent-turn-file-title = { $name } (this turn)
+agent-turn-none = The Agent has not changed any files in this turn
+agent-turn-no-next = No more Agent changes below
+agent-turn-no-previous = No more Agent changes above

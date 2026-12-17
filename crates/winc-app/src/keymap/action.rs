@@ -299,6 +299,12 @@ pub enum Action {
     AskAgent,
     /// 在差异里选中的代码旁边写一条意见，写完一起发给 Agent。
     CommentOnDiff,
+    /// 把 Agent 这一轮改过的文件依次排在一个差异标签里。
+    AgentTurnDiff,
+    /// 跳到下一处 Agent 本轮的改动，可以跨文件。
+    NextAgentChange,
+    /// 跳到上一处 Agent 本轮的改动，可以跨文件。
+    PreviousAgentChange,
 
     Find,
     Replace,

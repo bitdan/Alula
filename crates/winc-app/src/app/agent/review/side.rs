@@ -28,6 +28,11 @@ pub(super) struct SideLink {
 }
 
 impl super::Review {
+    /// 面板显示追问时停放着的主会话。
+    pub(super) fn parked_main<'a>(&self, hub: &'a AgentHub) -> Option<&'a Session> {
+        hub.parked().find(|s| Some(s.id) == self.side.main)
+    }
+
     /// 停放着的本窗口的追问。
     pub(in crate::app::agent) fn parked_side<'a>(&self, hub: &'a AgentHub) -> Option<&'a Session> {
         hub.parked().find(|s| Some(s.id) == self.side.id)
@@ -126,7 +131,7 @@ impl App {
     }
 
     /// 聊天面板换成显示追问会话，没有时新开一段；原来的会话停放起来接着跑。
-    fn show_side_session(&mut self) {
+    pub(super) fn show_side_session(&mut self) {
         if self.agent.chat.side {
             return;
         }

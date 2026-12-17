@@ -88,6 +88,22 @@ impl Screen<'_> {
         }
     }
 
+    /// 本轮 Agent 改过的行：行号栏左边一道细条，颜色和 Git 的改动标记不同；只删了几行的地方画一小
+    /// 段。见 `crate::app::agent::review::turn`。
+    pub(super) fn draw_agent_marks(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
+        let marks = self.app.agent_line_marks(self.doc.id);
+        let (line, x) = (row.line, self.gutter.x + self.blame_w);
+        let skip = marks.partition_point(|r| r.end.max(r.start + 1) <= line);
+        for range in marks[skip..].iter().take_while(|r| r.start <= line) {
+            let bar = if range.is_empty() {
+                Rect::new(x, row.y - 2.0, 8.0, 3.0)
+            } else {
+                Rect::new(x, row.y, 3.0, self.lh * row.breaks.rows() as f32)
+            };
+            frame.rect_clipped(bar, 0.0, self.app.palette.ansi[5], self.gutter);
+        }
+    }
+
     /// 逐行追溯：每一行写日期和作者，同一次提交连着的后几行淡显；左边一道按新旧深浅的色条，
     /// 鼠标指着的那一次提交的几行铺一层底色，字深一些。
     pub(super) fn draw_blame(&self, frame: &mut Frame<'_>, row: &Row<'_>) {

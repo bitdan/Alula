@@ -212,7 +212,10 @@ impl Action {
             | AttachToAgent
             | StopAgent
             | AskAgent
-            | CommentOnDiff => Group::Edit,
+            | CommentOnDiff
+            | AgentTurnDiff
+            | NextAgentChange
+            | PreviousAgentChange => Group::Edit,
             Find | Replace | FindNext | FindPrevious | HighlightWord | ClearWordHighlights
             | ReplaceOne | ReplaceAll | SelectAllMatches | ToggleCase | ToggleWord
             | ToggleRegex | FilterLines | FindInFiles | OpenSearchDialog | ReplaceInFiles

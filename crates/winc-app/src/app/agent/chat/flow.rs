@@ -42,6 +42,8 @@ pub(crate) struct Flow {
     /// 这一轮开始的时刻，见 `footer`。
     pub(super) started: Option<std::time::Instant>,
     pub failed: bool,
+    /// 第几轮，每开始一轮加一。
+    turn: u64,
     proposal: Option<Proposal>,
 }
 
@@ -136,7 +138,15 @@ impl Flow {
         }
     }
 
+    /// 现在、或者刚结束的是第几轮。
+    pub(in crate::app::agent) fn turn(&self) -> u64 {
+        self.turn
+    }
+
     pub(super) fn begin_turn(&mut self) {
+        if !self.in_turn {
+            self.turn += 1;
+        }
         self.in_turn = true;
         self.started.get_or_insert_with(std::time::Instant::now);
         self.proposal = None;
