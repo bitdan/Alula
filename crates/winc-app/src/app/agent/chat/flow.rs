@@ -51,6 +51,18 @@ impl Flow {
         self.waiting.clear();
     }
 
+    /// 排着的各条要发出的文字。
+    #[cfg(test)]
+    pub(in crate::app::agent) fn waiting_for_test(&self) -> Vec<String> {
+        let text = |input: &Input| match input {
+            Input::Text(text) => text.clone(),
+            _ => String::new(),
+        };
+        (self.waiting.iter())
+            .map(|next| next.input.iter().map(text).collect())
+            .collect()
+    }
+
     pub(in crate::app::agent) fn enqueue(&mut self, shown: String, input: Vec<Input>) {
         self.waiting.push_back(Submission { shown, input });
     }
@@ -102,7 +114,7 @@ impl Flow {
     }
 
     /// 排着的问题照常按顺序发出。
-    pub(super) fn deliver(&mut self) {
+    pub(in crate::app::agent) fn deliver(&mut self) {
         self.delivery = Delivery::Automatic;
     }
 
@@ -244,7 +256,7 @@ impl Session {
 
 impl App {
     /// 在取完一批事件后发送排队的下一条，见 [`Session::send_waiting`]。
-    pub(super) fn flush_agent_queue(&mut self) {
+    pub(in crate::app::agent) fn flush_agent_queue(&mut self) {
         if self.agent.chat.send_waiting() {
             self.agent.view.follow = true;
         }

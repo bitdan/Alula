@@ -226,6 +226,7 @@ impl Action {
             AgentChat => t!("cmd-agent-chat"),
             AttachToAgent => t!("cmd-attach-to-agent"),
             StopAgent => t!("cmd-stop-agent"),
+            AskAgent => t!("cmd-ask-agent"),
             Find => t!("cmd-find"),
             Replace => t!("cmd-replace"),
             FindNext => t!("cmd-find-next"),

@@ -599,6 +599,8 @@ pub enum Focus {
     PluginInput,
     /// 文件标签页上的内联重命名输入框。
     TabRename,
+    /// 差异里紧挨着选区的输入框，见 `agent::review`。
+    ReviewInput,
 }
 
 impl Focus {

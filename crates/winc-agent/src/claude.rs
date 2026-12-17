@@ -58,6 +58,21 @@ pub(crate) const ARGS: &[&str] = &[
     "summarized",
 ];
 
+/// 只读会话的参数：只给读文件、按名字和按内容查找这三个工具，不接 MCP，不写会话文件。[`ARGS`] 里
+/// 允许切到「全自动」的那一项也去掉，这样的会话没有改文件、运行命令的途径。
+pub(crate) fn read_only_args() -> Vec<&'static str> {
+    (ARGS.iter().copied())
+        .filter(|arg| *arg != "--allow-dangerously-skip-permissions")
+        .chain([
+            "--tools",
+            "Read,Grep,Glob",
+            "--strict-mcp-config",
+            "--no-session-persistence",
+            "--disable-slash-commands",
+        ])
+        .collect()
+}
+
 /// `initialize` 控制请求的编号。
 const INIT_ID: &str = "winc-init";
 

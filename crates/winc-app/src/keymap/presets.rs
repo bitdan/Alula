@@ -201,6 +201,7 @@ pub(super) const COMMON: &[PresetRow] = &[
     // 鼠标侧面的后退、前进键；与键盘上的键同一范围，在「快捷键」页中列在同一行。
     row(AttachToAgent, Global, &["alt+cmd+j"], &["ctrl+alt+j"]),
     row(AgentChat, Global, &["alt+cmd+i"], &["ctrl+alt+i"]),
+    row(AskAgent, Editor, &["alt+cmd+u"], &["ctrl+alt+u"]),
     row(GoBack, Global, &["mouse_back"], &["mouse_back"]),
     row(GoForward, Global, &["mouse_forward"], &["mouse_forward"]),
     row(PreviewSelected, Tree, &["space"], &["space"]),

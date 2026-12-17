@@ -13,6 +13,7 @@
 
 pub(crate) mod chat;
 pub(crate) mod hub;
+pub(crate) mod review;
 pub(crate) mod tasks;
 
 use std::path::{Path, PathBuf};
@@ -66,6 +67,8 @@ pub(crate) struct AgentState {
     place: hub::Place,
     /// 侧栏「任务」视图上一帧画出来的可点的地方，见 [`tasks`]。
     pub(crate) tasks: tasks::TasksView,
+    /// 对着差异追问、写意见，见 [`review`]。
+    pub(crate) review: review::Review,
 }
 
 /// 一个等待审查的 `openDiff`。

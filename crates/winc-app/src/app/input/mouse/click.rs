@@ -229,6 +229,14 @@ impl App {
             return;
         }
 
+        // 浮在差异上的输入框（见 `agent::review`）挡住下面的差异。
+        if !self.settings.open && !self.overlays.has_dialog() && self.over_review_card(x, y) {
+            if button == MouseButton::Left {
+                self.press_review_card(x, y);
+            }
+            return;
+        }
+
         // 「未提交的更改」中点在某一段的差异上：中键、侧键先按编辑区限定的快捷键查找，命令作用于
         // 整个标签（如跨文件跳到上一处、下一处更改），同按键。侧键没有别的用途，其余交给那一段，
         // 按差异标签处理。

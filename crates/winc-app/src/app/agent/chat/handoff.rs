@@ -33,6 +33,10 @@ impl Session {
     /// 「⋯」菜单现在有的项，按显示顺序。
     pub(crate) fn more_actions(&self) -> Vec<MoreAction> {
         let mut out = vec![MoreAction::Export];
+        // 追问没有会话文件，续不上也带不走。
+        if self.side {
+            return out;
+        }
         let idle = !self.busy();
         if self.backend.supports(Capability::Review) && idle && self.session.is_some() {
             out.extend([MoreAction::Review, MoreAction::Compact]);

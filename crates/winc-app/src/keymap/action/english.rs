@@ -218,6 +218,7 @@ impl Action {
             AgentChat => "Agent Chat",
             AttachToAgent => "Add to Agent Chat",
             StopAgent => "Stop Agent",
+            AskAgent => "Ask Agent About Selection",
             Find => "Find",
             Replace => "Replace",
             FindNext => "Find Next",

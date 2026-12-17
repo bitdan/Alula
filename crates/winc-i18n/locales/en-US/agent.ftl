@@ -97,6 +97,7 @@ agent-chat-carried = Continued in { $to } from { $from }, with the whole chat ex
 agent-chat-no-commands = No matching commands
 agent-chat-no-files = No matching files
 menu-attach-to-agent = Send to Agent
+menu-ask-agent = Ask Agent…
 menu-quote-to-agent = Quote
 agent-chat-nothing-to-attach = Nothing in this tab to send
 agent-chat-title-new = New chat
@@ -272,3 +273,33 @@ agent-acp-login = Open terminal to sign in
 agent-acp-stopped = Stopped
 agent-acp-incompatible = Antigravity uses an incompatible protocol version or cannot load this session.
 agent-acp-too-large = An Antigravity message was too large. The connection was closed.
+
+## Follow-up questions about a diff
+agent-side-title = Follow-up
+agent-side-note = Read-only, separate from the main session
+agent-side-back = Back to Diff
+agent-side-use = Use in Main Session
+agent-side-claude-only = Follow-up questions only work with Claude Code; { $agent } is selected
+agent-side-refused = Follow-ups are read-only, declined automatically: { $what }
+agent-side-refused-reason = This is a read-only follow-up, so this action is not allowed. Answer from the existing code only.
+agent-side-restarted = The follow-up was restarted after being idle and no longer remembers the earlier questions
+agent-side-answer-label = Follow-up: { $question }
+agent-side-answer-context =
+    A follow-up about the changes
+    Question: { $question }
+    Answer: { $answer }
+agent-side-prompt =
+    The user is reviewing a code change and has a question about the selected part. Answer the question directly. You can only read and search files; do not modify anything.
+
+    File: { $path }
+    Location: { $side }, lines { $first }–{ $last }
+    ```
+    { $code }
+    ```
+
+    Question: { $question }
+agent-review-side-old = before the change ({ $title })
+agent-review-side-new = after the change ({ $title })
+agent-review-nothing = Select some code in a diff first
+agent-review-ask = Ask
+agent-review-ask-hint = Ask the Agent about this code…

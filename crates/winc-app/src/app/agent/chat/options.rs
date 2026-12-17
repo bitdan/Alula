@@ -95,10 +95,14 @@ impl Session {
         if self.dynamic_options() {
             return Settings::default();
         }
-        self.settings
-            .get(&self.backend)
+        let mut settings = (self.settings.get(&self.backend))
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if self.side {
+            // 用户平时可能选了「全自动」「只规划」：追问里都不用。
+            settings.mode = Some("default".to_owned());
+        }
+        settings
     }
 
     fn settings_mut(&mut self) -> &mut Settings {

@@ -210,7 +210,8 @@ impl Action {
             | SendToAgent
             | AgentChat
             | AttachToAgent
-            | StopAgent => Group::Edit,
+            | StopAgent
+            | AskAgent => Group::Edit,
             Find | Replace | FindNext | FindPrevious | HighlightWord | ClearWordHighlights
             | ReplaceOne | ReplaceAll | SelectAllMatches | ToggleCase | ToggleWord
             | ToggleRegex | FilterLines | FindInFiles | OpenSearchDialog | ReplaceInFiles

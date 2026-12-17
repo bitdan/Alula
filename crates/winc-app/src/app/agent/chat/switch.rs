@@ -71,6 +71,12 @@ impl App {
             to.push(SwitchTo::Parked(session.id));
             live.extend(session.session.iter().map(|s| (session.backend, s.clone())));
         }
+        // 停放着的追问：回答还能再看。
+        if let Some(side) = self.agent.review.parked_side(&hub) {
+            let title = side.title().unwrap_or_else(untitled);
+            items.push(MenuItem::new(title, side.state_text(), false));
+            to.push(SwitchTo::Parked(side.id));
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());

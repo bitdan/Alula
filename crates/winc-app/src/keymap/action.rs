@@ -295,6 +295,8 @@ pub enum Action {
     AttachToAgent,
     /// 打断 Agent 正在进行的回答。
     StopAgent,
+    /// 在差异里选中的代码旁边写一句，发给只读的追问会话（见 `crate::app::agent::review`）。
+    AskAgent,
 
     Find,
     Replace,

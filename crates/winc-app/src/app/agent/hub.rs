@@ -50,9 +50,15 @@ impl AgentHub {
         }
     }
 
-    /// 取走目录 `dir` 的会话，有几段时取最近停放的。
+    /// 停放 `session`，空白的也留着：马上要按编号取回。
+    pub(super) fn hold(&mut self, session: Session) {
+        self.parked.push(session);
+    }
+
+    /// 取走目录 `dir` 的会话，有几段时取最近停放的；不取追问。
     pub(crate) fn take(&mut self, dir: &Path) -> Option<Session> {
-        let at = (self.parked.iter()).rposition(|s| winc_editor::same_folder(&s.dir, dir))?;
+        let at =
+            (self.parked.iter()).rposition(|s| !s.side && winc_editor::same_folder(&s.dir, dir))?;
         Some(self.parked.remove(at))
     }
 
@@ -71,9 +77,9 @@ impl AgentHub {
         Some(self.parked.remove(at))
     }
 
-    /// 停放着的、目录是 `dir` 的会话，最近停放的在前。
+    /// 停放着的、目录是 `dir` 的会话，最近停放的在前；不含追问。
     pub(crate) fn in_dir<'a>(&'a self, dir: &'a Path) -> impl Iterator<Item = &'a Session> {
-        (self.parked.iter().rev()).filter(move |s| winc_editor::same_folder(&s.dir, dir))
+        (self.parked.iter().rev()).filter(move |s| !s.side && winc_editor::same_folder(&s.dir, dir))
     }
 
     /// 停放着的会话里有续上了 `backend` 的会话 `id` 的。
@@ -200,13 +206,14 @@ impl App {
     /// 另起一段。每帧和显示面板前调用，没变时什么也不做。
     pub(in crate::app) fn sync_agent_folder(&mut self) {
         let first = !self.agent.place.chosen;
-        let root = self.editor.root();
-        if !first && root == self.agent.place.root.as_deref() {
+        if !first && self.editor.root() == self.agent.place.root.as_deref() {
             return;
         }
+        // 追问跟着差异走，换了目录就没有意义了。
+        self.drop_side_session();
         self.agent.place = Place {
             chosen: true,
-            root: root.map(Path::to_path_buf),
+            root: self.editor.root().map(Path::to_path_buf),
         };
         let dir = self.agent_cwd();
         let parked = self.link.shared.agents.borrow_mut().take(&dir);
@@ -225,15 +232,22 @@ impl App {
     }
 
     /// 面板换成显示 `next`，原来的停放起来。
-    pub(in crate::app::agent) fn show_agent_session(&mut self, mut next: Session) {
+    pub(in crate::app::agent) fn show_agent_session(&mut self, next: Session) {
+        let old = self.swap_agent_session(next);
+        self.link.shared.agents.borrow_mut().park(old);
+    }
+
+    /// 面板换成显示 `next`，返回原来的，它的草稿跟着它。
+    pub(super) fn swap_agent_session(&mut self, mut next: Session) -> Session {
         let draft = self.agent.view.replace_draft(next.draft.take());
         let mut old = std::mem::replace(&mut self.agent.chat, next);
         old.draft = draft;
-        self.link.shared.agents.borrow_mut().park(old);
+        old
     }
 
     /// 窗口要关了（应用不退出）：会话停放起来，Agent 接着干活。
     pub(in crate::app) fn leave_agent_session(&mut self) {
+        self.drop_side_session();
         let active = self.agent.chat.active();
         let fresh = self.agent.chat.fresh();
         self.show_agent_session(fresh);

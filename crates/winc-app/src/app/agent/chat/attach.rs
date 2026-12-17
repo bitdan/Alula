@@ -28,6 +28,8 @@ pub(crate) enum Attachment {
     File(PathBuf),
     /// 图片，作为图片发给 Agent。
     Image(PathBuf),
+    /// 「追问」里的一问一答，见 `review::side`。
+    Answer { question: String, answer: String },
 }
 
 impl App {
@@ -49,6 +51,10 @@ impl App {
             }
             Attachment::File(path) | Attachment::Image(path) => {
                 winc_editor::display_name(path).into_owned()
+            }
+            Attachment::Answer { question, .. } => {
+                let short: String = question.chars().take(20).collect();
+                t!("agent-side-answer-label", question = short)
             }
         }
     }
@@ -154,6 +160,11 @@ impl App {
         if !self.agent_wanted() {
             return entries;
         }
+        if matches!(target, MenuTarget::Diff(..)) {
+            entries.push(MenuEntry::Separator);
+            entries.push(MenuEntry::Item(MenuCommand::AskAgent, true));
+            return entries;
+        }
         let offered = match target {
             MenuTarget::Tree(path) => path.is_some() || self.tree_has_selection(),
             MenuTarget::Tab(id) => self.document_file_target(*id).is_some(),
@@ -228,6 +239,11 @@ pub(super) fn compose(
                 code.push(format!("{label}\n```\n{text}\n```"));
             }
             Attachment::Image(path) => images.push(path.clone()),
+            Attachment::Answer { question, answer } => code.push(t!(
+                "agent-side-answer-context",
+                question = question.as_str(),
+                answer = answer.as_str()
+            )),
         }
     }
     let mut message = text.to_owned();

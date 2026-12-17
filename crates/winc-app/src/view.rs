@@ -26,6 +26,7 @@ use crate::layout::{drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use crate::theme::*;
 
 pub(crate) mod agent_chat;
+mod agent_review;
 pub(crate) mod agent_tasks;
 mod alert;
 mod controls;
@@ -247,6 +248,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     git::changes::draw_change_popup(app, frame);
     git::log::draw_refs_popover(app, frame);
     editor::color_picker::draw_color_picker(app, frame);
+    agent_review::draw(app, frame);
 
     if layout.search.h > 0.0 {
         draw_search(app, frame);

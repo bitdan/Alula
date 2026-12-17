@@ -205,6 +205,8 @@ pub enum MenuCommand {
     CopyPath,
     /// 加进 Agent 对话的附件，见 `crate::app::agent::chat`。
     AttachToAgent,
+    /// 对着差异里选中的代码追问，见 `crate::app::agent::review`。
+    AskAgent,
     /// 把 Agent 对话里选中的字作为引用放进输入框。
     QuoteToAgent,
     /// 「任务」视图右键菜单里的一项，见 `crate::app::agent::tasks`。
@@ -877,6 +879,7 @@ impl MenuCommand {
             MenuCommand::FindInFolder => Action::FindInFolder,
             MenuCommand::CopyPath => Action::CopyPath,
             MenuCommand::AttachToAgent => Action::AttachToAgent,
+            MenuCommand::AskAgent => Action::AskAgent,
             MenuCommand::CopyRelativePath => Action::CopyRelativePath,
             MenuCommand::CopyAsPrompt => Action::CopyAsPrompt,
             MenuCommand::CopyReference => Action::CopyReference,

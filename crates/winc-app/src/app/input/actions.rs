@@ -450,6 +450,7 @@ impl App {
             AgentChat => self.open_agent_chat(),
             AttachToAgent => self.attach_current_to_agent(),
             StopAgent => self.stop_agent(),
+            AskAgent => self.ask_about_diff(),
 
             // 日志里 `⌘F` 是提交筛选输入框，不进入分支、标签搜索。
             Find if self.log_find_target() => {

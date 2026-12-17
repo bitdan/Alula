@@ -531,6 +531,9 @@ impl App {
                 .find(|(rect, _)| rect.contains(x, y))
                 .map_or(Target::Blocked, |&(_, action)| Target::Conflict(action));
         }
+        if self.over_review_card(x, y) && !under_panel {
+            return Target::Blocked;
+        }
         // 快速打开面板位于编辑区和侧栏之上；结果列表的滚动条位于行的右端，先于行判断。
         if self.overlays.picker.open && l.picker.contains(x, y) {
             return (self.list_scrollbar_at(Scrollbar::Picker, x, y)).unwrap_or(Target::Picker);

@@ -29,6 +29,7 @@ const INPUT_ROWS: f32 = 8.0;
 const BUTTON_H: f32 = 22.0;
 
 mod markdown;
+mod side;
 mod status;
 
 use markdown::{CELL_PAD, Row, RowKind, Sizes, Span, Style};
@@ -449,12 +450,8 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         bottom = draw_approval(app, frame, &approval, (area, bottom), &mut hits) - 6.0;
     }
 
-    let transcript = Rect::new(
-        area.x,
-        separator.bottom(),
-        area.w,
-        (bottom - separator.bottom()).max(0.0),
-    );
+    let top = side::draw(app, frame, (area, separator.bottom()), &mut hits);
+    let transcript = Rect::new(area.x, top, area.w, (bottom - top).max(0.0));
     app.agent.view.transcript = transcript;
     draw_transcript(app, frame, transcript, &mut hits);
     // `@文件` 补全盖在输入框上方，点击先算它。

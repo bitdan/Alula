@@ -651,8 +651,40 @@ impl Chat {
         if let (Backend::Claude, Some(id)) = (backend, resume) {
             args.extend(["--resume", id]);
         }
+        Self::spawn(backend, cwd, settings, resume, &args, program, wake)
+    }
+
+    /// 在目录 `cwd` 启动一个只读的会话：Agent 只能读文件、查找，不能改文件、运行命令，也不留会话
+    /// 记录。其余同 [`Chat::start`]。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Chat::start`]；`backend` 没有可靠的只读方式时返回 [`io::ErrorKind::Unsupported`]。
+    pub fn start_read_only(
+        backend: Backend,
+        cwd: &Path,
+        settings: &Settings,
+        program: Option<&Path>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        if backend != Backend::Claude {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let args = crate::claude::read_only_args();
+        Self::spawn(backend, cwd, settings, None, &args, program, wake)
+    }
+
+    fn spawn(
+        backend: Backend,
+        cwd: &Path,
+        settings: &Settings,
+        resume: Option<&str>,
+        args: &[&str],
+        program: Option<&Path>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let file = crate::launch::resolve(backend.program(), program)?;
-        let mut command = crate::launch::command(&file, &args);
+        let mut command = crate::launch::command(&file, args);
         // 从 Claude Code 里启动的 Winc 带着这些变量：`claude` 看到会以为自己嵌在另一个会话里。
         for name in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] {
             command.env_remove(name);
@@ -1013,6 +1045,23 @@ pub fn unpatch(current: &str, diff: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::unpatch;
+
+    #[test]
+    fn a_read_only_session_has_no_way_to_write_or_run_commands() {
+        let args = crate::claude::read_only_args();
+        let tools = args.iter().position(|a| *a == "--tools").unwrap();
+        assert_eq!(args[tools + 1], "Read,Grep,Glob");
+        assert!(args.contains(&"--strict-mcp-config"));
+        assert!(args.contains(&"--no-session-persistence"));
+        assert!(!args.iter().any(|a| a.contains("skip-permissions")));
+        // 别的 Agent 没有可靠的只读方式：不启动。
+        for backend in [super::Backend::Codex, super::Backend::Antigravity] {
+            let dir = std::env::temp_dir();
+            let settings = super::Settings::default();
+            let started = super::Chat::start_read_only(backend, &dir, &settings, None, || {});
+            assert_eq!(started.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
+        }
+    }
 
     #[test]
     fn unpatch_checks_hunk_sizes_and_treats_header_like_code_as_content() {

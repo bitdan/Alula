@@ -58,7 +58,7 @@ use crate::app::{App, Focus};
 use crate::field::TextField;
 
 /// 随提问带上的选中代码最多这么多字符。
-const CONTEXT_LIMIT: usize = 20_000;
+pub(in crate::app::agent) const CONTEXT_LIMIT: usize = 20_000;
 
 /// 命令行最多显示这么多字符。
 const COMMAND_LIMIT: usize = 160;
@@ -156,6 +156,9 @@ pub(crate) enum ChatHit {
     RemoveTask,
     /// 打开终端并填好登录命令。
     Login,
+    /// 追问里的「返回差异」「用到主会话」，见 `review::side`。
+    SideBack,
+    SideUse,
 }
 
 impl App {
@@ -388,6 +391,8 @@ impl App {
             ChatHit::RetrySetup => self.retry_agent_setup(),
             ChatHit::SkipSetup => self.skip_agent_setup(),
             ChatHit::RemoveTask => self.remove_stuck_agent_task(),
+            ChatHit::SideBack => self.return_to_diff(),
+            ChatHit::SideUse => self.use_side_answer(),
             ChatHit::SkipQuestion => {
                 self.skip_agent_question();
                 self.flush_agent_queue();
@@ -518,7 +523,7 @@ impl App {
 
     /// 在打开的目录（没有时在当前目录；工作树任务在它的工作树里）启动选中的 Agent，`resume` 是
     /// 要续上的历史会话；失败时提示，返回是否启动了。
-    fn start_agent_chat(&mut self, resume: Option<&str>) -> bool {
+    pub(in crate::app::agent) fn start_agent_chat(&mut self, resume: Option<&str>) -> bool {
         let Some(proxy) = self.link.proxy.clone() else {
             return false;
         };

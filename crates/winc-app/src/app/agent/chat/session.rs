@@ -47,6 +47,8 @@ pub(crate) struct Session {
     pub(in crate::app::agent) touched: Option<Instant>,
     /// 这段会话是工作树任务：在哪个仓库、哪个分支，见 `tasks::new`。
     pub(crate) task: Option<crate::app::agent::tasks::TaskInfo>,
+    /// 这是对着差异的「追问」：只读，不进记录和总览，审批一律拒绝。见 `review::side`。
+    pub(crate) side: bool,
     /// 正在准备工作树。
     pub(in crate::app::agent) prep: Option<crate::app::agent::tasks::Prep>,
     pub flow: flow::Flow,
@@ -108,6 +110,7 @@ impl Default for Session {
             unseen: None,
             touched: None,
             task: None,
+            side: false,
             prep: None,
             flow: flow::Flow::default(),
             login_required: false,
@@ -185,6 +188,9 @@ impl Session {
 
     /// 标题：用户起的名字，没有时是第一个问题。
     pub(crate) fn title(&self) -> Option<String> {
+        if self.side {
+            return Some(t!("agent-side-title").to_owned());
+        }
         self.name
             .clone()
             .or_else(|| self.agent_title.clone())
@@ -366,6 +372,7 @@ impl Session {
             Event::Text(text) => self.append_answer(&text),
             Event::Thinking(text) => self.think(&text),
             Event::ThinkingDone => self.thought(),
+            Event::Question(question) if self.side => self.skip_side_question(&question),
             Event::Question(question) => self.ask_user(question),
             Event::Resolved(id) => self.resolve_request(&id),
             Event::Compaction(done) => self.push(
@@ -434,6 +441,7 @@ impl Session {
                 self.files_changed(&changes);
                 effects.push(Effect::ChangesRecorded);
             }
+            Event::Approval(approval) if self.side => self.refuse_side_approval(&approval),
             Event::Approval(approval) => self.approvals.push_back(approval),
             Event::TurnDone { status, error } => {
                 self.finish_commands();
@@ -526,6 +534,15 @@ impl Session {
             && b.text.is_empty()
         {
             self.entries.pop();
+        }
+        if self.side {
+            // 追问不留记录，也不动用户选的各项。
+            effects.retain(|effect| {
+                !matches!(
+                    effect,
+                    Effect::Remember(_) | Effect::Forget(..) | Effect::ChoicesChanged
+                )
+            });
         }
         effects
     }

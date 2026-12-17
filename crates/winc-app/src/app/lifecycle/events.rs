@@ -562,6 +562,7 @@ impl App {
         if self.tabs.rename.is_some() && self.focus != Focus::TabRename {
             self.finish_tab_rename(true);
         }
+        self.settle_review_input();
         let prompt = self.panels.name_input.is_some() || self.bars.goto_input.is_some();
         if self.focus == Focus::Prompt && !prompt {
             self.focus = Focus::Tree;

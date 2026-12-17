@@ -175,7 +175,8 @@ impl Session {
 
         let backend = self.backend;
         // 对话还在（会话停下了）：续上同一个会话，Agent 才记得前面说过什么。
-        let continued = (!self.entries.is_empty())
+        // 追问没有会话文件，续不上。
+        let continued = (!self.side && !self.entries.is_empty())
             .then(|| self.session.clone())
             .flatten();
         let resume = resume.or(continued.as_deref());
@@ -187,14 +188,14 @@ impl Session {
         self.flow.resume = resume.map(str::to_owned);
         self.flow.restore_history = resume.is_some() && self.session.is_none();
         let settings = self.settings();
-        match Chat::start(
-            backend,
-            &self.dir,
-            &settings,
-            resume,
-            program.as_deref(),
-            wake,
-        ) {
+        let program = program.as_deref();
+        let started = if self.side {
+            self.note_side_restart();
+            Chat::start_read_only(backend, &self.dir, &settings, program, wake)
+        } else {
+            Chat::start(backend, &self.dir, &settings, resume, program, wake)
+        };
+        match started {
             Ok(chat) => {
                 self.flow.opening = backend.supports(Capability::WaitForReady);
                 self.flow.failed = false;
@@ -250,6 +251,7 @@ impl App {
             && !chat.busy()
             && chat.prep.is_none()
             && chat.task.is_none()
+            && !chat.side
     }
 
     /// 选了「新工作树」，发出问题时建工作树（见本模块）。

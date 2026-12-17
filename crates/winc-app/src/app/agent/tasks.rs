@@ -84,9 +84,9 @@ impl Session {
         only_notes && (self.entries.is_empty() || self.draft.is_none())
     }
 
-    /// 总览里的一行；还没有对话、也没在做什么的不列。
+    /// 总览里的一行；还没有对话、也没在做什么的不列，追问也不列。
     fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
-        if self.no_talk() && !self.active() && self.prep.is_none() {
+        if self.side || self.no_talk() && !self.active() && self.prep.is_none() {
             return None;
         }
         let card = (self.approvals.front())
@@ -270,9 +270,10 @@ impl AgentHub {
 
 impl Session {
     /// 状态从 `before` 变成了要用户知道的（等你处理、出错、答完了）时，要说的话。
+    /// 追问不打扰用户。
     pub(crate) fn news_since(&self, before: TaskState) -> Option<(NoticeKind, String)> {
         let now = self.task_state();
-        if now == before {
+        if now == before || self.side {
             return None;
         }
         let agent = self.backend.name();

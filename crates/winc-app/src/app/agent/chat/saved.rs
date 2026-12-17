@@ -331,7 +331,7 @@ impl App {
     /// 选择变了：写下来。
     pub(super) fn save_agent_choices(&self) {
         let chat = &self.agent.chat;
-        if !chat.saved_loaded {
+        if !chat.saved_loaded || chat.side {
             return;
         }
         chat.to_saved(Saved::load()).store();

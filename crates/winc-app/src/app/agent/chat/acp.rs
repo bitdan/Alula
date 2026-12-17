@@ -76,6 +76,10 @@ impl Session {
     }
 
     pub(crate) fn offers(&self, kind: MenuKind) -> bool {
+        // 追问固定用只读的 Claude，也不续别的会话。
+        if self.side && matches!(kind, MenuKind::Agent | MenuKind::Mode | MenuKind::History) {
+            return false;
+        }
         if !self.dynamic_options() {
             return true;
         }

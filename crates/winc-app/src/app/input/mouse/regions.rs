@@ -594,6 +594,8 @@ impl App {
                 &self.agent.view.input,
             ),
         ];
+        let review = (self.agent.review.input.as_ref())
+            .map(|input| (Focus::ReviewInput, self.review_input_shown(), &input.field));
 
         visible
             .into_iter()
@@ -603,6 +605,7 @@ impl App {
             .chain(terminal_find)
             .chain(tree_filter)
             .chain(panel)
+            .chain(review)
             .find(|(_, shown, f)| *shown && f.view.area.contains(x, y))
             .map(|(focus, ..)| focus)
     }

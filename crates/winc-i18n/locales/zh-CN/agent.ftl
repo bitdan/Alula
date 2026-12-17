@@ -97,6 +97,7 @@ agent-chat-carried = 已从 { $from } 换到 { $to } 继续，之前的对话都
 agent-chat-no-commands = 没有匹配的命令
 agent-chat-no-files = 没有匹配的文件
 menu-attach-to-agent = 发送到 Agent
+menu-ask-agent = 问 Agent…
 menu-quote-to-agent = 引用
 agent-chat-nothing-to-attach = 当前标签没有可以发送的内容
 agent-chat-title-new = 新会话
@@ -266,3 +267,33 @@ agent-acp-login = 打开终端登录
 agent-acp-stopped = 已停止
 agent-acp-incompatible = Antigravity 的协议版本不兼容，或无法加载此会话。
 agent-acp-too-large = Antigravity 的消息过长，连接已关闭。
+
+## 对着差异追问
+agent-side-title = 追问
+agent-side-note = 只读，不影响主会话
+agent-side-back = 返回差异
+agent-side-use = 用到主会话
+agent-side-claude-only = 追问只支持 Claude Code，现在选的是 { $agent }
+agent-side-refused = 追问是只读的，已自动拒绝：{ $what }
+agent-side-refused-reason = 这是只读的追问，不能执行这个操作。请只根据已有的代码回答。
+agent-side-restarted = 追问闲置后重新开始，前面的问答它已经不记得了
+agent-side-answer-label = 追问：{ $question }
+agent-side-answer-context =
+    关于改动的一次追问
+    问：{ $question }
+    答：{ $answer }
+agent-side-prompt =
+    用户正在审查一处代码改动，对其中选中的部分有疑问。请直接回答问题；你只能读文件和查找，不能修改任何东西。
+
+    文件：{ $path }
+    位置：{ $side }，第 { $first }–{ $last } 行
+    ```
+    { $code }
+    ```
+
+    问题：{ $question }
+agent-review-side-old = 改动前（{ $title }）
+agent-review-side-new = 改动后（{ $title }）
+agent-review-nothing = 先在差异里选中要说的代码
+agent-review-ask = 提问
+agent-review-ask-hint = 问 Agent 关于这段代码…

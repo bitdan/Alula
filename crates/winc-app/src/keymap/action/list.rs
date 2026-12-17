@@ -42,6 +42,7 @@ pub const ACTIONS: &[Action] = {
         AgentChat,
         AttachToAgent,
         StopAgent,
+        AskAgent,
         Find,
         Replace,
         FindNext,
