@@ -1,8 +1,9 @@
-//! 审查 Agent 的改动：在差异里选中代码，就地追问（见 [`side`]）。
+//! 审查 Agent 的改动：在差异里选中代码，就地追问（见 [`side`]），或者写意见（见 [`comments`]）。
 //!
 //! 选中的代码记成一段 [`Quote`]（文件、哪一侧、第几行、原文）；紧挨着选区弹出一行输入框
 //! （[`ReviewInput`]），`Enter` 提交，焦点回到差异。绘制在 `crate::view::agent_review`。
 
+pub(crate) mod comments;
 mod side;
 
 use std::path::PathBuf;
@@ -32,9 +33,19 @@ pub(crate) struct Quote {
     pub text: String,
 }
 
+/// 输入框里写的是什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// 问题，发给追问会话。
+    Ask,
+    /// 意见；改已有的一条时是它的编号。
+    Comment(Option<u64>),
+}
+
 /// 紧挨着选区的一行输入框。
 #[derive(Debug)]
 pub(crate) struct ReviewInput {
+    pub purpose: Purpose,
     /// 说的是哪一段。
     pub quote: Quote,
     pub field: TextField,
@@ -49,6 +60,12 @@ pub(crate) struct ReviewInput {
 pub(crate) enum ReviewHit {
     /// 提交输入框里的字。
     Submit,
+    /// 删掉正在改的意见。
+    Delete,
+    /// 把写好的意见发给 Agent。
+    SendAll,
+    /// 清空写好的意见。
+    ClearAll,
 }
 
 /// 本窗口审查差异的状态。
@@ -57,9 +74,15 @@ pub(crate) struct Review {
     pub input: Option<ReviewInput>,
     /// 追问会话，见 [`side`]。
     side: side::SideLink,
+    /// 写好还没发的意见，见 [`comments`]。
+    comments: Vec<comments::Comment>,
+    next_comment: u64,
     /// 上一帧画出的浮在差异上的卡片，和上面能点的地方。
     pub cards: Vec<Rect>,
     pub hits: Vec<(Rect, ReviewHit)>,
+    /// 上一帧画出的意见标记，和这一帧正在收集的。
+    pub marks: Vec<comments::Mark>,
+    pub drawn_marks: Vec<comments::Mark>,
 }
 
 impl Quote {
@@ -127,14 +150,8 @@ impl App {
         let text = (rope.slice(from..to.min(from + CONTEXT_LIMIT)).to_string())
             .trim_end_matches(['\r', '\n'])
             .to_owned();
-        let path = view.file_path()?;
-        // 差异里的路径可能是相对于仓库的。
-        let path = match (self.git.root.as_deref()).or(self.editor.root()) {
-            Some(root) => root.join(path),
-            None => path.to_path_buf(),
-        };
         let quote = Quote {
-            path,
+            path: self.diff_full_path(view)?,
             old: side == LEFT,
             side: view.side(side).title.clone(),
             first: first + 1,
@@ -142,6 +159,15 @@ impl App {
             text,
         };
         Some((quote, self.diff_line_bottom(view, side, last)))
+    }
+
+    /// 差异 `view` 所说的文件的完整路径；差异里的路径可能是相对于仓库的。
+    fn diff_full_path(&self, view: &DiffView) -> Option<PathBuf> {
+        let path = view.file_path()?;
+        Some(match (self.git.root.as_deref()).or(self.editor.root()) {
+            Some(root) => root.join(path),
+            None => path.to_path_buf(),
+        })
     }
 
     /// 第 `side` 侧第 `line` 行的下边画在哪里：（文字的左边，下边），限制在差异的正文里。
@@ -164,12 +190,13 @@ impl App {
     }
 
     /// 打开说 `quote` 的输入框。
-    fn open_review_input(&mut self, quote: Quote, anchor: (f32, f32)) {
+    fn open_review_input(&mut self, purpose: Purpose, quote: Quote, anchor: (f32, f32)) {
         let Some(doc) = self.editor.active().map(|d| d.id) else {
             return;
         };
         self.ime.field_preedit.clear();
         self.agent.review.input = Some(ReviewInput {
+            purpose,
             quote,
             field: TextField::default(),
             doc,
@@ -205,9 +232,12 @@ impl App {
         if text.is_empty() {
             return;
         }
-        let quote = input.quote.clone();
+        let (purpose, quote) = (input.purpose, input.quote.clone());
         self.close_review_input();
-        self.ask_side(&text, &quote);
+        match purpose {
+            Purpose::Ask => self.ask_side(&text, &quote),
+            Purpose::Comment(id) => self.save_comment(id, quote, text),
+        }
     }
 
     /// 输入框里的按键：`Enter` 提交，`Esc` 关掉。
@@ -226,11 +256,19 @@ impl App {
         self.request_redraw();
     }
 
-    /// 输入框和焦点对不上时改好：没写字就离开的关掉，写了字的留着，点一下接着写。
+    /// 输入框和焦点对不上时改好：没写字、没改过就离开的关掉，写了字的留着，点一下接着写。
     pub(in crate::app) fn settle_review_input(&mut self) {
         let focused = self.focus == Focus::ReviewInput;
-        match &self.agent.review.input {
-            Some(input) if !focused && input.field.text().trim().is_empty() => {
+        let review = &self.agent.review;
+        let untouched = |input: &ReviewInput| {
+            let was = match input.purpose {
+                Purpose::Comment(Some(id)) => review.comment(id).map(|c| c.note.as_str()),
+                _ => None,
+            };
+            input.field.text().trim() == was.unwrap_or_default()
+        };
+        match &review.input {
+            Some(input) if !focused && untouched(input) => {
                 self.agent.review.input = None;
                 self.request_redraw();
             }
@@ -240,23 +278,46 @@ impl App {
         }
     }
 
-    /// (`x`, `y`) 在浮在差异上的卡片上：下面的部件不响应。
+    /// (`x`, `y`) 在浮在差异上的卡片、意见的标记上：下面的部件不响应。
     pub(in crate::app) fn over_review_card(&self, x: f32, y: f32) -> bool {
         (self.agent.review.cards.iter()).any(|card| card.contains(x, y))
+            || self.review_mark_at(x, y).is_some()
     }
 
-    /// 在浮在差异上的卡片上按下：按钮、输入框。
+    /// (`x`, `y`) 处的意见标记；只算当前标签里的，点其他窗格先切过去。
+    fn review_mark_at(&self, x: f32, y: f32) -> Option<(Rect, u64)> {
+        let active = self.editor.active()?.id;
+        (self.agent.review.marks.iter())
+            .find(|(rect, _, doc)| *doc == active && rect.contains(x, y))
+            .map(|&(rect, id, _)| (rect, id))
+    }
+
+    /// 在浮在差异上的卡片、意见的标记上按下。
     pub(in crate::app) fn press_review_card(&mut self, x: f32, y: f32) {
         let hit = (self.agent.review.hits.iter())
             .find(|(rect, _)| rect.contains(x, y))
             .map(|(_, hit)| *hit);
         match hit {
             Some(ReviewHit::Submit) => self.submit_review_input(),
+            Some(ReviewHit::Delete) => {
+                let input = self.agent.review.input.as_ref();
+                if let Some(Purpose::Comment(Some(id))) = input.map(|input| input.purpose) {
+                    self.agent.review.remove_comment(id);
+                }
+                self.close_review_input();
+            }
+            Some(ReviewHit::SendAll) => self.send_comments(),
+            Some(ReviewHit::ClearAll) => self.ask_clear_comments(),
             None if self.field_at(x, y) == Some(Focus::ReviewInput) => {
                 self.set_focus(Focus::ReviewInput);
                 self.click_field(x, y);
             }
-            None => {}
+            None if (self.agent.review.cards.iter()).any(|card| card.contains(x, y)) => {}
+            None => {
+                if let Some((mark, id)) = self.review_mark_at(x, y) {
+                    self.edit_comment(id, mark);
+                }
+            }
         }
         self.request_redraw();
     }

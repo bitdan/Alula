@@ -646,6 +646,7 @@ impl App {
             UserEvent::Agent => self.poll_agent(),
             UserEvent::AgentSession(_) => self.poll_agent_chat(),
             UserEvent::AgentQuit(ok) => self.agent_quit_confirmed(ok),
+            UserEvent::ReviewDiscard(ok) => self.review_discard_answered(ok),
             UserEvent::AgentSetup(answer) => self.agent_setup_answered(*answer),
             UserEvent::Definitions => {
                 self.poll_definitions();

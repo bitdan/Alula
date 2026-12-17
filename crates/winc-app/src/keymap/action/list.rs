@@ -43,6 +43,7 @@ pub const ACTIONS: &[Action] = {
         AttachToAgent,
         StopAgent,
         AskAgent,
+        CommentOnDiff,
         Find,
         Replace,
         FindNext,

@@ -11,7 +11,7 @@ use winc_agent::chat::{Approval, Backend, Input, Question};
 use winc_editor::DocumentId;
 use winc_i18n::t;
 
-use super::Quote;
+use super::{Purpose, Quote};
 use crate::app::agent::chat::{Attachment, EntryKind, Restore, Session, approval_text};
 use crate::app::agent::hub::AgentHub;
 use crate::app::{App, AuxTab, Focus};
@@ -89,7 +89,7 @@ impl App {
             return;
         }
         match self.review_quote() {
-            Some((quote, anchor)) => self.open_review_input(quote, anchor),
+            Some((quote, anchor)) => self.open_review_input(Purpose::Ask, quote, anchor),
             None => self.flash(t!("agent-review-nothing")),
         }
     }
@@ -146,7 +146,7 @@ impl App {
     }
 
     /// 打开聊天标签而不移动焦点。
-    fn reveal_agent_panel(&mut self) {
+    pub(super) fn reveal_agent_panel(&mut self) {
         if self.agent_chat_shown() {
             return;
         }
@@ -161,7 +161,7 @@ impl App {
     }
 
     /// 聊天面板从追问换回原来的会话，追问停放起来。
-    fn leave_side_session(&mut self) {
+    pub(super) fn leave_side_session(&mut self) {
         if !self.agent.chat.side {
             return;
         }

@@ -211,7 +211,8 @@ impl Action {
             | AgentChat
             | AttachToAgent
             | StopAgent
-            | AskAgent => Group::Edit,
+            | AskAgent
+            | CommentOnDiff => Group::Edit,
             Find | Replace | FindNext | FindPrevious | HighlightWord | ClearWordHighlights
             | ReplaceOne | ReplaceAll | SelectAllMatches | ToggleCase | ToggleWord
             | ToggleRegex | FilterLines | FindInFiles | OpenSearchDialog | ReplaceInFiles

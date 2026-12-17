@@ -5,7 +5,7 @@ use winc_agent::chat::{
 };
 use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT, ReadSelection};
 
-use super::ReviewHit;
+use super::{Purpose, ReviewHit};
 use crate::app::agent::chat::{Attachment, ChatHit, EntryKind, Session};
 use crate::app::agent::hub::tests::opened;
 use crate::app::snapshot::shoot_if_asked;
@@ -38,7 +38,7 @@ fn select(app: &mut App, side: usize, range: (usize, usize)) {
 /// 在选中的代码旁边打开输入框，写上 `question` 提交。
 fn ask(app: &mut App, question: &str) {
     let (quote, anchor) = app.review_quote().unwrap();
-    app.open_review_input(quote, anchor);
+    app.open_review_input(Purpose::Ask, quote, anchor);
     app.agent
         .review
         .input
@@ -215,7 +215,7 @@ fn only_claude_takes_follow_ups_and_the_input_closes_when_left_empty() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = diff_open(dir.path());
     let (quote, anchor) = app.review_quote().unwrap();
-    app.open_review_input(quote, anchor);
+    app.open_review_input(Purpose::Ask, quote, anchor);
     shoot_if_asked(&mut app, "agent-ask-input");
     assert_eq!(app.focus, Focus::ReviewInput);
     let card = app.agent.review.cards[0];
@@ -252,4 +252,100 @@ fn changing_folders_drops_the_side_session() {
     app.sync_agent_folder();
     assert_eq!(app.agent.chat.id, main, "接回来的是主会话");
     assert!(!app.link.shared.agents.borrow().parked().any(|s| s.side));
+}
+
+/// 给选中的代码写一条意见。
+fn comment(app: &mut App, note: &str) {
+    let (quote, anchor) = app.review_quote().unwrap();
+    app.open_review_input(Purpose::Comment(None), quote, anchor);
+    let input = app.agent.review.input.as_mut().unwrap();
+    input.field.set_text(note);
+    app.submit_review_input();
+}
+
+#[test]
+fn comments_are_kept_edited_and_removed_by_their_marks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = diff_open(dir.path());
+    comment(&mut app, "别用大写");
+    select(&mut app, LEFT, (0, 0));
+    comment(&mut app, "这行也看看");
+    shoot_if_asked(&mut app, "agent-comments");
+    let marks = app.agent.review.marks.clone();
+    assert_eq!(marks.len(), 2);
+    assert_eq!(app.review_comments().count(), 2);
+
+    // 点标记改第一条，再删掉第二条。
+    let press = |app: &mut App, id: u64| {
+        let (rect, ..) = *app.agent.review.marks.iter().find(|m| m.1 == id).unwrap();
+        assert!(app.over_review_card(rect.x + 2.0, rect.y + 2.0));
+        app.press_review_card(rect.x + 2.0, rect.y + 2.0);
+        shoot_if_asked(app, "agent-comment-edit");
+    };
+    press(&mut app, 1);
+    let input = app.agent.review.input.as_mut().unwrap();
+    assert_eq!(input.field.text(), "别用大写");
+    input.field.set_text("改回小写");
+    app.submit_review_input();
+    press(&mut app, 2);
+    let (rect, _) = *(app.agent.review.hits.iter())
+        .find(|(_, hit)| *hit == ReviewHit::Delete)
+        .unwrap();
+    app.press_review_card(rect.x + 2.0, rect.y + 2.0);
+    let notes: Vec<_> = app.review_comments().map(|c| c.note.clone()).collect();
+    assert_eq!(notes, ["改回小写"]);
+    assert_eq!(app.focus, Focus::Editor);
+}
+
+#[test]
+fn comments_go_out_as_one_message_to_the_main_session() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "one\nTWO\nTHREE\nfour\n").unwrap();
+    let mut app = diff_open(dir.path());
+    let main = app.agent.chat.id;
+    comment(&mut app, "第一条");
+    select(&mut app, RIGHT, (14, 14));
+    comment(&mut app, "第二条");
+    select(&mut app, LEFT, (0, 0));
+    comment(&mut app, "第三条");
+    ask(&mut app, "顺便问一句");
+    // 写完以后第四行变了：只有说它的那一条标上「位置可能变了」。
+    std::fs::write(dir.path().join("a.txt"), "one\nTWO\nTHREE\nfive\n").unwrap();
+    app.leave_side_session();
+    app.queue_comments();
+    assert_eq!(app.agent.chat.id, main);
+    let sent = app.agent.chat.flow.waiting_for_test();
+    assert_eq!(sent.len(), 1, "合成一条");
+    let items: Vec<&str> = sent[0].split("\n\n").collect();
+    assert_eq!(items.len(), 4);
+    for (item, parts) in items[1..].iter().zip([
+        ["TWO\nTHREE", "第一条", "第 2–3 行"],
+        ["four", "第二条", "第 4–4 行"],
+        ["one", "第三条", "HEAD"],
+    ]) {
+        assert!(item.contains("a.txt"));
+        for part in parts {
+            assert!(item.contains(part), "{part}: {item}");
+        }
+    }
+    let moved = |i: usize| items[i].contains("位置可能变了");
+    assert_eq!([moved(1), moved(2), moved(3)], [false, true, false]);
+    assert_eq!(app.review_comments().count(), 0, "发出去就清掉");
+}
+
+#[test]
+fn comments_stay_with_their_folder() {
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut app = diff_open(one.path());
+    comment(&mut app, "一");
+    app.open_folder_now(two.path());
+    app.sync_agent_folder();
+    assert_eq!(app.review_comments().count(), 0);
+    app.open_folder_now(one.path());
+    assert_eq!(app.review_comments().count(), 1);
+    // 清空问过以后才清。
+    app.review_discard_answered(false);
+    assert_eq!(app.review_comments().count(), 1);
+    app.review_discard_answered(true);
+    assert_eq!(app.review_comments().count(), 0);
 }

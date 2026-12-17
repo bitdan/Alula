@@ -214,6 +214,7 @@ cmd-send-to-agent = 傳送給 Agent
 cmd-attach-to-agent = Agent：加入對話
 cmd-agent-chat = Agent：聊天
 cmd-ask-agent = Agent：追問差異中選取的程式碼
+cmd-comment-on-diff = Agent：對差異中選取的程式碼寫意見
 cmd-stop-agent = Agent：停止回答
 cmd-find = 查詢
 cmd-replace = 替換

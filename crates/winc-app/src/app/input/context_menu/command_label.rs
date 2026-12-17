@@ -43,6 +43,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CopyAsPrompt => t!("menu-copy-as-prompt"),
         MenuCommand::AttachToAgent => t!("menu-attach-to-agent"),
         MenuCommand::AskAgent => t!("menu-ask-agent"),
+        MenuCommand::CommentOnDiff => t!("menu-comment-on-diff"),
         MenuCommand::QuoteToAgent => t!("menu-quote-to-agent"),
         MenuCommand::AgentTask(command) => command.label(),
         MenuCommand::CopyReference => t!("cmd-copy-reference"),

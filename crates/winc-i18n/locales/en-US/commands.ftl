@@ -214,6 +214,7 @@ cmd-send-to-agent = Send to Agent
 cmd-attach-to-agent = Agent: Add to Chat
 cmd-agent-chat = Agent: Chat
 cmd-ask-agent = Agent: Ask About the Selected Diff
+cmd-comment-on-diff = Agent: Comment on the Selected Diff
 cmd-stop-agent = Agent: Stop Answering
 cmd-find = Find
 cmd-replace = Replace

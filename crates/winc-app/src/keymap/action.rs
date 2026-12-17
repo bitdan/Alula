@@ -297,6 +297,8 @@ pub enum Action {
     StopAgent,
     /// 在差异里选中的代码旁边写一句，发给只读的追问会话（见 `crate::app::agent::review`）。
     AskAgent,
+    /// 在差异里选中的代码旁边写一条意见，写完一起发给 Agent。
+    CommentOnDiff,
 
     Find,
     Replace,

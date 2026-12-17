@@ -219,6 +219,7 @@ impl Action {
             AttachToAgent => "Add to Agent Chat",
             StopAgent => "Stop Agent",
             AskAgent => "Ask Agent About Selection",
+            CommentOnDiff => "Comment on Selected Diff",
             Find => "Find",
             Replace => "Replace",
             FindNext => "Find Next",

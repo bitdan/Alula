@@ -98,6 +98,7 @@ agent-chat-no-commands = No matching commands
 agent-chat-no-files = No matching files
 menu-attach-to-agent = Send to Agent
 menu-ask-agent = Ask Agent…
+menu-comment-on-diff = Add Comment…
 menu-quote-to-agent = Quote
 agent-chat-nothing-to-attach = Nothing in this tab to send
 agent-chat-title-new = New chat
@@ -303,3 +304,35 @@ agent-review-side-new = after the change ({ $title })
 agent-review-nothing = Select some code in a diff first
 agent-review-ask = Ask
 agent-review-ask-hint = Ask the Agent about this code…
+
+## Comments on a diff
+agent-comments-count = { $count ->
+    [one] 1 comment
+   *[other] { $count } comments
+}
+agent-comments-send = Send to Agent
+agent-comments-clear = Clear
+agent-comments-save = Save
+agent-comments-delete = Delete
+agent-comments-hint = Write a comment, then send them all to the Agent…
+agent-comments-clear-confirm = { $count ->
+    [one] Clear 1 unsent comment?
+   *[other] Clear { $count } unsent comments?
+}
+agent-comments-close-confirm = { $count ->
+    [one] 1 comment has not been sent to the Agent
+   *[other] { $count } comments have not been sent to the Agent
+}
+agent-comments-close-detail = Comments are not saved and will be lost when you close.
+agent-comments-discard = Discard and Close
+agent-comments-prompt = { $count ->
+    [one] I reviewed the changes and left 1 comment. Please address it:
+   *[other] I reviewed the changes and left { $count } comments. Please address each of them:
+}
+agent-comments-moved = { " " }(the position may have changed; go by the original text)
+agent-comments-item =
+    { $index }. { $path }, { $side }, lines { $first }–{ $last }{ $moved }
+    ```
+    { $code }
+    ```
+    Comment: { $note }

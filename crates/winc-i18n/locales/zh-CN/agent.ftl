@@ -98,6 +98,7 @@ agent-chat-no-commands = 没有匹配的命令
 agent-chat-no-files = 没有匹配的文件
 menu-attach-to-agent = 发送到 Agent
 menu-ask-agent = 问 Agent…
+menu-comment-on-diff = 写意见…
 menu-quote-to-agent = 引用
 agent-chat-nothing-to-attach = 当前标签没有可以发送的内容
 agent-chat-title-new = 新会话
@@ -297,3 +298,23 @@ agent-review-side-new = 改动后（{ $title }）
 agent-review-nothing = 先在差异里选中要说的代码
 agent-review-ask = 提问
 agent-review-ask-hint = 问 Agent 关于这段代码…
+
+## 差异批注
+agent-comments-count = { $count } 条意见
+agent-comments-send = 发给 Agent
+agent-comments-clear = 清空
+agent-comments-save = 保存
+agent-comments-delete = 删除
+agent-comments-hint = 写一条意见，写完一起发给 Agent…
+agent-comments-clear-confirm = 要清空 { $count } 条没发的意见吗？
+agent-comments-close-confirm = 还有 { $count } 条意见没发给 Agent
+agent-comments-close-detail = 意见不会保存，关闭后就没有了。
+agent-comments-discard = 丢弃并关闭
+agent-comments-prompt = 我看过改动后写了 { $count } 条意见，请逐条处理：
+agent-comments-moved = （位置可能变了，以原文为准）
+agent-comments-item =
+    { $index }. { $path }，{ $side }，第 { $first }–{ $last } 行{ $moved }
+    ```
+    { $code }
+    ```
+    意见：{ $note }

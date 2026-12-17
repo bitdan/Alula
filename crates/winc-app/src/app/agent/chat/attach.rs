@@ -163,6 +163,7 @@ impl App {
         if matches!(target, MenuTarget::Diff(..)) {
             entries.push(MenuEntry::Separator);
             entries.push(MenuEntry::Item(MenuCommand::AskAgent, true));
+            entries.push(MenuEntry::Item(MenuCommand::CommentOnDiff, true));
             return entries;
         }
         let offered = match target {

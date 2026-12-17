@@ -98,6 +98,7 @@ agent-chat-no-commands = 沒有符合的命令
 agent-chat-no-files = 沒有符合的檔案
 menu-attach-to-agent = 傳送到 Agent
 menu-ask-agent = 問 Agent…
+menu-comment-on-diff = 寫意見…
 menu-quote-to-agent = 引用
 agent-chat-nothing-to-attach = 目前分頁沒有可以傳送的內容
 agent-chat-title-new = 新工作階段
@@ -297,3 +298,23 @@ agent-review-side-new = 改動後（{ $title }）
 agent-review-nothing = 先在差異裡選取要說的程式碼
 agent-review-ask = 提問
 agent-review-ask-hint = 問 Agent 關於這段程式碼…
+
+## 差異批註
+agent-comments-count = { $count } 條意見
+agent-comments-send = 傳給 Agent
+agent-comments-clear = 清空
+agent-comments-save = 儲存
+agent-comments-delete = 刪除
+agent-comments-hint = 寫一條意見，寫完一起傳給 Agent…
+agent-comments-clear-confirm = 要清空 { $count } 條沒傳送的意見嗎？
+agent-comments-close-confirm = 還有 { $count } 條意見沒傳給 Agent
+agent-comments-close-detail = 意見不會儲存，關閉後就沒有了。
+agent-comments-discard = 捨棄並關閉
+agent-comments-prompt = 我看過改動後寫了 { $count } 條意見，請逐條處理：
+agent-comments-moved = （位置可能變了，以原文為準）
+agent-comments-item =
+    { $index }. { $path }，{ $side }，第 { $first }–{ $last } 行{ $moved }
+    ```
+    { $code }
+    ```
+    意見：{ $note }

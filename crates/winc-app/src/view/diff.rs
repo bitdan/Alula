@@ -821,6 +821,9 @@ fn draw_body(
     let view_wrap = [LEFT, RIGHT].map(|side| view.wrap(side));
 
     draw_fade(app, frame, view, parts, &row_y);
+    // 写了意见的行，见 `agent::review::comments`。
+    let comments = app.diff_comment_lines(view);
+    let mut marks = Vec::new();
 
     // 先绘制文字区和中间一栏之间的分隔线，使改动行的底色覆盖分隔线，一段改动左右连续，
     // 不被竖线切开。分隔线只绘制到该侧最后一行的下沿，不延伸到下方的空白。
@@ -924,6 +927,15 @@ fn draw_body(
                 draw_line_number(app, frame, &parts.panes[LEFT], line, baseline, &mut number);
             }
             draw_line_number(app, frame, &pane, line, baseline, &mut number);
+            for &(at, number, id) in &comments {
+                // 单栏时未改动的行只有右侧的一行，左侧的行号画在它旁边。
+                if (at, number) != (side, line) && (at != LEFT || Some(number) != old_line) {
+                    continue;
+                }
+                let mark = Rect::new(parts.panes[at].gutter.x - 3.0, y, 12.0, lh);
+                super::agent_review::draw_mark(app, frame, mark, body);
+                marks.push((mark.intersect(body), id));
+            }
 
             let fold = (side, line, foldable[side].binary_search(&line).is_ok());
             code_fold::draw_arrow(app, frame, view, (&pane, body), fold, y, hits);
@@ -1464,6 +1476,10 @@ fn draw_body(
 
     transfer::draw_arrows(app, frame, view, parts, hits, row_y, hunk_y);
     app.hits.lsp_diagnostics.extend(lsp_hits);
+    if let Some(doc) = app.editor.active().map(|d| d.id) {
+        let marks = marks.into_iter().map(|(rect, id)| (rect, id, doc));
+        app.agent.review.drawn_marks.extend(marks);
+    }
     drawn
 }
 

@@ -1,11 +1,12 @@
-//! 绘制浮在差异上的卡片：紧挨着选区的一行输入框（状态和动作见 `crate::app::agent::review`）。
+//! 绘制浮在差异上的卡片：紧挨着选区的一行输入框、行号旁边的意见标记、底部的「N 条意见」（状态和
+//! 动作见 `crate::app::agent::review`）。
 
 use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
 
 use super::agent_chat::ellipsize;
 use super::fields::draw_form_field;
-use crate::app::agent::review::ReviewHit;
+use crate::app::agent::review::{Purpose, ReviewHit};
 use crate::app::{App, Focus};
 
 /// 输入框卡片的宽、高。
@@ -20,10 +21,68 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let mut cards = Vec::new();
     let mut hits = Vec::new();
     if app.review_shown() && !app.settings.open {
+        draw_bar(app, frame, &mut cards, &mut hits);
         draw_input(app, frame, &mut cards, &mut hits);
     }
+    let review = &mut app.agent.review;
+    review.marks = std::mem::take(&mut review.drawn_marks);
     app.agent.review.cards = cards;
     app.agent.review.hits = hits;
+}
+
+/// 行号旁边的意见标记：一个小气泡。`cell` 是这一行里留给它的一格。
+pub(super) fn draw_mark(app: &App, frame: &mut Frame<'_>, cell: Rect, clip: Rect) {
+    let p = &*app.palette;
+    let (mx, my) = app.mouse_position();
+    let color = if cell.contains(mx, my) {
+        p.accent
+    } else {
+        p.accent.alpha(0.8)
+    };
+    let (w, h) = (9.0, 7.0);
+    let x = (cell.x + (cell.w - w) / 2.0).round();
+    let y = (cell.y + (cell.h - h) / 2.0).round() - 1.0;
+    frame.rect_clipped(Rect::new(x, y, w, h), 2.0, color, clip);
+    frame.rect_clipped(Rect::new(x + 2.0, y + h - 1.0, 2.0, 3.0), 0.0, color, clip);
+}
+
+/// 编辑区底部的「N 条意见」，右边是「清空」和「发给 Agent」；没有意见时不画。
+fn draw_bar(
+    app: &App,
+    frame: &mut Frame<'_>,
+    cards: &mut Vec<Rect>,
+    hits: &mut Vec<(Rect, ReviewHit)>,
+) {
+    let count = app.review_comments().count();
+    if count == 0 {
+        return;
+    }
+    let p = &*app.palette;
+    let area = app.layout.editor;
+    let font = Font::ui(app.fonts.ui_small);
+    let label = t!("agent-comments-count", count = count);
+    let buttons = [
+        (t!("agent-comments-send"), ReviewHit::SendAll, true),
+        (t!("agent-comments-clear"), ReviewHit::ClearAll, false),
+    ];
+    let wide: f32 = (buttons.iter())
+        .map(|(text, ..)| frame.measure(font, text) + 18.0 + 6.0)
+        .sum();
+    let text_w = frame.measure(font, &label);
+    let (w, h) = (text_w + 14.0 + wide + 2.0 * PAD, BUTTON_H + 12.0);
+    if w > area.w || h + 2.0 * PAD > area.h {
+        return;
+    }
+    let x = (area.x + (area.w - w) / 2.0).round();
+    let card = Rect::new(x, area.bottom() - h - 14.0, w, h);
+    draw_card(app, frame, card);
+    cards.push(card);
+    let base = (card.y + h / 2.0 + app.fonts.ui_small * 0.36).round();
+    frame.text(font, (card.x + PAD + 2.0, base), &label, p.text, card);
+    let mut right = card.right() - 6.0;
+    for button in buttons {
+        right = draw_button(app, frame, button, (right, card.y + 6.0), hits) - 6.0;
+    }
 }
 
 /// 一张浮起来的卡片的底。
@@ -94,15 +153,22 @@ fn draw_input(
     frame.text(small, (card.x + PAD, base), &label, p.text_muted, card);
 
     let row = card.bottom() - PAD - BUTTON_H;
-    let send = (t!("agent-review-ask"), ReviewHit::Submit, true);
-    let left = draw_button(app, frame, send, (card.right() - PAD, row), hits);
+    let (send, placeholder) = match input.purpose {
+        Purpose::Ask => (t!("agent-review-ask"), t!("agent-review-ask-hint")),
+        Purpose::Comment(_) => (t!("agent-comments-save"), t!("agent-comments-hint")),
+    };
+    let send = (send, ReviewHit::Submit, true);
+    let mut left = draw_button(app, frame, send, (card.right() - PAD, row), hits);
+    if let Purpose::Comment(Some(_)) = input.purpose {
+        let delete = (t!("agent-comments-delete"), ReviewHit::Delete, false);
+        left = draw_button(app, frame, delete, (left - 6.0, row), hits);
+    }
     let line = Rect::new(card.x + PAD, row, left - 8.0 - card.x - PAD, BUTTON_H);
     let focused = app.focus == Focus::ReviewInput;
     let ring = if focused { p.accent } else { p.border };
     frame.rounded(line.inset(-1.0, -1.0), 6.0, ring);
     frame.rounded(line, 5.0, p.editor_bg);
     let field = Rect::new(line.x + 7.0, line.y, (line.w - 14.0).max(0.0), line.h);
-    let placeholder = t!("agent-review-ask-hint");
     let caret = frame.within(line, |frame| {
         draw_form_field(app, frame, field, &mut input.field, placeholder, focused)
     });
