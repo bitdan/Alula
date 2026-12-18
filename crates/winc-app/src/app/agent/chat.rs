@@ -578,7 +578,10 @@ impl App {
     }
 
     /// 设置里指定的 `backend` 的程序；没指定时为 `None`（在 PATH 里找）。
-    pub(super) fn agent_program(&self, backend: Backend) -> Option<std::path::PathBuf> {
+    pub(in crate::app::agent) fn agent_program(
+        &self,
+        backend: Backend,
+    ) -> Option<std::path::PathBuf> {
         let program = match backend {
             Backend::Claude => &self.config.agent_claude_path,
             Backend::Codex => &self.config.agent_codex_path,

@@ -268,9 +268,6 @@ impl App {
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
                 .collect(),
-            MenuTarget::AiProtocol => (0..winc_config::AiProtocol::ALL.len())
-                .map(|i| MenuEntry::Item(MenuCommand::AiProtocol(i), true))
-                .collect(),
             MenuTarget::LogPlacement => (0..winc_config::LogPlacement::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::LogPlacement(i), true))
                 .collect(),
@@ -1237,7 +1234,6 @@ impl App {
                 | MenuTarget::OpenWorktree
                 | MenuTarget::PullMode
                 | MenuTarget::StartupView
-                | MenuTarget::AiProtocol
                 | MenuTarget::Proxy
                 | MenuTarget::LogPlacement
                 | MenuTarget::DropFolder
@@ -1274,7 +1270,6 @@ impl App {
             MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::StartupView => Some(Setting::StartupView),
-            MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::DropFolder => Some(Setting::DropFolder),

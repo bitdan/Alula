@@ -430,11 +430,10 @@ git-commit-hint-subject = Subject { $count }/{ $limit }
 git-commit-hint-blank-line = Blank line after subject
 git-generate = Generate Commit Message
 git-generate-stop = Stop Generating
-git-generate-off = Turn on “Generate Commit Messages” on the AI page of Settings first
-git-generate-unset = Enter a model on the AI page of Settings first
+git-generate-off = Turn on “Generate Commit Messages” on the Git page of Settings first
+git-generate-agent-off = Turn on Agent on the Modules page of Settings first; it writes the commit message
 git-generate-nothing = Select the changes to commit first
 git-generate-failed = Couldn’t generate the commit message: { $error }
-git-generate-empty = The model returned no commit message
 git-commit-todo-confirm = { $count ->
     [one] The new content has 1 TODO or FIXME
    *[other] The new content has { $count } TODOs or FIXMEs

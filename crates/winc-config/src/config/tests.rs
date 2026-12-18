@@ -313,10 +313,13 @@ fn a_config_with_credentials_is_private() {
     plain.save_to(&path, &Config::default()).unwrap();
     assert_eq!(mode(&path), 0o644);
     let keyed = Config {
-        ai_api_key: Some("sk-test".into()),
+        tab_width: Some(4),
         ..plain.clone()
     };
+    // 旧版写下的模型服务密钥不再使用，但仍留在文件里。
+    std::fs::write(&path, r#"{"ai":{"apiKey":"sk-test"}}"#).unwrap();
     keyed.save_to(&path, &plain).unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().contains("sk-test"));
     assert_eq!(mode(&path), 0o600);
     // 代理地址可能带着用户名和密码。
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -610,14 +613,22 @@ fn structured_lsp_commands_preserve_program_boundaries_with_or_without_empty_arg
 }
 
 #[test]
+fn the_retired_ai_section_is_ignored_without_a_warning() {
+    let text = r#"{"ai":{"model":"m","apiKey":"k"},"git":{"generateCommitMessage":true}}"#;
+    let (config, problems) = Config::parse(text);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(config.git_generate_commit_message, Some(true));
+}
+
+#[test]
 fn configuration_diagnostics_hide_malformed_credential_values() {
     let (_, problems) = Config::parse_at(
         Path::new("config.json"),
-        r#"{"ai":{"apiKey":1234567890123456}}"#,
+        r#"{"network":{"proxy":1234567890123456}}"#,
         false,
     );
     assert_eq!(problems.len(), 1);
-    assert_eq!(problems[0].field, "ai.apiKey");
+    assert_eq!(problems[0].field, "network.proxy");
     assert!(!problems[0].message.contains("1234567890123456"));
 }
 

@@ -65,11 +65,20 @@ pub(crate) const ARGS: &[&str] = &[
 /// 只读会话的参数：只给读文件、按名字和按内容查找这三个工具，不接 MCP，不写会话文件。[`ARGS`] 里
 /// 允许切到「全自动」的那一项也去掉，这样的会话没有改文件、运行命令的途径。
 pub(crate) fn read_only_args() -> Vec<&'static str> {
+    limited_args("Read,Grep,Glob")
+}
+
+/// 只问一个问题的会话的参数：同 [`read_only_args`]，但什么工具都不给。
+pub(crate) fn one_shot_args() -> Vec<&'static str> {
+    limited_args("")
+}
+
+fn limited_args(tools: &'static str) -> Vec<&'static str> {
     (ARGS.iter().copied())
         .filter(|arg| *arg != "--allow-dangerously-skip-permissions")
         .chain([
             "--tools",
-            "Read,Grep,Glob",
+            tools,
             "--strict-mcp-config",
             "--no-session-persistence",
             "--disable-slash-commands",

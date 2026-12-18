@@ -155,7 +155,6 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("terminal", TERMINAL),
     ("vim", VIM),
     ("git", GIT),
-    ("ai", AI),
     ("network", NETWORK),
     ("remote", REMOTE),
     ("keyboard", KEYBOARD),
@@ -961,8 +960,6 @@ const GIT: &[Field] = &[
     },
 ];
 
-mod ai;
-use ai::AI;
 mod commands;
 mod editor;
 use commands::{commands_json, read_commands, read_server_commands, server_commands_json};

@@ -572,6 +572,10 @@ pub enum Past {
 pub(crate) trait Protocol: Send {
     /// 启动后马上要发的消息（握手、建立会话）；`resume` 是要续上的会话。
     fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String>;
+    /// 代替 [`Protocol::opening`]：建立一个不留记录的会话；做不到的 Agent 照常建立。
+    fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {
+        self.opening(cwd, None)
+    }
     /// 代替 [`Protocol::opening`]：只握手，列出目录 `cwd` 下的历史会话，不建立会话（见
     /// [`crate::sessions`]）。不经 Agent 进程的（Claude 读文件）返回空。
     fn listing(&mut self, _cwd: &Path) -> Vec<String> {
@@ -684,7 +688,35 @@ impl Chat {
         if let (Backend::Claude, Some(id)) = (backend, resume) {
             args.extend(["--resume", id]);
         }
-        Self::spawn(backend, cwd, settings, resume, &args, program, wake)
+        let open = |protocol: &mut dyn Protocol| protocol.opening(cwd, resume);
+        Self::spawn(backend, cwd, settings, resume, &args, program, open, wake)
+    }
+
+    /// 启动只问一个问题的会话（见 [`crate::oneshot`]），不续上历史会话：
+    ///
+    /// - Claude 没有任何工具，不留会话记录；
+    /// - Codex 用只读沙箱，会话不写进文件；
+    /// - Antigravity 没有对应的参数，靠拒绝审批。
+    ///
+    /// `settings` 中的权限模式不用。其余同 [`Chat::start`]。
+    pub(crate) fn start_one_shot(
+        backend: Backend,
+        cwd: &Path,
+        settings: &Settings,
+        program: Option<&Path>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let (args, mode) = match backend {
+            Backend::Claude => (crate::claude::one_shot_args(), Some("default")),
+            Backend::Codex => (backend.args().to_vec(), Some("read-only")),
+            Backend::Antigravity => (backend.args().to_vec(), None),
+        };
+        let settings = Settings {
+            mode: mode.map(str::to_owned),
+            ..settings.clone()
+        };
+        let open = |protocol: &mut dyn Protocol| protocol.opening_one_shot(cwd);
+        Self::spawn(backend, cwd, &settings, None, &args, program, open, wake)
     }
 
     /// 在目录 `cwd` 启动一个只读的会话：Agent 只能读文件、查找，不能改文件、运行命令，也不留会话
@@ -704,9 +736,11 @@ impl Chat {
             return Err(io::ErrorKind::Unsupported.into());
         }
         let args = crate::claude::read_only_args();
-        Self::spawn(backend, cwd, settings, None, &args, program, wake)
+        let open = |protocol: &mut dyn Protocol| protocol.opening(cwd, None);
+        Self::spawn(backend, cwd, settings, None, &args, program, open, wake)
     }
 
+    #[allow(clippy::too_many_arguments, reason = "只由上面几种启动方式调用")]
     fn spawn(
         backend: Backend,
         cwd: &Path,
@@ -714,6 +748,7 @@ impl Chat {
         resume: Option<&str>,
         args: &[&str],
         program: Option<&Path>,
+        open: impl FnOnce(&mut dyn Protocol) -> Vec<String>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let file = crate::launch::resolve(backend.program(), program)?;
@@ -738,7 +773,7 @@ impl Chat {
             protocol: Mutex::new(backend.protocol()),
             stdin: Mutex::new(Some(stdin)),
         });
-        let mut opening = shared.protocol().opening(cwd, resume);
+        let mut opening = open(&mut **shared.protocol());
         opening.extend(shared.protocol().configure(settings));
         shared.send(opening);
 
@@ -1083,6 +1118,23 @@ mod tests {
             let started = super::Chat::start_read_only(backend, &dir, &settings, None, || {});
             assert_eq!(started.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
         }
+    }
+
+    #[test]
+    fn a_one_shot_session_has_no_tools_and_leaves_no_record() {
+        let args = crate::claude::one_shot_args();
+        let tools = args.iter().position(|a| *a == "--tools").unwrap();
+        assert_eq!(args[tools + 1], "");
+        assert!(args.contains(&"--no-session-persistence"));
+        assert!(!args.iter().any(|a| a.contains("skip-permissions")));
+
+        let mut codex = super::Backend::Codex.protocol();
+        let opening = codex.opening_one_shot(std::path::Path::new("x"));
+        let start = opening.iter().find(|l| l.contains("thread/start")).unwrap();
+        assert!(start.contains(r#""ephemeral":true"#), "{start}");
+        let mut codex = super::Backend::Codex.protocol();
+        let opening = codex.opening(std::path::Path::new("x"), None);
+        assert!(!opening.iter().any(|l| l.contains("ephemeral")));
     }
 
     #[test]

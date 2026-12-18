@@ -370,3 +370,6 @@ agent-context-free = 可用空間
 agent-context-deferred = { $name }（延遲載入）
 agent-context-remaining = 距自動壓縮還剩 { $tokens }
 agent-context-compact = 壓縮對話
+agent-oneshot-timeout = { $agent } 沒有及時回答
+agent-oneshot-sign-in = { $agent } 尚未登入，請先在終端機裡登入
+agent-oneshot-empty = { $agent } 沒有給出回答

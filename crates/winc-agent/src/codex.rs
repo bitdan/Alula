@@ -175,6 +175,11 @@ impl Session {
 
     /// 启动时发出的消息：握手，接着建立会话。
     pub(crate) fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
+        self.open(cwd, resume, false)
+    }
+
+    /// 握手并建立会话；`ephemeral` 是新会话不写进文件。
+    fn open(&mut self, cwd: &Path, resume: Option<&str>, ephemeral: bool) -> Vec<String> {
         let mut out = self.handshake();
         let cwd_text = cwd.display().to_string();
         let cwd = ("cwd", Json::String(cwd_text.clone()));
@@ -183,7 +188,11 @@ impl Session {
                 let params = Json::object([("threadId", Json::String(id.to_owned())), cwd]);
                 self.request("thread/resume", params, Pending::ThreadStart)
             }
-            None => self.request("thread/start", Json::object([cwd]), Pending::ThreadStart),
+            None => {
+                let ephemeral = ephemeral.then_some(("ephemeral", Json::Bool(true)));
+                let params = Json::object([cwd].into_iter().chain(ephemeral));
+                self.request("thread/start", params, Pending::ThreadStart)
+            }
         };
         out.extend([
             thread,
@@ -829,6 +838,10 @@ fn model_info(m: &Json) -> ModelInfo {
 impl Protocol for Session {
     fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
         Session::opening(self, cwd, resume)
+    }
+
+    fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {
+        self.open(cwd, None, true)
     }
 
     fn listing(&mut self, cwd: &Path) -> Vec<String> {

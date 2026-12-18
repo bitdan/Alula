@@ -54,8 +54,6 @@ pub struct Listed {
     /// 「快捷键冲突」一组列出的键：与 `Ctrl` 组合、Vim 有命令、编辑区也有快捷键的字符。Vim
     /// 模式关闭时为空，不列出这一组。
     pub vim_keys: Vec<char>,
-    /// 「请求头」一组列出的请求头名称，即 `ai.headers` 中的各项，按名称排列。
-    pub ai_headers: Vec<&'static str>,
     /// 插件为某些语言开启了保存时格式化时「保存时格式化」一行的说明。
     pub(crate) format_on_save_note: Option<String>,
     /// 打开的目录所在的远端主机（连接时输入的写法），在本机时为 `None`。为 `Some` 时远程页列出

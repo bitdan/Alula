@@ -27,6 +27,7 @@ pub(crate) mod elicit;
 pub mod launch;
 pub mod lock;
 pub mod mcp;
+pub mod oneshot;
 mod server;
 pub mod sessions;
 mod token;

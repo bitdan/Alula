@@ -397,3 +397,6 @@ agent-context-free = Free space
 agent-context-deferred = { $name } (deferred)
 agent-context-remaining = { $tokens } until auto-compaction
 agent-context-compact = Compact conversation
+agent-oneshot-timeout = { $agent } didn’t answer in time
+agent-oneshot-sign-in = { $agent } is not signed in. Sign in from the terminal first
+agent-oneshot-empty = { $agent } gave no answer

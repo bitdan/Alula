@@ -370,3 +370,6 @@ agent-context-free = 可用空间
 agent-context-deferred = { $name }（延迟加载）
 agent-context-remaining = 距自动压缩还剩 { $tokens }
 agent-context-compact = 压缩会话
+agent-oneshot-timeout = { $agent } 没有及时回答
+agent-oneshot-sign-in = { $agent } 还没登录，请先在终端里登录
+agent-oneshot-empty = { $agent } 没有给出回答
