@@ -93,6 +93,14 @@ fn lookup(locale: Locale, id: &str, args: Option<&FluentArgs>) -> String {
     id.to_owned()
 }
 
+/// 用其他界面语言的不带参数的名称搜索，不切换当前语言。查询词已转为小写。
+pub fn matches_other_locales(id: &str, query: &str) -> bool {
+    let current = locale();
+    Locale::ALL
+        .into_iter()
+        .any(|lang| lang != current && lookup(lang, id, None).to_lowercase().contains(query))
+}
+
 /// 在当前语言中查找消息 `id` 并代入 `args`，供 [`t!`] 的带参数形式调用。
 #[doc(hidden)]
 pub fn format(id: &str, args: &FluentArgs) -> String {

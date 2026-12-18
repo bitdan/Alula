@@ -40,7 +40,7 @@ Alula（小翼羽）是鸟翼前缘的一小簇羽毛，让鸟在低速时也能
 
 ## 比 Winc 多了什么
 
-Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。需要先安装并登录要用的 Agent 的命令行程序：[Claude Code](https://claude.com/claude-code)（`claude`）、[Codex](https://github.com/openai/codex)（`codex`）或 [Antigravity](https://antigravity.google/)（`agy`）；账号和费用由各自的服务管理。
+Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。会话归档、程序路径和提交信息生成可在「设置 → Agent」中配置。需要先安装并登录要用的 Agent 的命令行程序：[Claude Code](https://claude.com/claude-code)（`claude`）、[Codex](https://github.com/openai/codex)（`codex`）或 [Antigravity](https://antigravity.google/)（`agy`）；账号和费用由各自的服务管理。
 
 | 方面 | 能力 |
 | --- | --- |

@@ -26,6 +26,8 @@ pub enum SettingsPage {
     Git,
     /// 终端：默认 shell、面板位置、字体、字号、字重和终端行为。
     Terminal,
+    /// Agent：会话、程序路径和提交信息。
+    Agent,
     /// 远程：SSH 远程的选项；模块关闭时不列出。
     Remote,
     /// 模块：可选模块的开关。
@@ -42,6 +44,7 @@ pub struct Modules {
     pub git: bool,
     pub terminal: bool,
     pub remote: bool,
+    pub agent: bool,
     pub lsp: bool,
     /// 插件模块是否开启。
     pub plugins: bool,
@@ -49,7 +52,7 @@ pub struct Modules {
 
 impl SettingsPage {
     /// 全部分类，顺序与分类栏从上到下的顺序一致。
-    pub const ALL: [SettingsPage; 14] = [
+    pub const ALL: [SettingsPage; 15] = [
         SettingsPage::General,
         SettingsPage::Appearance,
         SettingsPage::Editor,
@@ -60,6 +63,7 @@ impl SettingsPage {
         SettingsPage::Git,
         SettingsPage::Terminal,
         SettingsPage::Remote,
+        SettingsPage::Agent,
         SettingsPage::Plugins,
         SettingsPage::Modules,
         SettingsPage::Keys,
@@ -73,6 +77,7 @@ impl SettingsPage {
             SettingsPage::Terminal => modules.terminal,
             SettingsPage::Remote => modules.remote,
             SettingsPage::LanguageServices => modules.lsp,
+            SettingsPage::Agent => modules.agent,
             SettingsPage::Plugins => modules.plugins,
             _ => true,
         })
@@ -88,6 +93,7 @@ impl SettingsPage {
             SettingsPage::Markdown => t!("settings-page-markdown"),
             SettingsPage::Format => t!("settings-page-format"),
             SettingsPage::LanguageServices => t!("settings-page-language-services"),
+            SettingsPage::Agent => t!("settings-page-agent"),
             SettingsPage::Plugins => t!("settings-page-plugins"),
             SettingsPage::Git => t!("settings-page-git"),
             SettingsPage::Terminal => t!("settings-page-terminal"),
@@ -102,6 +108,11 @@ impl SettingsPage {
     ///
     /// 格式化页中每种语言占一行，Vim 分组下每个冲突的键占一行，由 `listed` 给出。
     pub fn sections(self, listed: &Listed) -> Vec<Section> {
+        self.visible_sections(listed, true)
+    }
+
+    /// Git 关闭时，Agent 页和搜索结果都隐藏提交信息。
+    pub(super) fn visible_sections(self, listed: &Listed, git: bool) -> Vec<Section> {
         use Setting as S;
         let plain = |items: Vec<Setting>| Section { title: None, items };
         let group = |title: &'static str, items: Vec<Setting>| Section {
@@ -408,6 +419,22 @@ impl SettingsPage {
                     group(t!("settings-group-behavior"), behavior),
                 ]
             }
+            SettingsPage::Agent => {
+                let mut groups = vec![
+                    group(t!("settings-group-agent-sessions"), vec![S::AgentArchive]),
+                    group(
+                        t!("settings-group-agent-programs"),
+                        vec![S::ClaudePath, S::CodexPath, S::AntigravityPath],
+                    ),
+                ];
+                if git {
+                    groups.push(group(
+                        t!("settings-group-git-commit-message"),
+                        vec![S::GitGenerateCommitMessage, S::GitCommitPrompt],
+                    ));
+                }
+                groups
+            }
             SettingsPage::Git => {
                 let mut groups = vec![
                     group(
@@ -430,10 +457,6 @@ impl SettingsPage {
                             S::GitLineCounts,
                             S::GitCommitHistory,
                         ],
-                    ),
-                    group(
-                        t!("settings-group-git-commit-message"),
-                        vec![S::GitGenerateCommitMessage, S::GitCommitPrompt],
                     ),
                     group(
                         t!("settings-group-diff"),
@@ -504,7 +527,6 @@ impl SettingsPage {
                 S::RemoteModule,
                 S::LspModule,
                 S::AgentModule,
-                S::AgentArchive,
                 S::PluginsModule,
             ])],
             SettingsPage::Format => {
@@ -748,7 +770,12 @@ impl Setting {
             | S::GitTrustAllRepositories
             | S::GitTrustedRepo(_)
             | S::GitClearTrustedRepos => SettingsPage::Git,
-            S::GitGenerateCommitMessage | S::GitCommitPrompt => SettingsPage::Git,
+            S::AgentArchive
+            | S::ClaudePath
+            | S::CodexPath
+            | S::AntigravityPath
+            | S::GitGenerateCommitMessage
+            | S::GitCommitPrompt => SettingsPage::Agent,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::InstallPlugin
@@ -791,7 +818,6 @@ impl Setting {
             | S::RemoteModule
             | S::LspModule
             | S::AgentModule
-            | S::AgentArchive
             | S::PluginsModule => SettingsPage::Modules,
             S::RemoteRememberPasswords | S::RemoteGitIdentity => SettingsPage::Remote,
             S::RemoteServerDir
@@ -826,12 +852,15 @@ pub fn search_sections(query: &str, listed: &Listed, modules: Modules) -> Vec<Se
         } else if page == SettingsPage::Plugins {
             listed.search_plugins(whole, named)
         } else {
-            let items = page.sections(listed).into_iter().flat_map(|section| {
-                let whole = whole || section.title.is_some_and(named);
-                (section.items.into_iter())
-                    .filter(|s| s.control() != SettingControl::Action)
-                    .filter(move |s| whole || s.matches(query))
-            });
+            let items = page
+                .visible_sections(listed, modules.git)
+                .into_iter()
+                .flat_map(|section| {
+                    let whole = whole || section.title.is_some_and(named);
+                    (section.items.into_iter())
+                        .filter(|s| s.control() != SettingControl::Action)
+                        .filter(move |s| whole || s.matches(query))
+                });
             items.collect()
         };
         Section {

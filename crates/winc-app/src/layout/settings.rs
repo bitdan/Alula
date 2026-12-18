@@ -443,6 +443,12 @@ pub enum Setting {
     AgentModule,
     /// Agent 会话闲置多少天后自动归档。
     AgentArchive,
+    /// Claude 的命令行程序。
+    ClaudePath,
+    /// Codex 的命令行程序。
+    CodexPath,
+    /// Antigravity 的命令行程序。
+    AntigravityPath,
     /// 插件模块的开关。
     PluginsModule,
     /// 选择安装来源。
@@ -561,7 +567,21 @@ impl Setting {
             Setting::LspCommand(id, _) => winc_lsp::servers_for(id).any(|server| has(server.name)),
             _ => false,
         };
-        server || has(self.label()) || self.description().is_some_and(|text| has(&text))
+        if server || has(self.label()) || self.description().is_some_and(|text| has(&text)) {
+            return true;
+        }
+        // 也可用另一种语言的名称找回 Agent 选项。
+        let id = match self {
+            Setting::AgentModule => "settings-agent-module",
+            Setting::AgentArchive => "settings-agent-archive",
+            Setting::ClaudePath | Setting::CodexPath | Setting::AntigravityPath => {
+                "settings-group-agent-programs"
+            }
+            Setting::GitGenerateCommitMessage => "settings-git-generate-commit-message",
+            Setting::GitCommitPrompt => "settings-git-commit-prompt",
+            _ => return false,
+        };
+        winc_i18n::matches_other_locales(id, query)
     }
 
     /// 返回搜索 `query` 时列出的设置项，顺序与搜索结果中从上到下的顺序相同（见
@@ -582,7 +602,7 @@ impl Setting {
                 // 「快捷键」页没有设置项，移动到该页即选中该页的搜索框。
                 SettingsPage::Keys => vec![Setting::KeySearch],
                 page => page
-                    .sections(listed)
+                    .visible_sections(listed, modules.git)
                     .into_iter()
                     .flat_map(|section| section.items)
                     .collect(),
@@ -609,6 +629,8 @@ pub struct SettingsView<'a> {
     pub remote: f32,
     /// 分类栏中「语言服务器」一项的显示比例，同 [`Self::terminal`]。
     pub lsp: f32,
+    /// 是否显示 Agent 页。
+    pub agent: bool,
     /// 是否显示插件页。
     pub plugins: bool,
     /// 正在输入的设置项：输入格式化命令时换成更宽的输入框。
@@ -734,6 +756,7 @@ impl SettingsLayout {
             git,
             remote,
             lsp,
+            agent,
             plugins,
             editing,
             nav_scroll,
@@ -766,6 +789,7 @@ impl SettingsLayout {
             SettingsPage::Git => git,
             SettingsPage::Remote => remote,
             SettingsPage::LanguageServices => lsp,
+            SettingsPage::Agent => f32::from(u8::from(agent)),
             SettingsPage::Plugins => f32::from(u8::from(plugins)),
             _ => 1.0,
         });
@@ -845,11 +869,12 @@ impl SettingsLayout {
                 terminal: terminal > 0.0,
                 remote: remote > 0.0,
                 lsp: lsp > 0.0,
+                agent,
                 plugins,
             };
             search_sections(query, listed, modules)
         } else {
-            page.sections(listed)
+            page.visible_sections(listed, git > 0.0)
         };
         let mut placed = false;
         for section in sections {

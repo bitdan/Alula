@@ -261,6 +261,7 @@ impl App {
             terminal: true,
             remote: true,
             lsp: true,
+            agent: true,
             plugins: true,
         };
         let mut changed = Vec::new();
@@ -301,6 +302,9 @@ impl App {
                     .filter(|&setting| self.plugin_value_changed(setting)),
             );
         }
+        if self.settings.custom_commit_prompt {
+            changed.push(Setting::GitCommitPrompt);
+        }
         self.settings.changed = changed;
     }
 
@@ -308,6 +312,9 @@ impl App {
     pub(in crate::app) fn settings_reset(&mut self, setting: Setting) {
         if matches!(setting, Setting::PluginValue(..)) {
             return self.reset_plugin_value(setting);
+        }
+        if setting == Setting::GitCommitPrompt {
+            return self.reset_commit_prompt();
         }
         if setting == Setting::GithubToken {
             return self.clear_github_token();

@@ -40,7 +40,7 @@ An alula is the small group of feathers at the front edge of a bird’s wing tha
 
 ## What Alula adds
 
-The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. You need the command-line program of the agent you want to use, installed and signed in: [Claude Code](https://claude.com/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`) or [Antigravity](https://antigravity.google/) (`agy`); accounts and costs are handled by those services.
+The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. Settings → Agent lets you configure session archiving, program paths and commit message generation. You need the command-line program of the agent you want to use, installed and signed in: [Claude Code](https://claude.com/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`) or [Antigravity](https://antigravity.google/) (`agy`); accounts and costs are handled by those services.
 
 | Area | Capabilities |
 | --- | --- |

@@ -263,6 +263,14 @@ impl App {
         let page = self.settings.selected.page();
         if self.settings.open && !SettingsPage::listed(self.settings_modules()).any(|p| p == page) {
             self.settings_show_page(SettingsPage::Modules);
+        } else if self.settings.open
+            && !self.git_enabled()
+            && matches!(
+                self.settings.selected,
+                Setting::GitGenerateCommitMessage | Setting::GitCommitPrompt
+            )
+        {
+            self.settings.selected = SettingsPage::Agent.first();
         }
         self.reload_run_configs();
         if title_bar {

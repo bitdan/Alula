@@ -150,7 +150,10 @@ impl App {
             return;
         };
         match crate::system::move_to_trash(&path) {
-            Ok(()) => self.settings.custom_commit_prompt = false,
+            Ok(()) => {
+                self.settings.custom_commit_prompt = false;
+                self.refresh_changed_settings();
+            }
             Err(e) => {
                 let message = t!("git-generate-prompt-failed", error = e.to_string());
                 self.notify(NoticeKind::Error, message);
@@ -170,7 +173,7 @@ impl App {
             self.request_redraw();
             return;
         }
-        if !self.commit_generation_on() {
+        if self.config.agent_enabled == Some(true) && !self.commit_generation_on() {
             let action = NoticeAction::ShowSetting(Setting::GitGenerateCommitMessage);
             self.notify_with(NoticeKind::Warning, t!("git-generate-off"), action);
             return;

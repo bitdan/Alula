@@ -55,17 +55,34 @@ fn staging_groups_partition_index_and_worktree_changes() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-/// 提交信息由 Agent 生成：开关和提示词都在 Git 页，Agent 模块关着时只提示，不启动 Agent。
+/// 提交信息由 Agent 生成：开关和提示词都在 Agent 页，Agent 模块关着时只提示，不启动 Agent。
 #[test]
-fn commit_messages_come_from_the_agent_and_are_set_up_on_the_git_page() {
+fn commit_messages_come_from_the_agent_and_are_set_up_on_the_agent_page() {
     use crate::layout::SettingsPage;
 
     for setting in [Setting::GitGenerateCommitMessage, Setting::GitCommitPrompt] {
-        assert_eq!(setting.page(), SettingsPage::Git);
+        assert_eq!(setting.page(), SettingsPage::Agent);
     }
     let folder = sample_folder("git-generate-agent-off");
     let mut app = app_with(&folder, false);
     app.git.root = app.editor.root().map(Path::to_path_buf);
+    use crate::app::NoticeAction::ShowSetting;
+    app.config.git_enabled = Some(true);
+    let notice = |app: &mut App, setting| {
+        app.generate_commit_message();
+        assert_eq!(
+            app.notices.top().unwrap().action,
+            Some(ShowSetting(setting))
+        );
+    };
+    app.config.agent_enabled = Some(false);
+    notice(&mut app, Setting::AgentModule);
+    app.open_settings_local(crate::winc::SettingsTarget::Setting(
+        Setting::GitGenerateCommitMessage,
+    ));
+    assert_eq!(app.settings.selected, Setting::AgentModule);
+    app.config.agent_enabled = Some(true);
+    notice(&mut app, Setting::GitGenerateCommitMessage);
     app.config.git_generate_commit_message = Some(true);
     app.config.agent_enabled = Some(false);
     app.generate_commit_message();
@@ -77,7 +94,7 @@ fn commit_messages_come_from_the_agent_and_are_set_up_on_the_git_page() {
     app.open_settings_local(crate::winc::SettingsTarget::Setting(
         Setting::GitCommitPrompt,
     ));
-    super::shoot_if_asked(&mut app, "settings-git-commit-message");
+    assert_eq!(app.settings.selected, Setting::GitCommitPrompt);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

@@ -372,3 +372,36 @@ fn chosen_session_shows_its_saved_title_before_history_arrives() {
     }
     use_file_for_test(None);
 }
+
+#[test]
+fn program_fields_trim_clear_and_reset_without_starting_an_agent() {
+    use crate::layout::Setting;
+    let mut app = crate::app::snapshot::blank_app(false);
+    app.config.agent_enabled = Some(true);
+    app.open_settings();
+    for (setting, backend) in [
+        (Setting::ClaudePath, Backend::Claude),
+        (Setting::CodexPath, Backend::Codex),
+        (Setting::AntigravityPath, Backend::Antigravity),
+    ] {
+        let key = setting.key().unwrap();
+        let enter = |app: &mut App, text| {
+            app.settings_start_editing(setting);
+            app.settings.editing.as_mut().unwrap().1.set_text(text);
+            app.settings_commit_field();
+        };
+        enter(&mut app, "  C:/My Tools/agent.exe  ");
+        assert_eq!(
+            app.agent_program(backend).as_deref(),
+            Some(Path::new("C:/My Tools/agent.exe"))
+        );
+        assert!(app.settings.changed.contains(&setting));
+        enter(&mut app, "   ");
+        assert!(!app.config.is_set(key));
+        assert_eq!(app.agent_program(backend), None);
+        enter(&mut app, "launcher");
+        app.settings_reset(setting);
+        assert!(!app.config.is_set(key));
+        assert_eq!(app.agent_program(backend), None);
+    }
+}

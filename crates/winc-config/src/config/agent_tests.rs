@@ -1,18 +1,24 @@
 use super::*;
 
 #[test]
-fn only_user_settings_can_select_the_antigravity_program() {
+fn only_user_settings_can_select_agent_programs() {
     let path = Path::new("config.json");
-    let json = r#"{"agent":{"antigravityPath":"launcher.cmd"}}"#;
+    let json =
+        r#"{"agent":{"claudePath":"one","codexPath":"two","antigravityPath":"launcher.cmd"}}"#;
     let (user, problems) = Config::parse_at(path, json, false);
     assert!(problems.is_empty());
-    assert_eq!(
-        user.unwrap().agent_antigravity_path.as_deref(),
-        Some("launcher.cmd")
-    );
+    let user = user.unwrap();
+    let (user, problems) = Config::parse(&user.to_json());
+    assert!(problems.is_empty());
+    assert_eq!(user.agent_claude_path.as_deref(), Some("one"));
+    assert_eq!(user.agent_codex_path.as_deref(), Some("two"));
+    assert_eq!(user.agent_antigravity_path.as_deref(), Some("launcher.cmd"));
     let (project, problems) = Config::parse_at(path, json, true);
     assert!(!problems.is_empty());
-    assert_eq!(project.unwrap().agent_antigravity_path, None);
+    let project = project.unwrap();
+    assert_eq!(project.agent_claude_path, None);
+    assert_eq!(project.agent_codex_path, None);
+    assert_eq!(project.agent_antigravity_path, None);
 }
 
 #[test]
