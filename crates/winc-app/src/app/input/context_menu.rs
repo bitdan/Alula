@@ -443,6 +443,8 @@ pub enum MenuCommand {
     PullMode(usize),
     /// 设置页「日志位置」菜单中的第几项（`winc_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
+    /// 选择自动归档的闲置天数，0 表示从不。
+    AgentArchive(u16),
     /// 设置中「拖入目录」菜单的一项，参数为
     /// [`FolderDrop::ALL`](winc_config::FolderDrop::ALL) 中的序号（从 0 起）。
     DropFolder(usize),

@@ -2,7 +2,7 @@
 //! 侧栏的「会话」视图里（见 `tasks::list`），这里管读出来、续上、改名和移除。
 //!
 //! 在这里聊过的记在 `saved` 里，文件变了才重新读。各 Agent 自己的记录要启动它的命令行或扫它的
-//! 目录，所以点了那一行才在后台去读，见 [`winc_agent::sessions`]。
+//! 目录，所以打开命令行页才在后台去读，见 [`winc_agent::sessions`]。
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use winc_agent::chat::{Backend, SessionInfo};
 use winc_i18n::t;
 
 use super::saved::{self, Record, Saved, dir_key};
-use crate::app::agent::tasks::TaskAction;
+use crate::app::agent::tasks::{Page, TaskAction};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::{App, NoticeKind, UserEvent};
 
@@ -23,7 +23,7 @@ pub(crate) struct Records {
     pub list: Vec<Record>,
     /// `list` 是记录第几次改动以后读的；`None` 时要重新读。
     read: Option<u64>,
-    /// 展开了的 Agent 自己的记录，属于目录 `own_dir`。
+    /// 命令行页读到的记录，属于目录 `own_dir`。
     own: Vec<(Backend, Own)>,
     own_dir: PathBuf,
 }
@@ -45,7 +45,7 @@ impl Records {
         self.read = None;
     }
 
-    /// `backend` 自己的记录；没展开时为 `None`。
+    /// `backend` 自己的记录；没读过时为 `None`。
     pub(crate) fn own(&self, backend: Backend) -> Option<&Own> {
         self.own.iter().find(|(b, _)| *b == backend).map(|(_, o)| o)
     }
@@ -64,6 +64,11 @@ impl Records {
                 title: s.title.clone(),
                 name: None,
                 updated: s.updated,
+                settings: None,
+                last_active: 0,
+                pinned: false,
+                unread: false,
+                archived: false,
                 task: None,
             })
             .collect()
@@ -81,6 +86,14 @@ pub struct SessionTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionCommand {
     Open,
+    OpenWindow,
+    Reveal,
+    Terminal,
+    Fork,
+    CopyId,
+    Pin(bool),
+    Unread(bool),
+    Archive(bool),
     Rename,
     Remove,
 }
@@ -88,6 +101,17 @@ pub enum SessionCommand {
 impl SessionCommand {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            SessionCommand::OpenWindow => t!("workspace-open-folder-new-window"),
+            SessionCommand::Reveal => crate::system::reveal_label(),
+            SessionCommand::Terminal => t!("settings-page-terminal"),
+            SessionCommand::Fork => t!("agent-session-fork"),
+            SessionCommand::CopyId => t!("agent-session-copy-id"),
+            SessionCommand::Pin(true) => t!("agent-session-pin"),
+            SessionCommand::Pin(false) => t!("agent-session-unpin"),
+            SessionCommand::Unread(true) => t!("agent-session-unread"),
+            SessionCommand::Unread(false) => t!("agent-session-read"),
+            SessionCommand::Archive(true) => t!("agent-session-archive"),
+            SessionCommand::Archive(false) => t!("agent-session-unarchive"),
             SessionCommand::Open => t!("agent-task-menu-open"),
             SessionCommand::Rename => t!("agent-task-menu-rename"),
             SessionCommand::Remove => t!("agent-session-menu-remove"),
@@ -95,9 +119,55 @@ impl SessionCommand {
     }
 }
 
+/// 两种会话共用目录操作，实时会话的新窗口还要交接进程。
+pub(in crate::app::agent) fn open_in(window: MenuEntry) -> MenuEntry {
+    let item = |c| MenuEntry::Item(MenuCommand::AgentSession(c), true);
+    MenuEntry::Submenu(
+        t!("agent-session-open-in").to_owned(),
+        vec![
+            window,
+            item(SessionCommand::Reveal),
+            item(SessionCommand::Terminal),
+        ],
+    )
+}
+
 impl App {
+    pub(in crate::app::agent) fn session_dir_exists(&mut self, dir: &Path) -> bool {
+        if winc_backend::fs::is_dir(dir) {
+            return true;
+        }
+        let name = winc_editor::display_name(dir).into_owned();
+        self.notify(
+            NoticeKind::Warning,
+            t!("agent-sessions-dir-gone", name = name),
+        );
+        false
+    }
+
+    pub(in crate::app::agent) fn session_directory_action(
+        &mut self,
+        command: SessionCommand,
+        dir: &Path,
+    ) {
+        if !self.session_dir_exists(dir) {
+            return;
+        }
+        match command {
+            SessionCommand::Reveal => self.reveal_in_file_manager(dir),
+            SessionCommand::Terminal => self.open_in_terminal(Some(dir)),
+            _ => {}
+        }
+    }
+
+    pub(in crate::app::agent) fn copy_session_id(&mut self, id: String) {
+        self.set_clipboard(id, false);
+        self.flash(t!("agent-session-id-copied"));
+    }
+
     /// 记录变过时重新读；换了目录时收起各 Agent 自己的记录。
     pub(crate) fn refresh_agent_records(&mut self) {
+        self.start_session_archive();
         let dir = self.agent_cwd();
         let records = &mut self.agent.tasks.records;
         let version = saved::version();
@@ -111,16 +181,21 @@ impl App {
         }
     }
 
-    /// 点了 `backend` 自己的记录那一行：展开着时收起，否则去读。
-    pub(in crate::app::agent) fn toggle_agent_own(&mut self, backend: Backend) {
+    pub(in crate::app::agent) fn open_cli_sessions(&mut self) {
+        self.find_agent_sessions();
         self.refresh_agent_records();
+        self.reset_session_page();
+        self.agent.tasks.page = Page::Cli;
+        self.agent.tasks.records.own.clear();
+        for backend in Backend::ALL {
+            self.read_agent_own(backend);
+        }
+    }
+
+    fn read_agent_own(&mut self, backend: Backend) {
         let program = self.agent_program(backend);
         self.request_redraw();
         let records = &mut self.agent.tasks.records;
-        if records.own(backend).is_some() {
-            records.own.retain(|(b, _)| *b != backend);
-            return;
-        }
         records.own.push((backend, Own::Loading));
         let dir = records.own_dir.clone();
         if let Some(proxy) = self.link.proxy.clone() {
@@ -132,7 +207,7 @@ impl App {
         }
     }
 
-    /// 目录 `dir` 下 `backend` 自己的会话读到了；已经收起或换了目录的不要。
+    /// 目录 `dir` 下 `backend` 自己的会话读到了；换了目录的不要。
     pub(crate) fn agent_sessions_listed(
         &mut self,
         backend: Backend,
@@ -158,16 +233,11 @@ impl App {
             self.resume_agent_record(record);
             return;
         }
-        if !winc_backend::fs::is_dir(&dir) {
-            let name = winc_editor::display_name(&dir).into_owned();
-            self.notify(
-                NoticeKind::Warning,
-                t!("agent-sessions-dir-gone", name = name),
-            );
+        if !self.session_dir_exists(&dir) {
             return;
         }
         let action = TaskAction::Resume {
-            record: record.clone(),
+            record: Box::new(record.clone()),
             since: Instant::now(),
         };
         self.link.shared.agents.borrow_mut().push_action(action);
@@ -179,7 +249,11 @@ impl App {
     pub(crate) fn resume_agent_record(&mut self, record: &Record) {
         self.sync_agent_folder();
         self.load_agent_saved();
-        self.open_agent_record(record.backend, &record.session, &record.title);
+        if self.agent.tasks.page == Page::Cli {
+            saved::import(record);
+            self.reset_session_page();
+        }
+        self.open_agent_record(record);
         self.open_agent_chat();
     }
 
@@ -194,15 +268,28 @@ impl App {
         &self,
         target: &SessionTarget,
     ) -> Vec<MenuEntry> {
-        if self.saved_session(target).is_none() {
+        let Some(r) = self.saved_session(target) else {
             return Vec::new();
+        };
+        let item = |c| MenuEntry::Item(MenuCommand::AgentSession(c), true);
+        use SessionCommand::*;
+        let away = !winc_editor::same_folder(Path::new(&r.dir), &self.agent_cwd());
+        let window = MenuEntry::Item(MenuCommand::AgentSession(OpenWindow), away);
+        let mut menu = vec![item(Open), open_in(window), MenuEntry::Separator];
+        if !r.archived {
+            menu.extend([item(Pin(!r.pinned)), item(Unread(!r.unread))]);
         }
-        let item = |command| MenuEntry::Item(MenuCommand::AgentSession(command), true);
-        vec![
-            item(SessionCommand::Open),
-            item(SessionCommand::Rename),
-            item(SessionCommand::Remove),
-        ]
+        menu.extend([item(Rename), MenuEntry::Separator]);
+        if super::fork::supported(r.backend) {
+            menu.push(item(Fork));
+        }
+        menu.extend([
+            item(CopyId),
+            MenuEntry::Separator,
+            item(Archive(!r.archived)),
+            item(Remove),
+        ]);
+        menu
     }
 
     /// 执行只有记录的会话的右键菜单。
@@ -218,7 +305,21 @@ impl App {
             return;
         };
         match command {
-            SessionCommand::Open => self.open_saved_session(&record),
+            SessionCommand::Open | SessionCommand::OpenWindow => self.open_saved_session(&record),
+            SessionCommand::Fork => self.fork_record(&record),
+            SessionCommand::CopyId => self.copy_session_id(record.session),
+            SessionCommand::Reveal | SessionCommand::Terminal => {
+                self.session_directory_action(command, Path::new(&record.dir))
+            }
+            SessionCommand::Pin(on) => {
+                saved::edit(target.backend, &target.session, |r| r.set_pinned(on));
+            }
+            SessionCommand::Unread(on) => {
+                saved::edit(target.backend, &target.session, |r| r.set_unread(on));
+            }
+            SessionCommand::Archive(on) => {
+                saved::edit(target.backend, &target.session, |r| r.set_archived(on));
+            }
             SessionCommand::Rename => {
                 let mut field = crate::app::TextField::default();
                 field.set_text(record.name.as_deref().unwrap_or(&record.title));

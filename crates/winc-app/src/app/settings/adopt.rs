@@ -194,6 +194,9 @@ impl App {
         if combined_view {
             self.apply_combined_view();
         }
+        if old.agent_archive_days != self.config.agent_archive_days {
+            self.check_session_archive();
+        }
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
         }

@@ -77,6 +77,11 @@ impl App {
         } else if setting == Setting::GitOpenWorktree {
             let choice = self.config.git_open_worktree.unwrap_or_default();
             (crate::layout::open_worktree_label(choice).to_owned(), false)
+        } else if setting == Setting::AgentArchive {
+            (
+                crate::layout::archive_label(self.archive_days()).to_owned(),
+                false,
+            )
         } else if setting == Setting::GitLogPlacement {
             let choice = self.config.git_log_placement.unwrap_or_default();
             (crate::layout::log_placement_label(choice).to_owned(), false)

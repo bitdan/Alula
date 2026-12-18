@@ -441,6 +441,8 @@ pub enum Setting {
     LspModule,
     /// Agent 接入的开关（`agent.enabled`）。
     AgentModule,
+    /// Agent 会话闲置多少天后自动归档。
+    AgentArchive,
     /// 插件模块的开关。
     PluginsModule,
     /// 选择安装来源。
@@ -969,5 +971,16 @@ impl SettingsLayout {
     /// 卡片顶部与标题行同高的一条，横跨两栏：其中没有部件的地方可以拖动卡片。
     pub fn title_strip(&self) -> Rect {
         Rect::new(self.card.x, self.card.y, self.card.w, self.header.h)
+    }
+}
+
+/// 自动归档菜单里的闲置天数，0 表示从不。
+pub(crate) const ARCHIVE_DAYS: [u16; 6] = [0, 1, 2, 7, 14, 30];
+
+pub(crate) fn archive_label(days: u16) -> &'static str {
+    match days {
+        0 => t!("settings-archive-never"),
+        1 => t!("settings-archive-one"),
+        _ => kept(&t!("settings-archive-days", count = days as usize)),
     }
 }

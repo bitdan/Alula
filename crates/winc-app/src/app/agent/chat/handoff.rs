@@ -23,6 +23,7 @@ pub(crate) enum MoreAction {
     Carry(Backend),
     /// 复制在终端里续上这个会话的命令。
     CopyResume,
+    Fork,
 }
 
 impl Session {
@@ -69,6 +70,9 @@ impl Session {
             );
             out.push(MoreAction::CopyResume);
         }
+        if super::fork::supported(self.backend) && self.record_id().is_some() {
+            out.push(MoreAction::Fork);
+        }
         out
     }
 
@@ -95,12 +99,15 @@ impl Session {
                         t!("agent-chat-carry", agent = to.name()),
                         t!("agent-chat-carry-detail", agent = to.name()),
                     ),
+                    MoreAction::Fork => (t!("agent-session-fork").into(), String::new()),
                     MoreAction::CopyResume => (
                         t!("agent-chat-copy-resume").to_owned(),
                         resume_command(self.backend, self.known_session().unwrap_or("")),
                     ),
                 };
                 let mut item = MenuItem::new(label, detail, false);
+                item.disabled =
+                    action == MoreAction::Fork && (self.active() || self.prep.is_some());
                 // 分组：审查、压缩一组；换 Agent、复制命令一组。
                 let first_carry = matches!(action, MoreAction::Carry(_)) && !carried;
                 carried |= first_carry;
@@ -131,6 +138,9 @@ impl App {
         };
         let chat = &self.agent.chat;
         match action {
+            MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
+                self.fork_task(&chat.row(self.link.key))
+            }
             MoreAction::Rename => self.ask_rename_task(chat.id),
             MoreAction::Export => self.export_agent_chat(),
             MoreAction::Compact => self.compact_agent_chat(),
@@ -210,7 +220,8 @@ mod tests {
                 MoreAction::Export,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
-                MoreAction::CopyResume
+                MoreAction::CopyResume,
+                MoreAction::Fork
             ]
         );
         chat.backend = Backend::Codex;
@@ -222,11 +233,12 @@ mod tests {
                 MoreAction::Review,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Claude),
-                MoreAction::CopyResume
+                MoreAction::CopyResume,
+                MoreAction::Fork
             ]
         );
         let items = chat.more_items();
-        assert_eq!(items.len(), 6);
+        assert_eq!(items.len(), 7);
         assert_eq!(items[5].detail, "codex resume abc");
         assert!(items[4].separator && items[2].separator);
     }
@@ -244,7 +256,8 @@ mod tests {
             [
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
-                MoreAction::CopyResume
+                MoreAction::CopyResume,
+                MoreAction::Fork
             ]
         );
         assert_eq!(chat.more_items()[2].detail, "claude --resume old");

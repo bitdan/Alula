@@ -55,7 +55,11 @@ impl Winc {
             overview.sessions.extend(slot.app.agent_task_row());
             overview.terminals.extend(slot.app.agent_terminal_rows());
         }
-        if self.shared.agents.borrow_mut().set_overview(overview) {
+        let mut hub = self.shared.agents.borrow_mut();
+        let changed = hub.set_overview(overview);
+        let archived = hub.check_archive_due();
+        drop(hub);
+        if changed || archived {
             for slot in &mut self.windows {
                 slot.app.request_redraw();
             }
@@ -120,6 +124,20 @@ impl Winc {
                         let mut hub = self.shared.agents.borrow_mut();
                         hub.with_parked(id, Session::release);
                     }
+                }
+            }
+            TaskAction::Fork { source, since } => {
+                if let Some(slot) = self
+                    .windows
+                    .iter_mut()
+                    .find(|s| s.app.shows_agent_dir(&source.dir))
+                {
+                    slot.app.begin_fork(*source);
+                } else if since.elapsed() < COMPARE_WAIT {
+                    self.shared
+                        .agents
+                        .borrow_mut()
+                        .push_action(TaskAction::Fork { source, since });
                 }
             }
             TaskAction::Resume { record, since } => {

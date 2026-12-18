@@ -8,7 +8,7 @@
 //! - 底下是多行输入框：`Enter` 发送，`Shift+Enter` 换行。编辑区的当前标签有选中的代码时随问题一起
 //!   发出（输入框上方写着带了哪一段），当前标签是图片时附上图片。
 //!
-//! 第一次提问时才启动 Agent 的进程，跟着设置 `agent.enabled`：关掉时停下。
+//! 打开面板时预先启动 Agent。续上沿用原编号，分叉另取编号，见 fork。
 
 mod acp;
 mod activity;
@@ -18,6 +18,7 @@ mod context;
 mod flow;
 pub(crate) mod fold;
 mod footer;
+pub(crate) mod fork;
 mod handoff;
 mod mention;
 mod menu_keys;
@@ -30,7 +31,7 @@ mod question;
 pub(crate) mod records;
 pub(crate) mod refs;
 mod resume;
-mod saved;
+pub(super) mod saved;
 mod select;
 mod session;
 mod status;
@@ -238,10 +239,18 @@ impl App {
         let auto = matches!(restore, Restore::Latest);
         let resume = match restore {
             _ if !self.agent.chat.entries.is_empty() => None,
-            Restore::Latest => self.latest_agent_record(),
+            Restore::Latest => self.latest_agent_record().map(|record| {
+                // 自动续上的工作树任务也能继续分叉。
+                self.agent.chat.dir = record.dir.into();
+                self.agent.chat.task = record.task;
+                record.session
+            }),
             Restore::Id(id) => Some(id),
             Restore::Nothing => None,
         };
+        if auto && let Some(id) = &resume {
+            saved::opened(self.agent.chat.backend, id);
+        }
         self.agent.chat.flow.auto_resume = auto && resume.is_some();
         self.start_agent_chat(resume.as_deref());
     }
@@ -486,6 +495,12 @@ impl App {
     pub(in crate::app::agent) fn send_agent_input(&mut self, steer: bool) {
         let text = self.agent.view.input.text().trim().to_owned();
         if text.is_empty() {
+            return;
+        }
+        if text.split_whitespace().next() == Some("/resume") {
+            self.agent.view.input.set_text("");
+            self.agent.view.mention = None;
+            self.open_cli_sessions();
             return;
         }
         // Agent 在等问题的答案：写的就是答案。

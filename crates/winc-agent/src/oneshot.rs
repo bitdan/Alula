@@ -149,6 +149,7 @@ impl Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::Past;
 
     fn done(status: &str, error: Option<&str>) -> Event {
         Event::TurnDone {
@@ -248,6 +249,99 @@ mod tests {
             );
             println!("{} {:?} {answer:?}", backend.name(), started.elapsed());
             assert!(answer.unwrap().contains("pong"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 真的问一句、分叉、在分叉里再问一句：分叉有自己的编号、记得前面的内容，原会话还能按原编号续上。
+    /// `cargo test -p winc-agent fork_live -- --ignored --nocapture`，会用少量额度并留下会话记录。
+    #[test]
+    #[ignore = "需要本机装好并登录的 Agent"]
+    fn fork_live() {
+        const SECRET: &str = "The code word is marmalade. Reply with only: ok";
+        /// 问一句，等到答完，返回途中报来的会话编号、已有的消息里的提问和回答。
+        fn talk(chat: &Chat, question: &str) -> (Vec<String>, Vec<String>, String) {
+            let (mut ids, mut history, mut text) = (Vec::new(), Vec::new(), String::new());
+            let deadline = Instant::now() + Duration::from_secs(120);
+            let mut asked = false;
+            let begun = Instant::now();
+            loop {
+                assert!(Instant::now() < deadline, "timed out");
+                // 先等一会儿，看提问之前报不报编号。
+                if !asked && begun.elapsed() > Duration::from_secs(8) {
+                    println!("  before asking: {ids:?}");
+                    chat.ask(vec![Input::Text(question.into())]);
+                    asked = true;
+                }
+                match chat.try_recv() {
+                    Some(Event::Session(id)) if !ids.contains(&id) => ids.push(id),
+                    Some(Event::History(past)) => {
+                        history.extend(past.into_iter().filter_map(|p| match p {
+                            Past::User(text) => Some(text),
+                            _ => None,
+                        }));
+                    }
+                    Some(Event::Text(t)) => text.push_str(&t),
+                    Some(Event::TurnDone { error, .. }) => {
+                        assert!(error.is_none(), "{error:?}");
+                        return (ids, history, text);
+                    }
+                    Some(Event::OpenFailed(e)) => panic!("{e}"),
+                    Some(Event::Exited(e)) => panic!("exited {e:?}"),
+                    Some(_) => {}
+                    None => std::thread::sleep(POLL),
+                }
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("winc-fork-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let set = Settings::default();
+        for backend in [Backend::Claude, Backend::Codex] {
+            println!("{}", backend.name());
+            let chat = Chat::start(backend, &dir, &set, None, None, || {}).unwrap();
+            let (ids, _, _) = talk(&chat, SECRET);
+            drop(chat);
+            let source = ids.last().unwrap().clone();
+
+            let fork = Chat::fork(backend, &dir, &set, &source, None, || {}).unwrap();
+            let (ids, history, text) = talk(&fork, "Reply with only the code word.");
+            drop(fork);
+            println!("  source {source}, fork {ids:?}, history {history:?}, {text:?}");
+            assert!(!ids.contains(&source) && ids.len() == 1 && history == [SECRET]);
+            assert!(text.to_lowercase().contains("marmalade"));
+
+            // Codex 一分叉就报编号，这时就记下来了：没提问就关掉，以后也要能续上。
+            if backend == Backend::Codex {
+                let wait = |chat: &Chat, done: &dyn Fn(&Event) -> bool| {
+                    let deadline = Instant::now() + Duration::from_secs(60);
+                    loop {
+                        assert!(Instant::now() < deadline, "timed out");
+                        match chat.try_recv() {
+                            Some(Event::OpenFailed(e)) => panic!("{e}"),
+                            Some(event) if done(&event) => return event,
+                            Some(_) => {}
+                            None => std::thread::sleep(POLL),
+                        }
+                    }
+                };
+                let fork = Chat::fork(backend, &dir, &set, &source, None, || {}).unwrap();
+                let Event::Session(id) = wait(&fork, &|e| matches!(e, Event::Session(_))) else {
+                    unreachable!()
+                };
+                drop(fork);
+                let again = Chat::start(backend, &dir, &set, Some(&id), None, || {}).unwrap();
+                wait(
+                    &again,
+                    &|e| matches!(e, Event::History(past) if !past.is_empty()),
+                );
+                println!("  unasked fork {id} resumed");
+            }
+
+            let chat = Chat::start(backend, &dir, &set, Some(&source), None, || {}).unwrap();
+            let (ids, history, text) = talk(&chat, "Reply with only the code word.");
+            println!("  resumed {ids:?}, history {history:?}, {text:?}");
+            assert_eq!(ids, [source]);
+            assert_eq!(history, [SECRET], "原会话里多了分叉的内容");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

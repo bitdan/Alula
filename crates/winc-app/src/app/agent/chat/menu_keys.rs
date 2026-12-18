@@ -106,6 +106,7 @@ mod tests {
             value: String::new(),
             submenu: false,
             separator: false,
+            disabled: false,
         }
     }
 

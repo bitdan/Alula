@@ -8,6 +8,8 @@
 //! 停放着的会话时，自动续上这个目录最近的一段（Agent 是现在选的那个时）。对话内容不另存，续上时
 //! 由 Agent 从它自己的会话文件里读。
 //!
+//! 分叉在拿到独立编号后才记下；写入时保留来源记录，不接替它。
+//!
 //! 旧版每个目录只记一段（`last`），读进来时转成记录；写的时候只写新的格式。
 
 use std::path::{Path, PathBuf};
@@ -23,7 +25,7 @@ use crate::app::agent::tasks::TaskInfo;
 /// 现在写的格式。读到更新的版本时只读不写，免得旧版 Winc 把它覆盖成自己的格式。
 const VERSION: u64 = 2;
 
-/// 最多记这么多段会话，多了删最旧的。
+/// 超过这个数时先淘汰已归档的普通会话。
 const LIMIT: usize = 200;
 
 #[cfg(test)]
@@ -79,8 +81,18 @@ pub(crate) struct Record {
     pub title: String,
     /// 用户起的名字。
     pub name: Option<String>,
-    /// 最后用过的时刻（Unix 秒）；旧格式转来的为 0。
+    /// 最后一轮对话的时刻（Unix 秒）；旧格式转来的为 0。
     pub updated: u64,
+    /// 最近一轮使用的设置，旧记录没有时沿用该 Agent 的选择。
+    pub settings: Option<Box<Settings>>,
+    /// 上次打开或取消标记的时间（Unix 秒），只用于计算闲置天数。
+    pub last_active: u64,
+    /// 置顶的会话单列，不自动归档或淘汰。
+    pub pinned: bool,
+    /// 手动标为未读，打开时清除。
+    pub unread: bool,
+    /// 已归档，只在归档页列出。
+    pub archived: bool,
     /// 工作树任务：仓库、分支、基准（见 `tasks::new`）。
     pub task: Option<TaskInfo>,
 }
@@ -102,15 +114,17 @@ impl Saved {
     fn to_json(&self) -> Json {
         let text = |s: &str| Json::String(s.to_owned());
         let opt = |s: &Option<String>| s.as_deref().map_or(Json::Null, text);
-        let settings = (self.settings.iter())
-            .map(|(b, s)| {
-                let value = Json::object([
-                    ("mode", opt(&s.mode)),
-                    ("model", opt(&s.model)),
-                    ("effort", opt(&s.effort)),
-                ]);
-                (key(*b).to_owned(), value)
-            })
+        let options = |s: &Settings| {
+            Json::object([
+                ("mode", opt(&s.mode)),
+                ("model", opt(&s.model)),
+                ("effort", opt(&s.effort)),
+            ])
+        };
+        let settings = self
+            .settings
+            .iter()
+            .map(|(b, s)| (key(*b).to_owned(), options(s)))
             .collect::<Vec<_>>();
         let sessions = (self.sessions.iter())
             .map(|r| {
@@ -128,6 +142,14 @@ impl Saved {
                     ("title", text(&r.title)),
                     ("name", opt(&r.name)),
                     ("updated", Json::Number(r.updated as f64)),
+                    ("lastActive", Json::Number(r.last_active as f64)),
+                    ("pinned", Json::Bool(r.pinned)),
+                    ("unread", Json::Bool(r.unread)),
+                    ("archived", Json::Bool(r.archived)),
+                    (
+                        "settings",
+                        r.settings.as_deref().map_or(Json::Null, options),
+                    ),
                     ("task", task),
                 ])
             })
@@ -144,14 +166,15 @@ impl Saved {
         let text = |j: &Json, k: &str| j.get(k).and_then(Json::as_str).map(str::to_owned);
         let list = |k: &str| json.get(k).and_then(Json::as_array).unwrap_or(&[]);
         let backend = text(json, "backend").and_then(|k| backend_of(&k));
+        let options = |s: &Json| Settings {
+            mode: text(s, "mode"),
+            model: text(s, "model"),
+            effort: text(s, "effort"),
+        };
         let settings = (Backend::ALL.into_iter())
             .filter_map(|b| {
                 let s = json.get("settings")?.get(key(b))?;
-                let settings = Settings {
-                    mode: text(s, "mode"),
-                    model: text(s, "model"),
-                    effort: text(s, "effort"),
-                };
+                let settings = options(s);
                 Some((b, settings))
             })
             .collect();
@@ -160,9 +183,23 @@ impl Saved {
                 dir: text(r, "dir")?,
                 backend: backend_of(&text(r, "backend")?)?,
                 session: text(r, "session")?,
+                settings: r
+                    .get("settings")
+                    .filter(|v| **v != Json::Null)
+                    .map(|v| Box::new(options(v))),
                 title: text(r, "title").unwrap_or_default(),
                 name: text(r, "name").filter(|n| !n.trim().is_empty()),
                 updated: r.get("updated").and_then(Json::as_number).unwrap_or(0.0) as u64,
+                last_active: r
+                    .get("lastActive")
+                    .and_then(Json::as_number)
+                    .unwrap_or_default() as u64,
+                pinned: r.get("pinned").and_then(Json::as_bool).unwrap_or_default(),
+                unread: r.get("unread").and_then(Json::as_bool).unwrap_or_default(),
+                archived: r
+                    .get("archived")
+                    .and_then(Json::as_bool)
+                    .unwrap_or_default(),
                 task: r.get("task").and_then(|t| {
                     Some(TaskInfo {
                         repo: PathBuf::from(text(t, "repo")?),
@@ -203,7 +240,7 @@ impl Saved {
         clippy::disallowed_methods,
         reason = "只访问本机：状态文件在本机的用户目录里"
     )]
-    fn store(&self) {
+    pub(in crate::app::agent) fn store(&self) {
         let Some(path) = file().filter(|_| !self.newer) else {
             return;
         };
@@ -221,11 +258,20 @@ impl Saved {
 
     /// 记下 `record`，放到最前；它接替了会话 `replaces` 时一起去掉那一条。标题空着、不知道是
     /// 哪个工作树任务时沿用原来的。
-    fn put(&mut self, mut record: Record, replaces: Option<&str>) {
+    fn put(&mut self, record: Record, replaces: Option<&str>) {
+        self.insert(record, replaces, None);
+    }
+
+    fn insert(&mut self, mut record: Record, replaces: Option<&str>, source: Option<&str>) {
+        let backend = record.backend;
+        record.archived = false;
         let same = |r: &Record, id: &str| r.backend == record.backend && r.session == id;
         let old = (self.sessions.iter())
             .position(|r| same(r, &record.session) || replaces.is_some_and(|id| same(r, id)));
         if let Some(old) = old.map(|at| self.sessions.remove(at)) {
+            record.last_active = record.last_active.max(old.last_active);
+            record.pinned = old.pinned;
+            record.unread = old.unread;
             if record.title.is_empty() {
                 record.title = old.title;
             }
@@ -237,9 +283,19 @@ impl Saved {
         self.sessions
             .retain(|r| !(same(r, &record.session) || replaces.is_some_and(|id| same(r, id))));
         self.sessions.insert(0, record);
-        // 超出时删最旧的普通会话；工作树任务的不自动删。
+        // 保留置顶和工作树任务。
         while self.sessions.len() > LIMIT {
-            match self.sessions.iter().rposition(|r| r.task.is_none()) {
+            let ordinary = |r: &Record| {
+                !r.pinned
+                    && r.task.is_none()
+                    && !(backend == r.backend && source == Some(&r.session))
+            };
+            match self
+                .sessions
+                .iter()
+                .rposition(|r| ordinary(r) && r.archived)
+                .or_else(|| self.sessions.iter().rposition(ordinary))
+            {
                 Some(at) => self.sessions.remove(at),
                 None => break,
             };
@@ -270,13 +326,101 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
             .unwrap_or_default(),
         name: session.name.clone(),
         updated: now(),
+        settings: Some(Box::new(session.fork_settings())),
+        last_active: 0,
+        pinned: false,
+        archived: false,
+        unread: false,
         task: session.task.clone(),
     };
-    saved.put(record, replaces);
+    saved.insert(record, replaces, session.flow.fork_source.as_deref());
     saved.store();
 }
 
-/// 忘掉 `backend` 的会话 `id`（续不上了）。
+impl Record {
+    /// 取消置顶后重新计算闲置时间。
+    pub(in crate::app::agent) fn set_pinned(&mut self, on: bool) {
+        self.pinned = on;
+        if !on {
+            self.last_active = now();
+        }
+    }
+
+    /// 手动已读也适用于刚答完的会话，此时记录里的未读标记可能本来就是关的。
+    pub(in crate::app::agent) fn set_unread(&mut self, on: bool) {
+        self.unread = on;
+        if !on {
+            self.last_active = now();
+        }
+    }
+
+    /// 取消归档后留足一个闲置周期。
+    pub(super) fn set_archived(&mut self, on: bool) {
+        self.archived = on;
+        if !on {
+            self.last_active = now();
+        }
+    }
+}
+
+/// 原地修改记录，返回是否找到，不改变列表顺序。
+pub(in crate::app::agent) fn edit(
+    backend: Backend,
+    id: &str,
+    change: impl FnOnce(&mut Record),
+) -> bool {
+    let mut saved = Saved::load();
+    let Some(record) = saved
+        .sessions
+        .iter_mut()
+        .find(|r| r.backend == backend && r.session == id)
+    else {
+        return false;
+    };
+    let old = record.clone();
+    change(record);
+    if *record != old {
+        saved.store();
+    }
+    true
+}
+
+/// 打开时取消归档、标为已读，重新计算闲置时间。
+pub(in crate::app::agent) fn opened(backend: Backend, id: &str) {
+    edit(backend, id, |r| {
+        r.archived = false;
+        r.set_unread(false);
+    });
+}
+
+/// 接入命令行会话时补一条本地记录，已有的保留。
+pub(super) fn import(record: &Record) {
+    let mut saved = Saved::load();
+    if !saved
+        .sessions
+        .iter()
+        .any(|r| r.backend == record.backend && r.session == record.session)
+    {
+        let mut record = record.clone();
+        record.updated = now();
+        saved.put(record, None);
+        saved.store();
+    }
+}
+
+/// 工作树已移除，同目录下的分叉和归档记录也不能再续。
+pub(in crate::app::agent) fn forget_dir(dir: &Path) {
+    let mut saved = Saved::load();
+    let before = saved.sessions.len();
+    saved
+        .sessions
+        .retain(|r| !winc_editor::same_folder(Path::new(&r.dir), dir));
+    if before != saved.sessions.len() {
+        saved.store();
+    }
+}
+
+/// 从本地列表移除。
 pub(crate) fn forget(backend: Backend, id: &str) {
     let mut saved = Saved::load();
     saved.drop_session(backend, id);
@@ -339,6 +483,7 @@ impl App {
         if self.agent.chat.saved_loaded {
             return;
         }
+        self.start_session_archive();
         self.agent.chat.saved_loaded = true;
         let saved = Saved::load();
         self.agent.chat.apply_saved(&saved);
@@ -350,19 +495,31 @@ impl App {
         if !chat.saved_loaded || chat.side {
             return;
         }
-        chat.to_saved(Saved::load()).store();
+        let mut saved = chat.to_saved(Saved::load());
+        // 只改过模型、还没再提问时，分叉也要沿用最后一次选择。
+        if let Some(id) = chat.record_id()
+            && let Some(record) = saved
+                .sessions
+                .iter_mut()
+                .find(|r| r.backend == chat.backend && r.session == id)
+        {
+            record.settings = Some(Box::new(chat.fork_settings()));
+        }
+        saved.store();
     }
 
     /// 这个目录最近的一段会话，Agent 是现在选的那个、又没有正开着时。
-    pub(super) fn latest_agent_record(&self) -> Option<String> {
+    pub(super) fn latest_agent_record(&self) -> Option<Record> {
         let saved = Saved::load();
         let dir = dir_key(&self.agent_cwd());
         let backend = self.agent.chat.backend;
         let hub = self.link.shared.agents.borrow();
-        (saved.sessions_in(&dir))
-            .filter(|r| r.backend == backend && !hub.has_agent_session(backend, &r.session))
-            .map(|r| r.session.clone())
-            .next()
+        saved
+            .sessions_in(&dir)
+            .find(|r| {
+                !r.archived && r.backend == backend && !hub.has_agent_session(backend, &r.session)
+            })
+            .cloned()
     }
 }
 
@@ -383,6 +540,11 @@ mod tests {
             title: title.into(),
             name: None,
             updated: 7,
+            settings: None,
+            last_active: 0,
+            pinned: false,
+            archived: false,
+            unread: false,
             task: None,
         }
     }
@@ -430,6 +592,12 @@ mod tests {
         assert_eq!(saved.sessions.len(), 2);
         assert_eq!(saved.sessions[0].backend, Backend::Codex);
         assert_eq!(saved.sessions[1].session, "y");
+        assert!(
+            saved
+                .sessions
+                .iter()
+                .all(|r| !r.pinned && !r.unread && !r.archived && r.last_active == 0)
+        );
         assert!(!saved.newer);
         // 写回去是新格式，读回来不变。
         let json = saved.to_json();
@@ -494,5 +662,51 @@ mod tests {
         }
         assert_eq!(saved.sessions.len(), LIMIT);
         assert_eq!(saved.sessions[0].session, (LIMIT + 4).to_string());
+    }
+
+    #[test]
+    fn flags_survive_storage_and_follow_a_replacement() {
+        let mut saved = Saved::default();
+        let mut a = record("dir", "a", "title");
+        a.last_active = 123;
+        a.pinned = true;
+        a.archived = true;
+        a.unread = true;
+        saved.sessions.push(a);
+        let json = saved.to_json();
+        assert_eq!(json.get("version").unwrap().as_number(), Some(2.));
+        assert_eq!(Saved::from_json(&json), saved);
+        for (id, old) in [("a", None), ("b", Some("a"))] {
+            saved.sessions[0].archived = true;
+            saved.put(record("dir", id, ""), old);
+            assert_eq!(saved.sessions.len(), 1);
+            let row = &saved.sessions[0];
+            assert_eq!(row.last_active, 123);
+            assert!(row.pinned && row.unread && !row.archived);
+        }
+    }
+
+    #[test]
+    fn trim_prefers_archives_and_protects_pins_and_worktrees() {
+        let mut saved = Saved::default();
+        for i in 0..LIMIT {
+            saved.put(record("dir", &i.to_string(), ""), None);
+        }
+        let rows = &mut saved.sessions;
+        rows[LIMIT - 1].pinned = true;
+        rows[LIMIT - 2].task = Some(TaskInfo {
+            repo: "repo".into(),
+            base: "main".into(),
+            branch: "b".into(),
+        });
+        for i in [0, 1, 4, 5] {
+            rows[LIMIT - 1 - i].archived = true;
+        }
+        for (new, removed) in [("a", "4"), ("b", "5"), ("c", "2")] {
+            saved.put(record("dir", new, ""), None);
+            assert!(!saved.sessions.iter().any(|r| r.session == removed));
+            assert_eq!(saved.sessions.last().unwrap().session, "0");
+            assert_eq!(saved.sessions[LIMIT - 2].session, "1");
+        }
     }
 }

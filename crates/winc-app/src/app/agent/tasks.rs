@@ -77,7 +77,13 @@ impl Session {
 
     /// 总览里的一行；还没有对话、也没在做什么的不列，追问也不列。
     fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
-        if self.side || self.no_talk() && !self.active() && self.prep.is_none() {
+        if self.side
+            || self.no_talk()
+                && !self.active()
+                && self.prep.is_none()
+                && self.record_id().is_none()
+                && self.pending_fork().is_none()
+        {
             return None;
         }
         Some(self.row(window))
@@ -108,6 +114,7 @@ impl Session {
             base: self.task.as_ref().map(|t| t.base.clone()),
             repo: self.task.as_ref().map(|t| t.repo.clone()),
             backend: self.backend,
+            settings: Box::new(self.fork_settings()),
             session: self.record_id().map(str::to_owned),
             state: self.task_state(),
             since: self.turn_started(),
@@ -133,6 +140,7 @@ pub(crate) struct TaskRow {
     /// 工作树任务的仓库。
     pub repo: Option<PathBuf>,
     pub backend: Backend,
+    pub settings: Box<winc_agent::chat::Settings>,
     /// Agent 的会话编号，正要续上的也算。
     pub session: Option<String>,
     pub state: TaskState,
@@ -218,7 +226,12 @@ pub(crate) enum TaskAction {
     /// 会话 `id` 改名；空的是改回第一个问题。
     Rename { id: u64, name: String },
     /// 在开着它的目录的窗口里续上只有记录的会话 `record`；`since` 是什么时候点的。
-    Resume { record: Record, since: Instant },
+    Resume { record: Box<Record>, since: Instant },
+    /// 交给工作目录所在的窗口分叉。
+    Fork {
+        source: Box<super::chat::fork::Source>,
+        since: Instant,
+    },
 }
 
 impl AgentHub {
@@ -337,6 +350,7 @@ impl Session {
 pub(crate) enum TaskHit {
     /// 「新会话」。
     New,
+    Cli,
     /// 列表里的一行。
     Line(Line),
     /// 卡片上的「允许」「拒绝」。
@@ -360,8 +374,8 @@ pub(crate) struct TasksView {
     pub reveal: bool,
     /// 用户展开或收起过的项目。
     folds: Vec<(String, bool)>,
-    /// 点过「显示更多」的项目。
-    more: Vec<String>,
+    archive_folds: Vec<(String, bool)>,
+    pub(super) page: Page,
     /// 只有记录的会话。
     pub(super) records: super::chat::records::Records,
 }
@@ -422,7 +436,11 @@ impl App {
             .find(|(rect, _)| rect.contains(x, y))
             .map(|(_, hit)| hit.clone());
         match hit {
-            Some(TaskHit::New) => self.new_agent_task(),
+            Some(TaskHit::New) => {
+                self.reset_session_page();
+                self.new_agent_task()
+            }
+            Some(TaskHit::Cli) => self.open_cli_sessions(),
             Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
             Some(TaskHit::Line(line)) => {
                 self.agent.tasks.cursor = None;
@@ -440,14 +458,26 @@ impl App {
             Line::Live(live) => self.open_agent_task(&live.row),
             Line::Terminal { row, .. } => self.open_agent_terminal(row),
             Line::Saved(saved) => self.open_saved_session(&saved.record),
-            Line::Own { backend, .. } => self.toggle_agent_own(*backend),
-            Line::More(key) => self.agent.tasks.more.push(key.clone()),
+            Line::Archived(..) => {
+                self.agent.tasks.page = Page::Archived;
+                self.set_focus(Focus::SessionSearch);
+                self.session_search_changed();
+            }
+            Line::Back(_) => {
+                self.agent.tasks.page = Page::Sessions;
+                self.session_search_changed();
+            }
+            Line::Pinned(_) | Line::Agent { .. } => {}
             // 搜索时总是展开的。
             Line::Project { key, open, .. } if self.agent.tasks.search.text().trim().is_empty() => {
                 let tasks = &mut self.agent.tasks;
-                tasks.folds.retain(|(k, _)| k != key);
-                tasks.folds.push((key.clone(), !open));
-                tasks.more.retain(|k| k != key);
+                let folds = if tasks.page == Page::Archived {
+                    &mut tasks.archive_folds
+                } else {
+                    &mut tasks.folds
+                };
+                folds.retain(|(k, _)| k != key);
+                folds.push((key.clone(), !*open));
             }
             Line::Project { .. } | Line::Asking(_) | Line::Empty(_) => {}
         }
@@ -460,15 +490,20 @@ impl App {
             return None;
         }
         let hit = (self.agent.tasks.hits.iter()).position(|(rect, _)| rect.contains(x, y));
-        let away = hit.filter(|&at| {
-            matches!(&self.agent.tasks.hits[at].1, TaskHit::Line(l) if l.elsewhere().is_some())
+        let tip = hit.filter(|&at| match &self.agent.tasks.hits[at].1 {
+            TaskHit::Cli => true,
+            TaskHit::Line(line) => line.elsewhere().is_some(),
+            _ => false,
         });
-        Some(away.map_or(Hover::None, Hover::AgentElsewhere))
+        Some(tip.map_or(Hover::None, Hover::AgentElsewhere))
     }
 
-    /// 会在别的窗口打开的那一行（第 `index` 个可点的地方）的位置和提示。
+    /// 命令行入口和跨窗口会话的提示。
     pub(crate) fn agent_elsewhere_tip(&self, index: usize) -> Option<(cpui_render::Rect, String)> {
         let (rect, hit) = self.agent.tasks.hits.get(index)?;
+        if matches!(hit, TaskHit::Cli) {
+            return Some((*rect, t!("agent-sessions-cli").into()));
+        }
         let TaskHit::Line(line) = hit else {
             return None;
         };
@@ -477,19 +512,27 @@ impl App {
         Some((*rect, t!("agent-sessions-elsewhere", name = name)))
     }
 
+    pub(super) fn reset_session_page(&mut self) {
+        let tasks = &mut self.agent.tasks;
+        tasks.page = Page::Sessions;
+        tasks.scroll = 0.0;
+        tasks.cursor = None;
+        tasks.search.set_text("");
+    }
+
     /// 搜索框里的字变了：从头列起，键盘停在找到的第一段上。
     pub(in crate::app) fn session_search_changed(&mut self) {
         self.refresh_agent_records();
         let searching = !self.agent.tasks.search.text().trim().is_empty();
         let first = (self.agent_session_lines().iter())
-            .find(|line| searching && line.is_session())
+            .find(|line| searching && (line.is_session() || matches!(line, Line::Archived(..))))
             .and_then(Line::key);
         self.agent.tasks.cursor = first;
         self.agent.tasks.scroll = 0.0;
     }
 
-    /// 搜索框里的按键：↑ ↓ 在列表里移动，`Enter` 打开，`Esc` 先清空、再回到编辑区；其余按输入框
-    /// 处理。
+    /// 搜索框里 ↑ ↓ 移动，Enter 打开，Esc 依次清空搜索词、返回会话、回到编辑区。
+    /// 其余按键交给输入框处理。
     pub(in crate::app) fn on_key_session_search(
         &mut self,
         event: &winit::event::KeyEvent,
@@ -521,6 +564,9 @@ impl App {
                     f.set_text("");
                     true
                 });
+            }
+            Key::Named(NamedKey::Escape) if self.agent.tasks.page != Page::Sessions => {
+                self.reset_session_page()
             }
             Key::Named(NamedKey::Escape) => {
                 self.agent.tasks.cursor = None;
@@ -622,11 +668,11 @@ impl App {
 
     /// 点了列表里的会话 `row`：在本窗口里能显示就显示，否则交给开着那个目录的窗口。
     pub(crate) fn open_agent_task(&mut self, row: &TaskRow) {
-        if row.window.is_some() && row.window == self.link.key {
-            self.open_agent_chat();
-            return;
-        }
-        if row.window.is_none() && winc_editor::same_folder(&row.dir, &self.agent_cwd()) {
+        let here = match row.window {
+            Some(window) => Some(window) == self.link.key,
+            None => winc_editor::same_folder(&row.dir, &self.agent_cwd()),
+        };
+        if here {
             self.show_agent_task(row.id);
             return;
         }
@@ -647,6 +693,10 @@ impl App {
                 return false;
             };
             self.show_agent_session(session);
+        } else if !self.agent.chat.side
+            && let Some(id) = self.agent.chat.record_id()
+        {
+            super::chat::saved::opened(self.agent.chat.backend, id);
         }
         self.open_agent_chat();
         true
@@ -729,12 +779,13 @@ impl App {
     }
 }
 
+mod archive;
 mod list;
 mod menu;
 mod new;
 mod setup;
 
-pub(crate) use list::{Line, LineKey, LiveLine, SavedLine};
+pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
 pub(crate) use new::{Prep, Prepared, TaskInfo, wake_session};

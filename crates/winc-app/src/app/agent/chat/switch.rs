@@ -1,8 +1,10 @@
 //! 几段会话之间换来换去：「＋」新开一段，在侧栏的「会话」视图里点一段换过去（见 `tasks::list`）。
 //! 换下来的会话停放到 `AgentHub` 接着跑，草稿跟着会话走（见 `hub`）。
 //!
+//! 分叉另起一段，原编号只用于读历史，见同级模块 fork。
 //! 点只有记录的会话时另起一段续上它，对话由 Agent 从它自己的会话文件里读回来。
 
+#[cfg(test)]
 use winc_agent::chat::Backend;
 
 use super::{Restore, Session};
@@ -11,7 +13,10 @@ use crate::app::App;
 impl Session {
     /// 是窗口刚打开、还什么都没做的一段：没说过话、没在干活，也没续上什么。
     fn untouched(&self) -> bool {
-        self.entries.is_empty() && !self.active() && self.record_id().is_none()
+        self.entries.is_empty()
+            && !self.active()
+            && self.record_id().is_none()
+            && self.pending_fork().is_none()
     }
 
     /// 它在 Agent 那边的会话编号，选了历史会话、还没启动 Agent 时也有。
@@ -41,9 +46,15 @@ impl App {
     }
 
     /// 续上 `backend` 的会话 `id`：开着的（正在看或停放着）就换过去，否则另开一段续上它。
-    pub(super) fn open_agent_record(&mut self, backend: Backend, id: &str, title: &str) {
+    pub(super) fn open_agent_record(&mut self, record: &super::Record) {
+        let (backend, id, title) = (
+            record.backend,
+            record.session.as_str(),
+            record.title.as_str(),
+        );
         let chat = &self.agent.chat;
         if chat.backend == backend && chat.record_id() == Some(id) {
+            super::saved::opened(backend, id);
             return;
         }
         let dir = self.agent_cwd();
@@ -61,6 +72,7 @@ impl App {
                 next.models.clear();
                 next.load_cached_models();
             }
+            next.task = record.task.clone();
             next.restore = Restore::Id(id.to_owned());
             next.name = super::saved_name(backend, id);
             // 列表里显示的可能是名字，不当成第一个问题。

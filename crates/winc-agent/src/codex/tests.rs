@@ -873,3 +873,30 @@ fn unsupported_elicitations_decline_the_entire_request() {
         );
     }
 }
+
+#[test]
+fn fork_returns_a_new_thread_and_history_or_fails_closed() {
+    let mut session = Session::default();
+    let request = session.fork(Path::new("F:/work"), "parent");
+    let msg = Json::parse(&request[2]).unwrap();
+    assert_eq!(msg.get("method").unwrap().as_str(), Some("thread/fork"));
+    let params = msg.get("params").unwrap();
+    assert_eq!(params.get("threadId").unwrap().as_str(), Some("parent"));
+    assert_eq!(params.get("cwd").unwrap().as_str(), Some("F:/work"));
+    let reply = r#"{"id":2,"result":{"model":"gpt","thread":{"id":"child","turns":[{"items":[{"type":"agentMessage","text":"答"}]}]}}}"#;
+    let events = session.handle(reply).events;
+    assert!(events.contains(&Event::Session("child".into())));
+    assert!(events.contains(&Event::History(vec![Past::Assistant("答".into())])));
+    for bad in [
+        r#"{"id":2,"error":{"message":"unsupported"}}"#.to_owned(),
+        reply.replace("child", "parent"),
+    ] {
+        let mut session = Session::default();
+        session.fork(Path::new("."), "parent");
+        assert!(matches!(
+            session.handle(&bad).events.as_slice(),
+            [Event::OpenFailed(_)]
+        ));
+        assert!(session.thread.is_none());
+    }
+}

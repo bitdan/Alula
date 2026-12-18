@@ -899,7 +899,7 @@ fn draw_menu_items(
         }
         let row = Rect::new(card.x + 4.0, y, card.w - 8.0, row_h);
         y += row_h;
-        if row.contains(mx, my) || keyed || (item.submenu && open_sub) {
+        if !item.disabled && (row.contains(mx, my) || keyed || (item.submenu && open_sub)) {
             frame.rounded(row, 4.0, p.hover);
         }
         let (name_base, detail_base) = if item.detail.is_empty() {
@@ -933,7 +933,13 @@ fn draw_menu_items(
         let text_w = (right - row.x - 10.0).max(0.0);
         let name = ellipsize(frame, small, &item.label, text_w);
         let font = if item.checked { small.bold() } else { small };
-        frame.text(font, (row.x + 10.0, name_base), &name, p.text, card);
+        frame.text(
+            font,
+            (row.x + 10.0, name_base),
+            &name,
+            if item.disabled { p.text_dim } else { p.text },
+            card,
+        );
         if !item.detail.is_empty() {
             let detail = ellipsize(frame, small, &item.detail, text_w);
             frame.text(
@@ -944,7 +950,9 @@ fn draw_menu_items(
                 card,
             );
         }
-        hits.push((row, pick(index)));
+        if !item.disabled {
+            hits.push((row, pick(index)));
+        }
     }
 }
 

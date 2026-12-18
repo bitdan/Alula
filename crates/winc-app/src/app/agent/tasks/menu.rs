@@ -1,4 +1,4 @@
-//! 「会话」视图里开着的会话的右键菜单：打开、在新窗口打开、重命名、停止回答、与基准分支比较、移除。
+//! 「会话」视图里开着的会话的右键菜单。
 //! 只有记录的会话的菜单见 `chat::records`。
 //!
 //! 比较（只对工作树任务）用 Git 日志的分支比较，它只看自己窗口的仓库，所以先打开工作树的窗口，等
@@ -17,7 +17,10 @@ use std::time::{Duration, Instant};
 use winc_i18n::t;
 
 use super::{Line, TaskAction, TaskHit, TaskRow, TaskState};
-use crate::app::agent::chat::records::SessionTarget;
+use crate::app::agent::chat::{
+    records::{SessionCommand, SessionTarget, open_in},
+    saved,
+};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, NoticeKind};
 
@@ -32,6 +35,11 @@ pub(crate) const COMPARE_WAIT: Duration = Duration::from_secs(30);
 pub enum TaskCommand {
     Open,
     OpenWindow,
+    Fork,
+    CopyId,
+    Pin(bool),
+    Unread(bool),
+    Archive,
     Rename,
     Stop,
     Compare,
@@ -44,8 +52,13 @@ pub enum TaskCommand {
 impl TaskCommand {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            TaskCommand::Pin(on) => SessionCommand::Pin(on).label(),
+            TaskCommand::Unread(on) => SessionCommand::Unread(on).label(),
+            TaskCommand::Archive => SessionCommand::Archive(true).label(),
             TaskCommand::Open => t!("agent-task-menu-open"),
-            TaskCommand::OpenWindow => t!("agent-task-menu-open-window"),
+            TaskCommand::OpenWindow => SessionCommand::OpenWindow.label(),
+            TaskCommand::Fork => SessionCommand::Fork.label(),
+            TaskCommand::CopyId => SessionCommand::CopyId.label(),
             TaskCommand::Rename => t!("agent-task-menu-rename"),
             TaskCommand::Stop => t!("agent-task-menu-stop"),
             TaskCommand::Compare => t!("agent-task-menu-compare"),
@@ -108,16 +121,42 @@ impl App {
         let busy = matches!(row.state, TaskState::Running | TaskState::Asking);
         let mut menu = vec![
             item(TaskCommand::Open, true),
-            item(TaskCommand::OpenWindow, !here),
-            item(TaskCommand::Rename, true),
-            item(TaskCommand::Stop, busy),
+            open_in(item(TaskCommand::OpenWindow, !here)),
+            MenuEntry::Separator,
         ];
+        let record = self
+            .agent
+            .tasks
+            .records
+            .list
+            .iter()
+            .find(|r| row.matches(r));
+        if let Some(r) = record {
+            menu.push(item(TaskCommand::Pin(!r.pinned), true));
+        }
+        if row.window.is_none() && !busy && row.state != TaskState::Preparing {
+            let unread = row.state == TaskState::Done || record.is_some_and(|r| r.unread);
+            menu.push(item(TaskCommand::Unread(!unread), true));
+        }
+        menu.extend([item(TaskCommand::Rename, true), MenuEntry::Separator]);
+        if row.session.is_some() {
+            if crate::app::agent::chat::fork::supported(row.backend) {
+                menu.push(item(TaskCommand::Fork, row.can_fork()));
+            }
+            menu.extend([item(TaskCommand::CopyId, true), MenuEntry::Separator]);
+        }
+        menu.push(item(TaskCommand::Stop, busy));
         if row.branch.is_some() {
-            menu.push(MenuEntry::Separator);
             // 从分离的提交建的没有可比的分支。
             let based = row.base.as_deref().is_some_and(|b| b != "HEAD");
             let made = row.state != TaskState::Preparing;
             menu.push(item(TaskCommand::Compare, based && made));
+        }
+        menu.push(MenuEntry::Separator);
+        if record.is_some() {
+            menu.push(item(TaskCommand::Archive, self.can_archive(&row)));
+        }
+        if row.branch.is_some() {
             menu.push(item(TaskCommand::Remove, row.state != TaskState::Preparing));
         } else {
             let hub = self.link.shared.agents.borrow();
@@ -129,15 +168,49 @@ impl App {
 
     /// 执行会话 `id` 的右键菜单里的一项。
     pub(in crate::app) fn run_agent_task_menu(&mut self, command: MenuCommand, id: u64) {
-        let MenuCommand::AgentTask(command) = command else {
-            return;
-        };
         let Some(row) = self.agent_task_by_id(id) else {
             return;
         };
+        let MenuCommand::AgentTask(command) = command else {
+            if let MenuCommand::AgentSession(action) = command {
+                self.session_directory_action(action, &row.dir);
+            }
+            return;
+        };
         match command {
+            TaskCommand::Fork => self.fork_task(&row),
+            TaskCommand::CopyId => {
+                if let Some(id) = row.session {
+                    self.copy_session_id(id);
+                }
+            }
+            TaskCommand::Archive => self.archive_task(&row),
+            TaskCommand::Pin(on) => {
+                if let Some(id) = &row.session {
+                    saved::edit(row.backend, id, |r| r.set_pinned(on));
+                }
+            }
+            TaskCommand::Unread(on) => {
+                let mut hub = self.link.shared.agents.borrow_mut();
+                hub.with_parked(id, |s| {
+                    if s.active() || s.task_state() == TaskState::Preparing {
+                        return;
+                    }
+                    // 有记录时未读点跟着记录走，答完没看的标记仍由窗口管理。
+                    s.unseen = None;
+                    if let Some(id) = s.record_id()
+                        && saved::edit(s.backend, id, |r| r.set_unread(on))
+                    {
+                        return;
+                    }
+                    s.unseen = on.then_some(false);
+                });
+            }
             TaskCommand::Open => self.open_agent_task(&row),
             TaskCommand::OpenWindow => {
+                if !self.session_dir_exists(&row.dir) {
+                    return;
+                }
                 let action = TaskAction::Show {
                     id,
                     dir: row.dir.clone(),
@@ -231,7 +304,24 @@ impl App {
 
     /// 移除工作树任务 `row`（见本模块）。
     pub(super) fn remove_agent_task(&mut self, row: &TaskRow) {
-        if matches!(row.state, TaskState::Running | TaskState::Asking) {
+        let mut related = vec![row.clone()];
+        related.extend(
+            self.link
+                .shared
+                .agents
+                .borrow()
+                .overview()
+                .sessions
+                .iter()
+                .filter(|s| s.id != row.id && same_dir(&s.dir, &row.dir))
+                .cloned(),
+        );
+        if related.iter().any(|r| {
+            matches!(
+                r.state,
+                TaskState::Running | TaskState::Asking | TaskState::Preparing
+            )
+        }) {
             self.notify(NoticeKind::Warning, t!("agent-task-stop-first"));
             return;
         }
@@ -245,22 +335,24 @@ impl App {
             return;
         };
         // 先结束 Agent 的进程：它的工作目录在工作树里。
-        if self.agent.chat.id == row.id {
-            self.stop_agent_session();
-        } else {
-            let action = TaskAction::Release { id: row.id };
-            self.link.shared.agents.borrow_mut().push_action(action);
+        for row in related {
+            if self.agent.chat.id == row.id {
+                self.stop_agent_session();
+            } else {
+                let action = TaskAction::Release { id: row.id };
+                self.link.shared.agents.borrow_mut().push_action(action);
+            }
+            self.link
+                .shared
+                .agents
+                .borrow_mut()
+                .removing
+                .push(Removing {
+                    id: row.id,
+                    dir: row.dir.clone(),
+                    since: Instant::now(),
+                });
         }
-        self.link
-            .shared
-            .agents
-            .borrow_mut()
-            .removing
-            .push(Removing {
-                id: row.id,
-                dir: row.dir.clone(),
-                since: Instant::now(),
-            });
         self.remove_worktree(i);
     }
 
@@ -273,14 +365,14 @@ impl App {
         next.dir = self.agent_cwd();
         let old = std::mem::replace(&mut self.agent.chat, next);
         self.agent.view.replace_draft(None);
-        archive(old);
+        discard(old);
         self.request_redraw();
         true
     }
 }
 
 /// 会话不要了：结束进程，删掉记录。
-fn archive(mut session: crate::app::agent::chat::Session) {
+fn discard(mut session: crate::app::agent::chat::Session) {
     if session.chat.is_some() {
         session.stop();
     }
@@ -308,13 +400,33 @@ impl super::super::hub::AgentHub {
             .into_iter()
             .partition(|r| !r.dir.exists());
         self.removing = left;
-        gone.into_iter().map(|r| r.id).collect()
+        let mut ids = Vec::new();
+        for r in gone {
+            saved::forget_dir(&r.dir);
+            ids.push(r.id);
+            ids.extend(
+                self.overview
+                    .sessions
+                    .iter()
+                    .filter(|s| same_dir(&s.dir, &r.dir))
+                    .map(|s| s.id),
+            );
+            ids.extend(
+                self.parked
+                    .iter()
+                    .filter(|s| same_dir(&s.dir, &r.dir))
+                    .map(|s| s.id),
+            );
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     /// 停放着的会话 `id` 不要了（例如工作树没了）：去掉它。
     pub(crate) fn drop_task(&mut self, id: u64) {
         if let Some(at) = self.parked.iter().position(|s| s.id == id) {
-            archive(self.parked.remove(at));
+            discard(self.parked.remove(at));
         }
     }
 }
@@ -352,7 +464,6 @@ mod tests {
             menu,
             [
                 (TaskCommand::Open, true),
-                (TaskCommand::OpenWindow, false),
                 (TaskCommand::Rename, true),
                 (TaskCommand::Stop, false),
                 (TaskCommand::Forget, false),
@@ -369,9 +480,9 @@ mod tests {
             .apply(winc_agent::chat::Event::TurnStarted);
         winc.settle_for_test();
         let menu = commands(&winc.app(a).agent_task_menu(id));
-        assert_eq!(menu[3], (TaskCommand::Stop, true));
-        assert_eq!(menu[4], (TaskCommand::Compare, true));
-        assert_eq!(menu[5], (TaskCommand::Remove, true));
+        assert_eq!(menu[2], (TaskCommand::Stop, true));
+        assert_eq!(menu[3], (TaskCommand::Compare, true));
+        assert_eq!(menu[4], (TaskCommand::Remove, true));
         // 还在回答：先要停下。
         let row = winc.app(a).agent_task_by_id(id).unwrap();
         winc.app(a).remove_agent_task(&row);
@@ -447,6 +558,11 @@ mod tests {
             .chat
             .push_for_test(crate::app::agent::chat::EntryKind::User, "这里的");
         let here_id = app.agent.chat.id;
+        let mut fork = app.agent.chat.fresh();
+        fork.dir = here.path().to_path_buf();
+        fork.push_for_test(crate::app::agent::chat::EntryKind::User, "分叉");
+        let fork_id = fork.id;
+        app.link.shared.agents.borrow_mut().park(fork);
         {
             let mut hub = app.link.shared.agents.borrow_mut();
             for (id, dir) in [(here_id, here.path()), (parked_id, parked.path())] {
@@ -470,6 +586,7 @@ mod tests {
         assert!(app.agent.chat.entries.is_empty());
         let hub = app.link.shared.agents.borrow();
         assert!(hub.removing.is_empty());
+        assert!(!hub.parked().any(|s| s.id == fork_id));
         assert!(
             hub.overview()
                 .sessions

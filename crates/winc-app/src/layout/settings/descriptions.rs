@@ -143,6 +143,7 @@ impl Setting {
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::LspModule => Some(t!("settings-lsp-module-desc")),
+            Setting::AgentArchive => Some(t!("settings-agent-archive-desc")),
             Setting::AgentModule => Some(t!("settings-agent-module-desc")),
             Setting::PluginsModule => Some(t!("settings-plugins-module-desc")),
             Setting::RemoteGitIdentity => Some(t!("settings-remote-git-identity-desc")),

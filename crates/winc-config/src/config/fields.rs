@@ -1281,6 +1281,21 @@ pub(super) const FORMAT: &[Field] = &[
 /// `agent` 一节。
 const AGENT: &[Field] = &[
     bool_field!("enabled", agent_enabled),
+    Field {
+        key: "autoArchiveDays",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            config.agent_archive_days = read_number(
+                value,
+                name,
+                0.0..=365.0,
+                t!("settings-agent-archive"),
+                problems,
+            )
+            .map(|n| n.round() as u16);
+        },
+        write: |config| config.agent_archive_days.map(|n| Json::Number(n.into())),
+    },
     string_field!("claudePath", agent_claude_path),
     string_field!("codexPath", agent_codex_path),
     string_field!("antigravityPath", agent_antigravity_path),

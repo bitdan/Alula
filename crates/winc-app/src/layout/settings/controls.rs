@@ -264,6 +264,7 @@ impl Setting {
             | Setting::SmoothCaret
             | Setting::TerminalRightClick
             | Setting::GitOpenWorktree
+            | Setting::AgentArchive
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView

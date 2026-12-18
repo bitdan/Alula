@@ -2,22 +2,28 @@
 //!
 //! ```text
 //! 等你处理 1
-//! ● 装依赖                          ↗
+//! ● 装依赖                            ↗
 //!   Claude · site
-//! ⌄ app                             4
-//! ● 修复登录超时                2 分钟前
-//!   Codex · 运行中
-//!   README 末尾加一行           3 天前
-//!   Claude
-//!   显示更多
-//! › site                            2
+//! 已置顶                              1
+//!   修复登录超时                  2 分钟前
+//!   Codex · app
+//! ⌄ app                               2
+//! ● 跑测试
+//!   Claude · 运行中
+//!   更新 README                   3 天前
+//!   Codex
+//! › site                              1
+//! ● 查看构建结果
+//!   Claude · 已完成
+//! › 已归档 5
 //! ```
 //!
-//! - 等你处理的不管在哪个项目都放在最上面，不随项目收起；
-//! - 工作树任务归在它的仓库下面；本窗口的项目总在第一个、默认展开，别的项目默认收着，收着时仍列出
-//!   在跑的、出错的和答完没看的；
-//! - 聊过的只列最近几段，其余的和各 Agent 自己的记录在「显示更多」里；
-//! - 搜索时不管收着的和「显示更多」，在全部项目里找。
+//! - 等你处理的排最前，其次是各项目置顶的会话。每段只列一次，不再计入项目个数。
+//! - 工作树任务归在仓库下。本窗口的项目排最前、默认展开，别的项目默认收起。
+//!   展开列出全部未归档会话；收起仍列出准备中、运行中、出错、答完没看和手动未读的。
+//! - 搜索不受折叠影响，按标题、项目和分支找。归档里也有匹配时，点末行带着搜索词过去。
+//! - 归档页按项目列出所有已归档会话。命令行页按 Agent 列出本项目还没接入的会话，
+//!   已归档的也不重复列。两页都只搜索本页，点顶部的页名返回。
 
 use std::path::{Path, PathBuf};
 
@@ -30,8 +36,16 @@ use crate::app::agent::chat::Record;
 use crate::app::agent::chat::records::Own;
 use crate::winc::WindowKey;
 
-/// 一个项目里先列这么多段聊过的会话。
-const RECENT: usize = 6;
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    /// 各项目未归档的会话。
+    #[default]
+    Sessions,
+    /// 各项目已归档的会话。
+    Archived,
+    /// 当前项目可以接入的命令行会话。
+    Cli,
+}
 
 /// 视图里的一行。
 #[derive(Debug, Clone, PartialEq)]
@@ -52,14 +66,14 @@ pub(crate) enum Line {
     Terminal { row: TermRow, away: bool },
     /// 只有记录的会话。
     Saved(SavedLine),
-    /// 一个 Agent 自己的记录：点了去读；`note` 是读的情况。
-    Own {
-        backend: Backend,
-        open: bool,
-        note: String,
-    },
-    /// 项目的「显示更多」，值是项目的 `key`。
-    More(String),
+    /// 「已置顶」的标题和个数。
+    Pinned(usize),
+    /// 命令行页的 Agent 名称和读取情况。
+    Agent { backend: Backend, note: String },
+    /// 归档入口和个数，布尔值为真时只统计匹配搜索词的会话。
+    Archived(usize, bool),
+    /// 当前页的名称，点整行返回会话列表。
+    Back(&'static str),
     /// 没有会话时的一句话。
     Empty(&'static str),
 }
@@ -80,6 +94,7 @@ pub(crate) struct LiveLine {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SavedLine {
     pub record: Record,
+    pub project: Option<String>,
     /// 标题：名字、第一个问题，都没有时是「新会话」。
     pub title: String,
     pub current: bool,
@@ -93,8 +108,8 @@ pub(crate) enum LineKey {
     Live(u64),
     Terminal(WindowKey, u16),
     Saved(Backend, String),
-    Own(Backend),
-    More(String),
+    Archived,
+    Back,
 }
 
 impl Line {
@@ -106,8 +121,9 @@ impl Line {
             Line::Live(live) => LineKey::Live(live.row.id),
             Line::Terminal { row, .. } => LineKey::Terminal(row.window, row.tab),
             Line::Saved(s) => LineKey::Saved(s.record.backend, s.record.session.clone()),
-            Line::Own { backend, .. } => LineKey::Own(*backend),
-            Line::More(key) => LineKey::More(key.clone()),
+            Line::Archived(..) => LineKey::Archived,
+            Line::Back(_) => LineKey::Back,
+            Line::Pinned(_) | Line::Agent { .. } => return None,
         })
     }
 
@@ -166,8 +182,6 @@ struct Group {
     live: Vec<LiveLine>,
     terminals: Vec<(TermRow, bool)>,
     saved: Vec<SavedLine>,
-    /// 拿到最上面「等你处理」里的个数。
-    asked: usize,
 }
 
 /// 正在分的组。
@@ -192,7 +206,6 @@ impl Groups {
                 live: Vec::new(),
                 terminals: Vec::new(),
                 saved: Vec::new(),
-                asked: 0,
             });
             self.list.len() - 1
         });
@@ -232,111 +245,105 @@ impl App {
         } else {
             (self.agent.review.parked_side(&hub)).map(|s| s.row(None))
         };
-        for row in side.iter().chain(&overview.sessions) {
-            let current = row.id == chat.id;
-            let away = !current && (row.window.is_some() || folder_key(&row.dir) != here);
-            groups.of(&row.dir).live.push(LiveLine {
-                row: row.clone(),
-                current,
-                away,
-                project: None,
-            });
+        let normal = tasks.page == Page::Sessions;
+        if normal {
+            for row in side.iter().chain(&overview.sessions) {
+                let mut row = row.clone();
+                if row.state == TaskState::Idle
+                    && records.list.iter().any(|r| row.matches(r) && r.unread)
+                {
+                    row.state = TaskState::Done;
+                }
+                let current = row.id == chat.id;
+                let away = !current && (row.window.is_some() || folder_key(&row.dir) != here);
+                groups.of(&row.dir).live.push(LiveLine {
+                    row,
+                    current,
+                    away,
+                    project: None,
+                });
+            }
+            for row in &overview.terminals {
+                let away = Some(row.window) != self.link.key;
+                (groups.of(&row.dir).terminals).push((row.clone(), away));
+            }
         }
-        for row in &overview.terminals {
-            let away = Some(row.window) != self.link.key;
-            (groups.of(&row.dir).terminals).push((row.clone(), away));
-        }
-        let open = |record: &Record| {
-            let same = |r: &TaskRow| {
-                r.backend == record.backend && r.session.as_ref() == Some(&record.session)
-            };
-            overview.sessions.iter().any(same)
-        };
+        let open = |record: &Record| overview.sessions.iter().any(|r| r.matches(record));
         let saved = |record: &Record| SavedLine {
             title: (record.name.as_ref().into_iter().chain([&record.title]))
                 .find(|t| !t.trim().is_empty())
                 .cloned()
                 .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
-            // 刚选了、对话还没读回来的那段不在总览里。
+            // 选中到下一次刷新总览之间也要高亮。
             current: chat.backend == record.backend && chat.record_id() == Some(&record.session),
             away: folder_key(Path::new(&record.dir)) != here,
             record: record.clone(),
+            project: None,
         };
-        for record in records.list.iter().filter(|r| !open(r)) {
-            groups.of(Path::new(&record.dir)).saved.push(saved(record));
-        }
-
         let mut lines = Vec::new();
-        if words.is_empty() {
-            push_asking(&mut groups, &mut lines);
+        match tasks.page {
+            Page::Sessions => {}
+            Page::Archived => lines.push(Line::Back(t!("agent-sessions-archive-title"))),
+            Page::Cli => lines.push(Line::Back(t!("agent-sessions-cli"))),
         }
-        let first = groups.list[0].key.clone();
-        let own = |backend: Backend| -> Vec<SavedLine> {
-            let list = records.own_sessions(backend);
-            list.iter().filter(|r| !open(r)).map(saved).collect()
-        };
-        for group in groups.list {
-            let here = group.key == first;
-            if words.is_empty() {
-                self.push_group(group, here, &own, &mut lines);
-            } else {
-                push_found(group, here, &words, &own, &mut lines);
+        if tasks.page == Page::Cli {
+            for backend in Backend::ALL {
+                let own = records.own_sessions(backend);
+                let mut rows = own.iter().filter(|r| !open(r)).peekable();
+                lines.push(self.own_line(backend, rows.peek().is_none()));
+                let found = rows
+                    .map(saved)
+                    .filter(|s| words.all_in(&format!("{} {}", s.title, backend.name())));
+                lines.extend(found.map(Line::Saved));
+            }
+            return lines;
+        }
+        let mut archived = 0;
+        for record in records.list.iter().filter(|r| !open(r)) {
+            let group = groups.of(Path::new(&record.dir));
+            let line = saved(record);
+            if !words.is_empty()
+                && !words.found(
+                    &group.name,
+                    &line.title,
+                    record.task.as_ref().map(|t| t.branch.as_str()),
+                )
+            {
+                continue;
+            }
+            if record.archived == (tasks.page == Page::Archived) {
+                group.saved.push(line);
+            } else if normal {
+                archived += 1;
             }
         }
-        if lines.is_empty() {
-            lines.push(Line::Empty(t!("agent-chat-no-matching-sessions")));
+        if !words.is_empty() {
+            for group in &mut groups.list {
+                group
+                    .live
+                    .retain(|l| words.found(&group.name, &l.row.title, l.row.branch.as_deref()));
+                group
+                    .terminals
+                    .retain(|(r, _)| words.found(&group.name, &r.title, None));
+            }
+        }
+        push_asking(&mut groups, &mut lines);
+        if normal {
+            push_pinned(&mut groups, &records.list, &mut lines);
+        }
+        tasks.push_projects(groups, &words, &mut lines);
+        if archived > 0 {
+            lines.push(Line::Archived(archived, !words.is_empty()));
+        }
+        if lines.is_empty() || matches!(lines.as_slice(), [Line::Back(_)]) {
+            let note = if tasks.page == Page::Archived && words.is_empty() {
+                t!("agent-sessions-archive-empty")
+            } else {
+                t!("agent-chat-no-matching-sessions")
+            };
+            lines.push(Line::Empty(note));
         }
         lines
-    }
-
-    /// 一个项目：标题，展开时是它的会话，收着时只留有动静的。
-    fn push_group(
-        &self,
-        group: Group,
-        here: bool,
-        own: &dyn Fn(Backend) -> Vec<SavedLine>,
-        lines: &mut Vec<Line>,
-    ) {
-        let count = group.asked + group.live.len() + group.terminals.len() + group.saved.len();
-        if count == 0 && !here {
-            return;
-        }
-        let tasks = &self.agent.tasks;
-        let fold = tasks.folds.iter().find(|(key, _)| *key == group.key);
-        let open = fold.map_or(here, |(_, open)| *open);
-        lines.push(Line::Project {
-            key: group.key.clone(),
-            name: group.name,
-            count,
-            open,
-        });
-        let shown = |state: TaskState| open || state != TaskState::Idle;
-        let live = group.live.into_iter().filter(|l| shown(l.row.state));
-        lines.extend(live.map(Line::Live));
-        let terminals = group.terminals.into_iter().filter(|(r, _)| shown(r.state));
-        lines.extend(terminals.map(|(row, away)| Line::Terminal { row, away }));
-        if !open {
-            return;
-        }
-        if count == 0 {
-            lines.push(Line::Empty(t!("agent-tasks-empty")));
-        }
-        let more = tasks.more.contains(&group.key);
-        let left = group.saved.len() > RECENT;
-        let limit = if more { usize::MAX } else { RECENT };
-        lines.extend(group.saved.into_iter().take(limit).map(Line::Saved));
-        if !more {
-            // 各 Agent 自己的记录按目录读，只有本窗口的项目有。
-            if left || here {
-                lines.push(Line::More(group.key));
-            }
-        } else if here {
-            for backend in Backend::ALL {
-                let listed = own(backend);
-                lines.push(self.own_line(backend, listed.is_empty()));
-                lines.extend(listed.into_iter().map(Line::Saved));
-            }
-        }
     }
 
     /// `backend` 自己的记录那一行；`none` 是没有这里没聊过的。
@@ -355,11 +362,7 @@ impl App {
             }
             Some(Own::Failed(_)) => t!("agent-sessions-failed").to_owned(),
         };
-        Line::Own {
-            backend,
-            open: own.is_some(),
-            note,
-        }
+        Line::Agent { backend, note }
     }
 }
 
@@ -367,7 +370,6 @@ impl App {
 fn push_asking(groups: &mut Groups, lines: &mut Vec<Line>) {
     let mut asking = Vec::new();
     for group in &mut groups.list {
-        let before = asking.len();
         let waiting = |l: &mut LiveLine| l.row.state == TaskState::Asking;
         for mut live in group.live.extract_if(.., waiting) {
             live.project = Some(group.name.clone());
@@ -377,7 +379,6 @@ fn push_asking(groups: &mut Groups, lines: &mut Vec<Line>) {
         for (row, away) in group.terminals.extract_if(.., waiting) {
             asking.push(Line::Terminal { row, away });
         }
-        group.asked = asking.len() - before;
     }
     if !asking.is_empty() {
         lines.push(Line::Asking(asking.len()));
@@ -385,37 +386,86 @@ fn push_asking(groups: &mut Groups, lines: &mut Vec<Line>) {
     }
 }
 
-/// 搜索时的一个项目：只有找到的会话；一段也没有时不列。项目名和分支里有这些词的也算。
-fn push_found(
-    group: Group,
-    here: bool,
-    words: &Words,
-    own: &dyn Fn(Backend) -> Vec<SavedLine>,
-    lines: &mut Vec<Line>,
-) {
-    let name = &group.name;
-    let found = |title: &str, branch: Option<&str>| {
-        words.all_in(&format!("{title} {name} {}", branch.unwrap_or_default()))
-    };
-    let mut rows = Vec::new();
-    let live = (group.live.into_iter()).filter(|l| found(&l.row.title, l.row.branch.as_deref()));
-    rows.extend(live.map(Line::Live));
-    let terminals = (group.terminals.into_iter()).filter(|(r, _)| found(&r.title, None));
-    rows.extend(terminals.map(|(row, away)| Line::Terminal { row, away }));
-    let listed = (Backend::ALL.into_iter()).filter(|_| here).flat_map(own);
-    let saved = (group.saved.into_iter().chain(listed)).filter(|s| {
-        let branch = s.record.task.as_ref().map(|t| t.branch.as_str());
-        found(&s.title, branch)
-    });
-    rows.extend(saved.map(Line::Saved));
-    if !rows.is_empty() {
-        lines.push(Line::Project {
-            count: rows.len(),
-            key: group.key,
-            name: group.name,
-            open: true,
-        });
-        lines.append(&mut rows);
+/// 等你处理的已取走，置顶的也只列一次。
+fn push_pinned(groups: &mut Groups, records: &[Record], lines: &mut Vec<Line>) {
+    let mut pinned = Vec::new();
+    for g in &mut groups.list {
+        for mut live in g
+            .live
+            .extract_if(.., |l| records.iter().any(|r| r.pinned && l.row.matches(r)))
+        {
+            live.project = Some(g.name.clone());
+            pinned.push(Line::Live(live));
+        }
+        for mut line in g.saved.extract_if(.., |s| s.record.pinned) {
+            line.project = Some(g.name.clone());
+            pinned.push(Line::Saved(line));
+        }
+    }
+    if !pinned.is_empty() {
+        lines.push(Line::Pinned(pinned.len()));
+        lines.extend(pinned);
+    }
+}
+
+impl super::TasksView {
+    /// 项目计数只包含展开后实际列在这一组里的会话。
+    fn push_projects(&self, groups: Groups, words: &Words, lines: &mut Vec<Line>) {
+        let normal = self.page == Page::Sessions;
+        for (i, group) in groups.list.into_iter().enumerate() {
+            let here = i == 0 && normal && words.is_empty();
+            let count = group.live.len() + group.terminals.len() + group.saved.len();
+            if count == 0 && !here {
+                continue;
+            }
+            let folds = if normal {
+                &self.folds
+            } else {
+                &self.archive_folds
+            };
+            let open = !words.is_empty()
+                || folds
+                    .iter()
+                    .find(|(k, _)| *k == group.key)
+                    .map_or(here || !normal, |(_, v)| *v);
+            lines.push(Line::Project {
+                key: group.key,
+                name: group.name,
+                count,
+                open,
+            });
+            let shown = |state| open || state != TaskState::Idle;
+            lines.extend(
+                group
+                    .live
+                    .into_iter()
+                    .filter(|l| shown(l.row.state))
+                    .map(Line::Live),
+            );
+            lines.extend(
+                group
+                    .terminals
+                    .into_iter()
+                    .filter(|(r, _)| shown(r.state))
+                    .map(|(row, away)| Line::Terminal { row, away }),
+            );
+            lines.extend(
+                group
+                    .saved
+                    .into_iter()
+                    .filter(|s| open || s.record.unread)
+                    .map(Line::Saved),
+            );
+            if open && count == 0 {
+                lines.push(Line::Empty(t!("agent-tasks-empty")));
+            }
+        }
+    }
+}
+
+impl Words {
+    fn found(&self, name: &str, title: &str, branch: Option<&str>) -> bool {
+        self.all_in(&format!("{title} {name} {}", branch.unwrap_or_default()))
     }
 }
 

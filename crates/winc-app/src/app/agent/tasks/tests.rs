@@ -204,6 +204,7 @@ fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
         repo: None,
         backend: Backend::Claude,
         session: None,
+        settings: Default::default(),
         state,
         since: None,
         touched: None,
@@ -306,15 +307,9 @@ fn the_keyboard_searches_and_walks_through_a_long_list() {
         let lines = app.agent_session_lines();
         lines.iter().filter(|l| l.is_session()).count()
     };
-    assert_eq!(saved(&app), 6, "只列最近几段");
+    assert_eq!(saved(&app), 40);
 
     let key = |app: &mut App, key| assert!(app.session_search_key(&Key::Named(key)));
-    // 往上绕到最后一行「显示更多」，回车展开；再往上到最后。
-    key(&mut app, NamedKey::ArrowUp);
-    assert!(matches!(app.agent.tasks.cursor, Some(LineKey::More(_))));
-    key(&mut app, NamedKey::Enter);
-    assert_eq!(saved(&app), 40);
-    app.agent.tasks.cursor = None;
     key(&mut app, NamedKey::ArrowUp);
     shoot_if_asked(&mut app, "agent-sessions-end");
     assert!(app.agent.tasks.scroll > 0.0, "滚到键盘所在的一行");
@@ -341,4 +336,72 @@ fn the_keyboard_searches_and_walks_through_a_long_list() {
     key(&mut app, NamedKey::Escape);
     assert_eq!(app.focus, Focus::Editor);
     use_file_for_test(None);
+}
+
+#[test]
+fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
+    use crate::app::agent::chat::saved;
+    use crate::app::snapshot::{blank_app, shoot_if_asked};
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    let cwd = app.agent_cwd();
+    for id in ["asking", "pinned", "live", "unread", "idle", "archive"] {
+        let mut chat = Session::default();
+        chat.backend = Backend::Claude;
+        chat.dir = cwd.clone();
+        chat.session = Some(id.into());
+        chat.push_for_test(EntryKind::User, id);
+        saved::remember(&chat, None);
+        saved::edit(chat.backend, id, |r| {
+            r.pinned = matches!(id, "asking" | "pinned" | "live");
+            r.unread = id == "unread";
+            r.archived = id == "archive";
+        });
+    }
+    for (id, name, state) in [
+        (1, "asking", TaskState::Asking),
+        (2, "live", TaskState::Idle),
+    ] {
+        let mut row = live_row(id, &cwd.to_string_lossy(), name, state);
+        row.session = Some(name.into());
+        app.link
+            .shared
+            .agents
+            .borrow_mut()
+            .overview
+            .sessions
+            .push(row);
+    }
+    app.show_agent_tasks();
+    app.refresh_agent_records();
+    app.relayout();
+    shoot_if_asked(&mut app, "agent-sessions-pinned");
+    let lines = app.agent_session_lines();
+    assert!(matches!(
+        lines.as_slice(),
+        [
+            Line::Asking(1),
+            Line::Live(_),
+            Line::Pinned(2),
+            Line::Live(_),
+            Line::Saved(_),
+            Line::Project { count: 2, .. },
+            Line::Saved(_),
+            Line::Saved(_),
+            Line::Archived(1, false)
+        ]
+    ));
+    app.open_agent_line(&lines[5]);
+    let folded = app.agent_session_lines();
+    assert_eq!(folded.len(), 8);
+    assert!(matches!(&folded[6],Line::Saved(s) if s.record.unread));
+    app.open_agent_line(&lines[8]);
+    shoot_if_asked(&mut app, "agent-sessions-archived");
+    saved::edit(Backend::Claude, "archive", |r| r.archived = false);
+    shoot_if_asked(&mut app, "agent-sessions-archive-empty");
+    app.open_cli_sessions();
+    shoot_if_asked(&mut app, "agent-sessions-cli");
+    saved::use_file_for_test(None);
 }

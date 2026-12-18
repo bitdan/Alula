@@ -51,6 +51,7 @@ pub(crate) struct MenuItem {
     pub submenu: bool,
     /// 上面画一条分隔线。
     pub separator: bool,
+    pub disabled: bool,
 }
 
 impl MenuItem {
@@ -62,6 +63,7 @@ impl MenuItem {
             value: String::new(),
             submenu: false,
             separator: false,
+            disabled: false,
         }
     }
 }
@@ -395,6 +397,16 @@ impl App {
 
     /// 选了开着的菜单里的第 `index` 项。
     pub(super) fn pick_agent_menu(&mut self, index: usize) {
+        if self
+            .agent
+            .view
+            .menu
+            .as_ref()
+            .and_then(|m| m.items.get(index))
+            .is_some_and(|i| i.disabled)
+        {
+            return;
+        }
         let opens_sub = (self.agent.view.menu.as_ref())
             .and_then(|m| m.items.get(index))
             .is_some_and(|i| i.submenu);

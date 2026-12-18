@@ -697,6 +697,7 @@ impl App {
             | Setting::VimClipboard
             | Setting::VimKey(_)
             | Setting::GitOpenWorktree
+            | Setting::AgentArchive
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView
@@ -740,6 +741,7 @@ impl App {
                     Setting::CopyPathSeparator | Setting::CopyRelativePathSeparator => {
                         MenuTarget::PathSeparator(setting)
                     }
+                    Setting::AgentArchive => MenuTarget::AgentArchive,
                     Setting::GitLogPlacement => MenuTarget::LogPlacement,
                     Setting::DropFolder => MenuTarget::DropFolder,
                     Setting::TreeSortOrder => MenuTarget::TreeSortOrder,

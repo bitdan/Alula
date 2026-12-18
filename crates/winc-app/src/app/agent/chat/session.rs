@@ -360,6 +360,7 @@ impl Session {
                 } else {
                     t!("agent-side-windows-sandbox").to_owned()
                 };
+                let message = self.open_error(message);
                 self.push(EntryKind::Error, message);
             }
             Event::InputRejected { input, error } => self.rejected(input, &error),
@@ -488,7 +489,7 @@ impl Session {
                     agent = self.backend.name(),
                     error = error
                 );
-                self.push(EntryKind::Error, message);
+                self.push(EntryKind::Error, self.open_error(message));
             }
             Event::Plan(plan) => self.set_plan(plan),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
@@ -502,6 +503,20 @@ impl Session {
             }
             Event::History(_) => {}
             Event::Session(id) => {
+                if let Some(source) = &self.flow.fork_source {
+                    if id == *source || id.is_empty() {
+                        self.stop();
+                        self.flow.failed = true;
+                        self.push(EntryKind::Error, t!("agent-fork-no-id"));
+                        return effects;
+                    }
+                    // 分叉已经有历史，Codex 先报编号再送来各轮。
+                    if self.session.is_none() {
+                        self.session = Some(id);
+                        effects.push(Effect::Remember(None));
+                        return effects;
+                    }
+                }
                 // 续上的会话换了编号：记录接替原来那条。
                 let old = (self.session.replace(id.clone()))
                     .or_else(|| self.flow.resume.clone())
@@ -541,7 +556,12 @@ impl Session {
                     Some(error) => t!("agent-chat-exited-with", agent = agent, error = error),
                     None => t!("agent-chat-exited", agent = agent),
                 };
-                self.push(EntryKind::Note, note);
+                if self.pending_fork().is_some() {
+                    self.flow.failed = true;
+                    self.push(EntryKind::Error, self.open_error(note));
+                } else {
+                    self.push(EntryKind::Note, note);
+                }
             }
         }
         // 只留有内容的说明：「一条回答说完了」时加的空段是分隔。

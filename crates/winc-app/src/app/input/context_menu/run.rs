@@ -434,6 +434,13 @@ impl App {
                     self.set_open_worktree(choice);
                 }
             }
+            MenuTarget::AgentArchive => {
+                if let MenuCommand::AgentArchive(days) = command {
+                    self.config.agent_archive_days = Some(days);
+                    self.save_config();
+                    self.check_session_archive();
+                }
+            }
             MenuTarget::LogPlacement => {
                 if let MenuCommand::LogPlacement(i) = command
                     && let Some(&choice) = winc_config::LogPlacement::ALL.get(i)

@@ -23,7 +23,7 @@ fn is_review(turn: &Json) -> bool {
         .any(|item| field(item, "type") == "enteredReviewMode")
 }
 
-/// `turns` 是 `thread/resume` 给的各轮，从早到晚。
+/// `turns` 是 `thread/resume` 或 `thread/fork` 给的各轮，从早到晚。
 pub(super) fn past(turns: &[Json]) -> Vec<Past> {
     let mut out = Vec::new();
     let mut entered = false;

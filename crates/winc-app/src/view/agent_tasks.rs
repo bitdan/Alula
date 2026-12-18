@@ -21,7 +21,7 @@ const NEW_H: f32 = 32.0;
 const SEARCH_H: f32 = 26.0;
 /// 搜索框下面的空。
 const SEARCH_GAP: f32 = 6.0;
-/// 项目标题、「显示更多」这些一行字的高度。
+/// 项目标题、「已归档」这些一行字的高度。
 const HEAD_H: f32 = 28.0;
 /// 一段会话两行字的高度。
 const ROW_H: f32 = 42.0;
@@ -50,7 +50,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let mut hits = Vec::new();
 
     // 最上面一行「＋ 新会话」和搜索框，不跟着滚动。
-    let new = Rect::new(area.x + 4.0, area.y + 4.0, area.w - 8.0, NEW_H - 4.0);
+    let new = Rect::new(area.x + 4.0, area.y + 4.0, area.w - 38.0, NEW_H - 4.0);
     let (mx, my) = app.mouse_position();
     if new.contains(mx, my) {
         frame.rect_clipped(new, 5.0, p.hover, area);
@@ -60,6 +60,12 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let at = (area.x + PAD + INDENT, (mid + size * 0.36).round());
     frame.text(Font::ui(size), at, t!("agent-task-new"), p.text, area);
     hits.push((new, TaskHit::New));
+    let cli = Rect::new(new.right() + 2., new.y, 28., new.h);
+    if cli.contains(mx, my) {
+        frame.rect_clipped(cli, 5., p.hover, area);
+    }
+    icons::terminal(frame, (cli.x + 14., mid), p.text_muted, area);
+    hits.push((cli, TaskHit::Cli));
     let search = Rect::new(
         area.x + 8.0,
         area.y + NEW_H + 2.0,
@@ -159,18 +165,33 @@ impl RowPen<'_, '_> {
             }
             Line::Project {
                 name, count, open, ..
-            } => self.head(Some(*open), name, &count.to_string(), p.text_muted, true),
-            Line::Own {
-                backend,
-                open,
-                note,
             } => {
-                let label = t!("agent-sessions-own", agent = backend.name());
-                self.head(Some(*open), &label, note, p.text_muted, false);
+                let arrow = if *open {
+                    Direction::Down
+                } else {
+                    Direction::Right
+                };
+                self.head(Some(arrow), name, &count.to_string(), p.text_muted, true)
             }
-            Line::More(_) => {
-                self.head(None, t!("agent-sessions-more"), "", p.text_dim, false);
+            Line::Agent { backend, note } => {
+                self.head(None, backend.name(), note, p.text_muted, true)
             }
+            Line::Pinned(n) => self.head(
+                None,
+                t!("agent-sessions-pinned"),
+                &n.to_string(),
+                p.text_muted,
+                true,
+            ),
+            Line::Archived(n, search) => {
+                let label = if *search {
+                    t!("agent-sessions-matches", count = *n)
+                } else {
+                    t!("agent-sessions-archived", count = *n)
+                };
+                self.head(Some(Direction::Right), &label, "", p.text_muted, false);
+            }
+            Line::Back(title) => self.head(Some(Direction::Left), title, "", p.text, true),
             Line::Empty(text) => self.head(None, text, "", p.text_dim, false),
             Line::Live(live) => self.live(live),
             Line::Terminal { row, away } => self.terminal(row, *away),
@@ -193,16 +214,11 @@ impl RowPen<'_, '_> {
         (left, self.clip.right() - PAD)
     }
 
-    /// 只有一行字的：`fold` 是前面的箭头展开着吗，`note` 在右边。
-    fn head(&mut self, fold: Option<bool>, label: &str, note: &str, ink: Color, bold: bool) {
+    /// 单行标题，左侧可带箭头，右侧可带说明。
+    fn head(&mut self, arrow: Option<Direction>, label: &str, note: &str, ink: Color, bold: bool) {
         let p = self.app.palette.clone();
         let (mut left, right) = self.span();
-        if let Some(open) = fold {
-            let direction = if open {
-                Direction::Down
-            } else {
-                Direction::Right
-            };
+        if let Some(direction) = arrow {
             let center = (self.clip.x + PAD + 4.5, self.rect.y + HEAD_H / 2.0);
             icons::chevron(self.frame, center, 7.0, direction, p.text_dim, self.clip);
         } else if bold {
@@ -338,6 +354,16 @@ impl RowPen<'_, '_> {
     fn saved(&mut self, saved: &SavedLine) {
         let record = &saved.record;
         let mut detail = vec![record.backend.name().to_owned()];
+        detail.extend(saved.project.clone());
+        if record.unread {
+            let dot = Rect::new(self.clip.x + PAD + 1., self.rect.y + 10.5, 7., 7.);
+            self.frame.rect_clipped(
+                dot,
+                3.5,
+                state_color(&self.app.palette, TaskState::Done),
+                self.clip,
+            );
+        }
         detail.extend(record.task.as_ref().map(|t| t.branch.clone()));
         let time = if record.updated > 0 {
             let now = crate::app::agent::chat::saved_now();

@@ -34,6 +34,8 @@ pub(crate) struct Flow {
     pub(super) waiting: std::collections::VecDeque<Submission>,
     delivery: Delivery,
     pub(in crate::app::agent) opening: bool,
+    /// 分叉来源不是本会话的编号，重启时只在尚未拿到新编号前使用。
+    pub(in crate::app::agent) fork_source: Option<String>,
     pub(in crate::app::agent) resume: Option<String>,
     pub(in crate::app::agent) restore_history: bool,
     /// `resume` 是打开面板时自动挑的（本目录最近的一段），不是用户选的：续不上就另起一段。

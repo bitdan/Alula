@@ -163,7 +163,10 @@ fn every_saved_session_of_the_folder_can_be_resumed_after_a_restart() {
     app.sync_agent_folder();
     // 窗口刚打开时续上最近一段（Agent 是选的那个时）。
     assert_eq!(app.agent.chat.restore, Restore::Latest);
-    assert_eq!(app.latest_agent_record().as_deref(), Some("c1"));
+    assert_eq!(
+        app.latest_agent_record().map(|r| r.session).as_deref(),
+        Some("c1")
+    );
     assert_eq!(titles(app), ["新的", "旧的"], "最近用过的在前");
     let folded = lines(app);
     assert!(
@@ -240,7 +243,6 @@ fn searching_finds_sessions_of_every_project_and_agent() {
     assert_eq!(titles(app), found);
     let rows = lines(app);
     assert_eq!(app.agent.tasks.cursor, rows[1].key());
-    assert!(!rows.iter().any(|l| matches!(l, Line::More(_))));
 
     // 别的项目的交给那个目录的窗口。
     open(app, found[1]);
@@ -255,7 +257,7 @@ fn searching_finds_sessions_of_every_project_and_agent() {
 }
 
 #[test]
-fn more_lists_what_the_agent_kept_itself_without_repeating() {
+fn cli_lists_what_the_agent_kept_itself_without_repeating() {
     use winc_agent::chat::SessionInfo;
     let state = tempfile::tempdir().unwrap();
     use_file_for_test(Some(state.path().join("agent-chat.json")));
@@ -263,22 +265,15 @@ fn more_lists_what_the_agent_kept_itself_without_repeating() {
     record(dir.path(), Backend::Codex, "a", "聊过的");
     let mut app = opened(dir.path());
     app.sync_agent_folder();
+    super::super::saved::edit(Backend::Codex, "a", |r| r.archived = true);
+    app.open_cli_sessions();
     let rows = lines(&mut app);
-    let more = rows.iter().find(|l| matches!(l, Line::More(_))).unwrap();
-    app.open_agent_line(more);
-    let codex = |l: &&Line| {
-        matches!(
-            l,
-            Line::Own {
-                backend: Backend::Codex,
-                ..
-            }
-        )
-    };
-    let rows = lines(&mut app);
-    let owns = rows.iter().filter(|l| matches!(l, Line::Own { .. }));
-    assert_eq!(owns.count(), Backend::ALL.len());
-    app.open_agent_line(rows.iter().find(codex).unwrap());
+    assert_eq!(
+        rows.iter()
+            .filter(|l| matches!(l, Line::Agent { .. }))
+            .count(),
+        Backend::ALL.len()
+    );
     let own = |app: &App| app.agent.tasks.records.own(Backend::Codex).cloned();
     assert_eq!(own(&app), Some(Own::Loading));
     let info = |id: &str, title: &str| SessionInfo {
@@ -292,9 +287,18 @@ fn more_lists_what_the_agent_kept_itself_without_repeating() {
     assert_eq!(own(&app), Some(Own::Loading));
     let cwd = app.agent_cwd();
     app.agent_sessions_listed(Backend::Codex, &cwd, Ok(list));
-    assert_eq!(titles(&mut app), ["聊过的", "命令行里聊的"], "只多出一段");
+    assert_eq!(titles(&mut app), ["命令行里聊的"]);
+    app.agent.tasks.search.set_text("nothing");
+    assert!(titles(&mut app).is_empty());
+    assert!(
+        lines(&mut app)
+            .iter()
+            .any(|l| matches!(l, Line::Agent { backend: Backend::Codex, note } if note.is_empty()))
+    );
+    app.agent.tasks.search.set_text("");
     open(&mut app, "命令行里聊的");
     assert_eq!(app.agent.chat.record_id(), Some("z"));
+    assert_eq!(titles(&mut app), ["命令行里聊的"]);
     use_file_for_test(None);
 }
 
@@ -334,5 +338,37 @@ fn a_row_can_be_renamed_and_taken_off_the_list() {
     app.run_agent_task_menu(forget, id);
     winc.settle_for_test();
     assert_eq!(titles(winc.app(a)), ["修登录"]);
+    use_file_for_test(None);
+}
+
+#[test]
+fn chosen_session_shows_its_saved_title_before_history_arrives() {
+    let dir = tempfile::tempdir().unwrap();
+    use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(opened(dir.path()));
+    winc.app(key).sync_agent_folder();
+    for (id, name) in [("a", None), ("b", Some("我的名字"))] {
+        record(dir.path(), Backend::Claude, id, "第一个问题");
+        let app = winc.app(key);
+        if let Some(name) = name {
+            app.rename_agent_record(Backend::Claude, id, name);
+        }
+        let expected = name.unwrap_or("第一个问题");
+        open(app, expected);
+        assert!(app.agent.chat.entries.is_empty());
+        assert_eq!(app.agent.chat.restore, Restore::Id(id.into()));
+        winc.settle_for_test();
+        let rows = lines(winc.app(key));
+        let row = rows
+            .iter()
+            .find_map(|line| match line {
+                Line::Live(live) if live.current => Some(&live.row),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(row.session.as_deref(), Some(id));
+        assert_eq!(row.title, expected);
+    }
     use_file_for_test(None);
 }
