@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: 安全漏洞 / Security vulnerability
-    url: https://github.com/bitdan/Winc/security/advisories/new
+    url: https://github.com/bitdan/Alula/security/advisories/new
     about: 请私密报告，不要公开提 Issue。Please report it privately.
   - name: 官方 Winc 的问题 / Problems in Winc itself
     url: https://github.com/DEEIX-AI/Winc/issues

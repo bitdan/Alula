@@ -14,7 +14,7 @@ pub const COMMAND: &str = "alula";
 pub const DIR: &str = COMMAND;
 
 /// 源代码仓库。
-pub const REPOSITORY: &str = "https://github.com/bitdan/Winc";
+pub const REPOSITORY: &str = "https://github.com/bitdan/Alula";
 
 /// 上游产品的名称。
 pub const UPSTREAM_NAME: &str = "Winc";

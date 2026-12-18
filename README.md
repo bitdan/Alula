@@ -121,7 +121,7 @@ For the other crates, see [Winc’s README](https://github.com/DEEIX-AI/Winc/blo
 
 ## Feedback
 
-- Problems with Alula and ideas about agents: [issues in this repository](https://github.com/bitdan/Winc/issues). Please don’t report them to Winc.
+- Problems with Alula and ideas about agents: [issues in this repository](https://github.com/bitdan/Alula/issues). Please don’t report them to Winc.
 - Problems that also occur in the official Winc: [Winc’s issues](https://github.com/DEEIX-AI/Winc/issues). We merge the fixes.
 
 ## Thanks

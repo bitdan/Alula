@@ -45,7 +45,7 @@ Section: editors
 Priority: optional
 Architecture: $deb_arch
 Maintainer: bitdan <bitdan@users.noreply.github.com>
-Homepage: https://github.com/bitdan/Winc
+Homepage: https://github.com/bitdan/Alula
 Depends: libc6 (>= $GLIBC_FLOOR), libgcc-s1, fontconfig, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0
 Recommends: fonts-dejavu-core, poppler-utils
 Description: A code editor with Claude Code and Codex built in

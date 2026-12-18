@@ -121,7 +121,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## 反馈
 
-- Alula 的问题、Agent 相关的建议：提到[本仓库的 Issues](https://github.com/bitdan/Winc/issues)，请不要提给 Winc。
+- Alula 的问题、Agent 相关的建议：提到[本仓库的 Issues](https://github.com/bitdan/Alula/issues)，请不要提给 Winc。
 - 在官方 Winc 上也能复现的问题：提到 [Winc 的 Issues](https://github.com/DEEIX-AI/Winc/issues)，修复后我们会合并过来。
 
 ## 致谢

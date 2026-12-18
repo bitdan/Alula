@@ -11,7 +11,9 @@ use winc_i18n::Locale;
 mod tests;
 
 /// 更新日志所在的地址，其后接语言对应的文件名。
-const NOTES: &str = "https://raw.githubusercontent.com/bitdan/Winc/HEAD/release/notes/";
+///
+/// 沿用上游 Winc 的更新日志：版本号与上游一致，Alula 自己的改动不单独写日志。
+const NOTES: &str = "https://winc.si/releases/notes/";
 
 /// 请求更新日志的等待上限（秒），与请求 appcast 的上限相同：两者是同一站点上大小相近的文件。
 const TIMEOUT: u64 = 15;
@@ -50,7 +52,7 @@ pub(crate) fn downloads(locale: Locale) -> &'static str {
 
 /// 返回语言 `locale` 的、在浏览器中查看完整更新日志的页面地址。
 pub(crate) fn page(_locale: Locale) -> &'static str {
-    "https://github.com/bitdan/Winc/releases"
+    "https://github.com/bitdan/Alula/releases"
 }
 
 /// 取回语言 `locale` 的更新日志，返回其中 `scope` 范围内各版的 Markdown；`missing` 见
