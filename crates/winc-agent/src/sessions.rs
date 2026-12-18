@@ -73,7 +73,9 @@ pub fn list(backend: Backend, cwd: &Path, program: Option<&Path>) -> io::Result<
                 Event::AuthenticationRequired(_) => {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                Event::IncompatibleSession => return Err(io::ErrorKind::Unsupported.into()),
+                Event::IncompatibleSession | Event::WindowsSandboxNotConfigured => {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
                 _ => {}
             }
         }

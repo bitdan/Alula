@@ -212,7 +212,7 @@ fn a_side_session_declines_every_request_by_itself_and_leaves_no_record() {
 }
 
 #[test]
-fn only_claude_takes_follow_ups_and_the_input_closes_when_left_empty() {
+fn only_supported_agents_take_follow_ups_and_the_input_closes_when_left_empty() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = diff_open(dir.path());
     let (quote, anchor) = app.review_quote().unwrap();
@@ -232,11 +232,14 @@ fn only_claude_takes_follow_ups_and_the_input_closes_when_left_empty() {
     app.settle_review_input();
     assert!(app.agent.review.input.is_none());
 
-    for backend in [Backend::Codex, Backend::Antigravity] {
-        app.agent.chat.backend = backend;
-        app.ask_about_diff();
-        assert!(app.agent.review.input.is_none());
-    }
+    // 测试没有事件循环，ask_about_diff 会在检查能力前返回。
+    let follow_up = winc_agent::chat::Capability::ReadOnlySession;
+    assert!(Backend::Claude.supports(follow_up));
+    assert!(!Backend::Antigravity.supports(follow_up));
+    assert_eq!(
+        Backend::Codex.supports(follow_up),
+        cfg!(any(windows, target_os = "linux", target_os = "macos"))
+    );
 }
 
 #[test]

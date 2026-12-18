@@ -51,6 +51,7 @@ use crate::chat::{
 #[derive(Debug)]
 enum Pending {
     Initialize,
+    SideConfig(Json),
     ThreadStart,
     TurnStart(Vec<Input>),
     Review,
@@ -96,6 +97,8 @@ const SKILLS_ID: u64 = 0;
 /// Codex 的协议状态。
 #[derive(Debug, Default)]
 pub(crate) struct Session {
+    read_only: bool,
+    require_windows_sandbox: bool,
     compacted_turn: Option<String>,
     hints: std::collections::HashSet<(&'static str, String)>,
     next_id: u64,
@@ -234,7 +237,10 @@ impl Session {
         if let Some(effort) = &settings.effort {
             params.push(("effort", Json::String(effort.clone())));
         }
-        if let Some((approval, sandbox)) = settings.mode.as_deref().and_then(policy) {
+        if self.read_only {
+            params.push(("approvalPolicy", Json::String("never".into())));
+            params.push(("sandboxPolicy", read_only_sandbox()));
+        } else if let Some((approval, sandbox)) = settings.mode.as_deref().and_then(policy) {
             params.push(("approvalPolicy", Json::String(approval.into())));
             params.push(("sandboxPolicy", sandbox));
             self.overridden = true;
@@ -253,7 +259,7 @@ impl Session {
         // 协作模式：「规划」用 Codex 的 Plan 模式（能向用户提问），其余用默认模式，
         // 这样从规划切回来也会生效。它优先于 `model`、`effort`，所以同样带上。
         if let Some(model) = settings.model.clone().or_else(|| self.model.clone()) {
-            let plan = settings.mode.as_deref() == Some("plan");
+            let plan = !self.read_only && settings.mode.as_deref() == Some("plan");
             let effort = settings.effort.clone().map_or(Json::Null, Json::String);
             let mode = Json::object([
                 (
@@ -340,7 +346,9 @@ impl Session {
         if let Some(error) = message.get("error") {
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
             let event = match kind {
-                Pending::Initialize | Pending::ThreadStart => Event::OpenFailed(text.to_owned()),
+                Pending::Initialize | Pending::SideConfig(_) | Pending::ThreadStart => {
+                    Event::OpenFailed(text.to_owned())
+                }
                 Pending::Review => {
                     self.interrupt_on_start = false;
                     Event::Error(text.to_owned())
@@ -374,7 +382,59 @@ impl Session {
                     .collect();
                 out.events.push(Event::Models(models));
             }
+            Pending::SideConfig(cwd) => {
+                // 配置表逐项合并，空表不会清除用户和项目配置里的 MCP 服务。
+                let config = result.get("config").unwrap_or(&Json::Null);
+                if self.require_windows_sandbox
+                    && !matches!(
+                        config
+                            .get("windows")
+                            .and_then(|windows| windows.get("sandbox"))
+                            .and_then(Json::as_str),
+                        Some("elevated" | "unelevated")
+                    )
+                {
+                    out.events.push(Event::WindowsSandboxNotConfigured);
+                    return;
+                }
+                let features = config.get("features").unwrap_or(&Json::Null);
+                let servers = config.get("mcp_servers").and_then(Json::as_object);
+                let Some(servers) = servers.filter(|_| {
+                    features.get("apps") == Some(&Json::Bool(false))
+                        && features.get("plugins") == Some(&Json::Bool(false))
+                        && config.get("web_search").and_then(Json::as_str) == Some("disabled")
+                }) else {
+                    out.events.push(Event::OpenFailed(
+                        "Cannot verify read-only Codex configuration".into(),
+                    ));
+                    return;
+                };
+                let disabled =
+                    Json::object(servers.keys().map(|name| {
+                        (name.clone(), Json::object([("enabled", Json::Bool(false))]))
+                    }));
+                let params = Json::object([
+                    ("cwd", cwd),
+                    ("ephemeral", Json::Bool(true)),
+                    ("approvalPolicy", Json::String("never".into())),
+                    ("sandbox", Json::String("read-only".into())),
+                    ("config", Json::object([("mcp_servers", disabled)])),
+                ]);
+                out.send
+                    .push(self.request("thread/start", params, Pending::ThreadStart));
+            }
             Pending::ThreadStart => {
+                if self.read_only
+                    && (result.get("approvalPolicy").and_then(Json::as_str) != Some("never")
+                        || result.get("sandbox") != Some(&read_only_sandbox())
+                        || result.get("thread").and_then(|t| t.get("ephemeral"))
+                            != Some(&Json::Bool(true)))
+                {
+                    out.events.push(Event::OpenFailed(
+                        "Codex did not confirm read-only session".into(),
+                    ));
+                    return;
+                }
                 let thread = result.get("thread").and_then(|t| t.get("id"));
                 self.thread = thread
                     .and_then(Json::as_str)
@@ -782,6 +842,13 @@ fn file_changes(item: &Json) -> Vec<FileChange> {
         .collect()
 }
 
+fn read_only_sandbox() -> Json {
+    Json::object([
+        ("type", Json::String("readOnly".into())),
+        ("networkAccess", Json::Bool(false)),
+    ])
+}
+
 /// 权限模式对应的审批策略和沙箱，见 [`crate::chat::Backend::modes`]。
 fn policy(mode: &str) -> Option<(&'static str, Json)> {
     let sandbox = |kind: &str, extra: Vec<(&'static str, Json)>| {
@@ -790,10 +857,7 @@ fn policy(mode: &str) -> Option<(&'static str, Json)> {
         Json::object(fields)
     };
     match mode {
-        "read-only" | "plan" => Some((
-            "on-request",
-            sandbox("readOnly", vec![("networkAccess", Json::Bool(false))]),
-        )),
+        "read-only" | "plan" => Some(("on-request", read_only_sandbox())),
         "auto" => Some((
             "on-request",
             sandbox(
@@ -838,6 +902,19 @@ fn model_info(m: &Json) -> ModelInfo {
 impl Protocol for Session {
     fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
         Session::opening(self, cwd, resume)
+    }
+
+    fn opening_read_only(&mut self, cwd: &Path) -> Vec<String> {
+        self.read_only = true;
+        self.require_windows_sandbox = cfg!(windows);
+        let mut out = self.handshake();
+        let cwd = Json::String(cwd.display().to_string());
+        out.push(self.request(
+            "config/read",
+            Json::object([("cwd", cwd.clone())]),
+            Pending::SideConfig(cwd),
+        ));
+        out
     }
 
     fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {

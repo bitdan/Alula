@@ -1,6 +1,136 @@
 use super::*;
 use crate::chat::{Past, ToolAction, ToolOutcome};
 
+#[test]
+fn side_session_pins_the_thread_and_every_turn() {
+    let mut s = Session::default();
+    let opening = s.opening_read_only(Path::new("work"));
+    assert_eq!(
+        Json::parse(&opening[2]),
+        Json::parse(r#"{"id":2,"method":"config/read","params":{"cwd":"work"}}"#)
+    );
+    let start = s.handle(r#"{"id":2,"result":{"config":{"features":{"apps":false,"plugins":false},"web_search":"disabled","windows":{"sandbox":"elevated"},"mcp_servers":{"a":{"enabled":true},"b":{}}}}}"#);
+    assert_eq!(
+        Json::parse(&start.send[0]),
+        Json::parse(
+            r#"{"id":3,"method":"thread/start","params":{
+        "cwd":"work","ephemeral":true,"approvalPolicy":"never","sandbox":"read-only",
+        "config":{"mcp_servers":{"a":{"enabled":false},"b":{"enabled":false}}}
+    }}"#
+        )
+    );
+    s.handle(r#"{"id":3,"result":{"model":"test","thread":{"id":"side","ephemeral":true},"approvalPolicy":"never","sandbox":{"type":"readOnly","networkAccess":false}}}"#);
+    for mode in [
+        Some("full-auto"),
+        Some("full-access"),
+        Some("auto"),
+        Some("plan"),
+        None,
+    ] {
+        s.configure(&Settings {
+            mode: mode.map(str::to_owned),
+            ..Settings::default()
+        });
+        let request = Json::parse(&s.ask(vec![Input::Text("why".into())])[0]).unwrap();
+        assert_eq!(
+            request.get("method").and_then(Json::as_str),
+            Some("turn/start")
+        );
+        let expected = Json::parse(
+            r#"{
+            "threadId":"side","input":[{"type":"text","text":"why","text_elements":[]}],
+            "summary":"auto","approvalPolicy":"never",
+            "sandboxPolicy":{"type":"readOnly","networkAccess":false},
+            "collaborationMode":{"mode":"default","settings":{
+                "model":"test","reasoning_effort":null,"developer_instructions":null
+            }}
+        }"#,
+        );
+        assert_eq!(request.get("params"), expected.as_ref());
+    }
+}
+
+#[test]
+fn side_session_keeps_queued_input_private_if_the_server_relaxes_the_sandbox() {
+    let mut s = Session::default();
+    s.opening_read_only(Path::new("work"));
+    assert!(s.ask(vec![Input::Text("why".into())]).is_empty());
+    s.handle(r#"{"id":2,"result":{"config":{"features":{"apps":false,"plugins":false},"web_search":"disabled","windows":{"sandbox":"elevated"},"mcp_servers":{}}}}"#);
+    let out = s.handle(r#"{"id":3,"result":{"thread":{"id":"side","ephemeral":true},"approvalPolicy":"never","sandbox":{"type":"dangerFullAccess"}}}"#);
+    assert!(matches!(out.events.as_slice(), [Event::OpenFailed(_)]));
+    assert!(out.send.is_empty());
+}
+
+#[test]
+fn side_session_checks_windows_sandbox_only_on_windows() {
+    for windows in [
+        "",
+        r#","windows":null"#,
+        r#","windows":{}"#,
+        r#","windows":{"sandbox":null}"#,
+        r#","windows":{"sandbox":"Elevated"}"#,
+        r#","windows":{"sandbox":true}"#,
+    ] {
+        check_side_config(windows, true, false);
+        check_side_config(windows, false, true);
+    }
+    check_side_config(r#","windows":{"sandbox":"elevated"}"#, true, true);
+    check_side_config(r#","windows":{"sandbox":"unelevated"}"#, true, true);
+}
+
+fn check_side_config(windows: &str, on_windows: bool, allowed: bool) {
+    let mut s = Session::default();
+    s.opening_read_only(Path::new("work"));
+    s.require_windows_sandbox = on_windows;
+    let question = vec![Input::Text("why".into())];
+    assert!(s.ask(question.clone()).is_empty());
+    let reply = r#"{"id":2,"result":{"config":{"features":{"apps":false,"plugins":false},"web_search":"disabled","mcp_servers":{}WINDOWS}}}"#;
+    let out = s.handle(&reply.replace("WINDOWS", windows));
+    if allowed {
+        assert!(out.events.is_empty());
+        assert_eq!(out.send.len(), 1);
+        assert!(out.send[0].contains(r#""method":"thread/start""#));
+    } else {
+        assert_eq!(out.events, [Event::WindowsSandboxNotConfigured]);
+        assert!(out.send.is_empty());
+        let late = s.handle(r#"{"id":3,"result":{"thread":{"id":"side","ephemeral":true},"approvalPolicy":"never","sandbox":{"type":"readOnly","networkAccess":false}}}"#);
+        assert!(late.send.is_empty());
+        assert_eq!(s.queued, [question]);
+    }
+}
+
+#[test]
+fn side_session_refuses_requests_without_prompting() {
+    let mut s = Session::default();
+    s.opening_read_only(Path::new("work"));
+    for (method, result) in [
+        (
+            "item/commandExecution/requestApproval",
+            r#"{"decision":"decline"}"#,
+        ),
+        (
+            "item/fileChange/requestApproval",
+            r#"{"decision":"decline"}"#,
+        ),
+        (
+            "item/permissions/requestApproval",
+            r#"{"permissions":{},"scope":"turn"}"#,
+        ),
+        (
+            "mcpServer/elicitation/request",
+            r#"{"action":"decline","content":null,"_meta":null}"#,
+        ),
+    ] {
+        let out = s.handle(&format!(r#"{{"id":7,"method":"{method}","params":{{}}}}"#));
+        assert!(out.events.is_empty());
+        assert_eq!(
+            Json::parse(&out.send[0]),
+            Json::parse(&format!(r#"{{"id":7,"result":{result}}}"#))
+        );
+        assert!(s.approve(&Json::Number(7.0), Decision::Allow).is_empty());
+    }
+}
+
 fn opened() -> Session {
     let mut session = Session::default();
     session.opening(Path::new("F:/w"), None);

@@ -303,7 +303,9 @@ impl Session {
                     _ => Some(true),
                 };
             }
-            Event::OpenFailed(_) | Event::Exited(Some(_)) => self.unseen = Some(true),
+            Event::OpenFailed(_) | Event::WindowsSandboxNotConfigured | Event::Exited(Some(_)) => {
+                self.unseen = Some(true);
+            }
             _ => {}
         }
         // 回答、工具、审批、问题、这一轮结束都说明这段思考结束了（模型列表之类不算）。
@@ -338,7 +340,7 @@ impl Session {
                 self.flow.opening = false;
                 self.model = Some(model).filter(|m| !m.is_empty());
             }
-            Event::OpenFailed(error) => {
+            Event::OpenFailed(_) | Event::WindowsSandboxNotConfigured => {
                 // 打开面板时自动续的会话续不上（多半是 Codex 预先建好、没问过问题、没写进文件
                 // 的）：忘掉它，另起一段，用户不用管。用户自己选的会话续不上时照旧停下，
                 // 不把问题发到别的会话里。
@@ -357,10 +359,12 @@ impl Session {
                     return effects;
                 }
                 self.flow.failed = true;
-                self.push(
-                    EntryKind::Error,
-                    t!("agent-chat-open-failed", error = error),
-                );
+                let message = if let Event::OpenFailed(error) = event {
+                    t!("agent-chat-open-failed", error = error)
+                } else {
+                    t!("agent-side-windows-sandbox").to_owned()
+                };
+                self.push(EntryKind::Error, message);
             }
             Event::InputRejected { input, error } => self.rejected(input, &error),
             Event::Proposal { id, text, done } => self.propose(&id, &text, done),
@@ -665,6 +669,27 @@ mod tests {
         assert_eq!(replaced, [Effect::Remember(Some("old".into()))]);
         let again = chat.apply(Event::Session("new".into()));
         assert!(again.is_empty(), "没问过问题、也没接替谁：不用再记");
+    }
+
+    #[test]
+    fn missing_windows_sandbox_keeps_the_follow_up_for_retry() {
+        let mut chat = Session {
+            backend: Backend::Codex,
+            side: true,
+            ..Session::default()
+        };
+        chat.flow.opening = true;
+        chat.flow.begin_turn();
+        chat.queue_for_test("why");
+        assert!(chat.busy());
+        assert!(chat.apply(Event::WindowsSandboxNotConfigured).is_empty());
+        assert!(!chat.busy() && !chat.flow.opening && chat.flow.failed);
+        assert_eq!(chat.unseen, Some(true));
+        assert_eq!(chat.flow.waiting_for_test(), ["why"]);
+        let error = chat.entries.last().unwrap();
+        assert_eq!(error.kind, EntryKind::Error);
+        assert_eq!(error.text, t!("agent-side-windows-sandbox"));
+        assert!(error.text.contains("Codex") && error.text.contains("Claude"));
     }
 
     #[test]
