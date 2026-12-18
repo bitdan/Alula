@@ -181,7 +181,15 @@ impl Session {
                 self.options.current.mode = Some(mode);
                 self.options.update(result, out);
             }
-            Pending::Prompt(_) => self.finish(text(result, "stopReason"), None, out),
+            Pending::Prompt(_) => {
+                let usage = result.get("usage").and_then(crate::chat::TurnUsage::acp);
+                if self.turn.is_some()
+                    && let Some(usage) = usage.filter(|u| !u.is_empty())
+                {
+                    out.events.push(Event::TurnUsage(usage));
+                }
+                self.finish(text(result, "stopReason"), None, out)
+            }
             // 追加的提问只得到确认，原提问的答复才结束这一轮。
             Pending::Steer(_) => {}
         }

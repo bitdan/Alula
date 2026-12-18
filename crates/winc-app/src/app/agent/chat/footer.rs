@@ -1,4 +1,4 @@
-//! 每轮回答末尾的一行：这一轮用了多久，和「复制」这一轮的回答。
+//! 每轮回答末尾的一行：这一轮用了多久、用掉多少 token，和「复制」这一轮的回答。
 //!
 //! 开始的时刻是发出问题（或 Agent 通知这一轮开始）的时候；这一轮结束时把用时记在这一轮最后
 //! 一段回答上，没有回答（只用了工具）时不记。
@@ -13,6 +13,7 @@ use crate::app::App;
 impl Session {
     /// 这一轮结束：把用时记在这一轮最后一段回答上。
     pub(super) fn record_took(&mut self) {
+        let tokens = self.flow.tokens.take();
         let Some(started) = self.flow.started.take() else {
             return;
         };
@@ -23,6 +24,7 @@ impl Session {
             .rposition(|e| e.kind == EntryKind::Agent && !e.text.trim().is_empty());
         if let Some(i) = last {
             self.entries[since + i].took = Some(started.elapsed());
+            self.entries[since + i].tokens = tokens;
         }
     }
 
@@ -48,6 +50,25 @@ pub(crate) fn took_text(took: Duration) -> String {
     } else {
         t!("agent-chat-took-minutes", m = secs / 60, s = secs % 60)
     }
+}
+
+/// token 数写短：`950`、`12.3k`、`1.25M`。
+pub(crate) fn token_count(n: u64) -> String {
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..10_000 => format!("{:.1}k", n as f64 / 1e3),
+        10_000..1_000_000 => format!("{}k", (n as f64 / 1e3).round() as u64),
+        _ => format!("{:.2}M", n as f64 / 1e6),
+    }
+}
+
+/// 一轮用掉的 token 的文字：送进去多少、生成多少。
+pub(crate) fn tokens_text(usage: winc_agent::chat::TurnUsage) -> String {
+    t!(
+        "agent-chat-turn-tokens",
+        input = token_count(usage.input),
+        output = token_count(usage.output)
+    )
 }
 
 impl App {

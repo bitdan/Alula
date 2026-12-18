@@ -13,6 +13,7 @@
 
 pub(crate) mod chat;
 pub(crate) mod hub;
+pub(crate) mod quota;
 pub(crate) mod review;
 pub(crate) mod tasks;
 

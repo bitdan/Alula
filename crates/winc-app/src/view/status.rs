@@ -562,6 +562,29 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         &mut status_hits,
     );
 
+    // 聊天用的 Agent 报过额度时：各种额度用了多少，快用完时带警告记号和多久后重置。
+    let mut items = Vec::new();
+    if app.config.agent_enabled == Some(true) {
+        let backend = app.agent.chat.backend;
+        let limits = crate::app::agent::quota::latest(backend);
+        let now = crate::app::agent::chat::saved_now();
+        if let Some(text) = crate::app::agent::quota::status_text(backend, &limits, now) {
+            items.push((StatusKey::AgentQuota, text, None));
+        }
+    }
+    draw_group(
+        frame,
+        app,
+        &mut motion,
+        animate,
+        &[StatusKey::AgentQuota],
+        items,
+        1.0,
+        bar,
+        &mut right,
+        &mut status_hits,
+    );
+
     // Git 模块开着、目录在仓库里时是工作树（有多个位置时）和分支名，分支名有上游时跟着领先落后的
     // 提交数，有分支操作在跑时跟着在做什么。点击弹出系统菜单。开关模块、换仓库时淡入淡出
     // （`App::track_modules`），消失途中用最后绘制的分支名。排在文档信息右侧：光标位置、选区和字数

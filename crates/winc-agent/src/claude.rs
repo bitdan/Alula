@@ -409,6 +409,13 @@ impl Protocol for Session {
                     (false, true) => "failed",
                     (false, false) => "completed",
                 };
+                // 只算这一轮（`total_cost_usd` 才是整个会话的）。
+                let usage = message
+                    .get("usage")
+                    .and_then(crate::chat::TurnUsage::anthropic);
+                if let Some(usage) = usage.filter(|u| !u.is_empty()) {
+                    out.events.push(Event::TurnUsage(usage));
+                }
                 out.events.push(Event::TurnDone {
                     status: status.to_owned(),
                     error,

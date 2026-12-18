@@ -21,9 +21,12 @@ use winc_config::Json;
 
 mod capabilities;
 pub mod context;
+mod tokens;
 pub use crate::acp::{Choice, SessionOptions};
 pub use capabilities::Capability;
 pub use context::ContextUsage;
+pub(crate) use tokens::CodexTurn;
+pub use tokens::TurnUsage;
 
 /// 能对话的 Agent。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -433,6 +436,8 @@ pub enum Event {
     },
     /// 需要本端审批，用 [`Chat::approve`] 答复。
     Approval(Approval),
+    /// 这一轮用掉的 token，在 [`Event::TurnDone`] 之前来；Agent 没给时没有。
+    TurnUsage(TurnUsage),
     /// 这一轮结束：状态（`completed`、`interrupted`、`failed`）和出错时的说明。
     TurnDone {
         /// 状态。
@@ -466,6 +471,8 @@ pub enum Event {
     ModeChanged(String),
     /// 额度提醒。
     RateLimit(RateLimit),
+    /// 各种额度现在用了多少（每次请求后 Agent 报来的完整一份），给状态栏；不是提醒。
+    Quota(Vec<RateLimit>),
     /// 会话实际提供的选项和能力。
     SessionOptions(Box<SessionOptions>),
     /// 需要在外部完成身份验证。若提问被拒绝，保留输入供重试。

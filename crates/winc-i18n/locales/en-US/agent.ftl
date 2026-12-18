@@ -66,6 +66,20 @@ agent-chat-mentioned = Files mentioned (relative to the working directory; read 
 agent-chat-image-paste-failed = Couldn't save the pasted image: { $error }
 agent-chat-took-seconds = Took { $s }s
 agent-chat-took-minutes = Took { $m }m { $s }s
+agent-chat-turn-tokens = { $input } in · { $output } out
+agent-chat-fold-commands = { $count ->
+    [one] Ran 1 command
+   *[other] Ran { $count } commands
+}
+agent-chat-fold-thoughts = { $count ->
+    [one] thought once
+   *[other] thought { $count } times
+}
+agent-chat-fold-steps = { $count ->
+    [one] 1 other step
+   *[other] { $count } other steps
+}
+agent-chat-fold-failed = { $count } failed
 agent-chat-copy-answer = Copy
 agent-chat-answer-copied = Copied this answer
 agent-chat-tip-new = New session (the current one keeps running)
@@ -260,6 +274,15 @@ agent-chat-plan-revise = Keep planning
 agent-chat-plan-approved = plan approved, still asking before edits
 agent-chat-plan-approved-auto = plan approved, editing files without asking
 agent-chat-plan-declined = plan not approved
+agent-limit-auto = Continue after reset
+agent-limit-auto-armed = Continuing automatically in about { $when }
+agent-limit-continue-prompt = Continue
+agent-limit-left-minutes = { $count } min
+agent-limit-left-hours = { $count } h
+agent-limit-left-days = { $count } d
+agent-quota-window = { $window } { $percent }%
+agent-quota-five-hour = 5h
+agent-quota-week = week
 agent-limit-five-hour = 5-hour limit
 agent-limit-week = Weekly limit
 agent-limit-other = Usage limit

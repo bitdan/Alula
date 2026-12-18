@@ -179,6 +179,11 @@ impl Session {
 
     /// 闲着又没有窗口在看（`watched`）满 [`IDLE`] 时结束进程；还没满时返回到点的时刻。
     pub(crate) fn rest(&mut self, now: Instant, watched: bool) -> Option<Instant> {
+        // 等着额度重置后自动继续：进程留着，到点发「继续」（见 `chat::resume`）。
+        if let Some(wake) = self.auto_resume_tick(now) {
+            self.idle_since = None;
+            return wake;
+        }
         if watched || self.chat.is_none() || self.active() {
             self.idle_since = None;
             return None;
@@ -272,7 +277,13 @@ impl App {
     /// 聊天标签关着、会话又闲够久时结束进程，见 [`Session::rest`]。
     pub(crate) fn rest_agent(&mut self, now: Instant) -> Option<Instant> {
         let watched = self.agent.view.open;
-        self.agent.chat.rest(now, watched)
+        let before = self.agent.chat.entries.len();
+        let wake = self.agent.chat.rest(now, watched);
+        // 到点自动发出了「继续」。
+        if self.agent.chat.entries.len() != before {
+            self.request_redraw();
+        }
+        wake
     }
 
     /// 退出会中断几段没做完的会话；已经问过时为 0。

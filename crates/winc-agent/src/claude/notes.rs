@@ -86,6 +86,20 @@ impl Session {
 
     /// 额度快用完（`allowed_warning`）或用完了（`rejected`）。
     pub(super) fn rate_limit(&mut self, info: &Json, out: &mut Handled) {
+        // 各种额度的用量：每次请求都报，`unifiedWindows` 里每种一项。
+        if let Some(windows) = info.get("unifiedWindows").and_then(Json::as_object) {
+            let quota: Vec<_> = (windows.iter())
+                .map(|(window, w)| RateLimit {
+                    window: window.clone(),
+                    used: w.get("utilization").and_then(Json::as_number),
+                    resets: (w.get("resetsAt").and_then(Json::as_number)).map(|at| at as u64),
+                    rejected: field(w, "status") == "rejected",
+                })
+                .collect();
+            if !quota.is_empty() {
+                out.events.push(Event::Quota(quota));
+            }
+        }
         let status = field(info, "status");
         if !matches!(status, "allowed_warning" | "rejected") {
             return;
@@ -116,5 +130,26 @@ impl Session {
         if !line.is_empty() && self.said.insert((kind, line.clone())) {
             out.events.push(event(line));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::chat::{Event, Protocol};
+
+    #[test]
+    fn every_rate_limit_event_reports_both_windows() {
+        let mut session = super::Session::default();
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1797573600,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.27,"resetsAt":1797573600,"status":"allowed"},"seven_day":{"utilization":0.16,"resetsAt":1798117200,"status":"allowed"}}}}"#;
+        let events = Protocol::handle(&mut session, line).events;
+        let [Event::Quota(quota)] = &events[..] else {
+            panic!("{events:?}");
+        };
+        let windows: Vec<_> = quota.iter().map(|q| (q.window.as_str(), q.used)).collect();
+        assert_eq!(
+            windows,
+            [("five_hour", Some(0.27)), ("seven_day", Some(0.16))]
+        );
+        assert_eq!(quota[1].resets, Some(1_798_117_200));
     }
 }

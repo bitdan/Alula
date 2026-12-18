@@ -273,7 +273,11 @@ const FOOT: f32 = SMALL_LINE + 4.0;
 fn draw_footer(
     app: &App,
     frame: &mut Frame<'_>,
-    (index, took): (usize, std::time::Duration),
+    (index, took, tokens): (
+        usize,
+        std::time::Duration,
+        Option<winc_agent::chat::TurnUsage>,
+    ),
     (x, bottom, width): (f32, f32, f32),
     clip: Rect,
     hits: &mut Vec<(Rect, ChatHit)>,
@@ -282,7 +286,11 @@ fn draw_footer(
     let small = Font::ui(app.fonts.ui_small);
     let line = Rect::new(x, bottom - SMALL_LINE, width, SMALL_LINE);
     let base = baseline(line.y, SMALL_LINE);
-    let took = crate::app::agent::chat::took_text(took);
+    let mut took = crate::app::agent::chat::took_text(took);
+    if let Some(tokens) = tokens {
+        took.push_str(" · ");
+        took.push_str(&crate::app::agent::chat::tokens_text(tokens));
+    }
     let end = frame.text(small, (x, base), &took, p.text_dim, clip);
     let label = t!("agent-chat-copy-answer");
     let w = frame.measure(small, label) + 12.0;
@@ -548,6 +556,17 @@ fn draw_actions(
                 (t!("agent-chat-revise"), ChatHit::RevisePlan, false),
             ],
         );
+    } else if let Some(limit) = chat.limit_hit().filter(|_| !chat.busy()) {
+        // 额度用完了：左边写多久后重置，右边勾「重置后自动继续」。
+        let auto = chat.auto_resume_at();
+        let now = crate::app::agent::chat::saved_now();
+        let text = crate::app::agent::chat::limit_row_text(limit, auto, now);
+        let label = format!(
+            "{} {}",
+            if auto.is_some() { "☑" } else { "☐" },
+            t!("agent-limit-auto")
+        );
+        row(&text, &[(&label, ChatHit::AutoResume, false)]);
     } else if chat.busy() && !app.agent.view.input.text().trim().is_empty() {
         let mut buttons = vec![(t!("agent-chat-queue"), ChatHit::Queue, true)];
         if steer {
@@ -1264,9 +1283,24 @@ fn draw_transcript(
     }
     // 各段的位置。空的段（分隔）不占地方；提问靠右、回答靠左，不用写是谁说的，只有计划
     // 前面写一行「实施计划」。
+    // 连着的工具块折成一行（见 `fold`）：先占一行，点开了才接着排里面的块。
+    let folds = crate::app::agent::chat::fold::folds(&entries);
+    let mut summaries = Vec::new();
     let mut blocks = Vec::new();
     let mut y = GAP;
+    let mut next_fold = folds.iter().peekable();
+    let mut hidden = 0..0;
     for (i, entry) in entries.iter().enumerate() {
+        if let Some(fold) = next_fold.next_if(|f| f.start == i) {
+            summaries.push((fold, y));
+            y += TOOL_H + GAP;
+            if !entry.unfolded {
+                hidden = fold.start..fold.end;
+            }
+        }
+        if hidden.contains(&i) {
+            continue;
+        }
         let rows = cache.entries[i]
             .as_ref()
             .map_or(&[][..], |(_, _, r)| r.as_slice());
@@ -1303,6 +1337,19 @@ fn draw_transcript(
 
     frame.within(area, |frame| {
         let small = Font::ui(app.fonts.ui_small);
+        for &(fold, top) in &summaries {
+            let y = area.y + top - scroll;
+            if y + TOOL_H < area.y || y > area.bottom() {
+                continue;
+            }
+            let open = entries[fold.start].unfolded;
+            // 折着、还在做的最后一串：后面接上正在做的那一块。
+            let live = (busy && !open && fold.at_tail(&entries))
+                .then(|| fold.last_title(&entries))
+                .flatten();
+            let row = (x_of(area), y, width);
+            draw_fold(app, frame, (fold, open, live), row, area, hits);
+        }
         for &(i, top, h) in &blocks {
             let entry = &entries[i];
             let y = area.y + top - scroll;
@@ -1363,7 +1410,8 @@ fn draw_transcript(
                 draw_rows(app, frame, rows, (x, y), width, area, pick);
             }
             if let Some(took) = entry.took {
-                draw_footer(app, frame, (i, took), (x, y + h, width), area, hits);
+                let foot = (i, took, entry.tokens);
+                draw_footer(app, frame, foot, (x, y + h, width), area, hits);
             }
         }
         if busy {
@@ -1536,6 +1584,55 @@ fn span_color(p: &crate::theme::Palette, style: Style) -> Color {
         Style::Deleted => p.git_deleted,
         Style::Muted => p.text_muted,
         Style::Error => p.error,
+    }
+}
+
+fn x_of(area: Rect) -> f32 {
+    area.x + PAD
+}
+
+/// 折起来的一串工具块那一行：箭头、「运行 3 条命令 · 思考 2 次」、正在做的事，右边失败几个。
+fn draw_fold(
+    app: &App,
+    frame: &mut Frame<'_>,
+    (fold, open, live): (&crate::app::agent::chat::fold::Fold, bool, Option<&str>),
+    (x, y, width): (f32, f32, f32),
+    clip: Rect,
+    hits: &mut Vec<(Rect, ChatHit)>,
+) {
+    let p = &*app.palette;
+    let row = Rect::new(x - 4.0, y, width + 8.0, TOOL_H);
+    let (mx, my) = app.mouse_position();
+    if row.contains(mx, my) && clip.contains(mx, my) {
+        frame.rounded(row, 5.0, p.hover);
+    }
+    let size = app.fonts.ui_small;
+    let small = Font::ui(size);
+    let base = (y + TOOL_H / 2.0 + size * 0.36).round();
+    frame.text(
+        small,
+        (x + 2.0, base),
+        if open { "▾" } else { "▸" },
+        p.text_dim,
+        clip,
+    );
+    let mut right = row.right() - 6.0;
+    if let Some(failed) = fold.failed_text() {
+        let w = frame.measure(small, &failed);
+        frame.text(small, (right - w, base), &failed, p.error, clip);
+        right -= w + 8.0;
+    }
+    let room = Rect::new(x + 14.0, y, (right - x - 14.0).max(0.0), TOOL_H).intersect(clip);
+    let summary = ellipsize(frame, small, &fold.summary(), room.w);
+    let end = frame.text(small, (x + 14.0, base), &summary, p.text_muted, room);
+    if let Some(live) = live {
+        let at = end + 10.0;
+        let font = Font::mono(size);
+        let text = ellipsize(frame, font, live, (room.right() - at).max(0.0));
+        frame.text(font, (at, base), &text, p.text_dim, room);
+    }
+    if let Some(seen) = visible(row, clip) {
+        hits.push((seen, ChatHit::Fold(fold.start)));
     }
 }
 

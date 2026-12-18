@@ -44,16 +44,7 @@ pub(super) fn approved_text(decision: Decision) -> &'static str {
 
 /// 额度提醒的文字：哪种额度、用了多少、多久后重置（`now` 是现在的 Unix 秒）。
 pub(super) fn limit_text(limit: &RateLimit, now: u64) -> String {
-    let window = match limit.window.as_str() {
-        "five_hour" => t!("agent-limit-five-hour").to_owned(),
-        "seven_day" => t!("agent-limit-week").to_owned(),
-        "" => t!("agent-limit-other").to_owned(),
-        // 例如 `seven_day_opus`：只限某个模型的。
-        other => match other.strip_prefix("seven_day_") {
-            Some(model) => format!("{} ({model})", t!("agent-limit-week")),
-            None => other.to_owned(),
-        },
-    };
+    let window = limit_window(&limit.window);
     let mut text = match limit.used {
         _ if limit.rejected => t!("agent-limit-reached", window = window),
         Some(used) => {
@@ -63,13 +54,41 @@ pub(super) fn limit_text(limit: &RateLimit, now: u64) -> String {
         None => t!("agent-limit-near", window = window),
     };
     if let Some(left) = limit.resets.and_then(|at| at.checked_sub(now)) {
-        text.push_str(&match left {
-            0..3600 => t!("agent-limit-resets-minutes", count = left.div_ceil(60)),
-            3600..86_400 => t!("agent-limit-resets-hours", count = left / 3600),
-            _ => t!("agent-limit-resets-days", count = left / 86_400),
-        });
+        text.push_str(&resets_text(left));
     }
     text
+}
+
+/// 额度的名字：「5 小时额度」「每周额度」。
+pub(crate) fn limit_window(window: &str) -> String {
+    match window {
+        "five_hour" => t!("agent-limit-five-hour").to_owned(),
+        "seven_day" => t!("agent-limit-week").to_owned(),
+        "" => t!("agent-limit-other").to_owned(),
+        // 例如 `seven_day_opus`：只限某个模型的。
+        other => match other.strip_prefix("seven_day_") {
+            Some(model) => format!("{} ({model})", t!("agent-limit-week")),
+            None => other.to_owned(),
+        },
+    }
+}
+
+/// 「，3 小时后重置」：还有 `left` 秒。
+pub(crate) fn resets_text(left: u64) -> String {
+    match left {
+        0..3600 => t!("agent-limit-resets-minutes", count = left.div_ceil(60)),
+        3600..86_400 => t!("agent-limit-resets-hours", count = left / 3600),
+        _ => t!("agent-limit-resets-days", count = left / 86_400),
+    }
+}
+
+/// 「3 小时」：还有 `left` 秒。
+pub(super) fn left_text(left: u64) -> String {
+    match left {
+        0..3600 => t!("agent-limit-left-minutes", count = left.div_ceil(60).max(1)),
+        3600..86_400 => t!("agent-limit-left-hours", count = left / 3600),
+        _ => t!("agent-limit-left-days", count = left / 86_400),
+    }
 }
 
 impl App {

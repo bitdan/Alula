@@ -38,6 +38,7 @@ mod approvals;
 mod elicitation;
 mod hints;
 mod history;
+mod limits;
 
 #[cfg(test)]
 use crate::chat::ApprovalKind;
@@ -123,6 +124,8 @@ pub(crate) struct Session {
     asked_async: Vec<String>,
     /// 会话用的模型（`thread/start` 的回复）：协作模式要带上模型名。
     model: Option<String>,
+    /// 这一轮用掉的 token。
+    tokens: crate::chat::CodexTurn,
 }
 
 impl Session {
@@ -471,7 +474,9 @@ impl Session {
             | "model/rerouted"
             | "mcpServer/startupStatus/updated" => self.hint(method, params, out),
             "thread/compacted" => self.compacted(params, out),
+            "account/rateLimits/updated" => self.rate_limits(params, out),
             "thread/tokenUsage/updated" if self.thread.is_some() && text("threadId").is_some() => {
+                self.tokens.update(params);
                 if let Some(usage) = crate::chat::ContextUsage::codex(params) {
                     out.events.push(Event::Context(Box::new(usage)));
                 }
@@ -509,6 +514,7 @@ impl Session {
                     || (self.pending.values()).any(|p| matches!(p, Pending::Review));
                 if let Some(id) = turn.and_then(Json::as_str).filter(|_| !reviewing) {
                     self.started(id, out);
+                    self.tokens.start();
                 }
                 out.events.push(Event::TurnStarted);
             }
@@ -534,6 +540,9 @@ impl Session {
                 let turn = params.get("turn").unwrap_or(&Json::Null);
                 let status = turn.get("status").and_then(Json::as_str).unwrap_or("");
                 let error = turn.get("error").and_then(|e| e.get("message"));
+                if let Some(usage) = self.tokens.finish() {
+                    out.events.push(Event::TurnUsage(usage));
+                }
                 out.events.push(Event::TurnDone {
                     status: status.to_owned(),
                     error: error.and_then(Json::as_str).map(str::to_owned),

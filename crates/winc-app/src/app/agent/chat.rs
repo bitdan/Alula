@@ -16,6 +16,7 @@ mod add;
 mod attach;
 mod context;
 mod flow;
+pub(crate) mod fold;
 mod footer;
 mod handoff;
 mod history_search;
@@ -29,6 +30,7 @@ pub(crate) mod picker;
 mod plan;
 mod question;
 pub(crate) mod refs;
+mod resume;
 mod saved;
 mod select;
 mod session;
@@ -39,11 +41,14 @@ mod tools;
 
 pub(crate) use add::attach_title;
 pub(crate) use attach::Attachment;
-pub(crate) use footer::took_text;
+pub(crate) use footer::{tokens_text, took_text};
 pub(crate) use mention::MENTION_ROWS;
 pub(crate) use options::{ChatMenu, MenuKind, mode_label};
 pub(crate) use panel::ChatView;
+pub(crate) use plan::{limit_window, resets_text};
 pub(crate) use question::Asking;
+pub(crate) use resume::limit_row_text;
+pub(crate) use saved::now as saved_now;
 pub(in crate::app::agent) use saved::saved_name;
 pub(crate) use saved::{Record, forget, remember};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
@@ -78,6 +83,10 @@ pub(crate) struct Entry {
     pub tool: Option<Box<tools::Tool>>,
     /// 这一轮用的时间：记在一轮的最后一段回答上，下面画一行「用时 · 复制」。
     pub took: Option<std::time::Duration>,
+    /// 这一轮用掉的 token，和 `took` 记在同一段上。
+    pub tokens: Option<winc_agent::chat::TurnUsage>,
+    /// 从这一段起连着的几个工具块折成的一行点开了，见 `fold`。
+    pub unfolded: bool,
 }
 
 /// 对话里一段的种类。
@@ -122,6 +131,10 @@ pub(crate) enum ChatHit {
     New,
     /// 点开或收起第几段的工具块。
     Toggle(usize),
+    /// 点开或收起从第几段起折成一行的工具块。
+    Fold(usize),
+    /// 勾上或去掉「重置后自动继续」。
+    AutoResume,
     /// 在差异视图里看第几段改的文件。
     Diff(usize),
     /// 点开或收起改动列表。
@@ -387,6 +400,8 @@ impl App {
             ChatHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
             ChatHit::New => self.new_agent_session(),
             ChatHit::Toggle(index) => self.toggle_agent_tool(index),
+            ChatHit::Fold(index) => self.toggle_agent_fold(index),
+            ChatHit::AutoResume => self.toggle_agent_auto_resume(),
             ChatHit::Diff(index) => self.open_agent_tool_diff(index),
             ChatHit::Changes => self.toggle_agent_strip(Strip::Changes),
             ChatHit::Strip(item) => self.toggle_agent_strip(item),

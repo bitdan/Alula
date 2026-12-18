@@ -41,6 +41,12 @@ pub(crate) struct Flow {
     pub(super) in_turn: bool,
     /// 这一轮开始的时刻，见 `footer`。
     pub(super) started: Option<std::time::Instant>,
+    /// 这一轮用掉的 token（Agent 在结束前报来），见 `footer`。
+    pub(super) tokens: Option<winc_agent::chat::TurnUsage>,
+    /// 用完了、等着重置的额度，见 `resume`。
+    pub(super) limit: Option<winc_agent::chat::RateLimit>,
+    /// 勾了「重置后自动继续」：到点的 Unix 秒。
+    pub(super) continue_at: Option<u64>,
     pub failed: bool,
     /// 第几轮，每开始一轮加一。
     turn: u64,

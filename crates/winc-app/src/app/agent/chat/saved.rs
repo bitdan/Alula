@@ -286,7 +286,7 @@ pub(in crate::app::agent) fn saved_name(backend: Backend, id: &str) -> Option<St
 }
 
 /// 现在的 Unix 秒。
-pub(super) fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())

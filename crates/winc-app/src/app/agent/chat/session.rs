@@ -252,6 +252,8 @@ impl Session {
             revision: self.next_revision,
             tool: None,
             took: None::<Duration>,
+            tokens: None,
+            unfolded: false,
         });
     }
 
@@ -322,6 +324,8 @@ impl Session {
         }
         match event {
             Event::Context(usage) => self.context = Some(usage),
+            Event::TurnUsage(usage) => self.flow.tokens = Some(usage),
+            Event::Quota(limits) => crate::app::agent::quota::record(self.backend, limits),
             Event::SessionOptions(options) => {
                 self.install_options(*options);
                 effects.push(Effect::ModelsChanged);
@@ -448,6 +452,9 @@ impl Session {
             Event::Approval(approval) if self.side => self.refuse_side_approval(&approval),
             Event::Approval(approval) => self.approvals.push_back(approval),
             Event::TurnDone { status, error } => {
+                if status == "completed" && error.is_none() {
+                    self.limit_cleared();
+                }
                 self.finish_commands();
                 self.clear_turn_requests();
                 self.finish_turn(&status);
@@ -517,6 +524,7 @@ impl Session {
             Event::RateLimit(limit) => {
                 let now = super::saved::now();
                 self.push(EntryKind::Note, super::plan::limit_text(&limit, now));
+                self.limit_reached(&limit);
             }
             Event::Exited(error) => {
                 self.flow.failed = self.flow.opening;
