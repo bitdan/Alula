@@ -113,14 +113,15 @@ impl ApplicationHandler<UserEvent> for App {
                     .with_taskbar_icon(Some(icon));
             }
         }
-        // Wayland 的 app_id 和 X11 的 WM_CLASS 取自窗口名称，需与桌面项 `winc.desktop` 一致：
+        // Wayland 的 app_id 和 X11 的 WM_CLASS 取自窗口名称，需与桌面项 `alula.desktop` 一致：
         // 任务栏、停靠栏据此找到图标并归组，窗口规则据此匹配。未设置时 Wayland 不上报 app_id。
         #[cfg(all(unix, not(target_os = "macos")))]
         {
             use winit::platform::startup_notify::WindowAttributesExtStartupNotify;
             use winit::platform::wayland::WindowAttributesExtWayland;
             use winit::platform::x11::ActiveEventLoopExtX11;
-            attributes = attributes.with_name("winc", "winc");
+            let name = winc_version::product::COMMAND;
+            attributes = attributes.with_name(name, name);
             // X11 的停靠栏找不到桌面项（AppImage 不安装桌面项）时显示窗口自身的图标。Wayland 上
             // 图标只由桌面项按 app_id 提供，不设置，也就不必解码。
             if event_loop.is_x11()

@@ -1,0 +1,188 @@
+# Alula 的六个平台的安装包，手动触发，产物在本次运行的 Artifacts 里。
+#
+# 上游的发布流程（release*.yml）只在 DEEIX-AI/Winc 上运行，还需要更新签名密钥和代码签名证书，
+# 这里都不用：包不签名（Windows 会提示未知发布者，macOS 是临时签名，首次打开要在「隐私与安全性」
+# 里放行），不检查更新，不带 SSH 远程所需的服务进程。
+name: Alula build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alula-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+      WATCH_TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # WSL 里的启动脚本不能有 CRLF。
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET" "$WATCH_TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+      # 打包脚本读的版本信息；没有更新签名密钥，不写更新通道。
+      - name: Configure build
+        run: |
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            import { msiVersion, version } from "./release/common/config.mjs";
+            const v = version();
+            writeFileSync(process.argv[1], JSON.stringify({ version: v, msiVersion: msiVersion(v) }));
+          ' "$RUNNER_TEMP/build-config.json"
+      - name: Compile
+        run: |
+          cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          cargo xtask icons "target/$TARGET/release/bundle/icons"
+      - name: Compile WSL file watcher
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: cargo build --release --locked --target "$WATCH_TARGET" -p winc-watch
+      - name: Fetch console host
+        shell: pwsh
+        run: ./release/windows/conpty.ps1 -Destination "target/$env:TARGET/release" -Target $env:TARGET
+      - name: Install packaging tools
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.11 --allow-downgrade --yes --no-progress
+          choco install wixtoolset --version=3.14.1 --allow-downgrade --yes --no-progress
+      - name: Package
+        shell: pwsh
+        run: |
+          ./release/windows/package.ps1 -Phase installers -Target $env:TARGET
+          ./release/windows/package.ps1 -Phase portable -Target $env:TARGET
+      - uses: actions/upload-artifact@v7
+        with:
+          name: alula-windows-${{ matrix.arch }}
+          path: |
+            target/${{ env.TARGET }}/release/bundle/nsis/*.exe
+            target/${{ env.TARGET }}/release/bundle/msi/*.msi
+            target/${{ env.TARGET }}/release/bundle/portable/*.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    # Intel 版也在 Apple 芯片的机器上交叉编译，与上游相同。
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    env:
+      TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
+      BINARY_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+      - name: Compile
+        run: cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+      - name: Bundle app and DMG
+        run: |
+          cargo xtask app --target "$TARGET" --no-build
+          version="$(cat VERSION)"
+          mkdir -p dist
+          cargo xtask dmg --app "target/$TARGET/release/bundle/alula.app" \
+            --output "dist/Alula-$version-macos-${{ matrix.arch }}.dmg"
+      - name: Verify app
+        run: |
+          app="target/$TARGET/release/bundle/alula.app"
+          codesign --verify --deep --strict "$app"
+          for binary in "$app/Contents/MacOS/alula" "$app/Contents/MacOS/winc-pty"; do
+            test "$(lipo -archs "$binary")" = "$BINARY_ARCH"
+          done
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = io.github.bitdan.alula
+      - uses: actions/upload-artifact@v7
+        with:
+          name: alula-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          compression-level: 0
+          if-no-files-found: error
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-unknown-linux-gnu' || 'x86_64-unknown-linux-gnu' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends desktop-file-utils
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+      # 在最老的受支持 glibc 的镜像里编译，见 release/linux/baseline.sh。
+      - name: Compile
+        run: |
+          bash release/linux/baseline.sh cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          bash release/linux/baseline.sh cargo xtask icons "target/$TARGET/release/bundle/icons"
+      - name: Verify glibc baseline
+        run: bash release/linux/verify-baseline.sh "target/$TARGET/release/alula" "target/$TARGET/release/winc-pty"
+      - name: Package
+        run: bash release/linux/alula.sh "$TARGET"
+      - name: Install and run the deb
+        run: |
+          sudo apt-get install -y ./target/"$TARGET"/release/bundle/alula/*.deb
+          test "$(readlink -f /usr/bin/alula)" = /usr/lib/alula/alula
+          test -x /usr/lib/alula/winc-pty
+          alula --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: alula-linux-${{ matrix.arch }}
+          path: |
+            target/${{ env.TARGET }}/release/bundle/alula/*.deb
+            target/${{ env.TARGET }}/release/bundle/alula/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error

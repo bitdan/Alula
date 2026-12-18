@@ -48,7 +48,8 @@ fn output(command: &mut Command) -> Option<String> {
 }
 
 fn is_winc(id: &str) -> bool {
-    matches!(id, "winc.desktop" | "winc-url-handler.desktop")
+    let command = winc_version::product::COMMAND;
+    id == format!("{command}.desktop") || id == format!("{command}-url-handler.desktop")
 }
 
 fn launch(id: &str, path: &Path) -> bool {
