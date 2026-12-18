@@ -1,4 +1,12 @@
-# Alula 的六个平台的安装包，手动触发，产物在本次运行的 Artifacts 里。
+# Alula 的六个平台的安装包。两种发布方式，全部构建成功后都会建 GitHub Release，附上各平台的包和
+# SHA256SUMS：
+#
+# - 推送 `alula-v<VERSION>-<序号>` 标签（如 `alula-v0.3.601-1`）：用这个标签发布。
+#   `bash release/alula-tag.sh` 会查出下一个序号，在当前提交上建好标签并推送。
+# - 手动触发并勾选 release：自动取下一个序号，在本次构建的提交上建标签和 Release。
+#
+# 手动触发不勾选时，产物只在本次运行的 Artifacts 里。版本号换了序号从 1 重新数。标签加 `alula-`
+# 前缀，不与仓库中上游的 `v*` 标签冲突，也不触发上游的 release.yml。
 #
 # 上游的发布流程（release*.yml）只在 DEEIX-AI/Winc 上运行，还需要更新签名密钥和代码签名证书，
 # 这里都不用：包不签名（Windows 会提示未知发布者，macOS 是临时签名，首次打开要在「隐私与安全性」
@@ -6,7 +14,15 @@
 name: Alula build
 
 on:
+  push:
+    tags:
+      - "alula-v*"
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a GitHub Release with the next number"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -186,3 +202,65 @@ jobs:
             target/${{ env.TARGET }}/release/bundle/alula/*.tar.gz
           compression-level: 0
           if-no-files-found: error
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/alula-v') || inputs.release
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    # 同时有两次发布时依次进行，后一次才能看到前一次建的标签。
+    concurrency:
+      group: alula-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: alula-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          ls -la
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(cat VERSION)"
+          prefix="alula-v$version-"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            # 推送的标签：须是这个版本号加序号，防止版本号和包名对不上。
+            tag="$GITHUB_REF_NAME"
+            number="${tag#"$prefix"}"
+            if [[ "$tag" != "$prefix"* || ! "$number" =~ ^[0-9]+$ ]]; then
+              echo "::error::标签 $tag 应为 ${prefix}<序号>，与 VERSION ($version) 一致"
+              exit 1
+            fi
+            target=()
+          else
+            # 已有标签中最大的序号加一；没有时为 1。
+            last="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$prefix" --jq '.[].ref' |
+              sed -n "s|^refs/tags/$prefix\([0-9][0-9]*\)$|\1|p" | sort -n | tail -1)"
+            number=$(( ${last:-0} + 1 ))
+            tag="$prefix$number"
+            target=(--target "$GITHUB_SHA")
+          fi
+          echo "发布 $tag（提交 $GITHUB_SHA）"
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          Alula $version 第 $number 次构建，基于上游 Winc $version，提交 $GITHUB_SHA。
+
+          安装包没有代码签名：Windows 会提示「未知发布者」，在 SmartScreen 里选「更多信息 → 仍要运行」；
+          macOS 首次打开会被拦下，到「系统设置 → 隐私与安全性」里点「仍要打开」。没有自动更新，
+          新版本请回到本页下载。校验和见 \`SHA256SUMS\`。
+          NOTES
+          gh release create "$tag" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            "${target[@]}" \
+            --title "Alula ${tag#alula-v}" \
+            --notes-file "$RUNNER_TEMP/notes.md"
