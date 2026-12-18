@@ -1,13 +1,13 @@
-//! 用模型生成提交信息：将要提交的改动和最近提交的首行发送给设置中的模型，回答填入提交信息框。
+//! 用 Agent 生成提交信息：将要提交的改动和最近提交的首行发给 Agent 面板里选的 Agent，回答填入
+//! 提交信息框。
 //!
 //! 读取改动时每个文件只保留开头一段，再把 [`PATCH_LIMIT`] 的篇幅在文件之间平均分配。生成期间
 //! 再次执行即取消；填入信息框是一次编辑，可以撤销。
 
 use std::fmt::Write;
+use std::time::Duration;
 
-use winc_editor::ai::{self, AiError, Endpoint};
 use winc_editor::git::{FilePatch, Head, PatchLimits, PendingPatch};
-use winc_editor::http::SendError;
 use winc_editor::shell::Cancel;
 
 use super::compose::PendingScope;
@@ -16,7 +16,7 @@ use crate::app::NoticeKind;
 use crate::app::lifecycle::notice::NoticeAction;
 use crate::layout::Setting;
 
-/// 发送给模型参照的最近提交的条数。
+/// 发给 Agent 参照的最近提交的条数。
 ///
 /// 取自调参：10 条已能体现提交信息的语言和前缀，再增加只会加长请求。
 const RECENT_SUBJECTS: usize = 10;
@@ -36,6 +36,15 @@ const MAX_FILES: usize = 64;
 ///
 /// 取自调参：每行约 80 字节，100 行约 8 KB，与补丁的篇幅相比较小。
 const STAT_FILES: usize = 100;
+
+/// 等待 Agent 回答的最长时间。
+///
+/// 取自调参：包括启动 Agent 和思考的时间，通常在半分钟以内。
+const TIMEOUT: Duration = Duration::from_secs(180);
+
+/// 写在提示词之前，自定义的提示词也带上：改动都在内容里，不需要 Agent 去查看或动手。
+const PREFACE: &str = "\
+Answer directly from the text below. Do not use tools, run commands, read files or ask questions.";
 
 /// 内置的指示。
 const INSTRUCTIONS: &str = "\
@@ -150,8 +159,8 @@ impl App {
         self.request_redraw();
     }
 
-    /// 生成提交信息；正在生成时取消。未开启、未设置模型或未选择更改时提示原因，前两种提示附带
-    /// 「打开设置」，定位到对应的设置项。
+    /// 生成提交信息；正在生成时取消。未开启、Agent 模块关着或未选择更改时提示原因，前两种提示
+    /// 附带「打开设置」，定位到对应的设置项。
     pub(crate) fn generate_commit_message(&mut self) {
         if self.git.root.is_none() {
             return;
@@ -166,9 +175,9 @@ impl App {
             self.notify_with(NoticeKind::Warning, t!("git-generate-off"), action);
             return;
         }
-        let Some(endpoint) = Endpoint::from_config(&self.config) else {
-            let action = NoticeAction::ShowSetting(Setting::AiModel);
-            self.notify_with(NoticeKind::Warning, t!("git-generate-unset"), action);
+        let Some(agent) = self.agent_one_shot() else {
+            let action = NoticeAction::ShowSetting(Setting::AgentModule);
+            self.notify_with(NoticeKind::Warning, t!("git-generate-agent-off"), action);
             return;
         };
         let Some(scopes) = self.commit_scopes() else {
@@ -199,23 +208,12 @@ impl App {
         generating.running = Some((id, cancel.clone()));
         let sender = self.git.commit.results.0.clone();
         self.run_git_job(move |git, root| {
-            let failed = |message| (message, false);
-            let result = git.map_err(failed).and_then(|git| {
-                let changes = changes(git, root, &scopes, &cancel).map_err(failed)?;
-                let subjects = git
-                    .recent_subjects(root, RECENT_SUBJECTS, &cancel)
-                    .map_err(failed)?;
+            let result = git.and_then(|git| {
+                let changes = changes(git, root, &scopes, &cancel)?;
+                let subjects = git.recent_subjects(root, RECENT_SUBJECTS, &cancel)?;
                 let branch = branch.as_deref();
-                let (system, input) =
-                    request(template.as_deref(), language, branch, &subjects, &changes);
-                // 以本应用的名称和版本表明客户端；`ai.headers` 中的同名请求头优先。
-                let mut curl = crate::web::curl();
-                curl.args([
-                    "--user-agent",
-                    &format!("{}/{}", winc_version::product::NAME, winc_version::VERSION),
-                ]);
-                let reply = ai::complete(&endpoint, &system, &input, curl, &cancel);
-                reply.map_err(|error| describe(error, endpoint.verify_certificate))
+                let prompt = request(template.as_deref(), language, branch, &subjects, &changes);
+                agent.ask(prompt, TIMEOUT, || cancel.is_cancelled())
             });
             let _ = sender.send(Outcome::Generated(id, result.map(|r| message_from(&r))));
         });
@@ -224,7 +222,7 @@ impl App {
 
     /// 处理第 `id` 次生成的结果：成功时替换提交信息（可以撤销），失败时提示原因。已取消或已切换
     /// 仓库时丢弃。
-    pub(super) fn generated(&mut self, id: u64, result: Result<String, (String, bool)>) {
+    pub(super) fn generated(&mut self, id: u64, result: Result<String, String>) {
         let generating = &mut self.git.commit.generating;
         if generating.running.as_ref().map(|(running, _)| *running) != Some(id) {
             return;
@@ -237,34 +235,28 @@ impl App {
                 self.git.commit.message.set_caret(message.len(), false);
                 self.reset_blink();
             }
-            Err((error, certificate)) => {
+            Err(error) => {
                 let message = t!("git-generate-failed", error = error);
-                if certificate {
-                    let action = NoticeAction::ShowSetting(Setting::AiVerifyCertificate);
-                    self.notify_with(NoticeKind::Error, message, action);
-                } else {
-                    self.notify(NoticeKind::Error, message);
-                }
+                self.notify(NoticeKind::Error, message);
             }
         }
         self.request_redraw();
     }
 }
 
-/// 返回发给模型的系统指示和内容。
-///
-/// 没有自定义模板时分别是内置指示和 [`prompt`]。有 `template` 时不发系统指示，内容就是模板
-/// 换入占位符后的全文；模板没有写 `{diff}` 时把改动附在末尾。
+/// 返回发给 Agent 的全文：[`PREFACE`] 之后，没有自定义模板时是内置指示和 [`prompt`]，有
+/// `template` 时是模板换入占位符后的全文；模板没有写 `{diff}` 时把改动附在末尾。
 fn request(
     template: Option<&str>,
     language: &str,
     branch: Option<&str>,
     subjects: &[String],
     changes: &str,
-) -> (String, String) {
+) -> String {
     let Some(template) = template else {
         let system = INSTRUCTIONS.replace("{language}", language);
-        return (system, prompt(branch, subjects, changes));
+        let prompt = prompt(branch, subjects, changes);
+        return format!("{PREFACE}\n\n{system}\n\n{prompt}");
     };
     let recent: Vec<_> = subjects.iter().map(|s| format!("- {s}")).collect();
     let values = [
@@ -277,7 +269,7 @@ fn request(
     if !template.contains("{diff}") {
         text = format!("{}\n\nChanges to commit:\n{changes}", text.trim_end());
     }
-    (String::new(), text)
+    format!("{PREFACE}\n\n{text}")
 }
 
 /// 把 `template` 中的占位符换成 `values` 中的对应值。一次扫描：换入内容中的同样写法不再处理。
@@ -302,7 +294,7 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
-/// 返回发送给模型的内容：分支、最近提交的首行和将要提交的改动。
+/// 返回发给 Agent 的内容：分支、最近提交的首行和将要提交的改动。
 fn prompt(branch: Option<&str>, subjects: &[String], changes: &str) -> String {
     let mut input = String::new();
     if let Some(branch) = branch {
@@ -445,7 +437,7 @@ fn shares(sizes: &[usize], budget: usize) -> Vec<usize> {
     shares
 }
 
-/// 从模型的回答中取出提交信息：去掉外层的代码块标记和各行末尾的空白。
+/// 从 Agent 的回答中取出提交信息：去掉外层的代码块标记和各行末尾的空白。
 fn message_from(reply: &str) -> String {
     let mut text = reply.trim();
     if let Some(rest) = text.strip_prefix("```") {
@@ -457,22 +449,39 @@ fn message_from(reply: &str) -> String {
     lines.join("\n")
 }
 
-/// 返回调用模型失败的原因，以及提示中是否给出证书设置的入口：只在验证开着、失败于验证服务器
-/// 证书时给出。`curl` 以退出码 60 报告证书无法验证，7.62 以前的版本对主机名不符报告 51。
-fn describe(error: AiError, verify: bool) -> (String, bool) {
-    let certificate = verify
-        && matches!(
-            &error,
-            AiError::Send(SendError::Curl {
-                code: Some(51 | 60),
-                ..
-            })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prompt_carries_the_rules_and_the_changes() {
+        let subjects = ["feat: one".to_owned()];
+        let text = request(None, "English", Some("main"), &subjects, "+new {branch}\n");
+        assert!(text.starts_with(PREFACE));
+        assert!(text.contains("write in English"));
+        assert!(text.contains("Branch: main"));
+        assert!(text.contains("- feat: one"));
+        assert!(text.ends_with("+new {branch}\n"));
+
+        // 自定义的提示词整份代替内置的；没写 `{diff}` 时改动附在末尾。
+        let own = request(
+            Some("用中文写，分支 {branch}"),
+            "English",
+            Some("main"),
+            &[],
+            "+x",
         );
-    let message = match error {
-        AiError::Send(e) => crate::app::editor::http::send_error(&e),
-        AiError::Status(status, Some(message)) => format!("HTTP {status}: {message}"),
-        AiError::Status(status, None) => format!("HTTP {status}"),
-        AiError::Empty => t!("git-generate-empty").to_owned(),
-    };
-    (message, certificate)
+        assert!(own.starts_with(PREFACE));
+        assert!(!own.contains("You write the Git commit message"));
+        assert!(own.ends_with("用中文写，分支 main\n\nChanges to commit:\n+x"));
+    }
+
+    #[test]
+    fn code_fences_around_the_answer_are_dropped() {
+        assert_eq!(
+            message_from("```text\nfix: a  \n\nbody\n```"),
+            "fix: a\n\nbody"
+        );
+        assert_eq!(message_from(" fix: b \n"), "fix: b");
+    }
 }

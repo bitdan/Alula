@@ -205,30 +205,7 @@ impl Session {
             }
             Err(e) => {
                 self.flow.failed = backend.supports(Capability::WaitForReady);
-                let message = match winc_agent::launch::not_found(&e) {
-                    Some(missing) => match &missing.custom {
-                        Some(path) => t!(
-                            "agent-chat-path-missing",
-                            agent = backend.name(),
-                            path = path.display().to_string(),
-                            key = format!("agent.{}Path", backend.key())
-                        ),
-                        None => t!(
-                            "agent-chat-not-found",
-                            agent = backend.name(),
-                            program = missing.program.clone(),
-                            key = format!("agent.{}Path", backend.key())
-                        ),
-                    },
-                    None => {
-                        let error = e.to_string();
-                        t!(
-                            "agent-chat-start-failed",
-                            agent = backend.name(),
-                            error = error
-                        )
-                    }
-                };
+                let message = crate::app::agent::oneshot::start_error(backend, &e);
                 self.push(EntryKind::Error, message.clone());
                 Err(message)
             }

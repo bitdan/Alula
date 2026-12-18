@@ -28,13 +28,12 @@ impl App {
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
             None if setting.is_plain_text() => plain_text(&mut self.config, setting).clone(),
-            None if setting.is_ai_header() => self.ai_header_value(setting),
             None if setting.is_host_setting() => self.host_value(setting),
             None => self.font_setting(setting).clone(),
         };
         // 输入密钥和机密设置时以圆点代替明文，输入框从空白开始。
         let mut field = match setting {
-            Setting::AiApiKey | Setting::GithubToken => TextField::masked(),
+            Setting::GithubToken => TextField::masked(),
             _ if self.plugin_value_secret(setting).is_some() => TextField::masked(),
             _ if self.plugin_value_multiline(setting) => TextField::multiline(),
             _ => TextField::default(),
@@ -162,7 +161,6 @@ impl App {
             }
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
             None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
-            None if setting.is_ai_header() => self.settings_commit_ai_header(setting, value),
             None if setting.is_host_setting() => self.settings_commit_host(setting, value),
             None if setting.is_plain_text() => {
                 self.settings.editing = None;
@@ -227,18 +225,13 @@ impl App {
     }
 }
 
-/// 返回照原样保存的一项文本设置在配置中的值：调用模型的接口地址、模型名、推理强度或密钥
-/// （见 [`Setting::is_ai_text`]），粘贴图片的目录、文件名（见 [`Setting::is_markdown_image`]），
-/// 或终端的启动目录。
+/// 返回照原样保存的一项文本设置（见 [`Setting::is_plain_text`]）在配置中的值：粘贴图片的目录、
+/// 文件名，单词分隔符，或终端的启动目录。
 fn plain_text(config: &mut Config, setting: Setting) -> &mut Option<String> {
     match setting {
-        Setting::AiBaseUrl => &mut config.ai_base_url,
-        Setting::AiModel => &mut config.ai_model,
-        Setting::AiReasoningEffort => &mut config.ai_reasoning_effort,
         Setting::MarkdownImageFolder => &mut config.markdown_image_folder,
         Setting::MarkdownImageName => &mut config.markdown_image_name,
-        Setting::TerminalStartFolder => &mut config.terminal_start_folder,
         Setting::WordSeparators => &mut config.word_separators,
-        _ => &mut config.ai_api_key,
+        _ => &mut config.terminal_start_folder,
     }
 }

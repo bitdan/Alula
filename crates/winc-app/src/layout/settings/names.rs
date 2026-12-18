@@ -177,13 +177,6 @@ impl Setting {
             S::GitPullMode => "git.pull",
             S::GitPath => "git.path",
             S::GitGenerateCommitMessage => "git.generateCommitMessage",
-            S::AiBaseUrl => "ai.baseUrl",
-            S::AiApiKey => "ai.apiKey",
-            S::AiProtocol => "ai.protocol",
-            S::AiModel => "ai.model",
-            S::AiReasoningEffort => "ai.reasoningEffort",
-            S::AiTimeout => "ai.timeout",
-            S::AiVerifyCertificate => "ai.verifyCertificate",
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
             S::LspModule => "lsp.enabled",
@@ -203,8 +196,6 @@ impl Setting {
             | S::AddLanguage
             | S::AddLspLanguage
             | S::LspCommand(..) => return None,
-            // 各请求头合在 `ai.headers` 一项中，清空值即移除这一项。
-            S::AiHeader(_) | S::AddAiHeader => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
@@ -246,7 +237,7 @@ impl Setting {
             // 令牌保存在系统凭据存储中，不写入配置文件。
             S::GithubToken => return None,
             // 提示词保存在单独的文件中。
-            S::AiCommitPrompt => return None,
+            S::GitCommitPrompt => return None,
         })
     }
 
@@ -387,8 +378,6 @@ impl Setting {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
             Setting::VimKey(c) => ctrl_label(c),
-            Setting::AiHeader(name) => name,
-            Setting::AddAiHeader => t!("settings-ai-add-header"),
             Setting::AddLanguage | Setting::AddFixLanguage | Setting::AddLspLanguage => {
                 t!("settings-add-language")
             }
@@ -440,7 +429,6 @@ impl Setting {
             Setting::GitPullMode => t!("settings-git-pull"),
             Setting::GitPath => t!("settings-git-path"),
             Setting::GitGenerateCommitMessage => t!("settings-git-generate-commit-message"),
-            Setting::AiBaseUrl => t!("settings-ai-base-url"),
             Setting::PluginsModule => t!("settings-plugins-module"),
             Setting::InstallPlugin => t!("settings-plugin-install"),
             Setting::PluginSearch => t!("settings-plugin-search"),
@@ -478,13 +466,7 @@ impl Setting {
                 t!("settings-plugin-community-title")
             }
             Setting::CommunityPlugin(_) => t!("settings-plugin-community-title"),
-            Setting::AiApiKey => t!("settings-ai-api-key"),
-            Setting::AiProtocol => t!("settings-ai-protocol"),
-            Setting::AiModel => t!("settings-ai-model"),
-            Setting::AiReasoningEffort => t!("settings-ai-effort"),
-            Setting::AiCommitPrompt => t!("settings-ai-commit-prompt"),
-            Setting::AiTimeout => t!("settings-ai-timeout"),
-            Setting::AiVerifyCertificate => t!("settings-ai-verify-certificate"),
+            Setting::GitCommitPrompt => t!("settings-git-commit-prompt"),
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),

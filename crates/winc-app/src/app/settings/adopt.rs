@@ -197,9 +197,6 @@ impl App {
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
         }
-        if old.ai_headers != self.config.ai_headers {
-            self.refresh_ai_header_rows();
-        }
         if old.remote_hosts != self.config.remote_hosts {
             self.refresh_host_rows();
         }

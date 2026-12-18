@@ -678,7 +678,7 @@ impl App {
             Setting::SaveTheme => return self.save_theme_import(false),
             Setting::ReplaceTheme => return self.save_theme_import(true),
             Setting::CancelTheme => return self.cancel_theme_import(),
-            Setting::AddAiHeader | Setting::AddRemoteEnv | Setting::AddHostEnv => {
+            Setting::AddRemoteEnv | Setting::AddHostEnv => {
                 return self.settings_start_editing(setting);
             }
             Setting::AddLanguage => (
@@ -702,8 +702,7 @@ impl App {
             | Setting::StartupView
             | Setting::CopyPathSeparator
             | Setting::CopyRelativePathSeparator
-            | Setting::AiProtocol
-            | Setting::AiCommitPrompt
+            | Setting::GitCommitPrompt
             | Setting::DropFolder
             | Setting::TreeSortOrder
             | Setting::FindInFiles
@@ -741,7 +740,6 @@ impl App {
                     Setting::CopyPathSeparator | Setting::CopyRelativePathSeparator => {
                         MenuTarget::PathSeparator(setting)
                     }
-                    Setting::AiProtocol => MenuTarget::AiProtocol,
                     Setting::GitLogPlacement => MenuTarget::LogPlacement,
                     Setting::DropFolder => MenuTarget::DropFolder,
                     Setting::TreeSortOrder => MenuTarget::TreeSortOrder,
@@ -753,7 +751,7 @@ impl App {
                     Setting::SmoothCaret => MenuTarget::SmoothCaret,
                     Setting::Zoom => MenuTarget::Zoom,
                     Setting::BackgroundImage => MenuTarget::BackgroundImage,
-                    Setting::AiCommitPrompt => MenuTarget::CommitPrompt,
+                    Setting::GitCommitPrompt => MenuTarget::CommitPrompt,
                     Setting::BackgroundFit => MenuTarget::BackgroundFit,
                     Setting::TextWidth => MenuTarget::TextWidth,
                     Setting::SplitPreviewPosition => MenuTarget::SplitPreviewPosition,

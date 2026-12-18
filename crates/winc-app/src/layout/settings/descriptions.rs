@@ -179,15 +179,8 @@ impl Setting {
             Setting::GitGenerateCommitMessage => {
                 Some(t!("settings-git-generate-commit-message-desc"))
             }
-            Setting::AiBaseUrl => Some(t!("settings-ai-base-url-desc")),
-            Setting::AiApiKey => Some(t!("settings-ai-api-key-desc")),
-            Setting::AiProtocol => Some(t!("settings-ai-protocol-desc")),
-            Setting::AiModel => Some(t!("settings-ai-model-desc")),
-            Setting::AiReasoningEffort => Some(t!("settings-ai-effort-desc")),
-            Setting::AiCommitPrompt => Some(t!("settings-ai-commit-prompt-desc")),
-            Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
+            Setting::GitCommitPrompt => Some(t!("settings-git-commit-prompt-desc")),
             Setting::TerminalStartFolder => Some(t!("settings-terminal-start-folder-desc")),
-            Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),

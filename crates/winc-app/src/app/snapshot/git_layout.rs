@@ -54,3 +54,81 @@ fn staging_groups_partition_index_and_worktree_changes() {
 
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// 提交信息由 Agent 生成：开关和提示词都在 Git 页，Agent 模块关着时只提示，不启动 Agent。
+#[test]
+fn commit_messages_come_from_the_agent_and_are_set_up_on_the_git_page() {
+    use crate::layout::SettingsPage;
+
+    for setting in [Setting::GitGenerateCommitMessage, Setting::GitCommitPrompt] {
+        assert_eq!(setting.page(), SettingsPage::Git);
+    }
+    let folder = sample_folder("git-generate-agent-off");
+    let mut app = app_with(&folder, false);
+    app.git.root = app.editor.root().map(Path::to_path_buf);
+    app.config.git_generate_commit_message = Some(true);
+    app.config.agent_enabled = Some(false);
+    app.generate_commit_message();
+    assert!(!app.git.commit.generating.running());
+    assert!(app.agent_one_shot().is_none());
+    app.config.agent_enabled = Some(true);
+    assert!(app.agent_one_shot().is_some());
+
+    app.open_settings_local(crate::winc::SettingsTarget::Setting(
+        Setting::GitCommitPrompt,
+    ));
+    super::shoot_if_asked(&mut app, "settings-git-commit-message");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// 真的让本机的 Claude 写一次提交信息；需要装好 Git 和 Claude 并登录：
+/// `cargo test -p winc-app generate_live -- --ignored --nocapture`。
+#[test]
+#[ignore = "需要本机装好并登录的 Claude"]
+fn generate_live() {
+    let folder = sample_folder("git-generate-live");
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&folder)
+            .status();
+        assert!(status.unwrap().success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "feat(base): 初始化示例项目"]);
+    std::fs::write(
+        folder.join("retry.rs"),
+        "/// 失败时最多重试三次。\npub const RETRIES: u32 = 3;\n",
+    )
+    .unwrap();
+    git(&["add", "."]);
+
+    let mut app = app_with(&folder, false);
+    app.config.git_generate_commit_message = Some(true);
+    app.config.agent_enabled = Some(true);
+    // 测试里的 `PATH` 默认是隔离的，这里要用本机的 Git。
+    let vars = std::env::vars_os().collect();
+    app.format.formatter = winc_editor::format::Formatter::with_vars(vars);
+    app.settings_toggle(Setting::GitModule);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(50);
+    assert!(
+        app.git.status.is_some(),
+        "没有读到仓库状态：{:?} {:?}",
+        app.git.root,
+        app.git.problem
+    );
+    app.run_action(crate::keymap::Action::ShowCommit);
+    app.generate_commit_message();
+    assert!(app.git.commit.generating.running() || !app.git.commit.message.text().is_empty());
+    while app.git.commit.generating.running() && std::time::Instant::now() < deadline {
+        app.poll_commit();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let message = app.git.commit.message.text().to_owned();
+    eprintln!("{message}");
+    assert!(message.contains("重试"), "{message}");
+    super::shoot_if_asked(&mut app, "commit-generated");
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -28,8 +28,6 @@ pub enum SettingsPage {
     Terminal,
     /// 远程：SSH 远程的选项；模块关闭时不列出。
     Remote,
-    /// AI：模型服务的地址、密钥、接口协议、调用的模型和超时时间。
-    Ai,
     /// 模块：可选模块的开关。
     Modules,
     /// 快捷键：只列出键位，不含设置项，整页由 [`KeysLayout`] 单独布局。
@@ -51,7 +49,7 @@ pub struct Modules {
 
 impl SettingsPage {
     /// 全部分类，顺序与分类栏从上到下的顺序一致。
-    pub const ALL: [SettingsPage; 15] = [
+    pub const ALL: [SettingsPage; 14] = [
         SettingsPage::General,
         SettingsPage::Appearance,
         SettingsPage::Editor,
@@ -63,7 +61,6 @@ impl SettingsPage {
         SettingsPage::Terminal,
         SettingsPage::Remote,
         SettingsPage::Plugins,
-        SettingsPage::Ai,
         SettingsPage::Modules,
         SettingsPage::Keys,
         SettingsPage::About,
@@ -95,7 +92,6 @@ impl SettingsPage {
             SettingsPage::Git => t!("settings-page-git"),
             SettingsPage::Terminal => t!("settings-page-terminal"),
             SettingsPage::Remote => t!("settings-page-remote"),
-            SettingsPage::Ai => t!("settings-page-ai"),
             SettingsPage::Modules => t!("settings-page-modules"),
             SettingsPage::Keys => t!("settings-page-keys"),
             SettingsPage::About => t!("settings-page-about"),
@@ -436,6 +432,10 @@ impl SettingsPage {
                         ],
                     ),
                     group(
+                        t!("settings-group-git-commit-message"),
+                        vec![S::GitGenerateCommitMessage, S::GitCommitPrompt],
+                    ),
+                    group(
                         t!("settings-group-diff"),
                         vec![
                             S::GitCombinedDiff,
@@ -466,32 +466,6 @@ impl SettingsPage {
                     groups.push(group(t!("settings-group-git-trusted"), rows));
                 }
                 groups
-            }
-            SettingsPage::Ai => {
-                let headers = listed.ai_headers.iter().map(|&name| S::AiHeader(name));
-                vec![
-                    group(
-                        t!("settings-group-features"),
-                        vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
-                    ),
-                    group(
-                        t!("settings-group-api"),
-                        vec![
-                            S::AiBaseUrl,
-                            S::AiApiKey,
-                            S::AiProtocol,
-                            S::AiModel,
-                            S::AiReasoningEffort,
-                            S::AiTimeout,
-                            S::AiVerifyCertificate,
-                        ],
-                    ),
-                    // 与语言服务器页相同：没有请求头时只有「添加请求头…」。
-                    group(
-                        t!("settings-group-ai-headers"),
-                        headers.chain([S::AddAiHeader]).collect(),
-                    ),
-                ]
             }
             SettingsPage::Remote => {
                 let remote_env = listed.remote_env.iter().map(|&name| S::RemoteEnv(name));
@@ -773,17 +747,7 @@ impl Setting {
             | S::GitTrustAllRepositories
             | S::GitTrustedRepo(_)
             | S::GitClearTrustedRepos => SettingsPage::Git,
-            S::GitGenerateCommitMessage
-            | S::AiBaseUrl
-            | S::AiApiKey
-            | S::AiProtocol
-            | S::AiModel
-            | S::AiReasoningEffort
-            | S::AiCommitPrompt
-            | S::AiTimeout
-            | S::AiVerifyCertificate
-            | S::AiHeader(_)
-            | S::AddAiHeader => SettingsPage::Ai,
+            S::GitGenerateCommitMessage | S::GitCommitPrompt => SettingsPage::Git,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::InstallPlugin
