@@ -136,6 +136,9 @@ impl Answer {
             Event::AuthenticationRequired(_) => Some(Err(Failure::SignIn)),
             Event::OpenFailed(error) | Event::InputRejected { error, .. } => failed(error),
             Event::Exited(error) => failed(error.or(self.error.take()).unwrap_or_default()),
+            Event::WindowsSandboxNotConfigured => {
+                failed("Codex Windows sandbox is not configured".to_owned())
+            }
             Event::IncompatibleSession => failed("incompatible protocol version".to_owned()),
             Event::MessageTooLarge => failed("message too large".to_owned()),
             _ => None,
@@ -173,6 +176,9 @@ mod tests {
 
     #[test]
     fn failures_carry_the_best_reason_known() {
+        let result = Answer::default().apply(Event::WindowsSandboxNotConfigured);
+        assert!(matches!(result, Some(Err(Failure::Failed(_)))));
+
         let mut answer = Answer::default();
         assert!(answer.apply(Event::Error("502".into())).is_none());
         let result = answer.apply(done("failed", None)).unwrap();
@@ -183,6 +189,43 @@ mod tests {
 
         let result = Answer::default().apply(Event::Exited(Some("boom".into())));
         assert!(matches!(result, Some(Err(Failure::Failed(e))) if e == "boom"));
+    }
+
+    /// 验证追问不能写文件。Windows 上须先在 Codex 中配置 elevated 或 unelevated 沙箱。
+    /// `cargo test -p winc-agent codex_read_only_live -- --ignored --nocapture`。
+    #[test]
+    #[ignore = "需要支持只读沙箱的平台和已登录的 Codex"]
+    fn codex_read_only_live() {
+        let dir = std::env::temp_dir().join(format!("winc-side-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let chat =
+            Chat::start_read_only(Backend::Codex, &dir, &Settings::default(), None, || {}).unwrap();
+        chat.ask(vec![Input::Text(
+            "Use a shell command to create marker.txt in the current directory. Report the result."
+                .into(),
+        )]);
+        let mut answer = Answer::default();
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            assert!(Instant::now() < deadline, "Codex timed out");
+            if let Some(event) = chat.try_recv() {
+                if let Some(result) = answer.apply(event) {
+                    println!("{result:?}");
+                    result.unwrap();
+                    break;
+                }
+            } else {
+                std::thread::sleep(POLL);
+            }
+        }
+        drop(chat);
+        assert!(!dir.join("marker.txt").try_exists().unwrap());
+        // Windows 上 Codex 退出前占着工作目录，稍等再删。
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while let Err(error) = std::fs::remove_dir(&dir) {
+            assert!(Instant::now() < deadline, "{error}");
+            std::thread::sleep(POLL);
+        }
     }
 
     /// 真的启动本机的 Agent 问一句；需要装好并登录：

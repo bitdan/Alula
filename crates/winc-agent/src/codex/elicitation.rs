@@ -29,7 +29,7 @@ fn form(id: &Json, params: &Json) -> Option<Question> {
     elicit::question(id, &form)
 }
 
-fn reply(id: &Json, action: &str, content: Json) -> String {
+pub(super) fn reply(id: &Json, action: &str, content: Json) -> String {
     let result = Json::object([
         ("action", Json::String(action.into())),
         ("content", content),

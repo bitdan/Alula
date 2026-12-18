@@ -364,6 +364,8 @@ pub enum Event {
     TurnStarted,
     /// 进程仍在但会话建立失败。调用方应释放这个连接，再重试或新建。
     OpenFailed(String),
+    /// Codex 未配置 Windows 沙箱，无法建立只读追问会话。
+    WindowsSandboxNotConfigured,
     /// 服务端明确拒绝了这条输入，交给界面保存，避免自动重发。
     InputRejected {
         /// 送出的完整输入，含附件。
@@ -576,6 +578,10 @@ pub(crate) trait Protocol: Send {
     fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {
         self.opening(cwd, None)
     }
+    /// 只读追问。Claude 通过启动参数限制工具。
+    fn opening_read_only(&mut self, cwd: &Path) -> Vec<String> {
+        self.opening(cwd, None)
+    }
     /// 代替 [`Protocol::opening`]：只握手，列出目录 `cwd` 下的历史会话，不建立会话（见
     /// [`crate::sessions`]）。不经 Agent 进程的（Claude 读文件）返回空。
     fn listing(&mut self, _cwd: &Path) -> Vec<String> {
@@ -719,8 +725,9 @@ impl Chat {
         Self::spawn(backend, cwd, &settings, None, &args, program, open, wake)
     }
 
-    /// 在目录 `cwd` 启动一个只读的会话：Agent 只能读文件、查找，不能改文件、运行命令，也不留会话
-    /// 记录。其余同 [`Chat::start`]。
+    /// 在目录 `cwd` 启动不留记录的只读追问。Claude 只给读取和查找工具，Codex 在只读沙箱中运行命令。
+    /// Windows 上若 Codex 未配置原生沙箱，会收到 [`Event::WindowsSandboxNotConfigured`]，
+    /// 不会建立线程或发送问题。其余同 [`Chat::start`]。
     ///
     /// # Errors
     ///
@@ -732,11 +739,22 @@ impl Chat {
         program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        if backend != Backend::Claude {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
-        let args = crate::claude::read_only_args();
-        let open = |protocol: &mut dyn Protocol| protocol.opening(cwd, None);
+        let args = match backend {
+            Backend::Claude => crate::claude::read_only_args(),
+            Backend::Codex if backend.supports(Capability::ReadOnlySession) => {
+                vec![
+                    "app-server",
+                    "--disable",
+                    "apps",
+                    "--disable",
+                    "plugins",
+                    "-c",
+                    "web_search=disabled",
+                ]
+            }
+            _ => return Err(io::ErrorKind::Unsupported.into()),
+        };
+        let open = |protocol: &mut dyn Protocol| protocol.opening_read_only(cwd);
         Self::spawn(backend, cwd, settings, None, &args, program, open, wake)
     }
 
@@ -1104,20 +1122,26 @@ mod tests {
     use super::unpatch;
 
     #[test]
-    fn a_read_only_session_has_no_way_to_write_or_run_commands() {
+    fn a_read_only_claude_session_has_no_way_to_write_or_run_commands() {
         let args = crate::claude::read_only_args();
         let tools = args.iter().position(|a| *a == "--tools").unwrap();
         assert_eq!(args[tools + 1], "Read,Grep,Glob");
         assert!(args.contains(&"--strict-mcp-config"));
         assert!(args.contains(&"--no-session-persistence"));
         assert!(!args.iter().any(|a| a.contains("skip-permissions")));
-        // 别的 Agent 没有可靠的只读方式：不启动。
-        for backend in [super::Backend::Codex, super::Backend::Antigravity] {
+    }
+
+    #[test]
+    fn unsupported_read_only_sessions_never_start() {
+        fn check(backend: super::Backend) {
             let dir = std::env::temp_dir();
             let settings = super::Settings::default();
             let started = super::Chat::start_read_only(backend, &dir, &settings, None, || {});
             assert_eq!(started.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
         }
+        check(super::Backend::Antigravity);
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        check(super::Backend::Codex);
     }
 
     #[test]

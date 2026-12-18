@@ -63,6 +63,22 @@ impl Session {
                 .push(error(-32600.0, "Invalid or duplicate request id".into()));
             return;
         }
+        if self.read_only {
+            out.send.push(match method {
+                "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                    decision(id, Decision::Deny)
+                }
+                "item/permissions/requestApproval" => permission_reply(id, None),
+                "mcpServer/elicitation/request" => {
+                    super::elicitation::reply(id, "decline", Json::Null)
+                }
+                _ => error(
+                    -32601.0,
+                    format!("Unsupported in read-only session: {method}"),
+                ),
+            });
+            return;
+        }
         if method == "mcpServer/elicitation/request" {
             self.elicit(id, params, out);
             return;

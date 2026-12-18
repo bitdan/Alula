@@ -1,13 +1,13 @@
 //! 「追问」：对着差异里选中的代码提问。
 //!
 //! 问题不进正在干活的主会话，而是发到另一段会话里（[`Session::side`]），每个窗口一段，接着问的
-//! 排队。它是只读的：Claude 启动时只给读文件和查找的工具，不接 MCP，审批一律自动拒绝；也不进
-//! 会话记录和任务总览。
+//! 排队。它是只读的：Claude 限制工具，Codex 用只读沙箱。追问不接 MCP，审批一律自动拒绝，也不进
+//! 会话记录和任务总览。Windows 上若 Codex 未配置原生沙箱，追问会在发送问题前停止。
 //!
 //! 问了以后聊天面板换成显示追问，主会话停放到 [`AgentHub`] 接着跑，草稿也在；「返回差异」换回
 //! 主会话。「用到主会话」把这一问一答作为附件带过去。
 
-use winc_agent::chat::{Approval, Backend, Input, Question};
+use winc_agent::chat::{Approval, Capability, Input, Question};
 use winc_editor::DocumentId;
 use winc_i18n::t;
 
@@ -87,10 +87,15 @@ impl App {
             self.flash(t!("agent-chat-disabled"));
             return;
         }
-        // 只有 Claude 有可靠的只读方式。
-        if !self.agent.chat.side && self.agent.chat.backend != Backend::Claude {
+        if !self.agent.chat.side
+            && !self
+                .agent
+                .chat
+                .backend
+                .supports(Capability::ReadOnlySession)
+        {
             let agent = self.agent.chat.backend.name();
-            self.flash(t!("agent-side-claude-only", agent = agent));
+            self.flash(t!("agent-side-unsupported", agent = agent));
             return;
         }
         match self.review_quote() {
@@ -137,13 +142,15 @@ impl App {
         }
         let parked = (self.agent.review.side.id)
             .and_then(|id| self.link.shared.agents.borrow_mut().take_id(id));
-        let next = parked.unwrap_or_else(|| {
-            let mut next = self.agent.chat.fresh();
-            next.side = true;
-            next.restore = Restore::Nothing;
-            next.dir = self.agent_cwd();
-            next
-        });
+        let next = parked
+            .filter(|s| s.backend == self.agent.chat.backend)
+            .unwrap_or_else(|| {
+                let mut next = self.agent.chat.fresh();
+                next.side = true;
+                next.restore = Restore::Nothing;
+                next.dir = self.agent_cwd();
+                next
+            });
         self.agent.review.side.id = Some(next.id);
         let main = self.swap_agent_session(next);
         self.agent.review.side.main = Some(main.id);

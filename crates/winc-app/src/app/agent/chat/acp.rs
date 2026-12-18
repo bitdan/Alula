@@ -76,7 +76,7 @@ impl Session {
     }
 
     pub(crate) fn offers(&self, kind: MenuKind) -> bool {
-        // 追问固定用只读的 Claude。
+        // 追问不切换 Agent 和只读模式。
         if self.side && matches!(kind, MenuKind::Agent | MenuKind::Mode) {
             return false;
         }
