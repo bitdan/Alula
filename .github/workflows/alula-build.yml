@@ -130,8 +130,11 @@ jobs:
           key: ${{ matrix.arch }}
       - name: Compile
         run: cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+      # rust-cache 恢复的 target/sparkle 里，Sparkle.framework 的符号链接已损坏，codesign 判定格式
+      # 无效；删掉解压出的目录，由 xtask 从校验过的压缩包重新解压。
       - name: Bundle app and DMG
         run: |
+          rm -rf target/sparkle/*/x
           cargo xtask app --target "$TARGET" --no-build
           version="$(cat VERSION)"
           mkdir -p dist
