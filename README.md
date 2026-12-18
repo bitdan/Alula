@@ -5,7 +5,7 @@
 <h1 align="center">Alula</h1>
 
 <p align="center">
-  Fast. Fluid. Flexible. An editor where Claude Code and Codex work beside you.
+  Fast. Fluid. Flexible. An editor where Claude Code, Codex and Antigravity work beside you.
 </p>
 
 <p align="center">
@@ -40,16 +40,17 @@ An alula is the small group of feathers at the front edge of a bird’s wing tha
 
 ## What Alula adds
 
-The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. You need the [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex) command-line program, installed and signed in; accounts and costs are handled by those services.
+The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. You need the command-line program of the agent you want to use, installed and signed in: [Claude Code](https://claude.com/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`) or [Antigravity](https://antigravity.google/) (`agy`); accounts and costs are handled by those services.
 
 | Area | Capabilities |
 | --- | --- |
-| Chat panel | Talk to Claude or Codex beside the editor (`Ctrl+Alt+I`, `⌥⌘I` on macOS); choose the model, effort and permission mode, and attach selected code, files and images |
+| Chat panel | Talk to Claude, Codex or Antigravity beside the editor (`Ctrl+Alt+I`, `⌥⌘I` on macOS); choose the model, effort and permission mode, and attach selected code, files and images |
 | Approval and review | Allow or deny commands and edits in the panel; open the diff of each file, and keep or discard changes one by one or all at once |
 | Several sessions | Keep more than one session per folder; they go on running when you switch folders or start another |
 | Tasks view | The agent sessions of all windows in one list, showing which are running, waiting for you, or failed |
 | Worktree tasks | Let an agent work in its own Git worktree and branch, leaving your main folder alone; compare with the base branch, and run a project setup command first |
-| Switch agents | Hand a session from Claude to Codex or back, with its conversation history |
+| Switch agents | Hand a session from Claude to Codex or back, with its conversation history (except the thinking); not available for Antigravity yet |
+| Usage and limits | See the input and output tokens of each turn, and the Claude and Codex limits in the status bar; when a limit is used up, you can choose to continue automatically after it resets |
 | Terminal link | `claude` running in the built-in terminal connects to the window: it sees your selection, and its edits open as diffs |
 | Activity bar | An optional vertical bar for files, search, commit, the agent and the terminal |
 
@@ -61,12 +62,30 @@ Multiple cursors and Vim mode, syntax highlighting, language servers, external f
 
 Existing Winc plugins, `.winc/` project settings and `.winc-project` files keep working.
 
+## Download
+
+Get a package from [Releases](https://github.com/bitdan/Alula/releases). Every platform has x64 and arm64 versions:
+
+| System | Packages |
+| --- | --- |
+| Windows | `setup.exe`, `.msi`, or `portable.zip`, which needs no installation |
+| macOS | `.dmg` (`arm64` for Apple silicon, `x64` for Intel) |
+| Linux | `.deb` or `.tar.gz`; needs glibc 2.28 or newer |
+
+The packages are not code-signed, so the system blocks them the first time:
+
+- **Windows**: in the SmartScreen prompt, choose More info → Run anyway.
+- **macOS**: go to System Settings → Privacy & Security and click Open Anyway.
+
+You can check your download against `SHA256SUMS` on the same page.
+
 ## Status
 
-Alula is at an early stage and has **no packages yet**; for now, build it from source.
+Alula is at an early stage:
 
-- It is developed and used mainly on Windows 10. It has not been verified on macOS or Linux.
-- In-app updates are off, and there is no download source yet for the server program that SSH remote needs.
+- It is developed and used mainly on Windows 10. The macOS and Linux packages are built by CI and have not been proven in daily use.
+- There are no in-app updates; get new versions from [Releases](https://github.com/bitdan/Alula/releases).
+- SSH remote does not work in `0.3.601-1`. Later versions download the server program it needs from Releases when connecting; this has not been tested much yet.
 
 ## Build from source
 
@@ -113,7 +132,7 @@ The internal crates keep their `winc-*` names to make merging from upstream easi
 
 | Location | Contents |
 | --- | --- |
-| `crates/winc-agent` | Communication with Claude Code and Codex, and converting sessions between them |
+| `crates/winc-agent` | Communication with Claude Code, Codex and Antigravity, and converting sessions between them |
 | `crates/winc-app/src/app/agent` | The chat panel, the tasks view and worktree tasks |
 | `crates/winc-version/src/product.rs` | The product name, command name and links |
 
