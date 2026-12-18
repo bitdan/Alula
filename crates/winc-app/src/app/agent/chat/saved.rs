@@ -4,13 +4,14 @@
 //! 存在状态文件 `state.json` 旁边的 `agent-chat.json`（本机的路径，不随账户漫游）。读不出来就当
 //! 没有：用 Agent 自己的默认。
 //!
-//! 会话的记录：一个目录可以有几段，都列在面板顶栏的会话菜单里，点了续上。打开一个目录、又没有
+//! 会话的记录：一个目录可以有几段，都列在侧栏的「会话」视图里，点了续上。打开一个目录、又没有
 //! 停放着的会话时，自动续上这个目录最近的一段（Agent 是现在选的那个时）。对话内容不另存，续上时
 //! 由 Agent 从它自己的会话文件里读。
 //!
 //! 旧版每个目录只记一段（`last`），读进来时转成记录；写的时候只写新的格式。
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use winc_agent::chat::{Backend, Settings};
 use winc_config::Json;
@@ -31,6 +32,14 @@ thread_local! {
     static TEST_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
+/// 本进程改过几次记录。
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// 记录改过几次：没变时不用重新读。
+pub(super) fn version() -> u64 {
+    CHANGES.load(Ordering::Relaxed)
+}
+
 /// 存放的文件。
 #[cfg(not(test))]
 fn file() -> Option<PathBuf> {
@@ -47,6 +56,7 @@ fn file() -> Option<PathBuf> {
 #[cfg(test)]
 pub(crate) fn use_file_for_test(path: Option<PathBuf>) {
     TEST_FILE.with(|f| *f.borrow_mut() = path);
+    CHANGES.fetch_add(1, Ordering::Relaxed);
 }
 
 fn key(backend: Backend) -> &'static str {
@@ -201,6 +211,7 @@ impl Saved {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(path, self.to_json().compact());
+        CHANGES.fetch_add(1, Ordering::Relaxed);
     }
 
     /// 目录 `dir` 的会话，最近用过的在前。
@@ -208,15 +219,20 @@ impl Saved {
         self.sessions.iter().filter(move |r| r.dir == dir)
     }
 
-    /// 记下 `record`，放到最前；它接替了会话 `replaces` 时一起去掉那一条。标题空着时沿用原来的。
+    /// 记下 `record`，放到最前；它接替了会话 `replaces` 时一起去掉那一条。标题空着、不知道是
+    /// 哪个工作树任务时沿用原来的。
     fn put(&mut self, mut record: Record, replaces: Option<&str>) {
         let same = |r: &Record, id: &str| r.backend == record.backend && r.session == id;
         let old = (self.sessions.iter())
             .position(|r| same(r, &record.session) || replaces.is_some_and(|id| same(r, id)));
-        if let Some(old) = old.map(|at| self.sessions.remove(at))
-            && record.title.is_empty()
-        {
-            record.title = old.title;
+        if let Some(old) = old.map(|at| self.sessions.remove(at)) {
+            if record.title.is_empty() {
+                record.title = old.title;
+            }
+            // 续上的工作树任务不带着 `task`。
+            if record.task.is_none() && record.dir == old.dir {
+                record.task = old.task;
+            }
         }
         self.sessions
             .retain(|r| !(same(r, &record.session) || replaces.is_some_and(|id| same(r, id))));

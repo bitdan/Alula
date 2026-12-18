@@ -160,7 +160,6 @@ fn claude_panel_expands_scrolls_and_blocks_compaction_while_busy() {
     ));
     paint(&mut app);
     assert!(app.agent.view.context.scroll.get() > 0.0);
-    assert_eq!(app.agent.view.picker.scroll.get(), 0.0);
     assert!(app.agent.view.follow);
 }
 

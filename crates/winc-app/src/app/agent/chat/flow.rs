@@ -414,7 +414,7 @@ mod tests {
             .set_text("do not send to a different thread");
         app.agent_chat_event(Event::OpenFailed("not found".into()));
         let anchor = cpui_render::Rect::new(0.0, 0.0, 1.0, 1.0);
-        app.toggle_agent_menu(super::super::MenuKind::Sessions, anchor);
+        app.toggle_agent_menu(super::super::MenuKind::Agent, anchor);
         assert!(app.agent.view.menu.is_some());
         assert_eq!(app.agent.chat.flow.resume.as_deref(), Some("gone"));
         assert!(app.agent.chat.flow.failed);

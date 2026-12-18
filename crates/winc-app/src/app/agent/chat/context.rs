@@ -40,6 +40,18 @@ impl App {
         }
     }
 
+    /// 上下文面板上滚动了 `dy`；鼠标不在开着的面板上时返回假。
+    pub(super) fn scroll_context_panel(&mut self, (x, y): (f32, f32), dy: f32) -> bool {
+        let over = (self.agent.view.hits.iter())
+            .any(|(rect, hit)| *hit == super::ChatHit::MenuBody && rect.contains(x, y));
+        if over {
+            let scroll = &self.agent.view.context.scroll;
+            scroll.set((scroll.get() + dy).max(0.0));
+            self.request_redraw();
+        }
+        over
+    }
+
     /// 「更多」和上下文面板共用。按下时再检查一次，避免绘制之后刚好开始了新一轮。
     pub(super) fn compact_agent_chat(&mut self) {
         let chat = &self.agent.chat;

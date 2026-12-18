@@ -1,9 +1,12 @@
-//! 「任务」视图的右键菜单：打开、在新窗口打开、重命名、停止回答、与基准分支比较、移除任务。
+//! 「会话」视图里开着的会话的右键菜单：打开、在新窗口打开、重命名、停止回答、与基准分支比较、移除。
+//! 只有记录的会话的菜单见 `chat::records`。
 //!
 //! 比较（只对工作树任务）用 Git 日志的分支比较，它只看自己窗口的仓库，所以先打开工作树的窗口，等
 //! 那里的 Git 状态读好了再比。它只比较已提交的内容，有没提交的改动时说一声。
 //!
-//! 移除任务（只对工作树任务）：会话在回答或等你处理时先要停下。然后结束 Agent 的进程（它的工作
+//! 普通会话移除时只从列表里去掉：结束进程、删掉记录。正在看的、没做完的先留着。
+//!
+//! 移除工作树任务：会话在回答或等你处理时先要停下。然后结束 Agent 的进程（它的工作
 //! 目录在工作树里，Windows 上占着目录就移不走），走位置选择器「移除工作树」的同一套流程：工作树在
 //! 别的窗口开着时先请用户关掉，检查没提交的改动和没合并的提交，确认后目录移到废纸篓。工作树没了
 //! 以后，会话从总览里去掉、记录删掉，不能再续（`Winc::settle_agents` 每次看一眼目录还在不在）。
@@ -13,7 +16,8 @@ use std::time::{Duration, Instant};
 
 use winc_i18n::t;
 
-use super::{TaskAction, TaskHit, TaskRow, TaskState};
+use super::{Line, TaskAction, TaskHit, TaskRow, TaskState};
+use crate::app::agent::chat::records::SessionTarget;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, NoticeKind};
 
@@ -31,7 +35,10 @@ pub enum TaskCommand {
     Rename,
     Stop,
     Compare,
+    /// 连同工作树一起移除。
     Remove,
+    /// 普通会话从列表里去掉。
+    Forget,
 }
 
 impl TaskCommand {
@@ -43,6 +50,7 @@ impl TaskCommand {
             TaskCommand::Stop => t!("agent-task-menu-stop"),
             TaskCommand::Compare => t!("agent-task-menu-compare"),
             TaskCommand::Remove => t!("agent-task-menu-remove"),
+            TaskCommand::Forget => t!("agent-session-menu-remove"),
         }
     }
 }
@@ -56,17 +64,30 @@ pub(crate) struct Removing {
 }
 
 impl App {
-    /// 右键点在「任务」视图里的一段会话上。
+    /// 右键点在「会话」视图里的一段会话上；标题、终端和 Agent 自己的记录没有菜单。
     pub(in crate::app) fn agent_tasks_context_target(&self, x: f32, y: f32) -> Option<MenuTarget> {
         if !self.agent_tasks_shown() {
             return None;
         }
-        (self.agent.tasks.hits.iter())
-            .find(|(rect, hit)| rect.contains(x, y) && matches!(hit, TaskHit::Session(_)))
-            .and_then(|(_, hit)| match hit {
-                TaskHit::Session(row) => Some(MenuTarget::AgentTask(row.id)),
-                _ => None,
-            })
+        let line = (self.agent.tasks.hits.iter()).find_map(|(rect, hit)| match hit {
+            TaskHit::Line(line) if rect.contains(x, y) => Some(line),
+            _ => None,
+        })?;
+        match line {
+            Line::Live(live) => {
+                let id = live.row.id;
+                (self.agent_task_by_id(id)).map(|_| MenuTarget::AgentTask(id))
+            }
+            Line::Saved(saved) => {
+                let target = SessionTarget {
+                    backend: saved.record.backend,
+                    session: saved.record.session.clone(),
+                };
+                let known = !self.agent_session_context_menu(&target).is_empty();
+                known.then_some(MenuTarget::AgentSession(target))
+            }
+            _ => None,
+        }
     }
 
     /// 总览里会话 `id` 的那一行。
@@ -98,6 +119,10 @@ impl App {
             let made = row.state != TaskState::Preparing;
             menu.push(item(TaskCommand::Compare, based && made));
             menu.push(item(TaskCommand::Remove, row.state != TaskState::Preparing));
+        } else {
+            let hub = self.link.shared.agents.borrow();
+            let parked = hub.parked().any(|s| s.id == id && !s.active());
+            menu.push(item(TaskCommand::Forget, parked));
         }
         menu
     }
@@ -136,6 +161,12 @@ impl App {
                 }
             }
             TaskCommand::Remove => self.remove_agent_task(&row),
+            TaskCommand::Forget => {
+                let mut hub = self.link.shared.agents.borrow_mut();
+                if hub.parked().any(|s| s.id == id && !s.active()) {
+                    hub.drop_task(id);
+                }
+            }
         }
         self.request_redraw();
     }
@@ -248,12 +279,12 @@ impl App {
     }
 }
 
-/// 会话的工作树没了：结束进程，删掉记录。
-pub(crate) fn archive(mut session: crate::app::agent::chat::Session) {
+/// 会话不要了：结束进程，删掉记录。
+fn archive(mut session: crate::app::agent::chat::Session) {
     if session.chat.is_some() {
         session.stop();
     }
-    if let Some(id) = &session.session {
+    if let Some(id) = session.record_id() {
         crate::app::agent::chat::forget(session.backend, id);
     }
 }
@@ -280,7 +311,7 @@ impl super::super::hub::AgentHub {
         gone.into_iter().map(|r| r.id).collect()
     }
 
-    /// 停放着的会话 `id` 的工作树没了：去掉它。
+    /// 停放着的会话 `id` 不要了（例如工作树没了）：去掉它。
     pub(crate) fn drop_task(&mut self, id: u64) {
         if let Some(at) = self.parked.iter().position(|s| s.id == id) {
             archive(self.parked.remove(at));
@@ -323,7 +354,8 @@ mod tests {
                 (TaskCommand::Open, true),
                 (TaskCommand::OpenWindow, false),
                 (TaskCommand::Rename, true),
-                (TaskCommand::Stop, false)
+                (TaskCommand::Stop, false),
+                (TaskCommand::Forget, false),
             ]
         );
         winc.app(a).agent.chat.task = Some(TaskInfo {

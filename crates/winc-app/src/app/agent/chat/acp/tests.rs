@@ -77,7 +77,9 @@ fn session_options_follow_the_server_and_do_not_offer_carry() {
         assert_eq!(items[0].detail, "Detail");
     }
     assert_eq!(chat.model_button(), "From server · From server");
-    assert_eq!(chat.more_actions(), [MoreAction::Export]);
+    chat.push(EntryKind::User, "问");
+    let more = [MoreAction::Rename, MoreAction::Export];
+    assert_eq!(chat.more_actions(), more);
     assert_eq!(chat.fresh().settings(), Settings::default());
     chat.stop();
     assert!(!chat.offers_commands());

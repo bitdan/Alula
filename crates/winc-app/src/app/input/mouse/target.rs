@@ -753,6 +753,10 @@ impl App {
                 .filter(|&h| crate::app::agent::chat::has_tip(h));
             return Target::Panel(hit.map_or(Hover::None, Hover::AgentChat));
         }
+        // 侧栏的「会话」视图：点击在 `click_panel` 里处理。
+        if let Some(hover) = self.agent_tasks_hover(x, y) {
+            return Target::Panel(hover);
+        }
         if self.terminal_contains(x, y) {
             if self
                 .terminal_tab_list()

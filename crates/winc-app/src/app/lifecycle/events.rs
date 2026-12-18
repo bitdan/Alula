@@ -608,6 +608,9 @@ impl App {
         if matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch) && !self.log_active() {
             self.focus = Focus::Editor;
         }
+        if self.focus == Focus::SessionSearch && !self.agent_sessions_open() {
+            self.focus = Focus::Editor;
+        }
         self.settle_command_popup();
     }
 

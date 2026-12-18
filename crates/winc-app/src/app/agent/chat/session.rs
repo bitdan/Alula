@@ -157,7 +157,7 @@ impl Default for Session {
 pub(crate) enum Restore {
     /// 这个目录最近的一段（Agent 是选的那个时）：窗口打开一个目录时的会话。
     Latest,
-    /// 会话菜单里选的那段。
+    /// 在会话列表里选的那段。
     Id(String),
     /// 不续：点「＋」新开的，或者已经启动过。
     Nothing,
@@ -212,11 +212,7 @@ impl Session {
     pub(crate) fn rename(&mut self, name: &str) {
         self.name = clean_name(name);
         // 选了历史会话、还没启动 Agent 时也改它的记录。
-        let restoring = match &self.restore {
-            Restore::Id(id) => Some(id.as_str()),
-            _ => None,
-        };
-        if let Some(id) = self.known_session().or(restoring) {
+        if let Some(id) = self.record_id() {
             super::saved::rename(self.backend, id, self.name.clone());
         }
     }
@@ -496,7 +492,7 @@ impl Session {
             }
             Event::Plan(plan) => self.set_plan(plan),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
-            // 会话菜单另外去读，见 `picker`。
+            // 列会话时另外去读，见 `records`。
             Event::Sessions(_) => {}
             // 对话还在时续上的会话：消息已经在对话里了。
             Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {

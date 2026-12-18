@@ -19,16 +19,15 @@ mod flow;
 pub(crate) mod fold;
 mod footer;
 mod handoff;
-mod history_search;
 mod mention;
 mod menu_keys;
 mod models;
 mod options;
 mod panel;
 mod paste;
-pub(crate) mod picker;
 mod plan;
 mod question;
+pub(crate) mod records;
 pub(crate) mod refs;
 mod resume;
 mod saved;
@@ -50,10 +49,12 @@ pub(crate) use question::Asking;
 pub(crate) use resume::limit_row_text;
 pub(crate) use saved::now as saved_now;
 pub(in crate::app::agent) use saved::saved_name;
+#[cfg(test)]
+pub(in crate::app::agent) use saved::use_file_for_test;
 pub(crate) use saved::{Record, forget, remember};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
 pub(crate) use session::{Effect, Restore, Session};
-pub(crate) use status::{AgentRun, Strip};
+pub(crate) use status::{AgentRun, Strip, ago};
 pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
 
@@ -129,6 +130,10 @@ pub(crate) enum ChatHit {
     ExecutePlan,
     /// 新对话。
     New,
+    /// 顶栏的标题：给会话改名。
+    Title,
+    /// 顶栏的钟：在侧栏的「会话」视图里找会话。
+    History,
     /// 点开或收起第几段的工具块。
     Toggle(usize),
     /// 点开或收起从第几段起折成一行的工具块。
@@ -176,9 +181,7 @@ pub(crate) enum ChatHit {
     SideUse,
     /// 「查看本轮改动」，见 `review::turn`。
     TurnDiff,
-    /// 会话菜单的「本项目 / 全部项目」，见 `picker`。
-    SessionScope,
-    /// 会话菜单上别的地方：点了没有反应。
+    /// 上下文面板上别的地方：点了没有反应。
     MenuBody,
     /// 展开或收起上下文用量的一组明细。
     ContextGroup(usize),
@@ -318,7 +321,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 在这段会话里从头开始：停下 Agent，清空对话（记录留着，会话菜单里还能续上原来的）。
+    /// 在这段会话里从头开始：停下 Agent，清空对话（记录留着，会话列表里还能续上原来的）。
     fn new_agent_chat(&mut self) {
         let chat = &mut self.agent.chat;
         chat.stop();
@@ -374,7 +377,6 @@ impl App {
                 }
             }
             ChatHit::Pick(index) => self.pick_agent_menu(index),
-            ChatHit::SessionScope => self.toggle_agent_session_scope(),
             ChatHit::MenuBody => {}
             ChatHit::ContextGroup(index) => self.toggle_context_group(index),
             ChatHit::Compact => self.compact_agent_chat(),
@@ -399,6 +401,8 @@ impl App {
             }
             ChatHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
             ChatHit::New => self.new_agent_session(),
+            ChatHit::Title => self.ask_rename_task(self.agent.chat.id),
+            ChatHit::History => self.find_agent_sessions(),
             ChatHit::Toggle(index) => self.toggle_agent_tool(index),
             ChatHit::Fold(index) => self.toggle_agent_fold(index),
             ChatHit::AutoResume => self.toggle_agent_auto_resume(),
@@ -628,7 +632,6 @@ impl App {
         if !self.agent.chat.flow.waiting.is_empty() {
             self.flush_agent_queue();
         }
-        self.refresh_agent_sessions_menu();
         self.refresh_agent_turn();
         if let Some(news) = self.agent.chat.news_since(before) {
             self.tell_agent_news(self.agent.chat.id, news);
@@ -662,7 +665,7 @@ impl App {
                 -(p.y as f32) / scale
             }
         };
-        if self.scroll_agent_menu((x, y), dy) {
+        if self.scroll_context_panel((x, y), dy) {
             return true;
         }
         // 补全列表上滚动的是列表。
@@ -723,7 +726,6 @@ impl App {
                 ChatHit::Pick(_)
                     | ChatHit::SubPick(_)
                     | ChatHit::Menu(_)
-                    | ChatHit::SessionScope
                     | ChatHit::ContextGroup(_)
                     | ChatHit::Compact
                     | ChatHit::MenuBody

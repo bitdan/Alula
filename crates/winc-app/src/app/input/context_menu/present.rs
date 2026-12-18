@@ -108,13 +108,6 @@ impl App {
             return;
         }
 
-        if self.on_agent_sessions_menu(x, y) {
-            if let Some(target) = self.agent_session_context_target(x, y) {
-                self.open_context_menu(target, (x, y));
-            }
-            return;
-        }
-
         if let Some(target) = self.agent_chat_context_target(x, y) {
             self.open_context_menu(target, (x, y));
             return;

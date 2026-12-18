@@ -158,6 +158,8 @@ pub enum Hover {
     InlineBlame(usize),
     /// Agent 聊天面板上的按钮（有提示的那些，见 `agent::chat::tips`）。
     AgentChat(crate::app::agent::chat::ChatHit),
+    /// 「会话」视图里会在别的窗口打开的一行，参数是它在上一帧可点的地方里的序号。
+    AgentElsewhere(usize),
 }
 
 impl Hover {
@@ -208,6 +210,7 @@ impl Hover {
                 )
                 | Hover::Commit(CommitTarget::Generate)
                 | Hover::SidebarButton
+                | Hover::AgentElsewhere(_)
                 | Hover::Tab(..)
                 | Hover::TabList
                 | Hover::Preview(_)

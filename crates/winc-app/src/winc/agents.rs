@@ -20,9 +20,11 @@ impl Winc {
         }
         let news = self.shared.agents.borrow_mut().poll(id);
         if news.is_some() {
-            // 开着的会话菜单里有停放着的会话的状态。
+            // 追问不在总览里，它的状态变了也要重画会话列表。
             for slot in &mut self.windows {
-                slot.app.refresh_agent_sessions_menu();
+                if slot.app.agent_tasks_shown() {
+                    slot.app.request_redraw();
+                }
             }
         }
         if let Some(news) = news.flatten()
