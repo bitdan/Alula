@@ -224,7 +224,10 @@ jobs:
           merge-multiple: true
       - name: Checksums
         working-directory: dist
+        # Windows 的产物带着 msi、nsis、portable 子目录，先把文件都移到同一层；各包名含平台，不会重名。
         run: |
+          find . -mindepth 2 -type f -exec mv -n -t . {} +
+          find . -mindepth 1 -type d -empty -delete
           ls -la
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
