@@ -4,7 +4,7 @@
 
 - **先看该提给谁**：Agent、图标栏等 Alula 特有的部分提到本仓库；编辑器的通用改进，建议先提给 [Winc](https://github.com/DEEIX-AI/Winc)，合并后我们会同步过来。
 - **较大的改动先开 Issue 商量**，小修复可以直接提交 PR。
-- **目标分支**是 `feature/agent-ide`，一个 PR 只做一件事。
+- **目标分支**是 `main`，一个 PR 只做一件事。
 - **便于合并上游**：新功能尽量写在新文件里，少动上游已有的代码，内部 crate 保留 `winc-*` 的名字。
 - **提交信息**用英文的 `type: subject`，例如 `fix: keep the cursor column after undo`。
 - 界面文字要同时加到 `zh-CN`、`en-US` 和 `zh-Hant`。
@@ -16,7 +16,7 @@
 
 - **Where to send it**: agents, the activity bar and other parts specific to Alula belong here. Please offer general editor improvements to [Winc](https://github.com/DEEIX-AI/Winc) first; we merge them from there.
 - **Open an issue before a large change.** Small fixes can go straight to a pull request.
-- **Target `feature/agent-ide`**, with one change per pull request.
+- **Target `main`**, with one change per pull request.
 - **Keep merging from Winc easy**: put new features in new files, change existing code as little as possible, and keep the `winc-*` crate names.
 - **Commit messages** use `type: subject`, for example `fix: keep the cursor column after undo`.
 - Add interface text to `zh-CN`, `en-US` and `zh-Hant`.

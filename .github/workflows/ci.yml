@@ -3,9 +3,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [feature/agent-ide]
+    branches: [main]
   push:
-    branches: [feature/agent-ide]
+    branches: [main]
     paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**"]
   workflow_dispatch:
 

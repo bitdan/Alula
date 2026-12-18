@@ -1,4 +1,4 @@
-<!-- 请提到 feature/agent-ide 分支 / Open against `feature/agent-ide` -->
+<!-- 请提到 main 分支 / Open against `main` -->
 
 ## 改了什么，为什么 / What and why
 
