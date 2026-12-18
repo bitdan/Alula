@@ -350,6 +350,7 @@ pub const ACTIONS: &[Action] = {
         RenameTerminal,
         CloseTerminal,
         NewEditorTerminal,
+        NewSshTerminal,
         NextTerminal,
         PreviousTerminal,
         SplitTerminal,

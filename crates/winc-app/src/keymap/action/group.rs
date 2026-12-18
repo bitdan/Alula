@@ -335,6 +335,7 @@ impl Action {
             | TerminalPaste
             | NewTerminal
             | NewEditorTerminal
+            | NewSshTerminal
             | CloseTerminal
             | NextTerminal
             | PreviousTerminal
@@ -436,6 +437,7 @@ impl Action {
             | Action::TerminalPaste
             | Action::NewTerminal
             | Action::NewEditorTerminal
+            | Action::NewSshTerminal
             | Action::CloseTerminal
             | Action::NextTerminal
             | Action::PreviousTerminal

@@ -60,7 +60,7 @@ A worktree separates files; it is **not a security sandbox**. In full-auto mode 
 
 Multiple cursors and Vim mode, syntax highlighting, language servers, external formatters, previews for Markdown, PDF, images and spreadsheets, Git diffs and the commit graph, the integrated terminal, SSH remote and WSL, plugins and themes all come from Winc. See [Winc’s README](https://github.com/DEEIX-AI/Winc/blob/dev/README.md) for the full description and performance figures.
 
-Existing Winc plugins, `.winc/` project settings and `.winc-project` files keep working.
+Existing Winc plugins, `.winc/` project settings and `.winc-project` files keep working. Plugins from the official Winc list can be installed in **Settings › Plugins › Browse**.
 
 ## Download
 

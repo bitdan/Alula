@@ -60,7 +60,7 @@ Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开�
 
 多光标编辑和 Vim 模式、语法高亮、语言服务器、外部格式化工具、Markdown / PDF / 图片 / 表格预览、Git 差异与提交图、内置终端、SSH 远程和 WSL、插件与主题，这些都来自 Winc。完整说明和性能数据见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md)。
 
-现有的 Winc 插件、项目里的 `.winc/` 配置和 `.winc-project` 文件可以继续使用。
+现有的 Winc 插件、项目里的 `.winc/` 配置和 `.winc-project` 文件可以继续使用。官方 Winc 列表里的插件可以在「设置 › 插件 › 浏览」中安装。
 
 ## 下载安装
 
