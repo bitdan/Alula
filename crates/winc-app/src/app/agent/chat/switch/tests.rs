@@ -1,26 +1,43 @@
-//! 同一个目录的几段会话：同时回答互不影响、菜单里换来换去、重启后从记录续上。进程那条用
+//! 同一个目录的几段会话：同时回答互不影响、在会话列表里换来换去、重启后从记录续上。进程那条用
 //! `hub::tests` 里假的 `claude`。
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use cpui_render::Rect;
-
 use super::*;
 use crate::app::agent::chat::EntryKind;
+use crate::app::agent::chat::records::{Own, SessionCommand, SessionTarget};
 use crate::app::agent::chat::saved::{remember, use_file_for_test};
 use crate::app::agent::hub::tests::{opened, says, start_two_turns};
+use crate::app::agent::tasks::Line;
+use crate::app::input::context_menu::MenuCommand;
 use crate::winc::Winc;
 
-fn open_sessions_menu(app: &mut App) -> Vec<MenuItem> {
-    app.agent.view.menu = None;
-    app.toggle_agent_menu(MenuKind::Sessions, Rect::new(0.0, 0.0, 10.0, 10.0));
-    // 「更多」里的几行总在最后，另外测。
-    let items = &app.agent.view.menu.as_ref().unwrap().items;
-    (items.iter())
-        .filter(|i| i.row.fold.is_none())
-        .cloned()
+fn lines(app: &mut App) -> Vec<Line> {
+    app.refresh_agent_records();
+    app.agent_session_lines()
+}
+
+fn title(line: &Line) -> Option<&str> {
+    match line {
+        Line::Live(live) => Some(&live.row.title),
+        Line::Saved(saved) => Some(&saved.title),
+        _ => None,
+    }
+}
+
+/// 列表里各段会话的标题。
+fn titles(app: &mut App) -> Vec<String> {
+    (lines(app).iter())
+        .filter_map(|l| title(l).map(str::to_owned))
         .collect()
+}
+
+/// 点列表里标题是 `name` 的那一段。
+fn open(app: &mut App, name: &str) {
+    let lines = lines(app);
+    let line = lines.iter().find(|l| title(l) == Some(name)).unwrap();
+    app.open_agent_line(line);
 }
 
 #[test]
@@ -58,17 +75,24 @@ fn two_sessions_in_one_folder_answer_side_by_side_and_keep_their_drafts() {
         winc.agent_session_for_test(two);
     }
 
-    // 菜单：正在看的第二段，下面是停放着的第一段；点它换过去，草稿跟着换。
+    // 列表里两段都在，正在看的是第二段；点第一段换过去，草稿跟着换。
+    winc.settle_for_test();
     let app = winc.app(a);
-    let items = open_sessions_menu(app);
-    assert_eq!(items.len(), 2);
-    assert!(items[0].checked && !items[1].checked);
-    assert_eq!(items[1].label, "问一");
-    assert_eq!(app.agent.view.switches[1], SwitchTo::Parked(one));
-    app.pick_agent_menu(1);
+    let lines = lines(app);
+    let live: Vec<(u64, bool, bool)> = (lines.iter())
+        .filter_map(|l| match l {
+            Line::Live(l) => Some((l.row.id, l.current, l.away)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(live.len(), 2);
+    assert!(live.contains(&(one, false, false)) && live.contains(&(two, true, false)));
+    let first = (lines.iter())
+        .find(|l| matches!(l, Line::Live(l) if l.row.id == one))
+        .unwrap();
+    app.open_agent_line(first);
     assert_eq!(app.agent.chat.id, one);
     assert_eq!(app.agent.view.input.text(), "草稿一");
-    assert!(app.agent.view.menu.is_none());
 
     let talk = [
         (EntryKind::User, "问一"),
@@ -99,7 +123,7 @@ fn a_new_session_reuses_an_untouched_one_and_blank_ones_are_not_kept() {
     let second = app.agent.chat.id;
     assert_ne!(second, first);
     // 空白的第二段换下来时不留。
-    app.pick_agent_menu_for_test(1);
+    assert!(app.show_agent_task(first));
     assert_eq!(app.agent.chat.id, first);
     assert!(
         app.link
@@ -133,37 +157,46 @@ fn every_saved_session_of_the_folder_can_be_resumed_after_a_restart() {
         remember(&session, None);
     }
 
-    let mut app = opened(dir.path());
+    let mut winc = Winc::new(None, None);
+    let a = winc.add_detached(opened(dir.path()));
+    let app = winc.app(a);
     app.sync_agent_folder();
     // 窗口刚打开时续上最近一段（Agent 是选的那个时）。
     assert_eq!(app.agent.chat.restore, Restore::Latest);
-    assert_eq!(app.latest_agent_record().as_deref(), Some("c1"));
-    let items = open_sessions_menu(&mut app);
-    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-    assert_eq!(labels[1..], ["新的", "旧的"], "最近用过的在前");
+    assert_eq!(
+        app.latest_agent_record().map(|r| r.session).as_deref(),
+        Some("c1")
+    );
+    assert_eq!(titles(app), ["新的", "旧的"], "最近用过的在前");
+    let folded = lines(app);
+    assert!(
+        matches!(
+            folded.last(),
+            Some(Line::Project {
+                open: false,
+                count: 1,
+                ..
+            })
+        ),
+        "别的项目收着"
+    );
 
     // 选 Codex 那段：另开一段，Agent 换成 Codex，启动时续上它。
-    app.pick_agent_menu(1);
+    open(app, "新的");
     let chat = &app.agent.chat;
     assert_eq!(chat.backend, Backend::Codex);
-    assert_eq!(chat.restore, Restore::Id("x1".into()));
+    assert_eq!(chat.record_id(), Some("x1"));
     assert_eq!(chat.title().as_deref(), Some("新的"));
     assert!(Path::new(&chat.dir) == app.agent_cwd());
+    let current =
+        (lines(app).iter()).any(|l| matches!(l, Line::Saved(s) if s.current && s.title == "新的"));
+    assert!(current, "对话还没读回来时也看得出选的是它");
 
-    // 续上以后它就不再算只有记录的那种。
-    app.agent.chat.session = Some("x1".into());
-    let items = open_sessions_menu(&mut app);
-    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-    assert_eq!(labels, ["新的", "旧的"]);
+    // 对话读回来以后它算开着的，不列两遍。
+    app.agent.chat.push_for_test(EntryKind::User, "新的");
+    winc.settle_for_test();
+    assert_eq!(titles(winc.app(a)), ["新的", "旧的"]);
     use_file_for_test(None);
-}
-
-impl App {
-    /// 打开会话菜单，选第 `index` 项。
-    fn pick_agent_menu_for_test(&mut self, index: usize) {
-        open_sessions_menu(self);
-        self.pick_agent_menu(index);
-    }
 }
 
 fn record(dir: &Path, backend: Backend, id: &str, title: &str) {
@@ -177,16 +210,8 @@ fn record(dir: &Path, backend: Backend, id: &str, title: &str) {
     remember(&session, None);
 }
 
-fn labels(app: &App) -> Vec<&str> {
-    let items = &app.agent.view.menu.as_ref().unwrap().items;
-    (items.iter())
-        .filter(|i| i.row.fold.is_none())
-        .map(|i| i.label.as_str())
-        .collect()
-}
-
 #[test]
-fn searching_and_all_projects_find_sessions_of_every_agent() {
+fn searching_finds_sessions_of_every_project_and_agent() {
     let state = tempfile::tempdir().unwrap();
     use_file_for_test(Some(state.path().join("agent-chat.json")));
     let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -199,35 +224,30 @@ fn searching_and_all_projects_find_sessions_of_every_agent() {
     let app = winc.app(a);
     app.sync_agent_folder();
     app.agent.chat.saved_loaded = true;
+    app.agent.chat.restore = Restore::Nothing;
     app.agent.chat.push_for_test(EntryKind::User, "现在这段");
-    open_sessions_menu(app);
-    assert_eq!(
-        labels(app),
-        [
-            "现在这段",
-            "Fix the build",
-            "README 末尾加一行",
-            "修复登录超时"
-        ]
-    );
-    let items = app.agent.view.menu.as_ref().unwrap().items.clone();
-    let headings: Vec<usize> = (items.iter().enumerate())
-        .filter(|(_, i)| i.row.heading.is_some())
-        .map(|(at, _)| at)
-        .collect();
-    assert_eq!(headings, [0, 1, 4], "进行中、最近、更多");
-    assert_eq!(items.len(), 4 + Backend::ALL.len());
+    winc.settle_for_test();
+    let app = winc.app(a);
+    let all = [
+        "现在这段",
+        "Fix the build",
+        "README 末尾加一行",
+        "修复登录超时",
+    ];
+    assert_eq!(titles(app), all);
 
-    assert!(app.type_into_history(Some("登录")));
-    assert_eq!(labels(app), ["修复登录超时"]);
-    assert_eq!(app.agent.view.menu.as_ref().unwrap().items.len(), 1);
-    app.toggle_agent_session_scope();
-    assert_eq!(labels(app), ["修复登录超时", "别处的登录问题"]);
+    // 搜索时别的项目不用展开，键盘停在找到的第一段上。
+    let found = ["修复登录超时", "别处的登录问题"];
+    app.agent.tasks.search.set_text("登录");
+    app.session_search_changed();
+    assert_eq!(titles(app), found);
+    let rows = lines(app);
+    assert_eq!(app.agent.tasks.cursor, rows[1].key());
 
     // 别的项目的交给那个目录的窗口。
-    app.pick_agent_menu(1);
+    open(app, found[1]);
     winc.settle_for_test();
-    assert!(winc.app(a).agent.chat.session.is_none(), "本窗口不动");
+    assert!(winc.app(a).agent.chat.record_id().is_none(), "本窗口不动");
     let b = winc.add_detached(opened(other.path()));
     winc.settle_for_test();
     let chat = &winc.app(b).agent.chat;
@@ -237,8 +257,7 @@ fn searching_and_all_projects_find_sessions_of_every_agent() {
 }
 
 #[test]
-fn more_lists_what_the_agent_kept_itself_without_repeating() {
-    use crate::app::agent::chat::picker::Own;
+fn cli_lists_what_the_agent_kept_itself_without_repeating() {
     use winc_agent::chat::SessionInfo;
     let state = tempfile::tempdir().unwrap();
     use_file_for_test(Some(state.path().join("agent-chat.json")));
@@ -246,16 +265,17 @@ fn more_lists_what_the_agent_kept_itself_without_repeating() {
     record(dir.path(), Backend::Codex, "a", "聊过的");
     let mut app = opened(dir.path());
     app.sync_agent_folder();
-    open_sessions_menu(&mut app);
-    let at = (app.agent.view.switches.iter())
-        .position(|to| *to == SwitchTo::Own(Backend::Codex))
-        .unwrap();
-    app.pick_agent_menu(at);
-    assert!(app.agent.view.menu.is_some(), "菜单还开着");
+    super::super::saved::edit(Backend::Codex, "a", |r| r.archived = true);
+    app.open_cli_sessions();
+    let rows = lines(&mut app);
     assert_eq!(
-        app.agent.view.picker.own(Backend::Codex),
-        Some(&Own::Loading)
+        rows.iter()
+            .filter(|l| matches!(l, Line::Agent { .. }))
+            .count(),
+        Backend::ALL.len()
     );
+    let own = |app: &App| app.agent.tasks.records.own(Backend::Codex).cloned();
+    assert_eq!(own(&app), Some(Own::Loading));
     let info = |id: &str, title: &str| SessionInfo {
         id: id.into(),
         title: title.into(),
@@ -264,98 +284,124 @@ fn more_lists_what_the_agent_kept_itself_without_repeating() {
     let list = vec![info("a", "聊过的"), info("z", "命令行里聊的")];
     // 别的目录的结果不要。
     app.agent_sessions_listed(Backend::Codex, Path::new("nowhere"), Ok(list.clone()));
-    assert_eq!(
-        app.agent.view.picker.own(Backend::Codex),
-        Some(&Own::Loading)
-    );
+    assert_eq!(own(&app), Some(Own::Loading));
     let cwd = app.agent_cwd();
     app.agent_sessions_listed(Backend::Codex, &cwd, Ok(list));
-    let items = &app.agent.view.menu.as_ref().unwrap().items;
-    assert_eq!(items[at + 1].label, "命令行里聊的");
-    assert!(items[at + 1].row.child);
-    assert!(items[at + 2].row.fold.is_some(), "只多出一段");
-    app.pick_agent_menu(at + 1);
-    assert_eq!(app.agent.chat.restore, Restore::Id("z".into()));
+    assert_eq!(titles(&mut app), ["命令行里聊的"]);
+    app.agent.tasks.search.set_text("nothing");
+    assert!(titles(&mut app).is_empty());
+    assert!(
+        lines(&mut app)
+            .iter()
+            .any(|l| matches!(l, Line::Agent { backend: Backend::Codex, note } if note.is_empty()))
+    );
+    app.agent.tasks.search.set_text("");
+    open(&mut app, "命令行里聊的");
+    assert_eq!(app.agent.chat.record_id(), Some("z"));
+    assert_eq!(titles(&mut app), ["命令行里聊的"]);
     use_file_for_test(None);
 }
 
 #[test]
 fn a_row_can_be_renamed_and_taken_off_the_list() {
-    use crate::app::agent::chat::picker::{SessionCommand, SessionTarget};
-    use crate::app::input::context_menu::MenuCommand;
     let state = tempfile::tempdir().unwrap();
     use_file_for_test(Some(state.path().join("agent-chat.json")));
     let dir = tempfile::tempdir().unwrap();
     record(dir.path(), Backend::Codex, "a", "第一段");
     record(dir.path(), Backend::Claude, "b", "第二段");
-    let mut app = opened(dir.path());
+    let mut winc = Winc::new(None, None);
+    let a = winc.add_detached(opened(dir.path()));
+    let app = winc.app(a);
     app.sync_agent_folder();
     app.rename_agent_record(Backend::Codex, "a", " 修登录 \n");
-    open_sessions_menu(&mut app);
-    assert_eq!(labels(&app)[1..], ["第二段", "修登录"]);
+    assert_eq!(titles(app), ["第二段", "修登录"]);
 
-    let remove = || MenuCommand::AgentSession(SessionCommand::Remove);
-    app.run_agent_session_menu(remove(), SessionTarget::Saved(Backend::Claude, "b".into()));
-    assert_eq!(labels(&app)[1..], ["修登录"], "菜单还开着，少了一行");
+    let target = SessionTarget {
+        backend: Backend::Claude,
+        session: "b".into(),
+    };
+    let remove = MenuCommand::AgentSession(SessionCommand::Remove);
+    app.run_agent_session_menu(remove, target);
+    assert_eq!(titles(app), ["修登录"]);
 
-    // 停放着、闲着的也能移除；正在看的不能。
+    // 停放着、闲着的也能移除，记录一起删掉。
+    app.agent.chat.restore = Restore::Nothing;
     app.agent.chat.session = Some("live".into());
     app.agent.chat.push_for_test(EntryKind::User, "停放的");
     remember(&app.agent.chat, None);
     let id = app.agent.chat.id;
-    let on = |app: &App, id: u64| {
-        let menu = app.agent_session_context_menu(&SessionTarget::Open(id));
-        matches!(
-            menu[1],
-            crate::app::input::context_menu::MenuEntry::Item(_, true)
-        )
-    };
-    assert!(!on(&app, id));
     app.new_agent_session();
-    assert!(on(&app, id));
-    app.run_agent_session_menu(remove(), SessionTarget::Open(id));
-    open_sessions_menu(&mut app);
-    assert_eq!(labels(&app)[1..], ["修登录"]);
+    winc.settle_for_test();
+    let app = winc.app(a);
+    assert_eq!(titles(app), ["停放的", "修登录"]);
+    let forget = MenuCommand::AgentTask(crate::app::agent::tasks::TaskCommand::Forget);
+    app.run_agent_task_menu(forget, id);
+    winc.settle_for_test();
+    assert_eq!(titles(winc.app(a)), ["修登录"]);
     use_file_for_test(None);
 }
 
 #[test]
-fn the_session_menu_scrolls_to_the_row_the_keyboard_is_on() {
-    use crate::app::snapshot::{blank_app, shoot_if_asked};
-    let state = tempfile::tempdir().unwrap();
-    use_file_for_test(Some(state.path().join("agent-chat.json")));
-    let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
-    let dir = app.agent_cwd();
-    for i in 0..40 {
-        let backend = Backend::ALL[i % 3];
-        record(&dir, backend, &i.to_string(), &format!("第 {i} 段会话"));
-    }
-    app.agent
-        .chat
-        .push_for_test(EntryKind::User, "修复登录超时");
-    app.show_agent_chat_tab();
-    app.open_agent_history();
-    shoot_if_asked(&mut app, "agent-sessions");
-    let picks = |app: &App| -> Vec<usize> {
-        (app.agent.view.hits.iter())
-            .filter_map(|(_, hit)| match hit {
-                super::super::ChatHit::Pick(at) => Some(*at),
+fn chosen_session_shows_its_saved_title_before_history_arrives() {
+    let dir = tempfile::tempdir().unwrap();
+    use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(opened(dir.path()));
+    winc.app(key).sync_agent_folder();
+    for (id, name) in [("a", None), ("b", Some("我的名字"))] {
+        record(dir.path(), Backend::Claude, id, "第一个问题");
+        let app = winc.app(key);
+        if let Some(name) = name {
+            app.rename_agent_record(Backend::Claude, id, name);
+        }
+        let expected = name.unwrap_or("第一个问题");
+        open(app, expected);
+        assert!(app.agent.chat.entries.is_empty());
+        assert_eq!(app.agent.chat.restore, Restore::Id(id.into()));
+        winc.settle_for_test();
+        let rows = lines(winc.app(key));
+        let row = rows
+            .iter()
+            .find_map(|line| match line {
+                Line::Live(live) if live.current => Some(&live.row),
                 _ => None,
             })
-            .collect()
-    };
-    let last = app.agent.view.menu.as_ref().unwrap().items.len() - 1;
-    assert!(!picks(&app).contains(&last), "放不下");
-    let up = winit::keyboard::Key::Named(winit::keyboard::NamedKey::ArrowUp);
-    app.agent_menu_key(&up);
-    app.agent_menu_key(&up);
-    assert_eq!(app.agent.view.menu.as_ref().unwrap().cursor, Some(last));
-    shoot_if_asked(&mut app, "agent-sessions-end");
-    assert!(picks(&app).contains(&last));
-    assert!(app.agent.view.picker.scroll.get() > 0.0);
-    app.type_into_history(Some("段会话 3"));
-    shoot_if_asked(&mut app, "agent-sessions-search");
-    assert_eq!(app.agent.view.picker.scroll.get(), 0.0);
+            .unwrap();
+        assert_eq!(row.session.as_deref(), Some(id));
+        assert_eq!(row.title, expected);
+    }
     use_file_for_test(None);
+}
+
+#[test]
+fn program_fields_trim_clear_and_reset_without_starting_an_agent() {
+    use crate::layout::Setting;
+    let mut app = crate::app::snapshot::blank_app(false);
+    app.config.agent_enabled = Some(true);
+    app.open_settings();
+    for (setting, backend) in [
+        (Setting::ClaudePath, Backend::Claude),
+        (Setting::CodexPath, Backend::Codex),
+        (Setting::AntigravityPath, Backend::Antigravity),
+    ] {
+        let key = setting.key().unwrap();
+        let enter = |app: &mut App, text| {
+            app.settings_start_editing(setting);
+            app.settings.editing.as_mut().unwrap().1.set_text(text);
+            app.settings_commit_field();
+        };
+        enter(&mut app, "  C:/My Tools/agent.exe  ");
+        assert_eq!(
+            app.agent_program(backend).as_deref(),
+            Some(Path::new("C:/My Tools/agent.exe"))
+        );
+        assert!(app.settings.changed.contains(&setting));
+        enter(&mut app, "   ");
+        assert!(!app.config.is_set(key));
+        assert_eq!(app.agent_program(backend), None);
+        enter(&mut app, "launcher");
+        app.settings_reset(setting);
+        assert!(!app.config.is_set(key));
+        assert_eq!(app.agent_program(backend), None);
+    }
 }

@@ -222,6 +222,12 @@ impl App {
         let Some(candidate) = mention.results.get(index).cloned() else {
             return;
         };
+        if mention.slash && candidate.shown == "/resume" {
+            self.agent.view.input.set_text("");
+            self.agent.view.mention = None;
+            self.open_cli_sessions();
+            return;
+        }
         let field = &mut self.agent.view.input;
         let caret = field.caret();
         field.set_caret(mention.start, false);
@@ -248,13 +254,20 @@ impl App {
     /// `/查询` 的候选：当前 Agent 送来的全部命令（列表可以滚动）。
     fn command_candidates(&self, query: &str) -> Vec<Candidate> {
         let chat = &self.agent.chat;
-        let Some((backend, commands)) = &chat.commands else {
-            return Vec::new();
-        };
-        if *backend != chat.backend {
-            return Vec::new();
-        }
-        rank_commands(commands, query)
+        let mut commands = chat
+            .commands
+            .as_ref()
+            .filter(|(backend, _)| *backend == chat.backend)
+            .map(|(_, list)| list.clone())
+            .unwrap_or_default();
+        commands.retain(|c| c.name != "resume");
+        commands.push(winc_agent::commands::SlashCommand {
+            name: "resume".into(),
+            description: winc_i18n::t!("agent-sessions-cli").into(),
+            hint: String::new(),
+            skill: None,
+        });
+        rank_commands(&commands, query)
             .into_iter()
             .map(|c| Candidate {
                 shown: format!("/{}", c.name),
@@ -520,5 +533,31 @@ mod tests {
         assert_eq!(mention.top, 20 - MENTION_ROWS);
         mention.scroll(-100);
         assert_eq!(mention.top, 0);
+    }
+
+    #[test]
+    fn resume_is_local_for_every_backend() {
+        use crate::app::agent::tasks::Page;
+        for backend in winc_agent::chat::Backend::ALL {
+            let mut app = crate::app::snapshot::blank_app(false);
+            app.agent.chat.backend = backend;
+            app.agent.chat.commands = Some((backend, vec![command("resume", "remote")]));
+            let list = app.command_candidates("resume");
+            assert_eq!(list.len(), 1);
+            assert_ne!(list[0].detail.as_deref(), Some("remote"));
+            app.agent.view.input.set_text("/resume");
+            app.send_agent_input(false);
+            assert_eq!(app.agent.tasks.page, Page::Cli);
+            assert!(app.agent.chat.entries.is_empty());
+            assert!(app.agent.view.input.text().is_empty());
+            app.reset_session_page();
+            app.show_agent_chat_tab();
+            app.focus = crate::app::Focus::AgentInput;
+            app.agent.view.input.set_text("/res");
+            app.update_agent_mention();
+            app.accept_agent_mention(0);
+            assert_eq!(app.agent.tasks.page, Page::Cli);
+            assert!(app.agent.view.input.text().is_empty());
+        }
     }
 }

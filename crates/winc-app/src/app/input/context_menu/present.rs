@@ -108,13 +108,6 @@ impl App {
             return;
         }
 
-        if self.on_agent_sessions_menu(x, y) {
-            if let Some(target) = self.agent_session_context_target(x, y) {
-                self.open_context_menu(target, (x, y));
-            }
-            return;
-        }
-
         if let Some(target) = self.agent_chat_context_target(x, y) {
             self.open_context_menu(target, (x, y));
             return;
@@ -267,6 +260,10 @@ impl App {
                 .collect(),
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
+                .collect(),
+            MenuTarget::AgentArchive => crate::layout::ARCHIVE_DAYS
+                .into_iter()
+                .map(|days| MenuEntry::Item(MenuCommand::AgentArchive(days), true))
                 .collect(),
             MenuTarget::LogPlacement => (0..winc_config::LogPlacement::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::LogPlacement(i), true))
@@ -1235,6 +1232,7 @@ impl App {
                 | MenuTarget::PullMode
                 | MenuTarget::StartupView
                 | MenuTarget::Proxy
+                | MenuTarget::AgentArchive
                 | MenuTarget::LogPlacement
                 | MenuTarget::DropFolder
                 | MenuTarget::TreeSortOrder
@@ -1271,6 +1269,7 @@ impl App {
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::StartupView => Some(Setting::StartupView),
             MenuTarget::Proxy => Some(Setting::Proxy),
+            MenuTarget::AgentArchive => Some(Setting::AgentArchive),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::DropFolder => Some(Setting::DropFolder),
             MenuTarget::TreeSortOrder => Some(Setting::TreeSortOrder),
@@ -1333,12 +1332,17 @@ impl App {
 
         // 没有系统菜单（macOS 以外的平台，以及没有窗口的测试中），或者需要顶部横排图标网格的
         // 块把手菜单、正在查找候选值的选项菜单：统一在窗口里自绘，由应用自己处理悬停、点击和按键。
+        // 会话菜单的单键也由窗口处理，包括 macOS。
         let use_popup = !cfg!(target_os = "macos")
             || self.window.handle.is_none()
             || self.discovering()
             || matches!(
                 self.overlays.context_menu.as_ref().map(|m| &m.target),
-                Some(MenuTarget::MarkdownBlock(..))
+                Some(
+                    MenuTarget::MarkdownBlock(..)
+                        | MenuTarget::AgentTask(_)
+                        | MenuTarget::AgentSession(_)
+                )
             );
         if use_popup {
             let rows = self.popup_rows(&entries, context, &mut 0);

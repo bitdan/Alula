@@ -1,4 +1,4 @@
-//! 顶栏「⋯」菜单：导出、审查、压缩，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
+//! 顶栏「⋯」菜单：改名、导出、审查、压缩，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
 //! 新会话（见 `winc_agent::carry`），切过去续上它，历史原样带过去。
 
 use winc_agent::chat::{Backend, Capability};
@@ -11,6 +11,8 @@ use crate::app::App;
 /// 「⋯」菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MoreAction {
+    /// 给会话改名。
+    Rename,
     /// 在编辑器里打开整段对话。
     Export,
     /// Codex 审查未提交的更改。
@@ -21,6 +23,7 @@ pub(crate) enum MoreAction {
     Carry(Backend),
     /// 复制在终端里续上这个会话的命令。
     CopyResume,
+    Fork,
 }
 
 impl Session {
@@ -30,9 +33,20 @@ impl Session {
         (self.session.as_deref()).or(self.flow.resume.as_deref())
     }
 
-    /// 「⋯」菜单现在有的项，按显示顺序。
+    /// 能改名：说过话的会话；追问不能。
+    pub(crate) fn can_rename(&self) -> bool {
+        !self.side && !self.no_talk()
+    }
+
+    /// 「⋯」菜单现在有的项，按显示顺序；空白的会话没有。
     pub(crate) fn more_actions(&self) -> Vec<MoreAction> {
-        let mut out = vec![MoreAction::Export];
+        let mut out = Vec::new();
+        if self.can_rename() {
+            out.push(MoreAction::Rename);
+        }
+        if !self.no_talk() {
+            out.push(MoreAction::Export);
+        }
         // 追问没有会话文件，续不上也带不走。
         if self.side {
             return out;
@@ -56,6 +70,9 @@ impl Session {
             );
             out.push(MoreAction::CopyResume);
         }
+        if super::fork::supported(self.backend) && self.record_id().is_some() {
+            out.push(MoreAction::Fork);
+        }
         out
     }
 
@@ -65,6 +82,7 @@ impl Session {
         (self.more_actions().into_iter())
             .map(|action| {
                 let (label, detail) = match action {
+                    MoreAction::Rename => (t!("agent-task-menu-rename").to_owned(), String::new()),
                     MoreAction::Export => (
                         t!("agent-chat-export").to_owned(),
                         t!("agent-chat-export-detail").to_owned(),
@@ -81,12 +99,15 @@ impl Session {
                         t!("agent-chat-carry", agent = to.name()),
                         t!("agent-chat-carry-detail", agent = to.name()),
                     ),
+                    MoreAction::Fork => (t!("agent-session-fork").into(), String::new()),
                     MoreAction::CopyResume => (
                         t!("agent-chat-copy-resume").to_owned(),
                         resume_command(self.backend, self.known_session().unwrap_or("")),
                     ),
                 };
                 let mut item = MenuItem::new(label, detail, false);
+                item.disabled =
+                    action == MoreAction::Fork && (self.active() || self.prep.is_some());
                 // 分组：审查、压缩一组；换 Agent、复制命令一组。
                 let first_carry = matches!(action, MoreAction::Carry(_)) && !carried;
                 carried |= first_carry;
@@ -117,6 +138,10 @@ impl App {
         };
         let chat = &self.agent.chat;
         match action {
+            MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
+                self.fork_task(&chat.row(self.link.key))
+            }
+            MoreAction::Rename => self.ask_rename_task(chat.id),
             MoreAction::Export => self.export_agent_chat(),
             MoreAction::Compact => self.compact_agent_chat(),
             MoreAction::Review if !chat.busy() => {
@@ -181,32 +206,41 @@ mod tests {
             backend: Backend::Claude,
             ..Session::default()
         };
-        assert_eq!(chat.more_actions(), [MoreAction::Export]);
+        assert!(chat.more_actions().is_empty(), "空白的会话没有可做的");
+        chat.push(EntryKind::User, "问");
+        assert_eq!(
+            chat.more_actions(),
+            [MoreAction::Rename, MoreAction::Export]
+        );
         chat.session = Some("abc".into());
         assert_eq!(
             chat.more_actions(),
             [
+                MoreAction::Rename,
                 MoreAction::Export,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
-                MoreAction::CopyResume
+                MoreAction::CopyResume,
+                MoreAction::Fork
             ]
         );
         chat.backend = Backend::Codex;
         assert_eq!(
             chat.more_actions(),
             [
+                MoreAction::Rename,
                 MoreAction::Export,
                 MoreAction::Review,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Claude),
-                MoreAction::CopyResume
+                MoreAction::CopyResume,
+                MoreAction::Fork
             ]
         );
         let items = chat.more_items();
-        assert_eq!(items.len(), 5);
-        assert_eq!(items[4].detail, "codex resume abc");
-        assert!(items[3].separator && items[1].separator);
+        assert_eq!(items.len(), 7);
+        assert_eq!(items[5].detail, "codex resume abc");
+        assert!(items[4].separator && items[2].separator);
     }
 
     #[test]
@@ -220,13 +254,13 @@ mod tests {
         assert_eq!(
             chat.more_actions(),
             [
-                MoreAction::Export,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
-                MoreAction::CopyResume
+                MoreAction::CopyResume,
+                MoreAction::Fork
             ]
         );
-        assert_eq!(chat.more_items()[3].detail, "claude --resume old");
+        assert_eq!(chat.more_items()[2].detail, "claude --resume old");
         chat.session = Some("new".into());
         assert_eq!(chat.known_session(), Some("new"));
     }

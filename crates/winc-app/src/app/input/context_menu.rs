@@ -211,10 +211,10 @@ pub enum MenuCommand {
     CommentOnDiff,
     /// 把 Agent 对话里选中的字作为引用放进输入框。
     QuoteToAgent,
-    /// 「任务」视图右键菜单里的一项，见 `crate::app::agent::tasks`。
+    /// 「会话」视图里开着的会话的右键菜单里的一项，见 `crate::app::agent::tasks`。
     AgentTask(crate::app::agent::tasks::TaskCommand),
-    /// 会话菜单右键菜单里的一项，见 `crate::app::agent::chat::picker`。
-    AgentSession(crate::app::agent::chat::picker::SessionCommand),
+    /// 只有记录的会话的右键菜单里的一项，见 `crate::app::agent::chat::records`。
+    AgentSession(crate::app::agent::chat::records::SessionCommand),
     CopyRelativePath,
     CopyFileName,
     /// 将文件树中选中的文件复制为 Markdown 提示词。
@@ -443,6 +443,8 @@ pub enum MenuCommand {
     PullMode(usize),
     /// 设置页「日志位置」菜单中的第几项（`winc_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
+    /// 选择自动归档的闲置天数，0 表示从不。
+    AgentArchive(u16),
     /// 设置中「拖入目录」菜单的一项，参数为
     /// [`FolderDrop::ALL`](winc_config::FolderDrop::ALL) 中的序号（从 0 起）。
     DropFolder(usize),

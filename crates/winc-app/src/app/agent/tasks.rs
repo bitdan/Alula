@@ -1,5 +1,5 @@
-//! 「任务」总览：各窗口和停放着的 Agent 会话、终端里报告状态的 Agent，按状态分组，在侧栏的
-//! 「任务」视图里列出（绘制在 `crate::view::agent_tasks`）。各窗口看到的一样。
+//! 「会话」总览：各窗口和停放着的 Agent 会话、终端里报告状态的 Agent。侧栏的「会话」视图把它们和
+//! 聊过的会话按项目列在一起（各行见 [`list`]，绘制在 `crate::view::agent_tasks`）。
 //!
 //! 一个窗口看不到别的窗口，所以由 `crate::winc` 在每个事件处理完后把各处的会话汇总成
 //! [`Overview`] 放进 [`AgentHub`]；窗口里点了什么（打开某段会话、答复审批、跳到终端）也先记在
@@ -16,10 +16,10 @@ use winc_i18n::t;
 use super::chat::{EntryKind, Record, Session, approval_text};
 use super::hub::AgentHub;
 use crate::app::lifecycle::notice::NoticeKind;
-use crate::app::{App, NoticeAction};
+use crate::app::{App, Focus, Hover, NoticeAction};
 use crate::winc::WindowKey;
 
-/// 会话的状态，按这个顺序分组。
+/// 会话的状态，要紧的排在前面。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum TaskState {
     /// 有审批或问题没答。
@@ -37,16 +37,7 @@ pub(crate) enum TaskState {
 }
 
 impl TaskState {
-    pub(crate) const ALL: [TaskState; 6] = [
-        TaskState::Asking,
-        TaskState::Failed,
-        TaskState::Preparing,
-        TaskState::Running,
-        TaskState::Done,
-        TaskState::Idle,
-    ];
-
-    /// 分组的标题。
+    /// 列表里显示的字。
     pub(crate) fn label(self) -> &'static str {
         match self {
             TaskState::Asking => t!("agent-tasks-asking"),
@@ -78,7 +69,7 @@ impl Session {
     }
 
     /// 还没有对话：是空的，或者只有启动时的提示和报错。停放时输入框里留着字的算有。
-    fn no_talk(&self) -> bool {
+    pub(in crate::app::agent) fn no_talk(&self) -> bool {
         let only_notes =
             (self.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error));
         only_notes && (self.entries.is_empty() || self.draft.is_none())
@@ -86,9 +77,20 @@ impl Session {
 
     /// 总览里的一行；还没有对话、也没在做什么的不列，追问也不列。
     fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
-        if self.side || self.no_talk() && !self.active() && self.prep.is_none() {
+        if self.side
+            || self.no_talk()
+                && !self.active()
+                && self.prep.is_none()
+                && self.record_id().is_none()
+                && self.pending_fork().is_none()
+        {
             return None;
         }
+        Some(self.row(window))
+    }
+
+    /// 列成一行；追问只在它自己的窗口里这样列。
+    pub(super) fn row(&self, window: Option<WindowKey>) -> TaskRow {
         let card = (self.approvals.front())
             .filter(|a| {
                 matches!(
@@ -101,7 +103,7 @@ impl Session {
                 text: approval_text(&a.what),
                 cards: self.cards,
             });
-        Some(TaskRow {
+        TaskRow {
             id: self.id,
             window,
             dir: self.dir.clone(),
@@ -110,13 +112,15 @@ impl Session {
                 .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
             branch: self.task.as_ref().map(|t| t.branch.clone()),
             base: self.task.as_ref().map(|t| t.base.clone()),
+            repo: self.task.as_ref().map(|t| t.repo.clone()),
             backend: self.backend,
-            session: self.session.clone(),
+            settings: Box::new(self.fork_settings()),
+            session: self.record_id().map(str::to_owned),
             state: self.task_state(),
             since: self.turn_started(),
             touched: self.touched,
             card,
-        })
+        }
     }
 }
 
@@ -133,8 +137,11 @@ pub(crate) struct TaskRow {
     pub branch: Option<String>,
     /// 工作树任务从哪个分支建的；从分离的提交建的是 `HEAD`。
     pub base: Option<String>,
+    /// 工作树任务的仓库。
+    pub repo: Option<PathBuf>,
     pub backend: Backend,
-    /// Agent 的会话编号。
+    pub settings: Box<winc_agent::chat::Settings>,
+    /// Agent 的会话编号，正要续上的也算。
     pub session: Option<String>,
     pub state: TaskState,
     /// 这一轮从什么时候开始的（运行中时）。
@@ -185,7 +192,7 @@ impl Overview {
         sessions.count() + terminals.count()
     }
 
-    /// 按状态分组、组内最近的在前排好。
+    /// 按状态排，状态相同时最近的在前。
     fn sort(&mut self) {
         self.sessions
             .sort_by(|a, b| a.state.cmp(&b.state).then(b.touched.cmp(&a.touched)));
@@ -193,7 +200,7 @@ impl Overview {
     }
 }
 
-/// 窗口里点了总览上的东西，交给会话的主人去做。
+/// 窗口里点了会话列表上的东西，交给会话的主人去做。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TaskAction {
     /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
@@ -219,7 +226,12 @@ pub(crate) enum TaskAction {
     /// 会话 `id` 改名；空的是改回第一个问题。
     Rename { id: u64, name: String },
     /// 在开着它的目录的窗口里续上只有记录的会话 `record`；`since` 是什么时候点的。
-    Resume { record: Record, since: Instant },
+    Resume { record: Box<Record>, since: Instant },
+    /// 交给工作目录所在的窗口分叉。
+    Fork {
+        source: Box<super::chat::fork::Source>,
+        since: Instant,
+    },
 }
 
 impl AgentHub {
@@ -333,56 +345,67 @@ impl Session {
     }
 }
 
-/// 侧栏「任务」视图上能点的地方。
+/// 侧栏「会话」视图上能点的地方。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TaskHit {
-    /// 「新建任务」：在新工作树里开一段。
+    /// 「新会话」。
     New,
-    /// 一段会话：打开它。
-    Session(TaskRow),
+    Cli,
+    /// 列表里的一行。
+    Line(Line),
     /// 卡片上的「允许」「拒绝」。
     Answer(TaskRow, Decision),
-    /// 终端里的 Agent：切到那个标签。
-    Terminal(TermRow),
-    /// 「空闲」的标题：展开或收起这一组。
-    Idle,
-    /// 「历史会话」：打开会话菜单。
-    History,
 }
 
-/// 侧栏「任务」视图在一个窗口里的显示状态。
+/// 侧栏「会话」视图在一个窗口里的显示状态。
 #[derive(Debug, Default)]
 pub(crate) struct TasksView {
     /// 上一帧画出的可点的地方。
     pub hits: Vec<(cpui_render::Rect, TaskHit)>,
     /// 列表的滚动量（逻辑像素）。
     pub scroll: f32,
-    /// 「空闲」展开着；平时收着，免得盖过要处理的。
-    pub idle_open: bool,
     /// 上一帧列表的区域（滚轮用）。
     pub area: Option<cpui_render::Rect>,
+    /// 搜索框。
+    pub search: crate::field::TextField,
+    /// 键盘移到的那一行。
+    pub cursor: Option<LineKey>,
+    /// 下一次画的时候把 `cursor` 那一行滚进来。
+    pub reveal: bool,
+    /// 用户展开或收起过的项目。
+    folds: Vec<(String, bool)>,
+    archive_folds: Vec<(String, bool)>,
+    pub(super) page: Page,
+    /// 只有记录的会话。
+    pub(super) records: super::chat::records::Records,
 }
 
 impl App {
-    /// 侧栏有「任务」视图：`agent.enabled` 开着时。
+    /// 侧栏有「会话」视图：`agent.enabled` 开着时。
     pub(crate) fn agent_tasks_view(&self) -> Option<crate::layout::SidebarView> {
         self.agent_wanted()
             .then_some(crate::layout::SidebarView::Tasks)
     }
 
-    /// 「任务」视图正在显示。
+    /// 「会话」视图正在显示。
     pub(crate) fn agent_tasks_shown(&self) -> bool {
         self.panels.sidebar.view == crate::layout::SidebarView::Tasks
             && self.layout.sidebar.right() > 0.0
     }
 
-    /// 等用户处理的个数（「任务」图标上的点）。
+    /// 侧栏开着，是「会话」视图（可能正在展开，还没画出来）。
+    pub(in crate::app) fn agent_sessions_open(&self) -> bool {
+        self.panels.sidebar.visible && self.panels.sidebar.view == crate::layout::SidebarView::Tasks
+    }
+
+    /// 等用户处理的个数（「会话」图标上的点）。
     pub(crate) fn agent_tasks_asking(&self) -> usize {
         self.link.shared.agents.borrow().overview().asking()
     }
 
-    /// 打开侧栏的「任务」视图。
+    /// 打开侧栏的「会话」视图。
     pub(crate) fn show_agent_tasks(&mut self) {
+        self.agent.tasks.records.forget_read();
         if !self.panels.sidebar.visible {
             self.set_sidebar(true);
         }
@@ -390,30 +413,191 @@ impl App {
         self.request_redraw();
     }
 
-    /// 在「任务」视图里按下：返回是否处理了。
+    /// 打开「会话」视图，焦点放进搜索框。
+    pub(in crate::app::agent) fn find_agent_sessions(&mut self) {
+        self.show_agent_tasks();
+        self.set_focus(Focus::SessionSearch);
+        self.agent.tasks.search.select_all();
+        self.request_redraw();
+    }
+
+    /// 在「会话」视图里按下：返回是否处理了。
     pub(crate) fn click_agent_tasks(&mut self, x: f32, y: f32) -> bool {
-        if !self.agent_tasks_shown() {
+        if !self.agent_tasks_shown() || !self.agent.tasks.area.is_some_and(|a| a.contains(x, y)) {
             return false;
+        }
+        if self.field_at(x, y) == Some(Focus::SessionSearch) {
+            self.set_focus(Focus::SessionSearch);
+            self.click_field(x, y);
+            self.request_redraw();
+            return true;
         }
         let hit = (self.agent.tasks.hits.iter())
             .find(|(rect, _)| rect.contains(x, y))
             .map(|(_, hit)| hit.clone());
         match hit {
-            Some(TaskHit::New) => self.new_agent_task(),
-            Some(TaskHit::Session(row)) => self.open_agent_task(&row),
-            Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
-            Some(TaskHit::Terminal(row)) => self.open_agent_terminal(&row),
-            Some(TaskHit::Idle) => {
-                self.agent.tasks.idle_open = !self.agent.tasks.idle_open;
+            Some(TaskHit::New) => {
+                self.reset_session_page();
+                self.new_agent_task()
             }
-            Some(TaskHit::History) => self.open_agent_history(),
-            None => return self.agent.tasks.area.is_some_and(|a| a.contains(x, y)),
+            Some(TaskHit::Cli) => self.open_cli_sessions(),
+            Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
+            Some(TaskHit::Line(line)) => {
+                self.agent.tasks.cursor = None;
+                self.open_agent_line(&line);
+            }
+            None => {}
         }
         self.request_redraw();
         true
     }
 
-    /// 滚轮在「任务」视图上：滚动列表，返回是否处理了。
+    /// 打开列表里的一行：会话在右边打开，标题之类的展开或收起。
+    pub(crate) fn open_agent_line(&mut self, line: &Line) {
+        match line {
+            Line::Live(live) => self.open_agent_task(&live.row),
+            Line::Terminal { row, .. } => self.open_agent_terminal(row),
+            Line::Saved(saved) => self.open_saved_session(&saved.record),
+            Line::Archived(..) => {
+                self.agent.tasks.page = Page::Archived;
+                self.set_focus(Focus::SessionSearch);
+                self.session_search_changed();
+            }
+            Line::Back(_) => {
+                self.agent.tasks.page = Page::Sessions;
+                self.session_search_changed();
+            }
+            Line::Pinned(_) | Line::Agent { .. } => {}
+            // 搜索时总是展开的。
+            Line::Project { key, open, .. } if self.agent.tasks.search.text().trim().is_empty() => {
+                let tasks = &mut self.agent.tasks;
+                let folds = if tasks.page == Page::Archived {
+                    &mut tasks.archive_folds
+                } else {
+                    &mut tasks.folds
+                };
+                folds.retain(|(k, _)| k != key);
+                folds.push((key.clone(), !*open));
+            }
+            Line::Project { .. } | Line::Asking(_) | Line::Empty(_) => {}
+        }
+        self.request_redraw();
+    }
+
+    /// 鼠标在「会话」视图的列表上：会在别的窗口打开的行有提示。
+    pub(in crate::app) fn agent_tasks_hover(&self, x: f32, y: f32) -> Option<Hover> {
+        if !self.agent_tasks_shown() || !self.agent.tasks.area.is_some_and(|a| a.contains(x, y)) {
+            return None;
+        }
+        let hit = (self.agent.tasks.hits.iter()).position(|(rect, _)| rect.contains(x, y));
+        let tip = hit.filter(|&at| match &self.agent.tasks.hits[at].1 {
+            TaskHit::Cli => true,
+            TaskHit::Line(line) => line.elsewhere().is_some(),
+            _ => false,
+        });
+        Some(tip.map_or(Hover::None, Hover::AgentElsewhere))
+    }
+
+    /// 命令行入口和跨窗口会话的提示。
+    pub(crate) fn agent_elsewhere_tip(&self, index: usize) -> Option<(cpui_render::Rect, String)> {
+        let (rect, hit) = self.agent.tasks.hits.get(index)?;
+        if matches!(hit, TaskHit::Cli) {
+            return Some((*rect, t!("agent-sessions-cli").into()));
+        }
+        let TaskHit::Line(line) = hit else {
+            return None;
+        };
+        let dir = line.elsewhere()?;
+        let name = winc_editor::display_name(&dir).into_owned();
+        Some((*rect, t!("agent-sessions-elsewhere", name = name)))
+    }
+
+    pub(super) fn reset_session_page(&mut self) {
+        let tasks = &mut self.agent.tasks;
+        tasks.page = Page::Sessions;
+        tasks.scroll = 0.0;
+        tasks.cursor = None;
+        tasks.search.set_text("");
+    }
+
+    /// 搜索框里的字变了：从头列起，键盘停在找到的第一段上。
+    pub(in crate::app) fn session_search_changed(&mut self) {
+        self.refresh_agent_records();
+        let searching = !self.agent.tasks.search.text().trim().is_empty();
+        let first = (self.agent_session_lines().iter())
+            .find(|line| searching && (line.is_session() || matches!(line, Line::Archived(..))))
+            .and_then(Line::key);
+        self.agent.tasks.cursor = first;
+        self.agent.tasks.scroll = 0.0;
+    }
+
+    /// 搜索框里 ↑ ↓ 移动，Enter 打开，Esc 依次清空搜索词、返回会话、回到编辑区。
+    /// 其余按键交给输入框处理。
+    pub(in crate::app) fn on_key_session_search(
+        &mut self,
+        event: &winit::event::KeyEvent,
+        base: &str,
+        cmd: bool,
+    ) {
+        if !self.session_search_key(&event.logical_key) {
+            self.on_key_field(event, base, cmd);
+        }
+    }
+
+    /// 会话搜索框自己处理的键，返回是否处理了。
+    pub(super) fn session_search_key(&mut self, key: &winit::keyboard::Key) -> bool {
+        use winit::keyboard::{Key, NamedKey};
+        match key {
+            Key::Named(NamedKey::ArrowDown) => self.move_session_cursor(true),
+            Key::Named(NamedKey::ArrowUp) => self.move_session_cursor(false),
+            Key::Named(NamedKey::Enter) => {
+                self.refresh_agent_records();
+                let lines = self.agent_session_lines();
+                let cursor = self.agent.tasks.cursor.clone();
+                let line = lines.iter().find(|l| cursor.is_some() && l.key() == cursor);
+                if let Some(line) = line {
+                    self.open_agent_line(line);
+                }
+            }
+            Key::Named(NamedKey::Escape) if !self.agent.tasks.search.text().is_empty() => {
+                self.edit_field(|f| {
+                    f.set_text("");
+                    true
+                });
+            }
+            Key::Named(NamedKey::Escape) if self.agent.tasks.page != Page::Sessions => {
+                self.reset_session_page()
+            }
+            Key::Named(NamedKey::Escape) => {
+                self.agent.tasks.cursor = None;
+                self.set_focus(Focus::Editor);
+            }
+            _ => return false,
+        }
+        self.request_redraw();
+        true
+    }
+
+    /// 键盘在列表里移动一行，到头时绕回去。
+    fn move_session_cursor(&mut self, down: bool) {
+        self.refresh_agent_records();
+        let keys: Vec<LineKey> = (self.agent_session_lines().iter())
+            .filter_map(Line::key)
+            .collect();
+        let tasks = &mut self.agent.tasks;
+        let at = keys.iter().position(|k| Some(k) == tasks.cursor.as_ref());
+        let n = keys.len();
+        let next = match at {
+            Some(at) if down => (at + 1) % n,
+            Some(at) => (at + n - 1) % n,
+            None if down => 0,
+            None => n.saturating_sub(1),
+        };
+        tasks.cursor = keys.into_iter().nth(next);
+        tasks.reveal = true;
+    }
+
+    /// 滚轮在「会话」视图上：滚动列表，返回是否处理了。
     pub(crate) fn agent_tasks_wheel(
         &mut self,
         (x, y): (f32, f32),
@@ -434,19 +618,12 @@ impl App {
         true
     }
 
-    /// 「新建任务」：打开聊天，新开一段，选好「新工作树」，等用户写问题。不在 Git 仓库里时只在
-    /// 当前目录做。
+    /// 「新会话」：新开一段，打开聊天等用户写问题。在当前目录还是新工作树做，在输入框下面选。
     pub(crate) fn new_agent_task(&mut self) {
-        self.open_agent_chat();
-        if !self.agent_chat_shown() {
-            return;
-        }
+        self.sync_agent_folder();
+        self.load_agent_saved();
         self.new_agent_session();
-        self.agent.view.new_worktree = self.agent_task_place_shown();
-        if !self.agent.view.new_worktree {
-            self.flash(t!("agent-task-no-repo"));
-        }
-        self.set_focus(crate::app::Focus::AgentInput);
+        self.open_agent_chat();
         self.request_redraw();
     }
 
@@ -489,13 +666,13 @@ impl App {
         }
     }
 
-    /// 点了总览里的会话 `row`：在本窗口里能显示就显示，否则交给开着那个目录的窗口。
+    /// 点了列表里的会话 `row`：在本窗口里能显示就显示，否则交给开着那个目录的窗口。
     pub(crate) fn open_agent_task(&mut self, row: &TaskRow) {
-        if row.window.is_some() && row.window == self.link.key {
-            self.open_agent_chat();
-            return;
-        }
-        if row.window.is_none() && winc_editor::same_folder(&row.dir, &self.agent_cwd()) {
+        let here = match row.window {
+            Some(window) => Some(window) == self.link.key,
+            None => winc_editor::same_folder(&row.dir, &self.agent_cwd()),
+        };
+        if here {
             self.show_agent_task(row.id);
             return;
         }
@@ -516,12 +693,16 @@ impl App {
                 return false;
             };
             self.show_agent_session(session);
+        } else if !self.agent.chat.side
+            && let Some(id) = self.agent.chat.record_id()
+        {
+            super::chat::saved::opened(self.agent.chat.backend, id);
         }
         self.open_agent_chat();
         true
     }
 
-    /// 在总览的卡片上答复会话 `row` 的审批。
+    /// 在列表的卡片上答复会话 `row` 的审批。
     pub(crate) fn answer_agent_task(&mut self, row: &TaskRow, decision: Decision) {
         let Some(card) = &row.card else {
             return;
@@ -539,7 +720,7 @@ impl App {
         self.link.shared.agents.borrow_mut().push_action(action);
     }
 
-    /// 点了总览里的终端 `row`：切到那个窗口的那个标签。
+    /// 点了列表里的终端 `row`：切到那个窗口的那个标签。
     pub(crate) fn open_agent_terminal(&mut self, row: &TermRow) {
         if Some(row.window) == self.link.key {
             self.show_terminal_by_id(row.tab);
@@ -598,12 +779,15 @@ impl App {
     }
 }
 
+mod archive;
+mod list;
 mod menu;
 mod new;
 mod setup;
 
+pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
-pub(crate) use menu::{COMPARE_WAIT, Removing, archive};
+pub(crate) use menu::{COMPARE_WAIT, Removing};
 pub(crate) use new::{Prep, Prepared, TaskInfo, wake_session};
 pub(crate) use setup::{SetupAnswer, SetupState};
 

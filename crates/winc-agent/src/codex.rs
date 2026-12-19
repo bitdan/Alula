@@ -18,6 +18,7 @@
 //! 和 `item/reasoning/textDelta` 是思考的内容。经有的服务商转发时不给内容，只有开始和结束。
 //!
 //! 计划：`turn/plan/updated` 通知每次给出完整的计划。历史会话：`thread/list`（按工作目录筛）列出，
+//! 分叉用 `thread/fork`，返回新编号和已有各轮，后续只续上新编号。
 //! 续上时用 `thread/resume` 代替 `thread/start`，答复里的 `thread.turns` 是已有的消息。
 //!
 //! 设置：启动时请求 `model/list` 列出模型（各自支持的思考强度）；选了模型、思考强度、权限模式时
@@ -53,6 +54,7 @@ enum Pending {
     Initialize,
     SideConfig(Json),
     ThreadStart,
+    Fork(String),
     TurnStart(Vec<Input>),
     Review,
     Compact,
@@ -178,18 +180,28 @@ impl Session {
 
     /// 启动时发出的消息：握手，接着建立会话。
     pub(crate) fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
-        self.open(cwd, resume, false)
+        self.open(cwd, resume, false, false)
     }
 
     /// 握手并建立会话；`ephemeral` 是新会话不写进文件。
-    fn open(&mut self, cwd: &Path, resume: Option<&str>, ephemeral: bool) -> Vec<String> {
+    fn open(
+        &mut self,
+        cwd: &Path,
+        resume: Option<&str>,
+        ephemeral: bool,
+        fork: bool,
+    ) -> Vec<String> {
         let mut out = self.handshake();
         let cwd_text = cwd.display().to_string();
         let cwd = ("cwd", Json::String(cwd_text.clone()));
         let thread = match resume {
             Some(id) => {
                 let params = Json::object([("threadId", Json::String(id.to_owned())), cwd]);
-                self.request("thread/resume", params, Pending::ThreadStart)
+                if fork {
+                    self.request("thread/fork", params, Pending::Fork(id.to_owned()))
+                } else {
+                    self.request("thread/resume", params, Pending::ThreadStart)
+                }
             }
             None => {
                 let ephemeral = ephemeral.then_some(("ephemeral", Json::Bool(true)));
@@ -346,9 +358,10 @@ impl Session {
         if let Some(error) = message.get("error") {
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
             let event = match kind {
-                Pending::Initialize | Pending::SideConfig(_) | Pending::ThreadStart => {
-                    Event::OpenFailed(text.to_owned())
-                }
+                Pending::Initialize
+                | Pending::SideConfig(_)
+                | Pending::ThreadStart
+                | Pending::Fork(_) => Event::OpenFailed(text.to_owned()),
                 Pending::Review => {
                     self.interrupt_on_start = false;
                     Event::Error(text.to_owned())
@@ -423,7 +436,18 @@ impl Session {
                 out.send
                     .push(self.request("thread/start", params, Pending::ThreadStart));
             }
-            Pending::ThreadStart => {
+            Pending::ThreadStart | Pending::Fork(_) => {
+                if let Pending::Fork(source) = &kind
+                    && result
+                        .get("thread")
+                        .and_then(|t| t.get("id"))
+                        .and_then(Json::as_str)
+                        == Some(source.as_str())
+                {
+                    out.events
+                        .push(Event::OpenFailed("thread/fork: thread.id".into()));
+                    return;
+                }
                 if self.read_only
                     && (result.get("approvalPolicy").and_then(Json::as_str) != Some("never")
                         || result.get("sandbox") != Some(&read_only_sandbox())
@@ -904,6 +928,10 @@ impl Protocol for Session {
         Session::opening(self, cwd, resume)
     }
 
+    fn fork(&mut self, cwd: &Path, source: &str) -> Vec<String> {
+        self.open(cwd, Some(source), false, true)
+    }
+
     fn opening_read_only(&mut self, cwd: &Path) -> Vec<String> {
         self.read_only = true;
         self.require_windows_sandbox = cfg!(windows);
@@ -918,7 +946,7 @@ impl Protocol for Session {
     }
 
     fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {
-        self.open(cwd, None, true)
+        self.open(cwd, None, true, false)
     }
 
     fn listing(&mut self, cwd: &Path) -> Vec<String> {

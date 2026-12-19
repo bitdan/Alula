@@ -643,6 +643,11 @@ impl App {
                 self.agent_chat_shown(),
                 &self.agent.view.input,
             ),
+            (
+                Focus::SessionSearch,
+                self.agent_tasks_shown(),
+                &self.agent.tasks.search,
+            ),
         ];
         let review = (self.agent.review.input.as_ref())
             .map(|input| (Focus::ReviewInput, self.review_input_shown(), &input.field));

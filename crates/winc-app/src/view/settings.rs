@@ -253,6 +253,7 @@ fn draw_nav_row(
         SettingsPage::Plugins => icons::package(frame, icon, p.text, layout.nav),
         SettingsPage::Git => icons::git(frame, icon, 1.0, p.text, layout.nav),
         SettingsPage::Terminal => icons::console(frame, icon, p.text, layout.nav),
+        SettingsPage::Agent => icons::sparkle(frame, icon, p.text, layout.nav),
         SettingsPage::Remote => icons::remote(frame, icon, p.text, layout.nav),
         SettingsPage::Modules => icons::modules(frame, icon, p.text, layout.nav),
         SettingsPage::Keys => icons::keyboard(frame, icon, p.text, layout.nav),
@@ -1064,6 +1065,18 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::HostEnv(_) => (app.host_value(row.setting), ""),
         Setting::AddHostEnv => (None, t!("settings-host-env-placeholder")),
         Setting::Proxy => (None, t!("settings-proxy-placeholder")),
+        Setting::ClaudePath => (
+            app.config.agent_claude_path.clone(),
+            t!("settings-agent-claude-auto"),
+        ),
+        Setting::CodexPath => (
+            app.config.agent_codex_path.clone(),
+            t!("settings-agent-codex-auto"),
+        ),
+        Setting::AntigravityPath => (
+            app.config.agent_antigravity_path.clone(),
+            t!("settings-agent-antigravity-auto"),
+        ),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),
         Setting::LatexPath => (app.config.latex_path.clone(), latex_auto.as_str()),
         Setting::TerminalStartFolder => (

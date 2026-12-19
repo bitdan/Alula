@@ -349,6 +349,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::PullMode(i) => winc_config::PullMode::ALL
             .get(i)
             .map_or("", |&choice| crate::layout::pull_mode_label(choice)),
+        MenuCommand::AgentArchive(days) => crate::layout::archive_label(days),
         MenuCommand::LogPlacement(i) => winc_config::LogPlacement::ALL
             .get(i)
             .map_or("", |&choice| crate::layout::log_placement_label(choice)),

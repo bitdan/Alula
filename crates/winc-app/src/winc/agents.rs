@@ -20,9 +20,11 @@ impl Winc {
         }
         let news = self.shared.agents.borrow_mut().poll(id);
         if news.is_some() {
-            // 开着的会话菜单里有停放着的会话的状态。
+            // 追问不在总览里，它的状态变了也要重画会话列表。
             for slot in &mut self.windows {
-                slot.app.refresh_agent_sessions_menu();
+                if slot.app.agent_tasks_shown() {
+                    slot.app.request_redraw();
+                }
             }
         }
         if let Some(news) = news.flatten()
@@ -53,7 +55,11 @@ impl Winc {
             overview.sessions.extend(slot.app.agent_task_row());
             overview.terminals.extend(slot.app.agent_terminal_rows());
         }
-        if self.shared.agents.borrow_mut().set_overview(overview) {
+        let mut hub = self.shared.agents.borrow_mut();
+        let changed = hub.set_overview(overview);
+        let archived = hub.check_archive_due();
+        drop(hub);
+        if changed || archived {
             for slot in &mut self.windows {
                 slot.app.request_redraw();
             }
@@ -118,6 +124,20 @@ impl Winc {
                         let mut hub = self.shared.agents.borrow_mut();
                         hub.with_parked(id, Session::release);
                     }
+                }
+            }
+            TaskAction::Fork { source, since } => {
+                if let Some(slot) = self
+                    .windows
+                    .iter_mut()
+                    .find(|s| s.app.shows_agent_dir(&source.dir))
+                {
+                    slot.app.begin_fork(*source);
+                } else if since.elapsed() < COMPARE_WAIT {
+                    self.shared
+                        .agents
+                        .borrow_mut()
+                        .push_action(TaskAction::Fork { source, since });
                 }
             }
             TaskAction::Resume { record, since } => {

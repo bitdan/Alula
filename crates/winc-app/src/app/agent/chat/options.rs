@@ -12,10 +12,8 @@ use cpui_render::Rect;
 use winc_agent::chat::{Backend, Capability, ModelInfo, Settings};
 use winc_i18n::t;
 
-use super::switch::SwitchTo;
 use super::{ChatHit, Session};
 use crate::app::App;
-use crate::app::agent::tasks::TaskState;
 
 /// 哪一个下拉菜单。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,8 +28,6 @@ pub(crate) enum MenuKind {
     Effort,
     /// 顶栏的「更多」：导出对话……
     More,
-    /// 顶栏标题：正在进行的和聊过的会话，见 `switch`。
-    Sessions,
     /// 输入框左下角的「＋」，见 `add`。
     Add,
     /// 输入框下面的「当前目录 / 新工作树」，见 `tasks::new`。
@@ -55,21 +51,7 @@ pub(crate) struct MenuItem {
     pub submenu: bool,
     /// 上面画一条分隔线。
     pub separator: bool,
-    /// 只有会话菜单用的。
-    pub row: SessionRow,
-}
-
-/// 会话菜单里一行的样子，见 `view::agent_chat::sessions`。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SessionRow {
-    /// 它是一组的第一行：上面写这组的名字。
-    pub heading: Option<String>,
-    /// 前面的点：开着的会话的状态。
-    pub dot: Option<TaskState>,
-    /// 点它展开或收起下面的几行；值是现在展开着吗。
-    pub fold: Option<bool>,
-    /// 是展开出来的，往里缩。
-    pub child: bool,
+    pub disabled: bool,
 }
 
 impl MenuItem {
@@ -81,7 +63,7 @@ impl MenuItem {
             value: String::new(),
             submenu: false,
             separator: false,
-            row: SessionRow::default(),
+            disabled: false,
         }
     }
 }
@@ -103,8 +85,6 @@ pub(crate) struct ChatMenu {
     pub sub: Option<Box<ChatMenu>>,
     /// 键盘移到的那一项，见 `menu_keys`。
     pub cursor: Option<usize>,
-    /// 会话菜单里打的搜索词，见 `history_search`。
-    pub query: String,
 }
 
 impl Session {
@@ -245,10 +225,6 @@ impl App {
             if kind == MenuKind::Context {
                 self.open_context_panel();
             }
-            if kind == MenuKind::Sessions {
-                self.agent.view.picker.reset();
-                self.load_agent_records();
-            }
             let (items, empty) = self.agent_menu_items(kind);
             let note = self.agent_menu_note(kind);
             self.agent.view.menu = Some(ChatMenu {
@@ -259,9 +235,7 @@ impl App {
                 note,
                 sub: None,
                 cursor: None,
-                query: String::new(),
             });
-            self.store_agent_switches();
         }
         self.request_redraw();
     }
@@ -294,7 +268,6 @@ impl App {
                 open.empty = empty;
             }
         }
-        self.store_agent_switches();
     }
 
     /// 菜单 `kind` 底下的说明：模型列表还是上次记下的时，注明正在向 Agent 要最新的。
@@ -327,7 +300,6 @@ impl App {
                 note: String::new(),
                 sub: None,
                 cursor: None,
-                query: String::new(),
             })),
             _ => None,
         };
@@ -400,10 +372,6 @@ impl App {
                 (items, t!("agent-chat-no-efforts").to_owned())
             }
             MenuKind::More => (chat.more_items(), String::new()),
-            MenuKind::Sessions => (
-                self.agent_session_menu().0,
-                t!("agent-chat-no-matching-sessions").to_owned(),
-            ),
             MenuKind::Add => (super::add::add_items(), String::new()),
             MenuKind::Place => (self.agent_place_items(), String::new()),
             MenuKind::Context => (Vec::new(), String::new()),
@@ -429,18 +397,21 @@ impl App {
 
     /// 选了开着的菜单里的第 `index` 项。
     pub(super) fn pick_agent_menu(&mut self, index: usize) {
+        if self
+            .agent
+            .view
+            .menu
+            .as_ref()
+            .and_then(|m| m.items.get(index))
+            .is_some_and(|i| i.disabled)
+        {
+            return;
+        }
         let opens_sub = (self.agent.view.menu.as_ref())
             .and_then(|m| m.items.get(index))
             .is_some_and(|i| i.submenu);
         if opens_sub {
             self.toggle_agent_submenu(index);
-            return;
-        }
-        // 「更多」里的一行只是展开，菜单还开着。
-        if (self.agent.view.menu.as_ref()).is_some_and(|m| m.kind == MenuKind::Sessions)
-            && let Some(&SwitchTo::Own(backend)) = self.agent.view.switches.get(index)
-        {
-            self.toggle_agent_own(backend);
             return;
         }
         let Some(menu) = self.agent.view.menu.take() else {
@@ -516,10 +487,6 @@ impl App {
             }
             MenuKind::More => {
                 self.pick_more(index);
-                return;
-            }
-            MenuKind::Sessions => {
-                self.switch_agent_session(index);
                 return;
             }
             MenuKind::Add => {

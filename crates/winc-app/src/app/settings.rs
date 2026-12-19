@@ -402,6 +402,19 @@ impl App {
                 self.settings_show_page(page);
             }
             crate::winc::SettingsTarget::Setting(setting) => {
+                // 通知发出后，另一个窗口可能已关闭模块。
+                let setting =
+                    if setting.page() == SettingsPage::Agent && !self.settings_modules().agent {
+                        Setting::AgentModule
+                    } else if matches!(
+                        setting,
+                        Setting::GitGenerateCommitMessage | Setting::GitCommitPrompt
+                    ) && !self.git_enabled()
+                    {
+                        Setting::GitModule
+                    } else {
+                        setting
+                    };
                 self.settings_show_page(setting.page());
                 self.settings.selected = setting;
                 self.settings.keyboard = true;
@@ -691,6 +704,7 @@ impl App {
             git: self.motion.module_fx.git.share(self.git_enabled()),
             remote: self.motion.module_fx.remote.share(self.remote_enabled()),
             lsp: self.motion.module_fx.lsp.share(self.lsp_enabled()),
+            agent: self.config.agent_enabled == Some(true),
             plugins: self.plugins_enabled(),
             editing: self.settings.editing.as_ref().map(|(s, _)| *s),
             nav_scroll: self.settings.nav_scroll,
@@ -730,6 +744,7 @@ impl App {
             terminal: self.terminal_enabled(),
             remote: self.remote_enabled(),
             lsp: self.lsp_enabled(),
+            agent: self.config.agent_enabled == Some(true),
             plugins: self.plugins_enabled(),
         }
     }

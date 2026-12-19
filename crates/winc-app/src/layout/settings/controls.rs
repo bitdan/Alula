@@ -8,7 +8,10 @@ impl Setting {
     pub fn is_text_field(self) -> bool {
         matches!(
             self,
-            Setting::GitPath
+            Setting::ClaudePath
+                | Setting::CodexPath
+                | Setting::AntigravityPath
+                | Setting::GitPath
                 | Setting::LatexPath
                 | Setting::TerminalStartFolder
                 | Setting::EditorRulers
@@ -35,7 +38,14 @@ impl Setting {
     /// 是否为照原样保存在配置中、提交时不做检查的文本设置。
     pub fn is_plain_text(self) -> bool {
         self.is_markdown_image()
-            || matches!(self, Setting::TerminalStartFolder | Setting::WordSeparators)
+            || matches!(
+                self,
+                Setting::ClaudePath
+                    | Setting::CodexPath
+                    | Setting::AntigravityPath
+                    | Setting::TerminalStartFolder
+                    | Setting::WordSeparators
+            )
     }
 
     /// 是否为插件的文件或文件夹设置：输入框右端带「浏览」按钮。
@@ -223,6 +233,9 @@ impl Setting {
             | Setting::LspCommand(..)
             | Setting::TerminalShell
             | Setting::Proxy
+            | Setting::ClaudePath
+            | Setting::CodexPath
+            | Setting::AntigravityPath
             | Setting::GitPath
             | Setting::LatexPath
             | Setting::MarkdownImageFolder
@@ -264,6 +277,7 @@ impl Setting {
             | Setting::SmoothCaret
             | Setting::TerminalRightClick
             | Setting::GitOpenWorktree
+            | Setting::AgentArchive
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView

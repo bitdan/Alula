@@ -615,6 +615,8 @@ pub enum Focus {
     CommitMessage,
     /// Agent 聊天的输入框。
     AgentInput,
+    /// 侧栏「会话」视图的搜索框。
+    SessionSearch,
     /// 侧栏提交视图的改动列表。
     CommitList,
     /// 文件视图底部大纲的符号列表。

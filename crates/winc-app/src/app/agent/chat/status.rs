@@ -134,7 +134,7 @@ impl Session {
 }
 
 /// 多久以前。
-pub(super) fn ago(now: u64, then: u64) -> String {
+pub(crate) fn ago(now: u64, then: u64) -> String {
     let secs = now.saturating_sub(then);
     match secs {
         0..60 => t!("git-time-just-now").to_owned(),

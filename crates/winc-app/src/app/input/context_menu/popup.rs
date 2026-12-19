@@ -17,6 +17,20 @@ use winc_i18n::t;
 use super::*;
 use crate::app::status::breadcrumb::{FolderEntry, folder_entries};
 
+/// 会话菜单的单键只在菜单打开时生效。
+fn session_key(command: MenuCommand) -> Option<&'static str> {
+    use crate::app::agent::{chat::records::SessionCommand as S, tasks::TaskCommand as T};
+    use MenuCommand::{AgentSession as Saved, AgentTask as Live};
+    Some(match command {
+        Live(T::Pin(_)) | Saved(S::Pin(_)) => "P",
+        Live(T::Unread(_)) | Saved(S::Unread(_)) => "U",
+        Live(T::Rename) | Saved(S::Rename) => "R",
+        Live(T::Fork) | Saved(S::Fork) => "F",
+        Live(T::Archive) | Saved(S::Archive(_)) => "A",
+        _ => return None,
+    })
+}
+
 /// 顶部横排图标网格每行的列数。
 pub(crate) const GRID_COLS: usize = 6;
 
@@ -505,9 +519,13 @@ impl App {
             match entry {
                 MenuEntry::Item(command, enabled) => {
                     *numbered += 1;
-                    let key = command
-                        .shortcut(context)
-                        .map(|s| s.label(keymap::Os::CURRENT))
+                    let key = session_key(*command)
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            command
+                                .shortcut(context)
+                                .map(|s| s.label(keymap::Os::CURRENT))
+                        })
                         .unwrap_or_default();
                     let check = self.menu_check(*command);
                     let danger = matches!(command, MenuCommand::MarkdownBlock(BlockOp::Delete));
@@ -738,6 +756,30 @@ impl App {
     pub(in crate::app) fn popup_logical_key(&mut self, key: &Key) -> bool {
         let mods = self.pointer.modifiers;
         let shortcut = mods.control_key() || mods.super_key();
+        if let Key::Character(text) = key
+            && !shortcut
+            && !mods.alt_key()
+            && let Some(menu) = &self.overlays.context_menu
+            && matches!(
+                menu.target,
+                MenuTarget::AgentTask(_) | MenuTarget::AgentSession(_)
+            )
+            && let Some(popup) = &menu.popup
+        {
+            let tag = popup.levels[0].rows.iter().find_map(|row| match row {
+                PopupRow::Item {
+                    enabled: true,
+                    key,
+                    tag,
+                    ..
+                } if !key.is_empty() && key.eq_ignore_ascii_case(text.as_str()) => Some(*tag),
+                _ => None,
+            });
+            if let Some(tag) = tag {
+                self.popup_outcome(Outcome::Choose(tag));
+            }
+            return true;
+        }
         let Some(popup) = self.popup_mut() else {
             return false;
         };

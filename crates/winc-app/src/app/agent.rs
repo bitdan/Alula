@@ -67,7 +67,7 @@ pub(crate) struct AgentState {
     pub(crate) view: chat::ChatView,
     /// `chat` 是按哪个目录选的，见 [`hub`]。
     place: hub::Place,
-    /// 侧栏「任务」视图上一帧画出来的可点的地方，见 [`tasks`]。
+    /// 侧栏「会话」视图的显示状态，见 [`tasks`]。
     pub(crate) tasks: tasks::TasksView,
     /// 对着差异追问、写意见，见 [`review`]。
     pub(crate) review: review::Review,

@@ -134,3 +134,94 @@ fn palette_shortcuts_outline_toggle_and_open_global_config() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn agent_settings_pages() {
+    use Setting as S;
+    use SettingsPage as P;
+    let mut app = blank_app(false);
+    app.window.settings_only = true;
+    app.config.plugins_enabled = Some(true);
+    app.config.git_enabled = Some(true);
+    app.config.terminal_enabled = Some(true);
+    app.config.remote_enabled = Some(true);
+    app.config.agent_enabled = Some(false);
+    app.open_settings();
+    let pages = |app: &App| P::listed(app.settings_modules()).collect::<Vec<_>>();
+    assert!(!pages(&app).contains(&P::Agent));
+    app.settings_show_page(P::Modules);
+    app.settings_toggle(S::AgentModule);
+    let visible = pages(&app);
+    let index = |p| visible.iter().position(|&page| page == p).unwrap();
+    assert!(index(P::Terminal) < index(P::Agent) && index(P::Agent) < index(P::Plugins));
+    assert_eq!(S::AgentModule.page(), P::Modules);
+    shoot_if_asked(&mut app, "settings-modules");
+    app.settings_show_page(P::Agent);
+    shoot_if_asked(&mut app, "settings-agent");
+    let listed = &app.settings.listed;
+    let modules = app.settings_modules();
+    for (setting, cn, en) in [
+        (
+            S::AgentArchive,
+            "自动归档闲置会话",
+            "Auto-archive idle sessions",
+        ),
+        (S::ClaudePath, "程序路径", "Claude"),
+        (S::CodexPath, "程序路径", "Codex"),
+        (S::AntigravityPath, "程序路径", "Antigravity"),
+        (
+            S::GitGenerateCommitMessage,
+            "生成提交信息",
+            "Generate Commit Messages",
+        ),
+        (
+            S::GitCommitPrompt,
+            "提交信息提示词",
+            "Commit Message Prompt",
+        ),
+    ] {
+        assert_eq!(setting.page(), P::Agent);
+        assert!(app.settings_layout().row(setting).is_some());
+        assert_eq!(
+            S::all(listed, modules)
+                .iter()
+                .filter(|&&s| s == setting)
+                .count(),
+            1
+        );
+        for query in [cn, en] {
+            assert!(
+                S::found(query, listed, modules).contains(&setting),
+                "{query}"
+            );
+        }
+    }
+    let mut config = app.config.clone();
+    config.agent_archive_days = Some(30);
+    config.git_generate_commit_message = Some(true);
+    app.adopt_config(config);
+    for setting in [S::AgentArchive, S::GitGenerateCommitMessage] {
+        assert!(app.settings.changed.contains(&setting));
+        app.settings_reset(setting);
+        assert!(!app.config.is_set(setting.key().unwrap()));
+    }
+    let mut config = app.config.clone();
+    config.git_enabled = Some(false);
+    app.settings.selected = S::GitCommitPrompt;
+    app.adopt_config(config);
+    assert_eq!(app.settings.selected, S::AgentArchive);
+    assert!(app.settings_layout().row(S::GitCommitPrompt).is_none());
+    assert!(
+        !S::found(
+            "commit message",
+            &app.settings.listed,
+            app.settings_modules()
+        )
+        .contains(&S::GitGenerateCommitMessage)
+    );
+    let mut config = app.config.clone();
+    config.agent_enabled = Some(false);
+    app.adopt_config(config);
+    assert_eq!(app.settings.selected.page(), P::Modules);
+    assert!(!pages(&app).contains(&P::Agent));
+}

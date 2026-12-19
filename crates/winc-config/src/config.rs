@@ -546,6 +546,8 @@ pub struct Config {
     pub lsp_enabled: Option<bool>,
     /// 是否启用 Agent 接入（让内置终端里的 Claude Code 连上本窗口），默认为否。
     pub agent_enabled: Option<bool>,
+    /// 闲置多少天后归档会话，0 表示从不。
+    pub agent_archive_days: Option<u16>,
     /// Agent 面板启动 Claude 用的程序路径；没写时在 `PATH` 里找 `claude`。
     pub agent_claude_path: Option<String>,
     /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。

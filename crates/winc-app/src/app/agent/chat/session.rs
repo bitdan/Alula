@@ -157,7 +157,7 @@ impl Default for Session {
 pub(crate) enum Restore {
     /// 这个目录最近的一段（Agent 是选的那个时）：窗口打开一个目录时的会话。
     Latest,
-    /// 会话菜单里选的那段。
+    /// 在会话列表里选的那段。
     Id(String),
     /// 不续：点「＋」新开的，或者已经启动过。
     Nothing,
@@ -212,11 +212,7 @@ impl Session {
     pub(crate) fn rename(&mut self, name: &str) {
         self.name = clean_name(name);
         // 选了历史会话、还没启动 Agent 时也改它的记录。
-        let restoring = match &self.restore {
-            Restore::Id(id) => Some(id.as_str()),
-            _ => None,
-        };
-        if let Some(id) = self.known_session().or(restoring) {
+        if let Some(id) = self.record_id() {
             super::saved::rename(self.backend, id, self.name.clone());
         }
     }
@@ -364,6 +360,7 @@ impl Session {
                 } else {
                     t!("agent-side-windows-sandbox").to_owned()
                 };
+                let message = self.open_error(message);
                 self.push(EntryKind::Error, message);
             }
             Event::InputRejected { input, error } => self.rejected(input, &error),
@@ -492,11 +489,11 @@ impl Session {
                     agent = self.backend.name(),
                     error = error
                 );
-                self.push(EntryKind::Error, message);
+                self.push(EntryKind::Error, self.open_error(message));
             }
             Event::Plan(plan) => self.set_plan(plan),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
-            // 会话菜单另外去读，见 `picker`。
+            // 列会话时另外去读，见 `records`。
             Event::Sessions(_) => {}
             // 对话还在时续上的会话：消息已经在对话里了。
             Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {
@@ -506,6 +503,20 @@ impl Session {
             }
             Event::History(_) => {}
             Event::Session(id) => {
+                if let Some(source) = &self.flow.fork_source {
+                    if id == *source || id.is_empty() {
+                        self.stop();
+                        self.flow.failed = true;
+                        self.push(EntryKind::Error, t!("agent-fork-no-id"));
+                        return effects;
+                    }
+                    // 分叉已经有历史，Codex 先报编号再送来各轮。
+                    if self.session.is_none() {
+                        self.session = Some(id);
+                        effects.push(Effect::Remember(None));
+                        return effects;
+                    }
+                }
                 // 续上的会话换了编号：记录接替原来那条。
                 let old = (self.session.replace(id.clone()))
                     .or_else(|| self.flow.resume.clone())
@@ -545,7 +556,12 @@ impl Session {
                     Some(error) => t!("agent-chat-exited-with", agent = agent, error = error),
                     None => t!("agent-chat-exited", agent = agent),
                 };
-                self.push(EntryKind::Note, note);
+                if self.pending_fork().is_some() {
+                    self.flow.failed = true;
+                    self.push(EntryKind::Error, self.open_error(note));
+                } else {
+                    self.push(EntryKind::Note, note);
+                }
             }
         }
         // 只留有内容的说明：「一条回答说完了」时加的空段是分隔。

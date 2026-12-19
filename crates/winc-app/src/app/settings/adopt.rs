@@ -194,6 +194,9 @@ impl App {
         if combined_view {
             self.apply_combined_view();
         }
+        if old.agent_archive_days != self.config.agent_archive_days {
+            self.check_session_archive();
+        }
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
         }
@@ -260,6 +263,14 @@ impl App {
         let page = self.settings.selected.page();
         if self.settings.open && !SettingsPage::listed(self.settings_modules()).any(|p| p == page) {
             self.settings_show_page(SettingsPage::Modules);
+        } else if self.settings.open
+            && !self.git_enabled()
+            && matches!(
+                self.settings.selected,
+                Setting::GitGenerateCommitMessage | Setting::GitCommitPrompt
+            )
+        {
+            self.settings.selected = SettingsPage::Agent.first();
         }
         self.reload_run_configs();
         if title_bar {

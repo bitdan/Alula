@@ -30,7 +30,6 @@ const BUTTON_H: f32 = 22.0;
 
 mod context;
 mod markdown;
-mod sessions;
 mod side;
 mod status;
 
@@ -469,9 +468,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     // `@文件` 补全盖在输入框上方，点击先算它。
     let mut popup = Vec::new();
     draw_mention(app, frame, (area, input.y - 4.0), &mut popup);
-    if !sessions::draw(app, frame, area, &hits, &mut popup)
-        && !context::draw(app, frame, area, &hits, &mut popup)
-    {
+    if !context::draw(app, frame, area, &hits, &mut popup) {
         draw_menu(app, frame, area, &mut popup);
     }
     popup.append(&mut hits);
@@ -584,13 +581,14 @@ fn draw_actions(
     bottom
 }
 
-/// 顶栏：会话的标题（第一个问题），点了弹出本目录的会话菜单；右边是「新会话」「历史」和「更多」。
+/// 顶栏：会话的标题（名字或第一个问题），点了改名；右边是「找会话」「新会话」和「更多」。
 fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
     let p = &*app.palette;
     let chat = &app.agent.chat;
     let y = bar.y + (bar.h - BUTTON_H) / 2.0;
     let mut right = bar.right() - PAD + 4.0;
-    for hit in [ChatHit::Menu(MenuKind::More), ChatHit::New] {
+    let more = (!chat.more_actions().is_empty()).then_some(ChatHit::Menu(MenuKind::More));
+    for hit in more.into_iter().chain([ChatHit::New, ChatHit::History]) {
         let rect = Rect::new(right - BUTTON_H, y, BUTTON_H, BUTTON_H);
         let open = matches!(hit, ChatHit::Menu(kind) if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind));
         if open {
@@ -601,6 +599,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         match hit {
             ChatHit::New => crate::icons::plus(frame, center, 12.0, p.text_muted, bar),
+            ChatHit::History => crate::icons::history(frame, center, p.text_muted, bar),
             _ => crate::icons::more(frame, center, p.text_muted, bar),
         }
         hits.push((rect, hit));
@@ -610,24 +609,16 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         .title()
         .unwrap_or_else(|| t!("agent-chat-title-new").to_owned());
     let font = Font::ui(app.fonts.ui_small).bold();
-    // 标题后面一个向下的箭头，整块是会话菜单的按钮。
-    const ARROW: f32 = 14.0;
-    let room = (right - bar.x - PAD - 4.0 - ARROW).max(0.0);
+    let room = (right - bar.x - PAD - 4.0).max(0.0);
     let title = ellipsize(frame, font, &title, room);
     let width = frame.measure(font, &title);
-    let button = Rect::new(bar.x + PAD - 4.0, y, width + ARROW + 8.0, BUTTON_H);
-    let kind = MenuKind::Sessions;
-    if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind) {
-        frame.rounded(button, 5.0, p.hover);
-    } else {
+    if chat.can_rename() {
+        let button = Rect::new(bar.x + PAD - 4.0, y, width + 8.0, BUTTON_H);
         hover_fill(app, frame, button);
+        hits.push((button, ChatHit::Title));
     }
     let base = (bar.y + bar.h / 2.0 + app.fonts.ui_small * 0.36).round();
     frame.text(font, (bar.x + PAD, base), &title, p.text, bar);
-    let arrow = (bar.x + PAD + width + ARROW / 2.0 + 1.0, y + BUTTON_H / 2.0);
-    let down = crate::icons::Direction::Down;
-    crate::icons::chevron(frame, arrow, 7.0, down, p.text_dim, bar);
-    hits.push((button, ChatHit::Menu(kind)));
 }
 
 /// 输入框最底下一行的高度。
@@ -908,7 +899,7 @@ fn draw_menu_items(
         }
         let row = Rect::new(card.x + 4.0, y, card.w - 8.0, row_h);
         y += row_h;
-        if row.contains(mx, my) || keyed || (item.submenu && open_sub) {
+        if !item.disabled && (row.contains(mx, my) || keyed || (item.submenu && open_sub)) {
             frame.rounded(row, 4.0, p.hover);
         }
         let (name_base, detail_base) = if item.detail.is_empty() {
@@ -942,7 +933,13 @@ fn draw_menu_items(
         let text_w = (right - row.x - 10.0).max(0.0);
         let name = ellipsize(frame, small, &item.label, text_w);
         let font = if item.checked { small.bold() } else { small };
-        frame.text(font, (row.x + 10.0, name_base), &name, p.text, card);
+        frame.text(
+            font,
+            (row.x + 10.0, name_base),
+            &name,
+            if item.disabled { p.text_dim } else { p.text },
+            card,
+        );
         if !item.detail.is_empty() {
             let detail = ellipsize(frame, small, &item.detail, text_w);
             frame.text(
@@ -953,7 +950,9 @@ fn draw_menu_items(
                 card,
             );
         }
-        hits.push((row, pick(index)));
+        if !item.disabled {
+            hits.push((row, pick(index)));
+        }
     }
 }
 

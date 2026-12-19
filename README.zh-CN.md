@@ -40,14 +40,14 @@ Alula（小翼羽）是鸟翼前缘的一小簇羽毛，让鸟在低速时也能
 
 ## 比 Winc 多了什么
 
-Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。需要先安装并登录要用的 Agent 的命令行程序：[Claude Code](https://claude.com/claude-code)（`claude`）、[Codex](https://github.com/openai/codex)（`codex`）或 [Antigravity](https://antigravity.google/)（`agy`）；账号和费用由各自的服务管理。
+Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。会话归档、程序路径和提交信息生成可在「设置 → Agent」中配置。需要先安装并登录要用的 Agent 的命令行程序：[Claude Code](https://claude.com/claude-code)（`claude`）、[Codex](https://github.com/openai/codex)（`codex`）或 [Antigravity](https://antigravity.google/)（`agy`）；账号和费用由各自的服务管理。
 
 | 方面 | 能力 |
 | --- | --- |
 | 聊天面板 | 在编辑器右侧与 Claude、Codex 或 Antigravity 对话（`Ctrl+Alt+I`，macOS 为 `⌥⌘I`），可选模型、思考强度和权限模式，带上选中的代码、文件和图片 |
 | 审批与审查 | 在面板里允许或拒绝命令和改动；查看每个文件的差异，逐个或全部保留、丢弃 |
 | 多会话 | 同一目录可以有多段会话；换目录或新开会话后，原来的接着跑 |
-| 任务视图 | 集中列出各窗口的 Agent 会话，显示运行中、等你处理、出错等状态 |
+| 会话视图 | 按项目或标题搜索，支持分叉 Claude 或 Codex 会话、置顶、标记未读和归档。等你处理的会话排在最上面。默认闲置 7 天后自动归档。输入 `/resume` 可接入命令行会话 |
 | 工作树任务 | 让 Agent 在独立的 Git 工作树和分支里改，主目录不受影响；可与基准分支比较，也可以先运行项目的准备命令 |
 | 换 Agent 继续 | 把一段会话从 Claude 转给 Codex，或反过来，对话历史一起带过去（思考过程除外）；暂不支持 Antigravity |
 | 用量与额度 | 显示每一轮的输入、输出 token；状态栏显示 Claude 和 Codex 的额度，用完后可以选择在重置后自动继续 |
@@ -133,7 +133,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 | 位置 | 内容 |
 | --- | --- |
 | `crates/winc-agent` | 与 Claude Code、Codex、Antigravity 通信，会话转换 |
-| `crates/winc-app/src/app/agent` | 聊天面板、任务视图、工作树任务 |
+| `crates/winc-app/src/app/agent` | 聊天面板、会话视图、工作树任务 |
 | `crates/winc-version/src/product.rs` | 产品名、命令名和各链接 |
 
 其余 crate 的职责见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md#开发)。

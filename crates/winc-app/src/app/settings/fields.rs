@@ -229,6 +229,9 @@ impl App {
 /// 文件名，单词分隔符，或终端的启动目录。
 fn plain_text(config: &mut Config, setting: Setting) -> &mut Option<String> {
     match setting {
+        Setting::ClaudePath => &mut config.agent_claude_path,
+        Setting::CodexPath => &mut config.agent_codex_path,
+        Setting::AntigravityPath => &mut config.agent_antigravity_path,
         Setting::MarkdownImageFolder => &mut config.markdown_image_folder,
         Setting::MarkdownImageName => &mut config.markdown_image_name,
         Setting::WordSeparators => &mut config.word_separators,

@@ -192,54 +192,216 @@ impl App {
     }
 }
 
-#[test]
-fn idle_sessions_stay_folded_until_asked_for_and_history_is_one_click_away() {
-    use crate::app::snapshot::{blank_app, shoot_if_asked};
-    let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
-    app.show_agent_chat_tab();
-    let row = |id: u64, title: &str, state| TaskRow {
+/// 一段开着的会话。
+fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
+    TaskRow {
         id,
         window: None,
-        dir: PathBuf::from("app"),
+        dir: PathBuf::from(dir),
         title: title.into(),
         branch: None,
         base: None,
+        repo: None,
         backend: Backend::Claude,
         session: None,
+        settings: Default::default(),
         state,
         since: None,
         touched: None,
         card: None,
-    };
+    }
+}
+
+#[test]
+fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
+    use crate::app::snapshot::{blank_app, shoot_if_asked};
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    app.show_agent_chat_tab();
+    let here = app.agent_cwd().to_string_lossy().into_owned();
+    let mut worktree = live_row(94, "F:/trees/login", "重构登录", TaskState::Idle);
+    worktree.repo = Some(app.agent_cwd());
+    worktree.branch = Some("agent/login".into());
+    let mut asking = live_row(95, "F:/code/site", "装依赖", TaskState::Asking);
+    asking.card = Some(TaskCard {
+        text: "npm install".into(),
+        cards: 1,
+    });
     let rows = [
-        row(91, "修复登录超时", TaskState::Running),
-        row(92, "看看上游更新", TaskState::Idle),
-        row(93, "统计热门项目", TaskState::Idle),
+        asking,
+        live_row(91, &here, "修复登录超时", TaskState::Running),
+        live_row(92, &here, "看看上游更新", TaskState::Idle),
+        worktree,
+        live_row(93, "F:/code/site", "统计热门项目", TaskState::Idle),
+        live_row(96, "F:/code/site", "导出测试", TaskState::Done),
     ];
     app.link.shared.agents.borrow_mut().overview.sessions = rows.to_vec();
     app.show_agent_tasks();
     app.relayout();
-    let shown = |app: &App| {
-        let sessions = (app.agent.tasks.hits.iter())
-            .filter(|(_, hit)| matches!(hit, TaskHit::Session(_)))
-            .count();
-        assert!(app.agent_tasks_shown());
-        sessions
+    let ids = |app: &App| -> Vec<u64> {
+        (app.agent.tasks.hits.iter())
+            .filter_map(|(_, hit)| match hit {
+                TaskHit::Line(Line::Live(live)) => Some(live.row.id),
+                _ => None,
+            })
+            .collect()
     };
-    let click = |app: &mut App, hit: &TaskHit| {
-        let rect = (app.agent.tasks.hits.iter())
-            .find(|(_, h)| h == hit)
+    let site = |app: &App| {
+        (app.agent.tasks.hits.iter())
+            .find(|(_, h)| matches!(h, TaskHit::Line(Line::Project { name, .. }) if name == "site"))
             .unwrap()
-            .0;
-        assert!(app.click_agent_tasks(rect.x + 5.0, rect.y + 5.0));
+            .0
     };
-    shoot_if_asked(&mut app, "agent-tasks-folded");
-    assert_eq!(shown(&app), 1);
-    click(&mut app, &TaskHit::Idle);
-    shoot_if_asked(&mut app, "agent-tasks-open");
-    assert_eq!(shown(&app), 3);
-    click(&mut app, &TaskHit::History);
-    let menu = app.agent.view.menu.as_ref().unwrap();
-    assert_eq!(menu.kind, crate::app::agent::chat::MenuKind::Sessions);
+    shoot_if_asked(&mut app, "agent-sessions");
+    assert!(app.agent_tasks_shown());
+    // 等你处理的在最上面；工作树任务在它的仓库下面；别的项目收着，只留答完没看的。
+    assert_eq!(ids(&app), [95, 91, 92, 94, 96]);
+    let away: Vec<bool> = (app.agent_session_lines().iter())
+        .filter(|l| l.is_session())
+        .map(|l| l.elsewhere().is_some())
+        .collect();
+    assert_eq!(away, [true, false, false, true, true]);
+    let rect = site(&app);
+    assert!(app.click_agent_tasks(rect.x + 5.0, rect.y + 5.0));
+    shoot_if_asked(&mut app, "agent-sessions-open");
+    assert_eq!(ids(&app), [95, 91, 92, 94, 93, 96]);
+
+    // 会在别的窗口打开的行有提示，说得出是哪个项目。
+    let rect = (app.agent.tasks.hits.iter())
+        .find(|(_, h)| matches!(h, TaskHit::Line(Line::Live(l)) if l.row.id == 93))
+        .unwrap()
+        .0;
+    let hover = app.hover_at(rect.x + 20.0, rect.y + 20.0);
+    let Hover::AgentElsewhere(index) = hover else {
+        panic!("{hover:?}");
+    };
+    assert!(hover.has_tooltip());
+    assert!(app.agent_elsewhere_tip(index).unwrap().1.contains("site"));
+}
+
+#[test]
+fn the_keyboard_searches_and_walks_through_a_long_list() {
+    use crate::app::agent::chat::use_file_for_test;
+    use crate::app::snapshot::{blank_app, shoot_if_asked};
+    use winit::keyboard::{Key, NamedKey};
+    let state = tempfile::tempdir().unwrap();
+    use_file_for_test(Some(state.path().join("agent-chat.json")));
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    for i in 0..40 {
+        let mut session = Session::default();
+        session.backend = Backend::ALL[i % 3];
+        session.dir = app.agent_cwd();
+        session.session = Some(i.to_string());
+        session.push_for_test(EntryKind::User, &format!("第 {i} 段会话"));
+        crate::app::agent::chat::remember(&session, None);
+    }
+    // 顶栏的钟：侧栏收着时也打开列表，焦点在搜索框里。
+    app.set_sidebar(false);
+    app.find_agent_sessions();
+    app.settle_focus();
+    assert_eq!(app.focus, Focus::SessionSearch);
+    app.relayout();
+    shoot_if_asked(&mut app, "agent-sessions-recent");
+    let saved = |app: &App| {
+        let lines = app.agent_session_lines();
+        lines.iter().filter(|l| l.is_session()).count()
+    };
+    assert_eq!(saved(&app), 40);
+
+    let key = |app: &mut App, key| assert!(app.session_search_key(&Key::Named(key)));
+    key(&mut app, NamedKey::ArrowUp);
+    shoot_if_asked(&mut app, "agent-sessions-end");
+    assert!(app.agent.tasks.scroll > 0.0, "滚到键盘所在的一行");
+    let cursor = app.agent.tasks.cursor.clone();
+    let drawn = (app.agent.tasks.hits.iter())
+        .any(|(_, h)| matches!(h, TaskHit::Line(l) if l.key() == cursor));
+    assert!(drawn);
+
+    app.edit_field(|f| {
+        f.set_text("段会话 3");
+        true
+    });
+    shoot_if_asked(&mut app, "agent-sessions-search");
+    assert_eq!(app.agent.tasks.scroll, 0.0);
+    key(&mut app, NamedKey::Enter);
+    let first = app.agent.chat.record_id().map(str::to_owned);
+    assert_eq!(first.as_deref(), Some("39"), "回车打开找到的第一段");
+
+    // `Esc` 先清空，再离开。
+    app.set_focus(Focus::SessionSearch);
+    key(&mut app, NamedKey::Escape);
+    assert!(app.agent.tasks.search.text().is_empty());
+    assert_eq!(app.focus, Focus::SessionSearch);
+    key(&mut app, NamedKey::Escape);
+    assert_eq!(app.focus, Focus::Editor);
+    use_file_for_test(None);
+}
+
+#[test]
+fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
+    use crate::app::agent::chat::saved;
+    use crate::app::snapshot::{blank_app, shoot_if_asked};
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    let cwd = app.agent_cwd();
+    for id in ["asking", "pinned", "live", "unread", "idle", "archive"] {
+        let mut chat = Session::default();
+        chat.backend = Backend::Claude;
+        chat.dir = cwd.clone();
+        chat.session = Some(id.into());
+        chat.push_for_test(EntryKind::User, id);
+        saved::remember(&chat, None);
+        saved::edit(chat.backend, id, |r| {
+            r.pinned = matches!(id, "asking" | "pinned" | "live");
+            r.unread = id == "unread";
+            r.archived = id == "archive";
+        });
+    }
+    for (id, name, state) in [
+        (1, "asking", TaskState::Asking),
+        (2, "live", TaskState::Idle),
+    ] {
+        let mut row = live_row(id, &cwd.to_string_lossy(), name, state);
+        row.session = Some(name.into());
+        app.link
+            .shared
+            .agents
+            .borrow_mut()
+            .overview
+            .sessions
+            .push(row);
+    }
+    app.show_agent_tasks();
+    app.refresh_agent_records();
+    app.relayout();
+    shoot_if_asked(&mut app, "agent-sessions-pinned");
+    let lines = app.agent_session_lines();
+    assert!(matches!(
+        lines.as_slice(),
+        [
+            Line::Asking(1),
+            Line::Live(_),
+            Line::Pinned(2),
+            Line::Live(_),
+            Line::Saved(_),
+            Line::Project { count: 2, .. },
+            Line::Saved(_),
+            Line::Saved(_),
+            Line::Archived(1, false)
+        ]
+    ));
+    app.open_agent_line(&lines[5]);
+    let folded = app.agent_session_lines();
+    assert_eq!(folded.len(), 8);
+    assert!(matches!(&folded[6],Line::Saved(s) if s.record.unread));
+    app.open_agent_line(&lines[8]);
+    shoot_if_asked(&mut app, "agent-sessions-archived");
+    saved::edit(Backend::Claude, "archive", |r| r.archived = false);
+    shoot_if_asked(&mut app, "agent-sessions-archive-empty");
+    app.open_cli_sessions();
+    shoot_if_asked(&mut app, "agent-sessions-cli");
+    saved::use_file_for_test(None);
 }

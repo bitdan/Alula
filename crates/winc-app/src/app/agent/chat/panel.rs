@@ -53,8 +53,6 @@ pub(crate) struct ChatView {
     pub strip: Option<Strip>,
     /// 点了一次「全部丢弃」，等再点一次确认。
     pub confirm_discard: bool,
-    /// 会话菜单的滚动、范围和「更多」。
-    pub picker: super::picker::Picker,
     /// 上下文面板的滚动和展开状态。
     pub context: super::context::Panel,
     /// 对话里选中的字：（起点，拖到的地方）。
@@ -67,10 +65,6 @@ pub(crate) struct ChatView {
     pub refs: super::refs::Refs,
     /// 折好的行的缓存，归绘制代码管。
     pub layout: crate::view::agent_chat::LayoutCache,
-    /// 会话菜单开着时全部的记录，打开菜单时读出来。
-    pub records: Vec<super::saved::Record>,
-    /// 会话菜单各项点了换到哪里。
-    pub switches: Vec<super::switch::SwitchTo>,
 }
 
 impl Default for ChatView {
@@ -97,15 +91,12 @@ impl Default for ChatView {
             mention_closed: None,
             strip: None,
             confirm_discard: false,
-            picker: Default::default(),
             context: Default::default(),
             sel: None,
             runs: Vec::new(),
             seen_refs: Vec::new(),
             refs: Default::default(),
             layout: Default::default(),
-            records: Vec::new(),
-            switches: Vec::new(),
         }
     }
 }

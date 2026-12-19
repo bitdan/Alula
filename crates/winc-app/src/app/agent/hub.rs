@@ -4,7 +4,7 @@
 //! 目录时连同输入到一半的草稿停放到这里（[`AgentHub::park`]），Agent 接着干活；再有窗口打开那个
 //! 目录时接回去（[`AgentHub::take`]）。同一个目录只会开在一个窗口里，不会有两个窗口要同一段。
 //!
-//! 一个目录可以有几段会话：窗口一次只看一段，在会话菜单里换到别的一段、或点「＋」新开一段时，
+//! 一个目录可以有几段会话：窗口一次只看一段，在会话列表里换到别的一段、或点「＋」新开一段时，
 //! 原来那段也停放到这里（见 `chat::switch`），按编号取回（[`AgentHub::take_id`]）。
 //!
 //! 停放期间照样收事件、记改动、发出排队的消息，只是没有界面。Agent 来了新事件时
@@ -27,6 +27,8 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub(crate) struct AgentHub {
+    /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
+    pub(super) archive_check: Option<(std::time::Instant, u16)>,
     pub(super) parked: Vec<Session>,
     /// 各窗口正在看的会话里有几段没做完；每处理完一个事件刷新一次。
     in_windows: usize,
@@ -146,7 +148,11 @@ impl Session {
 
     /// 没有值得留下的东西。
     fn is_blank(&self) -> bool {
-        self.entries.is_empty() && self.draft.is_none() && !self.active()
+        self.entries.is_empty()
+            && self.draft.is_none()
+            && !self.active()
+            && self.pending_fork().is_none()
+            && self.record_id().is_none()
     }
 
     /// 没有窗口时处理 Agent 送来的事件。返回要告诉用户的话：开始等答复了，或者做完了。
@@ -210,9 +216,21 @@ impl App {
     /// 窗口打开的目录变了时，换成那个目录的会话：原来的停放起来接着跑，停放着的接回来，没有时
     /// 另起一段。每帧和显示面板前调用，没变时什么也不做。
     pub(in crate::app) fn sync_agent_folder(&mut self) {
+        self.choose_agent_folder(false);
+    }
+
+    /// 为分叉开的窗口不先接回原会话，否则会意外清掉未读标记。
+    pub(super) fn sync_fork_folder(&mut self) {
+        self.choose_agent_folder(true);
+    }
+
+    fn choose_agent_folder(&mut self, fork: bool) {
         let first = !self.agent.place.chosen;
         if !first && self.editor.root() == self.agent.place.root.as_deref() {
             return;
+        }
+        if !first {
+            self.reset_session_page();
         }
         // 追问跟着差异走，换了目录就没有意义了。
         self.drop_side_session();
@@ -221,7 +239,14 @@ impl App {
             root: self.editor.root().map(Path::to_path_buf),
         };
         let dir = self.agent_cwd();
-        let parked = self.link.shared.agents.borrow_mut().take(&dir);
+        let fork = fork || self.link.shared.agents.borrow().actions.iter().any(|action| {
+            matches!(action, super::tasks::TaskAction::Fork { source, .. } if winc_editor::same_folder(&dir, &source.dir))
+        });
+        let parked = if fork {
+            None
+        } else {
+            self.link.shared.agents.borrow_mut().take(&dir)
+        };
         if first && parked.is_none() {
             self.agent.chat.dir = dir;
             return;
@@ -229,7 +254,7 @@ impl App {
         let mut next = parked.unwrap_or_else(|| self.agent.chat.fresh());
         next.dir = dir;
         self.show_agent_session(next);
-        if self.agent_chat_shown() {
+        if !fork && self.agent_chat_shown() {
             self.load_agent_saved();
             self.warm_agent_chat();
         }
@@ -244,6 +269,11 @@ impl App {
 
     /// 面板换成显示 `next`，返回原来的，它的草稿跟着它。
     pub(super) fn swap_agent_session(&mut self, mut next: Session) -> Session {
+        if !next.side
+            && let Some(id) = next.record_id()
+        {
+            super::chat::saved::opened(next.backend, id);
+        }
         let draft = self.agent.view.replace_draft(next.draft.take());
         let mut old = std::mem::replace(&mut self.agent.chat, next);
         old.draft = draft;

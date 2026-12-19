@@ -7,6 +7,8 @@
 //! - Claude Code：`claude -p` 的流式 JSON 输入输出，权限请求走标准输入输出（和官方 Agent SDK 一样），
 //!   见 [`crate::claude`]。
 //!
+//! 续上历史会话用 [`Chat::start`]，从已有历史另开会话用 [`Chat::fork`]。
+//!
 //! 和 [`crate::Server`] 一样不用异步运行时：一个线程读标准输出，一个线程收集标准错误；有新事件时
 //! 调用启动时给的唤醒函数，界面线程用 [`Chat::try_recv`] 取走。
 
@@ -574,6 +576,11 @@ pub enum Past {
 pub(crate) trait Protocol: Send {
     /// 启动后马上要发的消息（握手、建立会话）；`resume` 是要续上的会话。
     fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String>;
+
+    /// Claude 通过启动参数分叉，Codex 则要换一个请求。
+    fn fork(&mut self, cwd: &Path, source: &str) -> Vec<String> {
+        self.opening(cwd, Some(source))
+    }
     /// 代替 [`Protocol::opening`]：建立一个不留记录的会话；做不到的 Agent 照常建立。
     fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {
         self.opening(cwd, None)
@@ -674,6 +681,18 @@ impl Shared {
     }
 }
 
+/// 分叉只在第一次启动时带上，之后续上新编号。
+fn chat_args(backend: Backend, resume: Option<&str>, fork: bool) -> Vec<&str> {
+    let mut args = backend.args().to_vec();
+    if let (Backend::Claude, Some(id)) = (backend, resume) {
+        args.extend(["--resume", id]);
+        if fork {
+            args.push("--fork-session");
+        }
+    }
+    args
+}
+
 impl Chat {
     /// 在目录 `cwd` 启动 `backend` 并建立会话；`resume` 是要续上的历史会话（[`SessionInfo::id`]），
     /// 续上时先送出 [`Event::History`]。`program` 是设置里指定的程序路径，为 `None` 时在 `PATH`
@@ -690,12 +709,38 @@ impl Chat {
         program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let mut args: Vec<&str> = backend.args().to_vec();
-        if let (Backend::Claude, Some(id)) = (backend, resume) {
-            args.extend(["--resume", id]);
-        }
+        let args = chat_args(backend, resume, false);
         let open = |protocol: &mut dyn Protocol| protocol.opening(cwd, resume);
         Self::spawn(backend, cwd, settings, resume, &args, program, open, wake)
+    }
+
+    /// 读取原会话的历史，在新的会话编号下继续。
+    ///
+    /// # Errors
+    /// 不支持分叉或无法启动程序时返回错误。
+    pub fn fork(
+        backend: Backend,
+        cwd: &Path,
+        settings: &Settings,
+        source: &str,
+        program: Option<&Path>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        if backend == Backend::Antigravity {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let args = chat_args(backend, Some(source), true);
+        let open = |protocol: &mut dyn Protocol| protocol.fork(cwd, source);
+        Self::spawn(
+            backend,
+            cwd,
+            settings,
+            Some(source),
+            &args,
+            program,
+            open,
+            wake,
+        )
     }
 
     /// 启动只问一个问题的会话（见 [`crate::oneshot`]），不续上历史会话：
@@ -1119,6 +1164,19 @@ pub fn unpatch(current: &str, diff: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn claude_fork_then_resume() {
+        use super::{Backend::Claude, chat_args};
+        assert!(chat_args(Claude, Some("source"), true).ends_with(&[
+            "--resume",
+            "source",
+            "--fork-session"
+        ]));
+        let args = chat_args(Claude, Some("new"), false);
+        assert!(args.ends_with(&["--resume", "new"]));
+        assert!(!args.contains(&"--fork-session"));
+    }
+
     use super::unpatch;
 
     #[test]

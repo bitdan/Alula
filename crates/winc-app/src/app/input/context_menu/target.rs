@@ -7,10 +7,10 @@ use super::*;
 pub enum MenuTarget {
     /// Agent 对话：鼠标下的第几段（没有选中的字时菜单作用于它）。
     AgentChat(Option<usize>),
-    /// 「任务」视图里的一段会话（会话编号）。
+    /// 「会话」视图里开着的会话（编号）。
     AgentTask(u64),
-    /// 会话菜单里的一行。
-    AgentSession(crate::app::agent::chat::picker::SessionTarget),
+    /// 「会话」视图里只有记录的会话。
+    AgentSession(crate::app::agent::chat::records::SessionTarget),
     /// 插件列表顶部的「添加插件」菜单。
     InstallPlugin,
     /// 已安装的插件目录。
@@ -75,6 +75,7 @@ pub enum MenuTarget {
     PullMode,
     /// 设置页的「日志位置」。
     LogPlacement,
+    AgentArchive,
     /// 设置的编辑器页中的「拖入目录」。
     DropFolder,
     /// 设置的文件页中的文件树「排序方式」。

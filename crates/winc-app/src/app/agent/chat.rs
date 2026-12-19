@@ -8,7 +8,7 @@
 //! - 底下是多行输入框：`Enter` 发送，`Shift+Enter` 换行。编辑区的当前标签有选中的代码时随问题一起
 //!   发出（输入框上方写着带了哪一段），当前标签是图片时附上图片。
 //!
-//! 第一次提问时才启动 Agent 的进程，跟着设置 `agent.enabled`：关掉时停下。
+//! 打开面板时预先启动 Agent。续上沿用原编号，分叉另取编号，见 fork。
 
 mod acp;
 mod activity;
@@ -18,20 +18,20 @@ mod context;
 mod flow;
 pub(crate) mod fold;
 mod footer;
+pub(crate) mod fork;
 mod handoff;
-mod history_search;
 mod mention;
 mod menu_keys;
 mod models;
 mod options;
 mod panel;
 mod paste;
-pub(crate) mod picker;
 mod plan;
 mod question;
+pub(crate) mod records;
 pub(crate) mod refs;
 mod resume;
-mod saved;
+pub(super) mod saved;
 mod select;
 mod session;
 mod status;
@@ -50,10 +50,12 @@ pub(crate) use question::Asking;
 pub(crate) use resume::limit_row_text;
 pub(crate) use saved::now as saved_now;
 pub(in crate::app::agent) use saved::saved_name;
+#[cfg(test)]
+pub(in crate::app::agent) use saved::use_file_for_test;
 pub(crate) use saved::{Record, forget, remember};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
 pub(crate) use session::{Effect, Restore, Session};
-pub(crate) use status::{AgentRun, Strip};
+pub(crate) use status::{AgentRun, Strip, ago};
 pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
 
@@ -129,6 +131,10 @@ pub(crate) enum ChatHit {
     ExecutePlan,
     /// 新对话。
     New,
+    /// 顶栏的标题：给会话改名。
+    Title,
+    /// 顶栏的钟：在侧栏的「会话」视图里找会话。
+    History,
     /// 点开或收起第几段的工具块。
     Toggle(usize),
     /// 点开或收起从第几段起折成一行的工具块。
@@ -176,9 +182,7 @@ pub(crate) enum ChatHit {
     SideUse,
     /// 「查看本轮改动」，见 `review::turn`。
     TurnDiff,
-    /// 会话菜单的「本项目 / 全部项目」，见 `picker`。
-    SessionScope,
-    /// 会话菜单上别的地方：点了没有反应。
+    /// 上下文面板上别的地方：点了没有反应。
     MenuBody,
     /// 展开或收起上下文用量的一组明细。
     ContextGroup(usize),
@@ -235,10 +239,18 @@ impl App {
         let auto = matches!(restore, Restore::Latest);
         let resume = match restore {
             _ if !self.agent.chat.entries.is_empty() => None,
-            Restore::Latest => self.latest_agent_record(),
+            Restore::Latest => self.latest_agent_record().map(|record| {
+                // 自动续上的工作树任务也能继续分叉。
+                self.agent.chat.dir = record.dir.into();
+                self.agent.chat.task = record.task;
+                record.session
+            }),
             Restore::Id(id) => Some(id),
             Restore::Nothing => None,
         };
+        if auto && let Some(id) = &resume {
+            saved::opened(self.agent.chat.backend, id);
+        }
         self.agent.chat.flow.auto_resume = auto && resume.is_some();
         self.start_agent_chat(resume.as_deref());
     }
@@ -318,7 +330,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 在这段会话里从头开始：停下 Agent，清空对话（记录留着，会话菜单里还能续上原来的）。
+    /// 在这段会话里从头开始：停下 Agent，清空对话（记录留着，会话列表里还能续上原来的）。
     fn new_agent_chat(&mut self) {
         let chat = &mut self.agent.chat;
         chat.stop();
@@ -374,7 +386,6 @@ impl App {
                 }
             }
             ChatHit::Pick(index) => self.pick_agent_menu(index),
-            ChatHit::SessionScope => self.toggle_agent_session_scope(),
             ChatHit::MenuBody => {}
             ChatHit::ContextGroup(index) => self.toggle_context_group(index),
             ChatHit::Compact => self.compact_agent_chat(),
@@ -399,6 +410,8 @@ impl App {
             }
             ChatHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
             ChatHit::New => self.new_agent_session(),
+            ChatHit::Title => self.ask_rename_task(self.agent.chat.id),
+            ChatHit::History => self.find_agent_sessions(),
             ChatHit::Toggle(index) => self.toggle_agent_tool(index),
             ChatHit::Fold(index) => self.toggle_agent_fold(index),
             ChatHit::AutoResume => self.toggle_agent_auto_resume(),
@@ -482,6 +495,12 @@ impl App {
     pub(in crate::app::agent) fn send_agent_input(&mut self, steer: bool) {
         let text = self.agent.view.input.text().trim().to_owned();
         if text.is_empty() {
+            return;
+        }
+        if text.split_whitespace().next() == Some("/resume") {
+            self.agent.view.input.set_text("");
+            self.agent.view.mention = None;
+            self.open_cli_sessions();
             return;
         }
         // Agent 在等问题的答案：写的就是答案。
@@ -628,7 +647,6 @@ impl App {
         if !self.agent.chat.flow.waiting.is_empty() {
             self.flush_agent_queue();
         }
-        self.refresh_agent_sessions_menu();
         self.refresh_agent_turn();
         if let Some(news) = self.agent.chat.news_since(before) {
             self.tell_agent_news(self.agent.chat.id, news);
@@ -662,7 +680,7 @@ impl App {
                 -(p.y as f32) / scale
             }
         };
-        if self.scroll_agent_menu((x, y), dy) {
+        if self.scroll_context_panel((x, y), dy) {
             return true;
         }
         // 补全列表上滚动的是列表。
@@ -723,7 +741,6 @@ impl App {
                 ChatHit::Pick(_)
                     | ChatHit::SubPick(_)
                     | ChatHit::Menu(_)
-                    | ChatHit::SessionScope
                     | ChatHit::ContextGroup(_)
                     | ChatHit::Compact
                     | ChatHit::MenuBody
