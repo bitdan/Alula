@@ -787,6 +787,7 @@ impl App {
             UserEvent::TerminalUploaded(id, result) => self.terminal_uploaded(id, result),
             UserEvent::TerminalImageSaved(id, result) => self.terminal_image_saved(id, result),
             UserEvent::AgentImageSaved(result) => self.agent_image_saved(result),
+            UserEvent::AgentProjectsFound(found) => self.agent_projects_found(found),
             UserEvent::AgentSessionsListed(backend, dir, list) => {
                 self.agent_sessions_listed(backend, &dir, list);
             }

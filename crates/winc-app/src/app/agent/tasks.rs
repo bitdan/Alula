@@ -780,7 +780,7 @@ impl App {
 }
 
 mod archive;
-mod list;
+pub(super) mod list;
 mod menu;
 mod new;
 mod setup;

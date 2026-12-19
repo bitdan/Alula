@@ -4,6 +4,7 @@
 //! 在这里聊过的记在 `saved` 里，文件变了才重新读。各 Agent 自己的记录要启动它的命令行或扫它的
 //! 目录，所以打开命令行页才在后台去读，见 [`winc_agent::sessions`]。
 
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -12,7 +13,7 @@ use winc_agent::chat::{Backend, SessionInfo};
 use winc_i18n::t;
 
 use super::saved::{self, Record, Saved, dir_key};
-use crate::app::agent::tasks::{Page, TaskAction};
+use crate::app::agent::tasks::{Page, TaskAction, list::folder_key};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::{App, NoticeKind, UserEvent};
 
@@ -26,6 +27,10 @@ pub(crate) struct Records {
     /// 命令行页读到的记录，属于目录 `own_dir`。
     own: Vec<(Backend, Own)>,
     own_dir: PathBuf,
+    /// 会话的目录（[`folder_key`]）属于哪个项目；不在仓库里的没有。
+    projects: HashMap<String, PathBuf>,
+    /// 已经去查过项目的目录。
+    looked_up: HashSet<String>,
 }
 
 /// 一个 Agent 自己的会话记录。
@@ -43,6 +48,12 @@ impl Records {
     /// 下次要用时重新读：别的 Alula 进程也可能改过。
     pub(crate) fn forget_read(&mut self) {
         self.read = None;
+        self.looked_up.clear();
+    }
+
+    /// 目录 `folder`（[`folder_key`]）所属的项目；不在仓库里或还没查到时为 `None`。
+    pub(in crate::app::agent) fn project(&self, folder: &str) -> Option<&PathBuf> {
+        self.projects.get(folder)
     }
 
     /// `backend` 自己的记录；没读过时为 `None`。
@@ -179,6 +190,50 @@ impl App {
             records.own.clear();
             records.own_dir = dir;
         }
+        self.look_up_agent_projects();
+    }
+
+    /// 在后台查还没查过的目录属于哪个仓库：目录可能在网络盘或远端，不能在界面线程上查。
+    fn look_up_agent_projects(&mut self) {
+        let Some(proxy) = self.link.proxy.clone() else {
+            return;
+        };
+        let cwd = self.agent_cwd();
+        let records = &mut self.agent.tasks.records;
+        let hub = self.link.shared.agents.borrow();
+        let overview = hub.overview();
+        let dirs = std::iter::once(cwd.as_path())
+            .chain(overview.sessions.iter().map(|r| r.dir.as_path()))
+            .chain(overview.terminals.iter().map(|r| r.dir.as_path()))
+            .chain(records.list.iter().map(|r| Path::new(&r.dir)));
+        let mut new = Vec::new();
+        for dir in dirs {
+            let folder = folder_key(dir);
+            if records.looked_up.insert(folder.clone()) {
+                new.push((folder, dir.to_path_buf()));
+            }
+        }
+        if new.is_empty() {
+            return;
+        }
+        winc_editor::background::spawn_blocking(move || {
+            let found = (new.into_iter())
+                .map(|(folder, dir)| (folder, winc_editor::git::project_root(&dir)))
+                .collect();
+            let _ = proxy.send_event(UserEvent::AgentProjectsFound(found));
+        });
+    }
+
+    /// 各目录所属的项目查到了。
+    pub(crate) fn agent_projects_found(&mut self, found: Vec<(String, Option<PathBuf>)>) {
+        let projects = &mut self.agent.tasks.records.projects;
+        for (folder, project) in found {
+            match project {
+                Some(project) => _ = projects.insert(folder, project),
+                None => _ = projects.remove(&folder),
+            }
+        }
+        self.request_redraw();
     }
 
     pub(in crate::app::agent) fn open_cli_sessions(&mut self) {

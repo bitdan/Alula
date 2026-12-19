@@ -499,6 +499,8 @@ pub enum UserEvent {
     TerminalImageSaved(u16, Result<PathBuf, String>),
     /// 粘贴到 Agent 输入框的图片已在后台存为文件：文件的路径或失败的原因。
     AgentImageSaved(Result<PathBuf, String>),
+    /// 会话的目录所属的仓库已在后台查出：目录和主工作树，不在仓库里时为 `None`。
+    AgentProjectsFound(Vec<(String, Option<PathBuf>)>),
     /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
     AgentSessionsListed(
         winc_agent::chat::Backend,

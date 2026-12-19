@@ -172,3 +172,48 @@ fn copies_ignored_files_and_checks_before_removing() {
     assert!(!git.check_worktree(&main, &list[i], &cancel).unwrap().merged);
     let _ = remove_repo(&dir);
 }
+
+/// 子目录和链接的工作树归到主工作树，子模块自成一个；只看文件，不需要 `git`。
+#[test]
+fn folders_belong_to_the_main_worktree_of_their_repository() {
+    let dir = crate::test_util::scratch("project-root");
+    let file = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let project = |path: &str| project_root(&dir.join(path));
+    file("app/.git/HEAD", "ref: refs/heads/main");
+    file("app/src/lib.rs", "");
+    assert_eq!(project("app"), Some(dir.join("app")));
+    assert_eq!(project("app/src"), Some(dir.join("app")));
+
+    // 链接的工作树，记录绝对或相对的路径。
+    let own = dir.join("app/.git/worktrees/fix");
+    file("app/.git/worktrees/fix/commondir", "../..\n");
+    file("trees/fix/.git", &format!("gitdir: {}\n", own.display()));
+    file("trees/fix/src/lib.rs", "");
+    assert_eq!(project("trees/fix/src"), Some(dir.join("app")));
+    file("trees/rel/.git", "gitdir: ../../app/.git/worktrees/fix\n");
+    assert_eq!(project("trees/rel"), Some(dir.join("app")));
+
+    // 裸仓库的工作树。
+    file("bare.git/worktrees/one/commondir", "../..\n");
+    file("one/.git", "gitdir: ../bare.git/worktrees/one\n");
+    assert_eq!(project("one"), Some(dir.join("bare.git")));
+
+    // 子模块，以及子模块的工作树。
+    file("app/.git/modules/sub/HEAD", "ref: refs/heads/main");
+    file("app/sub/.git", "gitdir: ../.git/modules/sub\n");
+    assert_eq!(project("app/sub"), Some(dir.join("app/sub")));
+    file("app/.git/modules/sub/worktrees/w/commondir", "../..\n");
+    file(
+        "subtree/.git",
+        "gitdir: ../app/.git/modules/sub/worktrees/w\n",
+    );
+    assert_eq!(project("subtree"), Some(dir.join("subtree")));
+
+    // 放在仓库里的工作树已经删掉：按还在的上级目录算。
+    assert_eq!(project("app/.claude/worktrees/gone"), Some(dir.join("app")));
+    remove_repo(&dir).unwrap();
+}
