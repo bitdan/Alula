@@ -91,6 +91,28 @@ pub fn worktree_anchor(main: &Path) -> PathBuf {
     anchor
 }
 
+/// 返回 `dir` 所属的项目：所在仓库的主工作树；`dir` 在链接的工作树里时同样是主工作树，仓库是裸
+/// 仓库时为裸仓库的目录。子模块自成一个项目。不在仓库里时返回 `None`。
+///
+/// 只查文件系统，不运行 `git`。`dir` 已经不存在时按还在的上级目录判断。
+pub fn project_root(dir: &Path) -> Option<PathBuf> {
+    let root = find_root(dir)?;
+    let Some(own) = git_dir(&root).filter(|own| *own != root.join(".git")) else {
+        return Some(root);
+    };
+    // 只有链接的工作树有 `commondir`，子模块没有。
+    let Ok(common) = winc_backend::fs::read_to_string(own.join("commondir")) else {
+        return Some(root);
+    };
+    let common = crate::given_path(&own.join(common.trim()));
+    if common.file_name().is_some_and(|name| name == ".git") {
+        return common.parent().map(Path::to_path_buf);
+    }
+    // 子模块的工作树：共用目录在外层仓库的 `.git/modules` 里，从那里认不出主工作树。
+    let inside = common.components().any(|c| c.as_os_str() == ".git");
+    Some(if inside { root } else { common })
+}
+
 /// 返回新建工作树所在的上层目录：`folder` 下的 `<仓库名>`；没有 `folder` 时是主工作树
 /// `main` 旁边的 `<仓库名>.worktrees`。
 ///

@@ -339,6 +339,78 @@ fn the_keyboard_searches_and_walks_through_a_long_list() {
 }
 
 #[test]
+fn subfolders_and_worktrees_join_the_project_of_their_repository() {
+    use crate::app::agent::tasks::list::folder_key;
+    use crate::app::snapshot::blank_app;
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    let cwd = app.agent_cwd();
+    let folders = [
+        "F:/code/site",
+        "F:/code/site/web",
+        "F:/trees/fix",
+        "F:/notes",
+    ];
+    app.link.shared.agents.borrow_mut().overview.sessions = (folders.iter().zip(1..))
+        .map(|(dir, id)| live_row(id, dir, dir, TaskState::Idle))
+        .collect();
+    let projects = |app: &App| -> Vec<(String, usize)> {
+        (app.agent_session_lines().into_iter())
+            .filter_map(|l| match l {
+                Line::Project { name, count, .. } => Some((name, count)),
+                _ => None,
+            })
+            .collect()
+    };
+    let here = winc_editor::git::repo_name(&cwd);
+    let named = |list: &[(&str, usize)]| -> Vec<(String, usize)> {
+        (list.iter()).map(|(n, c)| ((*n).to_owned(), *c)).collect()
+    };
+    // 还没查到时各目录自成一组。
+    let apart = named(&[
+        (&here, 0),
+        ("site", 1),
+        ("web", 1),
+        ("fix", 1),
+        ("notes", 1),
+    ]);
+    assert_eq!(projects(&app), apart);
+
+    let site = Some(PathBuf::from("F:/code/site"));
+    let found = (folders.iter())
+        .map(|dir| {
+            (
+                folder_key(Path::new(dir)),
+                site.clone().filter(|_| *dir != "F:/notes"),
+            )
+        })
+        .collect();
+    app.agent_projects_found(found);
+    assert_eq!(
+        projects(&app),
+        named(&[(&here, 0), ("site", 3), ("notes", 1)])
+    );
+
+    // 本窗口开着仓库的子目录：整个仓库的会话都在第一组，点了仍去各自的目录。
+    app.agent_projects_found(vec![(folder_key(&cwd), site)]);
+    assert_eq!(projects(&app), named(&[("site", 3), ("notes", 1)]));
+    let lines = app.agent_session_lines();
+    assert!(matches!(&lines[0], Line::Project { open: true, .. }));
+    assert_eq!(
+        lines[2].elsewhere(),
+        Some(PathBuf::from("F:/code/site/web"))
+    );
+
+    // 仓库没了：重新各算各的。
+    let gone = (folders.iter())
+        .map(|dir| (folder_key(Path::new(dir)), None))
+        .chain([(folder_key(&cwd), None)])
+        .collect();
+    app.agent_projects_found(gone);
+    assert_eq!(projects(&app), apart);
+}
+
+#[test]
 fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
     use crate::app::agent::chat::saved;
     use crate::app::snapshot::{blank_app, shoot_if_asked};

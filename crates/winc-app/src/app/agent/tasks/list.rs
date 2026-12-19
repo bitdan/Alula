@@ -19,7 +19,8 @@
 //! ```
 //!
 //! - 等你处理的排最前，其次是各项目置顶的会话。每段只列一次，不再计入项目个数。
-//! - 工作树任务归在仓库下。本窗口的项目排最前、默认展开，别的项目默认收起。
+//! - 项目按 Git 仓库算：子目录和链接的工作树都归在主工作树下，不在仓库里的目录自成一个。
+//!   仓库在后台查，查到之前先按目录分。本窗口的项目排最前、默认展开，别的项目默认收起。
 //!   展开列出全部未归档会话；收起仍列出准备中、运行中、出错、答完没看和手动未读的。
 //! - 搜索不受折叠影响，按标题、项目和分支找。归档里也有匹配时，点末行带着搜索词过去。
 //! - 归档页按项目列出所有已归档会话。命令行页按 Agent 列出本项目还没接入的会话，
@@ -33,7 +34,7 @@ use winc_i18n::t;
 use super::{TaskRow, TaskState, TermRow};
 use crate::app::App;
 use crate::app::agent::chat::Record;
-use crate::app::agent::chat::records::Own;
+use crate::app::agent::chat::records::{Own, Records};
 use crate::winc::WindowKey;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -165,7 +166,7 @@ impl Words {
 }
 
 /// 认目录用的写法：只比字面，不访问磁盘（每帧都要算）。
-fn folder_key(dir: &Path) -> String {
+pub(in crate::app::agent) fn folder_key(dir: &Path) -> String {
     let text = dir.to_string_lossy();
     let text = text.trim_end_matches(['/', '\\']);
     if cfg!(windows) {
@@ -185,24 +186,26 @@ struct Group {
 }
 
 /// 正在分的组。
-struct Groups {
-    /// 工作树的目录属于哪个仓库。
+struct Groups<'a> {
+    /// 工作树任务的目录属于哪个仓库：工作树已经不在时也认得。
     homes: Vec<(String, PathBuf)>,
+    records: &'a Records,
     list: Vec<Group>,
 }
 
-impl Groups {
+impl Groups<'_> {
     /// 目录 `dir` 所在的组，没有时加上。
     fn of(&mut self, dir: &Path) -> &mut Group {
         let folder = folder_key(dir);
-        let repo = (self.homes.iter()).find(|(d, _)| *d == folder);
-        let home = repo.map_or_else(|| dir.to_path_buf(), |(_, repo)| repo.clone());
+        let task = (self.homes.iter()).find(|(d, _)| *d == folder);
+        let repo = task.map(|(_, repo)| repo).or(self.records.project(&folder));
+        let home = repo.map_or_else(|| dir.to_path_buf(), PathBuf::clone);
         let key = folder_key(&home);
         let at = self.list.iter().position(|g| g.key == key);
         let at = at.unwrap_or_else(|| {
             self.list.push(Group {
                 key,
-                name: winc_editor::display_name(&home).into_owned(),
+                name: winc_editor::git::repo_name(&home),
                 live: Vec::new(),
                 terminals: Vec::new(),
                 saved: Vec::new(),
@@ -233,6 +236,7 @@ impl App {
             .collect();
         let mut groups = Groups {
             homes,
+            records,
             list: Vec::new(),
         };
         // 本窗口的项目总在，也总在第一个。
@@ -367,7 +371,7 @@ impl App {
 }
 
 /// 等你处理的从各组里拿出来，放在最上面。
-fn push_asking(groups: &mut Groups, lines: &mut Vec<Line>) {
+fn push_asking(groups: &mut Groups<'_>, lines: &mut Vec<Line>) {
     let mut asking = Vec::new();
     for group in &mut groups.list {
         let waiting = |l: &mut LiveLine| l.row.state == TaskState::Asking;
@@ -387,7 +391,7 @@ fn push_asking(groups: &mut Groups, lines: &mut Vec<Line>) {
 }
 
 /// 等你处理的已取走，置顶的也只列一次。
-fn push_pinned(groups: &mut Groups, records: &[Record], lines: &mut Vec<Line>) {
+fn push_pinned(groups: &mut Groups<'_>, records: &[Record], lines: &mut Vec<Line>) {
     let mut pinned = Vec::new();
     for g in &mut groups.list {
         for mut live in g
@@ -410,7 +414,7 @@ fn push_pinned(groups: &mut Groups, records: &[Record], lines: &mut Vec<Line>) {
 
 impl super::TasksView {
     /// 项目计数只包含展开后实际列在这一组里的会话。
-    fn push_projects(&self, groups: Groups, words: &Words, lines: &mut Vec<Line>) {
+    fn push_projects(&self, groups: Groups<'_>, words: &Words, lines: &mut Vec<Line>) {
         let normal = self.page == Page::Sessions;
         for (i, group) in groups.list.into_iter().enumerate() {
             let here = i == 0 && normal && words.is_empty();
