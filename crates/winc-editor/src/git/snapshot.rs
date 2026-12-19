@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use winc_backend::fs;
+use winc_config::Json;
 use winc_i18n::t;
 
 #[cfg(test)]
@@ -20,6 +21,11 @@ pub struct PreparedIntegration {
 }
 
 impl PreparedIntegration {
+    /// 实际参与合并的工作树分支。
+    pub fn branch(&self) -> &str {
+        &self.cleanup.branch
+    }
+
     /// 会写入当前目录的文件（绝对路径）。有冲突时只写工作树。
     pub fn files(&self) -> impl Iterator<Item = &Path> {
         self.changes
@@ -30,18 +36,112 @@ impl PreparedIntegration {
 }
 
 /// 并入成功后保留工作树的身份和内容，用于核对、重试清理。
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotCleanup {
     root: PathBuf,
     dir: PathBuf,
     branch: String,
     head: String,
     tree: String,
-    removing: Option<PathBuf>,
+    removing: PathBuf,
+    identity: String,
     done: bool,
 }
 
+// 改名后仍要核对原目录。不能只凭临时目录名递归删除。
+#[allow(
+    clippy::disallowed_methods,
+    reason = "快照只支持本机目录，需要目录的文件系统标识"
+)]
+fn folder_id(path: &Path) -> Result<String, String> {
+    local(path)?;
+    let meta = std::fs::symlink_metadata(path).map_err(io)?;
+    if !meta.is_dir() {
+        return Err(changed());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(format!("{}:{}", meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        let (volume, index) = winc_backend::local::directory_id(path).map_err(io)?;
+        Ok(format!(
+            "{volume}:{index}:{:?}",
+            meta.created().map_err(io)?
+        ))
+    }
+}
+
 impl SnapshotCleanup {
+    /// 清理中途可能已经改名。
+    pub fn remaining(&self) -> &Path {
+        if fs::exists(&self.dir) {
+            &self.dir
+        } else {
+            &self.removing
+        }
+    }
+
+    /// 保存核对内容和清理进度。
+    pub fn json(&self) -> Json {
+        let path = |p: &Path| Json::String(p.display().to_string());
+        Json::object([
+            ("root", path(&self.root)),
+            ("dir", path(&self.dir)),
+            ("branch", Json::String(self.branch.clone())),
+            ("head", Json::String(self.head.clone())),
+            ("tree", Json::String(self.tree.clone())),
+            ("removing", path(&self.removing)),
+            ("identity", Json::String(self.identity.clone())),
+            ("done", Json::Bool(self.done)),
+        ])
+    }
+
+    /// 只允许继续删除同级临时目录。
+    pub fn parse(j: &Json) -> Option<Self> {
+        let text = |k: &str| j.get(k)?.as_str().map(str::to_owned);
+        let dir = PathBuf::from(text("dir")?);
+        let root = PathBuf::from(text("root")?);
+        let head = text("head")?;
+        let tree = text("tree")?;
+        let branch = text("branch")?;
+        if !root.is_absolute()
+            || !dir.is_absolute()
+            || !is_commit_hash(&head)
+            || !is_commit_hash(&tree)
+            || branch.is_empty()
+            || branch.contains(['*', '?', '['])
+        {
+            return None;
+        }
+        let removing = {
+            let path = PathBuf::from(text("removing")?);
+            let (pid, n) = path
+                .file_name()?
+                .to_str()?
+                .strip_prefix("winc-snapshot-")?
+                .split_once('-')?;
+            pid.parse::<u32>().ok()?;
+            n.parse::<u64>().ok()?;
+            if path.parent() != dir.parent() || path == dir || root.starts_with(&path) {
+                return None;
+            }
+            path
+        };
+        Some(Self {
+            root,
+            dir,
+            head,
+            tree,
+            branch,
+            removing,
+            identity: text("identity")?,
+            done: j.get("done")?.as_bool()?,
+        })
+    }
+
     fn rounds(&self) -> String {
         format!("refs/winc/rounds/{}/", self.branch)
     }
@@ -375,7 +475,8 @@ impl Git {
             branch,
             head: worker.head.clone(),
             tree: worker.tree.clone(),
-            removing: None,
+            removing: unique(dir.parent().ok_or_else(invalid)?),
+            identity: folder_id(dir)?,
             done: false,
         };
         Ok(PreparedIntegration {
@@ -396,7 +497,7 @@ impl Git {
         }
         self.worktrees(root, cancel)?
             .iter()
-            .find(|w| w.path == path)
+            .find(|w| crate::same_folder(&w.path, &path))
             .and_then(Worktree::branch)
             .map(str::to_owned)
             .ok_or_else(invalid)
@@ -468,7 +569,17 @@ impl Git {
             return Ok(());
         }
         let here = Repo::open(self, &c.root, cancel)?;
-        if c.removing.is_none() {
+        local(&c.dir)?;
+        let present = |path: &Path| match fs::symlink_metadata(path) {
+            Ok(_) => Ok(true),
+            Err(e) if fs::is_absent(&e) => Ok(false),
+            Err(e) => Err(io(e)),
+        };
+        let path = &c.removing;
+        if present(&c.dir)? {
+            if folder_id(&c.dir)? != c.identity {
+                return Err(changed());
+            }
             let there = Repo::open(self, &c.dir, cancel)?;
             if self.worker_branch(&c.root, &c.dir, cancel)? != c.branch
                 || there.tree()? != (c.head.clone(), c.tree.clone())
@@ -486,30 +597,35 @@ impl Git {
                 return Err(changed());
             }
             // 先整体改名，避免删到一半时把残余文件误认为新的改动。
-            let path = unique(c.dir.parent().ok_or_else(invalid)?);
-            if fs::symlink_metadata(&path).is_ok() {
+            if present(path)? {
                 return Err(changed());
             }
-            fs::rename(&c.dir, &path).map_err(io)?;
-            c.removing = Some(path);
+            fs::rename(&c.dir, path).map_err(io)?;
         }
-        if fs::exists(&c.dir) {
+        if present(path)? && folder_id(path)? != c.identity {
             return Err(changed());
         }
-        if self
+        if present(&c.dir)? {
+            return Err(changed());
+        }
+        if let Some(w) = self
             .worktrees(&c.root, cancel)?
-            .iter()
-            .any(|w| w.branch() == Some(&c.branch))
+            .into_iter()
+            .find(|w| w.branch() == Some(&c.branch))
         {
+            if w.path != c.dir && crate::canonical_path(&w.path) != crate::canonical_path(&c.dir) {
+                return Err(changed());
+            }
             here.run(
                 here.command()
                     .args(["worktree", "remove", "--force", "--"])
                     .arg(&c.dir),
             )?;
         }
-        if let Some(path) = &c.removing
-            && fs::exists(path)
-        {
+        if present(path)? {
+            if folder_id(path)? != c.identity {
+                return Err(changed());
+            }
             fs::remove_all(path).map_err(io)?;
         }
         let branch = format!("refs/heads/{}", c.branch);

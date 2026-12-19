@@ -201,7 +201,7 @@ fn reworks_renew_in_pairs_even_when_trusted() {
 
 #[test]
 fn schema_and_bad_input() {
-    assert_eq!(tools().len(), 4);
+    assert_eq!(tools().len(), 5);
     for tool in tools() {
         for key in tool.schema.get("required").unwrap().as_array().unwrap() {
             let property = tool
@@ -226,6 +226,7 @@ fn schema_and_bad_input() {
     let mut h = AgentHub::default();
     let mut s = lead("one");
     for (name, arg) in [
+        ("integrate", r#"{"id":1.5}"#),
         ("delegate", r#"{"title":" ","task":"x"}"#),
         ("delegate", r#"{"title":"ok","task":""}"#),
         (
@@ -1215,6 +1216,14 @@ fn dirty_tree_setup_consent_retry_and_saved_follow_up() {
     );
     w.poll_prep();
     assert_eq!(w.links.reports.len(), 1);
+    let reports = std::mem::take(&mut w.links.reports);
+    w.links.blocked = true;
+    w.flow.failed = false;
+    settle(&mut vec![&mut w], &mut Vec::new(), true, |_| {
+        panic!("未选择重试或跳过")
+    });
+    assert!(!w.links.blocked && !w.flow.waiting.is_empty());
+    w.links.reports = reports;
     app.agent.chat = w;
     app.retry_agent_setup();
     assert!(app.agent.chat.worker_running());
@@ -1557,4 +1566,663 @@ fn stop_drains_late_snapshot_and_setup_without_starting_codex() {
         assert!(s.asking());
         saved::use_file_for_test(None);
     }
+}
+
+fn ready_tree(app: &mut App, h: &mut AgentHub, s: &mut Session) -> PathBuf {
+    tree_call(s);
+    run(h, s);
+    result(s).unwrap();
+    let n = h.parked.len();
+    let w = h.parked.last_mut().unwrap();
+    app.start_delegated_tree(w, None);
+    w.poll_prep();
+    w.check_tree().unwrap();
+    w.session = Some(format!("thread{n}"));
+    w.flow.failed = false;
+    w.flow.drop_waiting();
+    saved::remember(w, None);
+    w.dir.clone()
+}
+
+fn step(app: &mut App, h: &mut AgentHub, s: &mut Session, mut windows: Windows) {
+    for w in &mut h.parked {
+        windows.advance(w, true, false);
+    }
+    run(h, s);
+    for w in &mut h.parked {
+        windows.start(w);
+    }
+    windows.dispatch(app);
+}
+
+fn steps(app: &mut App, h: &mut AgentHub, s: &mut Session, n: usize) {
+    for _ in 0..n {
+        step(app, h, s, Windows::default());
+    }
+}
+
+#[test]
+fn integrate_dirty_checkout_and_resume() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    let state = |p: &std::path::Path| {
+        [
+            git_at(p, &["rev-parse", "HEAD"]),
+            git_at(p, &["branch", "--show-current"]),
+            git_at(p, &["ls-files", "--stage"]),
+            git_at(p, &["stash", "list"]),
+        ]
+    };
+    let before = state(&s.dir);
+    std::fs::write(dir.join("file"), "merged").unwrap();
+    std::fs::write(dir.join("added"), "created").unwrap();
+    std::fs::remove_file(dir.join("new")).unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 4);
+    let answer = result(&mut s).unwrap();
+    assert!(
+        answer.contains("3 changed") && answer.contains("cd "),
+        "{answer}"
+    );
+    assert_eq!(state(&s.dir), before);
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"merged");
+    assert_eq!(std::fs::read(s.dir.join("added")).unwrap(), b"created");
+    assert!(!s.dir.join("new").exists() && !dir.exists());
+    assert!(git_at(&s.dir, &["for-each-ref", "refs/winc", "refs/heads/agent"]).is_empty());
+    saved::forget_dir(dir.parent().unwrap());
+    h.parked.clear();
+    call(&mut s, "integrate");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("already integrated"));
+    call(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    result(&mut s).unwrap();
+    let w = &h.parked[0];
+    assert_eq!(w.record_id(), Some("thread1"));
+    assert_eq!(w.dir, s.dir);
+    assert!(w.task.is_none() && !w.in_tree());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn integration_batch_conflicts_and_rework() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let one = ready_tree(&mut app, &mut h, &mut s);
+    let two = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(one.join("file"), "first\n").unwrap();
+    std::fs::write(two.join("file"), "second\n").unwrap();
+    let second = |s: &mut Session, name: &str| {
+        s.host_call(
+            Json::Null,
+            name.into(),
+            Json::parse(r#"{"id":2,"message":"resolve"}"#).unwrap(),
+        )
+    };
+    call(&mut s, "integrate");
+    second(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 6);
+    let reply = result(&mut s).unwrap();
+    assert!(reply.contains("Conflict markers"), "{reply}");
+    assert!(result(&mut s).unwrap().contains("Integrated"));
+    assert_eq!(
+        std::fs::read_to_string(s.dir.join("file")).unwrap().trim(),
+        "first"
+    );
+    assert!(
+        std::fs::read_to_string(two.join("file"))
+            .unwrap()
+            .contains("<<<<<<<")
+    );
+    second(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 2);
+    result(&mut s).unwrap_err();
+    second(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    result(&mut s).unwrap();
+    std::fs::write(two.join("file"), "both").unwrap();
+    finish(&mut h.parked[1]);
+    assert!(
+        h.parked[1]
+            .links
+            .reports
+            .last()
+            .unwrap()
+            .2
+            .contains("Review the conflict resolution")
+    );
+    let restored = s.saved_worker("first", 2).unwrap();
+    let status = restored.links.worker.as_ref().unwrap().status(false);
+    assert!(status.contains("Review the conflict resolution") && !status.contains("Use follow_up"));
+    h.parked[1] = restored;
+    second(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 4);
+    result(&mut s).unwrap();
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"both");
+    assert_eq!(h.parked[1].links.worker.as_ref().unwrap().used, 1);
+    assert!(!two.exists());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn integration_guards_and_cancellation() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), "merged").unwrap();
+    for p in [dir.join("new"), s.dir.join("file")] {
+        call(&mut s, "integrate");
+        steps(&mut app, &mut h, &mut s, 1);
+        let mut other = App::for_test(Default::default(), Default::default());
+        other.editor.open(&p);
+        other.run(winc_editor::Command::Insert("mine".into()));
+        let mut windows = Windows::default();
+        windows.inspect(&other);
+        step(&mut app, &mut h, &mut s, windows);
+        assert!(result(&mut s).unwrap_err().contains("Unsaved"));
+    }
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 1);
+    assert!(h.parked[0].links.blocked);
+    for name in ["delegate", "follow_up"] {
+        call(&mut s, name);
+        run(&mut h, &mut s);
+        assert!(result(&mut s).unwrap_err().contains("Integration"));
+    }
+    s.cancel_calls();
+    steps(&mut app, &mut h, &mut s, 1);
+    assert!(!h.parked[0].links.blocked);
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"dirty");
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 2);
+    s.cancel_calls();
+    saved::forget(Backend::Claude, "first");
+    Windows::default().advance(&mut h.parked[0], false, true);
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"merged");
+    let restored = s.saved_worker("first", 1).unwrap();
+    assert!(restored.links.worker.as_ref().unwrap().integrated);
+    assert_eq!(restored.dir, s.dir);
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn integration_linked_old_record_restart_and_cleanup() {
+    let (tmp, mut app, mut s) = project();
+    let repo = tmp.path().join("repo");
+    let linked = tmp.path().join("linked");
+    git_at(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    s.dir = linked.join("src");
+    s.links.plan = Some(app.tree_plan(&s));
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    let w = &mut h.parked[0];
+    w.links
+        .worker
+        .as_mut()
+        .unwrap()
+        .tree
+        .as_mut()
+        .unwrap()
+        .target = None;
+    w.persist_worker();
+    std::fs::write(dir.join("file"), "combined").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 2);
+    // 写完未保存，重启后按旧记录重试。
+    h.parked.clear();
+    s.cancel_calls();
+    let mut w = s.saved_worker("first", 1).unwrap();
+    assert!(w.begin_integration(None, &[], &[], None).unwrap());
+    h.parked.push(w);
+    steps(&mut app, &mut h, &mut s, 2);
+    let mut windows = Windows::default();
+    windows.open.push(dir.clone());
+    step(&mut app, &mut h, &mut s, windows);
+    assert_eq!(std::fs::read(repo.join("src/file")).unwrap(), b"dirty");
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"combined");
+    let w = s.saved_worker("first", 1).unwrap();
+    assert_eq!(w.dir, s.dir);
+    let worker = w.links.worker.unwrap();
+    assert!(worker.integrated && worker.status(false).contains("Cleanup pending"));
+    let cleanup = worker.cleanup.unwrap();
+    std::fs::write(dir.join("file"), "later").unwrap();
+    let retry = |app: &mut App| {
+        let mut windows = Windows::default();
+        let Some(integrate::Phase::Cleaning(rx)) = windows.clean(w.id, cleanup.clone()) else {
+            panic!()
+        };
+        windows.dispatch(app);
+        rx.recv().unwrap()
+    };
+    assert!(retry(&mut app).is_err());
+    assert_eq!(std::fs::read(dir.join("file")).unwrap(), b"later");
+    std::fs::write(dir.join("file"), "combined").unwrap();
+    assert!(retry(&mut app).is_ok());
+    assert!(!dir.exists());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn integration_refusals() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let refuse = |h: &mut AgentHub, s: &mut Session, why: &str| {
+        call(s, "integrate");
+        run(h, s);
+        let reason = result(s).unwrap_err();
+        assert!(reason.contains(why), "{reason}");
+    };
+    refuse(&mut h, &mut s, "Unknown");
+    call(&mut s, "delegate");
+    run(&mut h, &mut s);
+    result(&mut s).unwrap();
+    refuse(&mut h, &mut s, "here task");
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    let w = &mut h.parked[1];
+    let reply = integrate::Reply::default();
+    let begin = |w: &mut Session| {
+        w.begin_integration(None, &[], &[], Some(&reply))
+            .unwrap_err()
+    };
+    assert!(
+        w.begin_integration(None, &[(s.dir.clone(), false)], &[], Some(&reply))
+            .unwrap_err()
+            .contains("running")
+    );
+    let mut consent = lead("consent");
+    call(&mut consent, "delegate");
+    run(&mut AgentHub::default(), &mut consent);
+    w.approvals = consent.approvals;
+    assert!(begin(w).contains("answer"));
+    w.approvals.clear();
+    w.begin_worker();
+    assert!(begin(w).contains("running"));
+    finish(w);
+    let task = w.task.take();
+    assert!(begin(w).contains("base"));
+    w.task = task;
+    w.links.worker.as_mut().unwrap().tree_failed = true;
+    assert!(begin(w).contains("never created"));
+    w.links.worker.as_mut().unwrap().tree_failed = false;
+    w.links
+        .worker
+        .as_mut()
+        .unwrap()
+        .tree
+        .as_mut()
+        .unwrap()
+        .target = None;
+    saved::forget(Backend::Claude, "first");
+    assert!(begin(w).contains("checkout"));
+    assert_eq!(std::fs::read(dir.join("file")).unwrap(), b"dirty");
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"dirty");
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn integration_busy_checkout_and_queue() {
+    let (tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    tree_call(&mut s);
+    run(&mut h, &mut s);
+    result(&mut s).unwrap();
+    call(&mut s, "integrate");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("preparation"));
+    let w = &mut h.parked[0];
+    app.start_delegated_tree(w, None);
+    w.poll_prep();
+    w.flow.drop_waiting();
+    w.flow.failed = false;
+    let dir = w.dir.clone();
+    let repo = tmp.path().join("repo");
+    for busy in ["MERGE_HEAD", "rebase-merge"] {
+        let path = repo.join(".git").join(busy);
+        if busy.starts_with("rebase") {
+            std::fs::create_dir(&path).unwrap();
+        } else {
+            std::fs::write(&path, "").unwrap();
+        }
+        call(&mut s, "integrate");
+        steps(&mut app, &mut h, &mut s, 2);
+        assert!(result(&mut s).unwrap_err().contains("Git"));
+        if busy.starts_with("rebase") {
+            std::fs::remove_dir(path).unwrap();
+        } else {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 1);
+    let w = &mut h.parked[0];
+    w.queue_for_test("next");
+    assert!(!w.send_waiting());
+    steps(&mut app, &mut h, &mut s, 3);
+    assert!(result(&mut s).unwrap().contains("No changes"));
+    assert!(!h.parked[0].links.blocked && !dir.exists());
+    assert_eq!(h.parked[0].flow.waiting_for_test(), ["next"]);
+    assert!(h.parked[0].send_next(|s, _, _| s.dir == repo.join("src")));
+    assert!(h.parked[0].worker_running());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn nested_running_checkout_is_independent() {
+    for ignored in [false, true] {
+        let (tmp, mut app, mut s) = project();
+        let root = tmp.path().join("repo");
+        if ignored {
+            std::fs::write(root.join(".gitignore"), ".worktrees/\n").unwrap();
+        }
+        s.links.plan.as_mut().unwrap().as_mut().unwrap().parent = root.join(".worktrees/repo");
+        let mut h = AgentHub::default();
+        let other = ready_tree(&mut app, &mut h, &mut s);
+        std::fs::write(other.join("private"), "other").unwrap();
+        h.parked[0].begin_worker();
+        let dir = ready_tree(&mut app, &mut h, &mut s);
+        assert!(!dir.parent().unwrap().join(".worktrees").exists());
+        std::fs::write(dir.join("file"), "merged").unwrap();
+        assert!(
+            h.parked[1]
+                .begin_integration(None, &[(other.clone(), true)], &[], None)
+                .unwrap()
+        );
+        steps(&mut app, &mut h, &mut s, 1);
+        assert!(h.parked[0].worker_running() && !h.parked[0].links.blocked);
+        steps(&mut app, &mut h, &mut s, 3);
+        assert!(!dir.exists());
+        assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"merged");
+        assert_eq!(std::fs::read(other.join("private")).unwrap(), b"other");
+        saved::use_file_for_test(None);
+    }
+}
+
+fn menu_has(menu: &[MenuEntry], cmd: TaskCommand, on: bool) -> bool {
+    menu.iter().any(|e|matches!(e,MenuEntry::Item(MenuCommand::AgentTask(c),enabled) if *c==cmd && *enabled==on))
+}
+
+fn worker_menu(app: &App, w: &Session) -> Vec<MenuEntry> {
+    app.link.shared.agents.borrow_mut().set_overview(Overview {
+        sessions: vec![w.row(None)],
+        ..Default::default()
+    });
+    app.agent_task_menu(w.id)
+}
+
+#[test]
+fn saved_menu_integrates_without_lead_and_retries_cleanup() {
+    use super::super::records::{SessionCommand, SessionTarget};
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    h.parked[0].begin_worker();
+    finish(&mut h.parked[0]);
+    std::fs::write(dir.join("file"), "manual").unwrap();
+    drop(h);
+    saved::forget(Backend::Claude, "first");
+    let target = SessionTarget {
+        backend: Backend::Codex,
+        session: "thread1".into(),
+    };
+    app.agent.tasks.records.refresh_list();
+    let menu = app.agent_session_context_menu(&target);
+    assert!(menu_has(&menu, TaskCommand::Integrate, true));
+    assert!(menu_has(&menu, TaskCommand::Remove, true));
+    app.run_agent_session_menu(
+        MenuCommand::AgentTask(TaskCommand::Integrate),
+        target.clone(),
+    );
+    let mut w = {
+        let mut hub = app.link.shared.agents.borrow_mut();
+        let (id, cleanup) = hub.integrations.pop().unwrap();
+        assert!(!cleanup);
+        hub.take_id(id).unwrap()
+    };
+    let id = w.id;
+    let mut checks = Windows::default();
+    checks.request(&mut [&mut w], id, false);
+    let menu = worker_menu(&app, &w);
+    assert!(menu_has(&menu, TaskCommand::Integrate, false));
+    assert!(menu_has(&menu, TaskCommand::Remove, false));
+    assert!(!menu_has(&menu, TaskCommand::Stop, true));
+    let remove = MenuCommand::AgentSession(SessionCommand::Remove);
+    app.run_agent_session_menu(remove, target.clone());
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Remove), id);
+    assert!(s.saved_worker("first", 1).is_ok());
+    assert!(app.link.shared.agents.borrow().removing.is_empty());
+    checks.start(&mut w);
+    checks.dispatch(&mut app);
+    let mut checks = Windows::default();
+    checks.advance(&mut w, false, false);
+    checks.dispatch(&mut app);
+    let mut checks = Windows::default();
+    checks.open.push(dir.clone());
+    checks.advance(&mut w, false, false);
+    assert!(
+        checks.notices[0]
+            .1
+            .contains(&t!("agent-task-written", count = 1))
+    );
+    assert!(checks.notices[0].1.contains(t!("agent-task-open")));
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"manual");
+    assert!(menu_has(&worker_menu(&app, &w), TaskCommand::Cleanup, true));
+    app.agent.chat = s;
+    assert_eq!(app.work_cards()[0].state, t!("agent-task-left"));
+    check_idle_errors(&app, &mut w);
+    app.agent.tasks.records.refresh_list();
+    app.link.shared.agents.borrow_mut().hold(w);
+    assert!(menu_has(
+        &app.agent_task_menu(id),
+        TaskCommand::Forget,
+        false
+    ));
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Forget), id);
+    assert!(app.link.shared.agents.borrow_mut().take_id(id).is_some());
+    app.link
+        .shared
+        .agents
+        .borrow_mut()
+        .set_overview(Overview::default());
+    assert!(
+        app.agent_session_context_menu(&target)
+            .iter()
+            .any(|e| matches!(
+                e,
+                MenuEntry::Item(MenuCommand::AgentSession(SessionCommand::Remove), false)
+            ))
+    );
+    app.run_agent_session_menu(remove, target);
+    assert!(app.link.shared.agents.borrow().removed_links.is_empty());
+    saved::forget_dir(&app.agent.chat.dir);
+    let mut w = app.agent.chat.saved_worker("first", 1).unwrap();
+    let root = w
+        .links
+        .worker
+        .as_ref()
+        .unwrap()
+        .cleanup
+        .as_ref()
+        .unwrap()
+        .remaining()
+        .to_owned();
+    assert_eq!(root, dir.parent().unwrap());
+    std::fs::remove_dir_all(&root).unwrap();
+    let mut checks = Windows::default();
+    let id = w.id;
+    checks.request(&mut [&mut w], id, true);
+    checks.dispatch(&mut app);
+    let mut checks = Windows::default();
+    checks.advance(&mut w, false, false);
+    assert_eq!(checks.notices[0].1, t!("agent-task-cleaned"));
+    assert!(!dir.exists());
+    worker_menu(&app, &w);
+    assert_eq!(app.work_cards()[0].state, t!("agent-task-integrated"));
+    check_idle_errors(&app, &mut w);
+    assert!(!menu_has(
+        &worker_menu(&app, &w),
+        TaskCommand::Cleanup,
+        true
+    ));
+    assert!(
+        w.links
+            .worker
+            .as_ref()
+            .unwrap()
+            .status(false)
+            .contains("Integrated")
+    );
+    app.agent.tasks.records.refresh_list();
+    app.link.shared.agents.borrow_mut().hold(w);
+    assert!(menu_has(
+        &app.agent_task_menu(id),
+        TaskCommand::Forget,
+        true
+    ));
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Forget), id);
+    assert!(app.agent.chat.saved_worker("first", 1).is_err());
+    saved::use_file_for_test(None);
+}
+
+fn check_idle_errors(app: &App, w: &mut Session) {
+    for state in [Progress::Failed, Progress::Quota, Progress::Interrupted] {
+        w.links.worker.as_mut().unwrap().state = state;
+        worker_menu(app, w);
+        assert_eq!(app.work_cards()[0].state, state.label());
+    }
+    w.links.worker.as_mut().unwrap().state = Progress::Done;
+    worker_menu(app, w);
+}
+
+#[test]
+fn user_conflict_and_card_states() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), "ours").unwrap();
+    std::fs::write(s.dir.join("file"), "theirs").unwrap();
+    let mut w = h.parked.pop().unwrap();
+    let id = w.id;
+    app.agent.chat = s;
+    let card = |app: &App, w: &Session| {
+        worker_menu(app, w);
+        app.work_cards().remove(0)
+    };
+    for state in [Progress::Failed, Progress::Quota, Progress::Interrupted] {
+        w.links.worker.as_mut().unwrap().state = state;
+        assert_eq!(card(&app, &w).state, state.label());
+    }
+    w.links.worker.as_mut().unwrap().state = Progress::Done;
+    assert_eq!(card(&app, &w).state, t!("agent-task-to-integrate"));
+    assert!(
+        card(&app, &w)
+            .counts
+            .contains(&w.task.as_ref().unwrap().branch)
+    );
+    let mut checks = Windows::default();
+    w.queue_for_test("pending");
+    assert!(menu_has(
+        &worker_menu(&app, &w),
+        TaskCommand::Integrate,
+        false
+    ));
+    checks.request(&mut [&mut w], id, false);
+    assert_eq!(checks.notices[0].1, t!("agent-task-busy"));
+    w.flow.drop_waiting();
+    checks.request(&mut [&mut w], id, false);
+    assert_eq!(card(&app, &w).state, t!("agent-task-integrating"));
+    checks.start(&mut w);
+    checks.dispatch(&mut app);
+    let mut checks = Windows::default();
+    checks.advance(&mut w, true, false);
+    checks.dispatch(&mut app);
+    let mut checks = Windows::default();
+    checks.advance(&mut w, true, false);
+    assert_eq!(checks.notices[0].1, t!("agent-task-conflicts", count = 1));
+    assert!(w.entries.last().unwrap().text.contains("file"));
+    assert_eq!(card(&app, &w).state, t!("agent-task-conflict"));
+    assert!(menu_has(
+        &worker_menu(&app, &w),
+        TaskCommand::Integrate,
+        true
+    ));
+    assert_eq!(
+        std::fs::read(app.agent.chat.dir.join("file")).unwrap(),
+        b"theirs"
+    );
+    let mut frame = blank_app(false);
+    frame.agent.chat.saved_loaded = true;
+    frame.show_agent_chat_tab();
+    frame.terminal.width = 480.;
+    frame.relayout();
+    std::mem::swap(&mut frame.agent.chat, &mut app.agent.chat);
+    frame.agent.chat.saved_loaded = true;
+    frame.agent.chat.push(EntryKind::Agent, "Review");
+    worker_menu(&frame, &w);
+    shoot_if_asked(&mut frame, "worker-conflict");
+    for (status, state) in [
+        ("failed", Progress::Failed),
+        ("interrupted", Progress::Interrupted),
+        ("quota", Progress::Quota),
+    ] {
+        w.begin_worker();
+        if status == "quota" {
+            w.apply(Event::RateLimit(RateLimit {
+                window: "five_hour".into(),
+                resets: None,
+                used: Some(1.),
+                rejected: true,
+            }));
+        }
+        w.apply(Event::TurnDone {
+            status: status.into(),
+            error: None,
+        });
+        assert_eq!(card(&frame, &w).state, state.label());
+        assert!(
+            w.links
+                .worker
+                .as_ref()
+                .unwrap()
+                .review()
+                .contains("Use follow_up")
+        );
+    }
+    w.flow.deliver();
+    w.queue_for_test("resolve");
+    assert!(w.send_next(|_, _, _| true));
+    finish(&mut w);
+    let mut w = frame.agent.chat.saved_worker("first", 1).unwrap();
+    assert_eq!(card(&frame, &w).state, t!("agent-task-to-integrate"));
+    let id = w.id;
+    let mut checks = Windows::default();
+    checks.request(&mut [&mut w], id, false);
+    checks.start(&mut w);
+    checks.dispatch(&mut app);
+    let mut checks = Windows::default();
+    checks.advance(&mut w, true, false);
+    assert!(!w.integrating());
+    assert!(checks.notices[0].1.contains("file"));
+    std::fs::write(dir.join("file"), "resolved").unwrap();
+    std::fs::write(frame.agent.chat.dir.join("file"), "new conflict").unwrap();
+    h.parked.push(w);
+    call(&mut frame.agent.chat, "integrate");
+    steps(&mut app, &mut h, &mut frame.agent.chat, 3);
+    assert!(
+        result(&mut frame.agent.chat)
+            .unwrap()
+            .contains("Conflict markers")
+    );
+    assert_eq!(card(&frame, &h.parked[0]).state, t!("agent-task-conflict"));
+    saved::use_file_for_test(None);
 }

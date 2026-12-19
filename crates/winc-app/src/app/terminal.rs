@@ -587,6 +587,10 @@ fn theme_colors(p: &Palette) -> Theme {
 }
 
 impl App {
+    pub(in crate::app) fn terminal_dirs(&self) -> impl Iterator<Item = std::path::PathBuf> + '_ {
+        self.terminal.tabs.iter().map(|tab| bytes_path(&tab.cwd))
+    }
+
     /// 终端模块开着没有。
     pub(crate) fn terminal_enabled(&self) -> bool {
         self.config.terminal_enabled.unwrap_or(false)

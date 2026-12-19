@@ -41,6 +41,8 @@ pub enum TaskCommand {
     Unread(bool),
     Archive,
     Rename,
+    Integrate,
+    Cleanup,
     Stop,
     Compare,
     /// 连同工作树一起移除。
@@ -60,6 +62,8 @@ impl TaskCommand {
             TaskCommand::Fork => SessionCommand::Fork.label(),
             TaskCommand::CopyId => SessionCommand::CopyId.label(),
             TaskCommand::Rename => t!("agent-task-menu-rename"),
+            TaskCommand::Integrate => t!("agent-task-integrate"),
+            TaskCommand::Cleanup => t!("agent-task-cleanup"),
             TaskCommand::Stop => t!("agent-task-menu-stop"),
             TaskCommand::Compare => t!("agent-task-menu-compare"),
             TaskCommand::Remove => t!("agent-task-menu-remove"),
@@ -101,6 +105,24 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    fn can_forget_task(&self, row: &TaskRow) -> bool {
+        !row.integrating
+            && !row.worker.as_ref().is_some_and(|w| w.cleanup.is_some())
+            && self
+                .agent
+                .tasks
+                .records
+                .list
+                .iter()
+                .find(|r| row.matches(r))
+                .is_none_or(|r| self.can_remove_record(r))
+            && self.link.shared.agents.borrow().parked().any(|s| {
+                s.id == row.id
+                    && !s.active()
+                    && !s.links.worker.as_ref().is_some_and(|w| w.cleanup.is_some())
+            })
     }
 
     /// 总览里会话 `id` 的那一行。
@@ -146,7 +168,12 @@ impl App {
             }
             menu.extend([item(TaskCommand::CopyId, true), MenuEntry::Separator]);
         }
-        menu.push(item(TaskCommand::Stop, busy));
+        if !row.integrating {
+            menu.push(item(TaskCommand::Stop, busy));
+        }
+        if let Some(w) = row.worker.as_deref() {
+            menu.extend(w.integration_menu(row.integration_idle));
+        }
         if row.branch.is_some() {
             // 从分离的提交建的没有可比的分支。
             let based = !row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
@@ -159,11 +186,12 @@ impl App {
             menu.push(item(TaskCommand::Archive, self.can_archive(&row)));
         }
         if row.branch.is_some() {
-            menu.push(item(TaskCommand::Remove, row.state != TaskState::Preparing));
+            menu.push(item(
+                TaskCommand::Remove,
+                !row.integrating && row.state != TaskState::Preparing,
+            ));
         } else {
-            let hub = self.link.shared.agents.borrow();
-            let parked = hub.parked().any(|s| s.id == id && !s.active());
-            menu.push(item(TaskCommand::Forget, parked));
+            menu.push(item(TaskCommand::Forget, self.can_forget_task(&row)));
         }
         menu
     }
@@ -180,6 +208,14 @@ impl App {
             return;
         };
         match command {
+            TaskCommand::Integrate | TaskCommand::Cleanup => self
+                .link
+                .shared
+                .agents
+                .borrow_mut()
+                .integrations
+                .push((id, command == TaskCommand::Cleanup)),
+            TaskCommand::Stop | TaskCommand::Remove if row.integrating => return,
             TaskCommand::Fork => self.fork_task(&row),
             TaskCommand::CopyId => {
                 if let Some(id) = row.session {
@@ -239,9 +275,10 @@ impl App {
             }
             TaskCommand::Remove => self.remove_agent_task(&row),
             TaskCommand::Forget => {
-                let mut hub = self.link.shared.agents.borrow_mut();
-                if hub.parked().any(|s| s.id == id && !s.active()) {
-                    hub.drop_task(id);
+                if self.can_forget_task(&row)
+                    && let Some(s) = self.link.shared.agents.borrow_mut().take_id(id)
+                {
+                    discard(s);
                 }
             }
         }
@@ -307,7 +344,10 @@ impl App {
     }
 
     /// 移除工作树任务 `row`（见本模块）。
-    pub(super) fn remove_agent_task(&mut self, row: &TaskRow) {
+    pub(in crate::app::agent) fn remove_agent_task(&mut self, row: &TaskRow) {
+        if row.integrating || row.worker.as_ref().is_some_and(|w| w.cleanup.is_some()) {
+            return;
+        }
         let root = row
             .worker
             .as_ref()
@@ -367,7 +407,15 @@ impl App {
 
     /// 本窗口的会话的工作树已经移除：换成本目录的一段新会话，原来的不要了。返回是否是它。
     pub(crate) fn drop_agent_task(&mut self, id: u64) -> bool {
-        if self.agent.chat.id != id {
+        if self.agent.chat.id != id
+            || self
+                .agent
+                .chat
+                .links
+                .worker
+                .as_ref()
+                .is_some_and(|w| w.integrated)
+        {
             return false;
         }
         let mut next = self.agent.chat.fresh();
@@ -434,7 +482,11 @@ impl super::super::hub::AgentHub {
 
     /// 停放着的会话 `id` 不要了（例如工作树没了）：去掉它。
     pub(crate) fn drop_task(&mut self, id: u64) {
-        if let Some(at) = self.parked.iter().position(|s| s.id == id) {
+        if let Some(at) = self
+            .parked
+            .iter()
+            .position(|s| s.id == id && !s.links.worker.as_ref().is_some_and(|w| w.integrated))
+        {
             discard(self.parked.remove(at));
         }
     }

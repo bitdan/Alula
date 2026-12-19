@@ -383,6 +383,7 @@ fn locked_files_roll_back_and_cleanup_can_resume() {
     let guard = lock(w.join("busy.tmp"));
     assert!(c.git.cleanup_snapshot(&mut cleanup, &c.cancel).is_err());
     drop(guard);
+    cleanup = SnapshotCleanup::parse(&Json::parse(&cleanup.json().compact()).unwrap()).unwrap();
     c.git.cleanup_snapshot(&mut cleanup, &c.cancel).unwrap();
     assert!(!w.exists());
 }
@@ -559,4 +560,54 @@ fn installs_executable_and_relative_symlink() {
         disk::read_link(c.root.join("link")).unwrap(),
         Path::new("script")
     );
+}
+
+#[test]
+fn cleanup_resumes_from_original_record() {
+    for stage in 0..5 {
+        let Some(c) = Case::new(&format!("resume-{stage}")) else {
+            return;
+        };
+        let Integration::Integrated { cleanup, .. } = c.apply(&c.start()) else {
+            panic!()
+        };
+        let before = cleanup.json();
+        let path = &cleanup.removing;
+        disk::rename(&c.dir, path).unwrap();
+        if stage == 4 {
+            disk::rename(path, c.root.parent().unwrap().join("other")).unwrap();
+            disk::create_dir(path).unwrap();
+            disk::write(path.join("keep"), "safe").unwrap();
+            assert!(
+                c.git
+                    .cleanup_snapshot(&mut SnapshotCleanup::parse(&before).unwrap(), &c.cancel)
+                    .is_err()
+            );
+            assert!(path.join("keep").exists());
+            continue;
+        }
+        if stage >= 1 {
+            sh(
+                &c.root,
+                &[
+                    "worktree",
+                    "remove",
+                    "--force",
+                    "--",
+                    c.dir.to_str().unwrap(),
+                ],
+            );
+        }
+        if stage >= 2 {
+            disk::remove_file(path.join("a")).unwrap();
+        }
+        if stage >= 3 {
+            disk::remove_dir_all(path).unwrap();
+        }
+        c.git
+            .cleanup_snapshot(&mut SnapshotCleanup::parse(&before).unwrap(), &c.cancel)
+            .unwrap();
+        assert!(!path.exists());
+        assert!(sh(&c.root, &["for-each-ref", "refs/heads/agent", "refs/winc"]).is_empty());
+    }
 }

@@ -27,6 +27,7 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub(crate) struct AgentHub {
+    pub(crate) integrations: Vec<(u64, bool)>,
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub(super) archive_check: Option<(std::time::Instant, u16)>,
@@ -140,7 +141,8 @@ impl AgentHub {
 impl Session {
     /// 没做完：在回答、在准备工作树，或等用户答复。
     pub(crate) fn active(&self) -> bool {
-        self.worker_running()
+        self.integrating()
+            || self.worker_running()
             || self.busy()
             || self.asking()
             || self.prep.as_ref().is_some_and(|p| p.working())

@@ -295,3 +295,33 @@ pub fn sync_dir(dir: &Path) {
     #[cfg(any(not(unix), target_vendor = "apple"))]
     let _ = dir;
 }
+
+/// 本机目录改名前后用卷号和文件编号核对，同名新目录可能继承旧的创建时间。
+///
+/// # Errors
+/// 打不开目录或取不到编号。
+#[cfg(windows)]
+pub fn directory_id(path: &Path) -> std::io::Result<(u32, u64)> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    let file = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // SAFETY: 句柄在调用期间有效，成功后才读取写满的结构。
+    #[allow(unsafe_code, reason = "通过 Windows 句柄查询文件编号")]
+    let info = unsafe {
+        if GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        info.assume_init()
+    };
+    Ok((
+        info.dwVolumeSerialNumber,
+        u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
+    ))
+}

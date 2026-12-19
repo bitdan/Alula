@@ -18,6 +18,8 @@ use crate::app::agent::tasks::wake_session;
 use crate::winc::WindowProxy;
 
 mod cards;
+mod integrate;
+pub(crate) use integrate::Windows;
 mod place;
 pub(in crate::app::agent) use place::Plan;
 use place::Tree;
@@ -65,6 +67,7 @@ pub(in crate::app::agent) struct Links {
     pub(in crate::app::agent) parent: Option<PathBuf>,
     plan: Option<Result<Plan, String>>,
     pending: Option<Plan>,
+    integration: Option<Box<integrate::Job>>,
     round: Option<Round>,
     reports: Vec<(String, String, String)>,
     notice: Option<String>,
@@ -77,6 +80,8 @@ pub(in crate::app::agent) struct Links {
 pub(in crate::app::agent) struct Worker {
     pub lead: String,
     tree: Option<Tree>,
+    pub(in crate::app::agent) integrated: bool,
+    pub(in crate::app::agent) cleanup: Option<winc_editor::git::SnapshotCleanup>,
     /// 建树失败或取消，不能按当前目录的任务续聊。
     pub tree_failed: bool,
     pub(super) id: u32,
@@ -102,6 +107,11 @@ pub(super) fn number(j: &Json, k: &str) -> Option<u32> {
 impl Worker {
     pub(super) fn json(&self) -> Json {
         Json::object([
+            ("integrated", Json::Bool(self.integrated)),
+            (
+                "cleanup",
+                self.cleanup.as_ref().map_or(Json::Null, |c| c.json()),
+            ),
             ("treeFailed", Json::Bool(self.tree_failed)),
             ("tree", self.tree.as_ref().map_or(Json::Null, Tree::json)),
             ("lead", Json::String(self.lead.clone())),
@@ -134,12 +144,20 @@ impl Worker {
         } else {
             Progress::parse(text("state").as_deref().unwrap_or_default())
         };
+        let cleanup = j
+            .get("cleanup")
+            .and_then(winc_editor::git::SnapshotCleanup::parse);
+        let integrated = cleanup.is_some()
+            || j.get("integrated")
+                .is_some_and(|v| v.as_bool() != Some(false));
         Some(Self {
+            integrated,
+            cleanup,
             tree_failed: j
                 .get("treeFailed")
                 .and_then(Json::as_bool)
                 .unwrap_or_default(),
-            tree: j.get("tree").and_then(Tree::parse),
+            tree: j.get("tree").filter(|_| !integrated).and_then(Tree::parse),
             lead: text("lead")?,
             id: number(j, "id").filter(|n| *n > 0)?,
             title: text("title")?,
@@ -243,6 +261,7 @@ pub(super) struct Call {
     name: String,
     args: Json,
     waiting: bool,
+    reply: Option<integrate::Reply>,
     /// 这次确认是因为上轮中断。
     interrupted: bool,
     consent: Option<Decision>,
@@ -359,6 +378,7 @@ impl Session {
             name,
             args,
             waiting: false,
+            reply: None,
             interrupted: false,
             consent: None,
             setup: None,
@@ -428,19 +448,37 @@ impl Session {
 const PREAMBLE: &str = "You are carrying out a task given by another agent acting for the user. Work only in this folder. Do not commit, push, switch branches, stash or reset. End with a report covering changes by file, decisions, exact check results, and anything not done or not verified.";
 
 impl Session {
-    fn unopened_worker(&self, w: Worker) -> Session {
+    /// 空位只放行正常排队的输入，准备失败、暂停或中断时仍等用户处理。
+    fn can_start_waiting(&self) -> bool {
+        !self.flow.waiting.is_empty()
+            && self.flow.automatic()
+            && !self.flow.failed
+            && !self.flow.opening
+            && !self.busy()
+            && !self.asking()
+            && self.prep.is_none()
+            && self
+                .links
+                .worker
+                .as_ref()
+                .is_some_and(|w| !w.tree_failed && !w.running)
+    }
+
+    fn unopened_worker(&self, w: Worker, lead_dir: &str) -> Session {
         let mut s = self.new_worker();
         s.saved_title = Some(w.title.clone());
         if let Some(tree) = &w.tree {
             s.dir = tree.dir.clone();
             s.task = Some(tree.task.clone());
+        } else if w.integrated {
+            s.dir = lead_dir.into();
         }
         s.links.worker = Some(Box::new(w));
         s
     }
 
     /// 只有返工真正开始后才把按记录恢复的执行者放回后台。
-    fn saved_worker(&self, owner: &str, id: u32) -> Result<Session, String> {
+    pub(super) fn saved_worker(&self, owner: &str, id: u32) -> Result<Session, String> {
         for record in saved::Saved::load().sessions {
             if record
                 .worker
@@ -460,7 +498,7 @@ impl Session {
                 && record.session == owner
                 && let Some(w) = record.unopened.into_iter().find(|w| w.id == id)
             {
-                return Ok(self.unopened_worker(w));
+                return Ok(self.unopened_worker(w, &record.dir));
             }
         }
         Err("Unknown task number for this session".into())
@@ -543,6 +581,8 @@ impl Session {
         s.links.worker = Some(Box::new(Worker {
             lead: owner,
             tree: None,
+            integrated: false,
+            cleanup: None,
             tree_failed: false,
             id,
             title: title.clone(),
@@ -595,10 +635,22 @@ impl Session {
     }
 }
 
+fn running_workers(others: &[&mut Session], added: &[Session]) -> Vec<(PathBuf, bool)> {
+    others
+        .iter()
+        .map(|s| &**s)
+        .chain(added.iter())
+        .filter(|s| {
+            s.worker_running() || (s.links.worker.is_some() && !s.integrating() && s.active())
+        })
+        .map(|s| (s.dir.clone(), s.in_tree()))
+        .collect()
+}
+
 /// 首次调用和用户确认后都从这里进入，重新检查任务归属和目录占用。
 fn handle(
     lead: &mut Session,
-    call: Call,
+    mut call: Call,
     others: &mut [&mut Session],
     added: &mut Vec<Session>,
     start: &impl Fn(&mut Session) -> bool,
@@ -611,14 +663,12 @@ fn handle(
         return Err("The user declined. Do not retry unchanged.".into());
     }
     let request = call.request()?;
-    let running: Vec<_> = others
-        .iter()
-        .map(|s| &**s)
-        .chain(added.iter())
-        .filter(|s| s.worker_running())
-        .map(|s| (s.dir.clone(), s.in_tree()))
-        .collect();
+    let locks = integrate::locks(others, added);
+    let running = running_workers(others, added);
     let check = |dir: Option<&std::path::Path>, tree: bool| -> Result<(), String> {
+        if dir.is_some_and(|d| integrate::locked(&locks, d)) {
+            return Err("Integration in progress in this checkout".into());
+        }
         if tree && running.iter().filter(|(_, tree)| *tree).count() >= 3 {
             return Err(
                 "Three worktree tasks are active. Wait for a report before delegating again."
@@ -654,7 +704,10 @@ fn handle(
             added.extend(lead.delegate(owner, call, title, task, plan, start)?);
             return Ok(());
         }
-        Request::FollowUp { id, .. } | Request::Status(id) | Request::Stop(id) => id,
+        Request::FollowUp { id, .. }
+        | Request::Integrate(id)
+        | Request::Status(id)
+        | Request::Stop(id) => id,
     };
     let mut restored = None;
     let worker = others
@@ -671,7 +724,15 @@ fn handle(
         Some(s) => s,
         None => restored.insert(lead.saved_worker(&owner, id)?),
     };
-    if let Request::FollowUp { message, .. } = request {
+    if matches!(request, Request::Integrate(_)) {
+        let reply = integrate::Reply::default();
+        if s.begin_integration(Some(&lead.dir), &running, &locks, Some(&reply))? {
+            call.reply = Some(reply);
+            call.waiting = true;
+            added.extend(restored);
+        }
+        lead.links.calls.push(call);
+    } else if let Request::FollowUp { message, .. } = request {
         s.check_tree()?;
         check(Some(&s.dir), s.in_tree())?;
         if lead.follow_up(call, s, message, start)? {
@@ -684,7 +745,11 @@ fn handle(
         lead.answer(&call.id, Ok("Stopped or already idle".into()));
     } else {
         let w = s.links.worker.as_ref().ok_or("Unknown task")?;
-        lead.answer(&call.id, Ok(w.status(s.asking())));
+        let mut status = w.status(s.asking());
+        if s.integrating() {
+            status.push_str("\nIntegration in progress. Wait for the result.");
+        }
+        lead.answer(&call.id, Ok(status));
     }
     Ok(())
 }
@@ -732,6 +797,13 @@ impl AgentHub {
         };
         for (backend, id) in self.removed_links.drain(..) {
             for s in &mut live {
+                if s.integrating()
+                    || s.links.worker.as_ref().is_some_and(|w| {
+                        w.cleanup.is_some() || (backend == Backend::Claude && w.tree.is_some())
+                    })
+                {
+                    continue;
+                }
                 if (backend == Backend::Claude
                     && s.links.worker.as_ref().is_some_and(|w| w.lead == id))
                     || (s.backend == backend && s.record_id() == Some(&id))
@@ -781,6 +853,17 @@ fn settle(
             live[i].cancel_calls();
             continue;
         }
+        let s = &mut live[i];
+        let done: Vec<_> = s
+            .links
+            .calls
+            .extract_if(.., |c| c.reply.as_ref().is_some_and(|r| r.get().is_some()))
+            .collect();
+        for c in done {
+            if let Some(result) = c.reply.and_then(|r| r.get().cloned()) {
+                s.answer(&c.id, result);
+            }
+        }
         if live[i].links.calls.iter().all(|c| c.waiting) {
             continue;
         }
@@ -798,6 +881,7 @@ fn settle(
         live.swap(i, last);
     }
     // 包括本次新建但还没停放的会话，防止同一批调用抢到同一个目录。
+    let locks = integrate::locks(live, added);
     let mut reports = Vec::new();
     let mut running = Vec::new();
     for s in live.iter_mut().map(|s| &mut **s).chain(added.iter_mut()) {
@@ -810,17 +894,21 @@ fn settle(
             running.push((s.id, s.dir.clone(), w.lead.clone(), s.in_tree()));
         }
     }
-    for s in &mut *live {
+    for s in live.iter_mut().map(|s| &mut **s).chain(added.iter_mut()) {
         if s.links.worker.is_some() {
-            let blocked = running
-                .iter()
-                .any(|(id, dir, _, _)| *id != s.id && winc_editor::same_folder(dir, &s.dir))
+            let blocked = s.integrating()
+                || integrate::locked(&locks, &s.dir)
+                || running
+                    .iter()
+                    .any(|(id, dir, _, _)| *id != s.id && winc_editor::same_folder(dir, &s.dir))
                 || (s.in_tree()
                     && !s.worker_running()
                     && running.iter().filter(|r| r.3).count() >= 3);
             if enabled
                 && std::mem::replace(&mut s.links.blocked, blocked)
                 && !blocked
+                && s.can_start_waiting()
+                && (s.chat.is_some() || start(s))
                 && s.send_waiting()
                 && let Some(w) = &s.links.worker
             {

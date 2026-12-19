@@ -264,6 +264,11 @@ impl Saved {
             })
         };
         let mut sessions: Vec<Record> = list("sessions").iter().filter_map(record).collect();
+        for r in &mut sessions {
+            if r.worker.as_ref().is_some_and(|w| w.integrated) {
+                r.task = None;
+            }
+        }
         // 旧格式：每个目录一段，没有标题和时刻。
         if json.get("sessions").is_none() {
             sessions = list("last").iter().filter_map(record).collect();
@@ -290,18 +295,13 @@ impl Saved {
     }
 
     /// 写下来；写不进去、或文件是更新的版本写的就算了。
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "只访问本机：状态文件在本机的用户目录里"
-    )]
     pub(in crate::app::agent) fn store(&self) {
         let Some(path) = file().filter(|_| !self.newer) else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if winc_config::files::write_atomic(&path, &self.to_json().compact()).is_err() {
+            return;
         }
-        let _ = std::fs::write(path, self.to_json().compact());
         CHANGES.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -350,7 +350,10 @@ impl Saved {
                 record.title = old.title;
             }
             // 续上的工作树任务不带着 `task`。
-            if record.task.is_none() && record.dir == old.dir {
+            if record.task.is_none()
+                && record.dir == old.dir
+                && !record.worker.as_ref().is_some_and(|w| w.integrated)
+            {
                 record.task = old.task;
             }
         }
@@ -391,7 +394,8 @@ impl Saved {
 
     /// 还有任务或报告的会话留着。
     pub(in crate::app::agent) fn protected(&self, r: &Record) -> bool {
-        r.unopened.iter().any(|w| w.running)
+        r.pending_cleanup()
+            || r.unopened.iter().any(|w| w.running)
             || !r.reports.is_empty()
             || r.worker.as_ref().is_some_and(|w| w.running)
             || (r.backend == Backend::Claude
@@ -404,13 +408,23 @@ impl Saved {
     fn detach(&mut self, backend: Backend, id: &str) {
         if backend == Backend::Claude {
             for r in &mut self.sessions {
-                if r.worker.as_ref().is_some_and(|w| w.lead == id) {
+                if r.worker
+                    .as_ref()
+                    .is_some_and(|w| w.lead == id && w.cleanup.is_none() && w.tree_root().is_none())
+                {
                     r.worker = None;
                 }
             }
         }
     }
     fn drop_session(&mut self, backend: Backend, id: &str) {
+        if self
+            .sessions
+            .iter()
+            .any(|r| r.backend == backend && r.session == id && r.pending_cleanup())
+        {
+            return;
+        }
         self.detach(backend, id);
         self.sessions
             .retain(|r| !(r.backend == backend && r.session == id));
@@ -452,6 +466,11 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
 }
 
 impl Record {
+    pub(in crate::app::agent) fn pending_cleanup(&self) -> bool {
+        self.worker.as_ref().is_some_and(|w| w.cleanup.is_some())
+            || self.unopened.iter().any(|w| w.cleanup.is_some())
+    }
+
     /// 取消置顶后重新计算闲置时间。
     pub(in crate::app::agent) fn set_pinned(&mut self, on: bool) {
         self.pinned = on;
@@ -537,8 +556,9 @@ pub(in crate::app::agent) fn forget_dir(dir: &Path) {
         changed |= n != r.unopened.len();
     }
     saved.sessions.retain(|r| {
-        !winc_editor::same_folder(Path::new(&r.dir), dir)
-            && !r.worker.as_deref().is_some_and(removed)
+        r.pending_cleanup()
+            || (!winc_editor::same_folder(Path::new(&r.dir), dir)
+                && !r.worker.as_deref().is_some_and(removed))
     });
     if changed || before != saved.sessions.len() {
         saved.store();
@@ -681,6 +701,57 @@ mod tests {
             unread: false,
             task: None,
         }
+    }
+
+    #[test]
+    fn cleanup_survives_limit_and_detaches_when_done() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut data = Saved::default();
+        let mut child = record("dir", "worker", "worker");
+        child.backend = Backend::Codex;
+        let path = |name: &str| Json::String(tmp.path().join(name).display().to_string());
+        let cleanup = Json::object([
+            ("root", path("repo")),
+            ("dir", path("tree")),
+            ("removing", path("winc-snapshot-1-1")),
+            ("branch", Json::String("agent/a".into())),
+            ("identity", Json::String("test".into())),
+            ("head", Json::String("a".repeat(40))),
+            ("tree", Json::String("a".repeat(40))),
+            ("done", Json::Bool(false)),
+        ]);
+        let mut w = super::super::lead::Worker::parse(
+            &Json::parse(
+                r#"{"lead":"lead","id":1,"title":"work","integrated":true,"running":false}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        w.cleanup = Some(winc_editor::git::SnapshotCleanup::parse(&cleanup).unwrap());
+        let mut parent = record("dir", "lead", "parent");
+        parent.unopened.push(w.clone());
+        data.put(parent, None);
+        data.drop_session(Backend::Claude, "lead");
+        assert!(data.protected(&data.sessions[0]));
+        child.worker = Some(Box::new(w));
+        data.put(child, None);
+        data.drop_session(Backend::Claude, "lead");
+        data.drop_session(Backend::Codex, "worker");
+        assert_eq!(data.sessions.len(), 1);
+        assert!(data.protected(&data.sessions[0]));
+        for i in 0..LIMIT {
+            data.put(record("dir", &i.to_string(), "other"), None);
+        }
+        data.detach(Backend::Claude, "lead");
+        data.sessions
+            .last_mut()
+            .unwrap()
+            .worker
+            .as_mut()
+            .unwrap()
+            .cleanup = None;
+        data.detach(Backend::Claude, "lead");
+        assert!(data.sessions.last().unwrap().worker.is_none());
     }
 
     #[test]

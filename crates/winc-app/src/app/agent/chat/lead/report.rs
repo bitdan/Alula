@@ -132,7 +132,16 @@ impl Session {
 
     pub(in crate::app::agent) fn persist_worker(&self) {
         if let Some(id) = self.record_id() {
-            saved::edit(self.backend, id, |r| r.worker = self.links.worker.clone());
+            saved::edit(self.backend, id, |r| {
+                r.worker = self.links.worker.clone();
+                if r.worker
+                    .as_ref()
+                    .is_some_and(|w| w.integrated || w.tree.is_some())
+                {
+                    r.dir = saved::dir_key(&self.dir);
+                    r.task = self.task.clone();
+                }
+            });
         } else if let Some(w) = &self.links.worker {
             saved::edit(Backend::Claude, &w.lead, |r| {
                 r.unopened.retain(|old| old.id != w.id);
@@ -213,6 +222,12 @@ impl Session {
         } else {
             Progress::Failed
         };
+        if w.state == Progress::Done
+            && let Some(tree) = &mut w.tree
+            && !tree.conflicts.is_empty()
+        {
+            tree.reworked = true;
+        }
         w.outcome = round.quota.unwrap_or_else(|| status.to_owned());
         w.last = round
             .answer

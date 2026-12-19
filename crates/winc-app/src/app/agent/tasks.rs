@@ -53,7 +53,9 @@ impl TaskState {
 impl Session {
     /// 在总览里的状态。
     pub(crate) fn task_state(&self) -> TaskState {
-        if self.asking() {
+        if self.integrating() {
+            TaskState::Running
+        } else if self.asking() {
             TaskState::Asking
         } else if self.unseen == Some(true) || self.setup_state() == Some(SetupState::Stuck) {
             TaskState::Failed
@@ -106,6 +108,8 @@ impl Session {
             });
         TaskRow {
             id: self.id,
+            integration_idle: self.integration_idle(),
+            integrating: self.integrating(),
             worker: self.links.worker.clone(),
             window,
             dir: self.dir.clone(),
@@ -130,6 +134,8 @@ impl Session {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TaskRow {
     /// 指挥会话和侧栏共用的执行进度。
+    pub(in crate::app::agent) integration_idle: bool,
+    pub(in crate::app::agent) integrating: bool,
     pub(in crate::app::agent) worker: Option<Box<super::chat::lead::Worker>>,
     /// 会话的编号。
     pub id: u64,

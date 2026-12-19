@@ -6,7 +6,7 @@ use super::{AgentHub, App, Record, TaskRow, TaskState};
 use crate::app::agent::chat::{Restore, saved};
 
 impl TaskRow {
-    pub(super) fn matches(&self, r: &Record) -> bool {
+    pub(in crate::app::agent) fn matches(&self, r: &Record) -> bool {
         self.backend == r.backend && self.session.as_ref() == Some(&r.session)
     }
 }

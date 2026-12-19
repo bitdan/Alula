@@ -41,7 +41,7 @@ pub(in crate::app::agent) fn tools() -> Vec<HostTool> {
              Write a self-contained task with the goal, verified state and file names, required \
              behavior and edge cases, exclusions and checks to run. An automatic message will \
              deliver the result. Do not poll. For here, do not edit this folder meanwhile. Check the actual diff \
-             and run targeted checks before accepting. Use follow_up for corrections, then report \
+             and run targeted checks before accepting. Use follow_up for corrections, then integrate reviewed worktree tasks and report \
              to the user including anything unverified.",
             &[
                 (
@@ -62,7 +62,7 @@ pub(in crate::app::agent) fn tools() -> Vec<HostTool> {
             "follow_up",
             "After reviewing the diff and running targeted checks, request corrections to an idle task. \
              Give the location, problem and expected result. Never resume an interrupted task unless the user asks. \
-             Wait for the automatic report without polling or editing the folder.",
+             Wait for the automatic report without polling or editing the folder. Review again before integrate for worktree tasks.",
             &[
                 id,
                 (
@@ -70,6 +70,11 @@ pub(in crate::app::agent) fn tools() -> Vec<HostTool> {
                     "Correction request with location, problem and expected result.",
                 ),
             ],
+        ),
+        tool(
+            "integrate",
+            "Only after reviewing the diff, merge one worktree task at a time into the lead directory as uncommitted changes. Then run checks again there because tasks that pass individually may fail together.",
+            &[id],
         ),
         tool(
             "status",
@@ -95,6 +100,7 @@ pub(super) enum Request {
         id: u32,
         message: String,
     },
+    Integrate(u32),
     Status(u32),
     Stop(u32),
 }
@@ -134,6 +140,7 @@ impl Call {
                 id: id()?,
                 message: field("message")?,
             },
+            "integrate" => Request::Integrate(id()?),
             "status" => Request::Status(id()?),
             "stop" => Request::Stop(id()?),
             _ => return Err("Unknown tool".into()),
