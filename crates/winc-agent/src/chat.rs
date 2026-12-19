@@ -236,6 +236,8 @@ pub enum ApprovalKind {
         text: String,
         /// 工作目录。
         folder: String,
+        /// 在工作树中执行。
+        worktree: bool,
         /// 权限模式。
         mode: String,
     },
@@ -764,7 +766,16 @@ impl Chat {
         program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        Self::start_with_tools(backend, cwd, settings, resume, program, Vec::new(), wake)
+        Self::start_with_tools(
+            backend,
+            cwd,
+            settings,
+            resume,
+            program,
+            Vec::new(),
+            None,
+            wake,
+        )
     }
 
     /// 同 [`Chat::start`]，另提供一组由应用确认和执行的工具。
@@ -772,6 +783,7 @@ impl Chat {
     /// # Errors
     ///
     /// 同 [`Chat::start`]；工具非空而 Agent 不支持时返回 [`io::ErrorKind::Unsupported`]。
+    #[allow(clippy::too_many_arguments)]
     pub fn start_with_tools(
         backend: Backend,
         cwd: &Path,
@@ -779,13 +791,14 @@ impl Chat {
         resume: Option<&str>,
         program: Option<&Path>,
         tools: Vec<HostTool>,
+        add_dir: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
         if !tools.is_empty() && !backend.supports(Capability::HostTools) {
             return Err(io::ErrorKind::Unsupported.into());
         }
         let mut args = chat_args(backend, resume, false);
-        crate::claude::add_host_args(&mut args, &tools);
+        crate::claude::add_host_args(&mut args, &tools, add_dir.and_then(Path::to_str));
         let open = |protocol: &mut dyn Protocol| {
             protocol.set_host_tools(tools);
             protocol.opening(cwd, resume)

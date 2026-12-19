@@ -118,7 +118,8 @@ impl App {
         };
         let item = |command, on| MenuEntry::Item(MenuCommand::AgentTask(command), on);
         let here = row.window.is_some() && row.window == self.link.key;
-        let busy = matches!(row.state, TaskState::Running | TaskState::Asking);
+        let busy = matches!(row.state, TaskState::Running | TaskState::Asking)
+            || row.worker.as_ref().is_some_and(|w| w.running) && row.state == TaskState::Preparing;
         let mut menu = vec![
             item(TaskCommand::Open, true),
             open_in(item(TaskCommand::OpenWindow, !here)),
@@ -148,7 +149,8 @@ impl App {
         menu.push(item(TaskCommand::Stop, busy));
         if row.branch.is_some() {
             // 从分离的提交建的没有可比的分支。
-            let based = row.base.as_deref().is_some_and(|b| b != "HEAD");
+            let based = !row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
+                && row.base.as_deref().is_some_and(|b| b != "HEAD");
             let made = row.state != TaskState::Preparing;
             menu.push(item(TaskCommand::Compare, based && made));
         }
@@ -221,7 +223,9 @@ impl App {
             }
             TaskCommand::Rename => self.ask_rename_task(id),
             TaskCommand::Compare => {
-                if let Some(base) = row.base.clone() {
+                if let Some(base) = row.base.clone()
+                    && !row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
+                {
                     self.ask_compare_task(row.dir.clone(), base);
                 }
             }
@@ -304,6 +308,11 @@ impl App {
 
     /// 移除工作树任务 `row`（见本模块）。
     pub(super) fn remove_agent_task(&mut self, row: &TaskRow) {
+        let root = row
+            .worker
+            .as_ref()
+            .and_then(|w| w.tree_root())
+            .unwrap_or(&row.dir);
         let mut related = vec![row.clone()];
         related.extend(
             self.link
@@ -325,7 +334,7 @@ impl App {
             self.notify(NoticeKind::Warning, t!("agent-task-stop-first"));
             return;
         }
-        let worktree = (self.git.worktrees.iter()).position(|w| same_dir(&w.path, &row.dir));
+        let worktree = (self.git.worktrees.iter()).position(|w| same_dir(&w.path, root));
         let Some(i) = worktree else {
             let name = winc_editor::display_name(&row.dir).into_owned();
             self.notify(
@@ -349,7 +358,7 @@ impl App {
                 .removing
                 .push(Removing {
                     id: row.id,
-                    dir: row.dir.clone(),
+                    dir: root.to_owned(),
                     since: Instant::now(),
                 });
         }

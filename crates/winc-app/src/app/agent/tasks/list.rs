@@ -231,6 +231,22 @@ impl App {
         let overview = hub.overview();
         let records = &tasks.records;
 
+        // 执行者跟着指挥会话分组，打开时仍用自己的目录。
+        let lead_dir = |worker: Option<&super::super::chat::lead::Worker>| {
+            let owner = &worker?.lead;
+            overview
+                .sessions
+                .iter()
+                .find(|r| r.backend == Backend::Claude && r.session.as_ref() == Some(owner))
+                .map(|r| r.dir.as_path())
+                .or_else(|| {
+                    records
+                        .list
+                        .iter()
+                        .find(|r| r.backend == Backend::Claude && &r.session == owner)
+                        .map(|r| Path::new(&r.dir))
+                })
+        };
         let homes = (overview.sessions.iter())
             .filter_map(|r| Some((folder_key(&r.dir), r.repo.clone()?)))
             .chain((records.list.iter()).filter_map(|r| {
@@ -264,13 +280,16 @@ impl App {
                 }
                 let current = row.id == chat.id;
                 let away = !current && (row.window.is_some() || folder_key(&row.dir) != here);
-                groups.of(&row.dir).live.push(LiveLine {
-                    row,
-                    current,
-                    nested: false,
-                    away,
-                    project: None,
-                });
+                groups
+                    .of(lead_dir(row.worker.as_deref()).unwrap_or(&row.dir))
+                    .live
+                    .push(LiveLine {
+                        row,
+                        current,
+                        nested: false,
+                        away,
+                        project: None,
+                    });
             }
             for row in &overview.terminals {
                 let away = Some(row.window) != self.link.key;
@@ -310,7 +329,8 @@ impl App {
         }
         let mut archived = 0;
         for record in records.list.iter().filter(|r| !open(r)) {
-            let group = groups.of(Path::new(&record.dir));
+            let group =
+                groups.of(lead_dir(record.worker.as_deref()).unwrap_or(Path::new(&record.dir)));
             let line = saved(record);
             if !words.is_empty()
                 && !words.found(

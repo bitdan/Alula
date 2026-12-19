@@ -59,6 +59,7 @@ impl Run {
     /// 和后台会话一样先收事件、发队列，再统一处理工具。
     fn pump(&mut self) {
         for (i, s) in self.sessions.iter_mut().enumerate() {
+            s.poll_prep();
             for event in s.received() {
                 match &event {
                     Event::HostToolCall { name, .. } => self.calls.push(name.clone()),
@@ -95,10 +96,18 @@ impl Run {
             },
         );
         self.starts = starts.get();
+        for s in &mut added {
+            if s.links.pending.is_some() {
+                App::for_test(Default::default(), Default::default()).start_delegated_tree(s, None);
+            }
+        }
         self.sessions.extend(added);
         for (i, s) in self.sessions.iter_mut().enumerate() {
             s.worker_exit_deadline(Instant::now());
-            assert!(s.chat.is_some() && !s.flow.failed, "session {i} exited");
+            assert!(
+                (s.prep.is_some() || s.chat.is_some()) && !s.flow.failed,
+                "session {i} exited"
+            );
             assert!(
                 s.questions.is_empty() && (i == 0 || !s.asking()),
                 "unexpected worker approval or question"
@@ -189,6 +198,10 @@ fn start(dir: &tempfile::TempDir, file: &str, contents: &str, leads: bool, secon
         ..Session::default()
     };
     lead.links.leads = leads;
+    let app = App::for_test(Default::default(), Default::default());
+    let plan = app.tree_plan(&lead).unwrap();
+    lead.links.parent = Some(plan.parent.clone());
+    lead.links.plan = Some(Ok(plan));
     lead.settings.insert(
         Backend::Claude,
         Settings {
@@ -227,7 +240,7 @@ fn real_delegation_rework_and_denial() {
             .replace("\r\n", "\n")
     };
     run.ask(
-        "This is a delegation test. You must call mcp__alula__delegate exactly once, title Add \
+        "This is a delegation test. You must call mcp__alula__delegate exactly once, place here, title Add \
              line, task: append exactly alpha as the second line of note.txt after base, with a \
              final newline. Only Codex may edit. Never use a shell, subagent or other tool to \
              implement. End your turn immediately after the tool response. Do not poll. When the \
@@ -265,7 +278,7 @@ fn real_delegation_rework_and_denial() {
     let starts = run.starts;
     let turns = run.sessions[1].flow.turn();
     run.ask(
-        "Separate NEW task. Call mcp__alula__delegate exactly once, title Add third line, \
+        "Separate NEW task. Call mcp__alula__delegate exactly once, place here, title Add third line, \
              task: append gamma to note.txt. No follow_up and no edits yourself. If denied, accept \
              the denial, do not retry or use other tools, reply Cancelled and end normally.",
     );
@@ -324,4 +337,28 @@ fn real_plain_request_after_enabling_lead() {
     assert_eq!(run.turns, 2);
     assert_eq!((run.starts, run.sessions.len()), (0, 1));
     unchanged();
+}
+
+#[test]
+#[ignore = "需要本机已登录的 claude 和 codex，会用少量额度"]
+fn real_parallel_worktrees() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut run = start(&tmp, "note.txt", "base\n", true, 480);
+    let repo = tmp.path().join("repo");
+    super::tests::git_at(&repo, &["commit", "--allow-empty", "-qm", "base"]);
+    run.sessions[0].links.trusted = true;
+    run.ask("Call mcp__alula__delegate twice in this turn with place worktree. One worker creates a.txt containing alpha. The other creates b.txt containing beta. Only Codex may edit. End the turn immediately after acceptance. Review each automatic report without editing or polling.");
+    run.wait("both worktree reports", 360, false, |r| {
+        r.reports() == 2 && !r.sessions[0].active()
+    });
+    assert_eq!(run.sessions.len(), 3);
+    assert_ne!(run.sessions[1].dir, run.sessions[2].dir);
+    for (file, word) in [("a.txt", "alpha"), ("b.txt", "beta")] {
+        assert!(!repo.join(file).exists());
+        assert!(
+            run.sessions[1..]
+                .iter()
+                .any(|s| std::fs::read_to_string(s.dir.join(file)).is_ok_and(|v| v.trim() == word))
+        );
+    }
 }

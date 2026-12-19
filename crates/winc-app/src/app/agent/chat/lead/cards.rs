@@ -88,6 +88,10 @@ impl App {
                 live.is_some_and(|r| r.state == crate::app::agent::tasks::TaskState::Asking);
             let mut state = if asking {
                 t!("agent-tasks-asking")
+            } else if live
+                .is_some_and(|r| r.state == crate::app::agent::tasks::TaskState::Preparing)
+            {
+                t!("agent-tasks-preparing")
             } else {
                 w.state.label()
             }

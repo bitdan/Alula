@@ -40,10 +40,14 @@ pub(in crate::app::agent) fn tools() -> Vec<HostTool> {
              Delegate implementation even for small changes. Codex cannot see this conversation. \
              Write a self-contained task with the goal, verified state and file names, required \
              behavior and edge cases, exclusions and checks to run. An automatic message will \
-             deliver the result. Do not poll or edit this folder meanwhile. Check the actual diff \
+             deliver the result. Do not poll. For here, do not edit this folder meanwhile. Check the actual diff \
              and run targeted checks before accepting. Use follow_up for corrections, then report \
              to the user including anything unverified.",
             &[
+                (
+                    "place",
+                    "Use here for a single task. Use worktree only for several independent tasks touching different files. A new worktree has no build cache. At most three can run at once.",
+                ),
                 (
                     "title",
                     "Short task title in the user's language, at most 100 characters.",
@@ -82,8 +86,15 @@ pub(in crate::app::agent) fn tools() -> Vec<HostTool> {
 
 /// 参数检查通过后的工具请求。
 pub(super) enum Request {
-    Delegate { title: String, task: String },
-    FollowUp { id: u32, message: String },
+    Delegate {
+        title: String,
+        task: String,
+        worktree: bool,
+    },
+    FollowUp {
+        id: u32,
+        message: String,
+    },
     Status(u32),
     Stop(u32),
 }
@@ -112,6 +123,11 @@ impl Call {
                 Request::Delegate {
                     title,
                     task: field("task")?,
+                    worktree: match field("place")?.as_str() {
+                        "here" => false,
+                        "worktree" => true,
+                        _ => return Err("place must be here or worktree".into()),
+                    },
                 }
             }
             "follow_up" => Request::FollowUp {

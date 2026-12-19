@@ -1,6 +1,7 @@
 use super::super::{ChatHit, EntryKind, MenuKind};
 use super::*;
-use crate::app::agent::tasks::{Line, Overview, TaskAction, TaskState};
+use crate::app::agent::tasks::{Line, Overview, Step, TaskAction, TaskCommand, TaskState};
+use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
 use winc_agent::chat::{Event, RateLimit, Settings};
 
@@ -19,7 +20,7 @@ fn lead(id: &str) -> Session {
 
 fn call(s: &mut Session, name: &str) {
     let args = Json::parse(
-        r#"{"title":"修复","task":"task text","id":1,"message":"again",
+        r#"{"place":"here","title":"修复","task":"task text","id":1,"message":"again",
             "mode":"full","folder":"elsewhere"}"#,
     )
     .unwrap();
@@ -96,7 +97,7 @@ fn consent_is_local_and_cancellation_removes_the_card() {
         assert!(s.row(None).card.is_none());
         assert!(!s.answer_card(s.cards, Decision::Allow));
         assert!(
-            matches!(&s.approvals[0].what,ApprovalKind::Delegation{title,text,mode,folder} if title=="修复" && text=="task text" && mode=="auto" && folder=="F:/work")
+            matches!(&s.approvals[0].what,ApprovalKind::Delegation{title,text,mode,folder,worktree:false} if title=="修复" && text=="task text" && mode=="auto" && folder=="F:/work")
         );
         match action {
             0 => {
@@ -231,6 +232,8 @@ fn schema_and_bad_input() {
             "delegate",
             &format!(r#"{{"title":"{}","task":"x"}}"#, "好".repeat(101)),
         ),
+        ("delegate", r#"{"title":"ok","task":"x"}"#),
+        ("delegate", r#"{"title":"ok","task":"x","place":"other"}"#),
         ("status", r#"{"id":1.5}"#),
         ("stop", r#"{"id":0}"#),
     ] {
@@ -1072,4 +1075,486 @@ fn lead_note_only_for_independent_claude() {
     assert_eq!(s.lead_note(&input), None);
     assert_eq!(s.fresh().lead_note(&input), None);
     assert_eq!(Session::default().lead_note(&input), None);
+}
+
+pub(super) fn git_at(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgSign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn project() -> (tempfile::TempDir, App, Session) {
+    let tmp = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(tmp.path().join("chat.json")));
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    git_at(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("src/file"), "base").unwrap();
+    git_at(&repo, &["add", "."]);
+    git_at(&repo, &["commit", "-qm", "base"]);
+    std::fs::write(repo.join("src/file"), "dirty").unwrap();
+    std::fs::write(repo.join("src/new"), "new").unwrap();
+    let mut app = App::for_test(Default::default(), Default::default());
+    app.config.agent_codex_path = Some(tmp.path().join("missing-codex").display().to_string());
+    let mut s = lead("first");
+    s.dir = repo.join("src");
+    s.links.trusted = true;
+    s.links.plan = Some(app.tree_plan(&s));
+    (tmp, app, s)
+}
+
+fn tree_call(s: &mut Session) {
+    s.host_call(
+        Json::Null,
+        "delegate".into(),
+        Json::parse(r#"{"place":"worktree","title":"Fix login","task":"change login"}"#).unwrap(),
+    );
+}
+
+#[test]
+fn parallel_limit_rechecks_across_leads_and_allows_here() {
+    let (_tmp, app, mut s) = project();
+    let mut h = AgentHub::default();
+    let mut other = lead("second");
+    other.dir.clone_from(&s.dir);
+    other.links.plan = Some(app.tree_plan(&other));
+    tree_call(&mut other);
+    run(&mut h, &mut other);
+    assert!(other.asking());
+    tree_call(&mut s);
+    tree_call(&mut s);
+    run(&mut h, &mut s);
+    assert_eq!(h.parked.len(), 2);
+    assert_ne!(h.parked[0].dir, h.parked[1].dir);
+    assert_ne!(h.parked[0].task, h.parked[1].task);
+    assert!(!result(&mut s).unwrap().contains("edit files"));
+    tree_call(&mut s);
+    call(&mut s, "delegate");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap().contains("edit files"));
+    assert_eq!(h.active(), 4);
+    other.approve(Decision::Allow);
+    run(&mut h, &mut other);
+    assert!(result(&mut other).unwrap_err().contains("Wait"));
+    tree_call(&mut s);
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("Wait"));
+    assert_eq!(h.parked.len(), 4);
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn dirty_tree_setup_consent_retry_and_saved_follow_up() {
+    let (tmp, mut app, mut s) = project();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(repo.join(".winc")).unwrap();
+    std::fs::write(
+        repo.join(".winc/run.json"),
+        r#"{"configurations":[{"name":"agent-setup","command":"exit 17"}]}"#,
+    )
+    .unwrap();
+    s.links.plan = Some(app.tree_plan(&s));
+    let mut h = AgentHub::default();
+    tree_call(&mut s);
+    run(&mut h, &mut s);
+    assert!(
+        matches!(&s.approvals[0].what,ApprovalKind::Delegation{text,worktree:true,..} if text.contains("exit 17"))
+    );
+    s.approve(Decision::Allow);
+    run(&mut h, &mut s);
+    let mut w = h.parked.pop().unwrap();
+    assert_eq!(
+        w.flow.waiting_for_test(),
+        [format!("{PREAMBLE}\n\nFix login\n\nchange login")]
+    );
+    let first = w.task.as_ref().unwrap().branch.clone();
+    assert!(first.starts_with("agent/fix-login"));
+    git_at(&repo, &["branch", &first]);
+    app.start_delegated_tree(&mut w, None);
+    assert_eq!(w.task_state(), TaskState::Preparing);
+    assert!(app.approved_agent_setup(&repo).is_some());
+    w.poll_prep();
+    assert_eq!(
+        w.setup_state(),
+        Some(crate::app::agent::tasks::SetupState::Stuck),
+        "{:?}",
+        w.entries
+    );
+    assert!(w.dir.ends_with("src"));
+    assert_eq!(
+        std::fs::read_to_string(w.dir.join("file")).unwrap(),
+        "dirty"
+    );
+    assert_eq!(std::fs::read_to_string(w.dir.join("new")).unwrap(), "new");
+    let task = w.task.clone().unwrap();
+    assert_ne!(task.branch, first);
+    assert_eq!(task.base, git_at(&w.dir, &["rev-parse", "HEAD"]).trim());
+    assert_eq!(w.links.reports.len(), 1);
+    assert!(
+        w.links.reports[0]
+            .2
+            .contains(&format!("git diff {}", task.base))
+    );
+    w.poll_prep();
+    assert_eq!(w.links.reports.len(), 1);
+    app.agent.chat = w;
+    app.retry_agent_setup();
+    assert!(app.agent.chat.worker_running());
+    app.agent.chat.poll_prep();
+    assert_eq!(app.agent.chat.links.reports.len(), 2);
+    app.skip_agent_setup();
+    let w = &mut app.agent.chat;
+    assert_eq!(w.links.reports.len(), 3);
+    assert!(!w.worker_running());
+    let restored = s.saved_worker("first", 1).unwrap();
+    assert_eq!(restored.dir, w.dir);
+    assert_eq!(restored.task, w.task);
+    call(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).is_ok());
+    assert_eq!(h.parked[0].dir, w.dir);
+    let root = w.dir.parent().unwrap().to_owned();
+    h.parked.clear();
+    git_at(
+        &repo,
+        &["worktree", "remove", "--force", root.to_str().unwrap()],
+    );
+    call(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("gone"));
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn preparation_failure_stop_and_restart_report_once() {
+    for how in ["fail", "stop", "restart"] {
+        let (tmp, mut app, mut s) = project();
+        let mut h = AgentHub::default();
+        tree_call(&mut s);
+        run(&mut h, &mut s);
+        let w = &mut h.parked[0];
+        let target = w.dir.clone();
+        let repo = tmp.path().join("repo");
+        if how == "fail" {
+            std::fs::write(
+                repo.join(".git/MERGE_HEAD"),
+                git_at(&repo, &["rev-parse", "HEAD"]),
+            )
+            .unwrap();
+        }
+        app.start_delegated_tree(w, None);
+        assert!(w.active());
+        match how {
+            "restart" => {
+                recover();
+                recover();
+                let restored = s.saved_worker("first", 1).unwrap();
+                assert_eq!(restored.dir, w.dir);
+                assert!(!restored.active());
+                let mut restarted = AgentHub::default();
+                restarted.restore_unopened_trees(&s);
+                assert_eq!(restarted.parked.len(), 1);
+                assert_eq!(restarted.parked[0].task, w.task);
+                assert!(!restarted.parked[0].active());
+            }
+            "stop" => {
+                w.stop_worker();
+                w.stop_worker();
+                w.poll_prep();
+                assert!(!w.active());
+                assert_eq!(w.links.reports.len(), 1);
+            }
+            _ => {
+                w.poll_prep();
+                w.poll_prep();
+                assert!(!w.active());
+                assert_eq!(w.links.reports.len(), 1);
+                assert!(w.links.reports[0].2.contains("use here"));
+                assert!(!target.exists());
+                assert!(!w.in_tree());
+                assert!(git_at(&repo, &["branch", "--list", "agent/*"]).is_empty());
+            }
+        }
+        assert_eq!(saved::Saved::load().sessions[0].reports.len(), 1);
+        saved::use_file_for_test(None);
+    }
+}
+
+#[test]
+fn parked_lead_uses_linked_tree_and_keeps_worker_nested() {
+    let (tmp, mut app, mut s) = project();
+    let repo = tmp.path().join("repo");
+    let linked = tmp.path().join("linked");
+    git_at(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    std::fs::write(linked.join("src/file"), "linked").unwrap();
+    s.dir = linked.join("src");
+    s.links.plan = None;
+    tree_call(&mut s);
+    app.link.shared.agents.borrow_mut().park(s);
+    app.prepare_parked_calls();
+    {
+        let mut h = app.link.shared.agents.borrow_mut();
+        let mut added = vec![];
+        settle(&mut h.parked.iter_mut().collect(), &mut added, true, |_| {
+            true
+        });
+        h.parked.extend(added);
+    }
+    app.start_delegated_trees(None);
+    let mut hub = app.link.shared.agents.borrow_mut();
+    assert_eq!(hub.parked.len(), 2);
+    let w = &mut hub.parked[1];
+    let id = w.id;
+    assert_eq!(w.task_state(), TaskState::Preparing);
+    assert!(winc_editor::same_folder(
+        &w.task.as_ref().unwrap().repo,
+        &repo
+    ));
+    assert_eq!(
+        std::fs::read_to_string(w.dir.join("file")).unwrap(),
+        "linked"
+    );
+    hub.set_overview(Overview::default());
+    drop(hub);
+    // 停放的项目默认折叠，展开后才能看到空闲的指挥会话。
+    let lines = app.agent_session_lines();
+    let project = lines
+        .iter()
+        .find(|line| matches!(line, Line::Project { count: 2, .. }))
+        .unwrap();
+    if matches!(project, Line::Project { open: false, .. }) {
+        app.open_agent_line(project);
+    }
+    assert!(
+        app.agent_session_lines()
+            .iter()
+            .any(|line| matches!(line,Line::Live(l) if l.row.id==id && l.nested))
+    );
+    let mut hub = app.link.shared.agents.borrow_mut();
+    let w = &mut hub.parked[1];
+    w.poll_prep();
+    assert!(!w.active());
+    w.session = Some("codex".into());
+    saved::remember(w, None);
+    let restored = hub.parked[0].saved_worker("first", 1).unwrap();
+    assert_eq!(restored.task, hub.parked[1].task);
+    assert_eq!(restored.dir, hub.parked[1].dir);
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn refuses_invalid_repository_and_cleans_failed_add() {
+    let (tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    s.dir = tmp.path().to_owned();
+    s.links.plan = Some(app.tree_plan(&s));
+    tree_call(&mut s);
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("here"));
+    assert!(h.parked.is_empty());
+    let repo = tmp.path().join("repo");
+    s.dir = repo.clone();
+    let plan = app.tree_plan(&s).unwrap();
+    std::fs::write(&plan.parent, "occupied").unwrap();
+    s.links.plan = Some(Ok(plan));
+    tree_call(&mut s);
+    run(&mut h, &mut s);
+    let w = &mut h.parked[0];
+    let target = w.dir.clone();
+    app.start_delegated_tree(w, None);
+    w.poll_prep();
+    assert!(!w.active() && w.task.is_none() && !target.exists());
+    assert!(!w.in_tree());
+    assert!(!w.links.reports[0].2.contains("Worktree target"));
+    assert_eq!(w.links.reports.len(), 1);
+    assert!(git_at(&repo, &["branch", "--list", "agent/*"]).is_empty());
+    for _ in 0..2 {
+        call(&mut s, "status");
+        run(&mut h, &mut s);
+        assert!(!result(&mut s).unwrap().contains("Worktree target"));
+        call(&mut s, "follow_up");
+        run(&mut h, &mut s);
+        assert!(result(&mut s).unwrap_err().contains("never created"));
+        h.parked.clear();
+        let restored = s.saved_worker("first", 1).unwrap();
+        assert!(!restored.in_tree() && restored.task.is_none());
+    }
+    saved::use_file_for_test(None);
+}
+
+fn manual_worker(
+    s: &mut Session,
+    h: &mut AgentHub,
+) -> (std::sync::mpsc::Sender<Step>, winc_editor::format::Cancel) {
+    tree_call(s);
+    run(h, s);
+    result(s).unwrap();
+    let w = &mut h.parked[0];
+    w.links.pending.take().unwrap();
+    w.manual_prep()
+}
+
+#[test]
+fn stop_before_snapshot_leaves_a_removable_row() {
+    let (tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let (send, cancel) = manual_worker(&mut s, &mut h);
+    let w = &mut h.parked[0];
+    let root = w
+        .links
+        .worker
+        .as_ref()
+        .unwrap()
+        .tree_root()
+        .unwrap()
+        .to_owned();
+    w.interrupt_turn();
+    assert!(cancel.is_cancelled() && !w.worker_running());
+    assert_eq!(w.links.reports.len(), 1);
+    assert!(!w.links.reports[0].2.contains(root.to_str().unwrap()));
+    let id = w.id;
+    let mut hub = app.link.shared.agents.borrow_mut();
+    hub.park(h.parked.pop().unwrap());
+    hub.set_overview(Overview::default());
+    drop(hub);
+    assert!(!app.agent_task_menu(id).iter().any(|e| matches!(
+        e,
+        MenuEntry::Item(MenuCommand::AgentTask(TaskCommand::Remove), true)
+    )));
+    send.send(Step::Failed("cancelled".into())).unwrap();
+    let mut hub = app.link.shared.agents.borrow_mut();
+    let w = &mut hub.parked[0];
+    w.poll_prep();
+    assert!(w.task.is_none() && !w.in_tree() && !w.active());
+    assert_ne!(w.dir, root);
+    assert!(!root.exists());
+    assert!(git_at(&tmp.path().join("repo"), &["branch", "--list", "agent/*"]).is_empty());
+    assert_eq!(w.links.reports.len(), 1);
+    hub.set_overview(Overview::default());
+    drop(hub);
+    assert!(app.agent_task_menu(id).iter().any(|e| matches!(
+        e,
+        MenuEntry::Item(MenuCommand::AgentTask(TaskCommand::Forget), true)
+    )));
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Forget), id);
+    assert!(!app.link.shared.agents.borrow().parked().any(|w| w.id == id));
+    let restored = s.saved_worker("first", 1).unwrap();
+    assert!(!restored.in_tree());
+    assert!(restored.check_tree().unwrap_err().contains("never created"));
+    assert_eq!(saved::Saved::load().sessions[0].reports.len(), 1);
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn stop_drains_late_snapshot_and_setup_without_starting_codex() {
+    for setup in [false, true] {
+        let (tmp, _app, mut s) = project();
+        let mut h = AgentHub::default();
+        let (send, cancel) = manual_worker(&mut s, &mut h);
+        let w = &mut h.parked[0];
+        let root = w
+            .links
+            .worker
+            .as_ref()
+            .unwrap()
+            .tree_root()
+            .unwrap()
+            .to_owned();
+        let repo = tmp.path().join("repo");
+        let branch = "agent/fix-login-alt2";
+        let base = git_at(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
+        let made = || {
+            git_at(
+                &repo,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    branch,
+                    root.to_str().unwrap(),
+                    &base,
+                ],
+            );
+            send.send(Step::Snapshot(branch.into(), base.clone(), root.clone()))
+                .unwrap();
+            send.send(Step::Made(String::new())).unwrap();
+        };
+        if setup {
+            made();
+            send.send(Step::Command("setup".into())).unwrap();
+            w.poll_prep();
+            assert!(w.setup_state().is_some());
+        }
+        w.stop_worker();
+        assert!(cancel.is_cancelled() && !w.worker_running() && w.prep.is_some());
+        assert_eq!(w.links.reports.len(), 1);
+        if !setup {
+            made();
+        }
+        call(&mut s, "follow_up");
+        run(&mut h, &mut s);
+        assert!(result(&mut s).unwrap_err().contains("not finished"));
+        let w = &mut h.parked[0];
+        w.poll_prep();
+        assert!(w.check_tree().is_err());
+        if setup {
+            send.send(Step::Done(winc_agent::chat::ToolOutcome {
+                exit: None,
+                status: "interrupted".into(),
+                output: String::new(),
+            }))
+            .unwrap();
+        } else {
+            send.send(Step::Ready).unwrap();
+        }
+        w.poll_prep();
+        assert!(w.prep.is_none() && !w.active() && w.chat.is_none() && !w.flow.failed);
+        assert_eq!(w.dir, root);
+        assert_eq!(w.task.as_ref().unwrap().branch, branch);
+        assert_eq!(w.task.as_ref().unwrap().base, base);
+        w.check_tree().unwrap();
+        let restored = s.saved_worker("first", 1).unwrap();
+        assert_eq!(restored.task, w.task);
+        assert_eq!(restored.dir, root);
+        restored.check_tree().unwrap();
+        let data = saved::Saved::load();
+        assert_eq!(data.sessions[0].reports.len(), 1);
+        call(&mut s, "status");
+        run(&mut h, &mut s);
+        let status = result(&mut s).unwrap();
+        assert!(status.contains(branch) && status.contains(&base));
+        call(&mut s, "follow_up");
+        run(&mut h, &mut s);
+        assert!(s.asking());
+        saved::use_file_for_test(None);
+    }
 }

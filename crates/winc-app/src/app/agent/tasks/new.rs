@@ -15,7 +15,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+use crate::app::terminal::run::AgentSetup;
 use winc_agent::chat::Chat;
+use winc_editor::format::Cancel;
 use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
@@ -65,6 +67,8 @@ pub(crate) struct Prep {
     pub(super) stuck: bool,
     /// 用户不等准备命令了：它结束后照样启动 Agent。
     pub(super) skip: bool,
+    /// 本轮已报告中断，继续收取建树结果，不再启动 Agent。
+    pub(super) stopping: bool,
     pub(super) stop: Stop,
 }
 
@@ -134,7 +138,149 @@ pub(crate) fn branch_name(prompt: &str, taken: impl Fn(&str) -> bool) -> String 
     name
 }
 
+struct TreeJob {
+    id: u64,
+    task: TaskInfo,
+    dir: PathBuf,
+    snapshot: Option<(PathBuf, PathBuf)>,
+    setup: Option<AgentSetup>,
+    sender: mpsc::Sender<Step>,
+    wake: Wake,
+    cancel: Cancel,
+}
+
+impl TreeJob {
+    fn create(
+        &self,
+        git: &winc_editor::git::Git,
+        target: &str,
+        globs: &[String],
+    ) -> Result<String, String> {
+        let TaskInfo { repo, branch, base } = &self.task;
+        let dir = &self.dir;
+        let source = if let Some((root, subdir)) = &self.snapshot {
+            if !git.supports_snapshots(root, &self.cancel) {
+                return Err(t!("agent-lead-git-version").into());
+            }
+            let base = git.snapshot(root, &self.cancel).map_err(|error| {
+                if git.known_untrusted(root).is_none()
+                    && git
+                        .status(root, &self.cancel)
+                        .is_ok_and(|status| status.oid.is_none())
+                {
+                    t!("git-snapshot-invalid").to_owned()
+                } else {
+                    error
+                }
+            })?;
+            let branches = git.branches(root, &self.cancel)?;
+            let mut name = branch.clone();
+            let mut n = 2;
+            while branches
+                .iter()
+                .any(|b| !b.remote && b.name.eq_ignore_ascii_case(&name))
+            {
+                name = format!("{branch}-alt{n}");
+                n += 1;
+            }
+            if self.cancel.is_cancelled() {
+                return Err(t!("agent-chat-interrupted").into());
+            }
+            // 不在 Git 登记工作树的中途杀进程。停止后保留已经建好的树。
+            if let Err(error) =
+                git.add_snapshot_worktree(root, dir, &name, &base, &Cancel::default())
+            {
+                // Git 可能已建分支才发现目录无法写入。只删除仍指向本次快照的引用。
+                if !winc_editor::git::is_repository(dir) {
+                    let _ = git.operate(
+                        root,
+                        &["update-ref", "-d", &format!("refs/heads/{name}"), &base],
+                    );
+                }
+                return Err(error);
+            }
+            let cwd = dir.join(subdir);
+            let cwd = if winc_backend::fs::is_dir(&cwd) {
+                cwd
+            } else {
+                dir.clone()
+            };
+            let _ = self.sender.send(Step::Snapshot(name, base, cwd));
+            (self.wake)();
+            root
+        } else {
+            git.operate(
+                repo,
+                &[
+                    "worktree",
+                    "add",
+                    "-b",
+                    branch,
+                    "--end-of-options",
+                    target,
+                    base,
+                ],
+            )?;
+            repo
+        };
+        Ok(match git.copy_ignored(source, dir, globs, &self.cancel) {
+            Ok(0) => String::new(),
+            Ok(n) => t!("git-worktree-copied-ignored", count = n),
+            Err(e) => e,
+        })
+    }
+}
+
 impl Session {
+    fn prepare_tree(
+        &mut self,
+        proxy: Option<WindowProxy>,
+        program: Option<PathBuf>,
+        prompt: &str,
+        dir: PathBuf,
+        setup: Option<AgentSetup>,
+        snapshot: Option<(PathBuf, PathBuf)>,
+    ) -> TreeJob {
+        let (sender, steps) = mpsc::channel();
+        let wake = || -> Wake {
+            match proxy.clone() {
+                Some(p) => wake_session(p, self.id),
+                None => Box::new(|| {}),
+            }
+        };
+        let stop = Stop::default();
+        let cancel = stop.0.clone();
+        self.prep = Some(Prep {
+            steps,
+            wake: wake(),
+            program,
+            prompt: prompt.to_owned(),
+            made: false,
+            command: None,
+            stuck: false,
+            skip: false,
+            stopping: false,
+            stop,
+        });
+        TreeJob {
+            id: self.id,
+            task: self.task.clone().unwrap(),
+            dir,
+            snapshot,
+            setup,
+            sender,
+            wake: wake(),
+            cancel,
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::app::agent) fn manual_prep(&mut self) -> (mpsc::Sender<Step>, Cancel) {
+        let dir = self.dir.clone();
+        let job = self.prepare_tree(None, Some(dir.join("missing-codex")), "", dir, None, None);
+        (job.sender, job.cancel)
+    }
+
     /// 处理后台送来的进展；准备好了就启动 Agent，排着的问题发出去。
     pub(crate) fn poll_prep(&mut self) -> Prepared {
         loop {
@@ -201,6 +347,7 @@ impl Session {
                 resume,
                 program,
                 crate::app::agent::chat::lead::tools(),
+                self.links.parent.as_deref(),
                 wake,
             )
         } else {
@@ -297,12 +444,7 @@ impl App {
         let setup = (!self.agent.view.skip_setup)
             .then(|| self.approved_agent_setup(&repo))
             .flatten();
-        let shell = self.format.formatter.shell().clone();
-        let (sender, steps) = mpsc::channel();
         let chat = &mut self.agent.chat;
-        let send = sending(sender, wake_session(proxy.clone(), chat.id));
-        let stop = Stop::default();
-        let stopped = stop.0.clone();
         // 打开面板时在主目录预先启动的 Agent 不要了：建好工作树后在那里另起。
         if chat.chat.take().is_some()
             && let Some(id) = chat.session.take()
@@ -318,17 +460,7 @@ impl App {
             branch: branch.clone(),
             base: base.clone(),
         });
-        chat.prep = Some(Prep {
-            steps,
-            wake: wake_session(proxy, chat.id),
-            program,
-            prompt: prompt.to_owned(),
-            made: false,
-            command: None,
-            stuck: false,
-            skip: false,
-            stop,
-        });
+        let job = chat.prepare_tree(Some(proxy), program, prompt, dir, setup, None);
         chat.saved_title = prompt.lines().next().map(str::to_owned);
         chat.push(
             EntryKind::Note,
@@ -341,42 +473,56 @@ impl App {
         chat.flow.enqueue(shown, input);
         self.agent.view.new_worktree = false;
 
-        let target = self.git_path_arg(&dir);
+        self.spawn_tree(job);
+        true
+    }
+
+    pub(in crate::app::agent) fn prepare_worker_tree(
+        &mut self,
+        s: &mut Session,
+        plan: super::super::chat::lead::Plan,
+        proxy: Option<WindowProxy>,
+    ) {
+        let dir = s
+            .links
+            .worker
+            .as_ref()
+            .unwrap()
+            .tree_root()
+            .unwrap()
+            .to_owned();
+        let job = s.prepare_tree(
+            proxy,
+            self.agent_program(s.backend),
+            "",
+            dir,
+            plan.setup,
+            Some((plan.root, plan.subdir)),
+        );
+        self.spawn_tree(job);
+    }
+
+    fn spawn_tree(&mut self, job: TreeJob) {
+        let shell = self.format.formatter.shell().clone();
         let globs = self.config.git_worktree_copy.clone();
-        let id = self.agent.chat.id;
-        let made = dir.clone();
-        self.spawn_git(UserEvent::AgentSession(id), move |git| {
+        let target = self.git_path_arg(&job.dir);
+        self.spawn_git(UserEvent::AgentSession(job.id), move |git| {
             let result = git
                 .map_err(|e| crate::app::git::unusable(&e))
-                .and_then(|git| {
-                    let args = [
-                        "worktree",
-                        "add",
-                        "-b",
-                        &branch,
-                        "--end-of-options",
-                        &target,
-                        &base,
-                    ];
-                    git.operate(&repo, &args)?;
-                    let cancel = winc_editor::format::Cancel::default();
-                    // 复制失败不算失败：工作树已经建好，照样开始，只说明一下。
-                    Ok(match git.copy_ignored(&repo, &dir, &globs, &cancel) {
-                        Ok(0) => String::new(),
-                        Ok(n) => t!("git-worktree-copied-ignored", count = n),
-                        Err(e) => e,
-                    })
-                });
+                .and_then(|git| job.create(&git, &target, &globs));
+            let send = sending(job.sender, job.wake);
             match result {
                 Ok(summary) => send(Step::Made(summary)),
                 Err(error) => return send(Step::Failed(error)),
             }
-            match setup {
-                Some(setup) => run_setup(&shell, &setup, &made, &stopped, send),
+            if job.cancel.is_cancelled() {
+                return;
+            }
+            match job.setup {
+                Some(setup) => run_setup(&shell, &setup, &job.dir, &job.cancel, send),
                 None => send(Step::Ready),
             }
         });
-        true
     }
 
     /// 本窗口的会话准备好了没有；失败时把问题放回输入框（输入框空着时）。
@@ -418,6 +564,7 @@ mod tests {
             command: None,
             stuck: false,
             skip: false,
+            stopping: false,
             stop: Stop::default(),
         });
         session.queue_for_test("fix it");

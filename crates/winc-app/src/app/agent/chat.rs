@@ -304,6 +304,10 @@ impl App {
 
     /// 「Agent：停止回答」。
     pub(in crate::app) fn stop_agent(&mut self) {
+        if self.agent.chat.worker_running() && self.agent.chat.prep.is_some() {
+            self.agent.chat.interrupt_turn();
+            return;
+        }
         self.agent.chat.flow.pause();
         self.agent.chat.mark_interrupted();
         match &self.agent.chat.chat {
@@ -609,8 +613,16 @@ impl App {
         let Some(proxy) = self.link.proxy.clone() else {
             return false;
         };
-        // 工作树还在建：建好时自己启动（见 `tasks::new`）。
-        if self.agent.chat.prep.is_some() {
+        // 工作树未建成时不能在原目录启动；准备成功后自动启动（见 `tasks::new`）。
+        if self.agent.chat.prep.is_some()
+            || self
+                .agent
+                .chat
+                .links
+                .worker
+                .as_ref()
+                .is_some_and(|w| w.tree_failed)
+        {
             return false;
         }
         if self.agent.chat.task.is_none() {
@@ -618,6 +630,7 @@ impl App {
         }
         let program = self.agent_program(self.agent.chat.backend);
         let wake = crate::app::agent::tasks::wake_session(proxy, self.agent.chat.id);
+        self.configure_lead();
         match self.agent.chat.launch(wake, program, resume) {
             Ok(()) => true,
             Err(message) => {
@@ -874,6 +887,7 @@ pub(crate) fn approval_text(what: &ApprovalKind) -> String {
             text,
             folder,
             mode,
+            ..
         } => t!(
             "agent-lead-ask",
             title = title.as_str(),

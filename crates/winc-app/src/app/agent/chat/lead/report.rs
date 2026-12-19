@@ -77,12 +77,13 @@ impl Worker {
         (
             t!("agent-lead-result", title = self.title.as_str()),
             format!(
-                "{HEADER}\nCodex task {}: {}\nOutcome: {}{advice}\nChanged files: {}\nDuration: {duration}\nReworks left: {}\nCheck the actual diff. Commands may change files not listed here.\nFinal answer:\n{text}",
+                "{HEADER}\nCodex task {}: {}\nOutcome: {}{advice}\nChanged files: {}\nDuration: {duration}\nReworks left: {}{}\nCheck the actual diff. Commands may change files not listed here.\nFinal answer:\n{text}",
                 self.id,
                 self.title,
                 self.outcome,
                 self.files.join(", "),
-                self.left
+                self.left,
+                self.review()
             ),
         )
     }
@@ -129,7 +130,7 @@ impl Session {
         self.links.worker.as_ref().is_some_and(|w| w.running)
     }
 
-    fn persist_worker(&self) {
+    pub(in crate::app::agent) fn persist_worker(&self) {
         if let Some(id) = self.record_id() {
             saved::edit(self.backend, id, |r| r.worker = self.links.worker.clone());
         } else if let Some(w) = &self.links.worker {
@@ -146,13 +147,21 @@ impl Session {
             return;
         };
         if w.running {
+            if self.prep.is_none() && self.links.pending.is_none() && w.outcome == "preparing" {
+                w.outcome = "running".into();
+            }
             return;
         }
         w.running = true;
         w.files.clear();
         w.last.clear();
         w.state = Progress::Running;
-        w.outcome = "running".into();
+        w.outcome = if self.prep.is_some() || self.links.pending.is_some() {
+            "preparing"
+        } else {
+            "running"
+        }
+        .into();
         self.links.round = Some(Round {
             start: Instant::now(),
             answer: String::new(),
@@ -237,6 +246,17 @@ impl Session {
     }
 
     pub(super) fn stop_worker(&mut self) {
+        if self.links.pending.take().is_some() {
+            self.clear_unmade_tree();
+            self.mark_interrupted();
+            self.end_worker("interrupted during preparation");
+            self.flow.drop_waiting();
+            return;
+        }
+        if self.prep.is_some() {
+            self.interrupt_turn();
+            return;
+        }
         if self.flow.opening || self.chat.is_none() {
             self.stop();
             self.flow.drop_waiting();

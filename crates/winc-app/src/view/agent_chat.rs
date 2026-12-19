@@ -1075,6 +1075,7 @@ fn draw_approval(
         title,
         text,
         folder,
+        worktree,
         ..
     } = what
     {
@@ -1089,6 +1090,19 @@ fn draw_approval(
         let start = lines.len();
         wrap(frame, font.bold(), title, width, &mut lines);
         title_lines = start..lines.len();
+        if new {
+            wrap(
+                frame,
+                font,
+                if *worktree {
+                    t!("agent-task-place-worktree")
+                } else {
+                    t!("agent-task-place-here")
+                },
+                width,
+                &mut lines,
+            );
+        }
         wrap(frame, font, folder, width, &mut lines);
         wrap(frame, font, t!("agent-lead-auto"), width, &mut lines);
         warnings = lines.len();
@@ -1101,7 +1115,9 @@ fn draw_approval(
                 &mut lines,
             );
         }
-        if app.delegation_dirty() {
+        if *worktree && new {
+            wrap(frame, font, t!("agent-lead-snapshot"), width, &mut lines);
+        } else if !*worktree && app.delegation_dirty() {
             wrap(frame, font, t!("agent-lead-dirty"), width, &mut lines);
         }
         wrap(frame, font, text, width, &mut detail);

@@ -88,6 +88,7 @@ impl App {
         let mut hub = self.link.shared.agents.borrow_mut();
         if hub.archive_check.is_none() {
             crate::app::agent::chat::lead::recover();
+            hub.restore_unopened_trees(&self.agent.chat);
         }
         if hub.archive_check.is_some_and(|(_, old)| old == days) {
             return;

@@ -63,13 +63,22 @@ impl Winc {
         let enabled = self.quitting.is_none()
             && !self.left_screen
             && self.windows.iter().any(|slot| slot.app.agent_wanted());
+        for slot in &mut self.windows {
+            slot.app.prepare_lead_calls();
+        }
+        if let Some(slot) = self.windows.first() {
+            slot.app.prepare_parked_calls();
+        }
         let notices = self.shared.agents.borrow_mut().settle_leads(
             self.windows.iter_mut().map(|slot| &mut slot.app.agent.chat),
             enabled,
-            proxy,
+            proxy.clone(),
             claude,
             codex,
         );
+        if let Some(slot) = self.windows.first_mut() {
+            slot.app.start_delegated_trees(proxy);
+        }
         for notice in notices {
             self.tell(NoticeKind::Warning, notice);
         }

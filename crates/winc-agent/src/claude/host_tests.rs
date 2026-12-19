@@ -55,6 +55,7 @@ fn only_claude_supports_host_tools() {
             None,
             None,
             tools(),
+            None,
             || {},
         );
         assert_eq!(started.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
@@ -64,7 +65,7 @@ fn only_claude_supports_host_tools() {
 #[test]
 fn registration_is_optional() {
     let mut args = ARGS.to_vec();
-    add_host_args(&mut args, &[]);
+    add_host_args(&mut args, &[], Some("trees"));
     assert_eq!(args, ARGS);
     let cwd = Path::new(".");
     assert_eq!(
@@ -74,11 +75,17 @@ fn registration_is_optional() {
         ]
     );
     args.extend(["--resume", "history"]);
-    add_host_args(&mut args, &tools());
+    add_host_args(&mut args, &tools(), Some("my trees"));
     assert!(!args.contains(&"--strict-mcp-config"));
     assert_eq!(
         &args[ARGS.len()..args.len() - 1],
-        ["--resume", "history", "--mcp-config"]
+        [
+            "--resume",
+            "history",
+            "--add-dir",
+            "my trees",
+            "--mcp-config"
+        ]
     );
     assert_eq!(
         json(args.last().unwrap()),
