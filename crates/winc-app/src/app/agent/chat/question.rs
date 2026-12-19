@@ -45,6 +45,7 @@ impl Session {
     }
 
     pub(super) fn resolve_request(&mut self, id: &Json) {
+        self.links.calls.retain(|call| call.id != *id);
         self.approvals.retain(|approval| approval.id != *id);
         self.questions.retain(|asking| asking.question.id != *id);
         self.cards_changed();
@@ -52,6 +53,7 @@ impl Session {
 
     /// Codex 异步提问没有 RPC 编号，结束本轮后仍可作为下一轮的输入。
     pub(in crate::app::agent) fn clear_turn_requests(&mut self) {
+        self.cancel_calls();
         if !self.backend.supports(Capability::TurnRequests) {
             return;
         }

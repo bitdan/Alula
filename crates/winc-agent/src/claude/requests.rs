@@ -71,6 +71,7 @@ impl Session {
         self.asked.remove(key);
         self.questions.remove(key);
         self.elicitations.remove(key);
+        self.host.pending.remove(key);
         out.events.push(Event::Resolved(id.clone()));
     }
 }

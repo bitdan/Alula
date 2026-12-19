@@ -27,13 +27,14 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub(crate) struct AgentHub {
+    pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub(super) archive_check: Option<(std::time::Instant, u16)>,
     pub(super) parked: Vec<Session>,
     /// 各窗口正在看的会话里有几段没做完；每处理完一个事件刷新一次。
     in_windows: usize,
     /// 正在逐个请各窗口退出：要不要中断 Agent 已经问过。
-    quitting: bool,
+    pub(super) quitting: bool,
     /// 刚关掉的窗口留下了没做完的会话，还没告诉用户。
     left: bool,
     /// 各处会话的汇总，见 `tasks`。
@@ -59,8 +60,9 @@ impl AgentHub {
 
     /// 取走目录 `dir` 的会话，有几段时取最近停放的；不取追问。
     pub(crate) fn take(&mut self, dir: &Path) -> Option<Session> {
-        let at =
-            (self.parked.iter()).rposition(|s| !s.side && winc_editor::same_folder(&s.dir, dir))?;
+        let at = (self.parked.iter()).rposition(|s| {
+            !s.side && s.links.worker.is_none() && winc_editor::same_folder(&s.dir, dir)
+        })?;
         Some(self.parked.remove(at))
     }
 
@@ -92,7 +94,7 @@ impl AgentHub {
     /// 停放着的会话 `id` 来了事件：处理它们，返回要告诉用户的话；不在这里时为 `None`。
     pub(crate) fn poll(&mut self, id: u64) -> Option<Option<(NoticeKind, String)>> {
         let session = self.parked.iter_mut().find(|s| s.id == id)?;
-        Some(session.poll_parked())
+        Some(session.poll_parked(&mut self.removed_links))
     }
 
     /// 有几段会话没做完（在回答，或等用户处理），包括各窗口里的。
@@ -138,7 +140,10 @@ impl AgentHub {
 impl Session {
     /// 没做完：在回答、在准备工作树，或等用户答复。
     pub(crate) fn active(&self) -> bool {
-        self.busy() || self.asking() || self.prep.as_ref().is_some_and(|p| p.working())
+        self.worker_running()
+            || self.busy()
+            || self.asking()
+            || self.prep.as_ref().is_some_and(|p| p.working())
     }
 
     /// 在等用户答复审批或问题。
@@ -156,7 +161,10 @@ impl Session {
     }
 
     /// 没有窗口时处理 Agent 送来的事件。返回要告诉用户的话：开始等答复了，或者做完了。
-    fn poll_parked(&mut self) -> Option<(NoticeKind, String)> {
+    fn poll_parked(
+        &mut self,
+        removed: &mut Vec<(Backend, String)>,
+    ) -> Option<(NoticeKind, String)> {
         let before = self.task_state();
         if let super::tasks::Prepared::Failed(prompt) = self.poll_prep()
             && self.draft.is_none()
@@ -171,7 +179,10 @@ impl Session {
                 // 其余的都是给界面的：接回窗口时整个重画。
                 match effect {
                     Effect::Remember(old) => super::chat::remember(self, old.as_deref()),
-                    Effect::Forget(backend, id) => super::chat::forget(backend, &id),
+                    Effect::Forget(backend, id) => {
+                        super::chat::forget(backend, &id);
+                        removed.push((backend, id));
+                    }
                     _ => {}
                 }
             }
@@ -185,12 +196,15 @@ impl Session {
 
     /// 闲着又没有窗口在看（`watched`）满 [`IDLE`] 时结束进程；还没满时返回到点的时刻。
     pub(crate) fn rest(&mut self, now: Instant, watched: bool) -> Option<Instant> {
+        if let Some(until) = self.worker_exit_deadline(now) {
+            return Some(until);
+        }
         // 等着额度重置后自动继续：进程留着，到点发「继续」（见 `chat::resume`）。
         if let Some(wake) = self.auto_resume_tick(now) {
             self.idle_since = None;
             return wake;
         }
-        if watched || self.chat.is_none() || self.active() {
+        if watched || self.links.unfinished || self.chat.is_none() || self.active() {
             self.idle_since = None;
             return None;
         }

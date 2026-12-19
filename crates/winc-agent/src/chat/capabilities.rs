@@ -6,6 +6,8 @@ use super::Backend;
 pub enum Capability {
     /// 等到会话建立后才发送首条消息。
     WaitForReady,
+    /// 能调用应用提供的工具。
+    HostTools,
     /// 只读、不留记录的追问会话。
     ReadOnlySession,
     /// 把补充内容并入当前轮。
@@ -31,6 +33,7 @@ impl Backend {
     pub fn supports(self, capability: Capability) -> bool {
         use Capability::*;
         match capability {
+            HostTools => self == Self::Claude,
             WaitForReady | Steer | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
             Proposal | ConfiguredMode | Review => self == Self::Codex,
             Compact | Carry => matches!(self, Self::Claude | Self::Codex),

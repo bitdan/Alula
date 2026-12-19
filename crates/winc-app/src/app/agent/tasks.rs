@@ -59,7 +59,7 @@ impl Session {
             TaskState::Failed
         } else if self.prep.is_some() {
             TaskState::Preparing
-        } else if self.busy() {
+        } else if self.busy() || self.worker_running() {
             TaskState::Running
         } else if self.unseen == Some(false) {
             TaskState::Done
@@ -82,6 +82,7 @@ impl Session {
                 && !self.active()
                 && self.prep.is_none()
                 && self.record_id().is_none()
+                && self.links.worker.is_none()
                 && self.pending_fork().is_none()
         {
             return None;
@@ -105,6 +106,7 @@ impl Session {
             });
         TaskRow {
             id: self.id,
+            worker: self.links.worker.clone(),
             window,
             dir: self.dir.clone(),
             title: self
@@ -117,7 +119,7 @@ impl Session {
             settings: Box::new(self.fork_settings()),
             session: self.record_id().map(str::to_owned),
             state: self.task_state(),
-            since: self.turn_started(),
+            since: self.worker_started().or_else(|| self.turn_started()),
             touched: self.touched,
             card,
         }
@@ -127,6 +129,8 @@ impl Session {
 /// 总览里一段会话。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TaskRow {
+    /// 指挥会话和侧栏共用的执行进度。
+    pub(in crate::app::agent) worker: Option<Box<super::chat::lead::Worker>>,
     /// 会话的编号。
     pub id: u64,
     /// 正在看它的窗口；停放着时为 `None`。
@@ -176,6 +180,21 @@ pub(crate) struct TermRow {
 pub(crate) struct Overview {
     pub sessions: Vec<TaskRow>,
     pub terminals: Vec<TermRow>,
+}
+
+/// 只有画出了运行中的用时才安排下一次整秒刷新。
+fn elapsed_deadline(now: Instant, start: Option<Instant>) -> Option<Instant> {
+    let start = start?;
+    Some(start + std::time::Duration::from_secs(now.saturating_duration_since(start).as_secs() + 1))
+}
+
+impl App {
+    /// 侧栏和对话共用窗口的唤醒时间，取最早的一个。
+    pub(crate) fn watch_elapsed(&mut self, start: Option<Instant>) {
+        if let Some(at) = elapsed_deadline(Instant::now(), start) {
+            self.agent.elapsed_at = Some(self.agent.elapsed_at.map_or(at, |old| old.min(at)));
+        }
+    }
 }
 
 impl Overview {
@@ -314,6 +333,7 @@ impl Session {
 
     /// 结束进程，对话留着。
     pub(crate) fn release(&mut self) {
+        self.links.stopped = true;
         if self.chat.is_some() {
             self.stop();
         }
@@ -325,6 +345,13 @@ impl Session {
 
     /// 停下正在回答的这一轮，排着的问题先不发。
     pub(crate) fn interrupt_turn(&mut self) {
+        self.mark_interrupted();
+        if self.worker_running() && self.flow.opening {
+            self.stop();
+            self.flow.drop_waiting();
+            return;
+        }
+        self.cancel_calls();
         self.flow.pause();
         if let Some(chat) = &self.chat
             && chat.busy()
@@ -336,7 +363,13 @@ impl Session {
 
     /// 答复卡片上的审批，还是 `cards` 那个时。返回是否答复了。
     pub(crate) fn answer_card(&mut self, cards: u64, decision: Decision) -> bool {
-        if self.cards != cards || self.approvals.is_empty() {
+        if self
+            .approvals
+            .front()
+            .is_some_and(|a| matches!(a.what, ApprovalKind::Delegation { .. }))
+            || self.cards != cards
+            || self.approvals.is_empty()
+        {
             return false;
         }
         self.approve(decision);

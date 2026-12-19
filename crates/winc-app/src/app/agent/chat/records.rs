@@ -45,6 +45,14 @@ pub(crate) enum Own {
 }
 
 impl Records {
+    /// 记录版本变化后再读盘。
+    pub(super) fn refresh_list(&mut self) {
+        let version = saved::version();
+        if self.read != Some(version) {
+            self.list = Saved::load().sessions;
+            self.read = Some(version);
+        }
+    }
     /// 下次要用时重新读：别的 Alula 进程也可能改过。
     pub(crate) fn forget_read(&mut self) {
         self.read = None;
@@ -69,6 +77,12 @@ impl Records {
         let known = |id: &str| (self.list.iter()).any(|r| r.backend == backend && r.session == id);
         (list.iter().filter(|s| !known(&s.id)))
             .map(|s| Record {
+                leads: false,
+                announced: false,
+                last_task: 0,
+                unopened: Vec::new(),
+                worker: None,
+                reports: Vec::new(),
                 dir: dir_key(&self.own_dir),
                 backend,
                 session: s.id.clone(),
@@ -181,11 +195,7 @@ impl App {
         self.start_session_archive();
         let dir = self.agent_cwd();
         let records = &mut self.agent.tasks.records;
-        let version = saved::version();
-        if records.read != Some(version) {
-            records.list = Saved::load().sessions;
-            records.read = Some(version);
-        }
+        records.refresh_list();
         if records.own_dir != dir {
             records.own.clear();
             records.own_dir = dir;
@@ -385,7 +395,15 @@ impl App {
                 );
             }
             // 只删这里的记录，Agent 自己的会话文件不动：在它自己的记录里还找得到。
-            SessionCommand::Remove => saved::forget(target.backend, &target.session),
+            SessionCommand::Remove => {
+                saved::forget(target.backend, &target.session);
+                self.link
+                    .shared
+                    .agents
+                    .borrow_mut()
+                    .removed_links
+                    .push((target.backend, target.session));
+            }
         }
         self.request_redraw();
     }

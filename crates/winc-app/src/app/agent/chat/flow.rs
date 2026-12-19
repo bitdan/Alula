@@ -25,6 +25,7 @@ struct Proposal {
 enum Delivery {
     #[default]
     Automatic,
+    Restored,
     Paused,
     SendOne,
 }
@@ -77,8 +78,31 @@ impl Flow {
         self.waiting.push_back(Submission { shown, input });
     }
 
-    fn take_next(&mut self) -> Option<Submission> {
-        if self.opening || self.delivery == Delivery::Paused || self.failed || self.in_turn {
+    /// 保留其他原因造成的暂停。
+    pub(super) fn pause_restored(&mut self) {
+        if self.automatic() {
+            self.delivery = Delivery::Restored;
+        }
+    }
+
+    /// 只有用户主动发问才能放行恢复的报告。
+    pub(super) fn question(&mut self, shown: String, input: Vec<Input>) {
+        if self.delivery == Delivery::Restored {
+            self.deliver();
+        }
+        self.enqueue(shown, input);
+    }
+
+    pub(super) fn automatic(&self) -> bool {
+        self.delivery == Delivery::Automatic
+    }
+
+    pub(super) fn take_next(&mut self) -> Option<Submission> {
+        if self.opening
+            || matches!(self.delivery, Delivery::Paused | Delivery::Restored)
+            || self.failed
+            || self.in_turn
+        {
             return None;
         }
         let next = self.waiting.pop_front()?;
@@ -106,7 +130,7 @@ impl Flow {
     }
 
     pub(crate) fn can_resume(&self) -> bool {
-        self.delivery == Delivery::Paused
+        matches!(self.delivery, Delivery::Paused | Delivery::Restored)
             && !self.opening
             && !self.failed
             && !self.waiting.is_empty()
@@ -163,6 +187,7 @@ impl Flow {
 
 impl Session {
     pub(super) fn reset_conversation(&mut self) {
+        self.links = Default::default();
         self.flow = Flow::default();
         self.reset_session_options();
         self.changes.clear();
@@ -237,20 +262,50 @@ impl Session {
 
     /// 发出排队的下一条，返回是否发了。正在回答、有审批或问题没答时不发。
     pub(in crate::app::agent) fn send_waiting(&mut self) -> bool {
-        if self.busy()
+        if self.links.blocked
+            || self.busy()
             || self.chat.is_none()
             || !self.questions.is_empty()
             || !self.approvals.is_empty()
         {
             return false;
         }
+        self.send_next(|s, input, note| {
+            s.chat
+                .as_ref()
+                .is_some_and(|chat| chat.ask_with_note(input, note))
+        })
+    }
+
+    pub(super) fn send_next(
+        &mut self,
+        send: impl FnOnce(&Self, Vec<Input>, Option<winc_agent::chat::LeadNote>) -> bool,
+    ) -> bool {
         let Some(submission) = self.flow.take_next() else {
             return false;
         };
+        self.links.stopped = false;
+        self.begin_worker();
         self.flow.begin_turn();
-        self.push(EntryKind::User, submission.shown);
-        if let Some(chat) = &self.chat {
-            chat.ask(submission.input);
+        let report = super::lead::report::body(&submission.input).map(str::to_owned);
+        if let Some(text) = &report {
+            self.push_report_or_user(text.clone());
+        } else {
+            self.push(EntryKind::User, submission.shown);
+        }
+        let note = self.lead_note(&submission.input);
+        let sent = send(self, submission.input, note);
+        self.links.note_failed = !sent && note.is_some();
+        if !sent {
+            // 消息已经出队。普通会话照旧等 Exited，执行者另设兜底期限。
+            self.wait_worker_exit();
+        } else {
+            if let Some(note) = note {
+                self.note_sent(note);
+            }
+            if let Some(body) = report {
+                self.clear_report(&body);
+            }
         }
         true
     }

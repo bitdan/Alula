@@ -25,7 +25,11 @@ pub(crate) struct Fold {
 
 /// 能折起来的工具块。
 fn foldable(entry: &Entry) -> bool {
-    entry.kind == EntryKind::Tool && entry.tool.as_deref().is_some_and(|t| t.file.is_none())
+    entry.kind == EntryKind::Tool
+        && entry
+            .tool
+            .as_deref()
+            .is_some_and(|t| t.file.is_none() && !super::lead::report::is_report(&t.detail))
 }
 
 /// 不显示的空段（一段回答说完后的分隔之类），不打断一串工具块。

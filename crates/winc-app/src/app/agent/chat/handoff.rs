@@ -1,4 +1,4 @@
-//! 顶栏「⋯」菜单：改名、导出、审查、压缩，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
+//! 顶栏「⋯」菜单：指挥、改名、导出、审查、压缩，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
 //! 新会话（见 `winc_agent::carry`），切过去续上它，历史原样带过去。
 
 use winc_agent::chat::{Backend, Capability};
@@ -24,6 +24,8 @@ pub(crate) enum MoreAction {
     /// 复制在终端里续上这个会话的命令。
     CopyResume,
     Fork,
+    /// 允许 Claude 把任务交给 Codex。
+    Lead,
 }
 
 impl Session {
@@ -38,9 +40,12 @@ impl Session {
         !self.side && !self.no_talk()
     }
 
-    /// 「⋯」菜单现在有的项，按显示顺序；空白的会话没有。
+    /// 「⋯」菜单现在有的项，按显示顺序。
     pub(crate) fn more_actions(&self) -> Vec<MoreAction> {
         let mut out = Vec::new();
+        if self.can_lead() {
+            out.push(MoreAction::Lead);
+        }
         if self.can_rename() {
             out.push(MoreAction::Rename);
         }
@@ -82,6 +87,21 @@ impl Session {
         (self.more_actions().into_iter())
             .map(|action| {
                 let (label, detail) = match action {
+                    MoreAction::Lead => {
+                        let busy = self.active() || self.links.unfinished;
+                        let mut item = MenuItem::new(
+                            t!("agent-lead-switch").into(),
+                            if busy {
+                                t!("agent-lead-busy")
+                            } else {
+                                t!("agent-lead-detail")
+                            }
+                            .into(),
+                            self.links.leads,
+                        );
+                        item.disabled = busy;
+                        return item;
+                    }
                     MoreAction::Rename => (t!("agent-task-menu-rename").to_owned(), String::new()),
                     MoreAction::Export => (
                         t!("agent-chat-export").to_owned(),
@@ -141,6 +161,7 @@ impl App {
             MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
                 self.fork_task(&chat.row(self.link.key))
             }
+            MoreAction::Lead => self.toggle_agent_leads(),
             MoreAction::Rename => self.ask_rename_task(chat.id),
             MoreAction::Export => self.export_agent_chat(),
             MoreAction::Compact => self.compact_agent_chat(),
@@ -206,16 +227,17 @@ mod tests {
             backend: Backend::Claude,
             ..Session::default()
         };
-        assert!(chat.more_actions().is_empty(), "空白的会话没有可做的");
+        assert_eq!(chat.more_actions(), [MoreAction::Lead]);
         chat.push(EntryKind::User, "问");
         assert_eq!(
             chat.more_actions(),
-            [MoreAction::Rename, MoreAction::Export]
+            [MoreAction::Lead, MoreAction::Rename, MoreAction::Export]
         );
         chat.session = Some("abc".into());
         assert_eq!(
             chat.more_actions(),
             [
+                MoreAction::Lead,
                 MoreAction::Rename,
                 MoreAction::Export,
                 MoreAction::Compact,
@@ -254,13 +276,14 @@ mod tests {
         assert_eq!(
             chat.more_actions(),
             [
+                MoreAction::Lead,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CopyResume,
                 MoreAction::Fork
             ]
         );
-        assert_eq!(chat.more_items()[2].detail, "claude --resume old");
+        assert_eq!(chat.more_items()[3].detail, "claude --resume old");
         chat.session = Some("new".into());
         assert_eq!(chat.known_session(), Some("new"));
     }

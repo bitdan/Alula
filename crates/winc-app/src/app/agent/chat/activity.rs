@@ -13,7 +13,7 @@ pub(super) struct LiveCommand {
     chars: usize,
 }
 
-fn title(action: &ToolAction) -> String {
+pub(super) fn title(action: &ToolAction) -> String {
     let text = match action {
         ToolAction::Command(command) => return format!("$ {}", short_command(command)),
         ToolAction::Mcp { server, tool } => format!("MCP · {server} / {tool}"),

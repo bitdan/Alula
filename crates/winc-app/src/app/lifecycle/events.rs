@@ -1209,6 +1209,15 @@ impl App {
 
         earliest(&mut wake, self.format_progress_tick(now));
 
+        if let Some(at) = self.agent.elapsed_at {
+            if now >= at {
+                self.agent.elapsed_at = None;
+                self.request_redraw();
+            } else {
+                earliest(&mut wake, Some(at));
+            }
+        }
+
         earliest(&mut wake, self.log_tick(now));
         earliest(&mut wake, self.definition_tick(now));
         earliest(&mut wake, self.lsp_feature_tick(now));

@@ -20,6 +20,7 @@ pub(crate) mod fold;
 mod footer;
 pub(crate) mod fork;
 mod handoff;
+pub(crate) mod lead;
 mod mention;
 mod menu_keys;
 mod models;
@@ -44,7 +45,7 @@ pub(crate) use attach::Attachment;
 pub(crate) use footer::{tokens_text, took_text};
 pub(crate) use mention::MENTION_ROWS;
 pub(crate) use options::{ChatMenu, MenuKind, mode_label};
-pub(crate) use panel::ChatView;
+pub(crate) use panel::{ChatView, DelegationScroll};
 pub(crate) use plan::{limit_window, resets_text};
 pub(crate) use question::Asking;
 pub(crate) use resume::limit_row_text;
@@ -111,6 +112,14 @@ pub(crate) enum EntryKind {
 /// 聊天面板上能点的地方。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChatHit {
+    /// 点指挥标记打开会话菜单。
+    Lead,
+    /// 从执行者回到指挥会话。
+    BackToLead,
+    /// 按任务编号打开执行者。
+    OpenWorker(u32),
+    /// 按会话编号停止执行者。
+    StopWorker(u64),
     /// 打开或关掉下拉菜单。
     Menu(MenuKind),
     /// 选开着的菜单里第几项。
@@ -241,6 +250,7 @@ impl App {
             _ if !self.agent.chat.entries.is_empty() => None,
             Restore::Latest => self.latest_agent_record().map(|record| {
                 // 自动续上的工作树任务也能继续分叉。
+                self.agent.chat.restore_links(&record);
                 self.agent.chat.dir = record.dir.into();
                 self.agent.chat.task = record.task;
                 record.session
@@ -295,6 +305,7 @@ impl App {
     /// 「Agent：停止回答」。
     pub(in crate::app) fn stop_agent(&mut self) {
         self.agent.chat.flow.pause();
+        self.agent.chat.mark_interrupted();
         match &self.agent.chat.chat {
             Some(chat) if chat.busy() => {
                 chat.interrupt();
@@ -308,6 +319,10 @@ impl App {
     fn switch_agent(&mut self, backend: Backend) {
         let chat = &mut self.agent.chat;
         if chat.backend == backend {
+            return;
+        }
+        if chat.worker_running() {
+            self.flash(t!("agent-lead-busy"));
             return;
         }
         chat.backend = backend;
@@ -380,6 +395,14 @@ impl App {
     /// 点了面板上的 `hit`。
     pub(in crate::app) fn press_agent_chat(&mut self, hit: ChatHit) {
         match hit {
+            ChatHit::Lead => {
+                if let Some(anchor) = self.agent_hit_rect(hit) {
+                    self.toggle_agent_menu(MenuKind::More, anchor);
+                }
+            }
+            ChatHit::OpenWorker(id) => self.open_agent_link(Some(id)),
+            ChatHit::BackToLead => self.open_agent_link(None),
+            ChatHit::StopWorker(id) => self.stop_link(id),
             ChatHit::Menu(kind) => {
                 if let Some(anchor) = self.agent_hit_rect(hit) {
                     self.toggle_agent_menu(kind, anchor);
@@ -398,7 +421,15 @@ impl App {
             ChatHit::Login => self.prefill_agent_login(),
             ChatHit::RetryOpen => self.retry_agent_open(false),
             ChatHit::FreshSession => self.retry_agent_open(true),
-            ChatHit::RemoveNext => self.agent.chat.flow.remove_next(),
+            ChatHit::RemoveNext => {
+                let s = &mut self.agent.chat;
+                if let Some(next) = s.flow.waiting.front()
+                    && let Some(body) = lead::report::body(&next.input)
+                {
+                    s.clear_report(body);
+                }
+                s.flow.remove_next();
+            }
             ChatHit::SendNext => {
                 if self.agent.chat.flow.can_resume()
                     && !self.agent.chat.busy()
@@ -566,7 +597,7 @@ impl App {
         } else if steer {
             chat.push(EntryKind::User, shown);
         } else {
-            chat.flow.enqueue(shown, input);
+            chat.flow.question(shown, input);
             self.flush_agent_queue();
         }
         self.request_redraw();
@@ -597,10 +628,7 @@ impl App {
     }
 
     /// 设置里指定的 `backend` 的程序；没指定时为 `None`（在 PATH 里找）。
-    pub(in crate::app::agent) fn agent_program(
-        &self,
-        backend: Backend,
-    ) -> Option<std::path::PathBuf> {
+    pub(crate) fn agent_program(&self, backend: Backend) -> Option<std::path::PathBuf> {
         let program = match backend {
             Backend::Claude => &self.config.agent_claude_path,
             Backend::Codex => &self.config.agent_codex_path,
@@ -624,7 +652,15 @@ impl App {
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),
                 Effect::Remember(old) => remember(&self.agent.chat, old.as_deref()),
-                Effect::Forget(backend, id) => forget(backend, &id),
+                Effect::Forget(backend, id) => {
+                    forget(backend, &id);
+                    self.link
+                        .shared
+                        .agents
+                        .borrow_mut()
+                        .removed_links
+                        .push((backend, id));
+                }
                 Effect::StartFresh => {
                     self.start_agent_chat(None);
                 }
@@ -658,6 +694,9 @@ impl App {
     pub(in crate::app) fn agent_chat_tick(&mut self) {
         if self.agent.chat.chat.is_some() && !self.agent_wanted() {
             self.agent.chat.stop();
+        }
+        if self.agent.chat.links.last_task > 0 || self.agent.chat.links.worker.is_some() {
+            self.agent.tasks.records.refresh_list();
         }
         self.update_agent_mention();
         self.poll_agent_refs();
@@ -696,6 +735,13 @@ impl App {
             return true;
         }
         let view = &mut self.agent.view;
+        if let Some(scroll) = &mut view.delegation
+            && scroll.card.contains(x, y)
+        {
+            scroll.offset = (scroll.offset + dy).clamp(0., scroll.max);
+            self.request_redraw();
+            return true;
+        }
         // 输入框里的字超出了框：滚动的是它，上限在绘制时按行数收紧。
         let text = &mut view.input.view;
         let rows = text.rows.last().map_or(0, |row| row + 1);
@@ -823,6 +869,18 @@ pub(crate) fn approval_text(what: &ApprovalKind) -> String {
             let tool = format!("{name} {detail}");
             t!("agent-chat-ask-tool", tool = tool.trim_end())
         }
+        ApprovalKind::Delegation {
+            title,
+            text,
+            folder,
+            mode,
+        } => t!(
+            "agent-lead-ask",
+            title = title.as_str(),
+            text = text.as_str(),
+            folder = folder.as_str(),
+            mode = mode.as_str()
+        ),
         ApprovalKind::Plan => t!("agent-chat-ask-plan").to_owned(),
     }
 }

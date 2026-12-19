@@ -30,6 +30,15 @@ pub use context::ContextUsage;
 pub(crate) use tokens::CodexTurn;
 pub use tokens::TurnUsage;
 
+/// 只在发给 Claude 的消息末尾附上，不属于用户输入。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeadNote {
+    /// 用户已要求把实现交给 Codex。
+    Enabled,
+    /// 用户关闭了指挥开关。
+    Disabled,
+}
+
 /// 能对话的 Agent。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Backend {
@@ -155,6 +164,17 @@ pub struct FileChange {
     pub written: Option<String>,
 }
 
+/// 应用提供的工具。
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostTool {
+    /// 不带服务器前缀的名字。
+    pub name: String,
+    /// 工具说明。
+    pub description: String,
+    /// 参数的 JSON Schema。
+    pub schema: Json,
+}
+
 /// 等待本端答复的审批。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Approval {
@@ -208,6 +228,17 @@ pub enum Permission {
 /// 审批的内容。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApprovalKind {
+    /// 交给 Codex 的任务或返工。
+    Delegation {
+        /// 任务标题。
+        title: String,
+        /// 完整说明。
+        text: String,
+        /// 工作目录。
+        folder: String,
+        /// 权限模式。
+        mode: String,
+    },
     /// 仅在本轮授予所列权限。
     Permissions {
         /// 请求的全部权限。
@@ -330,6 +361,15 @@ pub struct RateLimit {
 /// 对话的进展。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    /// 应用确认后执行，用 [`Chat::answer_tool`] 答复。
+    HostToolCall {
+        /// 控制请求编号。
+        id: Json,
+        /// 不带服务器前缀的名字。
+        name: String,
+        /// 调用参数。
+        arguments: Json,
+    },
     /// Declined an MCP input request the visible question card cannot represent.
     ElicitationUnsupported,
     /// Context compaction started (false) or finished (true).
@@ -577,6 +617,12 @@ pub(crate) trait Protocol: Send {
     /// 启动后马上要发的消息（握手、建立会话）；`resume` 是要续上的会话。
     fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String>;
 
+    fn set_host_tools(&mut self, _tools: Vec<HostTool>) {}
+    fn answer_tool(&mut self, _id: &Json, _result: Result<String, String>) -> Option<String> {
+        None
+    }
+    fn clear_tool_calls(&mut self) {}
+
     /// Claude 通过启动参数分叉，Codex 则要换一个请求。
     fn fork(&mut self, cwd: &Path, source: &str) -> Vec<String> {
         self.opening(cwd, Some(source))
@@ -596,6 +642,12 @@ pub(crate) trait Protocol: Send {
     }
     /// 提问。
     fn ask(&mut self, input: Vec<Input>) -> Vec<String>;
+
+    /// 只有 Claude 的协议能附上指挥说明。
+    fn ask_with_note(&mut self, input: Vec<Input>, _note: Option<LeadNote>) -> Vec<String> {
+        self.ask(input)
+    }
+
     /// 明确追加到当前轮。没有可追加的轮次时不发出。
     fn steer(&mut self, _input: &[Input]) -> Option<String> {
         None
@@ -640,6 +692,8 @@ pub struct Chat {
     backend: Backend,
     /// 只为释放时结束整棵进程树。
     _tree: crate::tree::Tree,
+    /// 保留有限的诊断信息，便于进程还没退出时排查超时。
+    stderr: Arc<Mutex<crate::launch::ErrorTail>>,
     shared: Arc<Shared>,
     events: Receiver<Event>,
 }
@@ -658,9 +712,9 @@ struct Shared {
 }
 
 impl Shared {
-    fn send(&self, lines: Vec<String>) {
+    fn send(&self, lines: Vec<String>) -> bool {
         if lines.is_empty() {
-            return;
+            return true;
         }
         let mut stdin = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pipe) = stdin.as_mut() {
@@ -670,10 +724,11 @@ impl Shared {
                     .is_err()
                 {
                     *stdin = None;
-                    return;
+                    return false;
                 }
             }
         }
+        stdin.is_some()
     }
 
     fn protocol(&self) -> std::sync::MutexGuard<'_, Box<dyn Protocol>> {
@@ -709,8 +764,32 @@ impl Chat {
         program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let args = chat_args(backend, resume, false);
-        let open = |protocol: &mut dyn Protocol| protocol.opening(cwd, resume);
+        Self::start_with_tools(backend, cwd, settings, resume, program, Vec::new(), wake)
+    }
+
+    /// 同 [`Chat::start`]，另提供一组由应用确认和执行的工具。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Chat::start`]；工具非空而 Agent 不支持时返回 [`io::ErrorKind::Unsupported`]。
+    pub fn start_with_tools(
+        backend: Backend,
+        cwd: &Path,
+        settings: &Settings,
+        resume: Option<&str>,
+        program: Option<&Path>,
+        tools: Vec<HostTool>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        if !tools.is_empty() && !backend.supports(Capability::HostTools) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let mut args = chat_args(backend, resume, false);
+        crate::claude::add_host_args(&mut args, &tools);
+        let open = |protocol: &mut dyn Protocol| {
+            protocol.set_host_tools(tools);
+            protocol.opening(cwd, resume)
+        };
         Self::spawn(backend, cwd, settings, resume, &args, program, open, wake)
     }
 
@@ -859,6 +938,7 @@ impl Chat {
                 let _ = tx.send(Event::History(past));
             }
         }
+        let stderr = last_error.clone();
         let reader = shared.clone();
         let (out, waker) = (tx.clone(), wake.clone());
         thread::Builder::new()
@@ -867,9 +947,19 @@ impl Chat {
         Ok(Self {
             backend,
             _tree: tree,
+            stderr,
             shared,
             events,
         })
+    }
+
+    /// 复制标准错误的末尾。不影响退出事件里的诊断。
+    pub fn stderr_tail(&self) -> Option<String> {
+        self.stderr
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .take()
     }
 
     /// 对话的 Agent。
@@ -877,10 +967,15 @@ impl Chat {
         self.backend
     }
 
-    /// 提问。会话还没建立时排队，建立后发出。
-    pub fn ask(&self, input: Vec<Input>) {
-        let send = self.shared.protocol().ask(input);
-        self.shared.send(send);
+    /// 提问。会话还没建立时排队，建立后发出。管道写入失败时返回 false。
+    pub fn ask(&self, input: Vec<Input>) -> bool {
+        self.ask_with_note(input, None)
+    }
+
+    /// 发出问题和可选的指挥说明。写入成功后调用方才记为已送达。
+    pub fn ask_with_note(&self, input: Vec<Input>, note: Option<LeadNote>) -> bool {
+        let send = self.shared.protocol().ask_with_note(input, note);
+        self.shared.send(send)
     }
 
     /// 请求最新的上下文用量，结果见 [`Event::Context`]。
@@ -922,6 +1017,14 @@ impl Chat {
     pub fn interrupt(&self) {
         let send = self.shared.protocol().interrupt();
         self.shared.send(send);
+    }
+
+    /// 答复应用工具调用；编号未知、已答复或已取消时返回 `false`。
+    pub fn answer_tool(&self, id: &Json, result: Result<String, String>) -> bool {
+        let Some(line) = self.shared.protocol().answer_tool(id, result) else {
+            return false;
+        };
+        self.shared.send(vec![line])
     }
 
     /// 答复审批。请求已结束或选项不可用时返回 `false`。
@@ -1015,6 +1118,7 @@ fn read(
         }
         wake();
     }
+    shared.protocol().clear_tool_calls();
     let error = last_error.lock().unwrap_or_else(|e| e.into_inner()).take();
     let _ = tx.send(Event::Exited(error));
     wake();

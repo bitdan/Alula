@@ -1,0 +1,1075 @@
+use super::super::{ChatHit, EntryKind, MenuKind};
+use super::*;
+use crate::app::agent::tasks::{Line, Overview, TaskAction, TaskState};
+use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
+use winc_agent::chat::{Event, RateLimit, Settings};
+
+fn lead(id: &str) -> Session {
+    Session {
+        session: Some(id.into()),
+        dir: PathBuf::from("F:/work"),
+        links: Links {
+            leads: true,
+            answers: Some(Vec::new()),
+            ..Links::default()
+        },
+        ..Session::default()
+    }
+}
+
+fn call(s: &mut Session, name: &str) {
+    let args = Json::parse(
+        r#"{"title":"修复","task":"task text","id":1,"message":"again",
+            "mode":"full","folder":"elsewhere"}"#,
+    )
+    .unwrap();
+    s.apply(Event::HostToolCall {
+        id: Json::String("call".into()),
+        name: name.into(),
+        arguments: args,
+    });
+}
+
+fn run(h: &mut AgentHub, s: &mut Session) {
+    let mut added = Vec::new();
+    let mut live = std::iter::once(s).chain(h.parked.iter_mut()).collect();
+    settle(&mut live, &mut added, true, |_| true);
+    h.parked.extend(added);
+}
+
+fn result(s: &mut Session) -> Result<String, String> {
+    s.links.answers.as_mut().unwrap().pop().unwrap()
+}
+
+fn start(h: &mut AgentHub, s: &mut Session) {
+    call(s, "delegate");
+    run(h, s);
+    s.approve(Decision::AllowAndRemember);
+    run(h, s);
+    assert!(result(s).unwrap().contains("Do not poll"));
+}
+
+fn finish(w: &mut Session) {
+    w.flow.drop_waiting();
+    w.apply(Event::TurnDone {
+        status: "completed".into(),
+        error: None,
+    });
+}
+
+#[test]
+fn toggle_only_on_idle_claude() {
+    let mut app = blank_app(false);
+    assert!(!app.agent.chat.links.leads);
+    app.agent.chat.side = true;
+    app.toggle_agent_leads();
+    assert!(!app.agent.chat.links.leads);
+    app.agent.chat.side = false;
+    app.agent.chat.backend = Backend::Codex;
+    app.toggle_agent_leads();
+    assert!(!app.agent.chat.links.leads);
+    app.agent.chat.backend = Backend::Claude;
+    app.agent.chat.queue_for_test("draft");
+    app.toggle_agent_leads();
+    assert!(app.agent.chat.links.leads);
+    app.agent.chat.links.unfinished = true;
+    app.toggle_agent_leads();
+    assert!(app.agent.chat.links.leads);
+    app.agent.chat.links.unfinished = false;
+    app.agent.chat.flow.begin_turn();
+    app.toggle_agent_leads();
+    assert!(app.agent.chat.links.leads);
+    assert!(!app.agent.chat.fresh().links.leads);
+    assert_eq!(app.agent.chat.flow.waiting_for_test(), ["draft"]);
+    app.agent.chat.reset_conversation();
+    assert!(!app.agent.chat.links.leads);
+}
+
+#[test]
+fn consent_is_local_and_cancellation_removes_the_card() {
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    for action in 0..5 {
+        call(&mut s, "delegate");
+        run(&mut h, &mut s);
+        assert_eq!(s.task_state(), TaskState::Asking);
+        assert!(s.row(None).card.is_none());
+        assert!(!s.answer_card(s.cards, Decision::Allow));
+        assert!(
+            matches!(&s.approvals[0].what,ApprovalKind::Delegation{title,text,mode,folder} if title=="修复" && text=="task text" && mode=="auto" && folder=="F:/work")
+        );
+        match action {
+            0 => {
+                s.approve(Decision::Deny);
+                run(&mut h, &mut s);
+                assert!(result(&mut s).unwrap_err().contains("declined"));
+            }
+            1 => {
+                s.apply(Event::Resolved(Json::String("call".into())));
+            }
+            2 => s.interrupt_turn(),
+            3 => {
+                s.apply(Event::Exited(None));
+            }
+            _ => {
+                s.approve(Decision::Allow);
+                s.links.answers = None;
+            }
+        }
+        run(&mut h, &mut s);
+        assert!(!s.asking() && h.parked.is_empty());
+    }
+}
+
+#[test]
+fn one_worker_and_recheck_after_consent() {
+    let mut h = AgentHub::default();
+    let mut a = lead("one");
+    let mut b = lead("two");
+    call(&mut a, "delegate");
+    run(&mut h, &mut a);
+    start(&mut h, &mut b);
+    assert_eq!(h.active(), 1);
+    assert!(b.links.unfinished);
+    call(&mut b, "follow_up");
+    run(&mut h, &mut b);
+    assert!(result(&mut b).is_err());
+    a.approve(Decision::Allow);
+    run(&mut h, &mut a);
+    assert!(result(&mut a).unwrap_err().contains("folder"));
+    for name in ["delegate", "follow_up", "status", "stop"] {
+        call(&mut a, name);
+        run(&mut h, &mut a);
+        assert!(result(&mut a).is_err() && !a.asking());
+    }
+    let w = &mut h.parked[0];
+    assert_eq!(w.backend, Backend::Codex);
+    assert_eq!(w.dir, b.dir);
+    assert!(!w.can_lead());
+    assert_eq!(
+        w.flow.waiting_for_test(),
+        [format!("{PREAMBLE}\n\n修复\n\ntask text")]
+    );
+    w.apply(Event::Approval(Approval {
+        id: Json::Null,
+        what: ApprovalKind::Plan,
+        remember: Remember::No,
+        decisions: vec![],
+    }));
+    call(&mut b, "status");
+    run(&mut h, &mut b);
+    assert!(result(&mut b).unwrap().contains("waiting for the user"));
+    assert!(b.flow.waiting.is_empty());
+    assert!(h.take(&b.dir).is_none());
+    call(&mut b, "stop");
+    run(&mut h, &mut b);
+    assert_eq!(h.active(), 0);
+    assert_eq!(b.flow.waiting.len(), 1);
+    call(&mut b, "stop");
+    run(&mut h, &mut b);
+    assert_eq!(b.flow.waiting.len(), 1);
+    call(&mut b, "follow_up");
+    run(&mut h, &mut b);
+    assert!(b.asking());
+}
+
+#[test]
+fn reworks_renew_in_pairs_even_when_trusted() {
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    start(&mut h, &mut s);
+    for i in 1..=5 {
+        finish(&mut h.parked[0]);
+        call(&mut s, "follow_up");
+        run(&mut h, &mut s);
+        assert_eq!(s.asking(), i == 3 || i == 5);
+        if s.asking() {
+            assert_eq!(s.approvals[0].decisions, [Decision::Allow, Decision::Deny]);
+            assert_eq!(s.approvals[0].remember, Remember::No);
+            assert_eq!(s.rework_reason(&s.approvals[0].id), t!("agent-lead-spent"));
+            s.approve(Decision::Allow);
+            run(&mut h, &mut s);
+        }
+        assert!(result(&mut s).is_ok());
+        let w = &h.parked[0];
+        assert_eq!(w.flow.waiting_for_test(), ["again"]);
+        let meta = w.links.worker.as_ref().unwrap();
+        assert_eq!((meta.used, meta.left), (i, i % 2));
+    }
+}
+
+#[test]
+fn schema_and_bad_input() {
+    assert_eq!(tools().len(), 4);
+    for tool in tools() {
+        for key in tool.schema.get("required").unwrap().as_array().unwrap() {
+            let property = tool
+                .schema
+                .get("properties")
+                .unwrap()
+                .get(key.as_str().unwrap())
+                .unwrap();
+            assert!(
+                !property
+                    .get("description")
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        for key in ["permission", "sandbox", "model", "folder"] {
+            assert!(!tool.schema.compact().contains(key));
+        }
+    }
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    for (name, arg) in [
+        ("delegate", r#"{"title":" ","task":"x"}"#),
+        ("delegate", r#"{"title":"ok","task":""}"#),
+        (
+            "delegate",
+            &format!(r#"{{"title":"{}","task":"x"}}"#, "好".repeat(101)),
+        ),
+        ("status", r#"{"id":1.5}"#),
+        ("stop", r#"{"id":0}"#),
+    ] {
+        s.host_call(Json::Null, name.into(), Json::parse(arg).unwrap());
+        run(&mut h, &mut s);
+        assert!(result(&mut s).is_err() && !s.asking());
+    }
+}
+
+#[test]
+fn report_once_per_turn_and_never_wake_paused_or_busy() {
+    for state in ["idle", "stopped", "busy", "failed", "paused"] {
+        let mut h = AgentHub::default();
+        let mut s = lead("one");
+        start(&mut h, &mut s);
+        match state {
+            "stopped" => {
+                s.apply(Event::Exited(None));
+            }
+            "busy" => s.flow.begin_turn(),
+            "failed" => s.flow.failed = true,
+            "paused" => {
+                s.queue_for_test("first");
+                s.flow.pause();
+            }
+            _ => {}
+        }
+        let w = &mut h.parked[0];
+        w.apply(Event::Text("early".into()));
+        w.apply(Event::MessageDone);
+        w.apply(Event::Text("好".repeat(30001)));
+        w.worker_event(&Event::Files(vec![winc_agent::chat::FileChange {
+            path: "file.rs".into(),
+            kind: "update".into(),
+            original: None,
+            written: None,
+            diff: String::new(),
+        }]));
+        finish(w);
+        w.apply(Event::Exited(None));
+        h.park(s);
+        let starts = std::cell::Cell::new(0);
+        settle(
+            &mut h.parked.iter_mut().collect(),
+            &mut vec![],
+            true,
+            |_| {
+                starts.set(starts.get() + 1);
+                true
+            },
+        );
+        assert_eq!(starts.get(), usize::from(state == "idle"));
+        let s = &h.parked[1];
+        let messages = s.flow.waiting_for_test();
+        let body = messages.last().unwrap();
+        assert_eq!(messages.len(), 1 + usize::from(state == "paused"));
+        assert!(
+            body.contains("Truncated")
+                && body.contains("file.rs")
+                && body.contains("actual diff")
+                && !body.contains("early")
+        );
+        assert!(s.flow.waiting.back().unwrap().shown.len() < 100);
+        let w = &mut h.parked[0];
+        w.apply(Event::TurnStarted);
+        w.apply(Event::Text("user turn".into()));
+        finish(w);
+        let body = &w.links.reports[0].2;
+        assert!(body.contains("user turn") && !body.contains("file.rs"));
+    }
+}
+
+#[test]
+fn failure_and_quota_terminate_exactly_once() {
+    let mut s = lead("one");
+    s.links.trusted = true;
+    call(&mut s, "delegate");
+    let mut added = vec![];
+    settle(&mut vec![&mut s], &mut added, true, |_| false);
+    assert!(s.flow.waiting_for_test()[0].contains("failed to start"));
+    let w = &mut added[0];
+    assert!(!w.active());
+    assert_eq!(w.links.worker.as_ref().unwrap().state, Progress::Failed);
+    for failure in [
+        Event::OpenFailed("oops".into()),
+        Event::Exited(Some("oops".into())),
+    ] {
+        w.begin_worker();
+        w.apply(failure);
+        assert!(!w.worker_running());
+        assert_eq!(w.links.reports.pop().unwrap().2.matches("oops").count(), 1);
+    }
+    w.begin_worker();
+    w.apply(Event::RateLimit(RateLimit {
+        window: "five_hour".into(),
+        resets: Some(4000000000),
+        used: Some(1.),
+        rejected: true,
+    }));
+    w.toggle_auto_resume();
+    w.apply(Event::TurnDone {
+        status: "failed".into(),
+        error: None,
+    });
+    w.apply(Event::Exited(None));
+    assert_eq!(w.links.worker.as_ref().unwrap().state, Progress::Quota);
+    assert!(w.links.notice.is_some());
+    assert_eq!(w.links.reports.len(), 1);
+    assert!(w.links.reports[0].2.contains("4000000000"));
+}
+
+#[test]
+fn restart_rebind_remove_and_preferences() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("records.json")));
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    let prefs = Settings {
+        mode: Some("full".into()),
+        model: Some("model".into()),
+        effort: Some("high".into()),
+    };
+    s.settings.insert(Backend::Codex, prefs.clone());
+    start(&mut h, &mut s);
+    let w = &mut h.parked[0];
+    assert_eq!(w.settings().mode.as_deref(), Some("auto"));
+    assert_eq!(w.settings().model, prefs.model);
+    assert_eq!(w.settings[&Backend::Codex], prefs);
+    w.session = Some("thread".into());
+    saved::remember(w, None);
+    s.apply(Event::Session("two".into()));
+    saved::remember(&s, Some("one"));
+    run(&mut h, &mut s);
+    assert_eq!(h.parked[0].links.worker.as_ref().unwrap().lead, "two");
+    let data = saved::Saved::load();
+    assert!(data.sessions.iter().all(|r| data.protected(r)));
+    recover();
+    recover();
+    let data = saved::Saved::load();
+    let record = data.sessions.iter().find(|r| r.session == "two").unwrap();
+    let mut s = lead("two");
+    s.restore_links(record);
+    assert!(s.links.leads && !s.links.trusted);
+    assert_eq!(s.flow.waiting.len(), 1);
+    assert!(s.flow.waiting_for_test()[0].contains("interrupted"));
+    let mut h = AgentHub::default();
+    call(&mut s, "status");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap().contains("interrupted"));
+    call(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    assert!(s.asking() && h.parked.is_empty());
+    s.approve(Decision::Allow);
+    run(&mut h, &mut s);
+    assert_eq!(h.parked[0].record_id(), Some("thread"));
+    saved::forget(Backend::Codex, "thread");
+    h.removed_links.push((Backend::Codex, "thread".into()));
+    h.settle_leads(std::iter::once(&mut s), true, None, None, None);
+    call(&mut s, "status");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).is_err());
+    start(&mut h, &mut s);
+    assert_eq!(s.links.last_task, 2);
+    let w = h.parked.last_mut().unwrap();
+    w.session = Some("thread2".into());
+    saved::remember(w, None);
+    saved::forget(Backend::Claude, "two");
+    assert!(
+        saved::Saved::load()
+            .sessions
+            .iter()
+            .all(|r| r.worker.is_none())
+    );
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn startup_interruption_and_report_removal_are_durable() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    start(&mut h, &mut s);
+    let before = saved::Saved::load();
+    assert!(before.protected(&before.sessions[0]));
+    recover();
+    recover();
+    let data = saved::Saved::load();
+    let r = &data.sessions[0];
+    assert_eq!(r.reports.len(), 1);
+    assert!(r.reports[0].1.contains("Do not resume"));
+    let mut restored = lead("one");
+    restored.restore_links(r);
+    call(&mut restored, "follow_up");
+    run(&mut AgentHub::default(), &mut restored);
+    assert!(restored.asking());
+    let mut failed = lead("one");
+    failed.restore_links(r);
+    failed.flow.send_one();
+    assert!(failed.send_next(|_, _, _| false));
+    assert_eq!(saved::Saved::load().sessions[0].reports, r.reports);
+    let mut app = blank_app(false);
+    app.agent.chat = lead("one");
+    app.agent.chat.restore_links(r);
+    let flow = &mut app.agent.chat.flow;
+    assert!(flow.can_resume());
+    assert!(flow.take_next().is_none());
+    flow.enqueue("question".into(), vec![Input::Text("question".into())]);
+    assert!(flow.take_next().is_none());
+    assert_eq!(
+        flow.waiting_for_test(),
+        [r.reports[0].1.clone(), "question".into()]
+    );
+    let text = &r.reports[0].1;
+    assert_eq!(report::summary(text).unwrap(), r.reports[0].0);
+    app.press_agent_chat(super::super::ChatHit::RemoveNext);
+    let flow = &mut app.agent.chat.flow;
+    assert!(flow.can_resume());
+    flow.send_one();
+    assert_eq!(flow.take_next().unwrap().shown, "question");
+    assert!(saved::Saved::load().sessions[0].reports.is_empty());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn latest_skips_worker_and_saving_choices_keeps_original_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut app = crate::app::agent::hub::tests::opened(dir.path());
+    app.sync_agent_folder();
+    app.agent.chat.backend = Backend::Codex;
+    app.agent.chat.session = Some("ordinary".into());
+    saved::remember(&app.agent.chat, None);
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    s.dir = app.agent_cwd();
+    s.saved_loaded = true;
+    s.settings.entry(Backend::Codex).or_default().mode = Some("full".into());
+    start(&mut h, &mut s);
+    let mut w = h.parked.pop().unwrap();
+    w.session = Some("thread".into());
+    saved::remember(&w, None);
+    assert_eq!(app.latest_agent_record().unwrap().session, "ordinary");
+    app.agent.chat = w;
+    app.save_agent_choices();
+    let data = saved::Saved::load();
+    assert_eq!(
+        data.settings
+            .iter()
+            .find(|(b, _)| *b == Backend::Codex)
+            .unwrap()
+            .1
+            .mode
+            .as_deref(),
+        Some("full")
+    );
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn interrupted_rework_spends_only_the_remaining_credit() {
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    start(&mut h, &mut s);
+    let w = &mut h.parked[0];
+    finish(w);
+    call(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    let w = &mut h.parked[0];
+    w.flow.drop_waiting();
+    w.apply(Event::TurnDone {
+        status: "interrupted".into(),
+        error: Some("cancel".into()),
+    });
+    let meta = w.links.worker.as_mut().unwrap();
+    meta.outcome = "arbitrary text".into();
+    assert!(Worker::parse(&meta.json()).unwrap().interrupted);
+    run(&mut h, &mut s);
+    assert!(
+        s.flow
+            .waiting_for_test()
+            .last()
+            .unwrap()
+            .contains("Do not resume")
+    );
+    for decision in [Decision::Deny, Decision::Allow] {
+        call(&mut s, "follow_up");
+        run(&mut h, &mut s);
+        assert_eq!(s.approvals[0].decisions, [Decision::Allow, Decision::Deny]);
+        assert_eq!(
+            s.rework_reason(&s.approvals[0].id),
+            t!("agent-lead-interrupted")
+        );
+        s.approve(decision);
+        run(&mut h, &mut s);
+        assert_eq!(h.parked[0].worker_running(), decision == Decision::Allow);
+    }
+    let w = h.parked[0].links.worker.as_ref().unwrap();
+    assert_eq!((w.used, w.left), (2, 0));
+}
+
+#[test]
+fn a_broken_pipe_keeps_exit_details_and_never_requeues() {
+    let mut ordinary = Session::default();
+    ordinary.queue_for_test("test");
+    assert!(ordinary.send_next(|_, _, _| false));
+    assert!(ordinary.flow.waiting.is_empty());
+    assert!(
+        ordinary
+            .worker_exit_deadline(std::time::Instant::now())
+            .is_none()
+    );
+    assert!(ordinary.busy() && !ordinary.flow.failed);
+    ordinary.apply(Event::Exited(Some("stderr detail".into())));
+    assert!(
+        ordinary
+            .entries
+            .last()
+            .unwrap()
+            .text
+            .contains("stderr detail")
+    );
+    assert!(!ordinary.flow.failed);
+
+    let mut h = AgentHub::default();
+    start(&mut h, &mut lead("one"));
+    let w = &mut h.parked[0];
+    assert!(w.send_next(|_, _, _| false));
+    assert!(w.flow.waiting.is_empty());
+    let until = w.rest(std::time::Instant::now(), true).unwrap();
+    w.apply(Event::Exited(Some("stderr detail".into())));
+    assert!(w.links.reports[0].2.contains("stderr detail"));
+    w.rest(until, true);
+    assert_eq!(w.links.reports.len(), 1);
+    w.queue_for_test("again");
+    assert!(w.send_next(|_, _, _| false));
+    w.rest(until + std::time::Duration::from_secs(2), false);
+    assert_eq!(w.links.reports.len(), 2);
+    assert!(!w.active() && w.flow.waiting.is_empty());
+}
+
+#[test]
+fn disabled_or_quitting_only_queues_reports() {
+    for quitting in [false, true] {
+        let mut h = AgentHub::default();
+        let mut s = lead("one");
+        start(&mut h, &mut s);
+        h.parked[0].stop();
+        call(&mut s, "delegate");
+        h.set_quitting(quitting);
+        h.settle_leads(std::iter::once(&mut s), quitting, None, None, None);
+        assert_eq!(h.parked.len(), 1);
+        assert_eq!(s.flow.waiting.len(), 1);
+        assert!(s.flow.can_resume());
+        assert!(result(&mut s).is_err());
+    }
+}
+
+#[test]
+fn stale_lead_is_forgotten_but_worker_keeps_its_thread() {
+    use super::super::Effect;
+    let mut s = lead("gone");
+    s.session = None;
+    s.flow.resume = Some("gone".into());
+    assert_eq!(
+        s.apply(Event::Exited(None)),
+        [Effect::Forget(Backend::Claude, "gone".into())]
+    );
+    assert!(!s.links.leads);
+    let mut s = lead("gone");
+    s.session = None;
+    s.flow.resume = Some("gone".into());
+    s.flow.auto_resume = true;
+    s.queue_for_test("report");
+    s.flow.pause();
+    assert_eq!(
+        s.apply(Event::OpenFailed("missing".into())),
+        [
+            Effect::Forget(Backend::Claude, "gone".into()),
+            Effect::StartFresh
+        ]
+    );
+    assert!(s.flow.can_resume());
+    let mut h = AgentHub::default();
+    start(&mut h, &mut lead("one"));
+    let w = &mut h.parked[0];
+    w.flow.resume = Some("thread".into());
+    assert!(w.apply(Event::Exited(None)).is_empty());
+    assert_eq!(w.record_id(), Some("thread"));
+}
+
+#[test]
+fn restored_reports_wait_for_a_question_unless_paused_again() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut h = AgentHub::default();
+    let mut s = lead("one");
+    start(&mut h, &mut s);
+    finish(&mut h.parked[0]);
+    let data = saved::Saved::load();
+    let r = &data.sessions[0];
+    for paused in [false, true] {
+        let mut chat = lead("one");
+        chat.restore_links(r);
+        assert!(chat.flow.take_next().is_none());
+        if paused {
+            chat.flow.pause();
+        }
+        chat.flow
+            .question("ask".into(), vec![Input::Text("ask".into())]);
+        if paused {
+            assert!(chat.flow.take_next().is_none());
+            continue;
+        }
+        assert!(chat.send_next(|_, input, note| {
+            assert_eq!(note, Some(LeadNote::Enabled));
+            assert_eq!(report::body(&input), Some(r.reports[0].1.as_str()));
+            true
+        }));
+        assert_eq!(chat.flow.waiting.front().unwrap().shown, "ask");
+        chat.restore(vec![winc_agent::chat::Past::User(r.reports[0].1.clone())]);
+        assert_eq!(chat.entries.len(), 3);
+        assert_eq!(chat.entries[2].kind, EntryKind::Note);
+        for entry in &chat.entries[..2] {
+            assert_eq!(entry.kind, EntryKind::Tool);
+            let tool = entry.tool.as_ref().unwrap();
+            assert!(!tool.open);
+            assert!(report::is_report(&tool.detail));
+            assert_eq!(tool.detail, r.reports[0].1);
+        }
+    }
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn delegation_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    app.show_agent_chat_tab();
+    app.agent.chat.backend = Backend::Claude;
+    app.config.agent_codex_path = Some(dir.path().join("missing").display().to_string());
+    paint(&mut app);
+    let more = ChatHit::Menu(MenuKind::More);
+    app.press_agent_chat(more);
+    assert!(
+        app.agent
+            .view
+            .menu
+            .as_ref()
+            .unwrap()
+            .items
+            .first()
+            .unwrap()
+            .disabled
+    );
+    app.close_agent_menu();
+    app.agent.chat = lead("one");
+    app.agent.chat.saved_loaded = true;
+    app.agent.chat.dir = app.agent_cwd();
+    app.agent.chat.push(EntryKind::User, "修复登录超时");
+    paint(&mut app);
+    app.press_agent_chat(ChatHit::Lead);
+    let item = app.agent.view.menu.as_ref().unwrap().items.first().unwrap();
+    assert!(item.checked && !item.disabled);
+    app.press_agent_chat(ChatHit::Pick(0));
+    assert!(!app.agent.chat.links.leads);
+    app.toggle_agent_leads();
+    assert!(app.agent.chat.links.leads);
+    app.agent.chat.links.unfinished = true;
+    let items = app.agent.chat.more_items();
+    assert!(items.first().unwrap().disabled);
+    assert_eq!(items.first().unwrap().detail, t!("agent-lead-busy"));
+    app.agent.chat.links.unfinished = false;
+    let mut h = AgentHub::default();
+    call(&mut app.agent.chat, "delegate");
+    run(&mut h, &mut app.agent.chat);
+    let s = &mut app.agent.chat;
+    if let ApprovalKind::Delegation { text, .. } = &mut s.approvals[0].what {
+        *text = "检查登录请求的超时设置。\n补充测试，验证重试逻辑。\n".repeat(60);
+    }
+    let allow = ChatHit::Approve(Decision::Allow);
+    for (width, name) in [(480., "normal"), (280., "narrow")] {
+        app.terminal.width = width;
+        app.relayout();
+        shoot_if_asked(&mut app, &format!("delegation-{name}"));
+        assert!(app.agent_hit_rect(allow).is_some());
+    }
+    let super::super::DelegationScroll {
+        card: rect, max, ..
+    } = app.agent.view.delegation.clone().unwrap();
+    assert!(max > 0.);
+    assert!(app.agent.view.transcript.h > 100.);
+    let before = app.agent.view.scroll;
+    assert!(app.agent_chat_wheel(
+        (rect.x + 4., rect.y + 4.),
+        winit::event::MouseScrollDelta::LineDelta(0., -1.)
+    ));
+    assert_eq!(before, app.agent.view.scroll);
+    assert!(app.agent.view.delegation.as_ref().unwrap().offset > 0.);
+    app.agent.chat.approvals[0].id = Json::String("next".into());
+    paint(&mut app);
+    assert_eq!(app.agent.view.delegation.as_ref().unwrap().offset, 0.);
+    let old = app.agent.chat.approvals[0].what.clone();
+    if let ApprovalKind::Delegation { folder, .. } = &mut app.agent.chat.approvals[0].what {
+        *folder = "folder/".repeat(300);
+    }
+    paint(&mut app);
+    assert!(app.agent_hit_rect(allow).is_none());
+    assert!(
+        app.agent_hit_rect(ChatHit::Approve(Decision::Deny))
+            .is_some()
+    );
+    app.agent.chat.approvals[0].what = old;
+    app.agent.chat.approvals[0].id = Json::String("call".into());
+    app.agent.chat.approve(Decision::Allow);
+    run(&mut h, &mut app.agent.chat);
+    let mut w = h.parked.pop().unwrap();
+    let id = w.id;
+    w.apply(Event::Text("检查登录请求".into()));
+    let mut overview = Overview {
+        sessions: vec![app.agent.chat.row(None)],
+        ..Default::default()
+    };
+    {
+        let mut hub = app.link.shared.agents.borrow_mut();
+        hub.parked.push(w);
+        hub.set_overview(overview.clone());
+    }
+    // 指挥本身空闲，侧栏也没打开，只有任务卡片需要计时。
+    assert!(!app.agent.chat.busy());
+    assert!(!app.agent_tasks_shown());
+    paint(&mut app);
+    assert!(app.agent.elapsed_at.is_some());
+    app.show_agent_tasks();
+    for (width, name) in [(480., "normal"), (280., "narrow")] {
+        app.terminal.width = width;
+        app.panels.sidebar.width = if width < 300. { 200. } else { 315. };
+        app.relayout();
+        shoot_if_asked(&mut app, &format!("worker-{name}"));
+        assert!(app.agent_hit_rect(ChatHit::OpenWorker(1)).is_some());
+    }
+    let lines = app.agent_session_lines();
+    assert!(
+        matches!(lines.as_slice(),[Line::Project{count:2,..},Line::Live(_),Line::Live(w)] if w.nested)
+    );
+    app.open_agent_line(&lines[0]);
+    assert!(
+        matches!(app.agent_session_lines().as_slice(),[Line::Project{count:2,..},Line::Live(w)] if !w.nested)
+    );
+
+    app.agent.tasks.search.set_text("登录超时");
+    assert_eq!(
+        app.agent_session_lines()
+            .iter()
+            .filter(|l| l.is_session())
+            .count(),
+        1
+    );
+    app.agent.tasks.search.set_text("");
+    overview.sessions[0].state = TaskState::Asking;
+    app.link.shared.agents.borrow_mut().set_overview(overview);
+    assert!(matches!(app.agent_session_lines().last(),Some(Line::Live(w)) if !w.nested));
+    app.press_agent_chat(ChatHit::StopWorker(id));
+    assert_eq!(
+        app.link.shared.agents.borrow_mut().take_actions(),
+        [TaskAction::Stop { id }]
+    );
+    paint(&mut app);
+    let r = app.agent_hit_rect(ChatHit::OpenWorker(1)).unwrap();
+    let (x, y) = (r.x + r.w / 2., r.y + r.h / 2.);
+    assert!(app.click_agent_chat(x, y));
+    assert_eq!(app.agent.chat.id, id);
+    assert_eq!(app.agent.chat.lead_badge(), Some(ChatHit::BackToLead));
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut app = blank_app(false);
+    app.agent.chat = lead("one");
+    assert!(!app.delegation_dirty());
+    app.git.status = Some(winc_editor::git::Status {
+        entries: vec![winc_editor::git::Entry {
+            path: app.agent.chat.dir.join("a"),
+            from: None,
+            staged: None,
+            unstaged: Some(winc_editor::git::Change::Modified),
+            is_dir: false,
+        }],
+        ..Default::default()
+    });
+    assert!(app.delegation_dirty());
+    let mut h = AgentHub::default();
+    start(&mut h, &mut app.agent.chat);
+    app.agent.chat.push(EntryKind::Agent, "review");
+    let update = |app: &App, w: &Session, state| {
+        let mut row = w.row(None);
+        row.state = state;
+        app.link.shared.agents.borrow_mut().set_overview(Overview {
+            sessions: vec![row],
+            ..Default::default()
+        });
+        let mut cards = app.work_cards();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].at, 0);
+        cards.remove(0)
+    };
+    let w = &mut h.parked[0];
+    w.session = Some("thread".into());
+    saved::remember(w, None);
+    assert!(
+        update(&app, w, TaskState::Running)
+            .state
+            .contains(t!("agent-tasks-running"))
+    );
+    assert!(
+        update(&app, w, TaskState::Asking)
+            .state
+            .contains(t!("agent-tasks-asking"))
+    );
+    finish(w);
+    assert_eq!(
+        update(&app, w, TaskState::Idle).state,
+        t!("agent-tasks-done")
+    );
+    call(&mut app.agent.chat, "follow_up");
+    run(&mut h, &mut app.agent.chat);
+    let w = &mut h.parked[0];
+    assert!(update(&app, w, TaskState::Running).counts.contains('1'));
+    w.stop();
+    assert_eq!(
+        update(&app, w, TaskState::Idle).state,
+        t!("agent-chat-interrupted")
+    );
+    app.link
+        .shared
+        .agents
+        .borrow_mut()
+        .set_overview(Overview::default());
+    app.agent.chat.entries.clear();
+    app.agent
+        .chat
+        .apply(Event::History(vec![winc_agent::chat::Past::User(
+            "重新载入".into(),
+        )]));
+    assert!(app.agent.chat.links.positions.is_empty());
+    app.refresh_agent_records();
+    assert_eq!(app.work_cards()[0].at, app.agent.chat.entries.len());
+    saved::forget(Backend::Codex, "thread");
+    app.refresh_agent_records();
+    assert!(app.work_cards().is_empty());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn history_hides_only_delegation_rows() {
+    use winc_agent::chat::Past;
+    let mut s = lead("one");
+    s.apply(Event::History(
+        [
+            "mcp__alula__delegate",
+            "mcp__alula__follow_up",
+            "mcp__other__delegate",
+        ]
+        .into_iter()
+        .map(|name| Past::Step {
+            text: name.into(),
+            ok: true,
+            output: "accepted".into(),
+        })
+        .collect(),
+    ));
+    let tools: Vec<_> = s
+        .entries
+        .iter()
+        .filter_map(|e| e.tool.as_ref().map(|t| t.title.as_str()))
+        .collect();
+    assert_eq!(tools, ["mcp__other__delegate"]);
+}
+
+#[test]
+fn finished_tasks_and_dirty_rework() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    app.show_agent_chat_tab();
+    app.terminal.width = 480.;
+    app.relayout();
+    app.agent.chat = lead("one");
+    app.agent.chat.saved_loaded = true;
+    app.agent.chat.dir = app.agent_cwd();
+    app.agent
+        .chat
+        .push(EntryKind::User, "修复登录超时，再检查重试逻辑。");
+    let mut h = AgentHub::default();
+    start(&mut h, &mut app.agent.chat);
+    finish(&mut h.parked[0]);
+    let w = h.parked[0].links.worker.as_mut().unwrap();
+    w.title = "修复登录超时".into();
+    w.files.push("login.rs".into());
+    w.left = 0;
+    call(&mut app.agent.chat, "delegate");
+    run(&mut h, &mut app.agent.chat);
+    h.parked[1].end_worker("failed");
+    h.parked[1].links.worker.as_mut().unwrap().title = "检查重试逻辑".into();
+    let rows = h.parked.iter().map(|s| s.row(None)).collect();
+    app.link.shared.agents.borrow_mut().set_overview(Overview {
+        sessions: rows,
+        ..Default::default()
+    });
+    assert!(app.work_cards()[1].counts.is_empty());
+    assert!(!app.work_cards()[0].counts.contains('0'));
+    app.agent.chat.flow.drop_waiting();
+    shoot_if_asked(&mut app, "worker-results");
+    assert!(app.agent.elapsed_at.is_none());
+    app.git.status = Some(winc_editor::git::Status {
+        entries: vec![winc_editor::git::Entry {
+            path: app.agent.chat.dir.join("login.rs"),
+            from: None,
+            staged: None,
+            unstaged: Some(winc_editor::git::Change::Modified),
+            is_dir: false,
+        }],
+        ..Default::default()
+    });
+    call(&mut app.agent.chat, "follow_up");
+    run(&mut h, &mut app.agent.chat);
+    if let ApprovalKind::Delegation { text, .. } = &mut app.agent.chat.approvals[0].what {
+        *text = "请补上超时后的重试测试。\n保留现有的登录流程。".into();
+    }
+    shoot_if_asked(&mut app, "delegation-rework");
+    assert!(
+        app.agent_hit_rect(ChatHit::Approve(Decision::Allow))
+            .is_some()
+    );
+    saved::use_file_for_test(None);
+}
+
+/// 模拟写入，说明和输入分别检查。
+fn send_note(s: &mut Session, text: &str, success: bool) -> Option<LeadNote> {
+    s.queue_for_test(text);
+    assert_eq!(s.flow.waiting_for_test(), [text]);
+    let mut sent = None;
+    assert!(s.send_next(|_, input, note| {
+        assert_eq!(input, [Input::Text(text.into())]);
+        sent = note;
+        success
+    }));
+    assert_eq!(s.entries.last().unwrap().text, text);
+    if success {
+        s.finish_turn("completed");
+    }
+    sent
+}
+
+#[test]
+fn lead_note_once_per_process_and_successful_compaction() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("records.json")));
+    let mut s = lead("one");
+    let on = Some(LeadNote::Enabled);
+    assert_eq!(send_note(&mut s, "/help", true), None);
+    assert_eq!(send_note(&mut s, "/compact context", true), None);
+    assert_eq!(send_note(&mut s, "first", false), on);
+    assert!(!s.links.announced);
+    s.apply(Event::Exited(None));
+    assert_eq!(send_note(&mut s, "retry", true), on);
+    assert_eq!(send_note(&mut s, "second", true), None);
+    s.apply(Event::Compaction(false));
+    assert_eq!(send_note(&mut s, "still same", true), None);
+    s.apply(Event::Compaction(true));
+    assert_eq!(send_note(&mut s, "/context", true), None);
+    assert_eq!(send_note(&mut s, "after", true), on);
+    assert_eq!(send_note(&mut s, "again", true), None);
+    s.stop();
+    assert_eq!(send_note(&mut s, "restart", true), on);
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn lead_note_off_survives_reopen_and_write_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("records.json")));
+    let mut s = lead("one");
+    s.session = None;
+    s.toggle_leads();
+    assert_eq!(send_note(&mut s, "ordinary", true), None);
+    s.toggle_leads();
+    assert_eq!(
+        send_note(&mut s, "implement", true),
+        Some(LeadNote::Enabled)
+    );
+    s.session = Some("one".into());
+    saved::remember(&s, None);
+    s.toggle_leads();
+    let reopen = || {
+        let mut chat = Session::default();
+        chat.flow.resume = Some("one".into());
+        let data = saved::Saved::load();
+        assert_eq!(data.sessions[0].title, "ordinary");
+        chat.restore_links(&data.sessions[0]);
+        assert!(!chat.links.leads);
+        chat
+    };
+    let mut s = reopen();
+    assert_eq!(s.restart_id(), Some("one"));
+    assert_eq!(send_note(&mut s, "/help", true), None);
+    let off = Some(LeadNote::Disabled);
+    assert_eq!(send_note(&mut s, "first", false), off);
+    assert!(s.apply(Event::Exited(None)).is_empty());
+    assert_eq!(s.restart_id(), Some("one"));
+    assert_eq!(send_note(&mut reopen(), "retry", true), off);
+    let mut s = reopen();
+    assert_eq!(send_note(&mut s, "again", true), None);
+    s.apply(Event::Compaction(true));
+    assert_eq!(send_note(&mut s, "after compact", true), None);
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn lead_note_only_for_independent_claude() {
+    let input = [Input::Text("work".into())];
+    let mut s = lead("one");
+    s.side = true;
+    assert_eq!(s.lead_note(&input), None);
+    s.side = false;
+    for other in [Backend::Codex, Backend::Antigravity] {
+        s.backend = other;
+        assert_eq!(s.lead_note(&input), None);
+    }
+    s.backend = Backend::Claude;
+    s.session = None;
+    s.flow.fork_source = Some("one".into());
+    assert_eq!(s.lead_note(&input), None);
+    assert_eq!(s.fresh().lead_note(&input), None);
+    assert_eq!(Session::default().lead_note(&input), None);
+}

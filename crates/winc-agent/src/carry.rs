@@ -168,6 +168,11 @@ fn claude_line(line: &Json, items: &mut Vec<Item>) {
         return;
     };
     if let Some(said) = content.as_str() {
+        let said = if user {
+            crate::claude::without_lead_note(said)
+        } else {
+            said
+        };
         match user {
             true if !claude_own_words(said) => items.push(Item::User {
                 text: said.to_owned(),
@@ -188,8 +193,9 @@ fn claude_line(line: &Json, items: &mut Vec<Item>) {
     for block in blocks {
         match text(block, "type") {
             "text" if user => {
-                if !claude_own_words(text(block, "text")) {
-                    words.push(text(block, "text").to_owned());
+                let said = crate::claude::without_lead_note(text(block, "text"));
+                if !claude_own_words(said) {
+                    words.push(said.to_owned());
                 }
             }
             "text" if !text(block, "text").trim().is_empty() => {

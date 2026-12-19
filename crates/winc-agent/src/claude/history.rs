@@ -122,6 +122,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lead_note_is_a_separate_final_block_and_never_history() {
+        use crate::chat::{Input, LeadNote, Protocol};
+        let mut s = super::super::Session::default();
+        for note in [LeadNote::Enabled, LeadNote::Disabled] {
+            let text = "Question about Alula\nSecond line";
+            let sent = s.ask_with_note(vec![Input::Text(text.into())], Some(note));
+            let line = Json::parse(&sent[0]).unwrap();
+            let [question, extra] = blocks(&line) else {
+                panic!("{sent:?}")
+            };
+            assert_eq!(field(question, "text"), text);
+            assert_eq!(field(extra, "type"), "text");
+            assert_eq!(field(extra, "text"), note.text());
+            assert_eq!(user_text(&line).as_deref(), Some(text));
+            assert_eq!(read(sent.into_iter()), [Past::User(text.into())]);
+            let merged = Json::object([
+                ("type", Json::String("user".into())),
+                (
+                    "message",
+                    Json::object([("content", Json::String(format!("{text}\n{}", note.text())))]),
+                ),
+            ]);
+            assert_eq!(user_text(&merged).as_deref(), Some(text));
+        }
+        let sent = s.ask(vec![Input::Text("/help".into())]);
+        assert_eq!(blocks(&Json::parse(&sent[0]).unwrap()).len(), 1);
+    }
+
+    #[test]
+    fn alula_names_match_the_live_protocol() {
+        use crate::chat::{HostTool, Protocol};
+        for tool in ["delegate", "follow_up"] {
+            let name = format!("mcp__alula__{tool}");
+            let call=r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"NAME","input":{"title":"fix","task":"edit","id":1,"message":"retry"}}]}}"#.replace("NAME",&name);
+            let result = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"Task 1 accepted"}],"is_error":false}]}}"#;
+            let mut live = super::super::Session::default();
+            live.set_host_tools(vec![HostTool {
+                name: tool.into(),
+                description: String::new(),
+                schema: Json::Null,
+            }]);
+            live.handle(&call);
+            assert!(
+                !live
+                    .handle(result)
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::Step { .. }))
+            );
+            let past = read([call, result.into()].into_iter());
+            assert!(matches!(&past[..],[Past::Step{text,ok:true,..}] if text==&name));
+        }
+    }
+
+    #[test]
     fn tools_come_back_with_their_results() {
         let lines = [
             r#"{"type":"user","message":{"role":"user","content":"跑测试"}}"#,

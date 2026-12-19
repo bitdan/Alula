@@ -195,6 +195,7 @@ impl App {
 /// 一段开着的会话。
 fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
     TaskRow {
+        worker: None,
         id,
         window: None,
         dir: PathBuf::from(dir),
@@ -476,4 +477,15 @@ fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
     app.open_cli_sessions();
     shoot_if_asked(&mut app, "agent-sessions-cli");
     saved::use_file_for_test(None);
+}
+
+#[test]
+fn elapsed_only_wakes_for_a_visible_timer() {
+    let start = std::time::Instant::now();
+    let now = start + std::time::Duration::from_millis(2410);
+    assert_eq!(super::elapsed_deadline(now, None), None);
+    assert_eq!(
+        super::elapsed_deadline(now, Some(start)),
+        Some(start + std::time::Duration::from_secs(3))
+    );
 }

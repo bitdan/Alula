@@ -72,6 +72,14 @@ fn backend_of(key: &str) -> Option<Backend> {
 /// 一段会话的记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Record {
+    pub leads: bool,
+    /// 最后一次成功送达的指挥开关。关掉后要补发一次关闭说明。
+    pub announced: bool,
+    pub last_task: u32,
+    pub(in crate::app::agent) worker: Option<Box<super::lead::Worker>>,
+    /// Codex 启动后、返回会话编号前，先记在 Claude 这边。
+    pub(in crate::app::agent) unopened: Vec<super::lead::Worker>,
+    pub reports: Vec<(String, String)>,
     /// 会话的目录（作为键的写法，见 [`dir_key`]）。
     pub dir: String,
     pub backend: Backend,
@@ -151,6 +159,25 @@ impl Saved {
                         r.settings.as_deref().map_or(Json::Null, options),
                     ),
                     ("task", task),
+                    ("leads", Json::Bool(r.leads)),
+                    ("leadAnnounced", Json::Bool(r.announced)),
+                    ("lastTask", Json::Number(r.last_task.into())),
+                    (
+                        "unopened",
+                        Json::Array(r.unopened.iter().map(super::lead::Worker::json).collect()),
+                    ),
+                    ("worker", r.worker.as_ref().map_or(Json::Null, |w| w.json())),
+                    (
+                        "reports",
+                        Json::Array(
+                            r.reports
+                                .iter()
+                                .map(|(label, body)| {
+                                    Json::object([("label", text(label)), ("body", text(body))])
+                                })
+                                .collect(),
+                        ),
+                    ),
                 ])
             })
             .collect();
@@ -179,9 +206,36 @@ impl Saved {
             })
             .collect();
         let record = |r: &Json| {
+            let backend = backend_of(&text(r, "backend")?)?;
             Some(Record {
+                leads: backend == Backend::Claude
+                    && r.get("leads").and_then(Json::as_bool) == Some(true),
+                announced: backend == Backend::Claude
+                    && r.get("leadAnnounced").and_then(Json::as_bool) == Some(true),
+                last_task: super::lead::number(r, "lastTask").unwrap_or_default(),
+                unopened: r
+                    .get("unopened")
+                    .and_then(Json::as_array)
+                    .unwrap_or_default()
+                    .iter()
+                    .chain(r.get("openingWorker"))
+                    .filter(|_| backend == Backend::Claude)
+                    .filter_map(super::lead::Worker::parse)
+                    .collect(),
+                worker: r
+                    .get("worker")
+                    .filter(|_| backend == Backend::Codex)
+                    .and_then(super::lead::Worker::parse)
+                    .map(Box::new),
+                reports: r
+                    .get("reports")
+                    .and_then(Json::as_array)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|j| Some((text(j, "label")?, text(j, "body")?)))
+                    .collect(),
                 dir: text(r, "dir")?,
-                backend: backend_of(&text(r, "backend")?)?,
+                backend,
                 session: text(r, "session")?,
                 settings: r
                     .get("settings")
@@ -264,12 +318,32 @@ impl Saved {
 
     fn insert(&mut self, mut record: Record, replaces: Option<&str>, source: Option<&str>) {
         let backend = record.backend;
+        if backend == Backend::Claude
+            && let Some(old) = replaces
+        {
+            for r in &mut self.sessions {
+                if let Some(w) = &mut r.worker
+                    && w.lead == old
+                {
+                    w.lead.clone_from(&record.session);
+                }
+            }
+        }
         record.archived = false;
         let same = |r: &Record, id: &str| r.backend == record.backend && r.session == id;
         let old = (self.sessions.iter())
             .position(|r| same(r, &record.session) || replaces.is_some_and(|id| same(r, id)));
         if let Some(old) = old.map(|at| self.sessions.remove(at)) {
             record.last_active = record.last_active.max(old.last_active);
+            if record.worker.is_some() {
+                record.archived = old.archived;
+            }
+            record.unopened = old.unopened;
+            for w in &mut record.unopened {
+                w.lead.clone_from(&record.session);
+            }
+            record.reports = old.reports;
+            record.last_task = record.last_task.max(old.last_task);
             record.pinned = old.pinned;
             record.unread = old.unread;
             if record.title.is_empty() {
@@ -282,11 +356,20 @@ impl Saved {
         }
         self.sessions
             .retain(|r| !(same(r, &record.session) || replaces.is_some_and(|id| same(r, id))));
+        if let Some(w) = &record.worker
+            && let Some(parent) = self
+                .sessions
+                .iter_mut()
+                .find(|r| r.backend == Backend::Claude && r.session == w.lead)
+        {
+            parent.unopened.retain(|p| p.id != w.id);
+        }
         self.sessions.insert(0, record);
         // 保留置顶和工作树任务。
         while self.sessions.len() > LIMIT {
             let ordinary = |r: &Record| {
-                !r.pinned
+                !self.protected(r)
+                    && !r.pinned
                     && r.task.is_none()
                     && !(backend == r.backend && source == Some(&r.session))
             };
@@ -296,14 +379,38 @@ impl Saved {
                 .rposition(|r| ordinary(r) && r.archived)
                 .or_else(|| self.sessions.iter().rposition(ordinary))
             {
-                Some(at) => self.sessions.remove(at),
+                Some(at) => {
+                    let removed = self.sessions.remove(at);
+                    self.detach(removed.backend, &removed.session);
+                }
                 None => break,
             };
         }
     }
 
-    /// 忘掉 `backend` 的会话 `id`。
+    /// 还有任务或报告的会话留着。
+    pub(in crate::app::agent) fn protected(&self, r: &Record) -> bool {
+        r.unopened.iter().any(|w| w.running)
+            || !r.reports.is_empty()
+            || r.worker.as_ref().is_some_and(|w| w.running)
+            || (r.backend == Backend::Claude
+                && self.sessions.iter().any(|s| {
+                    s.worker
+                        .as_ref()
+                        .is_some_and(|w| w.lead == r.session && w.running)
+                }))
+    }
+    fn detach(&mut self, backend: Backend, id: &str) {
+        if backend == Backend::Claude {
+            for r in &mut self.sessions {
+                if r.worker.as_ref().is_some_and(|w| w.lead == id) {
+                    r.worker = None;
+                }
+            }
+        }
+    }
     fn drop_session(&mut self, backend: Backend, id: &str) {
+        self.detach(backend, id);
         self.sessions
             .retain(|r| !(r.backend == backend && r.session == id));
     }
@@ -316,6 +423,12 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
     };
     let mut saved = Saved::load();
     let record = Record {
+        leads: session.links.leads,
+        announced: session.links.announced,
+        last_task: session.links.last_task,
+        unopened: Vec::new(),
+        worker: session.links.worker.clone(),
+        reports: Vec::new(),
         dir: dir_key(&session.dir),
         backend: session.backend,
         session: id,
@@ -517,7 +630,10 @@ impl App {
         saved
             .sessions_in(&dir)
             .find(|r| {
-                !r.archived && r.backend == backend && !hub.has_agent_session(backend, &r.session)
+                r.worker.is_none()
+                    && !r.archived
+                    && r.backend == backend
+                    && !hub.has_agent_session(backend, &r.session)
             })
             .cloned()
     }
@@ -534,6 +650,12 @@ mod tests {
 
     fn record(dir: &str, session: &str, title: &str) -> Record {
         Record {
+            leads: false,
+            announced: false,
+            last_task: 0,
+            unopened: Vec::new(),
+            worker: None,
+            reports: Vec::new(),
             dir: dir.into(),
             backend: Backend::Claude,
             session: session.into(),
@@ -547,6 +669,43 @@ mod tests {
             unread: false,
             task: None,
         }
+    }
+
+    #[test]
+    fn unfinished_pairs_survive_the_limit() {
+        let mut data = Saved::default();
+        let mut parent = record("dir", "lead", "parent");
+        parent.leads = true;
+        data.put(parent, None);
+        let mut child = record("dir", "worker", "worker");
+        child.backend = Backend::Codex;
+        child.worker = super::super::lead::Worker::parse(
+            &Json::parse(r#"{"lead":"lead","id":1,"title":"work","running":true}"#).unwrap(),
+        )
+        .map(Box::new);
+        data.put(child, None);
+        for i in 0..LIMIT {
+            data.put(record("dir", &i.to_string(), "other"), None);
+        }
+        assert_eq!(data.sessions.len(), LIMIT);
+        assert_eq!(
+            data.sessions.iter().filter(|r| data.protected(r)).count(),
+            2
+        );
+    }
+
+    #[test]
+    fn malformed_delegation_fields_do_not_lose_old_records() {
+        let j=Json::parse(r#"{"version":2,"sessions":[{"dir":"a","backend":"claude","session":"old"},{"dir":"a","backend":"codex","session":"new","leads":"yes","lastTask":-1,"worker":{"id":1.5},"reports":[false]}]}"#).unwrap();
+        let data = Saved::from_json(&j);
+        assert_eq!(data.sessions.len(), 2);
+        assert!(
+            data.sessions.iter().all(|r| !r.leads
+                && r.worker.is_none()
+                && r.last_task == 0
+                && r.reports.is_empty())
+        );
+        assert_eq!(Saved::from_json(&data.to_json()), data);
     }
 
     #[test]
