@@ -20,6 +20,7 @@ mod pathspec;
 mod pending;
 mod rebase;
 mod remote;
+mod snapshot;
 mod sync;
 mod web;
 
@@ -36,6 +37,7 @@ pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo
 pub use remote::{
     CloneProgress, PluginTrees, Remote, TagTarget, repository_dir_name, valid_dir_name,
 };
+pub use snapshot::{Integration, PreparedIntegration, SnapshotCleanup};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, Synced, TransferPreview};
 pub use web::{Forge, WebRepo};
 mod discover;

@@ -1065,3 +1065,11 @@ git-combined-next = Next Change
 git-combined-collapse-files = Collapse All Files
 git-combined-expand-files = Expand All Files
 git-generate-prompt-failed = Cannot access the commit message prompt: { $error }
+
+git-snapshot-local = Snapshots require a local repository outside WSL
+git-snapshot-busy = Finish the current Git operation and resolve conflicts first
+git-snapshot-invalid = Expected a repository with a commit and a valid snapshot worktree
+git-snapshot-changed = Files or branches changed. Prepare the integration again.
+git-snapshot-occupied = Cannot overwrite { $path }
+git-snapshot-markers = Conflict markers remain in { $path }
+git-snapshot-rollback = Could not restore files. Backups are in { $path }
