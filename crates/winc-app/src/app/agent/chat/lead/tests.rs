@@ -798,7 +798,10 @@ fn delegation_frames() {
     app.agent.tasks.search.set_text("");
     overview.sessions[0].state = TaskState::Asking;
     app.link.shared.agents.borrow_mut().set_overview(overview);
-    assert!(matches!(app.agent_session_lines().last(),Some(Line::Live(w)) if !w.nested));
+    assert!(matches!(
+        app.agent_session_lines().as_slice(),
+        [Line::Asking(1), Line::Live(_), Line::Live(w), ..] if w.nested && w.row.id == id
+    ));
     app.press_agent_chat(ChatHit::StopWorker(id));
     assert_eq!(
         app.link.shared.agents.borrow_mut().take_actions(),
@@ -1967,7 +1970,8 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     let mut h = AgentHub::default();
     let dir = ready_tree(&mut app, &mut h, &mut s);
     h.parked[0].begin_worker();
-    finish(&mut h.parked[0]);
+    h.parked[0].mark_interrupted();
+    h.parked[0].end_worker("interrupted");
     std::fs::write(dir.join("file"), "manual").unwrap();
     drop(h);
     saved::forget(Backend::Claude, "first");
@@ -2019,6 +2023,11 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     assert!(menu_has(&worker_menu(&app, &w), TaskCommand::Cleanup, true));
     app.agent.chat = s;
     assert_eq!(app.work_cards()[0].state, t!("agent-task-left"));
+    assert_eq!(app.work_cards()[0].progress, Progress::Done);
+    let restored = app.agent.chat.saved_worker("first", 1).unwrap();
+    let worker = restored.links.worker.unwrap();
+    assert!(worker.interrupted);
+    assert_eq!(worker.state, Progress::Done);
     check_idle_errors(&app, &mut w);
     app.agent.tasks.records.refresh_list();
     app.link.shared.agents.borrow_mut().hold(w);
@@ -2105,6 +2114,157 @@ fn check_idle_errors(app: &App, w: &mut Session) {
 }
 
 #[test]
+fn delegated_question_keeps_its_title_without_worker_metadata() {
+    let mut fresh = Session::default();
+    fresh.push(
+        EntryKind::User,
+        format!("{PREAMBLE}\n\n等着被停止\n\n任务正文"),
+    );
+    assert_eq!(fresh.title().as_deref(), Some("等着被停止"));
+
+    let mut restored = Session::default();
+    let text = [PREAMBLE, "等着被停止", "任务正文"].join("\n");
+    restored.apply(Event::History(vec![winc_agent::chat::Past::User(text)]));
+    restored.push(EntryKind::User, "继续");
+    assert_eq!(restored.title().as_deref(), Some("等着被停止"));
+}
+
+#[test]
+fn restored_worker_title_and_reported_edits() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    ready_tree(&mut app, &mut h, &mut s);
+    let mut w = s.saved_worker("first", 1).unwrap();
+    let prompt = "You are carrying out a task given by another agent";
+    w.apply(Event::History(vec![winc_agent::chat::Past::User(
+        prompt.into(),
+    )]));
+    w.session = Some("thread1".into());
+    assert_eq!(w.title().as_deref(), Some("Fix login"));
+    w.begin_worker();
+    w.links
+        .worker
+        .as_mut()
+        .unwrap()
+        .files
+        .push("login.rs".into());
+    finish(&mut w);
+    let worker = w.links.worker.as_ref().unwrap();
+    for text in [
+        worker.status(false),
+        w.links.reports.last().unwrap().2.clone(),
+    ] {
+        assert!(text.contains("reported by the edit tool: login.rs"));
+        assert!(text.contains("Call integrate after reviewing the diff."));
+    }
+    saved::remember(&w, None);
+    let mut data = saved::Saved::load();
+    data.sessions
+        .iter_mut()
+        .find(|r| r.session == "thread1")
+        .unwrap()
+        .title = prompt.into();
+    data.store();
+    app.agent.tasks.records.refresh_list();
+    assert!(
+        app.agent
+            .tasks
+            .records
+            .list
+            .iter()
+            .any(|r| r.session == "thread1" && r.title == "Fix login")
+    );
+    w.rename("custom");
+    assert_eq!(w.title().as_deref(), Some("custom"));
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn workers_follow_waiting_and_pinned_leads_once() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    ready_tree(&mut app, &mut h, &mut s);
+    saved::remember(&s, None);
+    app.agent.tasks.records.refresh_list();
+    let mut lead = s.row(None);
+    let mut worker = h.parked[0].row(None);
+    for (waiting, pinned, own_wait, own_pin) in [
+        (true, false, false, false),
+        (false, true, false, false),
+        (true, false, true, false),
+        (true, false, false, true),
+        (false, true, true, false),
+    ] {
+        lead.state = if waiting {
+            TaskState::Asking
+        } else {
+            TaskState::Idle
+        };
+        worker.state = if own_wait {
+            TaskState::Asking
+        } else {
+            TaskState::Idle
+        };
+        for r in &mut app.agent.tasks.records.list {
+            r.pinned = if r.session == "first" {
+                pinned
+            } else {
+                own_pin
+            };
+        }
+        app.link.shared.agents.borrow_mut().set_overview(Overview {
+            sessions: vec![lead.clone(), worker.clone()],
+            ..Default::default()
+        });
+        let lines = app.agent_session_lines();
+        let rows: Vec<_> = lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Live(l) if l.row.id == worker.id => Some(l),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].project.is_none(), rows[0].nested);
+        assert!(
+            lines
+                .iter()
+                .any(|l| matches!(l, Line::Live(r) if r.row.id == lead.id && r.project.is_some()))
+        );
+        assert_eq!(
+            rows[0].nested,
+            (!own_wait || waiting) && (!own_pin || pinned)
+        );
+        if waiting || own_wait {
+            assert!(lines.iter().any(
+                |l| matches!(l, Line::Asking(n) if *n == waiting as usize + own_wait as usize)
+            ));
+        }
+        if pinned || own_pin {
+            assert!(lines.iter().any(|l| matches!(l, Line::Pinned(1))));
+        }
+    }
+    lead.state = TaskState::Asking;
+    app.link.shared.agents.borrow_mut().set_overview(Overview {
+        sessions: vec![lead],
+        ..Default::default()
+    });
+    let record = app
+        .agent
+        .tasks
+        .records
+        .list
+        .iter_mut()
+        .find(|r| r.session == "thread1")
+        .unwrap();
+    record.worker.as_mut().unwrap().state = Progress::Failed;
+    assert!(app.agent_session_lines().iter().any(|l| matches!(l,
+        Line::Saved(r) if r.nested && r.detail_label() == Some(t!("agent-tasks-failed"))
+    )));
+    saved::use_file_for_test(None);
+}
+
+#[test]
 fn user_conflict_and_card_states() {
     let (_tmp, mut app, mut s) = project();
     let mut h = AgentHub::default();
@@ -2139,8 +2299,11 @@ fn user_conflict_and_card_states() {
     checks.request(&mut [&mut w], id, false);
     assert_eq!(checks.notices[0].1, t!("agent-task-busy"));
     w.flow.drop_waiting();
+    w.links.worker.as_mut().unwrap().state = Progress::Failed;
     checks.request(&mut [&mut w], id, false);
     assert_eq!(card(&app, &w).state, t!("agent-task-integrating"));
+    assert_eq!(card(&app, &w).progress, Progress::Running);
+    assert_eq!(w.row(None).state_label(), t!("agent-task-integrating"));
     checks.start(&mut w);
     checks.dispatch(&mut app);
     let mut checks = Windows::default();
@@ -2189,14 +2352,14 @@ fn user_conflict_and_card_states() {
             error: None,
         });
         assert_eq!(card(&frame, &w).state, state.label());
-        assert!(
-            w.links
-                .worker
-                .as_ref()
-                .unwrap()
-                .review()
-                .contains("Use follow_up")
-        );
+        let worker = w.links.worker.as_ref().unwrap();
+        for text in [
+            worker.status(false),
+            w.links.reports.last().unwrap().2.clone(),
+        ] {
+            assert!(text.contains("Do not integrate unless the user explicitly asks"));
+            assert!(text.contains("none reported by the edit tool"));
+        }
     }
     w.flow.deliver();
     w.queue_for_test("resolve");
@@ -2224,5 +2387,12 @@ fn user_conflict_and_card_states() {
             .contains("Conflict markers")
     );
     assert_eq!(card(&frame, &h.parked[0]).state, t!("agent-task-conflict"));
+    let w = &mut h.parked[0];
+    w.flow.restore_history = true;
+    w.apply(Event::History(vec![winc_agent::chat::Past::User(
+        "earlier".into(),
+    )]));
+    assert_eq!(w.entries[0].text, "earlier");
+    assert!(w.entries.last().unwrap().text.contains("file"));
     saved::use_file_for_test(None);
 }

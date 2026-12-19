@@ -106,6 +106,15 @@ pub(crate) struct SavedLine {
     pub away: bool,
 }
 
+impl SavedLine {
+    pub(crate) fn detail_label(&self) -> Option<&str> {
+        if self.nested {
+            return self.record.worker.as_ref().map(|w| w.state_label());
+        }
+        self.project.as_deref()
+    }
+}
+
 /// 认一行用的：列表变了以后键盘还停在同一段会话上。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum LineKey {
@@ -425,14 +434,55 @@ fn nest_workers(lines: &mut [Line]) {
             .copied();
             if parent.is_some() {
                 match line {
-                    Line::Live(l) => l.nested = true,
-                    Line::Saved(s) => s.nested = true,
+                    Line::Live(l) => {
+                        l.nested = true;
+                        l.project = None;
+                    }
+                    Line::Saved(s) => {
+                        s.nested = true;
+                        s.project = None;
+                    }
                     _ => {}
                 }
             }
             order.insert(line.key(), (parent.unwrap_or(i), parent.is_some()));
         }
         section.sort_by_cached_key(|line| order[&line.key()]);
+    }
+}
+
+// 等待和置顶的会话先计数，跟随的执行者只占行。
+fn follow_leads(groups: &mut Groups<'_>, rows: &mut Vec<Line>) {
+    let leads: std::collections::HashSet<_> = rows
+        .iter()
+        .filter_map(|line| match line {
+            Line::Live(l) if l.row.backend == Backend::Claude => l.row.session.clone(),
+            Line::Saved(s) if s.record.backend == Backend::Claude => Some(s.record.session.clone()),
+            _ => None,
+        })
+        .collect();
+    let records = &groups.records.list;
+    for g in &mut groups.list {
+        for mut l in g.live.extract_if(.., |l| {
+            l.row
+                .worker
+                .as_ref()
+                .is_some_and(|w| leads.contains(&w.lead))
+                && !records.iter().any(|r| r.pinned && l.row.matches(r))
+        }) {
+            l.project = Some(g.name.clone());
+            rows.push(Line::Live(l));
+        }
+        for mut s in g.saved.extract_if(.., |s| {
+            !s.record.pinned
+                && s.record
+                    .worker
+                    .as_ref()
+                    .is_some_and(|w| leads.contains(&w.lead))
+        }) {
+            s.project = Some(g.name.clone());
+            rows.push(Line::Saved(s));
+        }
     }
 }
 
@@ -452,6 +502,7 @@ fn push_asking(groups: &mut Groups<'_>, lines: &mut Vec<Line>) {
     }
     if !asking.is_empty() {
         lines.push(Line::Asking(asking.len()));
+        follow_leads(groups, &mut asking);
         lines.append(&mut asking);
     }
 }
@@ -474,6 +525,7 @@ fn push_pinned(groups: &mut Groups<'_>, records: &[Record], lines: &mut Vec<Line
     }
     if !pinned.is_empty() {
         lines.push(Line::Pinned(pinned.len()));
+        follow_leads(groups, &mut pinned);
         lines.extend(pinned);
     }
 }

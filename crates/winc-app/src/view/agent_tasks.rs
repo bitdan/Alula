@@ -286,11 +286,11 @@ impl RowPen<'_, '_> {
         self.frame.rect_clipped(dot, 3.5, color, self.clip);
 
         let mut detail = vec![row.backend.name().to_owned()];
-        // 放在「等你处理」里的不再写状态，写在哪个项目。
-        match &live.project {
-            Some(project) => detail.push(project.clone()),
-            None => detail.push(row.state.label().to_owned()),
+        // 嵌套的任务由指挥会话显示项目名。
+        if live.project.is_none() || row.integrating {
+            detail.push(row.state_label().to_owned());
         }
+        detail.extend(live.project.clone());
         detail.extend(row.branch.clone());
         let time = match (row.state, row.since, row.touched) {
             (TaskState::Running, Some(since), _) => {
@@ -364,7 +364,7 @@ impl RowPen<'_, '_> {
     fn saved(&mut self, saved: &SavedLine) {
         let record = &saved.record;
         let mut detail = vec![record.backend.name().to_owned()];
-        detail.extend(saved.project.clone());
+        detail.extend(saved.detail_label().map(str::to_owned));
         if record.unread {
             let dot = Rect::new(self.clip.x + PAD + 1., self.rect.y + 10.5, 7., 7.);
             self.frame.rect_clipped(

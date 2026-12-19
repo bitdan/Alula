@@ -273,7 +273,9 @@ impl App {
                     self.link.shared.agents.borrow_mut().push_action(action);
                 }
             }
-            TaskCommand::Remove => self.remove_agent_task(&row),
+            TaskCommand::Remove => {
+                self.remove_agent_task(&row);
+            }
             TaskCommand::Forget => {
                 if self.can_forget_task(&row)
                     && let Some(s) = self.link.shared.agents.borrow_mut().take_id(id)
@@ -343,16 +345,33 @@ impl App {
         self.link.shared.agents.borrow_mut().push_action(action);
     }
 
-    /// 移除工作树任务 `row`（见本模块）。
-    pub(in crate::app::agent) fn remove_agent_task(&mut self, row: &TaskRow) {
+    /// 移除工作树任务 `row`，返回是否已发起移除。
+    pub(in crate::app::agent) fn remove_agent_task(&mut self, row: &TaskRow) -> bool {
         if row.integrating || row.worker.as_ref().is_some_and(|w| w.cleanup.is_some()) {
-            return;
+            return false;
         }
         let root = row
             .worker
             .as_ref()
             .and_then(|w| w.tree_root())
             .unwrap_or(&row.dir);
+        let worktree = (self.git.worktrees.iter()).position(|w| same_dir(&w.path, root));
+        let Some(i) = worktree else {
+            let name = winc_editor::display_name(&row.dir).into_owned();
+            self.notify(
+                NoticeKind::Warning,
+                t!("agent-task-remove-elsewhere", name = name),
+            );
+            return false;
+        };
+        if self.git.worktrees[i].locked {
+            self.notify(NoticeKind::Warning, t!("agent-task-remove-locked"));
+            return false;
+        }
+        if i == 0 || self.git.current_worktree() == Some(i) {
+            self.notify(NoticeKind::Warning, t!("agent-task-remove-main"));
+            return false;
+        }
         let mut related = vec![row.clone()];
         related.extend(
             self.link
@@ -372,17 +391,8 @@ impl App {
             )
         }) {
             self.notify(NoticeKind::Warning, t!("agent-task-stop-first"));
-            return;
+            return false;
         }
-        let worktree = (self.git.worktrees.iter()).position(|w| same_dir(&w.path, root));
-        let Some(i) = worktree else {
-            let name = winc_editor::display_name(&row.dir).into_owned();
-            self.notify(
-                NoticeKind::Warning,
-                t!("agent-task-remove-elsewhere", name = name),
-            );
-            return;
-        };
         // 先结束 Agent 的进程：它的工作目录在工作树里。
         for row in related {
             if self.agent.chat.id == row.id {
@@ -403,6 +413,7 @@ impl App {
                 });
         }
         self.remove_worktree(i);
+        true
     }
 
     /// 本窗口的会话的工作树已经移除：换成本目录的一段新会话，原来的不要了。返回是否是它。

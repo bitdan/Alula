@@ -150,6 +150,54 @@ fn dirty_snapshot_and_clean_integration() {
 }
 
 #[test]
+fn conflict_review_tracks_new_files_without_overwriting_staged_changes() {
+    let Some(c) = Case::new("parallel-review") else {
+        return;
+    };
+    let (r, w) = (&c.root, &c.dir);
+    let base = c.start();
+    let first = r.with_file_name("first");
+    c.git
+        .add_snapshot_worktree(r, &first, "agent/first", &base, &c.cancel)
+        .unwrap();
+    disk::write(first.join("new"), "first").unwrap();
+    disk::write(first.join("a"), "first").unwrap();
+    let plan = c
+        .git
+        .prepare_integration(r, &first, &base, &[], &c.cancel)
+        .unwrap();
+    assert!(matches!(
+        c.git.apply_integration(plan, &c.cancel).unwrap(),
+        Integration::Integrated { .. }
+    ));
+    let before = state(r);
+    let head = state(w).1;
+    disk::write(w.join("a"), "staged").unwrap();
+    sh(w, &["add", "a"]);
+    disk::write(w.join("a"), "second").unwrap();
+    disk::remove_file(w.join("b")).unwrap();
+    let Integration::Conflicts { files, base } = c.apply(&base) else {
+        panic!()
+    };
+    assert_eq!(state(r), before);
+    assert_eq!(state(w).1, head);
+    assert_eq!(sh(w, &["show", ":a"]), "staged");
+    assert_eq!(sh(w, &["diff", "--name-status", &base]), "M\ta\nD\tb\n");
+    disk::write(w.join("a"), "resolved").unwrap();
+    let plan = c
+        .git
+        .prepare_integration(r, w, &base, &files, &c.cancel)
+        .unwrap();
+    assert!(matches!(
+        c.git.apply_integration(plan, &c.cancel).unwrap(),
+        Integration::Integrated { .. }
+    ));
+    assert_eq!(disk::read(r.join("a")).unwrap(), b"resolved");
+    assert_eq!(disk::read(r.join("new")).unwrap(), b"first");
+    assert!(!r.join("b").exists());
+}
+
+#[test]
 fn conflict_and_retry() {
     let Some(c) = Case::new("conflict") else {
         return;
@@ -188,13 +236,17 @@ fn conflict_and_retry() {
     assert!(retry().is_err());
     disk::write(w.join("a"), "reworked\n").unwrap();
     disk::write(r.join("a"), "second\n").unwrap();
+    disk::write(r.join("another"), "new").unwrap();
     let second = retry().unwrap();
+    let lock = git_dir(w).unwrap().join("index.lock");
+    disk::write(&lock, "").unwrap();
     let worker = second.worker.commit.clone();
     let Integration::Conflicts { files, base } =
         c.git.apply_integration(second, &c.cancel).unwrap()
     else {
         panic!()
     };
+    disk::remove_file(lock).unwrap();
     sh(r, &["gc", "--prune=now"]);
     assert_eq!(
         sh(r, &["show", "refs/winc/snapshots/agent/test:a"]),

@@ -204,10 +204,7 @@ impl Session {
         if self.side {
             return Some(t!("agent-side-title").to_owned());
         }
-        self.name
-            .clone()
-            .or_else(|| self.agent_title.clone())
-            .or_else(|| self.first_question())
+        self.name.clone().or_else(|| self.default_title())
     }
 
     /// 用户改名；空的是改回第一个问题。有记录时一起改。
@@ -219,11 +216,27 @@ impl Session {
         }
     }
 
+    pub(super) fn default_title(&self) -> Option<String> {
+        self.links
+            .worker
+            .as_ref()
+            .map(|w| w.title.clone())
+            .or_else(|| self.agent_title.clone())
+            .or_else(|| self.first_question())
+    }
+
     /// 第一个问题的第一行；还没问过时为记录里的标题。
-    pub(super) fn first_question(&self) -> Option<String> {
+    fn first_question(&self) -> Option<String> {
         (self.entries.iter())
             .find(|e| e.kind == EntryKind::User)
-            .and_then(|e| e.text.lines().next())
+            .and_then(|e| {
+                // 指挥会话移除后，仍能从委派消息里取回任务标题。
+                let text = e
+                    .text
+                    .strip_prefix(super::lead::PREAMBLE)
+                    .map_or(e.text.as_str(), str::trim_start);
+                text.lines().next()
+            })
             .map(str::to_owned)
             .or_else(|| self.saved_title.clone())
             .filter(|t| !t.trim().is_empty())
@@ -532,7 +545,13 @@ impl Session {
             Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {
                 self.links.positions.clear();
                 self.flow.restore_history = false;
+                // 从记录并入时，冲突提示可能先于历史到达。
+                let notes = (self.links.worker.is_some() && self.no_talk())
+                    .then(|| std::mem::take(&mut self.entries));
                 self.restore(past);
+                if let Some(notes) = notes {
+                    self.entries.extend(notes);
+                }
                 effects.push(Effect::Follow);
             }
             Event::History(_) => {}

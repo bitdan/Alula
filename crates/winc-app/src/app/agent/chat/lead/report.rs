@@ -81,7 +81,7 @@ impl Worker {
                 self.id,
                 self.title,
                 self.outcome,
-                self.files.join(", "),
+                self.reported_files(),
                 self.left,
                 self.review()
             ),

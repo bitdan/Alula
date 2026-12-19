@@ -86,7 +86,8 @@ impl App {
             }
             let asking =
                 live.is_some_and(|r| r.state == crate::app::agent::tasks::TaskState::Asking);
-            let mut state = if live.is_some_and(|r| r.integrating) {
+            let integrating = live.is_some_and(|r| r.integrating);
+            let mut state = if integrating {
                 t!("agent-task-integrating")
             } else if asking {
                 t!("agent-tasks-asking")
@@ -130,7 +131,11 @@ impl App {
                     at,
                     title: w.title.clone(),
                     state,
-                    progress: w.state,
+                    progress: if integrating {
+                        Progress::Running
+                    } else {
+                        w.state
+                    },
                     asking,
                     since,
                     counts: [
