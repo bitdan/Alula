@@ -292,3 +292,27 @@ fn only_supported_backends_offer_fork() {
     }
     saved::use_file_for_test(None);
 }
+
+#[test]
+fn a_fork_of_a_leading_session_is_told_that_leading_is_off() {
+    use winc_agent::chat::{Input, LeadNote};
+    let (_dir, mut app) = setup();
+    let input = [Input::Text("继续".into())];
+    let plain = Saved::load().sessions.remove(0);
+    app.fork_record(&plain);
+    assert_eq!(app.agent.chat.lead_note(&input), None);
+    saved::edit(Backend::Claude, "original", |r| {
+        r.leads = true;
+        r.announced = true;
+    });
+    let leading = Saved::load().sessions.remove(0);
+    app.fork_record(&leading);
+    let chat = &mut app.agent.chat;
+    assert!(!chat.links.leads && chat.pending_fork().is_some());
+    assert_eq!(chat.restart_id(), None);
+    assert_eq!(chat.lead_note(&input), Some(LeadNote::Disabled));
+    chat.note_sent(LeadNote::Disabled);
+    assert_eq!(chat.lead_note(&input), None);
+    assert!(Saved::load().sessions[0].announced, "原会话不受影响");
+    saved::use_file_for_test(None);
+}

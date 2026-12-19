@@ -33,6 +33,10 @@ use winc_config::Json;
 
 mod context;
 mod history;
+mod host;
+#[cfg(test)]
+mod host_tests;
+pub(crate) use host::add_host_args;
 pub(crate) mod image;
 mod notes;
 mod requests;
@@ -40,8 +44,9 @@ mod requests;
 pub(crate) use history::past as history;
 
 use crate::chat::{
-    Approval, ApprovalKind, Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep,
-    Protocol, Question, QuestionItem, QuestionOption, Remember, SessionInfo, Settings, StepStatus,
+    Approval, ApprovalKind, Decision, Event, FileChange, Handled, Input, LeadNote, ModelInfo,
+    PlanStep, Protocol, Question, QuestionItem, QuestionOption, Remember, SessionInfo, Settings,
+    StepStatus,
 };
 
 /// `claude` 的参数。
@@ -98,6 +103,7 @@ const DETAIL_LIMIT: usize = 120;
 /// Claude Code 的协议状态。
 #[derive(Debug, Default)]
 pub(crate) struct Session {
+    host: host::Server,
     busy: bool,
     next_id: u64,
     usage: context::Requests,
@@ -191,9 +197,21 @@ fn answered(response: Option<&Json>, out: &mut Handled) {
 }
 
 impl Protocol for Session {
+    fn set_host_tools(&mut self, tools: Vec<crate::chat::HostTool>) {
+        self.host.tools = tools;
+    }
+
+    fn answer_tool(&mut self, id: &Json, result: Result<String, String>) -> Option<String> {
+        self.host.answer(id, result)
+    }
+
+    fn clear_tool_calls(&mut self) {
+        self.host.pending.clear();
+    }
+
     fn opening(&mut self, _cwd: &Path, _resume: Option<&str>) -> Vec<String> {
         // 会话建立的 `system/init` 随第一次提问到来；控制请求不用等它。
-        let request = Json::object([("subtype", Json::String("initialize".into()))]);
+        let request = self.host.initialize();
         vec![self.control_request(INIT_ID, request)]
     }
 
@@ -225,6 +243,10 @@ impl Protocol for Session {
     }
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {
+        self.ask_with_note(input, None)
+    }
+
+    fn ask_with_note(&mut self, input: Vec<Input>, note: Option<LeadNote>) -> Vec<String> {
         self.busy = true;
         self.interrupting = false;
         let mut content = Vec::new();
@@ -245,6 +267,12 @@ impl Protocol for Session {
             ("type", Json::String("text".into())),
             ("text", Json::String(text)),
         ]));
+        if let Some(note) = note {
+            content.push(Json::object([
+                ("type", Json::String("text".into())),
+                ("text", Json::String(note.text().into())),
+            ]));
+        }
         let message = Json::object([
             ("role", Json::String("user".into())),
             ("content", Json::Array(content)),
@@ -262,6 +290,7 @@ impl Protocol for Session {
         if !self.busy {
             return Vec::new();
         }
+        self.clear_tool_calls();
         self.interrupting = true;
         let request = Json::object([("subtype", Json::String("interrupt".into()))]);
         vec![self.control_request("", request)]
@@ -379,7 +408,7 @@ impl Protocol for Session {
                         let tool = self.tools.remove(id);
                         if let Some((name, input)) = tool {
                             // 批准还是要改，卡片和对话里已经有了。
-                            if name == requests::EXIT_PLAN {
+                            if name == requests::EXIT_PLAN || self.host.owns(&name) {
                                 continue;
                             }
                             if is_agent(&name) {
@@ -402,6 +431,7 @@ impl Protocol for Session {
             }
             "control_request" => self.control(&message, &mut out),
             "control_response" => self.control_answer(message.get("response"), &mut out),
+            // 后台子代理的工具调用可能跨过主回答的结束，这里不清。
             "result" => {
                 self.busy = false;
                 self.in_text = false;
@@ -532,6 +562,10 @@ impl Session {
     fn control(&mut self, message: &Json, out: &mut Handled) {
         let id = message.get("request_id").cloned().unwrap_or(Json::Null);
         let request = message.get("request").unwrap_or(&Json::Null);
+        if field(request, "subtype") == "mcp_message" && self.host.accepts(request) {
+            self.host.handle(id, request, self.interrupting, out);
+            return;
+        }
         if field(request, "subtype") == "elicitation" {
             self.elicit(&id, request, out);
             return;
@@ -547,6 +581,15 @@ impl Session {
         }
         let name = field(request, "tool_name");
         let input = request.get("input").cloned().unwrap_or(Json::Null);
+        if self.host.owns(name) {
+            // 全自动模式会跳过审批，应用统一在收到 HostToolCall 时确认。
+            let reply = Json::object([
+                ("behavior", Json::String("allow".into())),
+                ("updatedInput", input),
+            ]);
+            out.send.push(control_response(&id, Ok(reply)));
+            return;
+        }
         if name == "AskUserQuestion" {
             self.ask_user(id, input, out);
             return;
@@ -697,6 +740,42 @@ pub(crate) fn sessions(cwd: &Path) -> Vec<SessionInfo> {
     out
 }
 
+impl LeadNote {
+    /// 说明单独占最后一个文本块。读历史和换 Agent 时只去掉这两段原文。
+    fn text(self) -> &'static str {
+        match self {
+            Self::Enabled => {
+                "Note from Alula (not typed by the user): The user has switched on “Codex implements” \
+                for this session. Treat this as the user's explicit instruction to hand implementation to Codex \
+                for this and later requests, without asking again. Investigate and decide the scope yourself, \
+                then call mcp__alula__delegate instead of editing files, even for small changes. Edit files \
+                yourself only if the user asks you to in a message, or to fix a one-line leftover after review. \
+                Questions, explanations and reviews need no delegation. If the user declines a delegation, \
+                do not do the work yourself unless they ask you to."
+            }
+            Self::Disabled => {
+                "Note from Alula (not typed by the user): The user has switched off “Codex implements” \
+                for this session. Implement changes yourself as usual. The Alula delegation tools are gone."
+            }
+        }
+    }
+}
+
+/// Claude 的会话文件有时把相邻的文本块合成字符串。
+pub(crate) fn without_lead_note(text: &str) -> &str {
+    for note in [LeadNote::Enabled, LeadNote::Disabled] {
+        if let Some(prefix) = text.trim_end().strip_suffix(note.text()) {
+            if prefix.is_empty() {
+                return "";
+            }
+            if let Some(user) = prefix.strip_suffix('\n') {
+                return user.trim_end();
+            }
+        }
+    }
+    text
+}
+
 /// 会话文件里一条用户自己的提问的文字；工具结果、元数据、压缩后的摘要、打断的记号和命令输出
 /// （以 `<` 开头的）不算。
 fn user_text(message: &Json) -> Option<String> {
@@ -706,11 +785,12 @@ fn user_text(message: &Json) -> Option<String> {
     }
     let content = message.get("message").and_then(|m| m.get("content"))?;
     let text = match content {
-        Json::String(text) => text.clone(),
+        Json::String(text) => without_lead_note(text).to_owned(),
         Json::Array(parts) => parts
             .iter()
             .filter(|p| field(p, "type") == "text")
-            .map(|p| field(p, "text"))
+            .map(|p| without_lead_note(field(p, "text")))
+            .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join("\n"),
         _ => return None,

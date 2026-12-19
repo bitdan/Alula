@@ -41,7 +41,7 @@ pub fn not_found(error: &io::Error) -> Option<&NotFound> {
 /// # Errors
 ///
 /// 找不到时返回 [`io::ErrorKind::NotFound`]，里面是 [`NotFound`]。
-pub(crate) fn resolve(program: &str, custom: Option<&Path>) -> io::Result<PathBuf> {
+pub fn resolve(program: &str, custom: Option<&Path>) -> io::Result<PathBuf> {
     let found = match custom {
         Some(path) => path.is_file().then(|| path.to_path_buf()),
         None => search(
@@ -115,7 +115,7 @@ const ERROR_LINES: usize = 6;
 const ERROR_CHARS: usize = 1500;
 
 /// 程序 stderr 的最后几行。
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct ErrorTail {
     lines: std::collections::VecDeque<String>,
 }

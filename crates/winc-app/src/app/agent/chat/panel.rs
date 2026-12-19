@@ -10,6 +10,19 @@ use crate::field::TextField;
 /// 没发出去的内容：输入框和附件。
 pub(crate) type Draft = (TextField, Vec<Attachment>);
 
+/// 滚动只属于当前审批。
+#[derive(Debug, Clone)]
+pub(crate) struct DelegationScroll {
+    /// 审批编号。
+    pub id: winc_config::Json,
+    /// 整张卡片都接收滚轮。
+    pub card: Rect,
+    /// 正文滚动上限。
+    pub max: f32,
+    /// 正文距顶部的像素数。
+    pub offset: f32,
+}
+
 /// 聊天面板的显示状态。
 #[derive(Debug)]
 pub(crate) struct ChatView {
@@ -27,6 +40,8 @@ pub(crate) struct ChatView {
     pub input: TextField,
     /// 对话的滚动量（距顶部的逻辑像素）。
     pub scroll: f32,
+    /// 审批编号、卡片范围、滚动上限和当前位置。
+    pub delegation: Option<DelegationScroll>,
     /// 跟着最新的内容：对话滚到底部时为真。
     pub follow: bool,
     /// 上一帧画出的可点的地方。
@@ -78,6 +93,7 @@ impl Default for ChatView {
             right: true,
             input: TextField::multiline(),
             scroll: 0.0,
+            delegation: None,
             follow: true,
             hits: Vec::new(),
             cards: 0,
@@ -126,6 +142,7 @@ impl ChatView {
 
     /// 换了一段对话：收起属于上一段的列表和确认。
     pub(super) fn forget_conversation(&mut self) {
+        self.delegation = None;
         self.menu = None;
         self.strip = None;
         self.confirm_discard = false;

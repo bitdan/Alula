@@ -112,6 +112,11 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
         if shown.h <= 0.0 {
             continue;
         }
+        if let Line::Live(live) = &line
+            && live.row.state == TaskState::Running
+        {
+            app.watch_elapsed(live.row.since);
+        }
         let hovered = line.key().is_some() && shown.contains(mx, my);
         let mut row = RowPen {
             app,
@@ -157,6 +162,11 @@ struct RowPen<'a, 'f> {
 
 impl RowPen<'_, '_> {
     fn draw(&mut self, line: &Line) {
+        if matches!(line,Line::Live(l) if l.nested) || matches!(line,Line::Saved(s) if s.nested) {
+            self.clip.x += INDENT;
+            self.clip.w = (self.clip.w - INDENT).max(0.);
+        }
+
         let p = self.app.palette.clone();
         match line {
             Line::Asking(count) => {

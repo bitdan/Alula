@@ -174,6 +174,15 @@ fn counts(diff: &str) -> (usize, usize) {
 impl Session {
     /// 用完了一个别的工具。
     pub(super) fn step_done(&mut self, text: String, ok: bool, output: &str) {
+        if self.backend == winc_agent::chat::Backend::Claude
+            && ok
+            && matches!(
+                text.as_str(),
+                "mcp__alula__delegate" | "mcp__alula__follow_up"
+            )
+        {
+            return;
+        }
         let result = if ok {
             String::new()
         } else {

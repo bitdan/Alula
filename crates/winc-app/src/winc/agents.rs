@@ -49,6 +49,30 @@ impl Winc {
                 self.shared.agents.borrow_mut().drop_task(id);
             }
         }
+        let proxy = self.proxy.clone().map(|inner| super::WindowProxy {
+            to: super::Recipient::Active,
+            inner,
+        });
+        let program = |backend| {
+            self.windows
+                .first()
+                .and_then(|slot| slot.app.agent_program(backend))
+        };
+        let claude = program(winc_agent::chat::Backend::Claude);
+        let codex = program(winc_agent::chat::Backend::Codex);
+        let enabled = self.quitting.is_none()
+            && !self.left_screen
+            && self.windows.iter().any(|slot| slot.app.agent_wanted());
+        let notices = self.shared.agents.borrow_mut().settle_leads(
+            self.windows.iter_mut().map(|slot| &mut slot.app.agent.chat),
+            enabled,
+            proxy,
+            claude,
+            codex,
+        );
+        for notice in notices {
+            self.tell(NoticeKind::Warning, notice);
+        }
         let mut overview = Overview::default();
         for slot in &mut self.windows {
             slot.app.mark_agent_seen();
@@ -206,6 +230,7 @@ impl Winc {
 
     /// 退出：结束全部会话的进程。
     pub(super) fn stop_agents(&mut self) {
+        self.shared.agents.borrow_mut().set_quitting(true);
         self.shared.agents.borrow_mut().stop_all();
         for slot in &mut self.windows {
             slot.app.stop_agent_session();

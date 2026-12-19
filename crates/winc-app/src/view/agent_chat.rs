@@ -1,7 +1,7 @@
 //! 绘制右侧辅助栏的「Agent」聊天（状态和动作见 `crate::app::agent::chat`）。
 //!
-//! 从上到下：切换 Agent 和几个按钮的一行、对话、审批卡片、带上的选区、多行输入框。对话按面板
-//! 宽度折行，折好的行按段缓存（段改了或宽度变了才重折）。
+//! 从上到下：标题和指挥标记、对话（含任务卡片和可展开报告）、审批卡片（转交说明可滚动）、
+//! 带上的选区、多行输入框。对话按面板宽度折行，折好的行按段缓存（段改了或宽度变了才重折）。
 
 use cpui_render::{Color, Font, Frame, Rect};
 use winc_agent::chat::{Approval, ApprovalKind, Decision, Remember};
@@ -9,8 +9,9 @@ use winc_i18n::t;
 
 use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
 use super::ui_text_small;
+use crate::app::agent::chat::lead::{Progress, WorkCard};
 use crate::app::agent::chat::{
-    ChatHit, ChatMenu, Entry, EntryKind, MenuKind, approval_text, mode_label,
+    ChatHit, ChatMenu, DelegationScroll, Entry, EntryKind, MenuKind, approval_text, mode_label,
 };
 use crate::app::agent::tasks::SetupState;
 use crate::app::{App, Focus};
@@ -457,6 +458,12 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     // 审批卡片。
+    if !matches!(
+        app.agent.chat.approvals.front().map(|a| &a.what),
+        Some(ApprovalKind::Delegation { .. })
+    ) {
+        app.agent.view.delegation = None;
+    }
     if let Some(approval) = app.agent.chat.approvals.front().cloned() {
         bottom = draw_approval(app, frame, &approval, (area, bottom), &mut hits) - 6.0;
     }
@@ -604,6 +611,25 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         }
         hits.push((rect, hit));
         right = rect.x - 2.0;
+    }
+    if let Some(hit) = chat.lead_badge() {
+        let font = Font::ui(app.fonts.ui_small);
+        let label = if hit == ChatHit::Lead {
+            let full = t!("agent-lead-badge");
+            if right - bar.x - PAD - frame.measure(font, full) - 16. >= app.fonts.ui_small * 7. {
+                full
+            } else {
+                winc_agent::chat::Backend::Codex.name()
+            }
+        } else {
+            t!("agent-lead-back")
+        };
+        let w = (frame.measure(font, label) + 12.).min((right - bar.x - PAD).max(0.));
+        let rect = Rect::new(right - w, y, w, BUTTON_H);
+        frame.rounded(rect, 5., p.hover);
+        ui_text_small(frame, app, rect.x + 6., rect, label, p.accent, rect);
+        hits.push((rect, hit));
+        right = rect.x - 4.;
     }
     let title = chat
         .title()
@@ -966,7 +992,7 @@ fn hover_fill(app: &App, frame: &mut Frame<'_>, rect: Rect) {
 
 /// 审批卡片：要做的事、原因、差异的开头，右下角「允许」「拒绝」。返回卡片的上边。
 fn draw_approval(
-    app: &App,
+    app: &mut App,
     frame: &mut Frame<'_>,
     approval: &Approval,
     (area, bottom): (Rect, f32),
@@ -983,6 +1009,7 @@ fn draw_approval(
         ApprovalKind::Command { command, .. } => {
             t!("agent-chat-ask-command", command = command.as_str())
         }
+        ApprovalKind::Delegation { .. } => String::new(),
         _ => approval_text(what),
     };
     if more > 1 {
@@ -993,7 +1020,7 @@ fn draw_approval(
         ApprovalKind::Permissions { reason, .. }
         | ApprovalKind::Command { reason, .. }
         | ApprovalKind::Files { reason, .. } => reason.as_deref(),
-        ApprovalKind::Tool { .. } | ApprovalKind::Plan => None,
+        ApprovalKind::Delegation { .. } | ApprovalKind::Tool { .. } | ApprovalKind::Plan => None,
     };
     let mut detail = Vec::new();
     if let Some(reason) = reason {
@@ -1040,10 +1067,60 @@ fn draw_approval(
             right -= w + 6.0;
         }
     }
+    let mut title_lines = 0..0;
+    let mut warnings = usize::MAX;
+    let mut scrollable = false;
+    let mut task_height = 0.;
+    if let ApprovalKind::Delegation {
+        title,
+        text,
+        folder,
+        ..
+    } = what
+    {
+        lines.clear();
+        let new = approval.remember == Remember::Session;
+        let heading = if new {
+            t!("agent-lead-new")
+        } else {
+            t!("agent-lead-again")
+        };
+        wrap(frame, font, heading, width, &mut lines);
+        let start = lines.len();
+        wrap(frame, font.bold(), title, width, &mut lines);
+        title_lines = start..lines.len();
+        wrap(frame, font, folder, width, &mut lines);
+        wrap(frame, font, t!("agent-lead-auto"), width, &mut lines);
+        warnings = lines.len();
+        if !new {
+            wrap(
+                frame,
+                font,
+                app.agent.chat.rework_reason(&approval.id),
+                width,
+                &mut lines,
+            );
+        }
+        if app.delegation_dirty() {
+            wrap(frame, font, t!("agent-lead-dirty"), width, &mut lines);
+        }
+        wrap(frame, font, text, width, &mut detail);
+        // 长说明给上文留四成空间。小面板优先保留三行正文和全部按钮。
+        let room = bottom - area.y - BAR;
+        let fixed = bottom - by + 14. + lines.len() as f32 * SMALL_LINE + 2. * GAP;
+        let minimum = detail.len().min(3) as f32 * SMALL_LINE;
+        let budget = (room * 0.6 - fixed).max(minimum).min(room - GAP - fixed);
+        task_height = (budget / SMALL_LINE).floor().min(detail.len() as f32) * SMALL_LINE;
+        scrollable = task_height >= minimum;
+    }
     let mut text_h = (lines.len() + detail.len()) as f32 * SMALL_LINE;
     let buttons_h = bottom - by + 14.0;
     // 卡片顶部超出可见区域时，不能让用户只看见一部分权限就点允许。
-    if bottom - text_h - buttons_h < area.y + BAR {
+    if scrollable {
+        text_h = lines.len() as f32 * SMALL_LINE + task_height + 2. * GAP;
+    } else if matches!(what, ApprovalKind::Delegation { .. })
+        || bottom - text_h - buttons_h < area.y + BAR
+    {
         buttons.retain(|(_, d, _)| matches!(d, Decision::Deny | Decision::Cancel));
         lines.clear();
         detail.clear();
@@ -1062,14 +1139,69 @@ fn draw_approval(
     frame.rounded(card, 6.0, p.popup_bg);
     let mut y = card.y + 8.0;
     let x = card.x + 10.0;
-    for line in &lines {
-        frame.text(font, (x, baseline(y, SMALL_LINE)), line, p.text, card);
+    for (index, line) in lines.iter().enumerate() {
+        let (face, ink) = if !scrollable {
+            (font, p.text)
+        } else if index < title_lines.start {
+            (font, p.accent)
+        } else if title_lines.contains(&index) {
+            (font.bold(), p.text)
+        } else if index >= warnings {
+            (font, p.warning)
+        } else {
+            (font, p.text_muted)
+        };
+        frame.text(face, (x, baseline(y, SMALL_LINE)), line, ink, card);
         y += SMALL_LINE;
     }
-    for line in &detail {
-        let ink = diff_ink(p, line).unwrap_or(p.text_muted);
-        frame.text(font, (x, baseline(y, SMALL_LINE)), line, ink, card);
-        y += SMALL_LINE;
+    if scrollable {
+        frame.rect(Rect::new(x, y + GAP, width, 1.), p.separator);
+        y += 2. * GAP;
+        let body = Rect::new(x, y, width, task_height);
+        let total = detail.len() as f32 * SMALL_LINE;
+        let max = (total - body.h).max(0.);
+        let offset = app
+            .agent
+            .view
+            .delegation
+            .as_ref()
+            .filter(|d| d.id == approval.id)
+            .map_or(0., |d| d.offset.min(max));
+        app.agent.view.delegation = Some(DelegationScroll {
+            id: approval.id.clone(),
+            card,
+            max,
+            offset,
+        });
+        let first = (offset / SMALL_LINE) as usize;
+        for (i, line) in detail.iter().enumerate().skip(first) {
+            let top = y + i as f32 * SMALL_LINE - offset;
+            if top >= body.bottom() {
+                break;
+            }
+            frame.text(font, (x, baseline(top, SMALL_LINE)), line, p.text, body);
+        }
+        if max > 0. {
+            let h = (body.h * body.h / total).max(12.);
+            frame.rounded(
+                Rect::new(card.right() - 6., y + (body.h - h) * offset / max, 3., h),
+                1.5,
+                p.text_dim,
+            );
+        }
+    } else {
+        app.agent.view.delegation =
+            matches!(what, ApprovalKind::Delegation { .. }).then(|| DelegationScroll {
+                id: approval.id.clone(),
+                card,
+                max: 0.,
+                offset: 0.,
+            });
+        for line in &detail {
+            let ink = diff_ink(p, line).unwrap_or(p.text_muted);
+            frame.text(font, (x, baseline(y, SMALL_LINE)), line, ink, card);
+            y += SMALL_LINE;
+        }
     }
     for (label, decision, rect) in buttons {
         // 计划的第一种方式是推荐的。
@@ -1237,6 +1369,66 @@ fn diff_ink(p: &crate::theme::Palette, line: &str) -> Option<Color> {
     }
 }
 
+/// 文件数、返工数和活动各行随界面字号变化。
+fn work_line(app: &App) -> f32 {
+    (app.fonts.ui_small * 1.5).ceil()
+}
+
+/// 标题、进度、最近动作、文件和返工次数。操作按钮靠右。
+fn draw_work(
+    app: &App,
+    frame: &mut Frame<'_>,
+    card: &WorkCard,
+    rect: Rect,
+    area: Rect,
+    hits: &mut Vec<(Rect, ChatHit)>,
+) {
+    let p = &*app.palette;
+    frame.rounded(rect, 6., p.hover);
+    let font = Font::ui(app.fonts.ui_small);
+    let state = match card.progress {
+        Progress::Running if card.asking => p.warning,
+        Progress::Running => p.accent,
+        Progress::Quota => p.warning,
+        Progress::Failed => p.error,
+        Progress::Done | Progress::Interrupted => p.text_muted,
+    };
+    let line = work_line(app);
+    let mut y = rect.y + 6.;
+    for (text, face, ink) in [
+        (&card.title, font.bold(), p.text),
+        (&card.state, font, state),
+        (&card.last, font, p.text_muted),
+        (&card.counts, font, p.text_muted),
+    ] {
+        if text.is_empty() {
+            continue;
+        }
+        let label = ellipsize(frame, face, text, (rect.w - 16.).max(0.));
+        frame.text(face, (rect.x + 8., baseline(y, line)), &label, ink, rect);
+        y += line;
+    }
+    let button_h = line.max(BUTTON_H);
+    let mut right = rect.right() - 6.;
+    for (label, hit) in [
+        (t!("agent-lead-stop"), card.stop.map(ChatHit::StopWorker)),
+        (
+            t!("agent-task-menu-open"),
+            card.open.then_some(ChatHit::OpenWorker(card.id)),
+        ),
+    ] {
+        let Some(hit) = hit else { continue };
+        let w = frame.measure(font, label) + 16.;
+        let button = Rect::new(right - w, rect.bottom() - button_h - 5., w, button_h);
+        frame.rounded(button, 4., p.popup_bg);
+        ui_text_small(frame, app, button.x + 8., button, label, p.accent, rect);
+        if let Some(r) = visible(button, area) {
+            hits.push((r, hit));
+        }
+        right -= w + 5.;
+    }
+}
+
 /// 对话：滚到底时跟着新内容。
 fn draw_transcript(
     app: &mut App,
@@ -1252,7 +1444,8 @@ fn draw_transcript(
     let busy = app.agent.chat.busy();
     app.agent.view.runs.clear();
     app.agent.view.seen_refs.clear();
-    if app.agent.chat.entries.is_empty() {
+    let cards = app.work_cards();
+    if app.agent.chat.entries.is_empty() && cards.is_empty() {
         let text = t!("agent-chat-empty", agent = app.agent.chat.backend.name());
         let font = Font::ui(app.fonts.ui_small);
         let mut lines = Vec::new();
@@ -1289,7 +1482,26 @@ fn draw_transcript(
     let mut y = GAP;
     let mut next_fold = folds.iter().peekable();
     let mut hidden = 0..0;
+    let mut tasks = Vec::new();
+    let mut place = |index, y: &mut f32| {
+        for card in cards.iter().filter(|c| c.at == index) {
+            let line = work_line(app);
+            let rows = [&card.title, &card.state, &card.last, &card.counts]
+                .iter()
+                .filter(|s| !s.is_empty())
+                .count();
+            let buttons = if card.open || card.stop.is_some() {
+                line.max(BUTTON_H) + 4.
+            } else {
+                0.
+            };
+            let h = 12. + rows as f32 * line + buttons;
+            tasks.push((card, *y, h));
+            *y += h + GAP;
+        }
+    };
     for (i, entry) in entries.iter().enumerate() {
+        place(i, &mut y);
         if let Some(fold) = next_fold.next_if(|f| f.start == i) {
             summaries.push((fold, y));
             y += TOOL_H + GAP;
@@ -1316,6 +1528,7 @@ fn draw_transcript(
         blocks.push((i, y, h));
         y += h + GAP;
     }
+    place(entries.len(), &mut y);
     if busy {
         y += SMALL_LINE + GAP;
     }
@@ -1336,6 +1549,13 @@ fn draw_transcript(
 
     frame.within(area, |frame| {
         let small = Font::ui(app.fonts.ui_small);
+        for (card, top, h) in tasks {
+            let rect = Rect::new(area.x + PAD, area.y + top - scroll, width, h);
+            if visible(rect, area).is_some() {
+                app.watch_elapsed(card.since);
+                draw_work(app, frame, card, rect, area, hits);
+            }
+        }
         for &(fold, top) in &summaries {
             let y = area.y + top - scroll;
             if y + TOOL_H < area.y || y > area.bottom() {

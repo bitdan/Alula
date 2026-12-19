@@ -36,6 +36,15 @@ impl Session {
 
     /// 重启时，即使还没读到历史，也只续上分叉自己的编号。
     pub(in crate::app::agent) fn restart_id(&self) -> Option<&str> {
+        if !self.side
+            && (self.links.leads
+                || self.links.announced
+                || self.links.note_failed
+                || self.links.worker.is_some()
+                || self.links.last_task > 0)
+        {
+            return self.record_id();
+        }
         if self.side || (self.entries.is_empty() && self.flow.fork_source.is_none()) {
             return None;
         }
@@ -150,6 +159,9 @@ impl App {
         next.dir = source.dir;
         next.task = source.task;
         next.restore = Restore::Nothing;
+        // 分叉不指挥，历史里却可能有「交给 Codex」的说明，留着标记好补发关闭说明。
+        next.links.announced = (super::saved::Saved::load().sessions.iter())
+            .any(|r| r.backend == source.backend && r.session == source.id && r.announced);
         next.flow.fork_source = Some(source.id);
         if next.backend != source.backend {
             next.backend = source.backend;

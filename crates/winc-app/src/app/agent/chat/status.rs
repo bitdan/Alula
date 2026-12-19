@@ -108,7 +108,7 @@ impl Session {
     pub(super) fn restore(&mut self, past: Vec<Past>) {
         for item in past {
             match item {
-                Past::User(text) => self.push(EntryKind::User, text),
+                Past::User(text) => self.push_report_or_user(text),
                 Past::Proposal { text, actionable } => self.restore_proposal(text, actionable),
                 Past::Assistant(text) => {
                     self.push(EntryKind::Agent, text);

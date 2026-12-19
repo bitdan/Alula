@@ -179,3 +179,21 @@ fn carry_a_real_session() {
     let carried = carry(from, id, &cwd, to).unwrap();
     println!("CARRIED {} {}", carried.id, carried.path.display());
 }
+
+#[test]
+fn lead_note_stays_out_of_carried_messages() {
+    use crate::chat::{Input, LeadNote, Protocol};
+    let mut s = crate::claude::Session::default();
+    for note in [LeadNote::Enabled, LeadNote::Disabled] {
+        let sent = s.ask_with_note(vec![Input::Text("user text".into())], Some(note));
+        let mut items = Vec::new();
+        claude_line(&Json::parse(&sent[0]).unwrap(), &mut items);
+        assert_eq!(
+            items,
+            [Item::User {
+                text: "user text".into(),
+                images: vec![]
+            }]
+        );
+    }
+}

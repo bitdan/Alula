@@ -53,6 +53,8 @@ pub(crate) fn terminal_env(port: Option<u16>) -> Vec<(Vec<u8>, Vec<u8>)> {
 /// 本窗口的 Agent 接入状态。
 #[derive(Debug, Default)]
 pub(crate) struct AgentState {
+    /// 上一帧可见的用时下一次变化的时刻。
+    pub(in crate::app) elapsed_at: Option<std::time::Instant>,
     /// 运行中的服务；关闭时为 `None`。
     server: Option<Server>,
     /// 启动失败过：同样的条件下不再每帧重试，设置重新打开时再试。
@@ -158,6 +160,7 @@ impl App {
     /// 每帧绘制前：服务开着时推送选区的变化、发现已关掉的差异标签（视为拒绝）。
     pub(in crate::app) fn agent_tick(&mut self) {
         self.sync_agent_folder();
+        self.agent.elapsed_at = None;
         self.agent_chat_tick();
         if self.agent.server.is_none() {
             // 设置是在设置页以外改的（直接编辑配置文件）：开着的服务随之停下。

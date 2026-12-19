@@ -193,6 +193,16 @@ impl Session {
             Chat::start_read_only(backend, &self.dir, &settings, program, wake)
         } else if let Some(source) = self.pending_fork() {
             Chat::fork(backend, &self.dir, &settings, source, program, wake)
+        } else if self.can_lead() && self.links.leads {
+            Chat::start_with_tools(
+                backend,
+                &self.dir,
+                &settings,
+                resume,
+                program,
+                crate::app::agent::chat::lead::tools(),
+                wake,
+            )
         } else {
             Chat::start(backend, &self.dir, &settings, resume, program, wake)
         };
@@ -202,6 +212,7 @@ impl Session {
                 self.flow.failed = false;
                 self.login_required = false;
                 self.chat = Some(chat);
+                self.links.stopped = false;
                 Ok(())
             }
             Err(e) => {
@@ -231,6 +242,7 @@ impl App {
             && chat.pending_fork().is_none()
             && chat.task.is_none()
             && !chat.side
+            && chat.links.worker.is_none()
     }
 
     /// 选了「新工作树」，发出问题时建工作树（见本模块）。

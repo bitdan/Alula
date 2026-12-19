@@ -32,6 +32,7 @@ pub(super) fn clean_name(name: &str) -> Option<String> {
 pub(crate) struct Session {
     /// 在本进程里的编号：Agent 的事件靠它找到会话，停下再启动、换窗口都不变。
     pub id: u64,
+    pub(in crate::app::agent) links: super::lead::Links,
     /// 选中的 Agent。
     pub backend: Backend,
     /// 运行中的进程；还没提问或已退出时为 `None`。
@@ -109,6 +110,7 @@ impl Default for Session {
     fn default() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
+            links: Default::default(),
             id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             backend: Backend::Claude,
             chat: None,
@@ -267,6 +269,13 @@ impl Session {
 
     /// 结束当前会话（换 Agent、新对话、设置关掉）。
     pub(in crate::app::agent) fn stop(&mut self) {
+        if self.worker_running() && self.flow.opening {
+            self.flow.waiting.pop_front();
+        }
+        self.mark_interrupted();
+        self.end_worker("interrupted");
+        self.links.calls.clear();
+        self.links.reminded = false;
         self.finish_commands();
         self.flow.stop();
         for agent in &mut self.agents {
@@ -288,10 +297,17 @@ impl Session {
     /// 处理 Agent 的一个事件，返回要窗口做的事。
     pub(in crate::app::agent) fn apply(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = Vec::new();
+        self.worker_event(&event);
         self.touched = Some(Instant::now());
         match &event {
-            Event::TurnStarted => self.unseen = None,
+            Event::TurnStarted => {
+                self.links.stopped = false;
+                self.unseen = None;
+            }
             Event::TurnDone { status, error } => {
+                if self.backend == Backend::Claude && (status != "completed" || error.is_some()) {
+                    self.links.stopped = true;
+                }
                 self.unseen = match (status.as_str(), error) {
                     ("interrupted", _) => None,
                     (_, Some(_)) => Some(true),
@@ -342,13 +358,20 @@ impl Session {
                 // 不把问题发到别的会话里。
                 let talked = (self.entries.iter())
                     .any(|e| matches!(e.kind, EntryKind::User | EntryKind::Agent));
-                let stale = (self.session.is_none() && self.flow.auto_resume && !talked)
+                let stale = (self.links.worker.is_none()
+                    && self.session.is_none()
+                    && self.flow.auto_resume
+                    && !talked)
                     .then(|| self.flow.resume.take())
                     .flatten();
+                let paused = !self.flow.automatic();
                 self.stop();
                 if let Some(id) = stale {
                     self.flow.auto_resume = false;
-                    self.flow.deliver();
+                    self.links = Default::default();
+                    if !paused {
+                        self.flow.deliver();
+                    }
                     effects.push(Effect::Forget(self.backend, id));
                     self.push(EntryKind::Note, t!("agent-chat-resume-lost"));
                     effects.push(Effect::StartFresh);
@@ -384,14 +407,19 @@ impl Session {
             Event::Question(question) if self.side => self.skip_side_question(&question),
             Event::Question(question) => self.ask_user(question),
             Event::Resolved(id) => self.resolve_request(&id),
-            Event::Compaction(done) => self.push(
-                EntryKind::Note,
+            Event::Compaction(done) => {
                 if done {
-                    t!("agent-chat-compacted")
-                } else {
-                    t!("agent-chat-compacting")
-                },
-            ),
+                    self.links.reminded = false;
+                }
+                self.push(
+                    EntryKind::Note,
+                    if done {
+                        t!("agent-chat-compacted")
+                    } else {
+                        t!("agent-chat-compacting")
+                    },
+                );
+            }
             Event::Review { done, text } => {
                 let label = if done {
                     t!("agent-chat-review-ended")
@@ -416,6 +444,11 @@ impl Session {
                 EntryKind::Note,
                 t!("agent-chat-mcp-failed", server = server),
             ),
+            Event::HostToolCall {
+                id,
+                name,
+                arguments,
+            } => self.host_call(id, name, arguments),
             Event::ElicitationUnsupported => {
                 self.push(EntryKind::Note, t!("agent-chat-elicitation-unsupported"))
             }
@@ -497,6 +530,7 @@ impl Session {
             Event::Sessions(_) => {}
             // 对话还在时续上的会话：消息已经在对话里了。
             Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {
+                self.links.positions.clear();
                 self.flow.restore_history = false;
                 self.restore(past);
                 effects.push(Effect::Follow);
@@ -521,13 +555,16 @@ impl Session {
                 let old = (self.session.replace(id.clone()))
                     .or_else(|| self.flow.resume.clone())
                     .filter(|old| *old != id);
+                if self.backend == Backend::Claude {
+                    self.links.previous.extend(old.clone());
+                }
                 if old.is_some() {
                     self.context = None;
                 }
                 // 预先启动、还没问过问题的会话不记：Codex 要等第一个问题才把会话写进文件，
                 // 记下来以后续不上。问过以后这一轮结束时再记。
                 let asked = self.entries.iter().any(|e| e.kind == EntryKind::User);
-                if asked || old.is_some() {
+                if asked || old.is_some() || self.links.worker.is_some() || self.links.leads {
                     effects.push(Effect::Remember(old));
                 }
             }
@@ -542,12 +579,19 @@ impl Session {
                 self.limit_reached(&limit);
             }
             Event::Exited(error) => {
+                self.links.stopped = true;
                 self.flow.failed = self.flow.opening;
                 // 还没建立会话就退出了（例如要续上的会话已经不在）：忘掉记下的会话，免得每次打开
                 // 面板都续不上。
-                if self.session.is_none()
+                if self.links.worker.is_none()
+                    && !self.links.note_failed
+                    && self.session.is_none()
                     && let Some(id) = self.flow.resume.clone()
                 {
+                    if self.links.leads {
+                        self.links = Default::default();
+                        self.flow.resume = None;
+                    }
                     effects.push(Effect::Forget(self.backend, id));
                 }
                 let agent = self.backend.name();
@@ -601,6 +645,13 @@ impl Session {
             return;
         };
         self.cards_changed();
+        if matches!(
+            approval.what,
+            winc_agent::chat::ApprovalKind::Delegation { .. }
+        ) {
+            self.confirm_call(&approval.id, decision);
+            return;
+        }
         if !self
             .chat
             .as_ref()

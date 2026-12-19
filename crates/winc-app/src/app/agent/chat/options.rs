@@ -96,7 +96,9 @@ impl Session {
         let mut settings = (self.settings.get(&self.backend))
             .cloned()
             .unwrap_or_default();
-        if self.side {
+        if self.links.worker.is_some() {
+            settings.mode = Some("auto".into());
+        } else if self.side {
             // 用户平时可能选了「全自动」「只规划」：追问里都不用。
             settings.mode = Some("default".to_owned());
         }
@@ -110,6 +112,9 @@ impl Session {
     /// Agent 的权限模式变了（例如批准计划后离开规划模式）：选过的跟着变，返回选项是否变了。
     pub(super) fn mode_changed(&mut self, mode: String) -> bool {
         self.agent_mode = Some(mode.clone());
+        if self.links.worker.is_some() {
+            return false;
+        }
         let chosen = &mut self.settings_mut().mode;
         let changed = chosen.as_ref().is_some_and(|m| *m != mode);
         if changed {
@@ -371,7 +376,34 @@ impl App {
                     .collect();
                 (items, t!("agent-chat-no-efforts").to_owned())
             }
-            MenuKind::More => (chat.more_items(), String::new()),
+            MenuKind::More => {
+                let mut items = chat.more_items();
+                if chat.can_lead()
+                    && !chat.links.leads
+                    && let Some(item) = items.first_mut()
+                    && !item.disabled
+                {
+                    let codex = Backend::Codex;
+                    if winc_agent::launch::resolve(
+                        codex.program(),
+                        self.agent_program(codex).as_deref(),
+                    )
+                    .is_err()
+                    {
+                        item.disabled = true;
+                        item.detail = t!("agent-sessions-missing", program = codex.program());
+                    } else if matches!(
+                        self.agent.tasks.records.own(codex),
+                        Some(super::records::Own::Failed(
+                            std::io::ErrorKind::PermissionDenied
+                        ))
+                    ) {
+                        item.disabled = true;
+                        item.detail = t!("agent-sessions-login").into();
+                    }
+                }
+                (items, String::new())
+            }
             MenuKind::Add => (super::add::add_items(), String::new()),
             MenuKind::Place => (self.agent_place_items(), String::new()),
             MenuKind::Context => (Vec::new(), String::new()),
@@ -443,6 +475,9 @@ impl App {
                 return;
             }
             MenuKind::Mode => {
+                if chat.links.worker.is_some() {
+                    return;
+                }
                 let configured = chat.backend.supports(Capability::ConfiguredMode);
                 let modes = chat.backend.modes();
                 // Codex 的第一项是「按配置」。

@@ -10,8 +10,8 @@
 //! ⌄ app                               2
 //! ● 跑测试
 //!   Claude · 运行中
-//!   更新 README                   3 天前
-//!   Codex
+//!     更新 README                   3 天前
+//!     Codex
 //! › site                              1
 //! ● 查看构建结果
 //!   Claude · 已完成
@@ -85,6 +85,8 @@ pub(crate) struct LiveLine {
     pub row: TaskRow,
     /// 本窗口正在看它。
     pub current: bool,
+    /// 指挥会话在同一节里，缩进一层。
+    pub nested: bool,
     /// 点了在别的窗口打开。
     pub away: bool,
     /// 不在自己的项目下面时写上项目名。
@@ -99,11 +101,13 @@ pub(crate) struct SavedLine {
     /// 标题：名字、第一个问题，都没有时是「新会话」。
     pub title: String,
     pub current: bool,
+    /// 指挥会话在同一节里，缩进一层。
+    pub nested: bool,
     pub away: bool,
 }
 
 /// 认一行用的：列表变了以后键盘还停在同一段会话上。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum LineKey {
     Project(String),
     Live(u64),
@@ -263,6 +267,7 @@ impl App {
                 groups.of(&row.dir).live.push(LiveLine {
                     row,
                     current,
+                    nested: false,
                     away,
                     project: None,
                 });
@@ -279,6 +284,7 @@ impl App {
                 .cloned()
                 .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
             // 选中到下一次刷新总览之间也要高亮。
+            nested: false,
             current: chat.backend == record.backend && chat.record_id() == Some(&record.session),
             away: folder_key(Path::new(&record.dir)) != here,
             record: record.clone(),
@@ -347,6 +353,7 @@ impl App {
             };
             lines.push(Line::Empty(note));
         }
+        nest_workers(&mut lines);
         lines
     }
 
@@ -367,6 +374,45 @@ impl App {
             Some(Own::Failed(_)) => t!("agent-sessions-failed").to_owned(),
         };
         Line::Agent { backend, note }
+    }
+}
+
+/// 过滤、折叠和计数完成后，只在同一标题下面移动执行者。
+fn nest_workers(lines: &mut [Line]) {
+    for section in lines.split_mut(|l| !l.is_session()) {
+        let mut leads = std::collections::HashMap::new();
+        for (i, line) in section.iter().enumerate() {
+            let id = match line {
+                Line::Live(l) if l.row.backend == Backend::Claude => l.row.session.as_ref(),
+                Line::Saved(s) if s.record.backend == Backend::Claude => Some(&s.record.session),
+                _ => None,
+            };
+            if let Some(id) = id {
+                leads.insert(id.clone(), i);
+            }
+        }
+        if leads.is_empty() {
+            continue;
+        }
+        let mut order = std::collections::HashMap::new();
+        for (i, line) in section.iter_mut().enumerate() {
+            let parent = match line {
+                Line::Live(l) => l.row.worker.as_ref(),
+                Line::Saved(s) => s.record.worker.as_ref(),
+                _ => None,
+            }
+            .and_then(|w| leads.get(&w.lead))
+            .copied();
+            if parent.is_some() {
+                match line {
+                    Line::Live(l) => l.nested = true,
+                    Line::Saved(s) => s.nested = true,
+                    _ => {}
+                }
+            }
+            order.insert(line.key(), (parent.unwrap_or(i), parent.is_some()));
+        }
+        section.sort_by_cached_key(|line| order[&line.key()]);
     }
 }
 
@@ -457,7 +503,10 @@ impl super::TasksView {
                 group
                     .saved
                     .into_iter()
-                    .filter(|s| open || s.record.unread)
+                    .filter(|s| {
+                        open || s.record.unread
+                            || s.record.worker.as_ref().is_some_and(|w| w.failed())
+                    })
                     .map(Line::Saved),
             );
             if open && count == 0 {

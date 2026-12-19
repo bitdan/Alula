@@ -45,8 +45,9 @@ impl AgentHub {
             return false;
         }
         let mut changed = false;
-        for record in &mut saved.sessions {
-            if !record.expired(now, days, &self.overview.sessions) {
+        for i in 0..saved.sessions.len() {
+            let record = &saved.sessions[i];
+            if saved.protected(record) || !record.expired(now, days, &self.overview.sessions) {
                 continue;
             }
             let same = |s: &super::Session| {
@@ -62,7 +63,7 @@ impl AgentHub {
             for mut session in self.parked.extract_if(.., |s| same(s)) {
                 session.stop();
             }
-            record.archived = true;
+            saved.sessions[i].archived = true;
             changed = true;
         }
         if changed {
@@ -85,6 +86,9 @@ impl App {
     pub(crate) fn check_session_archive(&mut self) {
         let days = self.archive_days();
         let mut hub = self.link.shared.agents.borrow_mut();
+        if hub.archive_check.is_none() {
+            crate::app::agent::chat::lead::recover();
+        }
         if hub.archive_check.is_some_and(|(_, old)| old == days) {
             return;
         }
