@@ -69,6 +69,41 @@ impl Winc {
         if let Some(slot) = self.windows.first() {
             slot.app.prepare_parked_calls();
         }
+        let mut checks = crate::app::agent::chat::lead::Windows::default();
+        if !self.shared.agents.borrow().integrations.is_empty()
+            || self
+                .windows
+                .iter()
+                .any(|slot| slot.app.agent.chat.integrating())
+            || self
+                .shared
+                .agents
+                .borrow()
+                .parked()
+                .any(Session::integrating)
+        {
+            for slot in &self.windows {
+                checks.inspect(&slot.app);
+            }
+            let mut hub = self.shared.agents.borrow_mut();
+            for s in self
+                .windows
+                .iter_mut()
+                .map(|slot| &mut slot.app.agent.chat)
+                .chain(hub.parked_mut())
+            {
+                checks.advance(s, enabled, false);
+            }
+            for (id, cleanup) in std::mem::take(&mut hub.integrations) {
+                let mut live = self
+                    .windows
+                    .iter_mut()
+                    .map(|slot| &mut slot.app.agent.chat)
+                    .chain(hub.parked_mut())
+                    .collect::<Vec<_>>();
+                checks.request(&mut live, id, cleanup);
+            }
+        }
         let notices = self.shared.agents.borrow_mut().settle_leads(
             self.windows.iter_mut().map(|slot| &mut slot.app.agent.chat),
             enabled,
@@ -76,7 +111,27 @@ impl Winc {
             claude,
             codex,
         );
+        {
+            let mut hub = self.shared.agents.borrow_mut();
+            for s in self
+                .windows
+                .iter_mut()
+                .map(|slot| &mut slot.app.agent.chat)
+                .chain(hub.parked_mut())
+            {
+                checks.start(s);
+            }
+        }
+        for (kind, msg) in checks.notices.drain(..) {
+            self.tell(kind, msg);
+        }
+        if checks.refresh {
+            for slot in &mut self.windows {
+                slot.app.refresh_integration();
+            }
+        }
         if let Some(slot) = self.windows.first_mut() {
+            checks.dispatch(&mut slot.app);
             slot.app.start_delegated_trees(proxy);
         }
         for notice in notices {

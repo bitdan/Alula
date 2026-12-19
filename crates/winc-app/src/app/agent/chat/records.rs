@@ -328,6 +328,27 @@ impl App {
             .find(|r| r.backend == target.backend && r.session == target.session)
     }
 
+    /// 还没拿到 Codex 编号的任务只有指挥会话这一份记录。
+    pub(in crate::app::agent) fn can_remove_record(&self, record: &Record) -> bool {
+        let hub = self.link.shared.agents.borrow();
+        !record.pending_cleanup()
+            && !hub.overview().sessions.iter().any(|row| {
+                (row.integrating || row.worker.as_ref().is_some_and(|w| w.cleanup.is_some()))
+                    && (row.matches(record)
+                        || (record.backend == Backend::Claude
+                            && row.session.is_none()
+                            && row
+                                .worker
+                                .as_ref()
+                                .is_some_and(|w| w.lead == record.session)))
+            })
+            && !hub.parked().any(|s| {
+                s.backend == record.backend
+                    && s.record_id() == Some(&record.session)
+                    && s.integrating()
+            })
+    }
+
     /// 只有记录的会话的右键菜单。
     pub(in crate::app) fn agent_session_context_menu(
         &self,
@@ -352,8 +373,23 @@ impl App {
             item(CopyId),
             MenuEntry::Separator,
             item(Archive(!r.archived)),
-            item(Remove),
         ]);
+        if let Some(w) = r.worker.as_deref() {
+            let hub = self.link.shared.agents.borrow();
+            let live = hub.overview().sessions.iter().any(|row| row.matches(r));
+            menu.extend(w.integration_menu(!live));
+            if w.tree_root().is_some() {
+                menu.push(MenuEntry::Item(
+                    MenuCommand::AgentTask(crate::app::agent::tasks::TaskCommand::Remove),
+                    !w.running && self.can_remove_record(r),
+                ));
+                return menu;
+            }
+        }
+        menu.push(MenuEntry::Item(
+            MenuCommand::AgentSession(Remove),
+            self.can_remove_record(r),
+        ));
         menu
     }
 
@@ -363,10 +399,47 @@ impl App {
         command: MenuCommand,
         target: SessionTarget,
     ) {
-        let MenuCommand::AgentSession(command) = command else {
+        let Some(record) = self.saved_session(&target).cloned() else {
             return;
         };
-        let Some(record) = self.saved_session(&target).cloned() else {
+        let MenuCommand::AgentSession(command) = command else {
+            use crate::app::agent::tasks::TaskCommand;
+            if let MenuCommand::AgentTask(
+                action @ (TaskCommand::Integrate | TaskCommand::Cleanup | TaskCommand::Remove),
+            ) = command
+                && let Some(w) = record.worker.as_ref()
+                && !self
+                    .link
+                    .shared
+                    .agents
+                    .borrow()
+                    .overview()
+                    .sessions
+                    .iter()
+                    .any(|row| row.matches(&record))
+                && let Ok(s) = self.agent.chat.saved_worker(&w.lead, w.id)
+                && s.record_id() == Some(record.session.as_str())
+            {
+                let row = s.row(None);
+                let mut hub = self.link.shared.agents.borrow_mut();
+                if hub
+                    .parked()
+                    .any(|p| p.backend == s.backend && p.record_id() == s.record_id())
+                {
+                    return;
+                }
+                hub.hold(s);
+                if action == TaskCommand::Remove {
+                    drop(hub);
+                    if row.worker.as_ref().is_some_and(|w| w.tree_root().is_some()) {
+                        self.remove_agent_task(&row);
+                    }
+                } else {
+                    hub.integrations
+                        .push((row.id, action == TaskCommand::Cleanup));
+                }
+            }
+            self.request_redraw();
             return;
         };
         match command {
@@ -396,6 +469,9 @@ impl App {
             }
             // 只删这里的记录，Agent 自己的会话文件不动：在它自己的记录里还找得到。
             SessionCommand::Remove => {
+                if !self.can_remove_record(&record) {
+                    return;
+                }
                 saved::forget(target.backend, &target.session);
                 self.link
                     .shared

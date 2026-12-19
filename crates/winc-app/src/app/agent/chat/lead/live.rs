@@ -81,6 +81,10 @@ impl Run {
             }
             s.send_waiting();
         }
+        let mut checks = Windows::default();
+        for s in &mut self.sessions {
+            checks.advance(s, true, false);
+        }
         let mut added = vec![];
         let starts = std::cell::Cell::new(self.starts);
         settle(
@@ -102,10 +106,19 @@ impl Run {
             }
         }
         self.sessions.extend(added);
+        for s in &mut self.sessions {
+            checks.start(s);
+        }
+        if self.sessions.iter().any(Session::integrating) {
+            checks.dispatch(&mut App::for_test(Default::default(), Default::default()));
+        }
         for (i, s) in self.sessions.iter_mut().enumerate() {
             s.worker_exit_deadline(Instant::now());
             assert!(
-                (s.prep.is_some() || s.chat.is_some()) && !s.flow.failed,
+                (s.prep.is_some()
+                    || s.chat.is_some()
+                    || s.links.worker.as_ref().is_some_and(|w| w.integrated))
+                    && !s.flow.failed,
                 "session {i} exited"
             );
             assert!(
@@ -346,19 +359,31 @@ fn real_parallel_worktrees() {
     let mut run = start(&tmp, "note.txt", "base\n", true, 480);
     let repo = tmp.path().join("repo");
     super::tests::git_at(&repo, &["commit", "--allow-empty", "-qm", "base"]);
+    let head = super::tests::git_at(&repo, &["rev-parse", "HEAD"]);
     run.sessions[0].links.trusted = true;
-    run.ask("Call mcp__alula__delegate twice in this turn with place worktree. One worker creates a.txt containing alpha. The other creates b.txt containing beta. Only Codex may edit. End the turn immediately after acceptance. Review each automatic report without editing or polling.");
+    run.ask("Call mcp__alula__delegate twice in this turn with place worktree. One worker creates a.txt containing alpha. The other creates b.txt containing beta. Only Codex may edit. End the turn immediately after acceptance. Review each actual diff after its automatic report, then call mcp__alula__integrate for each task. Check both files in the original folder. Do not edit or poll.");
     run.wait("both worktree reports", 360, false, |r| {
-        r.reports() == 2 && !r.sessions[0].active()
+        r.reports() == 2
+            && !r.sessions[0].active()
+            && r.sessions[1..].iter().all(|s| {
+                s.links
+                    .worker
+                    .as_ref()
+                    .is_some_and(|w| w.integrated && w.cleanup.is_none())
+            })
     });
     assert_eq!(run.sessions.len(), 3);
-    assert_ne!(run.sessions[1].dir, run.sessions[2].dir);
+    assert_eq!(head, super::tests::git_at(&repo, &["rev-parse", "HEAD"]));
+    assert_eq!(
+        super::tests::git_at(&repo, &["worktree", "list", "--porcelain"])
+            .matches("worktree ")
+            .count(),
+        1
+    );
     for (file, word) in [("a.txt", "alpha"), ("b.txt", "beta")] {
-        assert!(!repo.join(file).exists());
-        assert!(
-            run.sessions[1..]
-                .iter()
-                .any(|s| std::fs::read_to_string(s.dir.join(file)).is_ok_and(|v| v.trim() == word))
+        assert_eq!(
+            std::fs::read_to_string(repo.join(file)).unwrap().trim(),
+            word
         );
     }
 }

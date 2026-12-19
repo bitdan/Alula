@@ -582,7 +582,12 @@ impl App {
         }
         let task = self.agent_wants_worktree();
         let preparing = self.agent.chat.prep.is_some();
-        if !task && !preparing && self.agent.chat.chat.is_none() && !self.start_agent_chat(None) {
+        if !task
+            && !preparing
+            && !self.agent.chat.links.blocked
+            && self.agent.chat.chat.is_none()
+            && !self.start_agent_chat(None)
+        {
             return;
         }
         let chat = &mut self.agent.chat;
@@ -625,7 +630,10 @@ impl App {
         {
             return false;
         }
-        if self.agent.chat.task.is_none() {
+        if self.agent.chat.links.blocked {
+            return false;
+        }
+        if self.agent.chat.task.is_none() && self.agent.chat.links.worker.is_none() {
             self.agent.chat.dir = self.agent_cwd();
         }
         let program = self.agent_program(self.agent.chat.backend);

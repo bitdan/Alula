@@ -86,12 +86,28 @@ impl App {
             }
             let asking =
                 live.is_some_and(|r| r.state == crate::app::agent::tasks::TaskState::Asking);
-            let mut state = if asking {
+            let mut state = if live.is_some_and(|r| r.integrating) {
+                t!("agent-task-integrating")
+            } else if asking {
                 t!("agent-tasks-asking")
             } else if live
                 .is_some_and(|r| r.state == crate::app::agent::tasks::TaskState::Preparing)
             {
                 t!("agent-tasks-preparing")
+            } else if w.running || w.state != Progress::Done {
+                w.state.label()
+            } else if w.cleanup.is_some() {
+                t!("agent-task-left")
+            } else if w.integrated {
+                t!("agent-task-integrated")
+            } else if w
+                .tree
+                .as_ref()
+                .is_some_and(|t| !t.conflicts.is_empty() && !t.reworked)
+            {
+                t!("agent-task-conflict")
+            } else if w.tree.is_some() {
+                t!("agent-task-to-integrate")
             } else {
                 w.state.label()
             }
@@ -118,6 +134,7 @@ impl App {
                     asking,
                     since,
                     counts: [
+                        w.tree.as_ref().map(|t| t.task.branch.clone()),
                         (!w.files.is_empty())
                             .then(|| t!("agent-lead-files", files = w.files.len())),
                         (w.used > 0).then(|| t!("agent-lead-reworks", used = w.used)),

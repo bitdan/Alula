@@ -141,7 +141,11 @@ impl App {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Tree {
-    root: PathBuf,
+    pub root: PathBuf,
+    pub target: Option<PathBuf>,
+    pub conflicts: Vec<PathBuf>,
+    /// 冲突后已完成一轮，仍保留文件名供并入时检查标记。
+    pub reworked: bool,
     pub dir: PathBuf,
     pub task: TaskInfo,
 }
@@ -150,6 +154,22 @@ impl Tree {
     pub(super) fn json(&self) -> Json {
         Json::object([
             ("root", Json::String(self.root.display().to_string())),
+            (
+                "target",
+                self.target
+                    .as_ref()
+                    .map_or(Json::Null, |p| Json::String(p.display().to_string())),
+            ),
+            (
+                "conflicts",
+                Json::Array(
+                    self.conflicts
+                        .iter()
+                        .map(|p| Json::String(p.display().to_string()))
+                        .collect(),
+                ),
+            ),
+            ("reworked", Json::Bool(self.reworked)),
             ("dir", Json::String(self.dir.display().to_string())),
             ("repo", Json::String(self.task.repo.display().to_string())),
             ("branch", Json::String(self.task.branch.clone())),
@@ -160,6 +180,18 @@ impl Tree {
         let text = |k: &str| j.get(k)?.as_str().map(str::to_owned);
         Some(Self {
             root: text("root")?.into(),
+            target: text("target").map(PathBuf::from),
+            reworked: j
+                .get("reworked")
+                .and_then(Json::as_bool)
+                .unwrap_or_default(),
+            conflicts: j
+                .get("conflicts")
+                .and_then(Json::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|p| p.as_str().map(PathBuf::from))
+                .collect(),
             dir: text("dir")?.into(),
             task: TaskInfo {
                 repo: text("repo")?.into(),
@@ -175,6 +207,12 @@ impl Worker {
         self.tree.as_ref().map(|t| t.root.as_path())
     }
     pub(super) fn review(&self) -> String {
+        if self.integrated {
+            return format!(
+                "\nIntegrated. Work continues in the lead's folder. Do not edit it while Codex works there.{}",
+                self.leftover()
+            );
+        }
         let Some(tree) = &self.tree else {
             return String::new();
         };
@@ -188,8 +226,23 @@ impl Worker {
                 "\nWorktree target: {folder}, branch: {branch}. Base unavailable. Do not edit this folder."
             );
         }
+        let state = if self.running {
+            "Wait for the report before reviewing.".to_owned()
+        } else if tree.conflicts.is_empty() {
+            "Call integrate after reviewing the diff.".to_owned()
+        } else if tree.reworked {
+            format!(
+                "Review the conflict resolution in {} and call integrate again.",
+                integrate::names(&tree.conflicts)
+            )
+        } else {
+            format!(
+                "Conflict files: {}. Use follow_up to resolve, then review and call integrate again.",
+                integrate::names(&tree.conflicts)
+            )
+        };
         format!(
-            "\nChanges are still in the worktree: {folder}. Branch: {branch}. Base: {base}. Do not edit this folder. Review with separate commands:\ncd \"{folder}\"\ngit status\ngit diff {base}"
+            "\n{state} Changes are still in the worktree: {folder}. Branch: {branch}. Base: {base}. Do not edit this folder. Review with separate commands:\ncd \"{folder}\"\ngit status\ngit diff {base}"
         )
     }
 }
@@ -247,6 +300,9 @@ impl Session {
         self.dir = root.join(&plan.subdir);
         self.task = Some(task.clone());
         self.links.worker.as_mut().unwrap().tree = Some(Tree {
+            target: Some(plan.root.clone()),
+            conflicts: Vec::new(),
+            reworked: false,
             root,
             task,
             dir: self.dir.clone(),
@@ -280,18 +336,18 @@ impl Session {
 impl AgentHub {
     /// 没拿到 Codex 编号就退出的工作树也能打开和移除，不自动发问。
     pub(in crate::app::agent) fn restore_unopened_trees(&mut self, session: &Session) {
-        for w in saved::Saved::load()
-            .sessions
-            .into_iter()
-            .flat_map(|r| r.unopened)
-        {
-            if let Some(root) = w.tree_root()
-                && local(root)
-                && git::is_repository(root)
-            {
-                let mut worker = session.unopened_worker(w);
-                worker.unseen = Some(true);
-                self.hold(worker);
+        for record in saved::Saved::load().sessions {
+            for w in record.unopened {
+                if w.cleanup.is_some() {
+                    self.hold(session.unopened_worker(w, &record.dir));
+                } else if w
+                    .tree_root()
+                    .is_some_and(|root| local(root) && git::is_repository(root))
+                {
+                    let mut worker = session.unopened_worker(w, &record.dir);
+                    worker.unseen = Some(true);
+                    self.hold(worker);
+                }
             }
         }
     }
