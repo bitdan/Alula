@@ -860,3 +860,11 @@ git-combined-next = 下一處更改
 git-combined-collapse-files = 摺疊所有檔案
 git-combined-expand-files = 展開所有檔案
 git-generate-prompt-failed = 無法訪問提交資訊提示詞：{ $error }
+
+git-snapshot-local = 快照只支援本機儲存庫，不支援 WSL
+git-snapshot-busy = 請先完成進行中的 Git 操作並解決衝突
+git-snapshot-invalid = 需要已有提交的儲存庫和有效的快照工作樹
+git-snapshot-changed = 檔案或分支已變更，請重新準備併入
+git-snapshot-occupied = 不能覆寫 { $path }
+git-snapshot-markers = 以下檔案仍有衝突標記：{ $path }
+git-snapshot-rollback = 無法還原檔案，備份在 { $path }

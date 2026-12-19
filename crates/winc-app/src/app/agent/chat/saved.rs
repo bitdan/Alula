@@ -369,6 +369,7 @@ impl Saved {
         while self.sessions.len() > LIMIT {
             let ordinary = |r: &Record| {
                 !self.protected(r)
+                    && !r.unopened.iter().any(|w| w.tree_root().is_some())
                     && !r.pinned
                     && r.task.is_none()
                     && !(backend == r.backend && source == Some(&r.session))
@@ -525,10 +526,21 @@ pub(super) fn import(record: &Record) {
 pub(in crate::app::agent) fn forget_dir(dir: &Path) {
     let mut saved = Saved::load();
     let before = saved.sessions.len();
-    saved
-        .sessions
-        .retain(|r| !winc_editor::same_folder(Path::new(&r.dir), dir));
-    if before != saved.sessions.len() {
+    let removed = |w: &super::lead::Worker| {
+        w.tree_root()
+            .is_some_and(|root| winc_editor::same_folder(root, dir))
+    };
+    let mut changed = false;
+    for r in &mut saved.sessions {
+        let n = r.unopened.len();
+        r.unopened.retain(|w| !removed(w));
+        changed |= n != r.unopened.len();
+    }
+    saved.sessions.retain(|r| {
+        !winc_editor::same_folder(Path::new(&r.dir), dir)
+            && !r.worker.as_deref().is_some_and(removed)
+    });
+    if changed || before != saved.sessions.len() {
         saved.store();
     }
 }

@@ -10,7 +10,7 @@ use crate::chat::{Event, Handled, HostTool};
 
 const SERVER: &str = "alula";
 
-pub(crate) fn add_host_args(args: &mut Vec<&str>, tools: &[HostTool]) {
+pub(crate) fn add_host_args<'a>(args: &mut Vec<&'a str>, tools: &[HostTool], dir: Option<&'a str>) {
     static CONFIG: LazyLock<String> = LazyLock::new(|| {
         let server = Json::object([
             ("type", Json::String("sdk".into())),
@@ -19,6 +19,9 @@ pub(crate) fn add_host_args(args: &mut Vec<&str>, tools: &[HostTool]) {
         Json::object([("mcpServers", Json::object([(SERVER, server)]))]).compact()
     });
     if !tools.is_empty() {
+        if let Some(dir) = dir {
+            args.extend(["--add-dir", dir]);
+        }
         args.extend(["--mcp-config", CONFIG.as_str()]);
     }
 }

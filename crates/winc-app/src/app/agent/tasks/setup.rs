@@ -28,6 +28,7 @@ const BLOCK: &str = "agent-setup";
 /// 后台准备工作树的进展。
 #[derive(Debug)]
 pub(crate) enum Step {
+    Snapshot(String, String, PathBuf),
     /// 工作树建好了，附带要告诉用户的话（复制了几个文件，可能为空）。
     Made(String),
     /// 开始运行准备命令。
@@ -101,6 +102,9 @@ impl Session {
     /// 准备命令在运行，或者停在它上面。
     pub(crate) fn setup_state(&self) -> Option<SetupState> {
         let prep = self.prep.as_ref()?;
+        if prep.stopping {
+            return None;
+        }
         if prep.stuck {
             Some(SetupState::Stuck)
         } else {
@@ -111,7 +115,33 @@ impl Session {
     /// 准备的一步做完了；返回 `None` 时接着看下一步。
     pub(super) fn prep_step(&mut self, step: Step) -> Option<Prepared> {
         let prep = self.prep.as_mut()?;
+        if prep.stopping {
+            match step {
+                Step::Snapshot(branch, base, dir) => self.snapshot_ready(branch, base, dir),
+                Step::Command(_) | Step::Made(_) | Step::Output(_) => {}
+                Step::Done(_) | Step::Ready | Step::Failed(_) => {
+                    let prep = self.prep.take()?;
+                    if let (Some(command), Step::Done(outcome)) = (prep.command, step) {
+                        self.apply(Event::ToolActivity {
+                            id: BLOCK.into(),
+                            action: ToolAction::Command(command),
+                            outcome: Some(outcome),
+                        });
+                    }
+                    if self.task.as_ref().is_some_and(|t| t.base.is_empty()) {
+                        self.clear_unmade_tree();
+                        self.persist_worker();
+                    }
+                    return Some(Prepared::Ready);
+                }
+            }
+            return None;
+        }
         match step {
+            Step::Snapshot(branch, base, dir) => {
+                self.snapshot_ready(branch, base, dir);
+                None
+            }
             Step::Made(summary) => {
                 prep.made = true;
                 let dir = self.dir.display().to_string();
@@ -153,27 +183,49 @@ impl Session {
                 }
                 self.push(EntryKind::Error, t!("agent-task-setup-failed"));
                 self.unseen = Some(true);
+                self.end_worker("setup command failed; waiting for the user to retry or skip");
                 Some(Prepared::Stuck)
             }
             Step::Ready => Some(self.start_prepared()),
             Step::Failed(error) => {
                 let prep = self.prep.take()?;
+                self.clear_unmade_tree();
+                let reason = if error == t!("git-snapshot-invalid") {
+                    "a Git repository with at least one commit is required"
+                } else if error == t!("git-snapshot-busy") {
+                    "a merge, rebase or another Git operation is in progress"
+                } else if error == t!("agent-lead-git-version") {
+                    "Git 2.40 or later is required"
+                } else {
+                    &error
+                };
+                self.end_worker(&format!(
+                    "worktree preparation failed: {reason}. You can use here."
+                ));
                 self.push(EntryKind::Error, t!("agent-task-failed", error = error));
                 self.flow.drop_waiting();
                 self.task = None;
                 self.saved_title = None;
                 self.unseen = Some(true);
-                Some(Prepared::Failed(prep.prompt))
+                if self.links.worker.is_some() {
+                    Some(Prepared::Ready)
+                } else {
+                    Some(Prepared::Failed(prep.prompt))
+                }
             }
         }
     }
 
     /// 工作树准备好了：启动 Agent，排着的问题发出去。
     fn start_prepared(&mut self) -> Prepared {
-        if let Some(prep) = self.prep.take()
-            && self.launch(prep.wake, prep.program, None).is_ok()
-        {
-            self.send_waiting();
+        if let Some(prep) = self.prep.take() {
+            self.begin_worker();
+            if self.launch(prep.wake, prep.program, None).is_ok() {
+                self.send_waiting();
+            } else if self.worker_running() {
+                self.flow.drop_waiting();
+                self.end_worker("failed to start");
+            }
         }
         Prepared::Ready
     }
@@ -247,8 +299,20 @@ impl App {
         self.agent.view.skip_setup = false;
     }
 
+    fn setup_blocked(&mut self) -> bool {
+        if self.agent.chat.links.blocked && self.agent.chat.setup_state() == Some(SetupState::Stuck)
+        {
+            self.flash(t!("agent-lead-wait"));
+            return true;
+        }
+        false
+    }
+
     /// 再运行一次失败的准备命令，用 `.winc/run.json` 里现在的内容；已经删掉它时直接启动 Agent。
     pub(in crate::app::agent) fn retry_agent_setup(&mut self) {
+        if self.setup_blocked() {
+            return;
+        }
         let chat = &self.agent.chat;
         if chat.setup_state() != Some(SetupState::Stuck) {
             return;
@@ -262,7 +326,7 @@ impl App {
         let setup = (!self.agent.view.skip_setup)
             .then(|| self.approved_agent_setup(&repo))
             .flatten();
-        let (Some(setup), Some(proxy)) = (setup, self.link.proxy.clone()) else {
+        let Some(setup) = setup else {
             self.skip_agent_setup();
             return;
         };
@@ -277,10 +341,22 @@ impl App {
         // 先算开始了，按钮不等后台送来第一步。
         prep.command = Some(setup.line());
         let cancel = prep.stop.0.clone();
-        let (id, dir) = (chat.id, chat.dir.clone());
+        chat.begin_worker();
+        let dir = chat
+            .links
+            .worker
+            .as_ref()
+            .and_then(|w| w.tree_root())
+            .unwrap_or(&chat.dir)
+            .to_owned();
+        let id = chat.id;
         chat.unseen = None;
         self.agent.view.follow = true;
-        let send = sending(sender, wake_session(proxy, id));
+        let wake = match self.link.proxy.clone() {
+            Some(proxy) => wake_session(proxy, id),
+            None => Box::new(|| {}),
+        };
+        let send = sending(sender, wake);
         let shell = self.format.formatter.shell().clone();
         self.spawn_blocking_then(UserEvent::AgentSession(id), move || {
             run_setup(&shell, &setup, &dir, &cancel, send);
@@ -289,6 +365,9 @@ impl App {
 
     /// 不等准备命令，启动 Agent。
     pub(in crate::app::agent) fn skip_agent_setup(&mut self) {
+        if self.setup_blocked() {
+            return;
+        }
         self.agent.chat.skip_setup();
         self.agent.view.follow = true;
         self.request_redraw();

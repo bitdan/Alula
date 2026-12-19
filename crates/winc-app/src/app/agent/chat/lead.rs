@@ -18,6 +18,9 @@ use crate::app::agent::tasks::wake_session;
 use crate::winc::WindowProxy;
 
 mod cards;
+mod place;
+pub(in crate::app::agent) use place::Plan;
+use place::Tree;
 #[cfg(test)]
 mod live;
 pub(super) mod report;
@@ -59,6 +62,9 @@ pub(in crate::app::agent) struct Links {
     pub(super) calls: Vec<Call>,
     /// 用户允许本次会话直接派新任务，不跨重启、不适用于返工。
     trusted: bool,
+    pub(in crate::app::agent) parent: Option<PathBuf>,
+    plan: Option<Result<Plan, String>>,
+    pending: Option<Plan>,
     round: Option<Round>,
     reports: Vec<(String, String, String)>,
     notice: Option<String>,
@@ -70,6 +76,9 @@ pub(in crate::app::agent) struct Links {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app::agent) struct Worker {
     pub lead: String,
+    tree: Option<Tree>,
+    /// 建树失败或取消，不能按当前目录的任务续聊。
+    pub tree_failed: bool,
     pub(super) id: u32,
     title: String,
     used: u32,
@@ -93,6 +102,8 @@ pub(super) fn number(j: &Json, k: &str) -> Option<u32> {
 impl Worker {
     pub(super) fn json(&self) -> Json {
         Json::object([
+            ("treeFailed", Json::Bool(self.tree_failed)),
+            ("tree", self.tree.as_ref().map_or(Json::Null, Tree::json)),
             ("lead", Json::String(self.lead.clone())),
             ("id", Json::Number(self.id.into())),
             ("title", Json::String(self.title.clone())),
@@ -124,6 +135,11 @@ impl Worker {
             Progress::parse(text("state").as_deref().unwrap_or_default())
         };
         Some(Self {
+            tree_failed: j
+                .get("treeFailed")
+                .and_then(Json::as_bool)
+                .unwrap_or_default(),
+            tree: j.get("tree").and_then(Tree::parse),
             lead: text("lead")?,
             id: number(j, "id").filter(|n| *n > 0)?,
             title: text("title")?,
@@ -156,13 +172,14 @@ impl Worker {
             &self.outcome
         };
         format!(
-            "Task {} ({}): {state}. {}. Files: {}. Reworks used: {}, left: {}.",
+            "Task {} ({}): {state}. {}. Files: {}. Reworks used: {}, left: {}.{}",
             self.id,
             self.title,
             self.last,
             self.files.join(", "),
             self.used,
-            self.left
+            self.left,
+            self.review()
         )
     }
 }
@@ -229,6 +246,7 @@ pub(super) struct Call {
     /// 这次确认是因为上轮中断。
     interrupted: bool,
     consent: Option<Decision>,
+    setup: Option<winc_config::RunConfig>,
 }
 
 impl App {
@@ -343,6 +361,7 @@ impl Session {
             waiting: false,
             interrupted: false,
             consent: None,
+            setup: None,
         });
     }
 
@@ -377,6 +396,7 @@ impl Session {
         title: String,
         text: String,
         interrupted: Option<bool>,
+        destination: Option<&std::path::Path>,
     ) {
         let (remember, decisions) = if interrupted.is_none() {
             (
@@ -393,7 +413,8 @@ impl Session {
             what: ApprovalKind::Delegation {
                 title,
                 text,
-                folder: self.dir.display().to_string(),
+                worktree: destination.is_some(),
+                folder: destination.unwrap_or(&self.dir).display().to_string(),
                 mode: "auto".into(),
             },
             remember,
@@ -407,12 +428,20 @@ impl Session {
 const PREAMBLE: &str = "You are carrying out a task given by another agent acting for the user. Work only in this folder. Do not commit, push, switch branches, stash or reset. End with a report covering changes by file, decisions, exact check results, and anything not done or not verified.";
 
 impl Session {
+    fn unopened_worker(&self, w: Worker) -> Session {
+        let mut s = self.new_worker();
+        s.saved_title = Some(w.title.clone());
+        if let Some(tree) = &w.tree {
+            s.dir = tree.dir.clone();
+            s.task = Some(tree.task.clone());
+        }
+        s.links.worker = Some(Box::new(w));
+        s
+    }
+
     /// 只有返工真正开始后才把按记录恢复的执行者放回后台。
     fn saved_worker(&self, owner: &str, id: u32) -> Result<Session, String> {
         for record in saved::Saved::load().sessions {
-            if !winc_editor::same_folder(&self.dir, std::path::Path::new(&record.dir)) {
-                continue;
-            }
             if record
                 .worker
                 .as_ref()
@@ -420,6 +449,8 @@ impl Session {
             {
                 let mut s = self.new_worker();
                 s.restore_links(&record);
+                s.dir = record.dir.into();
+                s.task = record.task;
                 s.name = record.name;
                 s.saved_title = Some(record.title);
                 s.flow.resume = Some(record.session);
@@ -429,19 +460,21 @@ impl Session {
                 && record.session == owner
                 && let Some(w) = record.unopened.into_iter().find(|w| w.id == id)
             {
-                let mut s = self.new_worker();
-                s.saved_title = Some(w.title.clone());
-                s.links.worker = Some(Box::new(w));
-                return Ok(s);
+                return Ok(self.unopened_worker(w));
             }
         }
         Err("Unknown task number for this session".into())
     }
 
     /// 先写回编号。审批期间调用可能已经被撤回，写入失败时不能动执行者。
-    fn accept(&mut self, call: &Call, id: u32) -> bool {
+    fn accept(&mut self, call: &Call, id: u32, tree: bool) -> bool {
+        let wait = if tree {
+            "Do not poll."
+        } else {
+            "Do not poll or edit files in this folder until then."
+        };
         let reply = format!(
-            "Task {id} accepted. End the turn or keep talking to the user. The result arrives as a message. Do not poll or edit files in this folder until then."
+            "Task {id} accepted. End the turn or keep talking to the user. The result arrives as a message. {wait}"
         );
         self.answer(&call.id, Ok(reply))
     }
@@ -468,9 +501,10 @@ impl Session {
     fn delegate(
         &mut self,
         owner: String,
-        call: Call,
+        mut call: Call,
         title: String,
         task: String,
+        plan: Option<Plan>,
         start: &impl Fn(&mut Session) -> bool,
     ) -> Result<Option<Session>, String> {
         let id = self
@@ -478,11 +512,26 @@ impl Session {
             .last_task
             .checked_add(1)
             .ok_or("No task numbers left")?;
-        if !self.links.trusted && call.consent.is_none() {
-            self.ask_delegate(call, title, task, None);
+        let setup = plan.as_ref().and_then(|p| p.unapproved());
+        if call.consent.is_none() && (!self.links.trusted || setup.is_some())
+            || setup.is_some() && call.setup.as_ref() != setup
+        {
+            call.setup = setup.cloned();
+            call.consent = None;
+            let text = match plan.as_ref().and_then(|p| p.detail.as_ref()) {
+                Some(detail) => format!("{detail}\n\n{task}"),
+                None => task,
+            };
+            self.ask_delegate(
+                call,
+                title,
+                text,
+                None,
+                plan.as_ref().map(|p| p.parent.as_path()),
+            );
             return Ok(None);
         }
-        if !self.accept(&call, id) {
+        if !self.accept(&call, id, plan.is_some()) {
             return Ok(None);
         }
         self.links.trusted |= call.consent == Some(Decision::AllowAndRemember);
@@ -493,6 +542,8 @@ impl Session {
         s.saved_title = Some(title.clone());
         s.links.worker = Some(Box::new(Worker {
             lead: owner,
+            tree: None,
+            tree_failed: false,
             id,
             title: title.clone(),
             used: 0,
@@ -505,7 +556,11 @@ impl Session {
             last: String::new(),
         }));
         let input = format!("{PREAMBLE}\n\n{title}\n\n{task}");
-        s.launch_work(title, input, start);
+        if let Some(plan) = plan {
+            s.reserve_tree(plan, title, input);
+        } else {
+            s.launch_work(title, input, start);
+        }
         Ok(Some(s))
     }
 
@@ -521,10 +576,16 @@ impl Session {
         }
         let w = s.links.worker.as_mut().ok_or("Unknown task")?;
         if (w.interrupted || w.left == 0) && call.consent.is_none() {
-            self.ask_delegate(call, w.title.clone(), message, Some(w.interrupted));
+            self.ask_delegate(
+                call,
+                w.title.clone(),
+                message,
+                Some(w.interrupted),
+                w.tree.as_ref().map(|_| s.dir.as_path()),
+            );
             return Ok(false);
         }
-        if !self.accept(&call, w.id) {
+        if !self.accept(&call, w.id, w.tree.is_some()) {
             return Ok(false);
         }
         w.used = w.used.saturating_add(1);
@@ -550,18 +611,47 @@ fn handle(
         return Err("The user declined. Do not retry unchanged.".into());
     }
     let request = call.request()?;
-    if matches!(request, Request::Delegate { .. } | Request::FollowUp { .. })
-        && others
-            .iter()
-            .map(|s| &**s)
-            .chain(added.iter())
-            .any(|s| s.worker_running() && winc_editor::same_folder(&lead.dir, &s.dir))
-    {
-        return Err("A Codex task is already running in this folder".into());
-    }
+    let running: Vec<_> = others
+        .iter()
+        .map(|s| &**s)
+        .chain(added.iter())
+        .filter(|s| s.worker_running())
+        .map(|s| (s.dir.clone(), s.in_tree()))
+        .collect();
+    let check = |dir: Option<&std::path::Path>, tree: bool| -> Result<(), String> {
+        if tree && running.iter().filter(|(_, tree)| *tree).count() >= 3 {
+            return Err(
+                "Three worktree tasks are active. Wait for a report before delegating again."
+                    .into(),
+            );
+        }
+        if dir.is_some_and(|dir| {
+            running
+                .iter()
+                .any(|(d, _)| winc_editor::same_folder(d, dir))
+        }) {
+            return Err("A Codex task is already running in this folder".into());
+        }
+        Ok(())
+    };
     let id = match request {
-        Request::Delegate { title, task } => {
-            added.extend(lead.delegate(owner, call, title, task, start)?);
+        Request::Delegate {
+            title,
+            task,
+            worktree,
+        } => {
+            check((!worktree).then_some(lead.dir.as_path()), worktree)?;
+            let plan = if worktree {
+                Some(
+                    lead.links
+                        .plan
+                        .clone()
+                        .ok_or("Worktree unavailable. Use here.")??,
+                )
+            } else {
+                None
+            };
+            added.extend(lead.delegate(owner, call, title, task, plan, start)?);
             return Ok(());
         }
         Request::FollowUp { id, .. } | Request::Status(id) | Request::Stop(id) => id,
@@ -582,6 +672,8 @@ fn handle(
         None => restored.insert(lead.saved_worker(&owner, id)?),
     };
     if let Request::FollowUp { message, .. } = request {
+        s.check_tree()?;
+        check(Some(&s.dir), s.in_tree())?;
         if lead.follow_up(call, s, message, start)? {
             added.extend(restored);
         }
@@ -715,21 +807,24 @@ fn settle(
         if let Some(w) = &s.links.worker
             && w.running
         {
-            running.push((s.id, s.dir.clone(), w.lead.clone()));
+            running.push((s.id, s.dir.clone(), w.lead.clone(), s.in_tree()));
         }
     }
     for s in &mut *live {
         if s.links.worker.is_some() {
             let blocked = running
                 .iter()
-                .any(|(id, dir, _)| *id != s.id && winc_editor::same_folder(dir, &s.dir));
+                .any(|(id, dir, _, _)| *id != s.id && winc_editor::same_folder(dir, &s.dir))
+                || (s.in_tree()
+                    && !s.worker_running()
+                    && running.iter().filter(|r| r.3).count() >= 3);
             if enabled
                 && std::mem::replace(&mut s.links.blocked, blocked)
                 && !blocked
                 && s.send_waiting()
                 && let Some(w) = &s.links.worker
             {
-                running.push((s.id, s.dir.clone(), w.lead.clone()));
+                running.push((s.id, s.dir.clone(), w.lead.clone(), s.in_tree()));
             }
         }
     }
@@ -737,7 +832,7 @@ fn settle(
         if s.backend == Backend::Claude {
             s.links.unfinished = running
                 .iter()
-                .any(|(_, _, owner)| Some(owner.as_str()) == s.record_id());
+                .any(|(_, _, owner, _)| Some(owner.as_str()) == s.record_id());
         }
     }
     for (owner, shown, body) in reports {

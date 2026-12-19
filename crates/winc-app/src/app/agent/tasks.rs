@@ -346,6 +346,16 @@ impl Session {
     /// 停下正在回答的这一轮，排着的问题先不发。
     pub(crate) fn interrupt_turn(&mut self) {
         self.mark_interrupted();
+        if self.worker_running()
+            && let Some(prep) = &mut self.prep
+        {
+            prep.stopping = true;
+            prep.stop.0.cancel();
+            self.push(EntryKind::Note, t!("agent-chat-interrupted"));
+            self.flow.drop_waiting();
+            self.end_worker("interrupted during preparation");
+            return;
+        }
         if self.worker_running() && self.flow.opening {
             self.stop();
             self.flow.drop_waiting();
@@ -821,7 +831,9 @@ mod setup;
 pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
-pub(crate) use new::{Prep, Prepared, TaskInfo, wake_session};
+pub(crate) use new::{Prep, Prepared, TaskInfo, branch_name, wake_session};
+#[cfg(test)]
+pub(in crate::app::agent) use setup::Step;
 pub(crate) use setup::{SetupAnswer, SetupState};
 
 #[cfg(test)]

@@ -25,9 +25,9 @@ const POWERSHELL_UTF8: &str = "[Console]::OutputEncoding=[Text.UTF8Encoding]::ne
 /// 用户同意过的准备命令。
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::app) struct AgentSetup {
-    config: RunConfig,
+    pub(in crate::app) config: RunConfig,
     /// 设置里的终端 shell。
-    shell: Option<String>,
+    pub(in crate::app) shell: Option<String>,
 }
 
 impl AgentSetup {
