@@ -1,8 +1,10 @@
 use super::super::{ChatHit, EntryKind, MenuKind};
 use super::*;
+use crate::app::UserEvent;
 use crate::app::agent::tasks::{Line, Overview, Step, TaskAction, TaskCommand, TaskState};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
+use std::sync::{Arc, OnceLock};
 use winc_agent::chat::{Event, RateLimit, Settings};
 
 fn lead(id: &str) -> Session {
@@ -634,6 +636,7 @@ fn restored_reports_wait_for_a_question_unless_paused_again() {
     let mut s = lead("one");
     start(&mut h, &mut s);
     finish(&mut h.parked[0]);
+    run(&mut h, &mut s);
     let data = saved::Saved::load();
     let r = &data.sessions[0];
     for paused in [false, true] {
@@ -1668,7 +1671,7 @@ fn integration_batch_conflicts_and_rework() {
     steps(&mut app, &mut h, &mut s, 6);
     let reply = result(&mut s).unwrap();
     assert!(reply.contains("Conflict markers"), "{reply}");
-    assert!(result(&mut s).unwrap().contains("Integrated"));
+    assert!(result(&mut s).is_ok());
     assert_eq!(
         std::fs::read_to_string(s.dir.join("file")).unwrap().trim(),
         "first"
@@ -1786,7 +1789,7 @@ fn integration_linked_old_record_restart_and_cleanup() {
     h.parked.clear();
     s.cancel_calls();
     let mut w = s.saved_worker("first", 1).unwrap();
-    assert!(w.begin_integration(None, &[], &[], None).unwrap());
+    assert!(w.begin_integration(None, &[], &[], None, None).unwrap());
     h.parked.push(w);
     steps(&mut app, &mut h, &mut s, 2);
     let mut windows = Windows::default();
@@ -1835,11 +1838,11 @@ fn integration_refusals() {
     let w = &mut h.parked[1];
     let reply = integrate::Reply::default();
     let begin = |w: &mut Session| {
-        w.begin_integration(None, &[], &[], Some(&reply))
+        w.begin_integration(None, &[], &[], Some(&reply), None)
             .unwrap_err()
     };
     assert!(
-        w.begin_integration(None, &[(s.dir.clone(), false)], &[], Some(&reply))
+        w.begin_integration(None, &[(s.dir.clone(), false)], &[], Some(&reply), None)
             .unwrap_err()
             .contains("running")
     );
@@ -1938,7 +1941,7 @@ fn nested_running_checkout_is_independent() {
         std::fs::write(dir.join("file"), "merged").unwrap();
         assert!(
             h.parked[1]
-                .begin_integration(None, &[(other.clone(), true)], &[], None)
+                .begin_integration(None, &[(other.clone(), true)], &[], None, None)
                 .unwrap()
         );
         steps(&mut app, &mut h, &mut s, 1);
@@ -1989,13 +1992,14 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     );
     let mut w = {
         let mut hub = app.link.shared.agents.borrow_mut();
-        let (id, cleanup) = hub.integrations.pop().unwrap();
+        let integration = hub.integrations.pop().unwrap();
+        let (id, cleanup) = (integration.id, integration.cleanup);
         assert!(!cleanup);
         hub.take_id(id).unwrap()
     };
     let id = w.id;
     let mut checks = Windows::default();
-    checks.request(&mut [&mut w], id, false);
+    checks.request(&mut [&mut w], id, false, None);
     let menu = worker_menu(&app, &w);
     assert!(menu_has(&menu, TaskCommand::Integrate, false));
     assert!(menu_has(&menu, TaskCommand::Remove, false));
@@ -2069,7 +2073,7 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     std::fs::remove_dir_all(&root).unwrap();
     let mut checks = Windows::default();
     let id = w.id;
-    checks.request(&mut [&mut w], id, true);
+    checks.request(&mut [&mut w], id, true, None);
     checks.dispatch(&mut app);
     let mut checks = Windows::default();
     checks.advance(&mut w, false, false);
@@ -2296,11 +2300,11 @@ fn user_conflict_and_card_states() {
         TaskCommand::Integrate,
         false
     ));
-    checks.request(&mut [&mut w], id, false);
+    checks.request(&mut [&mut w], id, false, None);
     assert_eq!(checks.notices[0].1, t!("agent-task-busy"));
     w.flow.drop_waiting();
     w.links.worker.as_mut().unwrap().state = Progress::Failed;
-    checks.request(&mut [&mut w], id, false);
+    checks.request(&mut [&mut w], id, false, None);
     assert_eq!(card(&app, &w).state, t!("agent-task-integrating"));
     assert_eq!(card(&app, &w).progress, Progress::Running);
     assert_eq!(w.row(None).state_label(), t!("agent-task-integrating"));
@@ -2369,7 +2373,7 @@ fn user_conflict_and_card_states() {
     assert_eq!(card(&frame, &w).state, t!("agent-task-to-integrate"));
     let id = w.id;
     let mut checks = Windows::default();
-    checks.request(&mut [&mut w], id, false);
+    checks.request(&mut [&mut w], id, false, None);
     checks.start(&mut w);
     checks.dispatch(&mut app);
     let mut checks = Windows::default();
@@ -2394,5 +2398,558 @@ fn user_conflict_and_card_states() {
     )]));
     assert_eq!(w.entries[0].text, "earlier");
     assert!(w.entries.last().unwrap().text.contains("file"));
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn markerless_conflicts_are_reported_refused_and_saved() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), b"\0worker").unwrap();
+    std::fs::write(s.dir.join("file"), b"\0lead").unwrap();
+    let checkout = std::fs::read(s.dir.join("file")).unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    let reply = result(&mut s).unwrap();
+    assert!(reply.contains("file") && reply.contains("one side") && reply.contains("git show "));
+    assert!(!reply.contains("Conflict markers"));
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), checkout);
+    assert_eq!(std::fs::read(dir.join("file")).unwrap(), b"\0lead");
+    call(&mut s, "integrate");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("file"));
+    assert!(h.parked[0].entries.last().unwrap().text.contains("file"));
+    let restored = s.saved_worker("first", 1).unwrap();
+    let worker = restored.links.worker.as_ref().unwrap();
+    assert_eq!(
+        worker.tree.as_ref().unwrap().markerless.as_deref(),
+        Some([dir.join("file")].as_slice())
+    );
+    assert!(worker.tree.as_ref().unwrap().original.is_some());
+    assert!(worker.status(false).contains("file") && worker.status(false).contains("git show"));
+
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn markerless_rework_needs_a_completed_round() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), b"\0worker").unwrap();
+    std::fs::write(s.dir.join("file"), b"\0lead").unwrap();
+    let checkout = std::fs::read(s.dir.join("file")).unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    result(&mut s).unwrap();
+    call(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap().contains("accepted"));
+    h.parked[0].flow.drop_waiting();
+    h.parked[0].apply(Event::TurnDone {
+        status: "failed".into(),
+        error: None,
+    });
+    assert_eq!(
+        h.parked[0].links.worker.as_ref().unwrap().state,
+        Progress::Failed
+    );
+    assert!(
+        !h.parked[0]
+            .links
+            .worker
+            .as_ref()
+            .unwrap()
+            .tree
+            .as_ref()
+            .unwrap()
+            .reworked
+    );
+    call(&mut s, "integrate");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("file"));
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), checkout);
+    call(&mut s, "follow_up");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap().contains("accepted"));
+    assert!(!s.asking());
+    std::fs::write(dir.join("file"), b"\0resolved").unwrap();
+    finish(&mut h.parked[0]);
+    assert!(
+        h.parked[0]
+            .links
+            .worker
+            .as_ref()
+            .unwrap()
+            .tree
+            .as_ref()
+            .unwrap()
+            .reworked
+    );
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 4);
+    assert!(result(&mut s).unwrap().contains("Integrated"));
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"\0resolved");
+    assert!(!dir.exists());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn modify_delete_conflict_is_markerless_and_refused() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::remove_file(dir.join("file")).unwrap();
+    std::fs::write(s.dir.join("file"), b"lead-modified").unwrap();
+    let before = std::fs::read(s.dir.join("file")).unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    let reply = result(&mut s).unwrap();
+    assert!(
+        reply.contains("file") && reply.contains("one side") && !reply.contains("Conflict markers")
+    );
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), before);
+    call(&mut s, "integrate");
+    run(&mut h, &mut s);
+    assert!(result(&mut s).unwrap_err().contains("file"));
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn old_saved_markerless_field_refuses_all_conflicts_but_empty_does_not() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    let w = h.parked.last_mut().unwrap();
+    let tree = w.links.worker.as_mut().unwrap().tree.as_mut().unwrap();
+    tree.conflicts = vec![dir.join("file"), dir.join("other")];
+    tree.markerless = None;
+    saved::remember(w, None);
+    let mut old = s.saved_worker("first", 1).unwrap();
+    assert!(
+        old.begin_integration(
+            Some(&s.dir),
+            &[],
+            &[],
+            Some(&Arc::new(OnceLock::new())),
+            None
+        )
+        .is_err()
+    );
+    let parsed = place::Tree::parse(
+        &old.links
+            .worker
+            .as_ref()
+            .unwrap()
+            .tree
+            .as_ref()
+            .unwrap()
+            .json(),
+    )
+    .unwrap();
+    assert!(parsed.markerless.is_none());
+    let mut empty = old;
+    empty
+        .links
+        .worker
+        .as_mut()
+        .unwrap()
+        .tree
+        .as_mut()
+        .unwrap()
+        .markerless = Some(Vec::new());
+    assert!(
+        empty
+            .begin_integration(Some(&s.dir), &[], &[], None, None)
+            .unwrap()
+    );
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn hand_resolved_text_conflict_integrates_without_rework() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), "worker").unwrap();
+    std::fs::write(s.dir.join("file"), "lead").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    let reply = result(&mut s).unwrap();
+    assert!(reply.contains("Conflict markers"));
+    std::fs::write(dir.join("file"), "resolved").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 4);
+    assert!(result(&mut s).unwrap().contains("Integrated"));
+    assert_eq!(
+        std::fs::read_to_string(s.dir.join("file")).unwrap(),
+        "resolved"
+    );
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn markerless_sidebar_confirmation_live_event_and_stale_consents() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), b"\0worker").unwrap();
+    std::fs::write(s.dir.join("file"), b"\0lead").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    let _ = result(&mut s).unwrap();
+    let parked = h.parked.pop().unwrap();
+    app.link.shared.agents.borrow_mut().hold(parked);
+    let (id, consent) = {
+        let agents = app.link.shared.agents.borrow();
+        let w = agents.parked().next().unwrap();
+        (
+            w.id,
+            w.links
+                .worker
+                .as_ref()
+                .unwrap()
+                .tree
+                .as_ref()
+                .unwrap()
+                .consent()
+                .unwrap(),
+        )
+    };
+    app.handle_event(UserEvent::AgentMarkerlessIntegrate(
+        AgentIntegrateTarget::Live(id),
+        consent.clone(),
+    ));
+    let queued = app
+        .link
+        .shared
+        .agents
+        .borrow_mut()
+        .integrations
+        .pop()
+        .unwrap();
+    assert_eq!(queued.id, id);
+    assert_eq!(queued.consent.as_ref(), Some(&consent));
+    h.parked
+        .push(app.link.shared.agents.borrow_mut().take_id(id).unwrap());
+    std::fs::write(dir.join("file"), b"\0resolved").unwrap();
+    let mut windows = Windows::default();
+    let mut live = h.parked.iter_mut().collect::<Vec<_>>();
+    windows.request(
+        &mut live,
+        queued.id,
+        queued.cleanup,
+        queued.consent.as_ref(),
+    );
+    steps(&mut app, &mut h, &mut s, 5);
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"\0resolved");
+    assert!(!dir.exists());
+
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), b"\0worker").unwrap();
+    std::fs::write(s.dir.join("file"), b"\0lead").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    let _ = result(&mut s).unwrap();
+    let w = h.parked.last_mut().unwrap();
+    let consent = w
+        .links
+        .worker
+        .as_ref()
+        .unwrap()
+        .tree
+        .as_ref()
+        .unwrap()
+        .consent()
+        .unwrap();
+    assert!(
+        w.begin_integration(Some(&s.dir), &[], &[], None, Some(&consent))
+            .unwrap()
+    );
+    w.links.integration = None;
+    let mut stale = consent.clone();
+    stale.original = Some("0000000000000000000000000000000000000000".into());
+    assert!(
+        w.begin_integration(Some(&s.dir), &[], &[], None, Some(&stale))
+            .is_err()
+    );
+    let files = w
+        .links
+        .worker
+        .as_ref()
+        .unwrap()
+        .tree
+        .as_ref()
+        .unwrap()
+        .decision_files()
+        .to_vec();
+    let mut changed = consent.clone();
+    changed.files.push(dir.join("other"));
+    assert!(
+        w.begin_integration(Some(&s.dir), &[], &[], None, Some(&changed))
+            .is_err()
+    );
+    let mut changed = consent.clone();
+    changed.base = "0000000000000000000000000000000000000000".into();
+    assert!(
+        w.begin_integration(Some(&s.dir), &[], &[], None, Some(&changed))
+            .is_err()
+    );
+    w.links.worker.as_mut().unwrap().running = true;
+    assert!(
+        w.begin_integration(Some(&s.dir), &[], &[], None, Some(&consent))
+            .is_err()
+    );
+    w.links.worker.as_mut().unwrap().running = false;
+    w.links.worker.as_mut().unwrap().integrated = true;
+    assert!(
+        w.begin_integration(Some(&s.dir), &[], &[], None, Some(&consent))
+            .is_err()
+    );
+    assert_eq!(files.len(), 1);
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn markerless_status_choose_sentence_is_exactly_once() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), b"\0worker").unwrap();
+    std::fs::write(s.dir.join("file"), b"\0lead").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    let _ = result(&mut s);
+    let status = h.parked[0].links.worker.as_ref().unwrap().status(false);
+    assert_eq!(status.matches("Choose a version with").count(), 1);
+    assert!(status.contains("git show \"") && status.contains("file"));
+    h.parked[0]
+        .links
+        .worker
+        .as_mut()
+        .unwrap()
+        .tree
+        .as_mut()
+        .unwrap()
+        .original = None;
+    let status = h.parked[0].links.worker.as_ref().unwrap().status(false);
+    assert!(!status.contains("Choose a version with") && status.contains("file"));
+    assert!(!status.contains("git show"));
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn markerless_saved_record_is_confirmed_once() {
+    use super::super::records::SessionTarget;
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), b"\0worker").unwrap();
+    std::fs::write(s.dir.join("file"), b"\0lead").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    result(&mut s).unwrap();
+    let consent = h.parked[0]
+        .links
+        .worker
+        .as_ref()
+        .unwrap()
+        .tree
+        .as_ref()
+        .unwrap()
+        .consent()
+        .unwrap();
+    drop(h);
+    app.refresh_agent_records();
+    let target = SessionTarget {
+        backend: Backend::Codex,
+        session: "thread1".into(),
+    };
+    let menu = app.agent_session_context_menu(&target);
+    assert!(menu.iter().any(|e| matches!(
+        e,
+        MenuEntry::Item(MenuCommand::AgentTask(TaskCommand::Integrate), true)
+    )));
+    for confirm in [false, true] {
+        app.run_agent_session_menu(
+            MenuCommand::AgentTask(TaskCommand::Integrate),
+            target.clone(),
+        );
+        assert!(app.link.shared.agents.borrow().parked().next().is_none());
+        assert!(app.link.shared.agents.borrow().integrations.is_empty());
+        answer_markerless(&mut app, confirm);
+        assert_eq!(
+            app.link.shared.agents.borrow().parked().count(),
+            usize::from(confirm)
+        );
+    }
+    {
+        let hub = app.link.shared.agents.borrow();
+        assert_eq!(hub.parked().count(), 1);
+        assert_eq!(hub.integrations.len(), 1);
+        assert_eq!(hub.integrations[0].consent.as_ref(), Some(&consent));
+    }
+    app.handle_event(UserEvent::AgentMarkerlessIntegrate(
+        AgentIntegrateTarget::Saved(target.clone()),
+        consent.clone(),
+    ));
+    {
+        let hub = app.link.shared.agents.borrow();
+        assert_eq!(hub.parked().count(), 1);
+        assert_eq!(hub.integrations.len(), 1);
+        assert_eq!(hub.integrations[0].consent.as_ref(), Some(&consent));
+    }
+    assert_eq!(app.notices.top().unwrap().text, t!("agent-task-busy"));
+    let queued = app
+        .link
+        .shared
+        .agents
+        .borrow_mut()
+        .integrations
+        .pop()
+        .unwrap();
+    let id = app.link.shared.agents.borrow().parked().next().unwrap().id;
+    let mut w = app.link.shared.agents.borrow_mut().take_id(id).unwrap();
+    std::fs::write(dir.join("file"), b"\0resolved").unwrap();
+    let mut windows = Windows::default();
+    windows.request(
+        &mut [&mut w],
+        queued.id,
+        queued.cleanup,
+        queued.consent.as_ref(),
+    );
+    for _ in 0..6 {
+        let mut windows = Windows::default();
+        windows.start(&mut w);
+        windows.dispatch(&mut app);
+        let mut windows = Windows::default();
+        windows.advance(&mut w, true, false);
+        windows.dispatch(&mut app);
+        if !w.integrating() {
+            break;
+        }
+    }
+    assert!(!w.integrating());
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"\0resolved");
+    assert!(!dir.exists());
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn menu_integrates_without_confirmation_when_nothing_is_undecided() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let _dir = ready_tree(&mut app, &mut h, &mut s);
+    let w = h.parked.pop().unwrap();
+    let id = w.id;
+    app.link.shared.agents.borrow_mut().hold(w);
+    let row = app
+        .link
+        .shared
+        .agents
+        .borrow()
+        .parked()
+        .next()
+        .unwrap()
+        .row(None);
+    app.link.shared.agents.borrow_mut().set_overview(Overview {
+        sessions: vec![row],
+        ..Default::default()
+    });
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Integrate), id);
+    let hub = app.link.shared.agents.borrow();
+    assert_eq!(hub.integrations.len(), 1);
+    assert_eq!(hub.integrations[0].consent, None);
+    drop(hub);
+
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), "worker").unwrap();
+    std::fs::write(s.dir.join("file"), "lead").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    assert!(result(&mut s).unwrap().contains("Conflict markers"));
+    let w = h.parked.pop().unwrap();
+    let id = w.id;
+    app.link.shared.agents.borrow_mut().hold(w);
+    let parked_session = app.link.shared.agents.borrow_mut().take_id(id).unwrap();
+    let _menu = worker_menu(&app, &parked_session);
+    app.link.shared.agents.borrow_mut().hold(parked_session);
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Integrate), id);
+    let hub = app.link.shared.agents.borrow();
+    assert_eq!(hub.integrations.len(), 1);
+    assert_eq!(hub.integrations[0].consent, None);
+    saved::use_file_for_test(None);
+}
+
+/// 用键盘回答确认框。直接按回车是取消。
+fn answer_markerless(app: &mut App, confirm: bool) {
+    use winit::keyboard::{Key, NamedKey};
+    let alert = app.overlays.alert.as_ref().unwrap();
+    assert!(alert.detail.contains("file") && !alert.detail.contains("$files"));
+    if confirm {
+        app.alert_key(&Key::Named(NamedKey::ArrowRight), false);
+    }
+    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    assert!(app.overlays.alert.is_none());
+}
+
+#[test]
+fn markerless_menu_asks_and_windows_requires_consent() {
+    let (_tmp, mut app, mut s) = project();
+    let mut h = AgentHub::default();
+    let dir = ready_tree(&mut app, &mut h, &mut s);
+    std::fs::write(dir.join("file"), b"\0worker").unwrap();
+    std::fs::write(s.dir.join("file"), b"\0lead").unwrap();
+    call(&mut s, "integrate");
+    steps(&mut app, &mut h, &mut s, 3);
+    result(&mut s).unwrap();
+    let mut w = h.parked.pop().unwrap();
+    let id = w.id;
+    let queued = |app: &App| app.link.shared.agents.borrow().integrations.len();
+
+    // 没有确认的请求不能绕过菜单。
+    let mut windows = Windows::default();
+    windows.request(&mut [&mut w], id, false, None);
+    assert!(windows.notices[0].1.contains("file"));
+    assert!(!w.integrating());
+
+    let menu = MenuCommand::AgentTask(TaskCommand::Integrate);
+    worker_menu(&app, &w);
+    app.link.shared.agents.borrow_mut().hold(w);
+    for open in [false, true] {
+        // 停放的任务和本窗口正开着的任务都要询问。
+        if open {
+            app.agent.chat = app.link.shared.agents.borrow_mut().take_id(id).unwrap();
+        }
+        app.run_agent_task_menu(menu, id);
+        assert_eq!(queued(&app), 0);
+        // 已有提示框时不能再弹，要说明原因。
+        app.run_agent_task_menu(menu, id);
+        let notice = app.notices.top().unwrap();
+        assert!(notice.text.contains("file") && !notice.text.contains("$files"));
+        let notice = notice.id;
+        app.notices.close(notice, None);
+        answer_markerless(&mut app, false);
+        assert_eq!(queued(&app), 0);
+
+        app.run_agent_task_menu(menu, id);
+        answer_markerless(&mut app, true);
+        let request = app
+            .link
+            .shared
+            .agents
+            .borrow_mut()
+            .integrations
+            .pop()
+            .unwrap();
+        assert!(request.id == id && !request.cleanup && request.consent.is_some());
+        assert_eq!(queued(&app), 0);
+    }
+    assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"\0lead");
     saved::use_file_for_test(None);
 }

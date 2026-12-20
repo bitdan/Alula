@@ -5,6 +5,7 @@
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
 pub(crate) mod agent;
+use agent::chat::lead::{AgentIntegrateTarget, Consent};
 pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -513,6 +514,8 @@ pub enum UserEvent {
     GitLogConfirmed(PathBuf, git::log::LogConfirmed),
     /// 确认框中确认移除参数所指的工作树；第二个参数是一并删除的分支（勾选「同时删除分支」时）。
     GitRemoveWorktree(PathBuf, Option<String>),
+    /// 确认后请求并入无冲突标记的工作树版本。
+    AgentMarkerlessIntegrate(AgentIntegrateTarget, Consent),
     /// 提示框中选定了打开工作树的方式：目录、是否在新窗口、是否记住。
     GitOpenWorktree(PathBuf, bool, bool),
     /// 拖放结束后询问拖入的目录怎样处理：目录，以及落在文件树上时的目标目录。

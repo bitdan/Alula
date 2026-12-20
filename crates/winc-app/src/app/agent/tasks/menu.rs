@@ -21,6 +21,7 @@ use crate::app::agent::chat::{
     records::{SessionCommand, SessionTarget, open_in},
     saved,
 };
+use crate::app::agent::hub::Integration;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, NoticeKind};
 
@@ -126,7 +127,7 @@ impl App {
     }
 
     /// 总览里会话 `id` 的那一行。
-    fn agent_task_by_id(&self, id: u64) -> Option<TaskRow> {
+    pub(in crate::app) fn agent_task_by_id(&self, id: u64) -> Option<TaskRow> {
         let hub = self.link.shared.agents.borrow();
         (hub.overview().sessions.iter())
             .find(|r| r.id == id)
@@ -208,13 +209,19 @@ impl App {
             return;
         };
         match command {
-            TaskCommand::Integrate | TaskCommand::Cleanup => self
-                .link
-                .shared
-                .agents
-                .borrow_mut()
-                .integrations
-                .push((id, command == TaskCommand::Cleanup)),
+            TaskCommand::Integrate => self.agent_integrate_menu(id),
+            TaskCommand::Cleanup => {
+                self.link
+                    .shared
+                    .agents
+                    .borrow_mut()
+                    .integrations
+                    .push(Integration {
+                        id,
+                        cleanup: true,
+                        consent: None,
+                    })
+            }
             TaskCommand::Stop | TaskCommand::Remove if row.integrating => return,
             TaskCommand::Fork => self.fork_task(&row),
             TaskCommand::CopyId => {

@@ -94,14 +94,19 @@ impl Winc {
             {
                 checks.advance(s, enabled, false);
             }
-            for (id, cleanup) in std::mem::take(&mut hub.integrations) {
+            for integration in std::mem::take(&mut hub.integrations) {
                 let mut live = self
                     .windows
                     .iter_mut()
                     .map(|slot| &mut slot.app.agent.chat)
                     .chain(hub.parked_mut())
                     .collect::<Vec<_>>();
-                checks.request(&mut live, id, cleanup);
+                checks.request(
+                    &mut live,
+                    integration.id,
+                    integration.cleanup,
+                    integration.consent.as_ref(),
+                );
             }
         }
         let notices = self.shared.agents.borrow_mut().settle_leads(

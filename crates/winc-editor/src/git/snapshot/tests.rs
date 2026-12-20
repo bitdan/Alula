@@ -33,6 +33,11 @@ fn sh(root: &Path, args: &[&str]) -> String {
     assert!(out.status.success(), "{args:?} {out:?}");
     String::from_utf8(out.stdout).unwrap()
 }
+fn show_bytes(root: &Path, rev: &str) -> Vec<u8> {
+    let out = fixture_command(root).args(["show", rev]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    out.stdout
+}
 fn state(root: &Path) -> (Vec<u8>, Vec<String>) {
     (
         disk::read(git_dir(root).unwrap().join("index")).unwrap(),
@@ -89,6 +94,59 @@ impl Case {
             .apply_integration(self.plan(base), &self.cancel)
             .unwrap()
     }
+}
+
+#[test]
+fn snapshot_preserves_index_time_for_same_second_edits() {
+    let Some(c) = Case::new("racy-index") else {
+        return;
+    };
+    append_config(&c.root, "[core]\n trustctime = false\n");
+    let index = git_dir(&c.root).unwrap().join("index");
+    let when = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    let set_time = |path: &Path, time| {
+        let file = disk::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_times(disk::FileTimes::new().set_modified(time))
+            .unwrap();
+    };
+    set_time(&c.root.join("a"), when);
+    sh(&c.root, &["add", "-A"]);
+    set_time(&index, when);
+    disk::write(c.root.join("a"), "two\n2\n3\n4\n5\n6\nlast\n").unwrap();
+    set_time(&c.root.join("a"), when);
+    set_time(&index, when);
+
+    let raced = index.with_file_name("index-raced");
+    disk::copy(&index, &raced).unwrap();
+    set_time(&raced, when + std::time::Duration::from_secs(1));
+    let out = fixture_command(&c.root)
+        .env("GIT_INDEX_FILE", &raced)
+        .args(["add", "-A"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let raced_tree = fixture_command(&c.root)
+        .env("GIT_INDEX_FILE", &raced)
+        .args(["write-tree"])
+        .output()
+        .unwrap();
+    let raced_tree = String::from_utf8(raced_tree.stdout).unwrap();
+    assert_eq!(
+        sh(&c.root, &["show", &format!("{}:a", raced_tree.trim())]),
+        "one\n2\n3\n4\n5\n6\nlast\n"
+    );
+    let before = disk::read(&index).unwrap();
+    let index_time = disk::metadata(&index).unwrap().modified().unwrap();
+    let snapshot = c.git.snapshot(&c.root, &c.cancel).unwrap();
+    assert_eq!(
+        sh(&c.root, &["show", &format!("{snapshot}:a")]),
+        "two\n2\n3\n4\n5\n6\nlast\n"
+    );
+    assert_eq!(disk::read(&index).unwrap(), before);
+    assert_eq!(
+        disk::metadata(&index).unwrap().modified().unwrap(),
+        index_time
+    );
 }
 
 #[test]
@@ -176,7 +234,7 @@ fn conflict_review_tracks_new_files_without_overwriting_staged_changes() {
     sh(w, &["add", "a"]);
     disk::write(w.join("a"), "second").unwrap();
     disk::remove_file(w.join("b")).unwrap();
-    let Integration::Conflicts { files, base } = c.apply(&base) else {
+    let Integration::Conflicts { files, base, .. } = c.apply(&base) else {
         panic!()
     };
     assert_eq!(state(r), before);
@@ -211,7 +269,8 @@ fn conflict_and_retry() {
     let before = state(r);
     let plan = c.plan(&base);
     assert_eq!(plan.files().count(), 0);
-    let Integration::Conflicts { files, base } = c.git.apply_integration(plan, &c.cancel).unwrap()
+    let Integration::Conflicts { files, base, .. } =
+        c.git.apply_integration(plan, &c.cancel).unwrap()
     else {
         panic!()
     };
@@ -241,12 +300,17 @@ fn conflict_and_retry() {
     let lock = git_dir(w).unwrap().join("index.lock");
     disk::write(&lock, "").unwrap();
     let worker = second.worker.commit.clone();
-    let Integration::Conflicts { files, base } =
-        c.git.apply_integration(second, &c.cancel).unwrap()
+    let Integration::Conflicts {
+        files,
+        base,
+        worker: returned_worker,
+        ..
+    } = c.git.apply_integration(second, &c.cancel).unwrap()
     else {
         panic!()
     };
     disk::remove_file(lock).unwrap();
+    assert_eq!(returned_worker, worker);
     sh(r, &["gc", "--prune=now"]);
     assert_eq!(
         sh(r, &["show", "refs/winc/snapshots/agent/test:a"]),
@@ -266,6 +330,101 @@ fn conflict_and_retry() {
     assert_eq!(disk::read(r.join("b")).unwrap(), b"modified\r\n");
     c.git.cleanup_snapshot(&mut cleanup, &c.cancel).unwrap();
     assert!(sh(r, &["for-each-ref", "refs/winc"]).is_empty());
+}
+
+#[test]
+fn markerless_conflicts_report_binary_and_modify_delete_both_directions() {
+    for (name, lead_delete, worker_delete) in [
+        ("modify-delete-lead", false, true),
+        ("modify-delete-worker", true, false),
+    ] {
+        let Some(c) = Case::new(name) else { return };
+        let (r, w) = (&c.root, &c.dir);
+        disk::write(r.join("bin"), [0, 1, 2, 3]).unwrap();
+        sh(r, &["add", "bin"]);
+        sh(r, &["commit", "-qm", "binary"]);
+        let base = c.start();
+        disk::write(r.join("bin"), [0, 4, 5, 6]).unwrap();
+        disk::write(w.join("bin"), [0, 7, 8, 9]).unwrap();
+        if lead_delete {
+            disk::remove_file(r.join("a")).unwrap();
+        } else {
+            disk::write(r.join("a"), "lead\n").unwrap();
+        }
+        if worker_delete {
+            disk::remove_file(w.join("a")).unwrap();
+        } else {
+            disk::write(w.join("a"), "worker\n").unwrap();
+        }
+        let before = state(r);
+        let Integration::Conflicts {
+            files,
+            markerless,
+            worker,
+            ..
+        } = c.apply(&base)
+        else {
+            panic!()
+        };
+        assert_eq!(markerless, [w.join("a"), w.join("bin")]);
+        assert_eq!(files, markerless);
+        assert_eq!(state(r), before);
+        assert_eq!(show_bytes(r, &format!("{worker}:bin")), [0, 7, 8, 9]);
+        if !worker_delete {
+            assert_eq!(sh(r, &["show", &format!("{worker}:a")]), "worker\n");
+        }
+    }
+}
+
+#[test]
+fn mixed_text_and_markerless_conflicts_keep_lead_unchanged() {
+    let Some(c) = Case::new("mixed-markerless") else {
+        return;
+    };
+    let (r, w) = (&c.root, &c.dir);
+    disk::write(r.join("bin"), [0, 1, 2, 3]).unwrap();
+    sh(r, &["add", "bin"]);
+    sh(r, &["commit", "-qm", "binary"]);
+    let base = c.start();
+    disk::write(r.join("a"), "lead\n").unwrap();
+    disk::write(w.join("a"), "worker\n").unwrap();
+    disk::write(r.join("bin"), [0, 4, 5, 6]).unwrap();
+    disk::write(w.join("bin"), [0, 7, 8, 9]).unwrap();
+    let before = state(r);
+    let Integration::Conflicts {
+        files,
+        markerless,
+        worker,
+        ..
+    } = c.apply(&base)
+    else {
+        panic!()
+    };
+    assert_eq!(files, [w.join("a"), w.join("bin")]);
+    assert_eq!(markerless, [w.join("bin")]);
+    assert_eq!(state(r), before);
+    assert_eq!(show_bytes(r, &format!("{worker}:bin")), [0, 7, 8, 9]);
+}
+
+#[test]
+fn previous_conflict_path_that_is_directory_is_rejected() {
+    let Some(c) = Case::new("unreadable-previous-conflict") else {
+        return;
+    };
+    let (r, w) = (&c.root, &c.dir);
+    let base = c.start();
+    disk::write(r.join("a"), "lead\n").unwrap();
+    disk::write(w.join("a"), "worker\n").unwrap();
+    let Integration::Conflicts { files, .. } = c.apply(&base) else {
+        panic!()
+    };
+    disk::remove_file(w.join("a")).unwrap();
+    disk::create_dir(w.join("a")).unwrap();
+    assert!(
+        c.git
+            .prepare_integration(r, w, &base, &files, &c.cancel)
+            .is_err()
+    );
 }
 
 #[test]

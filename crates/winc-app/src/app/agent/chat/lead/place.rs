@@ -144,10 +144,39 @@ pub(super) struct Tree {
     pub root: PathBuf,
     pub target: Option<PathBuf>,
     pub conflicts: Vec<PathBuf>,
+    pub markerless: Option<Vec<PathBuf>>,
+    pub original: Option<String>,
     /// 冲突后已完成一轮，仍保留文件名供并入时检查标记。
     pub reworked: bool,
     pub dir: PathBuf,
     pub task: TaskInfo,
+}
+
+/// 记录用户确认过的冲突文件版本。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Consent {
+    pub files: Vec<PathBuf>,
+    pub original: Option<String>,
+    pub base: String,
+}
+
+/// 生成用户手动选择冲突文件版本所需的命令。
+pub(super) fn git_show_commands(root: &Path, files: &[PathBuf], commit: Option<&str>) -> String {
+    let Some(commit) = commit else {
+        return String::new();
+    };
+    files
+        .iter()
+        .filter_map(|p| {
+            let rel = p
+                .strip_prefix(root)
+                .ok()?
+                .to_string_lossy()
+                .replace('\\', "/");
+            Some(format!("git show \"{commit}:{rel}\""))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Tree {
@@ -170,6 +199,23 @@ impl Tree {
                 ),
             ),
             ("reworked", Json::Bool(self.reworked)),
+            (
+                "original",
+                self.original
+                    .as_ref()
+                    .map_or(Json::Null, |s| Json::String(s.clone())),
+            ),
+            (
+                "markerless",
+                self.markerless.as_ref().map_or(Json::Null, |files| {
+                    Json::Array(
+                        files
+                            .iter()
+                            .map(|p| Json::String(p.display().to_string()))
+                            .collect(),
+                    )
+                }),
+            ),
             ("dir", Json::String(self.dir.display().to_string())),
             ("repo", Json::String(self.task.repo.display().to_string())),
             ("branch", Json::String(self.task.branch.clone())),
@@ -192,6 +238,16 @@ impl Tree {
                 .iter()
                 .filter_map(|p| p.as_str().map(PathBuf::from))
                 .collect(),
+            markerless: j.get("markerless").and_then(Json::as_array).map(|a| {
+                a.iter()
+                    .filter_map(|p| p.as_str().map(PathBuf::from))
+                    .collect()
+            }),
+            original: j
+                .get("original")
+                .and_then(Json::as_str)
+                .filter(|s| git::is_commit_hash(s))
+                .map(str::to_owned),
             dir: text("dir")?.into(),
             task: TaskInfo {
                 repo: text("repo")?.into(),
@@ -200,9 +256,29 @@ impl Tree {
             },
         })
     }
+
+    /// 返回仍需用户决定的冲突文件。
+    pub(super) fn decision_files(&self) -> &[PathBuf] {
+        if self.reworked {
+            &[]
+        } else {
+            self.markerless.as_deref().unwrap_or(&self.conflicts)
+        }
+    }
+    pub(super) fn consent(&self) -> Option<Consent> {
+        let files = self.decision_files();
+        (!files.is_empty()).then(|| Consent {
+            files: files.to_vec(),
+            original: self.original.clone(),
+            base: self.task.base.clone(),
+        })
+    }
 }
 
 impl Worker {
+    pub(crate) fn consent(&self) -> Option<Consent> {
+        self.tree.as_ref()?.consent()
+    }
     pub(in crate::app::agent) fn tree_root(&self) -> Option<&Path> {
         self.tree.as_ref().map(|t| t.root.as_path())
     }
@@ -226,6 +302,7 @@ impl Worker {
                 "\nWorktree target: {folder}, branch: {branch}. Base unavailable. Do not edit this folder."
             );
         }
+        let unresolved = tree.decision_files();
         let state = if self.running {
             "Wait for the report before reviewing.".to_owned()
         } else if self.state != Progress::Done {
@@ -243,8 +320,24 @@ impl Worker {
                 integrate::names(&tree.conflicts)
             )
         };
+        let markerless = if unresolved.is_empty() {
+            String::new()
+        } else {
+            let commands = git_show_commands(&tree.root, unresolved, tree.original.as_deref());
+            format!(
+                " Files without conflict markers (the worktree holds only one side): {}.{}",
+                integrate::names(unresolved),
+                if commands.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " Choose a version with {commands}. If the command fails, the worker deleted that file."
+                    )
+                }
+            )
+        };
         format!(
-            "\n{state} Changes are still in the worktree: {folder}. Branch: {branch}. Base: {base}. Do not edit this folder. Review with separate commands:\ncd \"{folder}\"\ngit status\ngit diff {base}"
+            "\n{state}{markerless} Changes are still in the worktree: {folder}. Branch: {branch}. Base: {base}. Do not edit this folder. Review with separate commands:\ncd \"{folder}\"\ngit status\ngit diff {base}"
         )
     }
 }
@@ -304,6 +397,8 @@ impl Session {
         self.links.worker.as_mut().unwrap().tree = Some(Tree {
             target: Some(plan.root.clone()),
             conflicts: Vec::new(),
+            markerless: Some(Vec::new()),
+            original: None,
             reworked: false,
             root,
             task,

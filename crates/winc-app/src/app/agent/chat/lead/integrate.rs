@@ -1,15 +1,16 @@
 //! 并入由执行者持有。调用撤回后，已经开始的写入仍要收尾。
 use super::*;
 use crate::app::{
-    NoticeKind, UserEvent,
+    AlertButton, NoticeKind, UserEvent,
     agent::tasks::TaskCommand,
+    agent::{chat::lead::AgentIntegrateTarget, hub::Integration},
     input::context_menu::{MenuCommand, MenuEntry},
 };
 use std::{
     path::Path,
     sync::{Arc, OnceLock, Weak, mpsc},
 };
-use winc_editor::git::{self, Integration, PreparedIntegration, SnapshotCleanup};
+use winc_editor::git::{self, Integration as GitIntegration, PreparedIntegration, SnapshotCleanup};
 
 type Answer = Result<String, String>;
 pub(super) type Reply = Arc<OnceLock<Answer>>;
@@ -27,7 +28,7 @@ pub(super) struct Job {
 pub(super) enum Phase {
     New,
     Preparing(mpsc::Receiver<Result<PreparedIntegration, String>>),
-    Writing(mpsc::Receiver<Result<Integration, String>>),
+    Writing(mpsc::Receiver<Result<GitIntegration, String>>),
     Cleaning(mpsc::Receiver<Result<(), String>>),
 }
 
@@ -103,6 +104,7 @@ impl Session {
         running: &[(PathBuf, bool)],
         locks: &[PathBuf],
         reply: Option<&Reply>,
+        consent: Option<&Consent>,
     ) -> Result<bool, String> {
         if self.integrating() {
             return Ok(false);
@@ -131,6 +133,17 @@ impl Session {
             .tree
             .as_ref()
             .ok_or_else(|| invalid("This is a here task, not a worktree task"))?;
+        let decision = tree.decision_files();
+        if !decision.is_empty() && (reply.is_some() || tree.consent().as_ref() != consent) {
+            let notice = t!("agent-task-markerless-refused", files = names(decision));
+            return Err(reason(
+                &format!(
+                    "Unresolved conflict files without markers: {}. The worktree holds only one side. Use follow_up to resolve them, or resolve them by hand and confirm the current versions in the sidebar.",
+                    names(decision)
+                ),
+                &notice,
+            ));
+        }
         if tree.task.base.is_empty() {
             return Err(invalid("Unknown worktree base"));
         }
@@ -209,6 +222,12 @@ impl Session {
 }
 
 type Work = Box<dyn FnOnce(&mut App)>;
+
+/// 可并入的会话来源。
+enum AgentIntegrateCandidate {
+    Live(u64),
+    Saved(Box<Session>),
+}
 #[derive(Default)]
 pub(crate) struct Windows {
     dirty: Vec<PathBuf>,
@@ -219,6 +238,127 @@ pub(crate) struct Windows {
 }
 
 impl App {
+    fn markerless_candidate(
+        &mut self,
+        target: &AgentIntegrateTarget,
+        consent: &Consent,
+    ) -> Option<AgentIntegrateCandidate> {
+        match target {
+            AgentIntegrateTarget::Live(id) => {
+                let parked = self
+                    .link
+                    .shared
+                    .agents
+                    .borrow()
+                    .parked()
+                    .any(|s| s.id == *id);
+                (self.agent_task_by_id(*id).is_some() || parked)
+                    .then_some(AgentIntegrateCandidate::Live(*id))
+            }
+            AgentIntegrateTarget::Saved(target) => {
+                let record = self.saved_session(target)?.clone();
+                let worker = record.worker.as_ref()?;
+                let overview_live = self
+                    .link
+                    .shared
+                    .agents
+                    .borrow()
+                    .overview()
+                    .sessions
+                    .iter()
+                    .any(|row| row.matches(&record));
+                let own_live = self.agent.chat.backend == record.backend
+                    && self.agent.chat.record_id() == Some(record.session.as_str());
+                let parked_live = self.link.shared.agents.borrow().parked().any(|s| {
+                    s.backend == record.backend && s.record_id() == Some(record.session.as_str())
+                });
+                if overview_live || own_live || parked_live {
+                    return None;
+                }
+                let session = self.agent.chat.saved_worker(&worker.lead, worker.id).ok()?;
+                if session.record_id() != Some(record.session.as_str())
+                    || session.links.worker.as_ref().and_then(|w| w.consent())
+                        != Some(consent.clone())
+                {
+                    return None;
+                }
+                Some(AgentIntegrateCandidate::Saved(Box::new(session)))
+            }
+        }
+    }
+
+    pub(in crate::app::agent) fn confirm_markerless(
+        &mut self,
+        target: AgentIntegrateTarget,
+        consent: Consent,
+    ) {
+        let files = names(&consent.files);
+        let shown = self.present_alert(
+            t!("agent-task-markerless-confirm"),
+            &t!("agent-task-markerless-detail", files = &files),
+            vec![
+                AlertButton::cancel(t!("common-cancel")),
+                AlertButton::new(t!("agent-task-markerless-integrate")),
+            ],
+            None,
+            move |i, _| {
+                (i == 1)
+                    .then(|| UserEvent::AgentMarkerlessIntegrate(target.clone(), consent.clone()))
+            },
+        );
+        if !shown {
+            self.notify(
+                NoticeKind::Warning,
+                t!("agent-task-markerless-refused", files = &files),
+            );
+        }
+    }
+
+    pub(in crate::app) fn markerless_confirmed(
+        &mut self,
+        target: AgentIntegrateTarget,
+        consent: Consent,
+    ) {
+        let Some(candidate) = self.markerless_candidate(&target, &consent) else {
+            self.notify(NoticeKind::Warning, t!("agent-task-busy"));
+            return;
+        };
+        let mut hub = self.link.shared.agents.borrow_mut();
+        let id = match candidate {
+            AgentIntegrateCandidate::Live(id) => id,
+            AgentIntegrateCandidate::Saved(session) => {
+                let id = session.id;
+                hub.hold(*session);
+                id
+            }
+        };
+        hub.integrations.push(Integration {
+            id,
+            cleanup: false,
+            consent: Some(consent),
+        });
+    }
+
+    pub(in crate::app) fn agent_integrate_menu(&mut self, id: u64) {
+        let consent = self
+            .agent_task_by_id(id)
+            .and_then(|r| r.worker?.tree.as_ref()?.consent());
+        let Some(consent) = consent else {
+            self.link
+                .shared
+                .agents
+                .borrow_mut()
+                .integrations
+                .push(Integration {
+                    id,
+                    cleanup: false,
+                    consent: None,
+                });
+            return;
+        };
+        self.confirm_markerless(AgentIntegrateTarget::Live(id), consent);
+    }
+
     pub(crate) fn refresh_integration(&mut self) {
         self.schedule_git_refresh();
         self.request_redraw();
@@ -227,7 +367,13 @@ impl App {
 
 impl Windows {
     /// 侧栏请求也在所有窗口汇合时检查占用。
-    pub(crate) fn request(&mut self, live: &mut [&mut Session], id: u64, cleanup: bool) {
+    pub(crate) fn request(
+        &mut self,
+        live: &mut [&mut Session],
+        id: u64,
+        cleanup: bool,
+        consent: Option<&Consent>,
+    ) {
         let locks = locks(live, &[]);
         let running = running_workers(live, &[]);
         let Some(s) = live.iter_mut().find(|s| s.id == id) else {
@@ -259,7 +405,7 @@ impl Windows {
                 ))
             }
         } else {
-            match s.begin_integration(None, &running, &locks, None) {
+            match s.begin_integration(None, &running, &locks, None, consent) {
                 Ok(true) => Ok(()),
                 Ok(false) => Err(busy),
                 Err(reason) => Err(reason),
@@ -391,18 +537,48 @@ impl Windows {
                 // 并入后更新进度，返工仍按 interrupted 征求同意。
                 w.state = Progress::Done;
                 match result {
-                    Integration::Conflicts { files, base } => {
+                    GitIntegration::Conflicts {
+                        files,
+                        base,
+                        worker,
+                        markerless,
+                    } => {
                         let tree = w.tree.as_mut()?;
                         tree.task.base = base;
                         tree.target = Some(j.target.clone());
                         s.task = Some(tree.task.clone());
-                        let message = format!(
-                            "Target unchanged. Conflict markers in the worktree ({} files): {}. Use follow_up to have Codex resolve them preserving both sides' intent. Review again and call integrate.",
-                            files.len(),
-                            names(&files)
-                        );
+                        let marked: Vec<_> = files
+                            .iter()
+                            .filter(|p| !markerless.contains(p))
+                            .cloned()
+                            .collect();
+                        let marked_part = (!marked.is_empty()).then(|| {
+                            format!(
+                                "Conflict markers in the worktree ({} files): {}.",
+                                marked.len(),
+                                names(&marked)
+                            )
+                        });
+                        let markerless_part = (!markerless.is_empty()).then(|| {
+                            let commands = super::place::git_show_commands(&j.root, &markerless, Some(&worker));
+                            format!(
+                                "Files without conflict markers: {}. The worktree holds only one side.{} If the command fails, the worker deleted that file.",
+                                names(&markerless),
+                                if commands.is_empty() { String::new() } else { format!(" Use {commands} to choose a version.") }
+                            )
+                        });
+                        let mut sentences = vec!["Target unchanged.".to_owned()];
+                        if let Some(part) = marked_part {
+                            sentences.push(part);
+                        }
+                        if let Some(part) = markerless_part {
+                            sentences.push(part);
+                        }
+                        sentences.push("Use follow_up to have Codex resolve them preserving both sides' intent.".to_owned());
+                        sentences.push("Review again and call integrate.".to_owned());
+                        let message = sentences.join(" ");
                         let count = files.len();
-                        let note = t!(
+                        let mut note = t!(
                             "agent-task-resolve",
                             files = files
                                 .iter()
@@ -410,7 +586,16 @@ impl Windows {
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         );
+                        if !markerless.is_empty() {
+                            note.push(' ');
+                            note.push_str(&t!(
+                                "agent-task-markerless-note",
+                                files = names(&markerless)
+                            ));
+                        }
                         tree.conflicts = files;
+                        tree.markerless = Some(markerless);
+                        tree.original = Some(worker);
                         tree.reworked = false;
                         s.push(super::super::EntryKind::Note, note);
                         let saved = s.save_integration();
@@ -427,7 +612,7 @@ impl Windows {
                         }
                         return Some(Ok(message));
                     }
-                    Integration::Integrated { files, cleanup } => {
+                    GitIntegration::Integrated { files, cleanup } => {
                         w.tree = None;
                         w.integrated = true;
                         w.cleanup = Some(cleanup);
