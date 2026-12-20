@@ -265,8 +265,11 @@ impl Saved {
         };
         let mut sessions: Vec<Record> = list("sessions").iter().filter_map(record).collect();
         for r in &mut sessions {
-            if r.worker.as_ref().is_some_and(|w| w.integrated) {
-                r.task = None;
+            if let Some(w) = &r.worker {
+                r.title.clone_from(&w.title);
+                if w.integrated {
+                    r.task = None;
+                }
             }
         }
         // 旧格式：每个目录一段，没有标题和时刻。
@@ -447,11 +450,7 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
         dir: dir_key(&session.dir),
         backend: session.backend,
         session: id,
-        title: session
-            .agent_title
-            .clone()
-            .or_else(|| session.first_question())
-            .unwrap_or_default(),
+        title: session.default_title().unwrap_or_default(),
         name: session.name.clone(),
         updated: now(),
         settings: Some(Box::new(session.fork_settings())),

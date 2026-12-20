@@ -36,6 +36,16 @@ pub(crate) enum TaskState {
     Idle,
 }
 
+impl TaskRow {
+    pub(crate) fn state_label(&self) -> &'static str {
+        if self.integrating {
+            t!("agent-task-integrating")
+        } else {
+            self.state.label()
+        }
+    }
+}
+
 impl TaskState {
     /// 列表里显示的字。
     pub(crate) fn label(self) -> &'static str {
@@ -135,7 +145,7 @@ impl Session {
 pub(crate) struct TaskRow {
     /// 指挥会话和侧栏共用的执行进度。
     pub(in crate::app::agent) integration_idle: bool,
-    pub(in crate::app::agent) integrating: bool,
+    pub integrating: bool,
     pub(in crate::app::agent) worker: Option<Box<super::chat::lead::Worker>>,
     /// 会话的编号。
     pub id: u64,

@@ -553,6 +553,8 @@ impl Git {
                 cleanup: plan.cleanup,
             })
         } else {
+            // 新基准里的文件若未进索引，git diff 会误报删除。修正失败也要交回冲突。
+            let _ = there.track_missing(&plan.merged);
             Ok(Integration::Conflicts {
                 files: plan.conflicts,
                 base: plan.target.commit,
@@ -655,6 +657,31 @@ impl Snapshot {
 }
 
 impl Repo<'_> {
+    fn track_missing(&self, merged: &str) -> Result<(), String> {
+        let tracked = self.git(&["ls-files", "-z"])?;
+        let known: std::collections::HashSet<_> = tracked.split_terminator('\0').collect();
+        let tree = self.git(&["ls-tree", "-rz", merged])?;
+        let mut input = Vec::new();
+        for entry in tree.split_terminator('\0') {
+            let (_, path) = entry.split_once('\t').ok_or_else(invalid)?;
+            if !known.contains(path) {
+                input.extend_from_slice(entry.as_bytes());
+                input.push(0);
+            }
+        }
+        if !input.is_empty() {
+            let mut cmd = self.command();
+            cmd.args(["update-index", "-z", "--index-info"])
+                .stderr(Stdio::piped());
+            let out = process::run(&mut cmd, input, OPERATION_TIMEOUT, self.cancel)
+                .map_err(|e| describe(&e))?;
+            if !out.status.success() {
+                return Err(failure(&out.stderr));
+            }
+        }
+        Ok(())
+    }
+
     // 只签出会写入的文件，让 Git 处理换行、过滤器和权限。取消或签出失败不影响原件。
     fn checkout(
         &self,

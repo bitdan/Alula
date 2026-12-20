@@ -228,6 +228,8 @@ impl Worker {
         }
         let state = if self.running {
             "Wait for the report before reviewing.".to_owned()
+        } else if self.state != Progress::Done {
+            "Work may be incomplete. Do not integrate unless the user explicitly asks.".to_owned()
         } else if tree.conflicts.is_empty() {
             "Call integrate after reviewing the diff.".to_owned()
         } else if tree.reworked {

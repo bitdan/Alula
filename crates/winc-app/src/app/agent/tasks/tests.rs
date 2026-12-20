@@ -216,6 +216,36 @@ fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
 }
 
 #[test]
+fn removal_warns_before_releasing_current_or_locked_worktree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tree = |name| winc_editor::git::Worktree {
+        path: tmp.path().join(name),
+        head: None,
+        oid: None,
+        locked: false,
+        prunable: false,
+    };
+    for (current, index, locked) in [(1, 1, false), (0, 1, true), (1, 0, false)] {
+        let mut app = crate::app::snapshot::blank_app(false);
+        app.git.worktrees = vec![tree("main"), tree("task")];
+        app.git.root = Some(app.git.worktrees[current].path.clone());
+        app.git.worktrees[index].locked = locked;
+        let mut row = live_row(42, "", "task", TaskState::Failed);
+        row.dir = app.git.worktrees[index].path.clone();
+        app.remove_agent_task(&row);
+        let message = if locked {
+            t!("agent-task-remove-locked")
+        } else {
+            t!("agent-task-remove-main")
+        };
+        assert_eq!(app.notices.text(), Some(message));
+        let mut hub = app.link.shared.agents.borrow_mut();
+        assert!(hub.removing.is_empty());
+        assert!(hub.take_actions().is_empty());
+    }
+}
+
+#[test]
 fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
     use crate::app::snapshot::{blank_app, shoot_if_asked};
     let mut app = blank_app(false);

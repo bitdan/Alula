@@ -428,13 +428,15 @@ impl App {
                 {
                     return;
                 }
-                hub.hold(s);
                 if action == TaskCommand::Remove {
                     drop(hub);
-                    if row.worker.as_ref().is_some_and(|w| w.tree_root().is_some()) {
-                        self.remove_agent_task(&row);
+                    if row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
+                        && self.remove_agent_task(&row)
+                    {
+                        self.link.shared.agents.borrow_mut().hold(s);
                     }
                 } else {
+                    hub.hold(s);
                     hub.integrations
                         .push((row.id, action == TaskCommand::Cleanup));
                 }

@@ -388,6 +388,8 @@ impl Windows {
                 };
                 self.refresh = true;
                 let w = s.links.worker.as_mut()?;
+                // 并入后更新进度，返工仍按 interrupted 征求同意。
+                w.state = Progress::Done;
                 match result {
                     Integration::Conflicts { files, base } => {
                         let tree = w.tree.as_mut()?;

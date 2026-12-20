@@ -85,7 +85,7 @@ pub(in crate::app::agent) struct Worker {
     /// 建树失败或取消，不能按当前目录的任务续聊。
     pub tree_failed: bool,
     pub(super) id: u32,
-    title: String,
+    pub(super) title: String,
     used: u32,
     /// 这一组返工还剩几次，中断后即使有余额也要确认。
     left: u32,
@@ -183,6 +183,14 @@ impl Worker {
         })
     }
 
+    fn reported_files(&self) -> String {
+        if self.files.is_empty() {
+            "none reported by the edit tool; commands may still have changed files".into()
+        } else {
+            format!("reported by the edit tool: {}", self.files.join(", "))
+        }
+    }
+
     fn status(&self, asking: bool) -> String {
         let state = if asking {
             "waiting for the user"
@@ -194,7 +202,7 @@ impl Worker {
             self.id,
             self.title,
             self.last,
-            self.files.join(", "),
+            self.reported_files(),
             self.used,
             self.left,
             self.review()
@@ -248,6 +256,10 @@ impl Progress {
 }
 
 impl Worker {
+    pub(in crate::app::agent) fn state_label(&self) -> &'static str {
+        self.state.label()
+    }
+
     /// 折叠项目后仍要显示的失败任务。
     pub(in crate::app::agent) fn failed(&self) -> bool {
         matches!(self.state, Progress::Failed | Progress::Quota)
@@ -445,7 +457,7 @@ impl Session {
     }
 }
 
-const PREAMBLE: &str = "You are carrying out a task given by another agent acting for the user. Work only in this folder. Do not commit, push, switch branches, stash or reset. End with a report covering changes by file, decisions, exact check results, and anything not done or not verified.";
+pub(super) const PREAMBLE: &str = "You are carrying out a task given by another agent acting for the user. Work only in this folder. Do not commit, push, switch branches, stash or reset. End with a report covering changes by file, decisions, exact check results, and anything not done or not verified.";
 
 impl Session {
     /// 空位只放行正常排队的输入，准备失败、暂停或中断时仍等用户处理。
