@@ -11,6 +11,7 @@ use winc_agent::chat::{Approval, ApprovalKind, Backend, Decision, Input, LeadNot
 use winc_config::Json;
 use winc_i18n::t;
 
+use super::records::SessionTarget;
 use super::{Record, Restore, Session, saved};
 use crate::app::App;
 use crate::app::agent::hub::AgentHub;
@@ -21,6 +22,7 @@ mod cards;
 mod integrate;
 pub(crate) use integrate::Windows;
 mod place;
+pub(crate) use place::Consent;
 pub(in crate::app::agent) use place::Plan;
 use place::Tree;
 #[cfg(test)]
@@ -29,6 +31,13 @@ pub(super) mod report;
 #[cfg(test)]
 mod tests;
 mod tools;
+
+/// 无冲突标记时选择的并入目标。
+#[derive(Clone, Debug)]
+pub(crate) enum AgentIntegrateTarget {
+    Live(u64),
+    Saved(SessionTarget),
+}
 
 pub(crate) use cards::WorkCard;
 use report::Round;
@@ -738,7 +747,7 @@ fn handle(
     };
     if matches!(request, Request::Integrate(_)) {
         let reply = integrate::Reply::default();
-        if s.begin_integration(Some(&lead.dir), &running, &locks, Some(&reply))? {
+        if s.begin_integration(Some(&lead.dir), &running, &locks, Some(&reply), None)? {
             call.reply = Some(reply);
             call.waiting = true;
             added.extend(restored);

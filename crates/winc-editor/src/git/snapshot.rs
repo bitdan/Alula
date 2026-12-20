@@ -167,7 +167,21 @@ pub enum Integration {
         files: Vec<PathBuf>,
         /// 下次合并用的基准提交。
         base: String,
+        /// 本轮冲突前工作树的提交。
+        worker: String,
+        /// 冲突结果没有文本标记的文件。
+        markerless: Vec<PathBuf>,
     },
+}
+
+fn has_conflict_markers(path: &Path) -> Result<bool, std::io::Error> {
+    match fs::read(path) {
+        Ok(data) => Ok(data
+            .split(|&b| b == b'\n')
+            .any(|line| line.starts_with(b"<<<<<<< ") || line.starts_with(b">>>>>>> "))),
+        Err(e) if fs::is_absent(&e) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 #[derive(Debug)]
@@ -264,9 +278,29 @@ impl<'a> Repo<'a> {
         let head = self.oid(&["rev-parse", "--verify", "HEAD"])?;
         let temp = self.scratch()?;
         let index = temp.0.join("index");
-        match fs::copy(dir.join("index"), &index) {
-            Err(e) if !fs::is_absent(&e) => return Err(io(e)),
-            _ => {}
+        let source_index = dir.join("index");
+        // 先读时间再复制，避免副本的新时间掩盖同秒内的修改。
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "快照只访问本机 Git 索引，需要保留精确修改时间"
+        )]
+        let index_time = match std::fs::metadata(&source_index) {
+            Ok(meta) => Some(meta.modified().map_err(io)?),
+            Err(e) if fs::is_absent(&e) => None,
+            Err(e) => return Err(io(e)),
+        };
+        if let Some(index_time) = index_time {
+            fs::copy(&source_index, &index).map_err(io)?;
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "快照只访问本机 Git 索引，需要设置临时索引时间"
+            )]
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&index)
+                .map_err(io)?;
+            file.set_times(std::fs::FileTimes::new().set_modified(index_time))
+                .map_err(io)?;
         }
         let indexed = || {
             let mut cmd = self.command();
@@ -396,16 +430,8 @@ impl Git {
             {
                 return Err(invalid());
             }
-            match fs::read(path) {
-                Ok(data)
-                    if data.split(|&b| b == b'\n').any(|line| {
-                        line.starts_with(b"<<<<<<< ") || line.starts_with(b">>>>>>> ")
-                    }) =>
-                {
-                    unresolved.push(rel.display().to_string())
-                }
-                Err(e) if !fs::is_absent(&e) => return Err(io(e)),
-                _ => {}
+            if has_conflict_markers(path).map_err(io)? {
+                unresolved.push(rel.display().to_string());
             }
         }
         if !unresolved.is_empty() {
@@ -555,9 +581,17 @@ impl Git {
         } else {
             // 新基准里的文件若未进索引，git diff 会误报删除。修正失败也要交回冲突。
             let _ = there.track_missing(&plan.merged);
+            let markerless = plan
+                .conflicts
+                .iter()
+                .filter(|path| !has_conflict_markers(path).unwrap_or(false))
+                .cloned()
+                .collect();
             Ok(Integration::Conflicts {
                 files: plan.conflicts,
                 base: plan.target.commit,
+                worker: plan.worker.commit,
+                markerless,
             })
         }
     }

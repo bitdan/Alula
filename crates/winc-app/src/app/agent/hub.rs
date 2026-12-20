@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use winc_agent::chat::Backend;
 use winc_i18n::t;
 
+use super::chat::lead::Consent;
 use super::chat::{Effect, Session};
 pub(crate) use crate::app::lifecycle::notice::NoticeKind;
 use crate::app::{App, CloseRequest, UserEvent};
@@ -27,7 +28,7 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub(crate) struct AgentHub {
-    pub(crate) integrations: Vec<(u64, bool)>,
+    pub(crate) integrations: Vec<Integration>,
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub(super) archive_check: Option<(std::time::Instant, u16)>,
@@ -44,6 +45,14 @@ pub(crate) struct AgentHub {
     pub(super) actions: Vec<super::tasks::TaskAction>,
     /// 等着被移除的工作树任务，见 `tasks::menu`。
     pub(super) removing: Vec<super::tasks::Removing>,
+}
+
+/// 排队等待执行的并入请求。
+#[derive(Debug)]
+pub(crate) struct Integration {
+    pub id: u64,
+    pub cleanup: bool,
+    pub consent: Option<Consent>,
 }
 
 impl AgentHub {

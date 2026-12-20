@@ -14,6 +14,7 @@ use winc_i18n::t;
 
 use super::saved::{self, Record, Saved, dir_key};
 use crate::app::agent::tasks::{Page, TaskAction, list::folder_key};
+use crate::app::agent::{chat::lead::AgentIntegrateTarget, hub::Integration};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::{App, NoticeKind, UserEvent};
 
@@ -323,7 +324,7 @@ impl App {
     }
 
     /// 记录里的会话 `target`。
-    fn saved_session(&self, target: &SessionTarget) -> Option<&Record> {
+    pub(in crate::app) fn saved_session(&self, target: &SessionTarget) -> Option<&Record> {
         (self.agent.tasks.records.list.iter())
             .find(|r| r.backend == target.backend && r.session == target.session)
     }
@@ -421,13 +422,23 @@ impl App {
                 && s.record_id() == Some(record.session.as_str())
             {
                 let row = s.row(None);
-                let mut hub = self.link.shared.agents.borrow_mut();
-                if hub
+                let already_live = self
+                    .link
+                    .shared
+                    .agents
+                    .borrow()
                     .parked()
-                    .any(|p| p.backend == s.backend && p.record_id() == s.record_id())
-                {
+                    .any(|p| p.backend == s.backend && p.record_id() == s.record_id());
+                if already_live {
                     return;
                 }
+                if action == TaskCommand::Integrate
+                    && let Some(consent) = s.links.worker.as_ref().and_then(|w| w.consent())
+                {
+                    self.confirm_markerless(AgentIntegrateTarget::Saved(target.clone()), consent);
+                    return;
+                }
+                let mut hub = self.link.shared.agents.borrow_mut();
                 if action == TaskCommand::Remove {
                     drop(hub);
                     if row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
@@ -437,8 +448,11 @@ impl App {
                     }
                 } else {
                     hub.hold(s);
-                    hub.integrations
-                        .push((row.id, action == TaskCommand::Cleanup));
+                    hub.integrations.push(Integration {
+                        id: row.id,
+                        cleanup: action == TaskCommand::Cleanup,
+                        consent: None,
+                    });
                 }
             }
             self.request_redraw();

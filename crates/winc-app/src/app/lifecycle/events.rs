@@ -812,6 +812,9 @@ impl App {
                 }
             }
             UserEvent::GitRemoveWorktree(path, branch) => self.remove_worktree_now(&path, branch),
+            UserEvent::AgentMarkerlessIntegrate(target, consent) => {
+                self.markerless_confirmed(target, consent)
+            }
             UserEvent::GitOpenWorktree(path, new, remember) => {
                 self.open_worktree_chosen(&path, new, remember);
             }
