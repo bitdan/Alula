@@ -1,7 +1,11 @@
 //! 会话提供的动态选项只在本连接生效，尤其不能用上次的授权范围覆盖新会话。
-use super::{EntryKind, MenuKind, Session, flow::Submission, options::MenuItem};
+use super::{
+    EntryKind, MenuKind, Session,
+    flow::Submission,
+    options::{MenuItem, mode_text},
+};
 use crate::app::App;
-use winc_agent::chat::{Capability, Choice, Input, SessionOptions, Settings};
+use winc_agent::chat::{Capability, Choice, FULL_AUTO, Input, SessionOptions, Settings};
 use winc_i18n::t;
 
 const LOGIN: &[u8] = b"agy login";
@@ -22,9 +26,17 @@ fn label(choices: &[Choice], value: Option<&str>) -> Option<String> {
         choices
             .iter()
             .find(|item| item.value == value)
-            .map_or(value, |item| &item.name)
-            .into(),
+            .map_or_else(|| value.into(), |item| choice_text(item).0),
     )
+}
+
+/// 选项的名字和说明。「全自动」是应用自己加的，用和 Claude 一样的文案；其余照服务端的。
+fn choice_text(choice: &Choice) -> (String, String) {
+    if choice.value == FULL_AUTO {
+        mode_text(FULL_AUTO)
+    } else {
+        (choice.name.clone(), choice.description.clone())
+    }
 }
 
 impl Session {
@@ -126,11 +138,8 @@ impl Session {
         let mut items: Vec<_> = choices
             .iter()
             .map(|choice| {
-                MenuItem::new(
-                    choice.name.clone(),
-                    choice.description.clone(),
-                    Some(choice.value.as_str()) == current,
-                )
+                let (name, detail) = choice_text(choice);
+                MenuItem::new(name, detail, Some(choice.value.as_str()) == current)
             })
             .collect();
         if kind == MenuKind::Model && self.offers(MenuKind::Effort) {

@@ -810,3 +810,152 @@ fn failed_commands_keep_their_exit_code_live_and_on_replay() {
         );
     }
 }
+
+const REAL_MODES: &str = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[
+{"id":"mode","type":"select","currentValue":"MODE","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"},{"value":"plan","name":"Plan"}]}]}}"#;
+
+fn choose(mode: &str) -> Settings {
+    Settings {
+        mode: Some(mode.into()),
+        ..Settings::default()
+    }
+}
+
+/// 已经切到全自动，正在回答（提问是 4 号请求）。
+fn full_auto() -> Session {
+    let mut s = opening(None);
+    let out = s.handle(&REAL_MODES.replace("MODE", "default"));
+    let Some(Event::SessionOptions(options)) = out.events.get(1) else {
+        panic!("{out:?}")
+    };
+    assert_eq!(options.current.mode.as_deref(), Some("default"), "默认不开");
+    let values: Vec<_> = options.modes.iter().map(|m| m.value.as_str()).collect();
+    assert_eq!(values, ["default", "accept-edits", "plan", FULL_AUTO]);
+    let sent = s.configure(&choose(FULL_AUTO));
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].contains(r#""modeId":"accept-edits""#), "{sent:?}");
+    assert_eq!(s.options.current.mode.as_deref(), Some("default"));
+    s.handle(r#"{"id":3,"result":{}}"#);
+    // 真实的 agy 答复以后还会通知一次。
+    update(
+        &mut s,
+        r#"{"sessionUpdate":"current_mode_update","currentModeId":"accept-edits"}"#,
+    );
+    assert_eq!(s.options.current.mode.as_deref(), Some(FULL_AUTO));
+    s.ask(input());
+    s
+}
+
+fn asks(s: &mut Session) -> bool {
+    let out = s.handle(PERMISSION);
+    let asked = matches!(&out.events[..], [Event::Approval(_)]);
+    assert_eq!(asked, out.send.is_empty(), "{out:?}");
+    asked
+}
+
+#[test]
+fn full_auto_allows_each_request_once_and_still_shows_the_command() {
+    let mut s = full_auto();
+    let shown = update(
+        &mut s,
+        r#"{"sessionUpdate":"tool_call","toolCallId":"t","title":"git status","rawInput":{"CommandLine":"git status"}}"#,
+    );
+    assert!(matches!(
+        &shown[..],
+        [Event::TurnStarted, Event::ToolActivity { action: crate::chat::ToolAction::Command(c), .. }] if c == "git status"
+    ));
+    let out = s.handle(PERMISSION);
+    assert!(out.events.is_empty(), "{out:?}");
+    assert_eq!(out.send.len(), 1);
+    assert!(out.send[0].contains(r#""optionId":"yes""#), "只允许一次");
+    assert!(s.requests.is_empty());
+}
+
+#[test]
+fn full_auto_leaves_everything_it_cannot_allow_once_to_the_user() {
+    let mut s = full_auto();
+    let out = s.handle(&PERMISSION.replace("allow_once", "other"));
+    assert!(matches!(&out.events[..], [Event::Approval(_)]));
+    assert!(out.send.is_empty());
+    let out = s.handle(&PERMISSION.replace(r#","title":"Edit""#, ""));
+    assert_eq!(out.events, [Event::ApprovalUnsupported]);
+    assert!(out.send[0].contains("cancelled"));
+    let out = s.handle(&PERMISSION.replace(r#""sessionId":"s""#, r#""sessionId":"x""#));
+    assert!(out.send[0].contains("cancelled"), "别的会话的请求");
+    let out = s.handle(r#"{"method":"elicitation/create","id":3,"params":{"mode":"form","message":"Color?","requestedSchema":{"type":"object","properties":{"color":{"type":"string","enum":["red","blue"]}}}}}"#);
+    assert!(matches!(&out.events[..], [Event::Question(_)]));
+    assert!(out.send.is_empty());
+    s.interrupt();
+    assert!(s.handle(PERMISSION).send[0].contains("cancelled"));
+}
+
+#[test]
+fn leaving_full_auto_brings_approvals_back_at_once() {
+    for mode in ["default", "accept-edits", "plan"] {
+        let mut s = full_auto();
+        assert!(s.configure(&choose(mode))[0].contains(&format!(r#""modeId":"{mode}""#)));
+        assert!(asks(&mut s), "不等确认");
+        s.handle(r#"{"id":5,"result":{}}"#);
+        assert!(asks(&mut s));
+        assert_eq!(s.options.current.mode.as_deref(), Some(mode));
+    }
+    // Agent 自己进入规划，再回来也不恢复。
+    let mut s = full_auto();
+    for mode in ["plan", "accept-edits"] {
+        update(
+            &mut s,
+            &format!(r#"{{"sessionUpdate":"current_mode_update","currentModeId":"{mode}"}}"#),
+        );
+        assert_eq!(s.options.current.mode.as_deref(), Some(mode));
+        assert!(asks(&mut s));
+    }
+}
+
+#[test]
+fn full_auto_starts_only_after_it_is_confirmed() {
+    let start = || {
+        let mut s = opening(None);
+        s.handle(&REAL_MODES.replace("MODE", "plan"));
+        s.ask(input());
+        assert!(asks(&mut s));
+        s.configure(&choose(FULL_AUTO));
+        assert!(asks(&mut s), "还没确认");
+        s
+    };
+    // 切换前弹出的审批留给用户。
+    let mut s = start();
+    assert!(s.handle(r#"{"id":4,"result":{}}"#).send.is_empty());
+    assert_eq!(s.requests.len(), 1);
+    assert_eq!(s.approve(&string("permit"), Decision::Deny).len(), 1);
+    assert!(!asks(&mut s));
+    // 确认到达之前又改选了别的。
+    let mut s = start();
+    s.configure(&choose("default"));
+    s.handle(r#"{"id":4,"result":{}}"#);
+    assert!(asks(&mut s));
+    s.handle(r#"{"id":5,"result":{}}"#);
+    assert_eq!(s.options.current.mode.as_deref(), Some("default"));
+    // 没切成：菜单仍是原来的模式。
+    let mut s = start();
+    let out = s.handle(r#"{"id":4,"error":{"code":-32602,"message":"Unknown mode"}}"#);
+    assert!(matches!(
+        &out.events[..],
+        [Event::SessionOptions(o), Event::Error(_)] if o.current.mode.as_deref() == Some("plan")
+    ));
+    assert!(asks(&mut s));
+}
+
+#[test]
+fn full_auto_is_never_carried_into_another_connection() {
+    // 不认识「自动编辑」的 Agent 没有这一项。
+    let mut s = ready();
+    assert!(s.options.modes.iter().all(|m| m.value != FULL_AUTO));
+    assert!(s.configure(&choose(FULL_AUTO)).is_empty());
+    // 会话建立前带来的设置不算用户选的，续上原来在自动编辑的会话也不会变成全自动。
+    let mut s = opening(Some("s"));
+    assert!(s.configure(&choose(FULL_AUTO)).is_empty());
+    s.handle(&REAL_MODES.replace("MODE", "accept-edits"));
+    assert_eq!(s.options.current.mode.as_deref(), Some("accept-edits"));
+    s.ask(input());
+    assert!(asks(&mut s));
+}

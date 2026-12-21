@@ -101,10 +101,17 @@ impl Session {
                     Remember::No
                 };
                 let decisions = options.iter().map(|(d, _)| *d).collect();
+                let allowed =
+                    self.options.approves() && options.iter().any(|(d, _)| *d == Decision::Allow);
                 self.requests.insert(
                     id.compact(),
                     Request::Permission(id.clone(), options, tool.clone()),
                 );
+                // 全自动只用「允许一次」，不替用户留下长期规则；命令照常由工具通知显示。
+                if allowed {
+                    out.send.extend(self.permission_reply(id, Decision::Allow));
+                    return;
+                }
                 out.events.push(Event::Approval(Approval {
                     id: id.clone(),
                     what,

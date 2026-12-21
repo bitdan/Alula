@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::chat::{Decision, Event, Handled, Input, Protocol, Settings};
-pub use options::{Choice, SessionOptions};
+pub use options::{Choice, FULL_AUTO, SessionOptions};
 use winc_config::Json;
 
 #[derive(Default)]
@@ -41,6 +41,7 @@ enum Pending {
     List,
     Configure,
     Mode(String),
+    FullAuto,
     Prompt(Vec<Input>),
     Steer(Vec<Input>),
 }
@@ -197,6 +198,10 @@ impl Session {
                     out.events.push(Event::Sessions(Vec::new()));
                     out.events.push(Event::Error(reason));
                 }
+                Pending::Mode(_) | Pending::FullAuto => {
+                    self.options.mode_failed(out);
+                    out.events.push(Event::Error(reason));
+                }
                 _ => out.events.push(Event::Error(reason)),
             }
             return;
@@ -208,10 +213,8 @@ impl Session {
             Pending::Fork(source) => self.forked(&source, result, out),
             Pending::List => self.listed(result, out),
             Pending::Configure => self.options.update(result, out),
-            Pending::Mode(mode) => {
-                self.options.current.mode = Some(mode);
-                self.options.update(result, out);
-            }
+            Pending::Mode(mode) => self.options.mode_changed(mode, out),
+            Pending::FullAuto => self.options.auto_confirmed(out),
             Pending::Prompt(_) => {
                 let usage = result.get("usage").and_then(crate::chat::TurnUsage::acp);
                 if self.turn.is_some()

@@ -24,8 +24,8 @@ impl Session {
         match kind {
             "config_option_update" => self.options.update(update, out),
             "current_mode_update" => {
-                self.options.current.mode = Some(text(update, "currentModeId").into());
-                self.options.update(update, out);
+                let mode = text(update, "currentModeId").to_owned();
+                self.options.mode_changed(mode, out);
             }
             "available_commands_update" => {
                 let commands = array(update, "availableCommands")

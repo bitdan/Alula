@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use winc_agent::chat::{Backend, Settings};
+use winc_agent::chat::{Backend, FULL_AUTO, Settings};
 use winc_i18n::t;
 
 use super::{Record, Restore, Session};
@@ -63,6 +63,10 @@ impl Session {
             .or_else(|| self.model.clone())
             .or_else(|| self.model_info().map(|m| m.id.clone()));
         settings.mode = settings.mode.or_else(|| self.agent_mode.clone());
+        // 会话里临时选的全自动只在这次连接里有效，不记下来，也不带给分叉。
+        if self.dynamic_options() {
+            settings.mode = settings.mode.filter(|mode| mode != FULL_AUTO);
+        }
         settings.effort = settings
             .effort
             .or_else(|| self.agent_effort.clone())

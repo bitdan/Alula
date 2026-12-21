@@ -1,6 +1,13 @@
 //! 菜单只使用当前会话报告的选项。切换模型后思考强度列表也会改变。
 use super::{Event, Handled, Json, Pending, Session, Settings, array, string, text};
 
+/// 「全自动」在菜单里的值，和 Claude 的同名模式一致。Agent 不认识它，只在本地处理：Agent 那边
+/// 切到 [`ACCEPT_EDITS`]，其余审批由协议层自动允许一次。
+pub const FULL_AUTO: &str = "bypassPermissions";
+
+/// 全自动时 Agent 实际所在的模式；它没有这个模式时不提供全自动。
+const ACCEPT_EDITS: &str = "accept-edits";
+
 /// 由服务端命名的一个选项。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choice {
@@ -27,6 +34,12 @@ pub struct SessionOptions {
     pub modes: Vec<Choice>,
     model_id: String,
     effort_id: String,
+    /// Agent 报告的模式；`current.mode` 在全自动时与它不同。
+    agent_mode: Option<String>,
+    /// 用户最后选的是全自动。切换得到确认前不生效。
+    wants_auto: bool,
+    /// 全自动已经生效。
+    auto: bool,
 }
 
 impl SessionOptions {
@@ -34,6 +47,8 @@ impl SessionOptions {
         if let Some(options) = result.get("configOptions").and_then(Json::as_array) {
             *self = Self {
                 history: self.history,
+                wants_auto: self.wants_auto,
+                auto: self.auto,
                 ..Self::default()
             };
             for option in options {
@@ -79,11 +94,59 @@ impl SessionOptions {
                     self.efforts = choices;
                     self.current.effort = current;
                 } else if category == "mode" {
+                    if choices.iter().any(|c| c.value == ACCEPT_EDITS) {
+                        choices.push(Choice {
+                            value: FULL_AUTO.into(),
+                            name: FULL_AUTO.into(),
+                            description: String::new(),
+                        });
+                    }
                     self.modes = choices;
-                    self.current.mode = current;
+                    self.agent_mode = current;
                 }
             }
         }
+        self.report(out);
+    }
+
+    /// Agent 所在的模式变了。
+    pub(super) fn mode_changed(&mut self, mode: String, out: &mut Handled) {
+        self.agent_mode = Some(mode);
+        self.report(out);
+    }
+
+    /// Agent 确认切到了 [`ACCEPT_EDITS`]。等待期间用户又选了别的模式时，全自动不生效。
+    pub(super) fn auto_confirmed(&mut self, out: &mut Handled) {
+        self.auto = self.wants_auto;
+        self.mode_changed(ACCEPT_EDITS.into(), out);
+    }
+
+    /// 没能切换模式：不留着没有生效的选择，菜单改回实际的模式。
+    pub(super) fn mode_failed(&mut self, out: &mut Handled) {
+        self.stop_auto();
+        self.report(out);
+    }
+
+    fn stop_auto(&mut self) {
+        self.auto = false;
+        self.wants_auto = false;
+    }
+
+    /// 审批可以自动允许：用户选了全自动，而且 Agent 仍在相应的模式。
+    pub(super) fn approves(&self) -> bool {
+        self.auto && self.agent_mode.as_deref() == Some(ACCEPT_EDITS)
+    }
+
+    fn report(&mut self, out: &mut Handled) {
+        // Agent 自己换了模式（例如进入规划），全自动随之结束，换回来也不恢复。
+        if self.auto && !self.approves() {
+            self.stop_auto();
+        }
+        self.current.mode = if self.auto {
+            Some(FULL_AUTO.into())
+        } else {
+            self.agent_mode.clone()
+        };
         out.events
             .push(Event::SessionOptions(Box::new(self.clone())));
     }
@@ -129,8 +192,16 @@ impl Session {
             && settings.mode != self.options.current.mode
             && self.options.modes.iter().any(|c| c.value == *mode)
         {
+            // 离开全自动不等 Agent 确认，马上恢复审批。
+            self.options.stop_auto();
+            let (mode, pending) = if mode == FULL_AUTO {
+                self.options.wants_auto = true;
+                (ACCEPT_EDITS, Pending::FullAuto)
+            } else {
+                (mode.as_str(), Pending::Mode(mode.clone()))
+            };
             let params = Json::object([("sessionId", string(&id)), ("modeId", string(mode))]);
-            send.push(self.request("session/set_mode", params, Pending::Mode(mode.clone())));
+            send.push(self.request("session/set_mode", params, pending));
         }
         send
     }

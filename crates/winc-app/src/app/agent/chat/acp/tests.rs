@@ -177,3 +177,51 @@ fn discard_uses_the_absolute_path_from_an_acp_diff() {
     assert!(app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "before");
 }
+
+#[test]
+fn full_auto_is_offered_in_the_menu_and_not_remembered() {
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    app.agent.chat.backend = Backend::Antigravity;
+    app.show_agent_chat_tab();
+    let mut options = SessionOptions::default();
+    for (value, name) in [
+        ("default", "Default"),
+        ("accept-edits", "Accept edits"),
+        ("plan", "Plan"),
+        (FULL_AUTO, FULL_AUTO),
+    ] {
+        options.modes.push(Choice {
+            value: value.into(),
+            name: name.into(),
+            description: String::new(),
+        });
+    }
+    options.current.mode = Some(FULL_AUTO.into());
+    let chat = &mut app.agent.chat;
+    chat.apply(Event::SessionOptions(Box::new(options)));
+    chat.push(EntryKind::User, "跑一下测试");
+    let label = t!("agent-mode-bypass");
+    assert_eq!(chat.session_mode_label().as_deref(), Some(label));
+    let items = chat.session_menu(MenuKind::Mode).unwrap();
+    assert_eq!(items[0].label, "Default");
+    assert!(items[3].checked);
+    assert_eq!(items[3].label, label);
+    assert_eq!(items[3].detail, t!("agent-mode-bypass-detail"));
+    assert_eq!(chat.mode().as_deref(), Some(FULL_AUTO), "按钮用醒目的颜色");
+    // 换 Agent、续上、分叉、新会话都不带着它。
+    assert_eq!(chat.settings(), Settings::default());
+    assert_eq!(chat.fork_settings().mode, None);
+    let next = chat.fresh();
+    assert_eq!(next.settings(), Settings::default());
+    assert_eq!(next.mode(), None);
+
+    shoot_if_asked(&mut app, "acp-full-auto");
+    app.press_agent_chat(ChatHit::Menu(MenuKind::Mode));
+    shoot_if_asked(&mut app, "acp-full-auto-menu");
+    let chat = &mut app.agent.chat;
+    chat.stop();
+    assert_eq!(chat.settings(), Settings::default());
+    chat.reset_session_options();
+    assert!(!chat.offers(MenuKind::Mode));
+}

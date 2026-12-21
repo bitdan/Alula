@@ -24,7 +24,7 @@ use winc_config::Json;
 mod capabilities;
 pub mod context;
 mod tokens;
-pub use crate::acp::{Choice, SessionOptions};
+pub use crate::acp::{Choice, FULL_AUTO, SessionOptions};
 pub use capabilities::Capability;
 pub use context::ContextUsage;
 pub(crate) use tokens::CodexTurn;
