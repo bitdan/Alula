@@ -38,7 +38,8 @@ impl Backend {
             HostTools => self == Self::Claude,
             WaitForReady | Steer | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
             Proposal | ConfiguredMode | Review => self == Self::Codex,
-            Compact | CarryTarget => matches!(self, Self::Claude | Self::Codex),
+            Compact => true,
+            CarryTarget => matches!(self, Self::Claude | Self::Codex),
             CarrySource => true,
             // Windows 上还需在建立追问会话前核实 Codex 已配置原生沙箱。
             ReadOnlySession => {

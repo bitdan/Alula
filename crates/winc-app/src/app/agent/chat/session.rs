@@ -429,7 +429,10 @@ impl Session {
                 }
                 self.push(
                     EntryKind::Note,
-                    if done {
+                    if done && self.dynamic_options() {
+                        // 它在下次回答时才报压缩后的用量。
+                        t!("agent-chat-compacted-later")
+                    } else if done {
                         t!("agent-chat-compacted")
                     } else {
                         t!("agent-chat-compacting")

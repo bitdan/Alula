@@ -32,7 +32,14 @@ pub(crate) struct Session {
     queued: Option<Vec<Input>>,
     turn: Option<Turn>,
     requests: HashMap<String, requests::Request>,
+    /// Agent 的命令里有 [`COMPACT`]。
+    can_compact: bool,
+    /// 说过话。空会话里的 [`COMPACT`] 会被 Agent 当成普通提问。
+    talked: bool,
 }
+
+/// 压缩上下文的命令。
+const COMPACT: &str = "/compact";
 
 enum Pending {
     Initialize,
@@ -54,6 +61,8 @@ struct Turn {
     message: Option<String>,
     prefix: String,
     failed: bool,
+    /// 这一轮是压缩：成功时没有任何回答，出现的文字就是失败原因。
+    compacting: Option<String>,
     tools: HashMap<String, updates::Tool>,
 }
 
@@ -156,6 +165,7 @@ impl Session {
             return;
         }
         if !self.history.past.is_empty() {
+            self.talked = true;
             out.events
                 .push(Event::History(std::mem::take(&mut self.history.past)));
         }
@@ -234,12 +244,28 @@ impl Session {
             return;
         };
         turn.end_thinking(out);
+        self.talked = true;
+        let mut error = error;
+        let compacting = turn.compacting.is_some();
+        if let Some(text) = turn.compacting.take() {
+            let text = text.trim().trim_start_matches('⚠').trim();
+            if !text.is_empty() {
+                turn.failed = true;
+                error = error.or_else(|| Some(text.into()));
+            }
+        }
+        let compacted = compacting && error.is_none();
         let status = match reason {
             "cancelled" => "interrupted",
             "end_turn" | "stop_sequence" if !turn.failed => "completed",
             _ => "failed",
         };
         out.send.extend(self.cancel_requests());
+        if compacted && status == "completed" {
+            out.events.push(Event::Compaction(true));
+        }
+        // 打断压缩时已经收到的文字不算出错。
+        let error = error.filter(|_| status != "interrupted");
         out.events.push(Event::TurnDone {
             status: status.into(),
             error,
@@ -320,7 +346,11 @@ impl Protocol for Session {
         if self.turn.is_some() {
             return self.steer(&input).into_iter().collect();
         }
-        self.turn = Some(Turn::default());
+        let compact = matches!(&input[..], [Input::Text(s)] if s.trim() == COMPACT);
+        self.turn = Some(Turn {
+            compacting: (compact && self.can_compact && self.talked).then(String::new),
+            ..Turn::default()
+        });
         vec![self.request(
             "session/prompt",
             self.prompt(&input),
@@ -329,7 +359,9 @@ impl Protocol for Session {
     }
 
     fn steer(&mut self, input: &[Input]) -> Option<String> {
-        if self.turn.as_ref()?.cancelling {
+        // 压缩时没有可以追加的回答。
+        let turn = self.turn.as_ref()?;
+        if turn.cancelling || turn.compacting.is_some() {
             return None;
         }
         Some(self.request(
@@ -337,6 +369,13 @@ impl Protocol for Session {
             self.prompt(input),
             Pending::Steer(input.to_vec()),
         ))
+    }
+
+    fn compact_context(&mut self) -> Option<String> {
+        if self.busy() || self.id.is_none() || !self.can_compact || !self.talked {
+            return None;
+        }
+        self.ask(vec![Input::Text(COMPACT.into())]).pop()
     }
 
     fn interrupt(&mut self) -> Vec<String> {

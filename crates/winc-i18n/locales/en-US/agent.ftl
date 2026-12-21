@@ -243,6 +243,7 @@ agent-chat-compact = Compact context
 agent-chat-compact-detail = Summarize earlier messages to free up context
 agent-chat-compacting = Compacting context…
 agent-chat-compacted = Context compacted
+agent-chat-compacted-later = Context compacted; usage updates after the next reply
 agent-chat-image-view = View image
 agent-chat-image-generation = Generate image
 agent-chat-hook-prompt = Hook prompt

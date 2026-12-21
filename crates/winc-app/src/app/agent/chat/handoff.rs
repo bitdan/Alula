@@ -61,7 +61,7 @@ impl Session {
             out.extend([MoreAction::Review, MoreAction::Compact]);
         } else if self.backend.supports(Capability::Compact)
             && !self.backend.supports(Capability::Review)
-            && idle
+            && self.can_compact()
             && self.known_session().is_some()
         {
             // 审查在 Claude 里是斜杠命令。

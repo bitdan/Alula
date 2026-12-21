@@ -28,7 +28,7 @@ impl Session {
                 self.options.mode_changed(mode, out);
             }
             "available_commands_update" => {
-                let commands = array(update, "availableCommands")
+                let commands: Vec<_> = array(update, "availableCommands")
                     .iter()
                     .filter_map(|cmd| {
                         let name = text(cmd, "name").trim_start_matches('/');
@@ -40,6 +40,7 @@ impl Session {
                         })
                     })
                     .collect();
+                self.can_compact = commands.iter().any(|c: &SlashCommand| c.name == "compact");
                 out.events.push(Event::Commands(commands));
             }
             "session_info_update" => {
@@ -49,6 +50,8 @@ impl Session {
                 }
             }
             // 用量不是本轮内容，回合内外和历史回放里都直接上报。
+            // 压缩时报的是压缩请求自己的用量，比压缩前还大；压缩后的用量要到下次回答才有。
+            "usage_update" if self.turn.as_ref().is_some_and(|t| t.compacting.is_some()) => {}
             "usage_update" => {
                 if let Some(used) = count(update, "used").filter(|&n| n > 0) {
                     let usage = ContextUsage::new(used, count(update, "size"));
@@ -101,6 +104,10 @@ impl Turn {
             return;
         }
         self.end_thinking(out);
+        if let Some(text) = &mut self.compacting {
+            text.push_str(value);
+            return;
+        }
         let id = text(update, "messageId");
         if self.message.as_deref() != Some(id) {
             if self.message.is_some() {

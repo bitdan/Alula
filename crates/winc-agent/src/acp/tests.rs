@@ -959,3 +959,164 @@ fn full_auto_is_never_carried_into_another_connection() {
     s.ask(input());
     assert!(asks(&mut s));
 }
+
+/// 问答过一次、有 `/compact` 命令的空闲会话。
+fn compactable() -> Session {
+    let mut s = talking();
+    update(
+        &mut s,
+        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}"#,
+    );
+    assert!(s.compact_context().is_none(), "正在回答");
+    s.handle(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#);
+    s
+}
+
+#[test]
+fn compaction_reports_success_only_when_the_agent_says_nothing() {
+    let mut s = compactable();
+    assert!(
+        s.compact_context()
+            .unwrap()
+            .contains(r#""text":"/compact""#)
+    );
+    assert!(s.busy() && s.steer(&input()).is_none());
+    // 压缩请求自己的用量不能当成压缩后的。
+    assert!(
+        update(
+            &mut s,
+            r#"{"sessionUpdate":"usage_update","used":44032,"size":1000000}"#
+        )
+        .is_empty()
+    );
+    let done = s
+        .handle(r#"{"id":4,"result":{"stopReason":"end_turn"}}"#)
+        .events;
+    let ended = |status: &str, error: Option<&str>| Event::TurnDone {
+        status: status.into(),
+        error: error.map(str::to_owned),
+    };
+    assert_eq!(done, [Event::Compaction(true), ended("completed", None)]);
+    assert_eq!(
+        update(&mut s, r#"{"sessionUpdate":"usage_update","used":14791}"#).len(),
+        1
+    );
+
+    // 手工输入命令也一样。失败时 agy 仍答 end_turn，只多一段文字。
+    s.ask(vec![Input::Text("/compact".into())]);
+    let said = update(
+        &mut s,
+        r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"\n⚠ probe failure\n"}}"#,
+    );
+    assert_eq!(said, [Event::TurnStarted]);
+    let done = s
+        .handle(r#"{"id":5,"result":{"stopReason":"end_turn"}}"#)
+        .events;
+    assert_eq!(done, [ended("failed", Some("probe failure"))]);
+
+    s.compact_context().unwrap();
+    assert!(s.interrupt()[0].contains("session/cancel"));
+    let done = s
+        .handle(r#"{"id":6,"result":{"stopReason":"cancelled"}}"#)
+        .events;
+    assert_eq!(done, [ended("interrupted", None)]);
+
+    s.compact_context().unwrap();
+    let done = s
+        .handle(r#"{"id":7,"error":{"code":-32603,"message":"boom"}}"#)
+        .events;
+    assert_eq!(done, [ended("failed", Some("boom"))]);
+}
+
+#[test]
+fn compaction_needs_the_command_and_something_to_compact() {
+    let mut s = ready();
+    update(
+        &mut s,
+        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"/compact"}]}"#,
+    );
+    assert!(s.compact_context().is_none(), "空会话");
+    let mut s = talking();
+    s.handle(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#);
+    assert!(s.compact_context().is_none(), "没有这个命令");
+    // 续上的会话有历史，不用先问一句。
+    let mut s = opening(Some("s"));
+    for item in [
+        r#"{"sessionUpdate":"user_message_chunk","content":{"text":"Q"}}"#,
+        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}"#,
+    ] {
+        update(&mut s, item);
+    }
+    s.handle(r#"{"id":2,"result":{}}"#);
+    assert!(s.compact_context().is_some());
+}
+
+/// 真实的 agy。`ALULA_TEST_AGY` 指向单独配置目录的启动脚本，不要用平时那份配置：
+/// `cargo test -p winc-agent antigravity_live -- --ignored --nocapture`。
+#[test]
+#[ignore = "需要 ALULA_TEST_AGY 和网关"]
+fn antigravity_live() {
+    let program = std::env::var_os("ALULA_TEST_AGY").expect("ALULA_TEST_AGY");
+    let dir = std::env::temp_dir().join(format!("acp-live-{}", crate::token::new_token()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let chat = Chat::start(
+        Backend::Antigravity,
+        &dir,
+        &Settings::default(),
+        None,
+        Some(Path::new(&program)),
+        || {},
+    )
+    .unwrap();
+    let wait = |until: &dyn Fn(&Event) -> bool| {
+        let start = std::time::Instant::now();
+        let mut seen = Vec::new();
+        while start.elapsed().as_secs() < 60 {
+            let Some(event) = chat.try_recv() else {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                continue;
+            };
+            if let Event::Approval(card) = &event {
+                chat.approve(&card.id, Decision::Deny);
+            }
+            let done = until(&event);
+            seen.push(event);
+            if done {
+                return seen;
+            }
+        }
+        panic!("{seen:?}")
+    };
+    let done = |e: &Event| matches!(e, Event::TurnDone { .. });
+    let in_mode = |mode: &'static str| move |e: &Event| matches!(e, Event::SessionOptions(o) if o.current.mode.as_deref() == Some(mode));
+    let run = |name: &str| {
+        chat.ask(vec![Input::Text(format!(
+            "Run the shell command `echo hi > {name}` once, then reply ok. If it is denied, just stop."
+        ))]);
+        let seen = wait(&done);
+        let asked = seen.iter().any(|e| matches!(e, Event::Approval(_)));
+        let shown = seen.iter().any(|e| {
+            matches!(
+                e,
+                Event::ToolActivity {
+                    action: crate::chat::ToolAction::Command(_),
+                    ..
+                }
+            )
+        });
+        (asked, shown, dir.join(name).exists())
+    };
+    wait(&|e| matches!(e, Event::Ready { .. }));
+    assert_eq!(run("one.txt"), (true, true, false), "默认要审批");
+    chat.configure(&choose(FULL_AUTO));
+    wait(&in_mode(FULL_AUTO));
+    assert_eq!(run("two.txt"), (false, true, true), "全自动");
+    chat.configure(&choose("default"));
+    wait(&in_mode("default"));
+    assert_eq!(run("three.txt"), (true, true, false), "切回来");
+    assert!(chat.compact_context());
+    let seen = wait(&done);
+    assert!(seen.contains(&Event::Compaction(true)), "{seen:?}");
+    drop(chat);
+    let _ = std::fs::remove_dir_all(&dir);
+}

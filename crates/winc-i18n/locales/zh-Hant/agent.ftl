@@ -234,6 +234,7 @@ agent-chat-compact = 壓縮上下文
 agent-chat-compact-detail = 摘要較早的訊息，釋放上下文空間
 agent-chat-compacting = 正在壓縮上下文…
 agent-chat-compacted = 上下文已壓縮
+agent-chat-compacted-later = 上下文已壓縮，用量在下次回答後更新
 agent-chat-image-view = 檢視圖片
 agent-chat-image-generation = 產生圖片
 agent-chat-hook-prompt = Hook 提示
