@@ -21,7 +21,7 @@ pub fn report(display: Option<&str>) -> String {
     let mut report = format!(
         "{} {}\n{system}",
         winc_version::product::NAME,
-        crate::layout::version_label()
+        winc_layout::version_label()
     );
     if let Some(desktop) = desktop.filter(|_| cfg!(target_os = "linux")) {
         report.push_str(&format!(" ({desktop})"));

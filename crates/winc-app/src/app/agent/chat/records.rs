@@ -480,7 +480,7 @@ impl App {
                 self.show_form_dialog(
                     crate::app::git::form::FormKind::RenameSession(target.backend, target.session),
                     field,
-                    crate::layout::DialogPart::Branch,
+                    winc_layout::DialogPart::Branch,
                 );
             }
             // 只删这里的记录，Agent 自己的会话文件不动：在它自己的记录里还找得到。

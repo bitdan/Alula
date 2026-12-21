@@ -9,7 +9,7 @@ use super::{BUTTON_H, PAD, ellipsize, hover_fill, ui_text_small, visible};
 use crate::app::App;
 use crate::app::agent::chat::{ChatHit, MenuKind};
 use crate::icons::{Direction, chevron};
-use crate::theme::Palette;
+use winc_theme::Palette;
 
 const ROW: f32 = 23.0;
 const FOOT: f32 = 42.0;

@@ -375,7 +375,7 @@ fn chosen_session_shows_its_saved_title_before_history_arrives() {
 
 #[test]
 fn program_fields_trim_clear_and_reset_without_starting_an_agent() {
-    use crate::layout::Setting;
+    use winc_layout::Setting;
     let mut app = crate::app::snapshot::blank_app(false);
     app.config.agent_enabled = Some(true);
     app.open_settings();

@@ -58,7 +58,7 @@ fn staging_groups_partition_index_and_worktree_changes() {
 /// 提交信息由 Agent 生成：开关和提示词都在 Agent 页，Agent 模块关着时只提示，不启动 Agent。
 #[test]
 fn commit_messages_come_from_the_agent_and_are_set_up_on_the_agent_page() {
-    use crate::layout::SettingsPage;
+    use winc_layout::SettingsPage;
 
     for setting in [Setting::GitGenerateCommitMessage, Setting::GitCommitPrompt] {
         assert_eq!(setting.page(), SettingsPage::Agent);
@@ -136,7 +136,7 @@ fn generate_live() {
         app.git.root,
         app.git.problem
     );
-    app.run_action(crate::keymap::Action::ShowCommit);
+    app.run_action(winc_keymap::Action::ShowCommit);
     app.generate_commit_message();
     assert!(app.git.commit.generating.running() || !app.git.commit.message.text().is_empty());
     while app.git.commit.generating.running() && std::time::Instant::now() < deadline {

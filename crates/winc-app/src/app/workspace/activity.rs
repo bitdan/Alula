@@ -3,11 +3,11 @@
 //! 只在排布上动手：[`App::apply_activity_bar`] 在算好窗口布局后把侧栏卡片左边划给图标栏，
 //! 侧栏里的内容都按 `layout.sidebar` 排，跟着右移；[`App::activity_tabs`] 给出竖排的切换按钮，
 //! 悬停、点击沿用顶上三段切换的处理（见 `App::sidebar_tabs`）。几何在
-//! `crate::layout::workspace::activity`，绘制在 `crate::view::workspace::activity`。
+//! `winc_layout::workspace::activity`，绘制在 `crate::view::workspace::activity`。
 
 use crate::app::App;
-use crate::layout::{SidebarView, activity_bar, activity_tabs, split_activity};
 use cpui_render::Rect;
+use winc_layout::{SidebarView, activity_bar, activity_tabs, split_activity};
 
 impl App {
     /// 是否显示竖向图标栏。

@@ -392,7 +392,7 @@ impl RowPen<'_, '_> {
 }
 
 /// 状态的颜色。
-fn state_color(p: &crate::theme::Palette, state: TaskState) -> Color {
+fn state_color(p: &winc_theme::Palette, state: TaskState) -> Color {
     match state {
         TaskState::Asking => p.warning,
         TaskState::Failed => p.error,

@@ -441,20 +441,20 @@ pub(crate) struct TasksView {
 
 impl App {
     /// 侧栏有「会话」视图：`agent.enabled` 开着时。
-    pub(crate) fn agent_tasks_view(&self) -> Option<crate::layout::SidebarView> {
+    pub(crate) fn agent_tasks_view(&self) -> Option<winc_layout::SidebarView> {
         self.agent_wanted()
-            .then_some(crate::layout::SidebarView::Tasks)
+            .then_some(winc_layout::SidebarView::Tasks)
     }
 
     /// 「会话」视图正在显示。
     pub(crate) fn agent_tasks_shown(&self) -> bool {
-        self.panels.sidebar.view == crate::layout::SidebarView::Tasks
+        self.panels.sidebar.view == winc_layout::SidebarView::Tasks
             && self.layout.sidebar.right() > 0.0
     }
 
     /// 侧栏开着，是「会话」视图（可能正在展开，还没画出来）。
     pub(in crate::app) fn agent_sessions_open(&self) -> bool {
-        self.panels.sidebar.visible && self.panels.sidebar.view == crate::layout::SidebarView::Tasks
+        self.panels.sidebar.visible && self.panels.sidebar.view == winc_layout::SidebarView::Tasks
     }
 
     /// 等用户处理的个数（「会话」图标上的点）。
@@ -468,7 +468,7 @@ impl App {
         if !self.panels.sidebar.visible {
             self.set_sidebar(true);
         }
-        self.set_sidebar_view(crate::layout::SidebarView::Tasks);
+        self.set_sidebar_view(winc_layout::SidebarView::Tasks);
         self.request_redraw();
     }
 

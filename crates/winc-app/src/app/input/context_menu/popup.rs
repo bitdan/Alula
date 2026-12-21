@@ -524,7 +524,7 @@ impl App {
                         .or_else(|| {
                             command
                                 .shortcut(context)
-                                .map(|s| s.label(keymap::Os::CURRENT))
+                                .map(|s| s.label(winc_keymap::Os::CURRENT))
                         })
                         .unwrap_or_default();
                     let check = self.menu_check(*command);
