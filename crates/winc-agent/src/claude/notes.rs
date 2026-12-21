@@ -45,6 +45,8 @@ impl Session {
                 if let (Some(attempt), Some(max)) = (number("attempt"), number("max_retries")) {
                     why.push_str(&format!(" {attempt}/{max}"));
                 }
+                let cause = crate::failure::claude(message);
+                out.events.extend(cause.map(Event::Cause));
                 out.events.push(Event::Retrying(why));
             }
             // 启动时的警告多半和这次对话无关（例如 hook 用了哪个 shell），会话建立以后的才说。

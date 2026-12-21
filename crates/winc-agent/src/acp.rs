@@ -1,5 +1,6 @@
 //! ACP v1：每行一条 JSON-RPC 消息，双向请求的编号互不干扰。
 
+mod held;
 mod history;
 pub(crate) mod lines;
 mod options;
@@ -51,7 +52,7 @@ struct Turn {
     cancelling: bool,
     thinking: bool,
     message: Option<String>,
-    prefix: String,
+    held: held::Held,
     failed: bool,
     tools: HashMap<String, updates::Tool>,
 }
@@ -184,6 +185,13 @@ impl Session {
                 return;
             }
             let reason = text(error, "message").to_owned();
+            if matches!(
+                pending,
+                Pending::Initialize | Pending::Open | Pending::Fork(_)
+            ) {
+                let cause = crate::failure::antigravity(&reason);
+                out.events.extend(cause.map(Event::Cause));
+            }
             match pending {
                 Pending::Initialize | Pending::Open | Pending::Fork(_) => {
                     out.events.push(Event::OpenFailed(reason))
@@ -231,12 +239,22 @@ impl Session {
             return;
         };
         turn.end_thinking(out);
+        let mut error = error;
+        if reason != "cancelled"
+            && let Some(said) = turn.held.error()
+        {
+            turn.failed = true;
+            error = error.or(Some(said));
+        }
+        out.events.extend(turn.held.release().map(Event::Text));
         let status = match reason {
             "cancelled" => "interrupted",
             "end_turn" | "stop_sequence" if !turn.failed => "completed",
             _ => "failed",
         };
         out.send.extend(self.cancel_requests());
+        let cause = error.as_deref().and_then(crate::failure::antigravity);
+        out.events.extend(cause.map(Event::Cause));
         out.events.push(Event::TurnDone {
             status: status.into(),
             error,

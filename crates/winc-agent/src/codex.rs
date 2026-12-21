@@ -357,6 +357,7 @@ impl Session {
         };
         if let Some(error) = message.get("error") {
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
+            let cause = crate::failure::codex(error);
             let event = match kind {
                 Pending::Initialize
                 | Pending::SideConfig(_)
@@ -375,6 +376,9 @@ impl Session {
                 }
                 _ => Event::Error(text.to_owned()),
             };
+            if matches!(event, Event::OpenFailed(_)) {
+                out.events.extend(cause.map(Event::Cause));
+            }
             out.events.push(event);
             return;
         }
@@ -632,10 +636,12 @@ impl Session {
                 self.review_turn = None;
                 let turn = params.get("turn").unwrap_or(&Json::Null);
                 let status = turn.get("status").and_then(Json::as_str).unwrap_or("");
+                let cause = turn.get("error").and_then(crate::failure::codex);
                 let error = turn.get("error").and_then(|e| e.get("message"));
                 if let Some(usage) = self.tokens.finish() {
                     out.events.push(Event::TurnUsage(usage));
                 }
+                out.events.extend(cause.map(Event::Cause));
                 out.events.push(Event::TurnDone {
                     status: status.to_owned(),
                     error: error.and_then(Json::as_str).map(str::to_owned),
@@ -671,6 +677,8 @@ impl Session {
                 if !details.is_empty() {
                     message = format!("{message}：{details}");
                 }
+                let cause = crate::failure::codex(error);
+                out.events.extend(cause.map(Event::Cause));
                 out.events.push(if retry {
                     Event::Retrying(message)
                 } else {

@@ -103,23 +103,19 @@ impl Turn {
         self.end_thinking(out);
         let id = text(update, "messageId");
         if self.message.as_deref() != Some(id) {
+            out.events.extend(self.held.release().map(Event::Text));
             if self.message.is_some() {
                 out.events.push(Event::MessageDone);
             }
             self.message = Some(id.into());
-            self.prefix.clear();
+            self.held = Default::default();
         }
-        // 接口错误的前缀也可能被切成多条消息。
-        const ERROR: &str = "⚠ agent executor error:";
-        if self.prefix.len() < ERROR.len() {
-            self.prefix.extend(value.chars().take(ERROR.len()));
-            self.failed |= self.prefix.starts_with(ERROR);
-        }
-        out.events.push(Event::Text(value.into()));
+        out.events.extend(self.held.push(value).map(Event::Text));
     }
 
     fn tool(&mut self, update: &Json, out: &mut Handled) {
         self.end_thinking(out);
+        out.events.extend(self.held.release().map(Event::Text));
         let id = text(update, "toolCallId").to_owned();
         if id.is_empty() {
             return;

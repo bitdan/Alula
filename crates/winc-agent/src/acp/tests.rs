@@ -118,16 +118,57 @@ fn provider_error_split_across_chunks_is_preserved() {
             &mut s,
             &format!(r#"{{"sessionUpdate":"agent_message_chunk","content":{{"text":"{part}"}}}}"#),
         );
-        assert!(update.contains(&Event::Text(part.into())));
+        assert!(!update.iter().any(|e| matches!(e, Event::Text(_))));
     }
     assert_eq!(
         s.handle(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#)
             .events,
         [Event::TurnDone {
             status: "failed".into(),
-            error: None
+            error: Some("agent executor error: Error 404".into())
         }]
     );
+}
+
+#[test]
+fn a_provider_error_ends_the_turn_with_its_cause_instead_of_an_answer() {
+    // agy 1.6.1 的真实输出：前面有换行，这一轮照样报 `end_turn`。
+    let error = r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ request failed (code 401): {\"error\":{\"code\":\"invalid_api_key\",\"message\":\"bad\"}}\n"},"messageId":"step-1"}"#;
+    let end = r#"{"id":3,"result":{"stopReason":"end_turn"}}"#;
+    let mut s = talking();
+    assert_eq!(update(&mut s, error), [Event::TurnStarted]);
+    let done = s.handle(end).events;
+    assert_eq!(done[0], Event::Cause(crate::failure::Cause::SignIn));
+    assert!(
+        matches!(&done[1], Event::TurnDone { status, error: Some(e) }
+        if status == "failed" && e.starts_with("request failed (code 401)"))
+    );
+
+    // 后面还有回答：不是出错结束的，原样显示。
+    let mut s = talking();
+    update(&mut s, error);
+    let more = update(
+        &mut s,
+        r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"继续"},"messageId":"step-2"}"#,
+    );
+    assert!(
+        matches!(&more[..], [Event::Text(e), Event::MessageDone, Event::Text(t)]
+        if e.contains("401") && t == "继续")
+    );
+    assert!(matches!(
+        &s.handle(end).events[..],
+        [Event::TurnDone { error: None, .. }]
+    ));
+
+    // 模型自己写的「⚠」不受影响，一个字也不能少。
+    let mut s = talking();
+    let said = r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"⚠"},"messageId":"m"}"#;
+    update(&mut s, said);
+    let rest = said.replace('⚠', " 注意");
+    assert_eq!(update(&mut s, &rest), [Event::Text("⚠ 注意".into())]);
+    let mut s = talking();
+    update(&mut s, said);
+    assert_eq!(s.handle(end).events[0], Event::Text("⚠".into()));
 }
 
 #[test]

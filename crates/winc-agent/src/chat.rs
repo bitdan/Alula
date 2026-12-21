@@ -491,6 +491,8 @@ pub enum Event {
         /// 出错的说明。
         error: Option<String>,
     },
+    /// 紧跟在后面的那个出错事件（重试、出错、一轮失败、会话建立失败）的原因；认不出时没有。
+    Cause(crate::failure::Cause),
     /// 出错了，Agent 正在自动重试（例如「Reconnecting... 2/5」和原因）。
     Retrying(String),
     /// 出错（不会自动重试的）。

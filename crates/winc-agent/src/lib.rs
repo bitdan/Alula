@@ -24,6 +24,7 @@ pub(crate) mod claude;
 pub(crate) mod codex;
 pub mod commands;
 pub(crate) mod elicit;
+pub mod failure;
 pub mod launch;
 pub mod lock;
 pub mod mcp;

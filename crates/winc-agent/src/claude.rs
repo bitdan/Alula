@@ -130,6 +130,8 @@ pub(crate) struct Session {
     compacted: bool,
     /// 发了打断，这一轮的结束算「已停止」而不是出错。
     interrupting: bool,
+    /// 这一轮出错的原因：出错的那条回答说得比 `result` 细。
+    cause: Option<crate::failure::Cause>,
 }
 
 impl Session {
@@ -381,6 +383,10 @@ impl Protocol for Session {
             "control_cancel_request" => self.cancelled(&message, &mut out),
             "stream_event" => self.stream(message.get("event").unwrap_or(&Json::Null), &mut out),
             "assistant" => {
+                // 子代理的不算：它出错主回答还会继续。
+                if !text("error").is_empty() && text("parent_tool_use_id").is_empty() {
+                    self.cause = crate::failure::claude(&message);
+                }
                 for block in blocks(&message) {
                     if field(block, "type") == "tool_use" {
                         let input = block.get("input").cloned().unwrap_or(Json::Null);
@@ -443,6 +449,11 @@ impl Protocol for Session {
                     "" => text("subtype").to_owned(),
                     result => result.to_owned(),
                 });
+                let cause = self
+                    .cause
+                    .take()
+                    .or_else(|| crate::failure::claude(&message));
+                let cause = cause.filter(|_| error.is_some());
                 let status = match (stopped, failed) {
                     (true, _) => "interrupted",
                     (false, true) => "failed",
@@ -455,6 +466,7 @@ impl Protocol for Session {
                 if let Some(usage) = usage.filter(|u| !u.is_empty()) {
                     out.events.push(Event::TurnUsage(usage));
                 }
+                out.events.extend(cause.map(Event::Cause));
                 out.events.push(Event::TurnDone {
                     status: status.to_owned(),
                     error,
