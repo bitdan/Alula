@@ -578,6 +578,10 @@ fn draw_actions(
         }
         row("", &buttons);
     }
+    if let Some(text) = chat.summary_progress() {
+        let cancel = t!("agent-chat-summary-cancel");
+        row(&text, &[(cancel, ChatHit::CancelSummary, false)]);
+    }
     if let Some(text) = chat.flow.next_label() {
         let mut buttons = vec![(t!("agent-chat-remove-next"), ChatHit::RemoveNext, false)];
         if !chat.busy() && chat.flow.can_resume() {
@@ -2265,6 +2269,16 @@ fn draw_chips(
             }
             frame.text(small, (close.x + 3.5, base), "×", p.text_dim, chip);
             hits.push((close, *hit));
+            // 交接摘要点开可以改。
+            if let ChatHit::Detach(at) = *hit
+                && matches!(
+                    app.agent.view.attachments.get(at),
+                    Some(crate::app::agent::chat::Attachment::Summary { .. })
+                )
+            {
+                let body = Rect::new(chip.x, chip.y, close.x - chip.x, chip.h);
+                hits.push((body, ChatHit::EditAttachment(at)));
+            }
             x += w + 4.0;
         }
     }

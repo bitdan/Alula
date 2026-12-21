@@ -82,7 +82,9 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
         MoreAction::Rename,
         MoreAction::Export,
         MoreAction::Carry(Backend::Claude),
+        MoreAction::CarrySummary(Backend::Claude),
         MoreAction::Carry(Backend::Codex),
+        MoreAction::CarrySummary(Backend::Codex),
         MoreAction::Fork,
     ];
     assert_eq!(chat.more_actions(), more);

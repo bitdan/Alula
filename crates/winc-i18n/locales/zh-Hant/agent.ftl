@@ -109,7 +109,7 @@ agent-sessions-failed = 沒讀出來
 agent-sessions-dir-gone = 無法開啟這段工作階段：{ $name } 的目錄已經不在了
 agent-session-menu-remove = 從清單移除
 agent-chat-carry = 換到 { $agent } 繼續
-agent-chat-carry-detail = 把這段工作階段轉成 { $agent } 的新工作階段並接上，歷史一起帶過去
+agent-chat-carry-detail = 歷史完整帶過去，轉成 { $agent } 的新工作階段
 agent-chat-copy-resume = 複製續聊命令
 agent-chat-resume-copied = 已複製續聊命令，可以在終端機裡接著這個工作階段
 agent-chat-carry-failed = 沒能換 Agent：{ $error }
@@ -119,6 +119,22 @@ agent-chat-carry-stale-folder = 目錄換了
 agent-chat-carry-stale-asked = 這期間工作階段又動過
 agent-chat-carry-empty = 這段工作階段還沒問過問題
 agent-chat-carried = 已從 { $from } 換到 { $to } 繼續，之前的對話都帶過來了（思考過程除外）。在終端機裡接上：{ $command }
+agent-chat-carry-summary = 先總結，再換到 { $agent }
+agent-chat-carry-summary-detail = 只帶摘要：會丟細節，用掉一些額度
+agent-chat-summary-running = 正在請 { $agent } 寫交接摘要…
+agent-chat-summary-cancel = 取消
+agent-chat-summary-cancelled-reason = 你取消了
+agent-chat-summary-cancelled = 沒有繼續總結：{ $reason }。原工作階段沒變，可以接著用。
+agent-chat-summary-failed = 沒能寫出交接摘要：{ $error }。這段工作階段沒變，可以接著用，也可以選「換到 { $to } 繼續」完整帶過去。
+agent-chat-summary-not-read-only = 這台電腦上保證不了 { $agent } 寫摘要時不改檔案（要先在 Codex 裡設定 Windows 沙盒）
+agent-chat-summary-label = { $from } 的交接摘要
+agent-chat-summary-tip-edit = 點一下放進輸入框修改；不改的話隨下一個問題一起送出
+agent-chat-summary-title = 交接摘要
+agent-chat-summarized = 已從 { $from } 換到 { $to }，只帶了下面這份由 { $by } 寫的摘要，細節可能有遺漏。寫上接下來要做什麼再送出，摘要會一起送出；點輸入框上的標籤可以先改。原工作階段還在工作階段列表裡。
+agent-chat-summary-context =
+    下面是使用者之前和 { $from } 對話的交接摘要，由 { $by } 寫成，可能有遺漏。動手之前先核對相關的檔案。
+
+    { $summary }
 agent-chat-carry-mode-kept = 權限沒有比換之前放寬：這段工作階段現在是「{ $mode }」，沒有沿用 { $agent } 原來的「{ $last }」。要改可以在輸入框下面選。
 agent-chat-carry-mode-stricter = 這段工作階段現在的權限是「{ $mode }」，比換之前嚴，是上次給 { $agent } 選的。
 agent-chat-no-commands = 沒有符合的命令

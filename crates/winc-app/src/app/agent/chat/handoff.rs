@@ -21,6 +21,8 @@ pub(crate) enum MoreAction {
     Compact,
     /// 换到另一个 Agent 继续。
     Carry(Backend),
+    /// 先写一份交接摘要，只带着它换到另一个 Agent。
+    CarrySummary(Backend),
     /// 复制在终端里续上这个会话的命令。
     CopyResume,
     Fork,
@@ -115,7 +117,7 @@ impl Session {
             out.extend(
                 (Backend::ALL.iter())
                     .filter(|&&b| b != self.backend && b.supports(Capability::CarryTarget))
-                    .map(|&b| MoreAction::Carry(b)),
+                    .flat_map(|&b| [MoreAction::Carry(b), MoreAction::CarrySummary(b)]),
             );
             if self.backend.supports(Capability::CarryTarget) {
                 out.push(MoreAction::CopyResume);
@@ -164,6 +166,10 @@ impl Session {
                     MoreAction::Carry(to) => (
                         t!("agent-chat-carry", agent = to.name()),
                         t!("agent-chat-carry-detail", agent = to.name()),
+                    ),
+                    MoreAction::CarrySummary(to) => (
+                        t!("agent-chat-carry-summary", agent = to.name()),
+                        t!("agent-chat-carry-summary-detail").to_owned(),
                     ),
                     MoreAction::Fork => (t!("agent-session-fork").into(), String::new()),
                     MoreAction::CopyResume => (
@@ -217,6 +223,7 @@ impl App {
                 }
             }
             MoreAction::Carry(to) => self.carry_agent_chat(to),
+            MoreAction::CarrySummary(to) => self.summarize_agent_chat(to),
             MoreAction::CopyResume => {
                 if let Some(id) = chat.known_session().map(str::to_owned) {
                     let command = resume_command(chat.backend, &id);
@@ -241,14 +248,7 @@ impl App {
         let Some(id) = chat.known_session().map(str::to_owned) else {
             return;
         };
-        let pending = PendingCarry {
-            chat: chat.id,
-            dir: chat.dir.clone(),
-            cwd: cwd.clone(),
-            source: id.clone(),
-            to,
-            turns: chat.flow.turn(),
-        };
+        let pending = PendingCarry::new(chat, &cwd, &id, to);
         if from.supports(Capability::CarryTarget) {
             // Claude、Codex 直接读本地文件，照旧在界面线程上做。
             match winc_agent::carry::carry(from, &id, &cwd, to) {
@@ -282,28 +282,7 @@ impl App {
         pending: PendingCarry,
         read: Result<Vec<winc_agent::carry::Item>, String>,
     ) {
-        let cwd = self.agent_cwd();
-        let chat = &self.agent.chat;
-        // 标记只属于发起的窗口和它当时看着的会话；配对不上就什么都不做，但要告诉用户。
-        let owned = from.is_some()
-            && from == self.link.key
-            && chat.id == pending.chat
-            && chat.carrying.as_ref() == Some(&pending);
-        let stale = if !owned {
-            Some(t!("agent-chat-carry-stale-session"))
-        } else if !winc_editor::same_folder(&chat.dir, &pending.dir)
-            || !winc_editor::same_folder(&cwd, &pending.cwd)
-        {
-            Some(t!("agent-chat-carry-stale-folder"))
-        } else if chat.busy() || chat.flow.turn() != pending.turns {
-            Some(t!("agent-chat-carry-stale-asked"))
-        } else {
-            None
-        };
-        if owned {
-            self.agent.chat.carrying = None;
-        }
-        let result = match stale {
+        let result = match self.take_carry(from, &pending) {
             Some(reason) => Err(reason.to_owned()),
             None => read.and_then(|items| {
                 winc_agent::carry::write_items(&items, &pending.cwd, pending.to)
@@ -312,6 +291,35 @@ impl App {
         };
         // 异步的来源只有 Antigravity。
         self.finish_carry(pending, Backend::Antigravity, result);
+    }
+
+    /// 后台的结果到了：取下会话上的标记，返回不能再用它的原因；能用时为 `None`。
+    pub(super) fn take_carry(
+        &mut self,
+        from: Option<crate::winc::WindowKey>,
+        pending: &PendingCarry,
+    ) -> Option<&'static str> {
+        let cwd = self.agent_cwd();
+        let chat = &mut self.agent.chat;
+        // 标记只属于发起的窗口和它当时看着的会话；配对不上就什么都不做，但要告诉用户。
+        let owned = from.is_some()
+            && from == self.link.key
+            && chat.id == pending.chat
+            && chat.carrying.as_ref() == Some(pending);
+        if !owned {
+            return Some(t!("agent-chat-carry-stale-session"));
+        }
+        chat.carrying = None;
+        chat.summing = None;
+        if !winc_editor::same_folder(&chat.dir, &pending.dir)
+            || !winc_editor::same_folder(&cwd, &pending.cwd)
+        {
+            Some(t!("agent-chat-carry-stale-folder"))
+        } else if chat.busy() || chat.flow.turn() != pending.turns {
+            Some(t!("agent-chat-carry-stale-asked"))
+        } else {
+            None
+        }
     }
 
     /// 写好了新会话：切过去续上它；失败时只提示，原会话照常用。
@@ -372,8 +380,22 @@ pub(crate) struct PendingCarry {
     pub turns: u64,
 }
 
+impl PendingCarry {
+    /// 现在把 `chat`（来源会话 `source`）换到 `to`。
+    pub(super) fn new(chat: &Session, cwd: &std::path::Path, source: &str, to: Backend) -> Self {
+        Self {
+            chat: chat.id,
+            dir: chat.dir.clone(),
+            cwd: cwd.to_path_buf(),
+            source: source.to_owned(),
+            to,
+            turns: chat.flow.turn(),
+        }
+    }
+}
+
 /// 读 Antigravity 对话失败时要提示的话：能认出原因的用界面文案，其余原样。
-fn carry_read_error(error: &std::io::Error) -> String {
+pub(super) fn carry_read_error(error: &std::io::Error) -> String {
     match error.kind() {
         std::io::ErrorKind::NotFound => {
             super::super::oneshot::start_error(Backend::Antigravity, error)
@@ -414,7 +436,9 @@ mod tests {
             chat.more_actions(),
             [
                 MoreAction::Carry(Backend::Claude),
+                MoreAction::CarrySummary(Backend::Claude),
                 MoreAction::Carry(Backend::Codex),
+                MoreAction::CarrySummary(Backend::Codex),
                 MoreAction::Fork
             ]
         );
@@ -456,6 +480,7 @@ mod tests {
                 MoreAction::Export,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
+                MoreAction::CarrySummary(Backend::Codex),
                 MoreAction::CopyResume,
                 MoreAction::Fork
             ]
@@ -469,13 +494,14 @@ mod tests {
                 MoreAction::Review,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Claude),
+                MoreAction::CarrySummary(Backend::Claude),
                 MoreAction::CopyResume,
                 MoreAction::Fork
             ]
         );
         let items = chat.more_items();
-        assert_eq!(items.len(), 7);
-        assert_eq!(items[5].detail, "codex resume abc");
+        assert_eq!(items.len(), 8);
+        assert_eq!(items[6].detail, "codex resume abc");
         assert!(items[4].separator && items[2].separator);
     }
 
@@ -493,11 +519,12 @@ mod tests {
                 MoreAction::Lead,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
+                MoreAction::CarrySummary(Backend::Codex),
                 MoreAction::CopyResume,
                 MoreAction::Fork
             ]
         );
-        assert_eq!(chat.more_items()[3].detail, "claude --resume old");
+        assert_eq!(chat.more_items()[4].detail, "claude --resume old");
         chat.session = Some("new".into());
         assert_eq!(chat.known_session(), Some("new"));
     }

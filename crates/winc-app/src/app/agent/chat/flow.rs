@@ -187,6 +187,7 @@ impl Flow {
 
 impl Session {
     pub(super) fn reset_conversation(&mut self) {
+        self.cancel_carry(t!("agent-chat-carry-stale-session"));
         self.links = Default::default();
         self.flow = Flow::default();
         self.reset_session_options();
@@ -287,6 +288,9 @@ impl Session {
         let Some(submission) = self.flow.take_next() else {
             return false;
         };
+        if self.summing.is_some() {
+            self.cancel_carry(t!("agent-chat-carry-stale-asked"));
+        }
         self.links.stopped = false;
         self.begin_worker();
         self.flow.begin_turn();
