@@ -1069,10 +1069,12 @@ impl Chat {
         true
     }
 
-    /// 改设置，见 [`Settings`]。
-    pub fn configure(&self, settings: &Settings) {
+    /// 改设置，见 [`Settings`]。返回是否要告诉 Agent；和已经选的一样时不发。
+    pub fn configure(&self, settings: &Settings) -> bool {
         let send = self.shared.protocol().configure(settings);
+        let changed = !send.is_empty();
         self.shared.send(send);
+        changed
     }
 
     /// 是否正在回答。

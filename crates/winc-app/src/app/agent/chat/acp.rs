@@ -163,22 +163,22 @@ impl Session {
         let Some(choice) = choices.get(index) else {
             return true;
         };
-        if current == Some(choice.value.as_str()) {
+        // 菜单上的模式要等 Agent 确认才变，是不是同一个由协议层判断。
+        if kind != MenuKind::Mode && current == Some(choice.value.as_str()) {
             return true;
         }
         let value = Some(choice.value.clone());
         let mut settings = Settings::default();
         match kind {
-            MenuKind::Mode => {
-                self.flow.pause();
-                settings.mode = value;
-            }
+            MenuKind::Mode => settings.mode = value,
             MenuKind::Model => settings.model = value,
             MenuKind::Effort => settings.effort = value,
             _ => return false,
         }
-        if let Some(chat) = &self.chat {
-            chat.configure(&settings);
+        let changed = (self.chat.as_ref()).is_some_and(|chat| chat.configure(&settings));
+        // 改了授权范围后，已排队的消息要让用户重新确认发送。
+        if changed && kind == MenuKind::Mode {
+            self.flow.pause();
         }
         true
     }

@@ -36,8 +36,10 @@ pub struct SessionOptions {
     effort_id: String,
     /// Agent 报告的模式；`current.mode` 在全自动时与它不同。
     agent_mode: Option<String>,
-    /// 用户最后选的是全自动。切换得到确认前不生效。
-    wants_auto: bool,
+    /// 用户最后选的模式，所有切换都答复以前有效。`current.mode` 这时还是旧的，不能拿来比较。
+    wanted: Option<String>,
+    /// 还没答复的切换。
+    switching: usize,
     /// 全自动已经生效。
     auto: bool,
 }
@@ -47,7 +49,8 @@ impl SessionOptions {
         if let Some(options) = result.get("configOptions").and_then(Json::as_array) {
             *self = Self {
                 history: self.history,
-                wants_auto: self.wants_auto,
+                wanted: self.wanted.take(),
+                switching: self.switching,
                 auto: self.auto,
                 ..Self::default()
             };
@@ -115,21 +118,43 @@ impl SessionOptions {
         self.report(out);
     }
 
-    /// Agent 确认切到了 [`ACCEPT_EDITS`]。等待期间用户又选了别的模式时，全自动不生效。
-    pub(super) fn auto_confirmed(&mut self, out: &mut Handled) {
-        self.auto = self.wants_auto;
-        self.mode_changed(ACCEPT_EDITS.into(), out);
-    }
-
-    /// 没能切换模式：不留着没有生效的选择，菜单改回实际的模式。
-    pub(super) fn mode_failed(&mut self, out: &mut Handled) {
-        self.stop_auto();
-        self.report(out);
-    }
-
-    fn stop_auto(&mut self) {
+    /// 用户选了模式 `mode`，返回要让 Agent 切到的模式；已经是它，或者正在切到它时为 `None`。
+    fn choose_mode(&mut self, mode: &str) -> Option<String> {
+        let chosen = self.wanted.as_ref().or(self.current.mode.as_ref());
+        if chosen.is_some_and(|m| m == mode) || !self.modes.iter().any(|c| c.value == mode) {
+            return None;
+        }
+        // 离开全自动不等 Agent 确认，马上恢复审批。
         self.auto = false;
-        self.wants_auto = false;
+        self.wanted = Some(mode.into());
+        self.switching += 1;
+        Some(
+            if mode == FULL_AUTO {
+                ACCEPT_EDITS
+            } else {
+                mode
+            }
+            .into(),
+        )
+    }
+
+    /// 一次切换有了答复：`mode` 是 Agent 切到的模式，没切成时为 `None`，菜单改回实际的模式。
+    ///
+    /// 只看最后一次切换：它答复以前，前面的确认都不能打开全自动。
+    pub(super) fn mode_answered(&mut self, mode: Option<String>, out: &mut Handled) {
+        self.switching = self.switching.saturating_sub(1);
+        let switched = mode.is_some();
+        if switched {
+            self.agent_mode = mode;
+        }
+        if self.switching == 0 {
+            let wanted = self.wanted.take();
+            // 菜单里没有这一项时用户关不掉，也不打开。
+            self.auto = switched
+                && wanted.as_deref() == Some(FULL_AUTO)
+                && self.modes.iter().any(|c| c.value == FULL_AUTO);
+        }
+        self.report(out);
     }
 
     /// 审批可以自动允许：用户选了全自动，而且 Agent 仍在相应的模式。
@@ -140,7 +165,7 @@ impl SessionOptions {
     fn report(&mut self, out: &mut Handled) {
         // Agent 自己换了模式（例如进入规划），全自动随之结束，换回来也不恢复。
         if self.auto && !self.approves() {
-            self.stop_auto();
+            self.auto = false;
         }
         self.current.mode = if self.auto {
             Some(FULL_AUTO.into())
@@ -189,19 +214,10 @@ impl Session {
             send.push(self.request("session/set_config_option", params, Pending::Configure));
         }
         if let Some(mode) = &settings.mode
-            && settings.mode != self.options.current.mode
-            && self.options.modes.iter().any(|c| c.value == *mode)
+            && let Some(mode) = self.options.choose_mode(mode)
         {
-            // 离开全自动不等 Agent 确认，马上恢复审批。
-            self.options.stop_auto();
-            let (mode, pending) = if mode == FULL_AUTO {
-                self.options.wants_auto = true;
-                (ACCEPT_EDITS, Pending::FullAuto)
-            } else {
-                (mode.as_str(), Pending::Mode(mode.clone()))
-            };
-            let params = Json::object([("sessionId", string(&id)), ("modeId", string(mode))]);
-            send.push(self.request("session/set_mode", params, pending));
+            let params = Json::object([("sessionId", string(&id)), ("modeId", string(&mode))]);
+            send.push(self.request("session/set_mode", params, Pending::Mode(mode)));
         }
         send
     }

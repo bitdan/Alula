@@ -1114,6 +1114,10 @@ fn antigravity_live() {
     chat.configure(&choose("default"));
     wait(&in_mode("default"));
     assert_eq!(run("three.txt"), (true, true, false), "切回来");
+    // 不等确认就改主意。
+    chat.configure(&choose(FULL_AUTO));
+    chat.configure(&choose("default"));
+    assert_eq!(run("four.txt"), (true, true, false), "最后选的是默认");
     assert!(chat.compact_context());
     let seen = wait(&done);
     assert!(seen.contains(&Event::Compaction(true)), "{seen:?}");
@@ -1150,4 +1154,146 @@ fn diffs_count_only_the_lines_that_changed() {
         changes[0].diff,
         "@@ -1,1 +1,1 @@\n-line 1\r\n+first\r\n@@ -18,1 +18,1 @@\n-line 18\r\n+last\n\\ No newline at end of file\n"
     );
+}
+
+/// 在 `mode` 模式里空闲的会话，下一个请求编号是 3。
+fn idle_in(mode: &str) -> Session {
+    let mut s = opening(None);
+    s.handle(&REAL_MODES.replace("MODE", mode));
+    s
+}
+
+/// 选模式，返回发给 Agent 的模式。
+fn pick(s: &mut Session, mode: &str) -> Vec<String> {
+    (s.configure(&choose(mode)).iter())
+        .map(|line| {
+            let line = Json::parse(line).unwrap();
+            assert_eq!(text(&line, "method"), "session/set_mode");
+            text(field(&line, "params"), "modeId").to_owned()
+        })
+        .collect()
+}
+
+/// Agent 答应了 `id` 号请求，再通知现在的模式。
+fn confirm(s: &mut Session, id: u32, mode: &str) {
+    s.handle(&format!(r#"{{"id":{id},"result":{{}}}}"#));
+    update(
+        s,
+        &format!(r#"{{"sessionUpdate":"current_mode_update","currentModeId":"{mode}"}}"#),
+    );
+}
+
+#[test]
+fn a_late_confirmation_never_turns_on_an_abandoned_full_auto() {
+    for mode in ["default", "accept-edits", "plan"] {
+        for last in ["default", "accept-edits", "plan"] {
+            let mut s = idle_in(mode);
+            assert_eq!(pick(&mut s, FULL_AUTO), ["accept-edits"]);
+            assert_eq!(pick(&mut s, last), [last], "{mode}：Agent 也要切回来");
+            s.ask(input());
+            assert!(asks(&mut s));
+            confirm(&mut s, 3, "accept-edits");
+            assert!(asks(&mut s), "{mode} → 全自动 → {last}");
+            confirm(&mut s, 4, last);
+            assert!(asks(&mut s));
+            assert_eq!(s.options.current.mode.as_deref(), Some(last));
+        }
+    }
+    // 改回去没成功：菜单照实显示，也不放行。
+    let mut s = idle_in("default");
+    pick(&mut s, FULL_AUTO);
+    pick(&mut s, "default");
+    s.ask(input());
+    confirm(&mut s, 3, "accept-edits");
+    s.handle(r#"{"id":4,"error":{"code":-32603,"message":"boom"}}"#);
+    assert!(asks(&mut s));
+    assert_eq!(s.options.current.mode.as_deref(), Some("accept-edits"));
+}
+
+#[test]
+fn the_last_mode_picked_wins_however_fast_they_change() {
+    let mut s = idle_in("default");
+    pick(&mut s, FULL_AUTO);
+    assert_eq!(pick(&mut s, "default"), ["default"]);
+    assert_eq!(pick(&mut s, FULL_AUTO), ["accept-edits"]);
+    assert!(pick(&mut s, FULL_AUTO).is_empty(), "已经在等同一个模式");
+    s.ask(input());
+    confirm(&mut s, 3, "accept-edits");
+    assert!(asks(&mut s), "后面还有没答复的切换");
+    confirm(&mut s, 4, "default");
+    assert!(asks(&mut s));
+    confirm(&mut s, 5, "accept-edits");
+    assert!(!asks(&mut s));
+    assert_eq!(s.options.current.mode.as_deref(), Some(FULL_AUTO));
+
+    // 生效以后离开又回来。
+    let mut s = idle_in("default");
+    pick(&mut s, FULL_AUTO);
+    confirm(&mut s, 3, "accept-edits");
+    assert_eq!(pick(&mut s, "plan"), ["plan"]);
+    assert_eq!(pick(&mut s, FULL_AUTO), ["accept-edits"]);
+    s.ask(input());
+    assert!(asks(&mut s));
+    confirm(&mut s, 4, "plan");
+    confirm(&mut s, 5, "accept-edits");
+    assert!(!asks(&mut s));
+
+    let mut s = idle_in("default");
+    assert_eq!(pick(&mut s, "plan"), ["plan"]);
+    assert_eq!(pick(&mut s, "default"), ["default"]);
+    assert!(pick(&mut s, "default").is_empty());
+    confirm(&mut s, 3, "plan");
+    confirm(&mut s, 4, "default");
+    assert_eq!(s.options.current.mode.as_deref(), Some("default"));
+    assert!(pick(&mut s, "default").is_empty(), "都答复了，照常比较");
+}
+
+#[test]
+fn other_settings_neither_drop_nor_start_full_auto() {
+    let options = |model: &str, mode: &str| {
+        REAL_MODES.replace("MODE", mode).replace(
+            r#""configOptions":["#,
+            &format!(
+                r#""configOptions":[{{"id":"model","type":"select","currentValue":"{model}","options":[{{"value":"a"}},{{"value":"b"}}]}},"#
+            ),
+        )
+    };
+    let start = || {
+        let mut s = opening(None);
+        s.handle(&options("a", "default"));
+        s
+    };
+    let model = |mode: Option<&str>| Settings {
+        model: Some("b".into()),
+        mode: mode.map(str::to_owned),
+        ..Settings::default()
+    };
+    for mode in [Some(FULL_AUTO), None] {
+        // 等确认时换模型：只发模型，答复里还是旧模式也不影响。
+        let mut s = start();
+        pick(&mut s, FULL_AUTO);
+        let sent = s.configure(&model(mode));
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].contains("session/set_config_option"));
+        s.handle(&options("b", "default").replace(r#""id":2"#, r#""id":4"#));
+        s.ask(input());
+        assert!(asks(&mut s));
+        confirm(&mut s, 3, "accept-edits");
+        assert!(!asks(&mut s));
+        // 已经生效时换模型也一样。
+        let mut s = start();
+        pick(&mut s, FULL_AUTO);
+        confirm(&mut s, 3, "accept-edits");
+        assert_eq!(s.configure(&model(mode)).len(), 1);
+        s.handle(&options("b", "accept-edits").replace(r#""id":2"#, r#""id":4"#));
+        s.ask(input());
+        assert!(!asks(&mut s));
+    }
+    // 没选过模式，自动编辑也只是自动编辑。
+    let mut s = start();
+    s.configure(&model(None));
+    s.handle(&options("b", "accept-edits").replace(r#""id":2"#, r#""id":3"#));
+    s.ask(input());
+    assert!(asks(&mut s));
+    assert_eq!(s.options.current.mode.as_deref(), Some("accept-edits"));
 }

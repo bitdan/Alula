@@ -225,3 +225,73 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     chat.reset_session_options();
     assert!(!chat.offers(MenuKind::Mode));
 }
+
+/// 菜单上仍勾着原来的模式时又点了它，也要发给 Agent：前一次切换可能还在路上。
+#[cfg(windows)]
+#[test]
+fn picking_the_old_mode_again_cancels_a_pending_full_auto() {
+    use std::{fs, time::Duration};
+    use winc_agent::chat::Chat;
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("fake.cmd");
+    // 收到第一次切换先改个标题报信，免得 `set /p` 一次读走两行；收到第二次才答复这两次，
+    // 少一次就等不到结果。
+    fs::write(&script, [
+        "@echo off",
+        "set /p init=",
+        r#"echo {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}"#,
+        "set /p open=",
+        r#"echo {"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"mode","type":"select","currentValue":"default","options":[{"value":"default"},{"value":"accept-edits"},{"value":"plan"}]}]}}"#,
+        "set /p first=",
+        r#"echo {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update","title":"got"}}}"#,
+        "set /p second=",
+        r#"echo {"jsonrpc":"2.0","id":3,"result":{}}"#,
+        r#"echo {"jsonrpc":"2.0","id":4,"result":{}}"#,
+        "set /p end=",
+        "",
+    ].join("\r\n")).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let chat = Chat::start(
+        Backend::Antigravity,
+        dir.path(),
+        &Settings::default(),
+        None,
+        Some(&script),
+        move || {
+            let _ = tx.send(());
+        },
+    )
+    .unwrap();
+    let mut session = Session {
+        backend: Backend::Antigravity,
+        chat: Some(chat),
+        ..Session::default()
+    };
+    let mut modes = Vec::new();
+    while modes.len() < 3 {
+        let event = session.chat.as_ref().unwrap().try_recv();
+        let Some(event) = event else {
+            rx.recv_timeout(Duration::from_secs(10)).expect("没有答复");
+            continue;
+        };
+        let options = matches!(event, Event::SessionOptions(_));
+        let first_arrived = matches!(event, Event::SessionTitle(_));
+        session.apply(event);
+        if first_arrived {
+            assert_eq!(session.mode().as_deref(), Some("default"), "菜单还没变");
+            assert!(session.pick_session_option(MenuKind::Mode, 0));
+        }
+        if options {
+            modes.push(session.mode().unwrap());
+            if modes.len() == 1 {
+                session.queue_for_test("排队的问题");
+                assert!(session.pick_session_option(MenuKind::Mode, 0));
+                assert!(session.flow.automatic(), "没有改变，不用重新确认");
+                assert!(session.pick_session_option(MenuKind::Mode, 3));
+                assert!(!session.flow.automatic());
+            }
+        }
+    }
+    assert_eq!(modes, ["default", "accept-edits", "default"]);
+}

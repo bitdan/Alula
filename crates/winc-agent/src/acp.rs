@@ -48,7 +48,6 @@ enum Pending {
     List,
     Configure,
     Mode(String),
-    FullAuto,
     Prompt(Vec<Input>),
     Steer(Vec<Input>),
 }
@@ -208,8 +207,8 @@ impl Session {
                     out.events.push(Event::Sessions(Vec::new()));
                     out.events.push(Event::Error(reason));
                 }
-                Pending::Mode(_) | Pending::FullAuto => {
-                    self.options.mode_failed(out);
+                Pending::Mode(_) => {
+                    self.options.mode_answered(None, out);
                     out.events.push(Event::Error(reason));
                 }
                 _ => out.events.push(Event::Error(reason)),
@@ -223,8 +222,7 @@ impl Session {
             Pending::Fork(source) => self.forked(&source, result, out),
             Pending::List => self.listed(result, out),
             Pending::Configure => self.options.update(result, out),
-            Pending::Mode(mode) => self.options.mode_changed(mode, out),
-            Pending::FullAuto => self.options.auto_confirmed(out),
+            Pending::Mode(mode) => self.options.mode_answered(Some(mode), out),
             Pending::Prompt(_) => {
                 let usage = result.get("usage").and_then(crate::chat::TurnUsage::acp);
                 if self.turn.is_some()
