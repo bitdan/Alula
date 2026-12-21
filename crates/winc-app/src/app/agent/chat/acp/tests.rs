@@ -40,7 +40,7 @@ fn login_card_preserves_queue_resume_and_unsent_draft() {
 }
 
 #[test]
-fn session_options_follow_the_server_and_do_not_offer_carry() {
+fn session_options_follow_the_server_and_offer_carry_out_only() {
     let mut chat = Session {
         backend: Backend::Antigravity,
         session: Some("s".into()),
@@ -78,7 +78,13 @@ fn session_options_follow_the_server_and_do_not_offer_carry() {
     }
     assert_eq!(chat.model_button(), "From server · From server");
     chat.push(EntryKind::User, "问");
-    let more = [MoreAction::Rename, MoreAction::Export];
+    let more = [
+        MoreAction::Rename,
+        MoreAction::Export,
+        MoreAction::Carry(Backend::Claude),
+        MoreAction::Carry(Backend::Codex),
+        MoreAction::Fork,
+    ];
     assert_eq!(chat.more_actions(), more);
     assert_eq!(chat.fresh().settings(), Settings::default());
     chat.stop();

@@ -164,9 +164,7 @@ impl App {
         }
         menu.extend([item(TaskCommand::Rename, true), MenuEntry::Separator]);
         if row.session.is_some() {
-            if crate::app::agent::chat::fork::supported(row.backend) {
-                menu.push(item(TaskCommand::Fork, row.can_fork()));
-            }
+            menu.push(item(TaskCommand::Fork, row.can_fork()));
             menu.extend([item(TaskCommand::CopyId, true), MenuEntry::Separator]);
         }
         if !row.integrating {

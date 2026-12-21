@@ -1,7 +1,7 @@
-//! 列出一个目录下某个 Agent 自己存的会话，不用先开一段对话。
+//! 不用先开一段对话，向 Agent 自己的程序要它存下的东西：列会话、读一段对话。
 //!
-//! Claude 的直接读会话文件；Codex、Antigravity 的要问它们的程序：临时启动一个，只握手、要列表，
-//! 不建立会话，拿到就结束。
+//! Claude 的直接读会话文件；Codex、Antigravity 的要问它们的程序：临时启动一个，只握手、要东西，
+//! 不建立会话、不提问，拿到就结束。
 
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::path::Path;
@@ -9,6 +9,7 @@ use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crate::carry::Item;
 use crate::chat::{Backend, Event, SessionInfo};
 
 /// 最多等这么久。
@@ -24,6 +25,58 @@ pub fn list(backend: Backend, cwd: &Path, program: Option<&Path>) -> io::Result<
     if backend == Backend::Claude {
         return Ok(crate::claude::sessions(cwd));
     }
+    ask(
+        backend,
+        cwd,
+        program,
+        |p| p.listing(cwd),
+        |event| match event {
+            // 出错时 Antigravity 先给一个空的列表，同一条消息里的错误仍要报。
+            Event::Sessions(list) => Some(list),
+            _ => None,
+        },
+    )
+}
+
+/// 没问过问题的会话：[`conversation`] 用它报错，界面据此给出本地化的说明。
+pub const EMPTY: &str = "nothing was asked in this session";
+
+/// 把 Antigravity 的会话 `id` 读成 [`Item`]：临时启动一个 `agy acp` 加载它，只读回放，不提问、
+/// 不改动原会话，读完就结束进程。要放在后台线程上。`program` 同 [`list`]。
+///
+/// # Errors
+///
+/// 同 [`list`]；没问过问题的会话没有可带的内容，报 [`EMPTY`]。
+pub fn conversation(id: &str, cwd: &Path, program: Option<&Path>) -> io::Result<Vec<Item>> {
+    let backend = Backend::Antigravity;
+    let past = ask(
+        backend,
+        cwd,
+        program,
+        |p| p.opening(cwd, Some(id)),
+        |event| match event {
+            Event::History(past) => Some(past),
+            // 没有历史可放的会话只报就绪，不用等到超时。
+            Event::Ready { .. } => Some(Vec::new()),
+            _ => None,
+        },
+    )?;
+    let items = crate::carry::items_from_past(&past);
+    if !items.iter().any(|i| matches!(i, Item::User { .. })) {
+        return Err(io::Error::other(EMPTY));
+    }
+    Ok(items)
+}
+
+/// 临时启动 `backend`，把 `open` 给的开场白发出去，把答回来的行交给协议处理，直到 `pick` 从
+/// 事件里拿到要的东西。退出时结束整棵进程树。
+fn ask<T>(
+    backend: Backend,
+    cwd: &Path,
+    program: Option<&Path>,
+    open: impl FnOnce(&mut dyn crate::chat::Protocol) -> Vec<String>,
+    mut pick: impl FnMut(Event) -> Option<T>,
+) -> io::Result<T> {
     let file = crate::launch::resolve(backend.program(), program)?;
     let mut command = crate::launch::command(&file, backend.args());
     command
@@ -48,7 +101,7 @@ pub fn list(backend: Backend, cwd: &Path, program: Option<&Path>) -> io::Result<
         })?;
 
     let mut protocol = backend.protocol();
-    let mut send = protocol.listing(cwd);
+    let mut send = open(&mut *protocol);
     let deadline = Instant::now() + WAIT;
     loop {
         for line in send.drain(..) {
@@ -65,8 +118,6 @@ pub fn list(backend: Backend, cwd: &Path, program: Option<&Path>) -> io::Result<
         let mut found = None;
         for event in handled.events {
             match event {
-                // 出错时 Antigravity 先给一个空的列表。
-                Event::Sessions(list) => found = Some(list),
                 Event::OpenFailed(error) | Event::Error(error) => {
                     return Err(io::Error::other(error));
                 }
@@ -76,11 +127,11 @@ pub fn list(backend: Backend, cwd: &Path, program: Option<&Path>) -> io::Result<
                 Event::IncompatibleSession | Event::WindowsSandboxNotConfigured => {
                     return Err(io::ErrorKind::Unsupported.into());
                 }
-                _ => {}
+                other => found = found.or_else(|| pick(other)),
             }
         }
-        if let Some(list) = found {
-            return Ok(list);
+        if let Some(value) = found {
+            return Ok(value);
         }
     }
 }
@@ -102,5 +153,108 @@ mod tests {
             let again = list(backend, root, None);
             assert_eq!(first.ok(), again.ok(), "{backend:?}");
         }
+    }
+
+    /// 假的 agy：收到 initialize 答握手，收到 session/load 回放一条提问、一个命令和一段回答。
+    /// 只读：若收到 session/prompt 就退出报错。
+    #[test]
+    fn conversation_reads_a_fake_agy_without_prompting() {
+        // 失败时也要清掉目录：先跑完检查再删。
+        let dir = std::env::temp_dir().join(format!(
+            "winc-sessions-{}-{}",
+            std::process::id(),
+            crate::token::new_token()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            conversation_with_fake_agy(&dir)
+        }));
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
+    fn conversation_with_fake_agy(dir: &Path) {
+        let initialized = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#;
+        let update = |item: &str| {
+            format!(
+                r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"s","update":{item}}}}}"#
+            )
+        };
+        let lines = [
+            initialized.to_owned(),
+            update(r#"{"sessionUpdate":"user_message_chunk","content":{"text":"Q"}}"#),
+            update(
+                r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"echo x","status":"completed","rawInput":{"CommandLine":"echo x"},"content":[{"type":"content","content":{"type":"text","text":"x"}}]}"#,
+            ),
+            update(r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"A"}}"#),
+            r#"{"jsonrpc":"2.0","id":2,"result":{}}"#.to_owned(),
+        ];
+        let script = dir.join(if cfg!(windows) { "agy.cmd" } else { "agy" });
+        // 两次请求：握手后答 initialize，加载时一次送出全部回放和答复。
+        let body = if cfg!(windows) {
+            let mut body =
+                "@echo off\r\nif not \"%~1\"==\"acp\" exit /b 1\r\nset /p init=\r\n".to_owned();
+            body.push_str(&format!("echo {initialized}\r\nset /p load=\r\n"));
+            for line in &lines[1..] {
+                body.push_str(&format!("echo {line}\r\n"));
+            }
+            body.push_str("set /p extra=\r\nexit /b 1\r\n");
+            body
+        } else {
+            let mut body = "#!/bin/sh\n[ \"$*\" = acp ] || exit 1\nread -r init\n".to_owned();
+            body.push_str(&format!("echo '{initialized}'\nread -r load\n"));
+            for line in &lines[1..] {
+                body.push_str(&format!("echo '{line}'\n"));
+            }
+            body.push_str("read -r extra\nexit 1\n");
+            body
+        };
+        std::fs::write(&script, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let items = conversation("s", dir, Some(&script)).unwrap();
+        assert!(matches!(
+            &items[..],
+            [
+                crate::carry::Item::User { text, .. },
+                crate::carry::Item::Call(call),
+                crate::carry::Item::Assistant(answer),
+            ] if text == "Q"
+                && call.name == "Bash"
+                && call.shell == "echo x"
+                && call.result == Some(("x".into(), false))
+                && answer == "A"
+        ));
+        // 没问过问题：马上说明，不等到超时。
+        let empty = if cfg!(windows) {
+            format!(
+                "@echo off\r\nset /p init=\r\necho {initialized}\r\nset /p load=\r\necho {}\r\nset /p extra=\r\n",
+                lines[4]
+            )
+        } else {
+            format!(
+                "#!/bin/sh\nread -r init\necho '{initialized}'\nread -r load\necho '{}'\nread -r extra\n",
+                lines[4]
+            )
+        };
+        std::fs::write(&script, empty).unwrap();
+        let error = conversation("s", dir, Some(&script)).unwrap_err();
+        assert_eq!(error.to_string(), EMPTY);
+        // 没登录：报需要权限，不 panic。
+        let login = if cfg!(windows) {
+            "@echo off\r\nset /p req=\r\necho {\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}\r\n"
+        } else {
+            "#!/bin/sh\nread -r req\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}'\n"
+        };
+        std::fs::write(&script, login).unwrap();
+        assert_eq!(
+            conversation("s", dir, Some(&script)).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

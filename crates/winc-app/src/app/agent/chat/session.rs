@@ -87,6 +87,8 @@ pub(crate) struct Session {
     pub saved_loaded: bool,
     /// 这段对话的会话编号：会话停下后再提问时续上它。
     pub session: Option<String>,
+    /// 正在后台读对话、准备换 Agent 继续的请求，见 `handoff`。
+    pub(crate) carrying: Option<super::handoff::PendingCarry>,
     /// 这个会话最近一次上报的上下文用量。
     pub context: Option<Box<winc_agent::chat::ContextUsage>>,
     /// Agent 说的现在的权限模式。
@@ -141,6 +143,7 @@ impl Default for Session {
             models_fresh: false,
             saved_loaded: false,
             session: None,
+            carrying: None,
             context: None,
             agent_mode: None,
             agent_effort: None,

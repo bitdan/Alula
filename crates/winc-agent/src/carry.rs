@@ -19,6 +19,75 @@ use winc_config::Json;
 
 use crate::chat::Backend;
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// 测试里的 Codex 主目录；没设时照旧读环境。
+    static TEST_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 测试里把 Claude、Codex 的会话目录指到临时目录（`None` 时恢复按环境找），不碰用户真实的
+/// `~/.claude`、`~/.codex`。
+#[cfg(any(test, feature = "test-support"))]
+pub fn use_homes_for_test(claude: Option<PathBuf>, codex: Option<PathBuf>) {
+    crate::lock::use_config_dir_for_test(claude);
+    TEST_HOME.with(|d| *d.borrow_mut() = codex);
+}
+
+/// 把读回来的历史（[`crate::chat::Past`]）转成 [`Item`]；思考过程不在 `Past` 里，自然不带。
+pub fn items_from_past(past: &[crate::chat::Past]) -> Vec<Item> {
+    use crate::chat::{Past, ToolAction};
+    let mut items = Vec::new();
+    for entry in past {
+        match entry {
+            Past::User(text) => items.push(Item::User {
+                text: text.clone(),
+                images: Vec::new(),
+            }),
+            Past::Assistant(text) | Past::Proposal { text, .. } => {
+                items.push(Item::Assistant(text.clone()));
+            }
+            Past::Tool {
+                action: ToolAction::Command(command),
+                outcome,
+            } => items.push(Item::Call(Call {
+                name: "Bash".into(),
+                shell: command.clone(),
+                // 失败的命令也可能报 completed：退出码非 0 同样算出错。
+                result: Some((
+                    outcome.output.clone(),
+                    outcome.status != "completed" || outcome.exit.is_some_and(|code| code != 0),
+                )),
+                ..Call::default()
+            })),
+            Past::Tool { action, outcome } => {
+                let name = match action {
+                    ToolAction::Dynamic(title) => title.clone(),
+                    other => format!("{other:?}"),
+                };
+                items.push(Item::Call(Call {
+                    name,
+                    result: Some((outcome.output.clone(), outcome.status != "completed")),
+                    ..Call::default()
+                }));
+            }
+            Past::Step { text, ok, output } => items.push(Item::Call(Call {
+                name: text.clone(),
+                result: Some((output.clone(), !ok)),
+                ..Call::default()
+            })),
+            Past::Files(changes) => {
+                let said = (changes.iter())
+                    .map(|c| format!("[{}] {}", c.kind, c.path))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                items.push(Item::Assistant(said));
+            }
+            Past::Review { .. } => {}
+        }
+    }
+    items
+}
+
 /// 会话里的一件事，不属于哪个 Agent 的格式。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
@@ -66,7 +135,8 @@ pub struct Carried {
     pub command: String,
 }
 
-/// 把 `from` 的会话 `id`（目录 `cwd` 下的）写成 `to` 的新会话。
+/// 把 Claude 或 Codex 的会话 `id`（目录 `cwd` 下的）写成另一方的新会话，只读本地文件。
+/// Antigravity 的来源要先用 [`crate::sessions::conversation`] 读出对话，再交给 [`write_items`]。
 ///
 /// # Errors
 ///
@@ -79,15 +149,23 @@ pub fn carry(from: Backend, id: &str, cwd: &Path, to: Backend) -> Result<Carried
         Backend::Antigravity => return Err(from.name().into()),
         Backend::Claude => {
             let path = claude_session_path(cwd, id).ok_or("no Claude Code config folder")?;
-            claude_items(&path)
+            claude_items(&path).map_err(|e| e.to_string())?
         }
         Backend::Codex => {
             let path = codex_session_path(id).ok_or("the Codex session file was not found")?;
-            codex_items(&path)
+            codex_items(&path).map_err(|e| e.to_string())?
         }
-    }
-    .map_err(|e| e.to_string())?;
-    let items = pair(items);
+    };
+    write_items(&items, cwd, to)
+}
+
+/// 把已读出的对话写成 `to` 在目录 `cwd` 的新会话。只写新文件，不碰来源。
+///
+/// # Errors
+///
+/// 读写会话文件失败时。
+pub fn write_items(items: &[Item], cwd: &Path, to: Backend) -> Result<Carried, String> {
+    let items = pair(items.to_vec());
     if !items.iter().any(|i| matches!(i, Item::User { .. })) {
         return Err("nothing was asked in this session".into());
     }
@@ -281,6 +359,10 @@ fn result_text(content: Option<&Json>) -> String {
 
 /// `CODEX_HOME`，没设置时为 `~/.codex`。
 fn codex_home() -> Option<PathBuf> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(dir) = TEST_HOME.with(|d| d.borrow().clone()) {
+        return Some(dir);
+    }
     if let Some(dir) = std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }

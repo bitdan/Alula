@@ -252,44 +252,68 @@ fn session_keys_and_menus() {
 }
 
 #[test]
-fn only_supported_backends_offer_fork() {
+fn every_backend_offers_fork() {
     let (_dir, mut app) = setup();
     for backend in Backend::ALL {
         let chat = &mut app.agent.chat;
         chat.backend = backend;
         let row = chat.row(None);
-        let expected = backend != Backend::Antigravity;
         app.link.shared.agents.borrow_mut().overview.sessions = vec![row.clone()];
         let live = app.agent_task_menu(row.id);
-        assert_eq!(
-            live.iter().any(|item| matches!(
-                item,
-                MenuEntry::Item(MenuCommand::AgentTask(TaskCommand::Fork), true)
-            )),
-            expected
-        );
+        assert!(live.iter().any(|item| matches!(
+            item,
+            MenuEntry::Item(MenuCommand::AgentTask(TaskCommand::Fork), true)
+        )));
         app.agent.tasks.records.list[0].backend = backend;
         let menu = app.agent_session_context_menu(&SessionTarget {
             backend,
             ..target()
         });
-        assert_eq!(
-            menu.iter().any(|item| matches!(
-                item,
-                MenuEntry::Item(MenuCommand::AgentSession(SessionCommand::Fork), true)
-            )),
-            expected
-        );
+        assert!(menu.iter().any(|item| matches!(
+            item,
+            MenuEntry::Item(MenuCommand::AgentSession(SessionCommand::Fork), true)
+        )));
         let has_fork = |s: &Session| {
             s.more_items()
                 .iter()
                 .any(|i| i.label == t!("agent-session-fork"))
         };
-        assert_eq!(has_fork(&app.agent.chat), expected);
+        assert!(has_fork(&app.agent.chat));
         app.agent.chat.side = true;
         assert!(!has_fork(&app.agent.chat));
         app.agent.chat.side = false;
     }
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn antigravity_rows_can_be_forked_without_touching_the_original() {
+    let (_dir, mut app) = setup();
+    let chat = &mut app.agent.chat;
+    chat.backend = Backend::Antigravity;
+    saved::remember(chat, None);
+    saved::edit(Backend::Claude, "original", |r| r.archived = true);
+    app.refresh_agent_records();
+    let source = app.agent.chat.row(None);
+    assert!(source.can_fork());
+    let before = Saved::load().sessions;
+    let original = before
+        .iter()
+        .find(|r| r.backend == Backend::Antigravity)
+        .unwrap();
+    app.fork_task(&source);
+    let chat = &mut app.agent.chat;
+    assert_eq!(chat.backend, Backend::Antigravity);
+    assert_eq!(chat.pending_fork(), Some("original"));
+    assert_eq!(chat.record_id(), None);
+    app.agent_chat_event(Event::History(vec![Past::User("修复登录超时".into())]));
+    app.agent_chat_event(Event::Session("child".into()));
+    assert_eq!(app.agent.chat.record_id(), Some("child"));
+    assert_eq!(app.agent.chat.pending_fork(), None);
+    let rows = Saved::load().sessions;
+    assert_eq!(rows[0].session, "child");
+    assert_eq!(rows[0].backend, Backend::Antigravity);
+    assert!(rows.contains(original), "原记录原样保留");
     saved::use_file_for_test(None);
 }
 

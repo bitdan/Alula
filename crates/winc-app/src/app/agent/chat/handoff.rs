@@ -6,7 +6,7 @@ use winc_i18n::t;
 
 use super::options::MenuItem;
 use super::{EntryKind, Session};
-use crate::app::App;
+use crate::app::{App, UserEvent};
 
 /// 「⋯」菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,15 +67,22 @@ impl Session {
             // 审查在 Claude 里是斜杠命令。
             out.push(MoreAction::Compact);
         }
-        if self.backend.supports(Capability::Carry) && idle && self.known_session().is_some() {
+        // 正在后台读这段会话时不再提供切换。
+        if self.backend.supports(Capability::CarrySource)
+            && idle
+            && self.carrying.is_none()
+            && self.known_session().is_some()
+        {
             out.extend(
                 (Backend::ALL.iter())
-                    .filter(|&&b| b != self.backend && b.supports(Capability::Carry))
+                    .filter(|&&b| b != self.backend && b.supports(Capability::CarryTarget))
                     .map(|&b| MoreAction::Carry(b)),
             );
-            out.push(MoreAction::CopyResume);
+            if self.backend.supports(Capability::CarryTarget) {
+                out.push(MoreAction::CopyResume);
+            }
         }
-        if super::fork::supported(self.backend) && self.record_id().is_some() {
+        if self.record_id().is_some() {
             out.push(MoreAction::Fork);
         }
         out
@@ -182,24 +189,108 @@ impl App {
         }
     }
 
-    /// 把当前会话换到 `to` 继续：写成 `to` 的新会话，切过去续上它。
+    /// 把当前会话换到 `to` 继续：写成 `to` 的新会话，切过去续上它。Antigravity 的来源要启动
+    /// 它的程序读回放，放在后台；读好后再核实这段会话还闲着没人动过，才写文件、才切。
     fn carry_agent_chat(&mut self, to: Backend) {
-        let chat = &self.agent.chat;
-        if chat.busy() {
+        let cwd = self.agent_cwd();
+        let from = self.agent.chat.backend;
+        let program = self.agent_program(from);
+        let chat = &mut self.agent.chat;
+        if chat.busy() || chat.carrying.is_some() {
             return;
         }
         let Some(id) = chat.known_session().map(str::to_owned) else {
             return;
         };
-        let from = chat.backend;
+        let pending = PendingCarry {
+            chat: chat.id,
+            dir: chat.dir.clone(),
+            cwd: cwd.clone(),
+            source: id.clone(),
+            to,
+            turns: chat.flow.turn(),
+        };
+        if from.supports(Capability::CarryTarget) {
+            // Claude、Codex 直接读本地文件，照旧在界面线程上做。
+            match winc_agent::carry::carry(from, &id, &cwd, to) {
+                Ok(carried) => self.finish_carry(pending, from, Ok(carried)),
+                Err(error) => self.flash(t!("agent-chat-carry-failed", error = error)),
+            }
+            return;
+        }
+        let Some(proxy) = self.link.proxy.clone() else {
+            return;
+        };
+        let window = self.link.key;
+        chat.carrying = Some(pending.clone());
+        chat.push(
+            EntryKind::Note,
+            t!("agent-chat-carry-reading", agent = to.name()),
+        );
+        self.request_redraw();
+        winc_editor::background::spawn_blocking(move || {
+            let read = winc_agent::sessions::conversation(&id, &cwd, program.as_deref())
+                .map_err(|e| carry_read_error(&e));
+            let _ = proxy.send_event(UserEvent::AgentCarryRead(window, Box::new((pending, read))));
+        });
+    }
+
+    /// 后台读完了 Antigravity 的对话：只有发起的窗口还看着同一段会话、同一目录、闲着、没再
+    /// 问过，才写新文件并切换；否则什么都不写，只说原因，可以再试。
+    pub(crate) fn agent_carry_read(
+        &mut self,
+        from: Option<crate::winc::WindowKey>,
+        pending: PendingCarry,
+        read: Result<Vec<winc_agent::carry::Item>, String>,
+    ) {
         let cwd = self.agent_cwd();
-        let carried = match winc_agent::carry::carry(from, &id, &cwd, to) {
+        let chat = &self.agent.chat;
+        // 标记只属于发起的窗口和它当时看着的会话；配对不上就什么都不做，但要告诉用户。
+        let owned = from.is_some()
+            && from == self.link.key
+            && chat.id == pending.chat
+            && chat.carrying.as_ref() == Some(&pending);
+        let stale = if !owned {
+            Some(t!("agent-chat-carry-stale-session"))
+        } else if !winc_editor::same_folder(&chat.dir, &pending.dir)
+            || !winc_editor::same_folder(&cwd, &pending.cwd)
+        {
+            Some(t!("agent-chat-carry-stale-folder"))
+        } else if chat.busy() || chat.flow.turn() != pending.turns {
+            Some(t!("agent-chat-carry-stale-asked"))
+        } else {
+            None
+        };
+        if owned {
+            self.agent.chat.carrying = None;
+        }
+        let result = match stale {
+            Some(reason) => Err(reason.to_owned()),
+            None => read.and_then(|items| {
+                winc_agent::carry::write_items(&items, &pending.cwd, pending.to)
+                    .map_err(|e| carry_write_error(&e))
+            }),
+        };
+        // 异步的来源只有 Antigravity。
+        self.finish_carry(pending, Backend::Antigravity, result);
+    }
+
+    /// 写好了新会话：切过去续上它；失败时只提示，原会话照常用。
+    fn finish_carry(
+        &mut self,
+        pending: PendingCarry,
+        from: Backend,
+        carried: Result<winc_agent::carry::Carried, String>,
+    ) {
+        let carried = match carried {
             Ok(carried) => carried,
             Err(error) => {
                 self.flash(t!("agent-chat-carry-failed", error = error));
+                self.request_redraw();
                 return;
             }
         };
+        let to = pending.to;
         self.switch_agent(to);
         self.new_agent_chat();
         self.start_agent_chat(Some(&carried.id));
@@ -217,9 +308,85 @@ impl App {
     }
 }
 
+/// 正在后台读的换 Agent 请求：读完后核对这几项，变了就不切。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingCarry {
+    /// 发起时的会话（进程内编号）。
+    pub chat: u64,
+    /// 会话工作的目录。
+    pub dir: std::path::PathBuf,
+    /// 窗口打开的目录。
+    pub cwd: std::path::PathBuf,
+    /// 来源会话的编号。
+    pub source: String,
+    /// 要换到的 Agent。
+    pub to: Backend,
+    /// 发起时已经问过几轮。
+    pub turns: u64,
+}
+
+/// 读 Antigravity 对话失败时要提示的话：能认出原因的用界面文案，其余原样。
+fn carry_read_error(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => {
+            super::super::oneshot::start_error(Backend::Antigravity, error)
+        }
+        std::io::ErrorKind::PermissionDenied => t!("agent-acp-auth").to_owned(),
+        std::io::ErrorKind::TimedOut => {
+            t!("agent-oneshot-timeout", agent = Backend::Antigravity.name())
+        }
+        std::io::ErrorKind::Unsupported => t!("agent-acp-incompatible").to_owned(),
+        _ if error.to_string() == winc_agent::sessions::EMPTY => {
+            t!("agent-chat-carry-empty").to_owned()
+        }
+        _ => error.to_string(),
+    }
+}
+
+/// 写新会话文件失败时要提示的话。
+fn carry_write_error(error: &str) -> String {
+    if error == winc_agent::sessions::EMPTY {
+        t!("agent-chat-carry-empty").to_owned()
+    } else {
+        error.to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_offers_carry_out_but_not_copy_resume_and_hides_it_while_reading() {
+        let mut chat = Session {
+            backend: Backend::Antigravity,
+            session: Some("s".into()),
+            ..Session::default()
+        };
+        assert_eq!(
+            chat.more_actions(),
+            [
+                MoreAction::Carry(Backend::Claude),
+                MoreAction::Carry(Backend::Codex),
+                MoreAction::Fork
+            ]
+        );
+        // 正在后台读：不再提供切换，读完失败后又能再试。
+        chat.carrying = Some(PendingCarry {
+            chat: chat.id,
+            dir: std::path::PathBuf::new(),
+            cwd: std::path::PathBuf::new(),
+            source: "s".into(),
+            to: Backend::Claude,
+            turns: 0,
+        });
+        assert_eq!(chat.more_actions(), [MoreAction::Fork]);
+        chat.carrying = None;
+        assert!(
+            chat.more_actions()
+                .contains(&MoreAction::Carry(Backend::Claude))
+        );
+    }
 
     #[test]
     fn carrying_is_offered_only_for_an_idle_session_and_to_the_other_agent() {
@@ -288,3 +455,7 @@ mod tests {
         assert_eq!(chat.known_session(), Some("new"));
     }
 }
+
+#[cfg(test)]
+#[path = "handoff/tests.rs"]
+mod carry_tests;

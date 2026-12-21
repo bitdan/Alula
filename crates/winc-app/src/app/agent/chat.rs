@@ -19,7 +19,7 @@ mod flow;
 pub(crate) mod fold;
 mod footer;
 pub(crate) mod fork;
-mod handoff;
+pub(crate) mod handoff;
 pub(crate) mod lead;
 mod mention;
 mod menu_keys;

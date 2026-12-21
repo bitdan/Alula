@@ -1,5 +1,6 @@
 //! 增量通知。审批里的预览不算写入，只有成功结束的工具才记入改动列表。
 use super::{Event, Handled, Json, Session, Turn, array, field, text};
+use crate::chat::context::{ContextUsage, count};
 use crate::chat::{FileChange, PlanStep, StepStatus, ToolAction, ToolOutcome, clip_output};
 use crate::commands::SlashCommand;
 
@@ -45,6 +46,13 @@ impl Session {
                 let title = text(update, "title").trim();
                 if !title.is_empty() {
                     out.events.push(Event::SessionTitle(title.into()));
+                }
+            }
+            // 用量不是本轮内容，回合内外和历史回放里都直接上报。
+            "usage_update" => {
+                if let Some(used) = count(update, "used").filter(|&n| n > 0) {
+                    let usage = ContextUsage::new(used, count(update, "size"));
+                    out.events.push(Event::Context(Box::new(usage)));
                 }
             }
             _ if self.resume.is_some() => self.history.replay(update),
@@ -124,7 +132,7 @@ impl Turn {
             None => ToolAction::Dynamic(tool.title.clone()),
         };
         let outcome = matches!(status, "completed" | "failed" | "cancelled").then(|| ToolOutcome {
-            exit: None,
+            exit: tool.exit,
             status: status.into(),
             output: clip_output(&tool.output),
         });
@@ -150,7 +158,9 @@ pub(super) struct Tool {
     pub detail: String,
     pub command: Option<String>,
     pub changes: Vec<FileChange>,
-    output: String,
+    pub output: String,
+    /// 命令的退出码；失败的命令也可能报 `completed`，只看状态会当成成功。
+    pub exit: Option<i64>,
 }
 
 // agy 在 Windows 盘符路径前可能多给一个斜杠。保留其他路径的原始写法。
@@ -212,6 +222,14 @@ impl Tool {
                 .as_str()
                 .map(clip_output)
                 .unwrap_or_else(|| clip_output(&raw.compact()));
+        }
+        if let Some(code) = item
+            .get("rawOutput")
+            .and_then(|raw| raw.get("exit_code"))
+            .and_then(Json::as_number)
+            .filter(|n| n.fract() == 0.0)
+        {
+            self.exit = Some(code as i64);
         }
     }
 }

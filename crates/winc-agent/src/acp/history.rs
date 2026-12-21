@@ -1,12 +1,14 @@
 //! 加载期间的通知只用来恢复对话，历史差异不能当作刚写入的文件。
-use super::{Event, Handled, Json, Pending, Session, array, field, string, text};
-use crate::chat::{Past, SessionInfo};
-use std::collections::HashSet;
+use super::{Event, Handled, Json, Pending, Session, array, field, string, text, updates};
+use crate::chat::{Past, SessionInfo, ToolAction, ToolOutcome, clip_output};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct History {
     pub past: Vec<Past>,
     message: String,
+    /// 回放的工具按编号合并：`tool_call` 和它的 `tool_call_update` 是同一条。
+    tools: HashMap<String, (usize, updates::Tool, String)>,
     sessions: Vec<SessionInfo>,
     cursors: HashSet<String>,
 }
@@ -34,13 +36,55 @@ impl History {
                     Past::Assistant(value.into())
                 });
             }
-            "tool_call" => self.past.push(Past::Step {
-                text: super::updates::tool_title(text(update, "title")),
-                ok: true,
-                output: String::new(),
-            }),
+            "tool_call" | "tool_call_update" => self.tool(update),
             _ => {}
         }
+    }
+
+    fn tool(&mut self, update: &Json) {
+        let id = text(update, "toolCallId");
+        if id.is_empty() {
+            return;
+        }
+        let status = text(update, "status");
+        let at = match self.tools.get_mut(id) {
+            Some((at, tool, last)) => {
+                tool.merge(update);
+                if !status.is_empty() {
+                    *last = status.into();
+                }
+                *at
+            }
+            None => {
+                let mut tool = updates::Tool::default();
+                tool.merge(update);
+                let at = self.past.len();
+                self.past.push(Past::Step {
+                    text: String::new(),
+                    ok: true,
+                    output: String::new(),
+                });
+                self.tools.insert(id.into(), (at, tool, status.into()));
+                at
+            }
+        };
+        let (_, tool, status) = &self.tools[id];
+        let output = clip_output(&tool.output);
+        self.past[at] = match &tool.command {
+            Some(command) => Past::Tool {
+                action: ToolAction::Command(command.clone()),
+                outcome: ToolOutcome {
+                    exit: tool.exit,
+                    status: status.clone(),
+                    output,
+                },
+            },
+            None => Past::Step {
+                text: tool.title.clone(),
+                ok: status != "failed",
+                output,
+            },
+        };
     }
 }
 

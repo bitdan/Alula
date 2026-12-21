@@ -21,6 +21,8 @@ pub(crate) struct Session {
     pending: HashMap<String, Pending>,
     cwd: String,
     resume: Option<String>,
+    /// 分叉的来源编号，只用于 session/fork。
+    fork: Option<String>,
     id: Option<String>,
     options: SessionOptions,
     images: bool,
@@ -35,6 +37,7 @@ pub(crate) struct Session {
 enum Pending {
     Initialize,
     Open,
+    Fork(String),
     List,
     Configure,
     Mode(String),
@@ -87,8 +90,11 @@ impl Session {
         let sessions = field(caps, "sessionCapabilities");
         let load = field(caps, "loadSession").as_bool() == Some(true)
             || field(sessions, "load").as_object().is_some();
+        // 分叉还要能加载新会话，才能把旧对话读回来。
+        let forkable = field(sessions, "fork").as_object().is_some();
         if field(result, "protocolVersion").as_number() != Some(1.0)
-            || (self.resume.is_some() && !load)
+            || ((self.resume.is_some() || self.fork.is_some()) && !load)
+            || (self.fork.is_some() && !forkable)
         {
             out.events.push(Event::IncompatibleSession);
             return;
@@ -107,14 +113,36 @@ impl Session {
             ("cwd", string(&self.cwd)),
             ("mcpServers", Json::Array(vec![])),
         ];
-        let method = if let Some(id) = &self.resume {
+        let (method, pending) = if let Some(source) = self.fork.take() {
+            params.push(("sessionId", string(&source)));
+            ("session/fork", Pending::Fork(source))
+        } else if let Some(id) = &self.resume {
             params.push(("sessionId", string(id)));
-            "session/load"
+            ("session/load", Pending::Open)
         } else {
-            "session/new"
+            ("session/new", Pending::Open)
         };
         out.send
-            .push(self.request(method, Json::object(params), Pending::Open));
+            .push(self.request(method, Json::object(params), pending));
+    }
+
+    // 分叉不重放历史：拿到新编号后再加载它，旧对话随加载的通知回来。
+    fn forked(&mut self, source: &str, result: &Json, out: &mut Handled) {
+        let id = text(result, "sessionId");
+        if id.is_empty() || id == source {
+            out.events
+                .push(Event::OpenFailed("session/fork: sessionId".into()));
+            return;
+        }
+        // 之后只用新编号：回放和提问都认它，原会话不再碰。
+        self.resume = Some(id.to_owned());
+        let params = Json::object([
+            ("cwd", string(&self.cwd)),
+            ("mcpServers", Json::Array(vec![])),
+            ("sessionId", string(id)),
+        ]);
+        out.send
+            .push(self.request("session/load", params, Pending::Open));
     }
 
     fn opened(&mut self, result: &Json, out: &mut Handled) {
@@ -157,7 +185,9 @@ impl Session {
             }
             let reason = text(error, "message").to_owned();
             match pending {
-                Pending::Initialize | Pending::Open => out.events.push(Event::OpenFailed(reason)),
+                Pending::Initialize | Pending::Open | Pending::Fork(_) => {
+                    out.events.push(Event::OpenFailed(reason))
+                }
                 Pending::Prompt(_) => self.finish("failed", Some(reason), out),
                 Pending::Steer(input) => out.events.push(Event::InputRejected {
                     input,
@@ -175,6 +205,7 @@ impl Session {
         match pending {
             Pending::Initialize => self.initialized(result, out),
             Pending::Open => self.opened(result, out),
+            Pending::Fork(source) => self.forked(&source, result, out),
             Pending::List => self.listed(result, out),
             Pending::Configure => self.options.update(result, out),
             Pending::Mode(mode) => {
@@ -270,6 +301,11 @@ impl Protocol for Session {
 
     fn listing(&mut self, cwd: &Path) -> Vec<String> {
         self.only_list = true;
+        self.opening(cwd, None)
+    }
+
+    fn fork(&mut self, cwd: &Path, source: &str) -> Vec<String> {
+        self.fork = Some(source.to_owned());
         self.opening(cwd, None)
     }
 

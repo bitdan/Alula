@@ -197,3 +197,113 @@ fn lead_note_stays_out_of_carried_messages() {
         );
     }
 }
+#[test]
+fn replayed_past_converts_to_items_and_survives_both_writers() {
+    use crate::chat::{Past, ToolAction, ToolOutcome};
+
+    let past = [
+        Past::User("391 是质数吗".into()),
+        Past::Assistant("先算一下。".into()),
+        Past::Tool {
+            action: ToolAction::Command("echo 17*23".into()),
+            outcome: ToolOutcome {
+                exit: None,
+                status: "completed".into(),
+                output: "391".into(),
+            },
+        },
+        Past::Step {
+            text: "Read".into(),
+            ok: false,
+            output: "no such file".into(),
+        },
+    ];
+    let items = items_from_past(&past);
+    assert_eq!(
+        items,
+        [
+            Item::User {
+                text: "391 是质数吗".into(),
+                images: vec![]
+            },
+            Item::Assistant("先算一下。".into()),
+            Item::Call(Call {
+                name: "Bash".into(),
+                shell: "echo 17*23".into(),
+                result: Some(("391".into(), false)),
+                ..Call::default()
+            }),
+            Item::Call(Call {
+                name: "Read".into(),
+                result: Some(("no such file".into(), true)),
+                ..Call::default()
+            }),
+        ]
+    );
+    // 写出再读回：命令仍是命令，失败的工具变成带 [error] 的一段话。
+    let cwd = Path::new("F:\\project\\demo");
+    let home = scratch("past-codex");
+    let carried = write_codex(&home, cwd, &items, 1).unwrap();
+    let back = read_back(codex_items(&carried.path).unwrap());
+    let Item::Call(shell) = &back[2] else {
+        panic!("{back:#?}")
+    };
+    assert_eq!(shell.shell, "echo 17*23");
+    assert_eq!(shell.result, Some(("391".into(), false)));
+    let Item::Assistant(note) = &back[3] else {
+        panic!("{back:#?}")
+    };
+    assert!(
+        note.starts_with("[Read]") && note.contains("[error]"),
+        "{note}"
+    );
+    let dir = scratch("past-claude");
+    let again = write_claude(&dir, cwd, &pair(items), 1, "2.1.0").unwrap();
+    assert_eq!(read_back(claude_items(&again.path).unwrap()), back);
+    let _ = std::fs::remove_dir_all(home);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn carried_commands_are_errors_when_the_exit_code_says_so() {
+    use crate::chat::{Past, ToolAction, ToolOutcome};
+
+    // 状态 completed 但退出码非 0：带过去仍是出错；0 或没有退出码时按状态。
+    for (status, exit, error) in [
+        ("completed", Some(1), true),
+        ("completed", Some(0), false),
+        ("completed", None, false),
+        ("failed", Some(0), true),
+        ("failed", None, true),
+    ] {
+        let past = [
+            Past::User("问".into()),
+            Past::Tool {
+                action: ToolAction::Command("run".into()),
+                outcome: ToolOutcome {
+                    exit,
+                    status: status.into(),
+                    output: "out".into(),
+                },
+            },
+        ];
+        let items = items_from_past(&past);
+        let Item::Call(call) = &items[1] else {
+            panic!("{items:#?}")
+        };
+        assert_eq!(
+            call.result,
+            Some(("out".into(), error)),
+            "{status} {exit:?}"
+        );
+        // 写到 Claude 再读回：出错标记落在 tool_result 的 is_error 上。
+        let dir = scratch("exit");
+        let carried = write_claude(&dir, Path::new("."), &items, 1, "2.1.0").unwrap();
+        let back = claude_items(&carried.path).unwrap();
+        let Item::Call(result) = &back[2] else {
+            panic!("{back:#?}")
+        };
+        assert_eq!(result.result, Some(("out".into(), error)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

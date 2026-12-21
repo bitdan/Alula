@@ -5,9 +5,25 @@ use std::path::{Path, PathBuf};
 
 use winc_config::Json;
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// 测试里的 Claude 配置目录；没设时照旧读环境。
+    static TEST_CONFIG: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 测试里把 Claude 的配置目录指到 `dir`（`None` 时恢复按环境找）。
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn use_config_dir_for_test(dir: Option<PathBuf>) {
+    TEST_CONFIG.with(|d| *d.borrow_mut() = dir);
+}
+
 /// 存放锁文件的目录：`$CLAUDE_CONFIG_DIR/ide`，没设置时为 `~/.claude/ide`；找不到主目录时为
 /// `None`。
 pub fn lock_dir() -> Option<PathBuf> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(dir) = TEST_CONFIG.with(|d| d.borrow().clone()) {
+        return Some(dir.join("ide"));
+    }
     if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir).join("ide"));
     }
