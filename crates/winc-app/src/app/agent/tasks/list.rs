@@ -4,8 +4,8 @@
 //! 等你处理 1
 //! ● 装依赖                            ↗
 //!   Claude · site
-//! 已置顶                              1
-//!   修复登录超时                  2 分钟前
+//! 已收藏                              1
+//! ★ 修复登录超时                  2 分钟前
 //!   Codex · app
 //! ⌄ app                               2
 //! ● 跑测试
@@ -18,7 +18,7 @@
 //! › 已归档 5
 //! ```
 //!
-//! - 等你处理的排最前，其次是各项目置顶的会话。每段只列一次，不再计入项目个数。
+//! - 等你处理的排最前，其次是各项目收藏的会话。每段只列一次，不再计入项目个数。
 //! - 项目按 Git 仓库算：子目录和链接的工作树都归在主工作树下，不在仓库里的目录自成一个。
 //!   仓库在后台查，查到之前先按目录分。本窗口的项目排最前、默认展开，别的项目默认收起。
 //!   展开列出全部未归档会话；收起仍列出准备中、运行中、出错、答完没看和手动未读的。
@@ -67,7 +67,7 @@ pub(crate) enum Line {
     Terminal { row: TermRow, away: bool },
     /// 只有记录的会话。
     Saved(SavedLine),
-    /// 「已置顶」的标题和个数。
+    /// 「已收藏」的标题和个数。
     Pinned(usize),
     /// 命令行页的 Agent 名称和读取情况。
     Agent { backend: Backend, note: String },
@@ -87,6 +87,8 @@ pub(crate) struct LiveLine {
     pub current: bool,
     /// 指挥会话在同一节里，缩进一层。
     pub nested: bool,
+    /// 收藏了，标题前有星标。
+    pub pinned: bool,
     /// 点了在别的窗口打开。
     pub away: bool,
     /// 不在自己的项目下面时写上项目名。
@@ -288,6 +290,7 @@ impl App {
                     row.state = TaskState::Done;
                 }
                 let current = row.id == chat.id;
+                let pinned = (records.list.iter()).any(|r| r.pinned && row.matches(r));
                 let away = !current && (row.window.is_some() || folder_key(&row.dir) != here);
                 groups
                     .of(lead_dir(row.worker.as_deref()).unwrap_or(&row.dir))
@@ -296,6 +299,7 @@ impl App {
                         row,
                         current,
                         nested: false,
+                        pinned,
                         away,
                         project: None,
                     });
@@ -368,7 +372,7 @@ impl App {
         }
         push_asking(&mut groups, &mut lines);
         if normal {
-            push_pinned(&mut groups, &records.list, &mut lines);
+            push_pinned(&mut groups, &mut lines);
         }
         tasks.push_projects(groups, &words, &mut lines);
         if archived > 0 {
@@ -451,7 +455,7 @@ fn nest_workers(lines: &mut [Line]) {
     }
 }
 
-// 等待和置顶的会话先计数，跟随的执行者只占行。
+// 等待和收藏的会话先计数，跟随的执行者只占行。
 fn follow_leads(groups: &mut Groups<'_>, rows: &mut Vec<Line>) {
     let leads: std::collections::HashSet<_> = rows
         .iter()
@@ -507,14 +511,11 @@ fn push_asking(groups: &mut Groups<'_>, lines: &mut Vec<Line>) {
     }
 }
 
-/// 等你处理的已取走，置顶的也只列一次。
-fn push_pinned(groups: &mut Groups<'_>, records: &[Record], lines: &mut Vec<Line>) {
+/// 等你处理的已取走，收藏的也只列一次。
+fn push_pinned(groups: &mut Groups<'_>, lines: &mut Vec<Line>) {
     let mut pinned = Vec::new();
     for g in &mut groups.list {
-        for mut live in g
-            .live
-            .extract_if(.., |l| records.iter().any(|r| r.pinned && l.row.matches(r)))
-        {
+        for mut live in g.live.extract_if(.., |l| l.pinned) {
             live.project = Some(g.name.clone());
             pinned.push(Line::Live(live));
         }

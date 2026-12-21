@@ -95,7 +95,7 @@ pub(crate) struct Record {
     pub settings: Option<Box<Settings>>,
     /// 上次打开或取消标记的时间（Unix 秒），只用于计算闲置天数。
     pub last_active: u64,
-    /// 置顶的会话单列，不自动归档或淘汰。
+    /// 收藏的会话单列，不自动归档或淘汰。
     pub pinned: bool,
     /// 手动标为未读，打开时清除。
     pub unread: bool,
@@ -371,7 +371,7 @@ impl Saved {
             parent.unopened.retain(|p| p.id != w.id);
         }
         self.sessions.insert(0, record);
-        // 保留置顶和工作树任务。
+        // 保留收藏和工作树任务。
         while self.sessions.len() > LIMIT {
             let ordinary = |r: &Record| {
                 !self.protected(r)
@@ -470,7 +470,7 @@ impl Record {
             || self.unopened.iter().any(|w| w.cleanup.is_some())
     }
 
-    /// 取消置顶后重新计算闲置时间。
+    /// 取消收藏后重新计算闲置时间。
     pub(in crate::app::agent) fn set_pinned(&mut self, on: bool) {
         self.pinned = on;
         if !on {
@@ -515,6 +515,13 @@ pub(in crate::app::agent) fn edit(
         saved.store();
     }
     true
+}
+
+/// `backend` 的会话 `id` 是否收藏；没有记录时为 `None`。
+pub(super) fn pinned(backend: Backend, id: &str) -> Option<bool> {
+    (Saved::load().sessions.iter())
+        .find(|r| r.backend == backend && r.session == id)
+        .map(|r| r.pinned)
 }
 
 /// 打开时取消归档、标为已读，重新计算闲置时间。

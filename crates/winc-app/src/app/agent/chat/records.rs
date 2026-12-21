@@ -363,8 +363,12 @@ impl App {
         let away = !winc_editor::same_folder(Path::new(&r.dir), &self.agent_cwd());
         let window = MenuEntry::Item(MenuCommand::AgentSession(OpenWindow), away);
         let mut menu = vec![item(Open), open_in(window), MenuEntry::Separator];
+        // 归档后不能再收藏，已经收藏的仍能取消。
+        if !r.archived || r.pinned {
+            menu.push(item(Pin(!r.pinned)));
+        }
         if !r.archived {
-            menu.extend([item(Pin(!r.pinned)), item(Unread(!r.unread))]);
+            menu.push(item(Unread(!r.unread)));
         }
         menu.extend([item(Rename), MenuEntry::Separator, item(Fork)]);
         menu.extend([

@@ -84,6 +84,7 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
         MoreAction::Carry(Backend::Claude),
         MoreAction::Carry(Backend::Codex),
         MoreAction::Fork,
+        MoreAction::Pin,
     ];
     assert_eq!(chat.more_actions(), more);
     assert_eq!(chat.fresh().settings(), Settings::default());
