@@ -21,10 +21,6 @@ pub(crate) struct Source {
     task: Option<TaskInfo>,
 }
 
-pub(in crate::app::agent) fn supported(backend: Backend) -> bool {
-    matches!(backend, Backend::Claude | Backend::Codex)
-}
-
 impl Session {
     /// 未取得独立编号前的分叉来源。
     pub(in crate::app::agent) fn pending_fork(&self) -> Option<&str> {
@@ -77,8 +73,7 @@ impl Session {
 
 impl TaskRow {
     pub(in crate::app::agent) fn can_fork(&self) -> bool {
-        supported(self.backend)
-            && self.session.is_some()
+        self.session.is_some()
             && !matches!(
                 self.state,
                 TaskState::Running | TaskState::Preparing | TaskState::Asking
@@ -130,7 +125,7 @@ impl App {
     }
 
     fn route_fork(&mut self, source: Source) {
-        if !supported(source.backend) || !self.session_dir_exists(&source.dir) {
+        if !self.session_dir_exists(&source.dir) {
             return;
         }
         if winc_editor::same_folder(&source.dir, &self.agent_cwd()) {

@@ -829,6 +829,10 @@ impl App {
             UserEvent::AgentSessionsListed(backend, dir, list) => {
                 self.agent_sessions_listed(backend, &dir, list);
             }
+            UserEvent::AgentCarryRead(from, read) => {
+                let (pending, items) = *read;
+                self.agent_carry_read(from, pending, items);
+            }
             UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
                 Some(request) if ok => self.request_close(request),
                 Some(CloseRequest::Quit) => super::closing::quit_abandoned(),

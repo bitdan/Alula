@@ -302,6 +302,9 @@ impl App {
         let draft = self.agent.view.replace_draft(next.draft.take());
         let mut old = std::mem::replace(&mut self.agent.chat, next);
         old.draft = draft;
+        // 换 Agent 的读取只属于原窗口：离开视野就作废，结果到达时只提示、不写不切。
+        old.carrying = None;
+        self.agent.chat.carrying = None;
         old
     }
 

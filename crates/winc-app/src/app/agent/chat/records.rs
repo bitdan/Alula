@@ -366,10 +366,7 @@ impl App {
         if !r.archived {
             menu.extend([item(Pin(!r.pinned)), item(Unread(!r.unread))]);
         }
-        menu.extend([item(Rename), MenuEntry::Separator]);
-        if super::fork::supported(r.backend) {
-            menu.push(item(Fork));
-        }
+        menu.extend([item(Rename), MenuEntry::Separator, item(Fork)]);
         menu.extend([
             item(CopyId),
             MenuEntry::Separator,

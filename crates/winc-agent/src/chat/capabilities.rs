@@ -22,8 +22,10 @@ pub enum Capability {
     Review,
     /// 压缩上下文。
     Compact,
-    /// 能在本地读写会话，换 Agent 继续。
-    Carry,
+    /// 能把会话交出去，换另一个 Agent 继续。
+    CarrySource,
+    /// 能接过另一个 Agent 的会话，写成自己的新会话。
+    CarryTarget,
     /// 从会话动态取得选项。
     SessionOptions,
 }
@@ -36,7 +38,8 @@ impl Backend {
             HostTools => self == Self::Claude,
             WaitForReady | Steer | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
             Proposal | ConfiguredMode | Review => self == Self::Codex,
-            Compact | Carry => matches!(self, Self::Claude | Self::Codex),
+            Compact | CarryTarget => matches!(self, Self::Claude | Self::Codex),
+            CarrySource => true,
             // Windows 上还需在建立追问会话前核实 Codex 已配置原生沙箱。
             ReadOnlySession => {
                 self == Self::Claude

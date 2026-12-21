@@ -280,7 +280,7 @@ fn list_and_load_replay_history_without_registering_old_edits() {
         r#"{"sessionUpdate":"user_message_chunk","content":{"text":"Q"}}"#,
         r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"A"}}"#,
         r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"B"}}"#,
-        r#"{"sessionUpdate":"tool_call","title":"Edit","content":[{"type":"diff","path":"old","newText":"old"}]}"#,
+        r#"{"sessionUpdate":"tool_call","toolCallId":"e","title":"Edit","content":[{"type":"diff","path":"old","newText":"old"}]}"#,
     ] {
         assert!(update(&mut s, item).is_empty());
     }
@@ -528,9 +528,285 @@ fn preview_and_completion_share_a_drive_path_and_history_title() {
     let mut resumed = opening(Some("s"));
     update(
         &mut resumed,
-        r#"{"sessionUpdate":"tool_call","title":"File /C:/a.txt"}"#,
+        r#"{"sessionUpdate":"tool_call","toolCallId":"e","title":"File /C:/a.txt"}"#,
     );
     assert!(
         matches!(&resumed.history.past[..], [Past::Step { text, .. }] if text == "File C:/a.txt")
     );
+}
+
+#[test]
+fn usage_updates_report_context_without_starting_a_turn() {
+    let mut s = talking();
+    let events = update(
+        &mut s,
+        r#"{"sessionUpdate":"usage_update","used":9809,"size":1000000}"#,
+    );
+    let [Event::Context(usage)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (usage.used, usage.max, usage.percent),
+        (9809, Some(1000000), Some(1))
+    );
+    assert!(!s.turn.as_ref().unwrap().started);
+    // used 缺失或为 0：跳过。
+    for skipped in [
+        r#"{"sessionUpdate":"usage_update","used":0,"size":1000000}"#,
+        r#"{"sessionUpdate":"usage_update","size":1000000}"#,
+    ] {
+        assert!(update(&mut s, skipped).is_empty());
+    }
+    // size 缺失或为 0：窗口未知。
+    for no_size in [
+        r#"{"sessionUpdate":"usage_update","used":5}"#,
+        r#"{"sessionUpdate":"usage_update","used":5,"size":0}"#,
+    ] {
+        let events = update(&mut s, no_size);
+        let [Event::Context(usage)] = &events[..] else {
+            panic!("{events:?}")
+        };
+        assert_eq!((usage.used, usage.max, usage.percent), (5, None, None));
+    }
+    // 回合外也上报。
+    let mut idle = ready();
+    let events = update(
+        &mut idle,
+        r#"{"sessionUpdate":"usage_update","used":7,"size":100}"#,
+    );
+    assert!(matches!(&events[..], [Event::Context(u)] if u.used == 7 && u.percent == Some(7)));
+    // 历史回放期间不混进历史，也不报回合开始。
+    let mut resumed = opening(Some("s"));
+    let events = update(
+        &mut resumed,
+        r#"{"sessionUpdate":"usage_update","used":9,"size":100}"#,
+    );
+    assert!(matches!(&events[..], [Event::Context(u)] if u.used == 9));
+    assert!(resumed.history.past.is_empty());
+}
+
+/// 声明了分叉的握手答复。
+const FORKABLE: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"fork":{}}}}}"#;
+
+/// 开始分叉并完成握手，返回等待 session/fork 答复的会话。
+fn forking() -> Session {
+    let mut session = Session::default();
+    let lines = session.fork(Path::new("."), "source");
+    assert!(lines[0].contains("initialize"));
+    let out = session.handle(FORKABLE);
+    assert_eq!(out.send.len(), 1);
+    let request = Json::parse(&out.send[0]).unwrap();
+    assert_eq!(text(&request, "method"), "session/fork");
+    let params = field(&request, "params");
+    assert_eq!(text(params, "sessionId"), "source");
+    assert_eq!(field(params, "mcpServers").compact(), "[]");
+    assert_eq!(text(params, "cwd"), ".");
+    session
+}
+
+#[test]
+fn fork_loads_the_new_id_and_replays_its_history() {
+    let mut s = forking();
+    assert!(s.ask(input()).is_empty(), "分叉期间先排队");
+    let out = s.handle(r#"{"id":2,"result":{"sessionId":"child"}}"#);
+    assert!(out.events.is_empty());
+    assert_eq!(out.send.len(), 1);
+    let request = Json::parse(&out.send[0]).unwrap();
+    assert_eq!(text(&request, "method"), "session/load");
+    let params = field(&request, "params");
+    assert_eq!(text(params, "sessionId"), "child");
+    assert_eq!(text(params, "cwd"), ".");
+    // 回放认新编号，不认原编号。
+    for item in [
+        r#"{"sessionUpdate":"user_message_chunk","content":{"text":"Q"}}"#,
+        r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"A"}}"#,
+    ] {
+        let line = format!(
+            r#"{{"method":"session/update","params":{{"sessionId":"child","update":{item}}}}}"#
+        );
+        assert!(s.handle(&line).events.is_empty());
+        let line = format!(
+            r#"{{"method":"session/update","params":{{"sessionId":"source","update":{item}}}}}"#
+        );
+        assert_eq!(s.handle(&line), Handled::default());
+    }
+    let opened = s.handle(
+        OPENED
+            .replace(r#""id":2"#, r#""id":3"#)
+            .replace(r#""sessionId":"s""#, r#""sessionId":"child""#)
+            .as_str(),
+    );
+    assert!(matches!(
+        &opened.events[..],
+        [Event::History(past), Event::Session(id), Event::SessionOptions(_), Event::Ready { model }]
+            if past == &[Past::User("Q".into()), Past::Assistant("A".into())] && id == "child" && model == "a"
+    ));
+    // 排队的问题只发一次，发给新编号。
+    assert_eq!(opened.send.len(), 1);
+    assert!(opened.send[0].contains("session/prompt"));
+    assert!(opened.send[0].contains(r#""sessionId":"child""#));
+    assert!(s.queued.is_none());
+    let done = s.handle(r#"{"id":4,"result":{"stopReason":"end_turn"}}"#);
+    assert_eq!(
+        done.events,
+        [Event::TurnDone {
+            status: "completed".into(),
+            error: None
+        }]
+    );
+    assert!(!s.busy());
+}
+
+#[test]
+fn fork_without_the_capability_is_incompatible_and_never_resumes() {
+    for caps in [
+        // 没声明 fork。
+        r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{}}}}}"#,
+        // 声明 fork 但加载不了新会话。
+        r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}"#,
+    ] {
+        let mut s = Session::default();
+        s.fork(Path::new("."), "source");
+        let out = s.handle(caps);
+        assert_eq!(out.events, [Event::IncompatibleSession]);
+        assert!(out.send.is_empty(), "不回退成续原会话");
+    }
+}
+
+#[test]
+fn fork_rejects_a_missing_or_unchanged_id() {
+    for result in [
+        r#"{"id":2,"result":{}}"#,
+        r#"{"id":2,"result":{"sessionId":""}}"#,
+        r#"{"id":2,"result":{"sessionId":"source"}}"#,
+    ] {
+        let mut s = forking();
+        let out = s.handle(result);
+        assert!(
+            matches!(&out.events[..], [Event::OpenFailed(_)]),
+            "{result}: {:?}",
+            out.events
+        );
+        assert!(out.send.is_empty());
+        assert!(s.id.is_none() && s.resume.is_none());
+    }
+}
+
+#[test]
+fn fork_and_load_errors_fail_the_open() {
+    let mut s = forking();
+    let out = s.handle(r#"{"id":2,"error":{"code":-32002,"message":"Session not found"}}"#);
+    assert_eq!(out.events, [Event::OpenFailed("Session not found".into())]);
+    assert!(out.send.is_empty());
+    let mut s = forking();
+    s.handle(r#"{"id":2,"result":{"sessionId":"child"}}"#);
+    let out = s.handle(r#"{"id":3,"error":{"code":-32002,"message":"Session not found"}}"#);
+    assert_eq!(out.events, [Event::OpenFailed("Session not found".into())]);
+    assert!(out.send.is_empty());
+    assert!(s.id.is_none());
+}
+
+#[test]
+fn fork_login_error_keeps_the_queued_question() {
+    let mut s = forking();
+    assert!(s.ask(input()).is_empty());
+    let out = s.handle(r#"{"id":2,"error":{"code":-32000,"message":"Authentication required"}}"#);
+    let [Event::AuthenticationRequired(Some(saved))] = &out.events[..] else {
+        panic!("{:?}", out.events)
+    };
+    assert_eq!(saved, &input());
+    assert!(out.send.is_empty());
+}
+#[test]
+fn replayed_tools_keep_output_and_failure_and_merge_updates() {
+    use crate::chat::{ToolAction, ToolOutcome};
+
+    let mut s = opening(Some("s"));
+    for item in [
+        // 命令：rawInput/rawOutput 与内容块都在，tool_call_update 并入同一条。
+        r#"{"sessionUpdate":"tool_call","toolCallId":"c","kind":"execute","title":"echo x","rawInput":{"CommandLine":"echo x"}}"#,
+        r#"{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"output":"Command exited with code 0.\n\nCommand output:\nx\r\n","exit_code":0},"content":[{"type":"content","content":{"type":"text","text":"x"}}]}"#,
+        // 失败的别的工具。
+        r#"{"sessionUpdate":"tool_call","toolCallId":"r","title":"Read","rawInput":{"path":"a.rs"},"status":"failed","content":[{"type":"content","content":{"type":"text","text":"no such file"}}]}"#,
+    ] {
+        assert!(update(&mut s, item).is_empty(), "回放不产生别的事件");
+    }
+    assert_eq!(
+        s.history.past,
+        [
+            Past::Tool {
+                action: ToolAction::Command("echo x".into()),
+                outcome: ToolOutcome {
+                    exit: Some(0),
+                    status: "completed".into(),
+                    output: "x".into(),
+                },
+            },
+            Past::Step {
+                text: "Read".into(),
+                ok: false,
+                output: "no such file".into(),
+            },
+        ]
+    );
+    // 历史差异不算刚写入的文件。
+    let events = update(
+        &mut s,
+        r#"{"sessionUpdate":"tool_call","toolCallId":"e","title":"Edit","status":"completed","content":[{"type":"diff","path":"old","newText":"old"}]}"#,
+    );
+    assert!(events.is_empty());
+    assert!(matches!(s.history.past.last(), Some(Past::Step { text, .. }) if text == "Edit"));
+}
+
+#[test]
+fn failed_commands_keep_their_exit_code_live_and_on_replay() {
+    use crate::chat::{ToolAction, ToolOutcome};
+
+    // 失败的命令也报 completed：退出码在 rawOutput 里，内容块提供文字时也要读。
+    let failed = r#"{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"output":"Command exited with code 1.\n\nboom","exit_code":1},"content":[{"type":"content","content":{"type":"text","text":"boom"}}]}"#;
+    let start = r#"{"sessionUpdate":"tool_call","toolCallId":"c","kind":"execute","title":"exit 1","rawInput":{"CommandLine":"exit 1"}}"#;
+    let outcome = |exit: Option<i64>| ToolOutcome {
+        exit,
+        status: "completed".into(),
+        output: "boom".into(),
+    };
+    // 回合内。
+    let mut s = talking();
+    update(&mut s, start);
+    let events = update(&mut s, failed);
+    assert!(matches!(
+        events.last(),
+        Some(Event::ToolActivity {
+            action: ToolAction::Command(command),
+            outcome: Some(done),
+            ..
+        }) if command == "exit 1" && *done == outcome(Some(1))
+    ));
+    // 回放。
+    let mut s = opening(Some("s"));
+    update(&mut s, start);
+    update(&mut s, failed);
+    assert_eq!(
+        s.history.past,
+        [Past::Tool {
+            action: ToolAction::Command("exit 1".into()),
+            outcome: outcome(Some(1)),
+        }]
+    );
+    // 退出码 0 和没有退出码。
+    for (raw, exit) in [(r#","rawOutput":{"exit_code":0}"#, Some(0)), ("", None)] {
+        let mut s = opening(Some("s"));
+        update(&mut s, start);
+        let done = format!(
+            r#"{{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"{raw},"content":[{{"type":"content","content":{{"type":"text","text":"boom"}}}}]}}"#
+        );
+        update(&mut s, &done);
+        assert_eq!(
+            s.history.past,
+            [Past::Tool {
+                action: ToolAction::Command("exit 1".into()),
+                outcome: outcome(exit),
+            }]
+        );
+    }
 }

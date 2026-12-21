@@ -809,7 +809,8 @@ impl Chat {
     /// 读取原会话的历史，在新的会话编号下继续。
     ///
     /// # Errors
-    /// 不支持分叉或无法启动程序时返回错误。
+    ///
+    /// 无法启动程序时返回错误；Agent 不支持分叉时报 [`Event::IncompatibleSession`]。
     pub fn fork(
         backend: Backend,
         cwd: &Path,
@@ -818,9 +819,6 @@ impl Chat {
         program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        if backend == Backend::Antigravity {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
         let args = chat_args(backend, Some(source), true);
         let open = |protocol: &mut dyn Protocol| protocol.fork(cwd, source);
         Self::spawn(
