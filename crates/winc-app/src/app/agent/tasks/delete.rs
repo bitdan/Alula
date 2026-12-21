@@ -144,14 +144,19 @@ impl App {
             .collect();
         let list_only = t!("agent-session-menu-remove");
         let cancel = AlertButton::cancel(t!("common-cancel"));
-        let buttons = if forever {
-            vec![
-                AlertButton::destructive(t!("agent-session-delete-forever")),
-                cancel,
-                AlertButton::new(list_only),
-            ]
+        // 各按钮选中后做什么：`None` 是取消，否则是要不要永久删除。永久删除不能恢复，「取消」放在
+        // 第一个，它绑的是 Esc，macOS 上也就没有按 ↩ 的默认按钮。
+        let (buttons, choices) = if forever {
+            let delete = AlertButton::destructive(t!("agent-session-delete-forever"));
+            (
+                vec![cancel, AlertButton::new(list_only), delete],
+                vec![None, Some(false), Some(true)],
+            )
         } else {
-            vec![AlertButton::destructive(list_only), cancel]
+            (
+                vec![AlertButton::destructive(list_only), cancel],
+                vec![Some(false), None],
+            )
         };
         self.show_alert(
             &t!("agent-session-delete-confirm", name = title),
@@ -159,8 +164,8 @@ impl App {
             buttons,
             None,
             move |i, _| {
-                let forever = forever && i == 0;
-                (i != 1).then(|| UserEvent::AgentDelete(Box::new(target.clone()), forever))
+                let forever = choices.get(i).copied().flatten()?;
+                Some(UserEvent::AgentDelete(Box::new(target.clone()), forever))
             },
         );
     }

@@ -83,6 +83,57 @@ fn agents_without_deletion_only_leave_the_list_and_say_so() {
 }
 
 #[test]
+fn deleting_forever_takes_a_deliberate_choice() {
+    use winit::keyboard::{Key, NamedKey};
+    let forever = t!("agent-session-delete-forever");
+    let deleting = |app: &App| !app.link.shared.agents.borrow().deleting.is_empty();
+
+    // 刚打开就按回车、空格或 Esc：都是取消。
+    let (_dir, mut winc, key) = setup(Backend::Codex);
+    let app = winc.app(key);
+    for pressed in [NamedKey::Enter, NamedKey::Space, NamedKey::Escape] {
+        pick(app);
+        let alert = app.overlays.alert.as_ref().unwrap();
+        // 系统提示框按 ↩ 触发没有快捷键的第一个按钮：这里第一个绑着 Esc。
+        assert!(!alert.buttons[0].destructive && alert.buttons[0].key.is_some());
+        let delete = alert.buttons.iter().find(|b| b.title == forever).unwrap();
+        assert!(delete.destructive && delete.key.is_none());
+        assert!(app.alert_key(&Key::Named(pressed), false));
+        assert!(app.overlays.alert.is_none());
+        assert_eq!(ids(), ["one"]);
+        assert_eq!(app.agent.chat.session.as_deref(), Some("one"));
+        assert!(!deleting(app));
+    }
+    saved::use_file_for_test(None);
+
+    // 每个按钮各做各的：（记录还在、正在永久删除）。
+    for (title, kept, forever) in [
+        (t!("common-cancel"), true, false),
+        (t!("agent-session-menu-remove"), false, false),
+        (forever, true, true),
+    ] {
+        let (_dir, mut winc, key) = setup(Backend::Codex);
+        let app = winc.app(key);
+        pick(app);
+        app.press_alert_for_test(title);
+        assert_eq!(!ids().is_empty(), kept, "{title}");
+        assert_eq!(deleting(app), forever, "{title}");
+        saved::use_file_for_test(None);
+    }
+
+    // 自己移过去再按回车可以永久删除。
+    let (_dir, mut winc, key) = setup(Backend::Codex);
+    let app = winc.app(key);
+    pick(app);
+    for _ in 0..2 {
+        app.alert_key(&Key::Named(NamedKey::ArrowLeft), false);
+    }
+    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    assert!(deleting(app));
+    saved::use_file_for_test(None);
+}
+
+#[test]
 fn codex_keeps_the_row_until_the_deletion_succeeds() {
     let (_dir, mut winc, key) = setup(Backend::Codex);
     let app = winc.app(key);
