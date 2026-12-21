@@ -18,6 +18,8 @@ pub(crate) struct Source {
     id: String,
     title: String,
     settings: Option<Settings>,
+    /// 权限模式只属于原会话（换 Agent 时收紧的），分叉沿用，但不当成用户给这个 Agent 选的。
+    own_mode: bool,
     task: Option<TaskInfo>,
 }
 
@@ -112,8 +114,15 @@ impl App {
             id: id.clone(),
             title: row.title.clone(),
             settings: Some(*row.settings.clone()),
+            own_mode: self.has_own_mode(row.id),
             task,
         });
+    }
+
+    /// 开着的会话 `id` 用着自己的权限模式。
+    fn has_own_mode(&self, id: u64) -> bool {
+        let hub = self.link.shared.agents.borrow();
+        (hub.parked().chain([&self.agent.chat])).any(|s| s.id == id && s.own_mode.is_some())
     }
 
     pub(super) fn fork_record(&mut self, r: &Record) {
@@ -124,6 +133,7 @@ impl App {
             id: r.session.clone(),
             title: title.clone(),
             settings: r.settings.as_deref().cloned(),
+            own_mode: false,
             task: r.task.clone(),
         });
     }
@@ -167,7 +177,11 @@ impl App {
             next.models.clear();
             next.load_cached_models();
         }
-        if let Some(settings) = source.settings {
+        if let Some(mut settings) = source.settings {
+            if source.own_mode {
+                let usual = (next.settings.get(&next.backend)).and_then(|s| s.mode.clone());
+                next.own_mode = std::mem::replace(&mut settings.mode, usual);
+            }
             next.settings.insert(next.backend, settings);
         }
         let title = if source.title.trim().is_empty() {

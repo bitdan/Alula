@@ -1,10 +1,10 @@
 //! 顶栏「⋯」菜单：指挥、改名、导出、审查、压缩，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
 //! 新会话（见 `winc_agent::carry`），切过去续上它，历史原样带过去。
 
-use winc_agent::chat::{Backend, Capability};
+use winc_agent::chat::{Access, Backend, Capability, carried_mode};
 use winc_i18n::t;
 
-use super::options::MenuItem;
+use super::options::{MenuItem, mode_label};
 use super::{EntryKind, Session};
 use crate::app::{App, UserEvent};
 
@@ -33,6 +33,45 @@ impl Session {
     /// 会话号，续上历史会话、还没提问时只能靠后者。
     pub(crate) fn known_session(&self) -> Option<&str> {
         (self.session.as_deref()).or(self.flow.resume.as_deref())
+    }
+
+    /// 现在实际生效的权限有多宽；不知道时为 `None`。
+    pub(super) fn access(&self) -> Option<Access> {
+        let access = match self.mode() {
+            Some(mode) => self.backend.access(&mode),
+            None => self.configured,
+        };
+        // Antigravity 的全自动只在一次连接里有效；断开后留着的模式名已经不算数。
+        if self.dynamic_options() && self.options.current.mode.is_none() {
+            return access.min(Some(Access::Edits));
+        }
+        access
+    }
+
+    /// 权限不宽于 `before`（换过来之前实际生效的）：上次给这个 Agent 选的更宽时收紧，只用于这段
+    /// 会话。返回要告诉用户的话；和换之前一样宽时没有。
+    pub(super) fn limit_mode(&mut self, before: Option<Access>) -> Option<String> {
+        let to = self.backend;
+        let last = (self.settings.get(&to)).and_then(|s| s.mode.clone());
+        let mode = carried_mode(to, last.as_deref(), before);
+        let label = mode_label(mode.as_deref());
+        if mode != last {
+            self.own_mode = mode;
+            return Some(t!(
+                "agent-chat-carry-mode-kept",
+                mode = label,
+                agent = to.name(),
+                last = mode_label(last.as_deref())
+            ));
+        }
+        let access = mode.and_then(|mode| to.access(&mode))?;
+        (before.is_none_or(|before| access < before)).then(|| {
+            t!(
+                "agent-chat-carry-mode-stricter",
+                mode = label,
+                agent = to.name()
+            )
+        })
     }
 
     /// 能改名：说过话的会话；追问不能。
@@ -291,10 +330,18 @@ impl App {
             }
         };
         let to = pending.to;
+        let before = self.agent.chat.access();
         self.switch_agent(to);
         self.new_agent_chat();
-        self.start_agent_chat(Some(&carried.id));
+        let mode_note = self.agent.chat.limit_mode(before);
+        let started = self.start_agent_chat(Some(&carried.id));
         self.agent.chat.session = Some(carried.id.clone());
+        if started {
+            // 历史随后才读回来：等它显示完再说，免得被顶到最上面。
+            self.agent.chat.after_history = mode_note;
+        } else if let Some(note) = mode_note {
+            self.agent.chat.push(EntryKind::Note, note);
+        }
         self.agent.chat.push(
             EntryKind::Note,
             t!(

@@ -220,3 +220,136 @@ fn a_failed_read_leaves_the_source_usable_and_the_switch_retryable() {
     assert_eq!(homes.written(), 1);
     saved::use_file_for_test(None);
 }
+
+/// 从 Antigravity 的模式 `before` 换到上次选了 `last` 的 Claude。
+fn carried_from(
+    before: Option<&str>,
+    last: Option<&str>,
+) -> (tempfile::TempDir, Winc, crate::winc::WindowKey) {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut winc, key, pending) = reading(dir.path());
+    let app = winc.app(key);
+    app.load_agent_saved();
+    app.agent.chat.backend = Backend::Antigravity;
+    app.agent.chat.agent_mode = before.map(str::to_owned);
+    app.agent.chat.options.current.mode = before.map(str::to_owned);
+    let claude = app.agent.chat.settings.entry(Backend::Claude).or_default();
+    claude.mode = last.map(str::to_owned);
+    app.agent_carry_read(Some(key), pending, Ok(items()));
+    assert_eq!(app.agent.chat.backend, Backend::Claude);
+    (dir, winc, key)
+}
+
+fn said(app: &App, text: &str) -> bool {
+    app.agent.chat.entries.iter().any(|e| e.text == text)
+}
+
+#[test]
+fn switching_agents_never_widens_permissions_and_says_what_applies() {
+    let _homes = Homes::new();
+    for (before, last, now) in [
+        (
+            Some("default"),
+            Some("bypassPermissions"),
+            Some("acceptEdits"),
+        ),
+        (Some("plan"), Some("bypassPermissions"), Some("plan")),
+        (Some("plan"), None, Some("plan")),
+        // 不知道原来有多宽，或者是不认识的模式：按最严的算。
+        (None, Some("default"), Some("plan")),
+        (Some("someday"), Some("acceptEdits"), Some("plan")),
+        // 上次选的更严就用更严的。
+        (Some("default"), Some("default"), Some("default")),
+        (Some("bypassPermissions"), Some("plan"), Some("plan")),
+        (
+            Some("bypassPermissions"),
+            Some("bypassPermissions"),
+            Some("bypassPermissions"),
+        ),
+        (Some("bypassPermissions"), None, None),
+    ] {
+        let (_dir, mut winc, key) = carried_from(before, last);
+        let app = winc.app(key);
+        assert_eq!(app.agent.chat.mode().as_deref(), now, "{before:?} {last:?}");
+        let label = mode_label(now);
+        let kept = t!(
+            "agent-chat-carry-mode-kept",
+            mode = label.as_str(),
+            agent = "Claude",
+            last = mode_label(last)
+        );
+        let stricter = t!(
+            "agent-chat-carry-mode-stricter",
+            mode = label.as_str(),
+            agent = "Claude"
+        );
+        assert_eq!(said(app, &kept), now != last);
+        let strict = now == last && now.is_some_and(|m| m != "bypassPermissions");
+        assert_eq!(said(app, &stricter), strict, "{before:?} {last:?}");
+        // 用户给 Claude 选的没变，新会话照旧用它。
+        app.save_agent_choices();
+        let saved = saved::Saved::load();
+        let usual = saved.settings.iter().find(|(b, _)| *b == Backend::Claude);
+        assert_eq!(usual.unwrap().1.mode.as_deref(), last);
+        assert_eq!(app.agent.chat.fresh().mode().as_deref(), last);
+        saved::use_file_for_test(None);
+    }
+}
+
+#[test]
+fn a_disconnected_full_auto_no_longer_counts_as_full_auto() {
+    let mut chat = Session {
+        backend: Backend::Antigravity,
+        agent_mode: Some("bypassPermissions".into()),
+        ..Session::default()
+    };
+    assert_eq!(chat.access(), Some(Access::Edits));
+    chat.agent_mode = None;
+    assert_eq!(chat.access(), None);
+}
+
+#[test]
+fn codex_from_config_counts_as_wide_as_it_reported() {
+    let mut chat = Session {
+        backend: Backend::Codex,
+        ..Session::default()
+    };
+    assert_eq!(chat.access(), None);
+    chat.apply(winc_agent::chat::Event::ConfiguredAccess(Access::Workspace));
+    assert_eq!(chat.access(), Some(Access::Workspace));
+    chat.settings.entry(Backend::Codex).or_default().mode = Some("read-only".into());
+    assert_eq!(chat.access(), Some(Access::Ask));
+}
+
+#[test]
+fn the_tightened_mode_yields_to_the_user_and_stays_out_of_the_defaults() {
+    use super::super::MenuKind;
+    let _homes = Homes::new();
+    let (_dir, mut winc, key) = carried_from(Some("default"), Some("bypassPermissions"));
+    let app = winc.app(key);
+    let usual = |app: &App| app.agent.chat.settings[&Backend::Claude].mode.clone();
+    // 历史读回来以后才说一句，不会被顶到最上面。
+    app.agent.chat.entries.clear();
+    app.agent.chat.after_history = Some("现在的模式".into());
+    app.agent.chat.flow.restore_history = true;
+    let past = vec![winc_agent::chat::Past::User("问过了".into())];
+    app.agent_chat_event(winc_agent::chat::Event::History(past));
+    assert_eq!(app.agent.chat.entries.last().unwrap().text, "现在的模式");
+    // Agent 自己换了模式（批准计划以后）：只记在这段会话上。
+    app.agent_chat_event(winc_agent::chat::Event::ModeChanged("default".into()));
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
+    assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
+    // 分叉沿用收紧的模式，也不改用户平时的选择。
+    app.agent.chat.session = Some("carried".into());
+    let row = app.agent.chat.row(None);
+    let id = row.id;
+    app.fork_task(&row);
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
+    assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
+    assert!(app.show_agent_task(id));
+    // 用户手动改：马上生效，并照常记成他的选择。
+    app.apply_agent_menu(MenuKind::Mode, 2);
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("acceptEdits"));
+    assert_eq!(usual(app).as_deref(), Some("acceptEdits"));
+    saved::use_file_for_test(None);
+}
