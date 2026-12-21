@@ -483,3 +483,63 @@ fn the_editor_marks_agent_lines_and_steps_through_them() {
     app.agent_chat_tick();
     assert_eq!(app.agent_line_marks(b), [0..1]);
 }
+
+/// 回归：点在可以编辑的右侧以后，「写意见」「问 Agent」曾被转给右侧的文件执行，说没有选中代码。
+#[test]
+fn a_caret_in_the_editable_side_takes_comments() {
+    use winc_keymap::Action;
+    use winit::event::MouseButton;
+
+    let dir = tempfile::tempdir().unwrap();
+    for (row, single) in [(0.5, true), (1.5, true), (0.5, false)] {
+        let mut app = turn_done(dir.path());
+        app.run_action(Action::AgentTurnDiff);
+        // 第二个文件 `b.txt` 只有一行「new」，后面是空行。
+        if single {
+            app.open_combined_diff(1);
+        }
+        shoot_if_asked(&mut app, "agent-comment-caret");
+        let area = match single {
+            true => app.layout.editor,
+            false => app.combined_section_area(1).unwrap().0,
+        };
+        let parts = {
+            let view = match single {
+                true => app.editor.active().unwrap().diff.as_deref().unwrap(),
+                false => match &app.combined_tab().unwrap().sections[1].body {
+                    crate::app::git::combined::Body::Ready(view) => view,
+                    _ => panic!("还没有差异"),
+                },
+            };
+            crate::app::diff_parts(area, view, app.metrics.cell, app.diff.split_share)
+        };
+        let text = parts.panes[RIGHT].text;
+        app.on_mouse_move(text.x + 20.0, text.y + app.fonts.line_height * row);
+        for button in [MouseButton::Left, MouseButton::Right] {
+            app.on_mouse_down(button);
+            app.on_mouse_up(button);
+        }
+        app.overlays.context_menu = None;
+
+        for action in [
+            Action::AskAgent,
+            Action::CommentOnDiff,
+            Action::AgentTurnDiff,
+            Action::NextAgentChange,
+            Action::PreviousAgentChange,
+        ] {
+            let taken = app.in_active_diff(|app| app.diff_edit_action(action));
+            assert_eq!(taken, Some(None), "{action:?} 由差异自己执行");
+        }
+        let (quote, _) = app.review_quote().unwrap();
+        assert_eq!(
+            (quote.label(), quote.text),
+            ("b.txt:1".into(), "new".into())
+        );
+        comment(&mut app, "换个词");
+        app.settle_focus();
+        shoot_if_asked(&mut app, "agent-comment-caret");
+        assert_eq!(app.review_comments().count(), 1);
+        assert_eq!(app.agent.review.marks.len(), 1, "行号旁边有标记");
+    }
+}
