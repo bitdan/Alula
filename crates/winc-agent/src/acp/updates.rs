@@ -3,6 +3,8 @@ use super::{Event, Handled, Json, Session, Turn, array, field, text};
 use crate::chat::context::{ContextUsage, count};
 use crate::chat::{FileChange, PlanStep, StepStatus, ToolAction, ToolOutcome, clip_output};
 use crate::commands::SlashCommand;
+use std::ops::Range;
+use winc_core::diff::{LineHunk, line_hunks, lines};
 
 impl Session {
     pub(super) fn update(&mut self, update: &Json, out: &mut Handled) {
@@ -270,27 +272,22 @@ fn file_change(block: &Json) -> Option<FileChange> {
     })
 }
 
-// 去掉首尾不变的行。显示用的差异与核对写入所用的全文分开。
+// 每处改动一段，不带没变的行：界面按这里的 `+`、`-` 计数。核对写入另用全文。
 fn diff(old: &str, new: &str) -> String {
-    let a: Vec<_> = old.split_inclusive('\n').collect();
-    let b: Vec<_> = new.split_inclusive('\n').collect();
-    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let end = a[start..]
-        .iter()
-        .rev()
-        .zip(b[start..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let a = &a[start..a.len() - end];
-    let b = &b[start..b.len() - end];
-    let range = |n: usize| format!("{},{n}", start + usize::from(n != 0));
-    let mut patch = format!("@@ -{} +{} @@\n", range(a.len()), range(b.len()));
-    for (mark, lines) in [('-', a), ('+', b)] {
-        for line in lines {
-            patch.push(mark);
-            patch.push_str(line);
-            if !line.ends_with('\n') {
-                patch.push_str("\n\\ No newline at end of file\n");
+    let (a, b) = (lines(old), lines(new));
+    let mut patch = String::new();
+    for LineHunk { old, new } in line_hunks(old, new) {
+        // 没有行的一侧写它前面那一行的行号。
+        let range =
+            |r: &Range<usize>| format!("{},{}", r.start + usize::from(!r.is_empty()), r.len());
+        patch.push_str(&format!("@@ -{} +{} @@\n", range(&old), range(&new)));
+        for (mark, lines) in [('-', &a[old]), ('+', &b[new])] {
+            for line in lines {
+                patch.push(mark);
+                patch.push_str(line);
+                if !line.ends_with('\n') {
+                    patch.push_str("\n\\ No newline at end of file\n");
+                }
             }
         }
     }

@@ -1120,3 +1120,34 @@ fn antigravity_live() {
     drop(chat);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn diffs_count_only_the_lines_that_changed() {
+    let mut s = talking();
+    let old: Vec<_> = (1..=18).map(|n| format!("line {n}\r\n")).collect();
+    let mut new = old.clone();
+    new[0] = "first\r\n".into();
+    new[17] = "last".into();
+    let item = Json::object([
+        ("sessionUpdate", string("tool_call")),
+        ("toolCallId", string("t")),
+        ("status", string("completed")),
+        (
+            "content",
+            Json::Array(vec![Json::object([
+                ("type", string("diff")),
+                ("path", string("a")),
+                ("oldText", string(old.concat())),
+                ("newText", string(new.concat())),
+            ])]),
+        ),
+    ]);
+    let events = update(&mut s, &item.compact());
+    let Some(Event::Files(changes)) = events.last() else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        changes[0].diff,
+        "@@ -1,1 +1,1 @@\n-line 1\r\n+first\r\n@@ -18,1 +18,1 @@\n-line 18\r\n+last\n\\ No newline at end of file\n"
+    );
+}
