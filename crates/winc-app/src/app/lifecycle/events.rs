@@ -640,6 +640,12 @@ impl App {
         if matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch) && !self.log_active() {
             self.focus = Focus::Editor;
         }
+        // 换了会话或收起了面板，搜索条跟着没有了。
+        if self.focus == Focus::AgentFind && !self.agent_chat_shown() {
+            self.focus = Focus::Editor;
+        } else if self.focus == Focus::AgentFind && self.agent.view.find.is_none() {
+            self.focus = Focus::AgentInput;
+        }
         if self.focus == Focus::SessionSearch && !self.agent_sessions_open() {
             self.focus = Focus::Editor;
         }

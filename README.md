@@ -47,7 +47,7 @@ The agent features are off by default. Turn them on in Settings → Modules → 
 | Chat panel | Talk to Claude, Codex or Antigravity beside the editor (`Ctrl+Alt+I`, `⌥⌘I` on macOS); choose the model, effort and permission mode, and attach selected code, files and images |
 | Approval and review | Allow or deny commands and edits in the panel; open the diff of each file, and keep or discard changes one by one or all at once |
 | Several sessions | Keep more than one session per folder; they go on running when you switch folders or start another |
-| Sessions view | Search by project or title, fork sessions of any agent, add them to favorites, mark them unread, or archive them. Sessions waiting for you come first. Idle sessions are archived after 7 days by default. Use `/resume` to continue a CLI session |
+| Sessions view | Search by project or title, fork sessions of any agent, add them to favorites, mark them unread, archive them, or delete them. Press `Ctrl+F` in the panel to find text in a conversation. Sessions waiting for you come first. Idle sessions are archived after 7 days by default. Use `/resume` to continue a CLI session |
 | Worktree tasks | Let an agent work in its own Git worktree and branch, leaving your main folder alone; compare with the base branch, and run a project setup command first |
 | Switch agents | Hand a session from Claude to Codex or back, or continue an Antigravity session in Claude or Codex, with its conversation history (except the thinking); continuing in Antigravity is not available yet |
 | Usage and limits | See the input and output tokens of each turn, and the Claude and Codex limits in the status bar; when a limit is used up, you can choose to continue automatically after it resets |

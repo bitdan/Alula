@@ -126,6 +126,7 @@ impl App {
             entry.unfolded = !entry.unfolded;
             // 点开最后一串时不要被「跟着最新内容」拉走。
             self.agent.view.follow = false;
+            self.agent.view.release_find();
         }
         self.request_redraw();
     }
