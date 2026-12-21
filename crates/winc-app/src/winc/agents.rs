@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use winc_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::Winc;
@@ -31,6 +32,29 @@ impl Winc {
             && let Some(app) = (self.recent_editor_key(true)).and_then(|key| self.by_key(key))
         {
             app.tell_agent_news(id, news);
+        }
+    }
+
+    /// 后台永久删除会话有了结果：成功时去掉记录，失败时说明原因，列表不变。
+    pub(crate) fn agent_session_deleted(
+        &mut self,
+        backend: Backend,
+        id: &str,
+        result: Result<(), String>,
+    ) {
+        (self.shared.agents.borrow_mut()).deleted(backend, id, result.is_ok());
+        match result {
+            Ok(()) => self.tell(
+                NoticeKind::Info,
+                t!("agent-session-deleted", agent = backend.name()),
+            ),
+            Err(error) => self.tell(
+                NoticeKind::Error,
+                t!("agent-session-delete-failed", error = error),
+            ),
+        }
+        for slot in &mut self.windows {
+            slot.app.request_redraw();
         }
     }
 

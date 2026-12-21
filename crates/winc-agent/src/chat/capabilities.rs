@@ -28,6 +28,8 @@ pub enum Capability {
     CarryTarget,
     /// 从会话动态取得选项。
     SessionOptions,
+    /// 有正式的办法永久删除一段会话，见 [`crate::sessions::delete`]。
+    DeleteSession,
 }
 
 impl Backend {
@@ -37,7 +39,8 @@ impl Backend {
         match capability {
             HostTools => self == Self::Claude,
             WaitForReady | Steer | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
-            Proposal | ConfiguredMode | Review => self == Self::Codex,
+            // Claude 的 `claude rm` 保留对话，agy 的 ACP 没有删除，两家都只能从列表里移除。
+            Proposal | ConfiguredMode | Review | DeleteSession => self == Self::Codex,
             Compact | CarryTarget => matches!(self, Self::Claude | Self::Codex),
             CarrySource => true,
             // Windows 上还需在建立追问会话前核实 Codex 已配置原生沙箱。

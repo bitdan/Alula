@@ -30,6 +30,8 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 pub(crate) struct AgentHub {
     pub(crate) integrations: Vec<Integration>,
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
+    /// 正在后台永久删除的会话，见 `tasks::delete`：删完以前不能打开。
+    pub(super) deleting: Vec<(Backend, String)>,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub(super) archive_check: Option<(std::time::Instant, u16)>,
     pub(super) parked: Vec<Session>,

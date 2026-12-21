@@ -590,6 +590,10 @@ fn resuming_lists_history_and_plans_and_sessions_come_through() {
         panic!("plan");
     };
     assert_eq!(steps[0].status, StepStatus::Active);
+    let sent = session.delete_thread("x");
+    assert!(sent.contains(r#""method":"thread/delete""#) && sent.contains(r#"{"threadId":"x"}"#));
+    let reply = format!(r#"{{"id":{},"result":{{}}}}"#, session.next_id);
+    assert_eq!(session.handle(&reply).events, [Event::SessionDeleted]);
     let list = session.sessions(Path::new("F:/w"));
     assert!(list[0].contains("\"thread/list\""));
     let id = session.next_id;

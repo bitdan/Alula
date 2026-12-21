@@ -518,7 +518,7 @@ pub(in crate::app::agent) fn edit(
 }
 
 /// `backend` 的会话 `id` 是否收藏；没有记录时为 `None`。
-pub(super) fn pinned(backend: Backend, id: &str) -> Option<bool> {
+pub(in crate::app::agent) fn pinned(backend: Backend, id: &str) -> Option<bool> {
     (Saved::load().sessions.iter())
         .find(|r| r.backend == backend && r.session == id)
         .map(|r| r.pinned)
@@ -660,7 +660,7 @@ impl App {
     }
 
     /// 这个目录最近的一段会话，Agent 是现在选的那个、又没有正开着时。
-    pub(super) fn latest_agent_record(&self) -> Option<Record> {
+    pub(in crate::app::agent) fn latest_agent_record(&self) -> Option<Record> {
         let saved = Saved::load();
         let dir = dir_key(&self.agent_cwd());
         let backend = self.agent.chat.backend;
@@ -672,6 +672,7 @@ impl App {
                     && !r.archived
                     && r.backend == backend
                     && !hub.has_agent_session(backend, &r.session)
+                    && !hub.deleting(backend, &r.session)
             })
             .cloned()
     }

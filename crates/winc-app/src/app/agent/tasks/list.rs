@@ -106,10 +106,15 @@ pub(crate) struct SavedLine {
     /// 指挥会话在同一节里，缩进一层。
     pub nested: bool,
     pub away: bool,
+    /// 正在永久删除，点不开。
+    pub deleting: bool,
 }
 
 impl SavedLine {
     pub(crate) fn detail_label(&self) -> Option<&str> {
+        if self.deleting {
+            return Some(t!("agent-session-deleting"));
+        }
         if self.nested {
             return self.record.worker.as_ref().map(|w| w.state_label());
         }
@@ -319,6 +324,7 @@ impl App {
             nested: false,
             current: chat.backend == record.backend && chat.record_id() == Some(&record.session),
             away: folder_key(Path::new(&record.dir)) != here,
+            deleting: hub.deleting(record.backend, &record.session),
             record: record.clone(),
             project: None,
         };

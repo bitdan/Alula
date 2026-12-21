@@ -543,7 +543,7 @@ impl Session {
             Event::Plan(plan) => self.set_plan(plan),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
             // 列会话时另外去读，见 `records`。
-            Event::Sessions(_) => {}
+            Event::Sessions(_) | Event::SessionDeleted => {}
             // 对话还在时续上的会话：消息已经在对话里了。
             Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {
                 self.links.positions.clear();

@@ -1,4 +1,4 @@
-//! 顶栏「⋯」菜单：指挥、改名、导出、审查、压缩、收藏，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
+//! 顶栏「⋯」菜单：指挥、改名、导出、审查、压缩、收藏、删除，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
 //! 新会话（见 `winc_agent::carry`），切过去续上它，历史原样带过去。
 
 use winc_agent::chat::{Backend, Capability};
@@ -27,6 +27,8 @@ pub(crate) enum MoreAction {
     Fork,
     /// 收藏或取消收藏，看打开菜单时的记录。
     Pin,
+    /// 删除这段会话，见 `tasks::delete`。
+    Delete,
     /// 允许 Claude 把任务交给 Codex。
     Lead,
 }
@@ -88,6 +90,12 @@ impl Session {
         if self.record_id().is_some() {
             out.extend([MoreAction::Fork, MoreAction::Pin]);
         }
+        // 执行者的工作树还在时，要从会话列表里连同工作树一起移除。
+        if (self.record_id().is_some() || !self.no_talk())
+            && !(self.links.worker.as_ref()).is_some_and(|w| w.tree_root().is_some())
+        {
+            out.push(MoreAction::Delete);
+        }
         out
     }
 
@@ -135,6 +143,7 @@ impl Session {
                         let command = SessionCommand::Pin(pinned != Some(true));
                         (command.label().into(), String::new())
                     }
+                    MoreAction::Delete => (SessionCommand::Delete.label().into(), String::new()),
                     MoreAction::CopyResume => (
                         t!("agent-chat-copy-resume").to_owned(),
                         resume_command(self.backend, self.known_session().unwrap_or("")),
@@ -145,6 +154,7 @@ impl Session {
                     MoreAction::Fork => self.active() || self.prep.is_some(),
                     // 第一次提问后才有记录。
                     MoreAction::Pin => pinned.is_none(),
+                    MoreAction::Delete => !self.can_delete(),
                     _ => false,
                 };
                 // 分组：审查、压缩一组；换 Agent、复制命令一组。
@@ -152,7 +162,7 @@ impl Session {
                 carried |= first_carry;
                 let separate_compact = !self.backend.supports(Capability::Review);
                 item.separator = first_carry
-                    || action == MoreAction::Review
+                    || matches!(action, MoreAction::Review | MoreAction::Delete)
                     || (separate_compact && action == MoreAction::Compact);
                 item
             })
@@ -171,7 +181,7 @@ fn resume_command(backend: Backend, id: &str) -> String {
 
 impl App {
     /// 选了「⋯」菜单的第 `index` 项。
-    pub(super) fn pick_more(&mut self, index: usize) {
+    pub(in crate::app::agent) fn pick_more(&mut self, index: usize) {
         let Some(action) = self.agent.chat.more_actions().get(index).copied() else {
             return;
         };
@@ -190,6 +200,10 @@ impl App {
                 }
             }
             MoreAction::Carry(to) => self.carry_agent_chat(to),
+            MoreAction::Delete => {
+                let row = chat.row(self.link.key);
+                self.ask_delete_session((&row).into(), &row.title, row.branch.is_some());
+            }
             MoreAction::Pin => {
                 if let Some(id) = chat.record_id() {
                     saved::edit(chat.backend, id, |r| r.set_pinned(!r.pinned));
@@ -387,7 +401,8 @@ mod tests {
                 MoreAction::Carry(Backend::Claude),
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::Fork,
-                MoreAction::Pin
+                MoreAction::Pin,
+                MoreAction::Delete
             ]
         );
         // 正在后台读：不再提供切换，读完失败后又能再试。
@@ -399,7 +414,10 @@ mod tests {
             to: Backend::Claude,
             turns: 0,
         });
-        assert_eq!(chat.more_actions(), [MoreAction::Fork, MoreAction::Pin]);
+        assert_eq!(
+            chat.more_actions(),
+            [MoreAction::Fork, MoreAction::Pin, MoreAction::Delete]
+        );
         chat.carrying = None;
         assert!(
             chat.more_actions()
@@ -417,7 +435,12 @@ mod tests {
         chat.push(EntryKind::User, "问");
         assert_eq!(
             chat.more_actions(),
-            [MoreAction::Lead, MoreAction::Rename, MoreAction::Export]
+            [
+                MoreAction::Lead,
+                MoreAction::Rename,
+                MoreAction::Export,
+                MoreAction::Delete
+            ]
         );
         chat.session = Some("abc".into());
         assert_eq!(
@@ -430,7 +453,8 @@ mod tests {
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CopyResume,
                 MoreAction::Fork,
-                MoreAction::Pin
+                MoreAction::Pin,
+                MoreAction::Delete
             ]
         );
         chat.backend = Backend::Codex;
@@ -444,11 +468,12 @@ mod tests {
                 MoreAction::Carry(Backend::Claude),
                 MoreAction::CopyResume,
                 MoreAction::Fork,
-                MoreAction::Pin
+                MoreAction::Pin,
+                MoreAction::Delete
             ]
         );
         let items = chat.more_items();
-        assert_eq!(items.len(), 8);
+        assert_eq!(items.len(), 9);
         assert_eq!(items[5].detail, "codex resume abc");
         assert!(items[4].separator && items[2].separator);
     }
@@ -469,7 +494,8 @@ mod tests {
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CopyResume,
                 MoreAction::Fork,
-                MoreAction::Pin
+                MoreAction::Pin,
+                MoreAction::Delete
             ]
         );
         assert_eq!(chat.more_items()[3].detail, "claude --resume old");

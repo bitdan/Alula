@@ -13,7 +13,7 @@ use winc_agent::chat::{Backend, SessionInfo};
 use winc_i18n::t;
 
 use super::saved::{self, Record, Saved, dir_key};
-use crate::app::agent::tasks::{Page, TaskAction, list::folder_key};
+use crate::app::agent::tasks::{DeleteTarget, Page, TaskAction, list::folder_key};
 use crate::app::agent::{chat::lead::AgentIntegrateTarget, hub::Integration};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::{App, NoticeKind, UserEvent};
@@ -108,6 +108,16 @@ pub struct SessionTarget {
     pub session: String,
 }
 
+impl From<&SessionTarget> for DeleteTarget {
+    fn from(target: &SessionTarget) -> Self {
+        Self {
+            id: None,
+            backend: target.backend,
+            session: Some(target.session.clone()),
+        }
+    }
+}
+
 /// 只有记录的会话的右键菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionCommand {
@@ -121,7 +131,7 @@ pub enum SessionCommand {
     Unread(bool),
     Archive(bool),
     Rename,
-    Remove,
+    Delete,
 }
 
 impl SessionCommand {
@@ -140,7 +150,7 @@ impl SessionCommand {
             SessionCommand::Archive(false) => t!("agent-session-unarchive"),
             SessionCommand::Open => t!("agent-task-menu-open"),
             SessionCommand::Rename => t!("agent-task-menu-rename"),
-            SessionCommand::Remove => t!("agent-session-menu-remove"),
+            SessionCommand::Delete => t!("agent-session-delete"),
         }
     }
 }
@@ -292,8 +302,22 @@ impl App {
         }
     }
 
+    /// 正在永久删除的会话不能再续，说一声。
+    fn session_deleting(&mut self, record: &Record) -> bool {
+        let hub = self.link.shared.agents.borrow();
+        let deleting = hub.deleting(record.backend, &record.session);
+        drop(hub);
+        if deleting {
+            self.flash(t!("agent-session-deleting"));
+        }
+        deleting
+    }
+
     /// 续上 `record`：是本窗口的目录时在这里，否则交给开着那个目录的窗口，没有时新开一个。
     pub(in crate::app::agent) fn open_saved_session(&mut self, record: &Record) {
+        if self.session_deleting(record) {
+            return;
+        }
         let dir = PathBuf::from(&record.dir);
         if winc_editor::same_folder(&dir, &self.agent_cwd()) {
             self.resume_agent_record(record);
@@ -313,6 +337,9 @@ impl App {
 
     /// 在本窗口续上 `record`，打开聊天。
     pub(crate) fn resume_agent_record(&mut self, record: &Record) {
+        if self.session_deleting(record) {
+            return;
+        }
         self.sync_agent_folder();
         self.load_agent_saved();
         if self.agent.tasks.page == Page::Cli {
@@ -358,6 +385,10 @@ impl App {
         let Some(r) = self.saved_session(target) else {
             return Vec::new();
         };
+        let hub = self.link.shared.agents.borrow();
+        if hub.deleting(r.backend, &r.session) {
+            return Vec::new();
+        }
         let item = |c| MenuEntry::Item(MenuCommand::AgentSession(c), true);
         use SessionCommand::*;
         let away = !winc_editor::same_folder(Path::new(&r.dir), &self.agent_cwd());
@@ -377,7 +408,6 @@ impl App {
             item(Archive(!r.archived)),
         ]);
         if let Some(w) = r.worker.as_deref() {
-            let hub = self.link.shared.agents.borrow();
             let live = hub.overview().sessions.iter().any(|row| row.matches(r));
             menu.extend(w.integration_menu(!live));
             if w.tree_root().is_some() {
@@ -389,8 +419,8 @@ impl App {
             }
         }
         menu.push(MenuEntry::Item(
-            MenuCommand::AgentSession(Remove),
-            self.can_remove_record(r),
+            MenuCommand::AgentSession(Delete),
+            self.can_delete_session(&target.into()),
         ));
         menu
     }
@@ -484,18 +514,9 @@ impl App {
                     winc_layout::DialogPart::Branch,
                 );
             }
-            // 只删这里的记录，Agent 自己的会话文件不动：在它自己的记录里还找得到。
-            SessionCommand::Remove => {
-                if !self.can_remove_record(&record) {
-                    return;
-                }
-                saved::forget(target.backend, &target.session);
-                self.link
-                    .shared
-                    .agents
-                    .borrow_mut()
-                    .removed_links
-                    .push((target.backend, target.session));
+            SessionCommand::Delete => {
+                let title = record.name.as_deref().unwrap_or(&record.title);
+                self.ask_delete_session((&target).into(), title, record.task.is_some());
             }
         }
         self.request_redraw();

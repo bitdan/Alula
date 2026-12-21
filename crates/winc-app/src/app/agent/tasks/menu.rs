@@ -4,7 +4,7 @@
 //! 比较（只对工作树任务）用 Git 日志的分支比较，它只看自己窗口的仓库，所以先打开工作树的窗口，等
 //! 那里的 Git 状态读好了再比。它只比较已提交的内容，有没提交的改动时说一声。
 //!
-//! 普通会话移除时只从列表里去掉：结束进程、删掉记录。正在看的、没做完的先留着。
+//! 删除会话见 `delete`，工作树和分支留着。
 //!
 //! 移除工作树任务：会话在回答或等你处理时先要停下。然后结束 Agent 的进程（它的工作
 //! 目录在工作树里，Windows 上占着目录就移不走），走位置选择器「移除工作树」的同一套流程：工作树在
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use winc_i18n::t;
 
-use super::{Line, TaskAction, TaskHit, TaskRow, TaskState};
+use super::{DeleteTarget, Line, TaskAction, TaskHit, TaskRow, TaskState};
 use crate::app::agent::chat::{
     records::{SessionCommand, SessionTarget, open_in},
     saved,
@@ -48,8 +48,8 @@ pub enum TaskCommand {
     Compare,
     /// 连同工作树一起移除。
     Remove,
-    /// 普通会话从列表里去掉。
-    Forget,
+    /// 删除这段会话，见 `delete`。
+    Delete,
 }
 
 impl TaskCommand {
@@ -68,7 +68,7 @@ impl TaskCommand {
             TaskCommand::Stop => t!("agent-task-menu-stop"),
             TaskCommand::Compare => t!("agent-task-menu-compare"),
             TaskCommand::Remove => t!("agent-task-menu-remove"),
-            TaskCommand::Forget => t!("agent-session-menu-remove"),
+            TaskCommand::Delete => SessionCommand::Delete.label(),
         }
     }
 }
@@ -79,6 +79,16 @@ pub(crate) struct Removing {
     pub id: u64,
     pub dir: PathBuf,
     pub since: Instant,
+}
+
+impl From<&TaskRow> for DeleteTarget {
+    fn from(row: &TaskRow) -> Self {
+        Self {
+            id: Some(row.id),
+            backend: row.backend,
+            session: row.session.clone(),
+        }
+    }
 }
 
 impl App {
@@ -106,24 +116,6 @@ impl App {
             }
             _ => None,
         }
-    }
-
-    fn can_forget_task(&self, row: &TaskRow) -> bool {
-        !row.integrating
-            && !row.worker.as_ref().is_some_and(|w| w.cleanup.is_some())
-            && self
-                .agent
-                .tasks
-                .records
-                .list
-                .iter()
-                .find(|r| row.matches(r))
-                .is_none_or(|r| self.can_remove_record(r))
-            && self.link.shared.agents.borrow().parked().any(|s| {
-                s.id == row.id
-                    && !s.active()
-                    && !s.links.worker.as_ref().is_some_and(|w| w.cleanup.is_some())
-            })
     }
 
     /// 总览里会话 `id` 的那一行。
@@ -189,8 +181,11 @@ impl App {
                 TaskCommand::Remove,
                 !row.integrating && row.state != TaskState::Preparing,
             ));
-        } else {
-            menu.push(item(TaskCommand::Forget, self.can_forget_task(&row)));
+        }
+        // 执行者的工作树还在时，要连同工作树一起移除。
+        if !(row.worker.as_ref()).is_some_and(|w| w.tree_root().is_some()) {
+            let on = self.can_delete_session(&(&row).into());
+            menu.push(item(TaskCommand::Delete, on));
         }
         menu
     }
@@ -281,12 +276,8 @@ impl App {
             TaskCommand::Remove => {
                 self.remove_agent_task(&row);
             }
-            TaskCommand::Forget => {
-                if self.can_forget_task(&row)
-                    && let Some(s) = self.link.shared.agents.borrow_mut().take_id(id)
-                {
-                    discard(s);
-                }
+            TaskCommand::Delete => {
+                self.ask_delete_session((&row).into(), &row.title, row.branch.is_some());
             }
         }
         self.request_redraw();
@@ -543,7 +534,7 @@ mod tests {
                 (TaskCommand::Open, true),
                 (TaskCommand::Rename, true),
                 (TaskCommand::Stop, false),
-                (TaskCommand::Forget, false),
+                (TaskCommand::Delete, true),
             ]
         );
         winc.app(a).agent.chat.task = Some(TaskInfo {
@@ -560,6 +551,8 @@ mod tests {
         assert_eq!(menu[2], (TaskCommand::Stop, true));
         assert_eq!(menu[3], (TaskCommand::Compare, true));
         assert_eq!(menu[4], (TaskCommand::Remove, true));
+        // 正在回答的不能删；停下后删除只管会话，工作树另有一项。
+        assert_eq!(menu[5], (TaskCommand::Delete, false));
         // 还在回答：先要停下。
         let row = winc.app(a).agent_task_by_id(id).unwrap();
         winc.app(a).remove_agent_task(&row);

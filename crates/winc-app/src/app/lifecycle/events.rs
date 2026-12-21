@@ -829,6 +829,9 @@ impl App {
             UserEvent::AgentSessionsListed(backend, dir, list) => {
                 self.agent_sessions_listed(backend, &dir, list);
             }
+            // 由 `Winc` 处理，不会送到窗口。
+            UserEvent::AgentSessionDeleted(..) => {}
+            UserEvent::AgentDelete(target, forever) => self.delete_session(&target, forever),
             UserEvent::AgentCarryRead(from, read) => {
                 let (pending, items) = *read;
                 self.agent_carry_read(from, pending, items);

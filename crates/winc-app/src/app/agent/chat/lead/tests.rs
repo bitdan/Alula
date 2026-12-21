@@ -1477,9 +1477,10 @@ fn stop_before_snapshot_leaves_a_removable_row() {
     drop(hub);
     assert!(app.agent_task_menu(id).iter().any(|e| matches!(
         e,
-        MenuEntry::Item(MenuCommand::AgentTask(TaskCommand::Forget), true)
+        MenuEntry::Item(MenuCommand::AgentTask(TaskCommand::Delete), true)
     )));
-    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Forget), id);
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Delete), id);
+    app.press_alert_for_test(t!("agent-session-menu-remove"));
     assert!(!app.link.shared.agents.borrow().parked().any(|w| w.id == id));
     let restored = s.saved_worker("first", 1).unwrap();
     assert!(!restored.in_tree());
@@ -2004,7 +2005,7 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     assert!(menu_has(&menu, TaskCommand::Integrate, false));
     assert!(menu_has(&menu, TaskCommand::Remove, false));
     assert!(!menu_has(&menu, TaskCommand::Stop, true));
-    let remove = MenuCommand::AgentSession(SessionCommand::Remove);
+    let remove = MenuCommand::AgentSession(SessionCommand::Delete);
     app.run_agent_session_menu(remove, target.clone());
     app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Remove), id);
     assert!(s.saved_worker("first", 1).is_ok());
@@ -2037,10 +2038,10 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     app.link.shared.agents.borrow_mut().hold(w);
     assert!(menu_has(
         &app.agent_task_menu(id),
-        TaskCommand::Forget,
+        TaskCommand::Delete,
         false
     ));
-    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Forget), id);
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Delete), id);
     assert!(app.link.shared.agents.borrow_mut().take_id(id).is_some());
     app.link
         .shared
@@ -2052,7 +2053,7 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
             .iter()
             .any(|e| matches!(
                 e,
-                MenuEntry::Item(MenuCommand::AgentSession(SessionCommand::Remove), false)
+                MenuEntry::Item(MenuCommand::AgentSession(SessionCommand::Delete), false)
             ))
     );
     app.run_agent_session_menu(remove, target);
@@ -2099,10 +2100,11 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     app.link.shared.agents.borrow_mut().hold(w);
     assert!(menu_has(
         &app.agent_task_menu(id),
-        TaskCommand::Forget,
+        TaskCommand::Delete,
         true
     ));
-    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Forget), id);
+    app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Delete), id);
+    app.press_alert_for_test(t!("agent-session-menu-remove"));
     assert!(app.agent.chat.saved_worker("first", 1).is_err());
     saved::use_file_for_test(None);
 }

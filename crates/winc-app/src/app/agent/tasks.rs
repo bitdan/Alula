@@ -839,11 +839,13 @@ impl App {
 }
 
 mod archive;
+mod delete;
 pub(super) mod list;
 mod menu;
 mod new;
 mod setup;
 
+pub use delete::DeleteTarget;
 pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
