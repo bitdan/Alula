@@ -408,6 +408,11 @@ agent-comments-item =
 ## Changes of the current turn
 agent-turn-title = Agent Changes This Turn
 agent-turn-open = Turn Diff
+agent-turn-previous = Previous
+agent-turn-next = Next
+agent-turn-tip-open = Show everything the Agent changed this turn
+agent-turn-tip-previous = Go to the previous Agent change
+agent-turn-tip-next = Go to the next Agent change
 agent-turn-side-before = Before this turn
 agent-turn-side-now = Now
 agent-turn-file-title = { $name } (this turn)

@@ -7,7 +7,7 @@ use winc_core::Lines;
 use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT, ReadSelection};
 
 use super::{Purpose, ReviewHit};
-use crate::app::agent::chat::{Attachment, ChatHit, EntryKind, Session};
+use crate::app::agent::chat::{Attachment, ChatHit, EntryKind, Session, Strip};
 use crate::app::agent::hub::tests::opened;
 use crate::app::snapshot::shoot_if_asked;
 use crate::app::{App, Focus};
@@ -482,6 +482,72 @@ fn the_editor_marks_agent_lines_and_steps_through_them() {
     app.show_side_session();
     app.agent_chat_tick();
     assert_eq!(app.agent_line_marks(b), [0..1]);
+}
+
+/// 看本轮改动的几个操作在面板上有按钮，不用展开改动列表，也不用打开命令面板。
+#[test]
+fn the_panel_has_buttons_for_the_turn_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = turn_done(dir.path());
+    app.show_agent_chat_tab();
+    let press = |app: &mut App, hit: ChatHit| {
+        let name = match app.agent.chat.changes.is_empty() {
+            true => "agent-turn-buttons-kept",
+            false => "agent-turn-buttons",
+        };
+        shoot_if_asked(app, name);
+        let hits = &app.agent.view.hits;
+        let rect = hits.iter().find(|(_, h)| *h == hit).unwrap().0;
+        let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        assert_eq!(app.agent_chat_hit(x, y), Some(hit));
+        assert!(app.agent_chat_tip(hit).is_some());
+        app.on_mouse_move(x, y);
+        app.on_mouse_down(winit::event::MouseButton::Left);
+        app.on_mouse_up(winit::event::MouseButton::Left);
+        app.settle_focus();
+    };
+    let at = |app: &App| {
+        let doc = app.editor.active().unwrap();
+        (
+            doc.name().into_owned(),
+            doc.text().line_of(doc.selection.head),
+        )
+    };
+    press(&mut app, ChatHit::TurnDiff);
+    assert!(app.combined_active() && !app.combined_shows_changes());
+    press(&mut app, ChatHit::StepChange(true));
+    assert_eq!(at(&app), ("a.txt".to_owned(), 1));
+    press(&mut app, ChatHit::StepChange(true));
+    assert_eq!(at(&app), ("b.txt".to_owned(), 0));
+    press(&mut app, ChatHit::StepChange(false));
+    assert_eq!(at(&app), ("a.txt".to_owned(), 1));
+
+    // 面板窄时按钮单独占一行，不藏起来，也不和「改动」叠在一起。
+    let width = app.terminal.width;
+    let rects = |app: &mut App, name: &str| {
+        app.relayout();
+        shoot_if_asked(app, name);
+        let find = |hit| {
+            let hits = &app.agent.view.hits;
+            hits.iter().find(|(_, h)| *h == hit).unwrap().0
+        };
+        (
+            find(ChatHit::Strip(Strip::Changes)),
+            find(ChatHit::TurnDiff),
+        )
+    };
+    let (changes, open) = rects(&mut app, "agent-turn-buttons-wide");
+    assert!(changes.y == open.y && changes.right() <= open.x);
+    app.terminal.width = 280.0;
+    let (changes, open) = rects(&mut app, "agent-turn-buttons-narrow");
+    assert!(open.bottom() <= changes.y);
+    app.terminal.width = width;
+    app.relayout();
+
+    // 全部保留以后「改动」没有了，本轮改了什么仍然能看。
+    app.agent.chat.changes.clear();
+    press(&mut app, ChatHit::TurnDiff);
+    assert!(app.combined_active());
 }
 
 /// 回归：点在可以编辑的右侧以后，「写意见」「问 Agent」曾被转给右侧的文件执行，说没有选中代码。

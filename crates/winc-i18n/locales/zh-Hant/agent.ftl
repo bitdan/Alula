@@ -381,6 +381,11 @@ agent-comments-item =
 ## 本輪改動
 agent-turn-title = Agent 本輪的改動
 agent-turn-open = 本輪差異
+agent-turn-previous = 上一處
+agent-turn-next = 下一處
+agent-turn-tip-open = 查看 Agent 這一輪的全部改動
+agent-turn-tip-previous = 移至上一處 Agent 改動
+agent-turn-tip-next = 移至下一處 Agent 改動
 agent-turn-side-before = 本輪之前
 agent-turn-side-now = 現在
 agent-turn-file-title = { $name }（本輪改動）
