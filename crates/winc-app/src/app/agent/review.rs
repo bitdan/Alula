@@ -140,9 +140,14 @@ impl App {
         };
         let len = rope.len_chars();
         let (mut from, mut to) = (range.0.min(len), range.1.min(len));
-        let first = rope.char_to_line(from);
+        let mut first = rope.char_to_line(from);
         let mut last = rope.char_to_line(to);
         if from == to {
+            // 光标在文件末尾换行之后的空行上：那里没有代码，说的是前一行。
+            if first > 0 && rope.line(first).len_chars() == 0 {
+                first -= 1;
+                last = first;
+            }
             from = rope.line_to_char(first);
             to = from + rope.line(first).len_chars();
         } else if last > first && rope.line_to_char(last) == to {
