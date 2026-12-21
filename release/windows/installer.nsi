@@ -734,6 +734,8 @@ Section "Uninstall"
   !insertmacro UnregisterContextMenu
   DeleteRegKey HKCU "Software\Classes\Applications\alula.exe"
   DeleteRegKey HKCU "Software\Classes\alula"
+  DeleteRegKey HKCU "Software\Classes\alula.file"
+  DeleteRegValue HKCU "Software\RegisteredApplications" "Alula"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\alula.exe"
   !insertmacro NotifyAssociationsChanged
 SectionEnd

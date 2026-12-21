@@ -6,7 +6,7 @@
 use cpui_render::{Frame, Rect};
 
 use super::*;
-use crate::layout::SidebarView;
+use winc_layout::SidebarView;
 
 /// 图标的缩放，与顶上三段切换的一样。
 const ICON: f32 = 0.93;
@@ -87,7 +87,7 @@ pub(in crate::view) fn draw_activity_tools(app: &mut App, frame: &mut Frame<'_>)
     let p = &*app.palette;
     let mut hits = Vec::new();
     for (i, (item, open)) in tools.into_iter().enumerate() {
-        let rect = crate::layout::activity_tool(bar, i);
+        let rect = winc_layout::activity_tool(bar, i);
         // 图标栏矮到底部按钮会压住视图切换时不画。
         if rect.y < TOP_BAR_END {
             break;
@@ -116,7 +116,7 @@ fn draw_agent_button(app: &mut App, frame: &mut Frame<'_>, bar: Rect, at: usize)
     if !app.agent_wanted() {
         return;
     }
-    let rect = crate::layout::activity_tool(bar, at);
+    let rect = winc_layout::activity_tool(bar, at);
     if rect.y < TOP_BAR_END {
         return;
     }

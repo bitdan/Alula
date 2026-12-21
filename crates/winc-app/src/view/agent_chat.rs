@@ -1375,7 +1375,7 @@ fn draw_question(
 }
 
 /// 差异行的颜色：加的行、删的行；不是差异行时为 `None`。
-fn diff_ink(p: &crate::theme::Palette, line: &str) -> Option<Color> {
+fn diff_ink(p: &winc_theme::Palette, line: &str) -> Option<Color> {
     if line.starts_with('+') && !line.starts_with("+++") {
         Some(p.git_added)
     } else if line.starts_with('-') && !line.starts_with("---") {
@@ -1810,7 +1810,7 @@ fn draw_table_row(
 }
 
 /// 一段字的颜色。
-fn span_color(p: &crate::theme::Palette, style: Style) -> Color {
+fn span_color(p: &winc_theme::Palette, style: Style) -> Color {
     match style {
         Style::Plain | Style::Bold | Style::Italic | Style::Code => p.text,
         Style::Link => p.accent,

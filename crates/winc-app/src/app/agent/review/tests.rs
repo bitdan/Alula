@@ -387,7 +387,7 @@ fn turn_done(dir: &std::path::Path) -> App {
 fn the_turn_diff_lists_every_file_and_keeps_up() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = turn_done(dir.path());
-    app.run_action(crate::keymap::Action::AgentTurnDiff);
+    app.run_action(winc_keymap::Action::AgentTurnDiff);
     shoot_if_asked(&mut app, "agent-turn-diff");
     let tab = app.combined_tab().unwrap();
     let names = |tab: &crate::app::git::combined::CombinedTab| {

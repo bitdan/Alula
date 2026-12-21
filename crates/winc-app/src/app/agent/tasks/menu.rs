@@ -337,7 +337,7 @@ impl App {
         self.show_form_dialog(
             crate::app::git::form::FormKind::RenameTask(id),
             field,
-            crate::layout::DialogPart::Branch,
+            winc_layout::DialogPart::Branch,
         );
     }
 
