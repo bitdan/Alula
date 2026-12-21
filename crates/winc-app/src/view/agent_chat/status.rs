@@ -1,8 +1,9 @@
-//! 输入框上方的状态条（计划、子代理、改动各一个按钮）和展开后的计划、子代理列表；改动列表还是
-//! `draw_changes` 画的那张卡片。
+//! 输入框上方的状态条（计划、子代理、改动各一个按钮，右边是看本轮改动的按钮）和展开后的计划、
+//! 子代理列表；改动列表还是 `draw_changes` 画的那张卡片。
 
 use cpui_render::{Font, Frame, Rect};
 use winc_agent::chat::StepStatus;
+use winc_i18n::t;
 
 use super::{PAD, ellipsize, hover_fill};
 use crate::app::App;
@@ -24,7 +25,8 @@ pub(super) fn draw_strip(
 ) -> f32 {
     let chat = &app.agent.chat;
     let items = chat.strip_items();
-    if items.is_empty() {
+    let turn = chat.turn_files() > 0;
+    if items.is_empty() && !turn {
         return bottom;
     }
     let p = &*app.palette;
@@ -33,10 +35,26 @@ pub(super) fn draw_strip(
     let y = bottom - STRIP_H;
     let base = (y + STRIP_H / 2.0 + size * 0.36).round();
     let open = chat.open_strip(app.agent.view.strip);
+    let mut top = y;
     let mut x = area.x + PAD;
+    let mut end = area.right() - PAD;
+    if turn {
+        let labels: f32 = (items.iter())
+            .map(|&item| frame.measure(small, &chat.strip_label(item)).min(220.0) + 26.0)
+            .sum();
+        let wide = turn_buttons_w(frame, small);
+        // 一行放不下时单独占上面一行，不藏起来。
+        if x + labels + wide > end && !items.is_empty() {
+            top -= STRIP_H;
+            draw_turn_buttons(app, frame, (area, area.right() - PAD, top), hits);
+        } else {
+            draw_turn_buttons(app, frame, (area, end, y), hits);
+            end -= wide;
+        }
+    }
     for item in items {
         let label = chat.strip_label(item);
-        let room = (area.right() - PAD - x - 22.0).max(0.0);
+        let room = (end - x - 22.0).max(0.0);
         if room < 30.0 {
             break;
         }
@@ -65,7 +83,50 @@ pub(super) fn draw_strip(
         hits.push((rect, ChatHit::Strip(item)));
         x = rect.right() + 4.0;
     }
-    y
+    top
+}
+
+/// 看本轮改动的按钮：整体差异、上一处、下一处。
+const TURN_BUTTONS: [ChatHit; 3] = [
+    ChatHit::TurnDiff,
+    ChatHit::StepChange(false),
+    ChatHit::StepChange(true),
+];
+
+fn turn_label(hit: ChatHit) -> &'static str {
+    match hit {
+        ChatHit::StepChange(true) => t!("agent-turn-next"),
+        ChatHit::StepChange(false) => t!("agent-turn-previous"),
+        _ => t!("agent-turn-open"),
+    }
+}
+
+/// 看本轮改动的几个按钮一共多宽。
+fn turn_buttons_w(frame: &mut Frame<'_>, font: Font) -> f32 {
+    (TURN_BUTTONS.iter())
+        .map(|&hit| frame.measure(font, turn_label(hit)) + 14.0)
+        .sum()
+}
+
+/// 从 `right` 往左画看本轮改动的按钮，`y` 是这一行的上边。
+fn draw_turn_buttons(
+    app: &App,
+    frame: &mut Frame<'_>,
+    (area, right, y): (Rect, f32, f32),
+    hits: &mut Vec<(Rect, ChatHit)>,
+) {
+    let size = app.fonts.ui_small;
+    let small = Font::ui(size);
+    let base = (y + STRIP_H / 2.0 + size * 0.36).round();
+    let mut x = right - turn_buttons_w(frame, small);
+    for hit in TURN_BUTTONS {
+        let label = turn_label(hit);
+        let rect = Rect::new(x, y, frame.measure(small, label) + 14.0, STRIP_H);
+        hover_fill(app, frame, rect);
+        frame.text(small, (x + 7.0, base), label, app.palette.accent, area);
+        hits.push((rect, hit));
+        x = rect.right();
+    }
 }
 
 /// 展开的计划或子代理列表：状态条上方一张卡片，每项一行。返回卡片的上边。

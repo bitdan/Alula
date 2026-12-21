@@ -191,6 +191,8 @@ pub(crate) enum ChatHit {
     SideUse,
     /// 「查看本轮改动」，见 `review::turn`。
     TurnDiff,
+    /// 「下一处」（真）、「上一处」（假）Agent 改动，见 `review::turn`。
+    StepChange(bool),
     /// 上下文面板上别的地方：点了没有反应。
     MenuBody,
     /// 展开或收起上下文用量的一组明细。
@@ -473,6 +475,7 @@ impl App {
             ChatHit::SideBack => self.return_to_diff(),
             ChatHit::SideUse => self.use_side_answer(),
             ChatHit::TurnDiff => self.open_agent_turn(),
+            ChatHit::StepChange(forward) => self.step_agent_change(forward),
             ChatHit::SkipQuestion => {
                 self.skip_agent_question();
                 self.flush_agent_queue();

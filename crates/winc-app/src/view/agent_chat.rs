@@ -2007,12 +2007,7 @@ fn draw_changes(
     for (label, hit, ink) in [
         (discard, ChatHit::DiscardAll, p.error),
         (t!("agent-chat-keep-all"), ChatHit::KeepAll, p.accent),
-        (t!("agent-turn-open"), ChatHit::TurnDiff, p.text),
     ] {
-        // 窄的时候让出地方给标题。
-        if hit == ChatHit::TurnDiff && (chat.turn_files() == 0 || right < end + 130.0) {
-            continue;
-        }
         let w = frame.measure(small, label) + 12.0;
         let button = Rect::new(right - w, head.y + 3.0, w, head.h - 6.0);
         if button.contains(mx, my) || (hit == ChatHit::DiscardAll && app.agent.view.confirm_discard)
