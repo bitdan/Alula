@@ -15,6 +15,8 @@ mod activity;
 mod add;
 mod attach;
 mod context;
+pub(crate) mod fault;
+pub(crate) mod find;
 mod flow;
 pub(crate) mod fold;
 mod footer;
@@ -36,6 +38,7 @@ pub(super) mod saved;
 mod select;
 mod session;
 mod status;
+pub(crate) mod summary;
 mod switch;
 mod tips;
 mod tools;
@@ -144,6 +147,12 @@ pub(crate) enum ChatHit {
     Title,
     /// 顶栏的钟：在侧栏的「会话」视图里找会话。
     History,
+    /// 打开或关掉对话的搜索条。
+    Find,
+    /// 搜索条上的上一处、下一处、关闭。
+    FindPrevious,
+    FindNext,
+    FindClose,
     /// 点开或收起第几段的工具块。
     Toggle(usize),
     /// 点开或收起从第几段起折成一行的工具块。
@@ -168,6 +177,10 @@ pub(crate) enum ChatHit {
     Mention(usize),
     /// 拿掉第几个附件。
     Detach(usize),
+    /// 不再等交接摘要。
+    CancelSummary,
+    /// 把第几个附件（交接摘要）放进输入框里改。
+    EditAttachment(usize),
     /// 复制第几段所在这一轮的回答。
     CopyAnswer(usize),
     /// 跟着编辑器的附件不再带上。
@@ -199,6 +212,8 @@ pub(crate) enum ChatHit {
     ContextGroup(usize),
     /// 压缩当前会话。
     Compact,
+    /// 出错诊断卡片上的，见 `fault`。
+    Fault(fault::FaultHit),
 }
 
 impl App {
@@ -289,7 +304,7 @@ impl App {
         if self.agent_chat_shown() {
             let dock = self.aux_tab_dock(crate::app::AuxTab::Agent);
             self.set_dock_open(dock, false);
-            if self.focus == Focus::AgentInput {
+            if matches!(self.focus, Focus::AgentInput | Focus::AgentFind) {
                 self.set_focus(Focus::Editor);
             }
             self.relayout();
@@ -418,6 +433,7 @@ impl App {
             ChatHit::MenuBody => {}
             ChatHit::ContextGroup(index) => self.toggle_context_group(index),
             ChatHit::Compact => self.compact_agent_chat(),
+            ChatHit::Fault(hit) => self.press_agent_fault(hit),
             ChatHit::SubPick(index) => self.pick_agent_submenu(index),
             ChatHit::Send if self.agent.chat.busy() => self.stop_agent(),
             ChatHit::Send | ChatHit::Queue => self.send_agent_input(false),
@@ -449,6 +465,10 @@ impl App {
             ChatHit::New => self.new_agent_session(),
             ChatHit::Title => self.ask_rename_task(self.agent.chat.id),
             ChatHit::History => self.find_agent_sessions(),
+            ChatHit::Find if self.agent.view.find.is_none() => self.open_agent_find(),
+            ChatHit::Find | ChatHit::FindClose => self.close_agent_find(),
+            ChatHit::FindPrevious => self.step_agent_find(false),
+            ChatHit::FindNext => self.step_agent_find(true),
             ChatHit::Toggle(index) => self.toggle_agent_tool(index),
             ChatHit::Fold(index) => self.toggle_agent_fold(index),
             ChatHit::AutoResume => self.toggle_agent_auto_resume(),
@@ -464,6 +484,12 @@ impl App {
             }
             ChatHit::Mention(index) => self.accept_agent_mention(index),
             ChatHit::Detach(index) => self.detach_agent(index),
+            ChatHit::EditAttachment(index) => self.edit_agent_summary(index),
+            ChatHit::CancelSummary => {
+                self.agent
+                    .chat
+                    .cancel_carry(t!("agent-chat-summary-cancelled-reason"));
+            }
             ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),
             ChatHit::Approve(decision) => self.click_agent_approval(decision),
@@ -645,7 +671,10 @@ impl App {
         match self.agent.chat.launch(wake, program, resume) {
             Ok(()) => true,
             Err(message) => {
-                self.notify(NoticeKind::Error, message);
+                // 面板开着时卡片已经说了。
+                if !self.agent_chat_shown() {
+                    self.notify(NoticeKind::Error, message);
+                }
                 false
             }
         }
@@ -776,6 +805,7 @@ impl App {
         }
         view.scroll = (view.scroll + dy).max(0.0);
         view.follow = false;
+        view.release_find();
         self.request_redraw();
         true
     }
@@ -834,8 +864,10 @@ impl App {
             self.request_redraw();
             return true;
         }
-        self.set_focus(Focus::AgentInput);
-        if self.field_at(x, y) == Some(Focus::AgentInput) {
+        let field =
+            (self.field_at(x, y)).filter(|f| matches!(f, Focus::AgentInput | Focus::AgentFind));
+        self.set_focus(field.unwrap_or(Focus::AgentInput));
+        if field.is_some() {
             self.click_field(x, y);
         }
         self.request_redraw();
@@ -848,7 +880,8 @@ impl ChatHit {
     fn on_card(self) -> bool {
         matches!(
             self,
-            ChatHit::Approve(_)
+            ChatHit::Fault(_)
+                | ChatHit::Approve(_)
                 | ChatHit::Choose(_)
                 | ChatHit::ConfirmChoice
                 | ChatHit::SkipQuestion

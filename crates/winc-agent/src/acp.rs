@@ -1,5 +1,6 @@
 //! ACP v1：每行一条 JSON-RPC 消息，双向请求的编号互不干扰。
 
+mod held;
 mod history;
 pub(crate) mod lines;
 mod options;
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::chat::{Decision, Event, Handled, Input, Protocol, Settings};
-pub use options::{Choice, SessionOptions};
+pub use options::{Choice, FULL_AUTO, SessionOptions};
 use winc_config::Json;
 
 #[derive(Default)]
@@ -32,7 +33,14 @@ pub(crate) struct Session {
     queued: Option<Vec<Input>>,
     turn: Option<Turn>,
     requests: HashMap<String, requests::Request>,
+    /// Agent 的命令里有 [`COMPACT`]。
+    can_compact: bool,
+    /// 说过话。空会话里的 [`COMPACT`] 会被 Agent 当成普通提问。
+    talked: bool,
 }
+
+/// 压缩上下文的命令。
+const COMPACT: &str = "/compact";
 
 enum Pending {
     Initialize,
@@ -51,8 +59,10 @@ struct Turn {
     cancelling: bool,
     thinking: bool,
     message: Option<String>,
-    prefix: String,
+    held: held::Held,
     failed: bool,
+    /// 这一轮是压缩：成功时没有任何回答，出现的文字就是失败原因。
+    compacting: Option<String>,
     tools: HashMap<String, updates::Tool>,
 }
 
@@ -155,6 +165,7 @@ impl Session {
             return;
         }
         if !self.history.past.is_empty() {
+            self.talked = true;
             out.events
                 .push(Event::History(std::mem::take(&mut self.history.past)));
         }
@@ -184,6 +195,13 @@ impl Session {
                 return;
             }
             let reason = text(error, "message").to_owned();
+            if matches!(
+                pending,
+                Pending::Initialize | Pending::Open | Pending::Fork(_)
+            ) {
+                let cause = crate::failure::antigravity(&reason);
+                out.events.extend(cause.map(Event::Cause));
+            }
             match pending {
                 Pending::Initialize | Pending::Open | Pending::Fork(_) => {
                     out.events.push(Event::OpenFailed(reason))
@@ -197,6 +215,10 @@ impl Session {
                     out.events.push(Event::Sessions(Vec::new()));
                     out.events.push(Event::Error(reason));
                 }
+                Pending::Mode(_) => {
+                    self.options.mode_answered(None, out);
+                    out.events.push(Event::Error(reason));
+                }
                 _ => out.events.push(Event::Error(reason)),
             }
             return;
@@ -208,10 +230,7 @@ impl Session {
             Pending::Fork(source) => self.forked(&source, result, out),
             Pending::List => self.listed(result, out),
             Pending::Configure => self.options.update(result, out),
-            Pending::Mode(mode) => {
-                self.options.current.mode = Some(mode);
-                self.options.update(result, out);
-            }
+            Pending::Mode(mode) => self.options.mode_answered(Some(mode), out),
             Pending::Prompt(_) => {
                 let usage = result.get("usage").and_then(crate::chat::TurnUsage::acp);
                 if self.turn.is_some()
@@ -231,12 +250,37 @@ impl Session {
             return;
         };
         turn.end_thinking(out);
+        self.talked = true;
+        let mut error = error;
+        let compacting = turn.compacting.is_some();
+        if let Some(text) = turn.compacting.take() {
+            let text = text.trim().trim_start_matches('⚠').trim();
+            if !text.is_empty() {
+                turn.failed = true;
+                error = error.or_else(|| Some(text.into()));
+            }
+        }
+        if reason != "cancelled"
+            && let Some(said) = turn.held.error()
+        {
+            turn.failed = true;
+            error = error.or(Some(said));
+        }
+        out.events.extend(turn.held.release().map(Event::Text));
+        let compacted = compacting && error.is_none();
         let status = match reason {
             "cancelled" => "interrupted",
             "end_turn" | "stop_sequence" if !turn.failed => "completed",
             _ => "failed",
         };
         out.send.extend(self.cancel_requests());
+        if compacted && status == "completed" {
+            out.events.push(Event::Compaction(true));
+        }
+        // 打断压缩时已经收到的文字不算出错。
+        let error = error.filter(|_| status != "interrupted");
+        let cause = error.as_deref().and_then(crate::failure::antigravity);
+        out.events.extend(cause.map(Event::Cause));
         out.events.push(Event::TurnDone {
             status: status.into(),
             error,
@@ -317,7 +361,11 @@ impl Protocol for Session {
         if self.turn.is_some() {
             return self.steer(&input).into_iter().collect();
         }
-        self.turn = Some(Turn::default());
+        let compact = matches!(&input[..], [Input::Text(s)] if s.trim() == COMPACT);
+        self.turn = Some(Turn {
+            compacting: (compact && self.can_compact && self.talked).then(String::new),
+            ..Turn::default()
+        });
         vec![self.request(
             "session/prompt",
             self.prompt(&input),
@@ -326,7 +374,9 @@ impl Protocol for Session {
     }
 
     fn steer(&mut self, input: &[Input]) -> Option<String> {
-        if self.turn.as_ref()?.cancelling {
+        // 压缩时没有可以追加的回答。
+        let turn = self.turn.as_ref()?;
+        if turn.cancelling || turn.compacting.is_some() {
             return None;
         }
         Some(self.request(
@@ -334,6 +384,13 @@ impl Protocol for Session {
             self.prompt(input),
             Pending::Steer(input.to_vec()),
         ))
+    }
+
+    fn compact_context(&mut self) -> Option<String> {
+        if self.busy() || self.id.is_none() || !self.can_compact || !self.talked {
+            return None;
+        }
+        self.ask(vec![Input::Text(COMPACT.into())]).pop()
     }
 
     fn interrupt(&mut self) -> Vec<String> {

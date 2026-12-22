@@ -30,6 +30,8 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 pub(crate) struct AgentHub {
     pub(crate) integrations: Vec<Integration>,
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
+    /// 正在后台永久删除的会话，见 `tasks::delete`：删完以前不能打开。
+    pub(super) deleting: Vec<(Backend, String)>,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub(super) archive_check: Option<(std::time::Instant, u16)>,
     pub(super) parked: Vec<Session>,
@@ -302,9 +304,10 @@ impl App {
         let draft = self.agent.view.replace_draft(next.draft.take());
         let mut old = std::mem::replace(&mut self.agent.chat, next);
         old.draft = draft;
-        // 换 Agent 的读取只属于原窗口：离开视野就作废，结果到达时只提示、不写不切。
-        old.carrying = None;
-        self.agent.chat.carrying = None;
+        // 换 Agent 的读取和总结只属于原窗口：离开视野就作废，结果到达时只提示、不写不切。
+        if let Some(note) = old.cancel_carry(t!("agent-chat-carry-stale-session")) {
+            self.flash(note);
+        }
         old
     }
 

@@ -44,7 +44,7 @@ mod limits;
 #[cfg(test)]
 use crate::chat::ApprovalKind;
 use crate::chat::{
-    Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep, Protocol, Question,
+    Access, Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep, Protocol, Question,
     QuestionItem, QuestionOption, SessionInfo, Settings, StepStatus,
 };
 
@@ -62,6 +62,7 @@ enum Pending {
     Models,
     Skills,
     Sessions,
+    Delete,
     Other,
 }
 
@@ -90,6 +91,23 @@ impl ConfigPolicy {
             ("sandboxPolicy", sandbox.clone())
         };
         Some(Self { approval, access })
+    }
+
+    /// 按这份配置不经用户同意能做到哪一步；具名权限集里有什么不知道，为 `None`。
+    fn reach(&self) -> Option<Access> {
+        let ("sandboxPolicy", sandbox) = &self.access else {
+            return None;
+        };
+        let approval = self.approval.as_str();
+        Some(match sandbox.get("type").and_then(Json::as_str)? {
+            // 只读又不能请求越界，等于只能看。
+            "readOnly" if approval == Some("never") => Access::Plan,
+            "readOnly" => Access::Ask,
+            "workspaceWrite" | "dangerFullAccess" if approval == Some("untrusted") => Access::Ask,
+            "dangerFullAccess" if approval == Some("never") => Access::Full,
+            "workspaceWrite" | "dangerFullAccess" => Access::Workspace,
+            _ => return None,
+        })
     }
 }
 
@@ -230,6 +248,12 @@ impl Session {
         vec![self.request("thread/list", params, Pending::Sessions)]
     }
 
+    /// 永久删除会话 `id`。
+    fn delete_thread(&mut self, id: &str) -> String {
+        let params = Json::object([("threadId", Json::String(id.to_owned()))]);
+        self.request("thread/delete", params, Pending::Delete)
+    }
+
     /// 提问：会话已建立时发出，否则排队。
     pub(crate) fn ask(&mut self, input: Vec<Input>) -> Vec<String> {
         let Some(thread) = self.thread.clone() else {
@@ -357,6 +381,7 @@ impl Session {
         };
         if let Some(error) = message.get("error") {
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
+            let cause = crate::failure::codex(error);
             let event = match kind {
                 Pending::Initialize
                 | Pending::SideConfig(_)
@@ -375,6 +400,9 @@ impl Session {
                 }
                 _ => Event::Error(text.to_owned()),
             };
+            if matches!(event, Event::OpenFailed(_)) {
+                out.events.extend(cause.map(Event::Cause));
+            }
             out.events.push(event);
             return;
         }
@@ -386,6 +414,7 @@ impl Session {
                     out.events.push(Event::Commands(skills));
                 }
             }
+            Pending::Delete => out.events.push(Event::SessionDeleted),
             Pending::Models => {
                 let models = result.get("data").and_then(Json::as_array).unwrap_or(&[]);
                 let models: Vec<ModelInfo> = models
@@ -470,6 +499,9 @@ impl Session {
                     return;
                 }
                 self.baseline = ConfigPolicy::from_thread(result);
+                if let Some(access) = self.baseline.as_ref().and_then(ConfigPolicy::reach) {
+                    out.events.push(Event::ConfiguredAccess(access));
+                }
                 let model = result.get("model").and_then(Json::as_str).unwrap_or("");
                 self.model = Some(model.to_owned()).filter(|m| !m.is_empty());
                 out.events.push(Event::Ready {
@@ -632,10 +664,12 @@ impl Session {
                 self.review_turn = None;
                 let turn = params.get("turn").unwrap_or(&Json::Null);
                 let status = turn.get("status").and_then(Json::as_str).unwrap_or("");
+                let cause = turn.get("error").and_then(crate::failure::codex);
                 let error = turn.get("error").and_then(|e| e.get("message"));
                 if let Some(usage) = self.tokens.finish() {
                     out.events.push(Event::TurnUsage(usage));
                 }
+                out.events.extend(cause.map(Event::Cause));
                 out.events.push(Event::TurnDone {
                     status: status.to_owned(),
                     error: error.and_then(Json::as_str).map(str::to_owned),
@@ -671,6 +705,8 @@ impl Session {
                 if !details.is_empty() {
                     message = format!("{message}：{details}");
                 }
+                let cause = crate::failure::codex(error);
+                out.events.extend(cause.map(Event::Cause));
                 out.events.push(if retry {
                     Event::Retrying(message)
                 } else {
@@ -952,6 +988,12 @@ impl Protocol for Session {
     fn listing(&mut self, cwd: &Path) -> Vec<String> {
         let mut out = self.handshake();
         out.extend(Session::sessions(self, cwd));
+        out
+    }
+
+    fn deleting(&mut self, id: &str) -> Vec<String> {
+        let mut out = self.handshake();
+        out.push(self.delete_thread(id));
         out
     }
 

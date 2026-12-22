@@ -30,6 +30,8 @@ const INPUT_ROWS: f32 = 12.0;
 const BUTTON_H: f32 = 22.0;
 
 mod context;
+mod fault;
+mod find;
 mod markdown;
 mod side;
 mod status;
@@ -125,6 +127,8 @@ impl Drawn {
 struct Pick<'a> {
     entry: usize,
     sel: Option<(ChatPoint, ChatPoint)>,
+    /// 搜索条找到的字。
+    found: find::Found<'a>,
     drawn: &'a mut Drawn,
 }
 
@@ -139,6 +143,14 @@ impl Pick<'_> {
         edges: Vec<f32>,
         clip: Rect,
     ) {
+        for (s, e, current) in self.found.on_row(row as u32) {
+            let Some(&right) = edges.get(e - 1) else {
+                continue;
+            };
+            let left = if s == 0 { x0 } else { edges[s - 1] };
+            let band = Rect::new(left, rect.y + 1.0, right - left, rect.h - 2.0);
+            frame.rect_clipped(band, 2.0, find::mark_color(app, current), clip);
+        }
         if let Some((s, e)) = chars_in(self.sel, (self.entry, row), edges.len()) {
             let left = if s == 0 { x0 } else { edges[s - 1] };
             let band = Rect::new(left, rect.y, edges[e - 1] - left, rect.h);
@@ -177,6 +189,9 @@ fn char_edges(
 #[derive(Debug, Default)]
 pub(crate) struct LayoutCache {
     entries: Vec<Option<(u64, u32, Vec<Row>)>>,
+    /// 搜索条里要找的字和各段的命中，见 `find`。
+    needle: Vec<char>,
+    hits: Vec<Option<find::Hits>>,
 }
 
 /// 计划的卡片里文字离边的距离。
@@ -215,6 +230,9 @@ fn rows_width(frame: &mut Frame<'_>, rows: &[Row], max: f32) -> f32 {
 
 /// 一段排好的行：提问和回答按 Markdown，过程说明和出错是纯文字，差异按代码。
 fn layout_entry(app: &App, frame: &mut Frame<'_>, entry: &Entry, width: f32) -> Vec<Row> {
+    if app.agent.chat.fault_hides(entry.revision) {
+        return Vec::new();
+    }
     let sizes = Sizes {
         text: app.fonts.ui,
         small: app.fonts.ui_small,
@@ -469,6 +487,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     let top = side::draw(app, frame, (area, separator.bottom()), &mut hits);
+    let top = find::draw_find(app, frame, (area, top), &mut hits);
     let transcript = Rect::new(area.x, top, area.w, (bottom - top).max(0.0));
     app.agent.view.transcript = transcript;
     draw_transcript(app, frame, transcript, &mut hits);
@@ -494,6 +513,8 @@ fn draw_actions(
     if !chat.questions.is_empty() || !chat.approvals.is_empty() {
         return bottom;
     }
+    // 准备工作树的说明优先；出错诊断卡片已经带上了登录、重试和额度那几行的按钮。
+    let fault = chat.fault().filter(|_| chat.setup_state().is_none());
     let steer = chat.backend.supports(winc_agent::chat::Capability::Steer);
     let mut row = |title: &str, buttons: &[(&str, ChatHit, bool)]| {
         if bottom < area.y + BAR + BUTTON_H {
@@ -536,6 +557,7 @@ fn draw_actions(
                 ],
             ),
         }
+    } else if fault.is_some() {
     } else if chat.login_required {
         row(
             "",
@@ -578,6 +600,10 @@ fn draw_actions(
         }
         row("", &buttons);
     }
+    if let Some(text) = chat.summary_progress() {
+        let cancel = t!("agent-chat-summary-cancel");
+        row(&text, &[(cancel, ChatHit::CancelSummary, false)]);
+    }
     if let Some(text) = chat.flow.next_label() {
         let mut buttons = vec![(t!("agent-chat-remove-next"), ChatHit::RemoveNext, false)];
         if !chat.busy() && chat.flow.can_resume() {
@@ -585,19 +611,27 @@ fn draw_actions(
         }
         row(&text, &buttons);
     }
-    bottom
+    match fault {
+        Some(fault) => fault::draw(app, frame, fault, (area, bottom), hits),
+        None => bottom,
+    }
 }
 
-/// 顶栏：会话的标题（名字或第一个问题），点了改名；右边是「找会话」「新会话」和「更多」。
+/// 顶栏：会话的标题（名字或第一个问题），点了改名；右边是搜索、找会话、新会话和「更多」。
 fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
     let p = &*app.palette;
     let chat = &app.agent.chat;
     let y = bar.y + (bar.h - BUTTON_H) / 2.0;
     let mut right = bar.right() - PAD + 4.0;
     let more = (!chat.more_actions().is_empty()).then_some(ChatHit::Menu(MenuKind::More));
-    for hit in more.into_iter().chain([ChatHit::New, ChatHit::History]) {
+    let tools = [ChatHit::New, ChatHit::History, ChatHit::Find];
+    for hit in more.into_iter().chain(tools) {
         let rect = Rect::new(right - BUTTON_H, y, BUTTON_H, BUTTON_H);
-        let open = matches!(hit, ChatHit::Menu(kind) if app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind));
+        let open = match hit {
+            ChatHit::Menu(kind) => (app.agent.view.menu.as_ref()).is_some_and(|m| m.kind == kind),
+            ChatHit::Find => app.agent.view.find.is_some(),
+            _ => false,
+        };
         if open {
             frame.rounded(rect, 5.0, p.hover);
         } else {
@@ -607,6 +641,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         match hit {
             ChatHit::New => crate::icons::plus(frame, center, 12.0, p.text_muted, bar),
             ChatHit::History => crate::icons::history(frame, center, p.text_muted, bar),
+            ChatHit::Find => crate::icons::search(frame, center, 1.0, p.text_muted, bar),
             _ => crate::icons::more(frame, center, p.text_muted, bar),
         }
         hits.push((rect, hit));
@@ -1458,6 +1493,8 @@ fn draw_transcript(
     let p = app.palette.clone();
     let width = area.w - 2.0 * PAD;
     let busy = app.agent.chat.busy();
+    // 搜索从看得见的地方找起。
+    let top_entry = app.agent.view.runs.iter().map(|r| r.entry).min();
     app.agent.view.runs.clear();
     app.agent.view.seen_refs.clear();
     let cards = app.work_cards();
@@ -1479,7 +1516,7 @@ fn draw_transcript(
     // 排版（用缓存）。
     let mut cache = std::mem::take(&mut app.agent.view.layout);
     let key = width.to_bits();
-    let entries = std::mem::take(&mut app.agent.chat.entries);
+    let mut entries = std::mem::take(&mut app.agent.chat.entries);
     cache.entries.resize(entries.len(), None);
     for (i, entry) in entries.iter().enumerate() {
         let fresh =
@@ -1487,6 +1524,27 @@ fn draw_transcript(
         if !fresh {
             let rows = layout_entry(app, frame, entry, width);
             cache.entries[i] = Some((entry.revision, key, rows));
+            cache.forget_hits(i);
+        }
+    }
+    // 搜索：定下当前一处，它藏在折起来的步骤里时先点开。
+    let mut finding = app.agent.view.find.take();
+    let query = finding.as_ref().map_or("", |f| f.field.text());
+    cache.search(&entries, query);
+    let mut reveal = false;
+    if let Some(find) = &mut finding {
+        let top = top_entry.unwrap_or(entries.len());
+        reveal = find.settle(|i| cache.starts(i), entries.len(), top);
+        if reveal
+            && let Some(at) = find.current
+            && cache.unfold(&mut entries, at)
+        {
+            let entry = &mut entries[at.0];
+            entry.revision = app.agent.chat.bump_revision();
+            let rows = layout_entry(app, frame, entry, width);
+            cache.entries[at.0] = Some((entry.revision, key, rows));
+            cache.forget_hits(at.0);
+            cache.search(&entries, find.field.text());
         }
     }
     // 各段的位置。空的段（分隔）不占地方；提问靠右、回答靠左，不用写是谁说的，只有计划
@@ -1550,16 +1608,37 @@ fn draw_transcript(
     }
     let total = y;
 
+    // 当前命中离对话开头多远、那一行多高；收在折起来的一串里时没有。
+    let spot = finding.as_ref().and_then(|f| f.current).and_then(|at| {
+        let (_, top, _) = blocks.iter().find(|b| b.0 == at.0)?;
+        let (above, h) = cache.place(&entries[at.0], at)?;
+        Some((top + above, h))
+    });
+
     let view = &mut app.agent.view;
     let max = (total - area.h).max(0.0);
+    if let (Some(find), Some((y, h))) = (&finding, spot) {
+        if reveal {
+            view.follow = false;
+            // 已经看得见时不动，否则放在上面三分之一处。
+            if y < view.scroll + GAP || y + h + GAP > view.scroll + area.h {
+                view.scroll = y - area.h / 3.0;
+            }
+        } else if let Some(at) = find.at.filter(|_| find.hold && !view.follow) {
+            view.scroll = y - at;
+        }
+    }
     if view.follow {
         view.scroll = max;
     }
     view.scroll = view.scroll.clamp(0.0, max);
-    if view.scroll >= max - 1.0 {
+    if view.scroll >= max - 1.0 && !finding.as_ref().is_some_and(|f| f.hold) {
         view.follow = true;
     }
     let scroll = view.scroll;
+    if let Some(find) = &mut finding {
+        find.at = spot.map(|(y, _)| y - scroll);
+    }
     let sel = view.sel;
     let mut drawn = Drawn::default();
 
@@ -1602,10 +1681,12 @@ fn draw_transcript(
             if entry.kind == EntryKind::Tool
                 && let Some(tool) = entry.tool.as_deref()
             {
-                draw_tool(app, frame, (i, tool), (x, y, width), area, hits);
+                let found = cache.found(i, finding.as_ref());
+                draw_tool(app, frame, (i, tool, found), (x, y, width), area, hits);
                 let pick = Pick {
                     entry: i,
                     sel,
+                    found: cache.found(i, finding.as_ref()),
                     drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, (x, y + TOOL_H + 2.0), width, area, pick);
@@ -1619,6 +1700,7 @@ fn draw_transcript(
                 let pick = Pick {
                     entry: i,
                     sel,
+                    found: cache.found(i, finding.as_ref()),
                     drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, inner, text_w, area, pick);
@@ -1633,6 +1715,7 @@ fn draw_transcript(
                 let pick = Pick {
                     entry: i,
                     sel,
+                    found: cache.found(i, finding.as_ref()),
                     drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, inner, width - 2.0 * BUBBLE, area, pick);
@@ -1640,6 +1723,7 @@ fn draw_transcript(
                 let pick = Pick {
                     entry: i,
                     sel,
+                    found: cache.found(i, finding.as_ref()),
                     drawn: &mut drawn,
                 };
                 draw_rows(app, frame, rows, (x, y), width, area, pick);
@@ -1663,6 +1747,7 @@ fn draw_transcript(
     });
     app.agent.chat.entries = entries;
     app.agent.view.layout = cache;
+    app.agent.view.find = finding;
     app.agent.view.runs = drawn.runs;
     app.agent.view.seen_refs = drawn.refs;
     app.check_agent_refs();
@@ -1875,7 +1960,7 @@ fn draw_fold(
 fn draw_tool(
     app: &App,
     frame: &mut Frame<'_>,
-    (index, tool): (usize, &crate::app::agent::chat::Tool),
+    (index, tool, found): (usize, &crate::app::agent::chat::Tool, find::Found<'_>),
     (x, y, width): (f32, f32, f32),
     clip: Rect,
     hits: &mut Vec<(Rect, ChatHit)>,
@@ -1929,7 +2014,8 @@ fn draw_tool(
         (true, true) => p.text_muted,
         (true, false) => p.text,
     };
-    let title = ellipsize(frame, font, &tool.title, title_clip.w);
+    let at = (x + 14.0, title_clip);
+    let title = find::title(app, frame, (font, &tool.title), at, found);
     frame.text(font, (x + 14.0, base), &title, ink, title_clip);
     if has_detail && let Some(seen) = visible(row, clip) {
         hits.push((seen, ChatHit::Toggle(index)));
@@ -2265,6 +2351,16 @@ fn draw_chips(
             }
             frame.text(small, (close.x + 3.5, base), "×", p.text_dim, chip);
             hits.push((close, *hit));
+            // 交接摘要点开可以改。
+            if let ChatHit::Detach(at) = *hit
+                && matches!(
+                    app.agent.view.attachments.get(at),
+                    Some(crate::app::agent::chat::Attachment::Summary { .. })
+                )
+            {
+                let body = Rect::new(chip.x, chip.y, close.x - chip.x, chip.h);
+                hits.push((body, ChatHit::EditAttachment(at)));
+            }
             x += w + 4.0;
         }
     }

@@ -96,6 +96,9 @@ impl Session {
         let mut settings = (self.settings.get(&self.backend))
             .cloned()
             .unwrap_or_default();
+        if self.own_mode.is_some() {
+            settings.mode.clone_from(&self.own_mode);
+        }
         if self.links.worker.is_some() {
             settings.mode = Some("auto".into());
         } else if self.side {
@@ -115,7 +118,10 @@ impl Session {
         if self.links.worker.is_some() {
             return false;
         }
-        let chosen = &mut self.settings_mut().mode;
+        let chosen = match &mut self.own_mode {
+            Some(_) => &mut self.own_mode,
+            None => &mut self.settings_mut().mode,
+        };
         let changed = chosen.as_ref().is_some_and(|m| *m != mode);
         if changed {
             *chosen = Some(mode);
@@ -461,7 +467,7 @@ impl App {
     }
 
     /// 按菜单 `kind` 的第 `index` 项改设置。
-    fn apply_agent_menu(&mut self, kind: MenuKind, index: usize) {
+    pub(super) fn apply_agent_menu(&mut self, kind: MenuKind, index: usize) {
         let chat = &mut self.agent.chat;
         if chat.pick_session_option(kind, index) {
             self.request_redraw();
@@ -493,6 +499,7 @@ impl App {
                 if chat.settings().mode != mode {
                     chat.flow.pause();
                 }
+                chat.own_mode = None;
                 chat.settings_mut().mode = mode;
             }
             MenuKind::Model => {

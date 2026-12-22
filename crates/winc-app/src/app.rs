@@ -519,6 +519,10 @@ pub enum UserEvent {
         PathBuf,
         Result<Vec<winc_agent::chat::SessionInfo>, std::io::ErrorKind>,
     ),
+    /// 确认框中确认了删除会话；布尔值为真时用 Agent 自己的接口永久删除。
+    AgentDelete(Box<agent::tasks::DeleteTarget>, bool),
+    /// 后台永久删除会话有了结果：Agent、会话编号、失败的原因。
+    AgentSessionDeleted(winc_agent::chat::Backend, String, Result<(), String>),
     /// 换 Agent 继续：Antigravity 的对话已在后台读出（或失败）：发起的窗口、请求和结果，
     /// 见 `agent::chat::handoff`。
     AgentCarryRead(
@@ -526,6 +530,14 @@ pub enum UserEvent {
         Box<(
             agent::chat::handoff::PendingCarry,
             Result<Vec<winc_agent::carry::Item>, String>,
+        )>,
+    ),
+    /// 换 Agent 继续：交接摘要写好了，或没写成的原因（取消时为 `None`），见 `agent::chat::summary`。
+    AgentCarrySummary(
+        Option<crate::winc::WindowKey>,
+        Box<(
+            agent::chat::handoff::PendingCarry,
+            Result<agent::chat::summary::Written, Option<String>>,
         )>,
     ),
     /// 确认框中确认日志中对一个提交的操作（签出该提交、硬重置）。
@@ -644,6 +656,8 @@ pub enum Focus {
     CommitMessage,
     /// Agent 聊天的输入框。
     AgentInput,
+    /// Agent 对话的搜索条。
+    AgentFind,
     /// 侧栏「会话」视图的搜索框。
     SessionSearch,
     /// 侧栏提交视图的改动列表。

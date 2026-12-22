@@ -12,6 +12,8 @@ homepage.workspace = true
 winc-version.workspace = true
 # JSON 用 winc-config 自带的最小实现，不引入 serde。
 winc-config.workspace = true
+# 逐行比较 Agent 送来的新旧全文。
+winc-core.workspace = true
 # 同步的 WebSocket：每个连接一个线程，沿用上游的线程模型，不引入异步运行时。
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 

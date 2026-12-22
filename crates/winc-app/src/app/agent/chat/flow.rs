@@ -7,7 +7,7 @@ use super::{EntryKind, Session};
 use crate::app::{App, Focus};
 
 /// 入队时固定选区、路径和图片，发出时活动文档可能已经变了。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Submission {
     pub(super) shown: String,
     pub(super) input: Vec<Input>,
@@ -187,14 +187,19 @@ impl Flow {
 
 impl Session {
     pub(super) fn reset_conversation(&mut self) {
+        self.cancel_carry(t!("agent-chat-carry-stale-session"));
         self.links = Default::default();
         self.flow = Flow::default();
+        self.reset_faults();
         self.reset_session_options();
         self.changes.clear();
         self.plan.clear();
         self.agents.clear();
         self.session = None;
         self.context = None;
+        self.own_mode = None;
+        self.configured = None;
+        self.after_history = None;
     }
 
     pub(super) fn propose(&mut self, id: &str, text: &str, done: bool) {
@@ -284,7 +289,11 @@ impl Session {
         let Some(submission) = self.flow.take_next() else {
             return false;
         };
+        if self.summing.is_some() {
+            self.cancel_carry(t!("agent-chat-carry-stale-asked"));
+        }
         self.links.stopped = false;
+        self.fault_asked(&submission);
         self.begin_worker();
         self.flow.begin_turn();
         let report = super::lead::report::body(&submission.input).map(str::to_owned);
@@ -362,6 +371,7 @@ impl App {
         }
         let mode = if execute { "auto" } else { "plan" };
         let chat = &mut self.agent.chat;
+        chat.own_mode = None;
         chat.settings.entry(Backend::Codex).or_default().mode = Some(mode.into());
         if let Some(session) = &chat.chat {
             session.configure(&chat.settings());

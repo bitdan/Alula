@@ -495,6 +495,13 @@ impl App {
                     self.terminal_find_step(action == FindPrevious);
                 }
             }
+            // 焦点在 Agent 面板里时找的是对话。
+            Find if self.agent_find_target() => self.open_agent_find(),
+            FindNext | FindPrevious
+                if self.agent_find_target() && self.agent.view.find.is_some() =>
+            {
+                self.step_agent_find(action == FindNext)
+            }
             Find => self.open_search(false),
             Replace => self.open_search(true),
             FindNext => self.find_again(false),

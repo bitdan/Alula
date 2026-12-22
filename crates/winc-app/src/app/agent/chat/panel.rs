@@ -78,6 +78,8 @@ pub(crate) struct ChatView {
     pub seen_refs: Vec<super::refs::SeenRef>,
     /// 查过的文件引用。
     pub refs: super::refs::Refs,
+    /// 打开着的搜索条。
+    pub find: Option<super::find::ChatFind>,
     /// 折好的行的缓存，归绘制代码管。
     pub layout: crate::view::agent_chat::LayoutCache,
 }
@@ -112,6 +114,7 @@ impl Default for ChatView {
             runs: Vec::new(),
             seen_refs: Vec::new(),
             refs: Default::default(),
+            find: None,
             layout: Default::default(),
         }
     }
@@ -145,6 +148,7 @@ impl ChatView {
         self.delegation = None;
         self.menu = None;
         self.strip = None;
+        self.find = None;
         self.confirm_discard = false;
     }
 }

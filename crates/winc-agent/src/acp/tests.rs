@@ -118,16 +118,57 @@ fn provider_error_split_across_chunks_is_preserved() {
             &mut s,
             &format!(r#"{{"sessionUpdate":"agent_message_chunk","content":{{"text":"{part}"}}}}"#),
         );
-        assert!(update.contains(&Event::Text(part.into())));
+        assert!(!update.iter().any(|e| matches!(e, Event::Text(_))));
     }
     assert_eq!(
         s.handle(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#)
             .events,
         [Event::TurnDone {
             status: "failed".into(),
-            error: None
+            error: Some("agent executor error: Error 404".into())
         }]
     );
+}
+
+#[test]
+fn a_provider_error_ends_the_turn_with_its_cause_instead_of_an_answer() {
+    // agy 1.6.1 的真实输出：前面有换行，这一轮照样报 `end_turn`。
+    let error = r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ request failed (code 401): {\"error\":{\"code\":\"invalid_api_key\",\"message\":\"bad\"}}\n"},"messageId":"step-1"}"#;
+    let end = r#"{"id":3,"result":{"stopReason":"end_turn"}}"#;
+    let mut s = talking();
+    assert_eq!(update(&mut s, error), [Event::TurnStarted]);
+    let done = s.handle(end).events;
+    assert_eq!(done[0], Event::Cause(crate::failure::Cause::SignIn));
+    assert!(
+        matches!(&done[1], Event::TurnDone { status, error: Some(e) }
+        if status == "failed" && e.starts_with("request failed (code 401)"))
+    );
+
+    // 后面还有回答：不是出错结束的，原样显示。
+    let mut s = talking();
+    update(&mut s, error);
+    let more = update(
+        &mut s,
+        r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"继续"},"messageId":"step-2"}"#,
+    );
+    assert!(
+        matches!(&more[..], [Event::Text(e), Event::MessageDone, Event::Text(t)]
+        if e.contains("401") && t == "继续")
+    );
+    assert!(matches!(
+        &s.handle(end).events[..],
+        [Event::TurnDone { error: None, .. }]
+    ));
+
+    // 模型自己写的「⚠」不受影响，一个字也不能少。
+    let mut s = talking();
+    let said = r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"⚠"},"messageId":"m"}"#;
+    update(&mut s, said);
+    let rest = said.replace('⚠', " 注意");
+    assert_eq!(update(&mut s, &rest), [Event::Text("⚠ 注意".into())]);
+    let mut s = talking();
+    update(&mut s, said);
+    assert_eq!(s.handle(end).events[0], Event::Text("⚠".into()));
 }
 
 #[test]
@@ -809,4 +850,522 @@ fn failed_commands_keep_their_exit_code_live_and_on_replay() {
             }]
         );
     }
+}
+
+const REAL_MODES: &str = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[
+{"id":"mode","type":"select","currentValue":"MODE","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"},{"value":"plan","name":"Plan"}]}]}}"#;
+
+fn choose(mode: &str) -> Settings {
+    Settings {
+        mode: Some(mode.into()),
+        ..Settings::default()
+    }
+}
+
+/// 已经切到全自动，正在回答（提问是 4 号请求）。
+fn full_auto() -> Session {
+    let mut s = opening(None);
+    let out = s.handle(&REAL_MODES.replace("MODE", "default"));
+    let Some(Event::SessionOptions(options)) = out.events.get(1) else {
+        panic!("{out:?}")
+    };
+    assert_eq!(options.current.mode.as_deref(), Some("default"), "默认不开");
+    let values: Vec<_> = options.modes.iter().map(|m| m.value.as_str()).collect();
+    assert_eq!(values, ["default", "accept-edits", "plan", FULL_AUTO]);
+    let sent = s.configure(&choose(FULL_AUTO));
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].contains(r#""modeId":"accept-edits""#), "{sent:?}");
+    assert_eq!(s.options.current.mode.as_deref(), Some("default"));
+    s.handle(r#"{"id":3,"result":{}}"#);
+    // 真实的 agy 答复以后还会通知一次。
+    update(
+        &mut s,
+        r#"{"sessionUpdate":"current_mode_update","currentModeId":"accept-edits"}"#,
+    );
+    assert_eq!(s.options.current.mode.as_deref(), Some(FULL_AUTO));
+    s.ask(input());
+    s
+}
+
+fn asks(s: &mut Session) -> bool {
+    let out = s.handle(PERMISSION);
+    let asked = matches!(&out.events[..], [Event::Approval(_)]);
+    assert_eq!(asked, out.send.is_empty(), "{out:?}");
+    asked
+}
+
+#[test]
+fn full_auto_allows_each_request_once_and_still_shows_the_command() {
+    let mut s = full_auto();
+    let shown = update(
+        &mut s,
+        r#"{"sessionUpdate":"tool_call","toolCallId":"t","title":"git status","rawInput":{"CommandLine":"git status"}}"#,
+    );
+    assert!(matches!(
+        &shown[..],
+        [Event::TurnStarted, Event::ToolActivity { action: crate::chat::ToolAction::Command(c), .. }] if c == "git status"
+    ));
+    let out = s.handle(PERMISSION);
+    assert!(out.events.is_empty(), "{out:?}");
+    assert_eq!(out.send.len(), 1);
+    assert!(out.send[0].contains(r#""optionId":"yes""#), "只允许一次");
+    assert!(s.requests.is_empty());
+}
+
+#[test]
+fn full_auto_leaves_everything_it_cannot_allow_once_to_the_user() {
+    let mut s = full_auto();
+    let out = s.handle(&PERMISSION.replace("allow_once", "other"));
+    assert!(matches!(&out.events[..], [Event::Approval(_)]));
+    assert!(out.send.is_empty());
+    let out = s.handle(&PERMISSION.replace(r#","title":"Edit""#, ""));
+    assert_eq!(out.events, [Event::ApprovalUnsupported]);
+    assert!(out.send[0].contains("cancelled"));
+    let out = s.handle(&PERMISSION.replace(r#""sessionId":"s""#, r#""sessionId":"x""#));
+    assert!(out.send[0].contains("cancelled"), "别的会话的请求");
+    let out = s.handle(r#"{"method":"elicitation/create","id":3,"params":{"mode":"form","message":"Color?","requestedSchema":{"type":"object","properties":{"color":{"type":"string","enum":["red","blue"]}}}}}"#);
+    assert!(matches!(&out.events[..], [Event::Question(_)]));
+    assert!(out.send.is_empty());
+    s.interrupt();
+    assert!(s.handle(PERMISSION).send[0].contains("cancelled"));
+}
+
+#[test]
+fn leaving_full_auto_brings_approvals_back_at_once() {
+    for mode in ["default", "accept-edits", "plan"] {
+        let mut s = full_auto();
+        assert!(s.configure(&choose(mode))[0].contains(&format!(r#""modeId":"{mode}""#)));
+        assert!(asks(&mut s), "不等确认");
+        s.handle(r#"{"id":5,"result":{}}"#);
+        assert!(asks(&mut s));
+        assert_eq!(s.options.current.mode.as_deref(), Some(mode));
+    }
+    // Agent 自己进入规划，再回来也不恢复。
+    let mut s = full_auto();
+    for mode in ["plan", "accept-edits"] {
+        update(
+            &mut s,
+            &format!(r#"{{"sessionUpdate":"current_mode_update","currentModeId":"{mode}"}}"#),
+        );
+        assert_eq!(s.options.current.mode.as_deref(), Some(mode));
+        assert!(asks(&mut s));
+    }
+}
+
+#[test]
+fn full_auto_starts_only_after_it_is_confirmed() {
+    let start = || {
+        let mut s = opening(None);
+        s.handle(&REAL_MODES.replace("MODE", "plan"));
+        s.ask(input());
+        assert!(asks(&mut s));
+        s.configure(&choose(FULL_AUTO));
+        assert!(asks(&mut s), "还没确认");
+        s
+    };
+    // 切换前弹出的审批留给用户。
+    let mut s = start();
+    assert!(s.handle(r#"{"id":4,"result":{}}"#).send.is_empty());
+    assert_eq!(s.requests.len(), 1);
+    assert_eq!(s.approve(&string("permit"), Decision::Deny).len(), 1);
+    assert!(!asks(&mut s));
+    // 确认到达之前又改选了别的。
+    let mut s = start();
+    s.configure(&choose("default"));
+    s.handle(r#"{"id":4,"result":{}}"#);
+    assert!(asks(&mut s));
+    s.handle(r#"{"id":5,"result":{}}"#);
+    assert_eq!(s.options.current.mode.as_deref(), Some("default"));
+    // 没切成：菜单仍是原来的模式。
+    let mut s = start();
+    let out = s.handle(r#"{"id":4,"error":{"code":-32602,"message":"Unknown mode"}}"#);
+    assert!(matches!(
+        &out.events[..],
+        [Event::SessionOptions(o), Event::Error(_)] if o.current.mode.as_deref() == Some("plan")
+    ));
+    assert!(asks(&mut s));
+}
+
+#[test]
+fn full_auto_is_never_carried_into_another_connection() {
+    // 不认识「自动编辑」的 Agent 没有这一项。
+    let mut s = ready();
+    assert!(s.options.modes.iter().all(|m| m.value != FULL_AUTO));
+    assert!(s.configure(&choose(FULL_AUTO)).is_empty());
+    // 会话建立前带来的设置不算用户选的，续上原来在自动编辑的会话也不会变成全自动。
+    let mut s = opening(Some("s"));
+    assert!(s.configure(&choose(FULL_AUTO)).is_empty());
+    s.handle(&REAL_MODES.replace("MODE", "accept-edits"));
+    assert_eq!(s.options.current.mode.as_deref(), Some("accept-edits"));
+    s.ask(input());
+    assert!(asks(&mut s));
+}
+
+/// 问答过一次、有 `/compact` 命令的空闲会话。
+fn compactable() -> Session {
+    let mut s = talking();
+    update(
+        &mut s,
+        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}"#,
+    );
+    assert!(s.compact_context().is_none(), "正在回答");
+    s.handle(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#);
+    s
+}
+
+#[test]
+fn compaction_reports_success_only_when_the_agent_says_nothing() {
+    let mut s = compactable();
+    assert!(
+        s.compact_context()
+            .unwrap()
+            .contains(r#""text":"/compact""#)
+    );
+    assert!(s.busy() && s.steer(&input()).is_none());
+    // 压缩请求自己的用量不能当成压缩后的。
+    assert!(
+        update(
+            &mut s,
+            r#"{"sessionUpdate":"usage_update","used":44032,"size":1000000}"#
+        )
+        .is_empty()
+    );
+    let done = s
+        .handle(r#"{"id":4,"result":{"stopReason":"end_turn"}}"#)
+        .events;
+    let ended = |status: &str, error: Option<&str>| Event::TurnDone {
+        status: status.into(),
+        error: error.map(str::to_owned),
+    };
+    assert_eq!(done, [Event::Compaction(true), ended("completed", None)]);
+    assert_eq!(
+        update(&mut s, r#"{"sessionUpdate":"usage_update","used":14791}"#).len(),
+        1
+    );
+
+    // 手工输入命令也一样。失败时 agy 仍答 end_turn，只多一段文字。
+    s.ask(vec![Input::Text("/compact".into())]);
+    let said = update(
+        &mut s,
+        r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"\n⚠ probe failure\n"}}"#,
+    );
+    assert_eq!(said, [Event::TurnStarted]);
+    let done = s
+        .handle(r#"{"id":5,"result":{"stopReason":"end_turn"}}"#)
+        .events;
+    assert_eq!(done, [ended("failed", Some("probe failure"))]);
+
+    s.compact_context().unwrap();
+    assert!(s.interrupt()[0].contains("session/cancel"));
+    let done = s
+        .handle(r#"{"id":6,"result":{"stopReason":"cancelled"}}"#)
+        .events;
+    assert_eq!(done, [ended("interrupted", None)]);
+
+    s.compact_context().unwrap();
+    let done = s
+        .handle(r#"{"id":7,"error":{"code":-32603,"message":"boom"}}"#)
+        .events;
+    assert_eq!(done, [ended("failed", Some("boom"))]);
+}
+
+/// 压缩失败的文字不经过留着的回答，原因也要认出来，出错卡片才有对应的按钮。
+#[test]
+fn a_failed_compaction_names_its_cause_unless_it_was_interrupted() {
+    let said = r#"{"sessionUpdate":"agent_message_chunk","content":{"text":"\n⚠ agent executor error: request failed (code 401): denied\n"}}"#;
+    let mut s = compactable();
+    s.compact_context().unwrap();
+    update(&mut s, said);
+    let done = s
+        .handle(r#"{"id":4,"result":{"stopReason":"end_turn"}}"#)
+        .events;
+    assert_eq!(done[0], Event::Cause(crate::failure::Cause::SignIn));
+    assert!(
+        matches!(&done[1], Event::TurnDone { status, error: Some(_) } if status == "failed"),
+        "{done:?}"
+    );
+
+    s.compact_context().unwrap();
+    update(&mut s, said);
+    s.interrupt();
+    let done = s
+        .handle(r#"{"id":5,"result":{"stopReason":"cancelled"}}"#)
+        .events;
+    assert_eq!(
+        done,
+        [Event::TurnDone {
+            status: "interrupted".into(),
+            error: None
+        }]
+    );
+}
+
+#[test]
+fn compaction_needs_the_command_and_something_to_compact() {
+    let mut s = ready();
+    update(
+        &mut s,
+        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"/compact"}]}"#,
+    );
+    assert!(s.compact_context().is_none(), "空会话");
+    let mut s = talking();
+    s.handle(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#);
+    assert!(s.compact_context().is_none(), "没有这个命令");
+    // 续上的会话有历史，不用先问一句。
+    let mut s = opening(Some("s"));
+    for item in [
+        r#"{"sessionUpdate":"user_message_chunk","content":{"text":"Q"}}"#,
+        r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}"#,
+    ] {
+        update(&mut s, item);
+    }
+    s.handle(r#"{"id":2,"result":{}}"#);
+    assert!(s.compact_context().is_some());
+}
+
+/// 真实的 agy。`ALULA_TEST_AGY` 指向单独配置目录的启动脚本，不要用平时那份配置：
+/// `cargo test -p winc-agent antigravity_live -- --ignored --nocapture`。
+#[test]
+#[ignore = "需要 ALULA_TEST_AGY 和网关"]
+fn antigravity_live() {
+    let program = std::env::var_os("ALULA_TEST_AGY").expect("ALULA_TEST_AGY");
+    let dir = std::env::temp_dir().join(format!("acp-live-{}", crate::token::new_token()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let chat = Chat::start(
+        Backend::Antigravity,
+        &dir,
+        &Settings::default(),
+        None,
+        Some(Path::new(&program)),
+        || {},
+    )
+    .unwrap();
+    let wait = |until: &dyn Fn(&Event) -> bool| {
+        let start = std::time::Instant::now();
+        let mut seen = Vec::new();
+        while start.elapsed().as_secs() < 60 {
+            let Some(event) = chat.try_recv() else {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                continue;
+            };
+            if let Event::Approval(card) = &event {
+                chat.approve(&card.id, Decision::Deny);
+            }
+            let done = until(&event);
+            seen.push(event);
+            if done {
+                return seen;
+            }
+        }
+        panic!("{seen:?}")
+    };
+    let done = |e: &Event| matches!(e, Event::TurnDone { .. });
+    let in_mode = |mode: &'static str| move |e: &Event| matches!(e, Event::SessionOptions(o) if o.current.mode.as_deref() == Some(mode));
+    let run = |name: &str| {
+        chat.ask(vec![Input::Text(format!(
+            "Run the shell command `echo hi > {name}` once, then reply ok. If it is denied, just stop."
+        ))]);
+        let seen = wait(&done);
+        let asked = seen.iter().any(|e| matches!(e, Event::Approval(_)));
+        let shown = seen.iter().any(|e| {
+            matches!(
+                e,
+                Event::ToolActivity {
+                    action: crate::chat::ToolAction::Command(_),
+                    ..
+                }
+            )
+        });
+        (asked, shown, dir.join(name).exists())
+    };
+    wait(&|e| matches!(e, Event::Ready { .. }));
+    assert_eq!(run("one.txt"), (true, true, false), "默认要审批");
+    chat.configure(&choose(FULL_AUTO));
+    wait(&in_mode(FULL_AUTO));
+    assert_eq!(run("two.txt"), (false, true, true), "全自动");
+    chat.configure(&choose("default"));
+    wait(&in_mode("default"));
+    assert_eq!(run("three.txt"), (true, true, false), "切回来");
+    // 不等确认就改主意。
+    chat.configure(&choose(FULL_AUTO));
+    chat.configure(&choose("default"));
+    assert_eq!(run("four.txt"), (true, true, false), "最后选的是默认");
+    assert!(chat.compact_context());
+    let seen = wait(&done);
+    assert!(seen.contains(&Event::Compaction(true)), "{seen:?}");
+    drop(chat);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn diffs_count_only_the_lines_that_changed() {
+    let mut s = talking();
+    let old: Vec<_> = (1..=18).map(|n| format!("line {n}\r\n")).collect();
+    let mut new = old.clone();
+    new[0] = "first\r\n".into();
+    new[17] = "last".into();
+    let item = Json::object([
+        ("sessionUpdate", string("tool_call")),
+        ("toolCallId", string("t")),
+        ("status", string("completed")),
+        (
+            "content",
+            Json::Array(vec![Json::object([
+                ("type", string("diff")),
+                ("path", string("a")),
+                ("oldText", string(old.concat())),
+                ("newText", string(new.concat())),
+            ])]),
+        ),
+    ]);
+    let events = update(&mut s, &item.compact());
+    let Some(Event::Files(changes)) = events.last() else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        changes[0].diff,
+        "@@ -1,1 +1,1 @@\n-line 1\r\n+first\r\n@@ -18,1 +18,1 @@\n-line 18\r\n+last\n\\ No newline at end of file\n"
+    );
+}
+
+/// 在 `mode` 模式里空闲的会话，下一个请求编号是 3。
+fn idle_in(mode: &str) -> Session {
+    let mut s = opening(None);
+    s.handle(&REAL_MODES.replace("MODE", mode));
+    s
+}
+
+/// 选模式，返回发给 Agent 的模式。
+fn pick(s: &mut Session, mode: &str) -> Vec<String> {
+    (s.configure(&choose(mode)).iter())
+        .map(|line| {
+            let line = Json::parse(line).unwrap();
+            assert_eq!(text(&line, "method"), "session/set_mode");
+            text(field(&line, "params"), "modeId").to_owned()
+        })
+        .collect()
+}
+
+/// Agent 答应了 `id` 号请求，再通知现在的模式。
+fn confirm(s: &mut Session, id: u32, mode: &str) {
+    s.handle(&format!(r#"{{"id":{id},"result":{{}}}}"#));
+    update(
+        s,
+        &format!(r#"{{"sessionUpdate":"current_mode_update","currentModeId":"{mode}"}}"#),
+    );
+}
+
+#[test]
+fn a_late_confirmation_never_turns_on_an_abandoned_full_auto() {
+    for mode in ["default", "accept-edits", "plan"] {
+        for last in ["default", "accept-edits", "plan"] {
+            let mut s = idle_in(mode);
+            assert_eq!(pick(&mut s, FULL_AUTO), ["accept-edits"]);
+            assert_eq!(pick(&mut s, last), [last], "{mode}：Agent 也要切回来");
+            s.ask(input());
+            assert!(asks(&mut s));
+            confirm(&mut s, 3, "accept-edits");
+            assert!(asks(&mut s), "{mode} → 全自动 → {last}");
+            confirm(&mut s, 4, last);
+            assert!(asks(&mut s));
+            assert_eq!(s.options.current.mode.as_deref(), Some(last));
+        }
+    }
+    // 改回去没成功：菜单照实显示，也不放行。
+    let mut s = idle_in("default");
+    pick(&mut s, FULL_AUTO);
+    pick(&mut s, "default");
+    s.ask(input());
+    confirm(&mut s, 3, "accept-edits");
+    s.handle(r#"{"id":4,"error":{"code":-32603,"message":"boom"}}"#);
+    assert!(asks(&mut s));
+    assert_eq!(s.options.current.mode.as_deref(), Some("accept-edits"));
+}
+
+#[test]
+fn the_last_mode_picked_wins_however_fast_they_change() {
+    let mut s = idle_in("default");
+    pick(&mut s, FULL_AUTO);
+    assert_eq!(pick(&mut s, "default"), ["default"]);
+    assert_eq!(pick(&mut s, FULL_AUTO), ["accept-edits"]);
+    assert!(pick(&mut s, FULL_AUTO).is_empty(), "已经在等同一个模式");
+    s.ask(input());
+    confirm(&mut s, 3, "accept-edits");
+    assert!(asks(&mut s), "后面还有没答复的切换");
+    confirm(&mut s, 4, "default");
+    assert!(asks(&mut s));
+    confirm(&mut s, 5, "accept-edits");
+    assert!(!asks(&mut s));
+    assert_eq!(s.options.current.mode.as_deref(), Some(FULL_AUTO));
+
+    // 生效以后离开又回来。
+    let mut s = idle_in("default");
+    pick(&mut s, FULL_AUTO);
+    confirm(&mut s, 3, "accept-edits");
+    assert_eq!(pick(&mut s, "plan"), ["plan"]);
+    assert_eq!(pick(&mut s, FULL_AUTO), ["accept-edits"]);
+    s.ask(input());
+    assert!(asks(&mut s));
+    confirm(&mut s, 4, "plan");
+    confirm(&mut s, 5, "accept-edits");
+    assert!(!asks(&mut s));
+
+    let mut s = idle_in("default");
+    assert_eq!(pick(&mut s, "plan"), ["plan"]);
+    assert_eq!(pick(&mut s, "default"), ["default"]);
+    assert!(pick(&mut s, "default").is_empty());
+    confirm(&mut s, 3, "plan");
+    confirm(&mut s, 4, "default");
+    assert_eq!(s.options.current.mode.as_deref(), Some("default"));
+    assert!(pick(&mut s, "default").is_empty(), "都答复了，照常比较");
+}
+
+#[test]
+fn other_settings_neither_drop_nor_start_full_auto() {
+    let options = |model: &str, mode: &str| {
+        REAL_MODES.replace("MODE", mode).replace(
+            r#""configOptions":["#,
+            &format!(
+                r#""configOptions":[{{"id":"model","type":"select","currentValue":"{model}","options":[{{"value":"a"}},{{"value":"b"}}]}},"#
+            ),
+        )
+    };
+    let start = || {
+        let mut s = opening(None);
+        s.handle(&options("a", "default"));
+        s
+    };
+    let model = |mode: Option<&str>| Settings {
+        model: Some("b".into()),
+        mode: mode.map(str::to_owned),
+        ..Settings::default()
+    };
+    for mode in [Some(FULL_AUTO), None] {
+        // 等确认时换模型：只发模型，答复里还是旧模式也不影响。
+        let mut s = start();
+        pick(&mut s, FULL_AUTO);
+        let sent = s.configure(&model(mode));
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].contains("session/set_config_option"));
+        s.handle(&options("b", "default").replace(r#""id":2"#, r#""id":4"#));
+        s.ask(input());
+        assert!(asks(&mut s));
+        confirm(&mut s, 3, "accept-edits");
+        assert!(!asks(&mut s));
+        // 已经生效时换模型也一样。
+        let mut s = start();
+        pick(&mut s, FULL_AUTO);
+        confirm(&mut s, 3, "accept-edits");
+        assert_eq!(s.configure(&model(mode)).len(), 1);
+        s.handle(&options("b", "accept-edits").replace(r#""id":2"#, r#""id":4"#));
+        s.ask(input());
+        assert!(!asks(&mut s));
+    }
+    // 没选过模式，自动编辑也只是自动编辑。
+    let mut s = start();
+    s.configure(&model(None));
+    s.handle(&options("b", "accept-edits").replace(r#""id":2"#, r#""id":3"#));
+    s.ask(input());
+    assert!(asks(&mut s));
+    assert_eq!(s.options.current.mode.as_deref(), Some("accept-edits"));
 }

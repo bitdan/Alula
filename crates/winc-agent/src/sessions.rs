@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::carry::Item;
-use crate::chat::{Backend, Event, SessionInfo};
+use crate::chat::{Backend, Capability, Event, SessionInfo};
 
 /// 最多等这么久。
 const WAIT: Duration = Duration::from_secs(20);
@@ -66,6 +66,27 @@ pub fn conversation(id: &str, cwd: &Path, program: Option<&Path>) -> io::Result<
         return Err(io::Error::other(EMPTY));
     }
     Ok(items)
+}
+
+/// 用 `backend` 自己的正式办法永久删除会话 `id`，不能恢复；从它分叉出去的会话不受影响。要放在
+/// 后台线程上。`program` 同 [`list`]。
+///
+/// # Errors
+///
+/// 没有正式办法的（见 [`Capability::DeleteSession`]）报 [`io::ErrorKind::Unsupported`]，什么都
+/// 不做；其余同 [`list`]。
+pub fn delete(backend: Backend, id: &str, program: Option<&Path>) -> io::Result<()> {
+    if !backend.supports(Capability::DeleteSession) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    // 会话的目录可能已经没了，删除也用不着它。
+    ask(
+        backend,
+        &std::env::temp_dir(),
+        program,
+        |p| p.deleting(id),
+        |event| matches!(event, Event::SessionDeleted).then_some(()),
+    )
 }
 
 /// 临时启动 `backend`，把 `open` 给的开场白发出去，把答回来的行交给协议处理，直到 `pick` 从
@@ -153,6 +174,84 @@ mod tests {
             let again = list(backend, root, None);
             assert_eq!(first.ok(), again.ok(), "{backend:?}");
         }
+    }
+
+    /// 假的 codex：握手后答复删除；请求的内容由协议的测试核对。
+    #[test]
+    fn only_codex_deletes_through_its_own_program() {
+        let dir = std::env::temp_dir().join(format!(
+            "winc-delete-{}-{}",
+            std::process::id(),
+            crate::token::new_token()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join(if cfg!(windows) { "codex.cmd" } else { "codex" });
+        let started = dir.join("started");
+        let run = |backend, reply: &str| {
+            let hello = r#"{"id":1,"result":{}}"#;
+            // 最后一直读到管道关上，免得还在发请求时就退出。
+            let body = if cfg!(windows) {
+                format!(
+                    "@echo off\r\necho 1 >\"{}\"\r\necho {hello}\r\necho {reply}\r\nfindstr x >nul\r\n",
+                    started.display()
+                )
+            } else {
+                format!(
+                    "#!/bin/sh\necho 1 >'{}'\necho '{hello}'\necho '{reply}'\ncat >/dev/null\n",
+                    started.display()
+                )
+            };
+            std::fs::write(&script, body).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            let result = delete(backend, "s", Some(&script));
+            (result, std::fs::remove_file(&started).is_ok())
+        };
+        let done = r#"{"id":2,"result":{}}"#;
+        let (deleted, _) = run(Backend::Codex, done);
+        let (failed, _) = run(
+            Backend::Codex,
+            r#"{"id":2,"error":{"code":-1,"message":"no rollout"}}"#,
+        );
+        let others = [Backend::Claude, Backend::Antigravity].map(|b| run(b, done));
+        let _ = std::fs::remove_dir_all(&dir);
+        deleted.unwrap();
+        assert_eq!(failed.unwrap_err().to_string(), "no rollout");
+        // 另外两家没有正式办法：不启动程序，直接说不支持。
+        for (result, started) in others {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Unsupported);
+            assert!(!started);
+        }
+    }
+
+    /// 真实的 codex，只碰临时的 `CODEX_HOME`。
+    #[test]
+    #[ignore = "需要本机的 codex；先把 CODEX_HOME 设成空的临时目录"]
+    fn the_real_codex_deletes_one_thread_and_keeps_the_rest() {
+        let home = std::path::PathBuf::from(std::env::var_os("CODEX_HOME").unwrap());
+        assert!(
+            std::fs::read_dir(&home).unwrap().next().is_none(),
+            "只能用空的临时目录"
+        );
+        let items = [Item::User {
+            text: "Q".into(),
+            images: Vec::new(),
+        }];
+        let write = |now| {
+            crate::carry::write_codex(&home, &home, &items, now)
+                .unwrap()
+                .id
+        };
+        let (gone, kept) = (write(1_700_000_000), write(1_700_000_100));
+        delete(Backend::Codex, &gone, None).unwrap();
+        let left: Vec<_> = (list(Backend::Codex, &home, None).unwrap().into_iter())
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(left, [kept]);
+        assert!(delete(Backend::Codex, &gone, None).is_err());
     }
 
     /// 假的 agy：收到 initialize 答握手，收到 session/load 回放一条提问、一个命令和一段回答。

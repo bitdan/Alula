@@ -19,6 +19,9 @@ use winc_config::Json;
 
 use crate::chat::Backend;
 
+mod summary;
+pub use summary::summary_request;
+
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// 测试里的 Codex 主目录；没设时照旧读环境。
@@ -145,18 +148,27 @@ pub fn carry(from: Backend, id: &str, cwd: &Path, to: Backend) -> Result<Carried
     if from == to {
         return Err(format!("already a {} session", to.name()));
     }
-    let items = match from {
-        Backend::Antigravity => return Err(from.name().into()),
+    write_items(&read(from, id, cwd)?, cwd, to)
+}
+
+/// 读出 Claude 或 Codex 的会话 `id`（目录 `cwd` 下的），只读本地文件。Antigravity 的用
+/// [`crate::sessions::conversation`]。
+///
+/// # Errors
+///
+/// 找不到或读不出会话文件时。
+pub fn read(from: Backend, id: &str, cwd: &Path) -> Result<Vec<Item>, String> {
+    match from {
+        Backend::Antigravity => Err(from.name().into()),
         Backend::Claude => {
             let path = claude_session_path(cwd, id).ok_or("no Claude Code config folder")?;
-            claude_items(&path).map_err(|e| e.to_string())?
+            claude_items(&path).map_err(|e| e.to_string())
         }
         Backend::Codex => {
             let path = codex_session_path(id).ok_or("the Codex session file was not found")?;
-            codex_items(&path).map_err(|e| e.to_string())?
+            codex_items(&path).map_err(|e| e.to_string())
         }
-    };
-    write_items(&items, cwd, to)
+    }
 }
 
 /// 把已读出的对话写成 `to` 在目录 `cwd` 的新会话。只写新文件，不碰来源。

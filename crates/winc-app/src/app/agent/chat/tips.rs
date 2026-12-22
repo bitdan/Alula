@@ -15,13 +15,23 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
             | ChatHit::BackToLead
             | ChatHit::Title
             | ChatHit::History
+            | ChatHit::Find
+            | ChatHit::FindPrevious
+            | ChatHit::FindNext
+            | ChatHit::FindClose
             | ChatHit::Menu(MenuKind::More | MenuKind::Add | MenuKind::Context)
             | ChatHit::Send
             | ChatHit::Detach(_)
+            | ChatHit::EditAttachment(_)
             | ChatHit::DismissLive
             | ChatHit::CopyAnswer(_)
             | ChatHit::TurnDiff
             | ChatHit::StepChange(_)
+            | ChatHit::Login
+            | ChatHit::RetryOpen
+            | ChatHit::FreshSession
+            | ChatHit::AutoResume
+            | ChatHit::Fault(_)
     )
 }
 
@@ -36,6 +46,13 @@ impl App {
             ChatHit::New => t!("agent-chat-tip-new").to_owned(),
             ChatHit::Title => t!("agent-task-rename-title").to_owned(),
             ChatHit::History => t!("agent-chat-tip-sessions").to_owned(),
+            ChatHit::Find => match winc_keymap::shortcut(winc_keymap::Action::Find) {
+                Some(key) => format!("{} ({key})", t!("agent-chat-find")),
+                None => t!("agent-chat-find").to_owned(),
+            },
+            ChatHit::FindPrevious => format!("{} (Shift+Enter)", t!("workspace-find-previous")),
+            ChatHit::FindNext => format!("{} (Enter)", t!("workspace-find-next")),
+            ChatHit::FindClose => format!("{} (Esc)", t!("agent-chat-find-close")),
             ChatHit::Menu(MenuKind::Add) => t!("agent-chat-tip-add").to_owned(),
             ChatHit::Menu(MenuKind::Context) => t!("agent-context-title").to_owned(),
             ChatHit::Menu(_) => t!("agent-chat-tip-more").to_owned(),
@@ -43,12 +60,13 @@ impl App {
             ChatHit::Send if chat.busy() => format!("{} (Esc)", t!("agent-chat-tip-stop")),
             ChatHit::Send => format!("{} (Enter)", t!("agent-chat-tip-send")),
             ChatHit::Detach(_) => t!("agent-chat-tip-detach").to_owned(),
+            ChatHit::EditAttachment(_) => t!("agent-chat-summary-tip-edit").to_owned(),
             ChatHit::DismissLive => t!("agent-chat-tip-dismiss-live").to_owned(),
             ChatHit::CopyAnswer(_) => t!("agent-chat-tip-copy-answer").to_owned(),
             ChatHit::TurnDiff => t!("agent-turn-tip-open").to_owned(),
             ChatHit::StepChange(true) => t!("agent-turn-tip-next").to_owned(),
             ChatHit::StepChange(false) => t!("agent-turn-tip-previous").to_owned(),
-            _ => return None,
+            _ => return Some((rect, chat.fault_tip(hit)?)),
         };
         Some((rect, text))
     }

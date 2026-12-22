@@ -204,7 +204,10 @@ fn retries_limits_and_failed_servers_are_reported_once() {
     let retry = r#"{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":601,"error_status":529,"error":"overloaded"}"#;
     assert_eq!(
         events(&mut s, &[retry]),
-        [Event::Retrying("overloaded (529) 1/10".into())]
+        [
+            Event::Cause(crate::failure::Cause::Busy),
+            Event::Retrying("overloaded (529) 1/10".into())
+        ]
     );
 
     let init = r#"{"type":"system","subtype":"init","model":"m","mcp_servers":[{"name":"broken","status":"failed"},{"name":"ok","status":"connected"}]}"#;

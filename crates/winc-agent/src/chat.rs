@@ -21,10 +21,12 @@ use std::thread;
 
 use winc_config::Json;
 
+mod access;
 mod capabilities;
 pub mod context;
 mod tokens;
-pub use crate::acp::{Choice, SessionOptions};
+pub use crate::acp::{Choice, FULL_AUTO, SessionOptions};
+pub use access::{Access, carried_mode};
 pub use capabilities::Capability;
 pub use context::ContextUsage;
 pub(crate) use tokens::CodexTurn;
@@ -402,6 +404,8 @@ pub enum Event {
     Models(Vec<ModelInfo>),
     /// Agent 现在的权限模式。
     Mode(String),
+    /// 没有选权限模式时，Agent 按自己的配置实际有多宽。Agent 没说清时不发。
+    ConfiguredAccess(Access),
     /// Agent 现在的思考强度。
     Effort(String),
     /// 开始回答。
@@ -491,6 +495,8 @@ pub enum Event {
         /// 出错的说明。
         error: Option<String>,
     },
+    /// 紧跟在后面的那个出错事件（重试、出错、一轮失败、会话建立失败）的原因；认不出时没有。
+    Cause(crate::failure::Cause),
     /// 出错了，Agent 正在自动重试（例如「Reconnecting... 2/5」和原因）。
     Retrying(String),
     /// 出错（不会自动重试的）。
@@ -510,6 +516,8 @@ pub enum Event {
     },
     /// 这个目录下的历史会话，新的在前；见 [`crate::sessions`]。
     Sessions(Vec<SessionInfo>),
+    /// 会话已永久删除，见 [`crate::sessions::delete`]。
+    SessionDeleted,
     /// 续上的会话里已有的消息，见 [`Chat::start`] 的 `resume`。
     History(Vec<Past>),
     /// 权限模式变了：用户刚选的，或 Agent 自己改的（批准计划后离开规划模式）。
@@ -640,6 +648,10 @@ pub(crate) trait Protocol: Send {
     /// 代替 [`Protocol::opening`]：只握手，列出目录 `cwd` 下的历史会话，不建立会话（见
     /// [`crate::sessions`]）。不经 Agent 进程的（Claude 读文件）返回空。
     fn listing(&mut self, _cwd: &Path) -> Vec<String> {
+        Vec::new()
+    }
+    /// 代替 [`Protocol::opening`]：只握手，永久删除会话 `id`；没有正式办法的返回空。
+    fn deleting(&mut self, _id: &str) -> Vec<String> {
         Vec::new()
     }
     /// 提问。
@@ -1069,10 +1081,12 @@ impl Chat {
         true
     }
 
-    /// 改设置，见 [`Settings`]。
-    pub fn configure(&self, settings: &Settings) {
+    /// 改设置，见 [`Settings`]。返回是否要告诉 Agent；和已经选的一样时不发。
+    pub fn configure(&self, settings: &Settings) -> bool {
         let send = self.shared.protocol().configure(settings);
+        let changed = !send.is_empty();
         self.shared.send(send);
+        changed
     }
 
     /// 是否正在回答。

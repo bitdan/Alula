@@ -1409,6 +1409,10 @@ impl ApplicationHandler<Envelope> for Winc {
             // 语言服务器由各窗口共用：取出事件后在收尾时交给各窗口。
             UserEvent::Lsp(wake) => self.shared.lsp.borrow_mut().drain(Some(wake)),
             UserEvent::AgentSession(id) => self.agent_session(id),
+            // 发起的窗口关掉了也要更新列表。
+            UserEvent::AgentSessionDeleted(backend, id, result) => {
+                self.agent_session_deleted(backend, &id, result);
+            }
             UserEvent::LspInstallChecked(result) => self.lsp_install_checked(envelope.to, &result),
             UserEvent::PluginCommandFinished(done) => {
                 self.plugin_command_finished(event_loop, envelope.to, done);

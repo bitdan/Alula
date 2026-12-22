@@ -372,6 +372,14 @@ impl App {
         self.show_alert(message, detail, buttons, None, move |i, _| done(i == 0))
     }
 
+    /// 测试用：选中写着 `title` 的按钮。
+    #[cfg(test)]
+    pub(in crate::app) fn press_alert_for_test(&mut self, title: &str) {
+        let alert = self.overlays.alert.as_ref().unwrap();
+        let index = alert.buttons.iter().position(|b| b.title == title);
+        self.press_alert(index.unwrap());
+    }
+
     /// 选中第 `index` 个按钮：关掉提示框，处理它的事件。
     fn press_alert(&mut self, index: usize) {
         let Some(alert) = self

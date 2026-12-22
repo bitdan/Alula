@@ -405,7 +405,7 @@ fn draw_footer(
         w,
         BUTTON_H,
     );
-    let disabled = app.agent.chat.busy() || app.agent.chat.side;
+    let disabled = !app.agent.chat.can_compact();
     let (fill, ink) = if disabled {
         (p.hover, p.text_dim)
     } else {

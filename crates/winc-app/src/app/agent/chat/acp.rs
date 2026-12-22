@@ -1,18 +1,33 @@
 //! 会话提供的动态选项只在本连接生效，尤其不能用上次的授权范围覆盖新会话。
-use super::{EntryKind, MenuKind, Session, flow::Submission, options::MenuItem};
+use super::{
+    EntryKind, MenuKind, Session,
+    flow::Submission,
+    options::{MenuItem, mode_text},
+};
 use crate::app::App;
-use winc_agent::chat::{Capability, Choice, Input, SessionOptions, Settings};
+use winc_agent::chat::{Backend, Capability, Choice, FULL_AUTO, Input, SessionOptions, Settings};
 use winc_i18n::t;
 
-const LOGIN: &[u8] = b"agy login";
+/// 登录 `backend` 的命令。设置里指定了程序时用它；路径里有空格时各种终端的写法不一样，只写程序名。
+fn login_command(backend: Backend, program: Option<&std::path::Path>) -> String {
+    let (name, login) = match backend {
+        Backend::Claude => ("claude", "auth login"),
+        Backend::Codex => ("codex", "login"),
+        Backend::Antigravity => ("agy", "login"),
+    };
+    let program = (program.and_then(std::path::Path::to_str))
+        .filter(|p| !p.contains(char::is_whitespace))
+        .unwrap_or(name);
+    format!("{program} {login}")
+}
 
 impl App {
     pub(super) fn prefill_agent_login(&mut self) {
-        if self.agent.chat.login_required {
-            // 只在新标签里预填，不向已有程序输入，也不附加回车。
-            self.terminal.pending_input = Some(LOGIN.to_vec());
-            self.new_terminal_tab();
-        }
+        let backend = self.agent.chat.backend;
+        let command = login_command(backend, self.agent_program(backend).as_deref());
+        // 只在新标签里预填，不向已有程序输入，也不附加回车。
+        self.terminal.pending_input = Some(command.into_bytes());
+        self.new_terminal_tab();
     }
 }
 
@@ -22,9 +37,17 @@ fn label(choices: &[Choice], value: Option<&str>) -> Option<String> {
         choices
             .iter()
             .find(|item| item.value == value)
-            .map_or(value, |item| &item.name)
-            .into(),
+            .map_or_else(|| value.into(), |item| choice_text(item).0),
     )
+}
+
+/// 选项的名字和说明。「全自动」是应用自己加的，用和 Claude 一样的文案；其余照服务端的。
+fn choice_text(choice: &Choice) -> (String, String) {
+    if choice.value == FULL_AUTO {
+        mode_text(FULL_AUTO)
+    } else {
+        (choice.name.clone(), choice.description.clone())
+    }
 }
 
 impl Session {
@@ -126,11 +149,8 @@ impl Session {
         let mut items: Vec<_> = choices
             .iter()
             .map(|choice| {
-                MenuItem::new(
-                    choice.name.clone(),
-                    choice.description.clone(),
-                    Some(choice.value.as_str()) == current,
-                )
+                let (name, detail) = choice_text(choice);
+                MenuItem::new(name, detail, Some(choice.value.as_str()) == current)
             })
             .collect();
         if kind == MenuKind::Model && self.offers(MenuKind::Effort) {
@@ -154,22 +174,22 @@ impl Session {
         let Some(choice) = choices.get(index) else {
             return true;
         };
-        if current == Some(choice.value.as_str()) {
+        // 菜单上的模式要等 Agent 确认才变，是不是同一个由协议层判断。
+        if kind != MenuKind::Mode && current == Some(choice.value.as_str()) {
             return true;
         }
         let value = Some(choice.value.clone());
         let mut settings = Settings::default();
         match kind {
-            MenuKind::Mode => {
-                self.flow.pause();
-                settings.mode = value;
-            }
+            MenuKind::Mode => settings.mode = value,
             MenuKind::Model => settings.model = value,
             MenuKind::Effort => settings.effort = value,
             _ => return false,
         }
-        if let Some(chat) = &self.chat {
-            chat.configure(&settings);
+        let changed = (self.chat.as_ref()).is_some_and(|chat| chat.configure(&settings));
+        // 改了授权范围后，已排队的消息要让用户重新确认发送。
+        if changed && kind == MenuKind::Mode {
+            self.flow.pause();
         }
         true
     }

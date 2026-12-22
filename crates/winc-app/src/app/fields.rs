@@ -51,6 +51,7 @@ impl App {
             Focus::GlobalQuery => Some(&mut self.panels.global.query),
             Focus::CommitMessage => Some(&mut self.git.commit.message),
             Focus::AgentInput => Some(&mut self.agent.view.input),
+            Focus::AgentFind => self.agent.view.find.as_mut().map(|f| &mut f.field),
             Focus::SessionSearch => Some(&mut self.agent.tasks.search),
             Focus::GlobalReplace => Some(&mut self.panels.global.replace),
             Focus::GlobalInclude => Some(&mut self.panels.global.include),

@@ -151,6 +151,15 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     app.agent.tasks.hits = hits;
 }
 
+/// 会话标题旁边的标记。
+struct Marks {
+    /// 本窗口正在看它。
+    current: bool,
+    pinned: bool,
+    /// 点了在别的窗口打开。
+    away: bool,
+}
+
 /// 画一行用的东西。
 struct RowPen<'a, 'f> {
     app: &'a App,
@@ -249,11 +258,21 @@ impl RowPen<'_, '_> {
         self.frame.text(font, (left, base), &label, ink, self.clip);
     }
 
-    /// 一段会话的两行字：标题和右边的时间、`↗`，下面的说明。
-    fn session(&mut self, title: &str, current: bool, away: bool, time: &str, detail: &str) {
+    /// 一段会话的两行字：标题和右边的时间、`↗`，下面的说明。收藏的标题前有星标。
+    fn session(&mut self, title: &str, marks: Marks, time: &str, detail: &str) {
         let p = self.app.palette.clone();
         let small = self.small();
-        let (left, mut right) = self.span();
+        let Marks {
+            current,
+            pinned,
+            away,
+        } = marks;
+        let (mut left, mut right) = self.span();
+        if pinned {
+            let center = (left + 5.5, self.rect.y + 14.0);
+            icons::star(self.frame, center, true, p.warning, self.clip);
+            left += 16.0;
+        }
         if away {
             let center = (right - 5.0, self.rect.y + 14.0);
             icons::external(self.frame, center, p.text_dim, self.clip);
@@ -273,7 +292,7 @@ impl RowPen<'_, '_> {
         );
         self.frame
             .text(font, (left, base), &title, p.text, self.clip);
-        let (_, right) = self.span();
+        let (left, right) = self.span();
         let detail = ellipsize(self.frame, small, detail, (right - left).max(0.0));
         let at = (left, base + 18.0);
         self.frame.text(small, at, &detail, p.text_muted, self.clip);
@@ -304,8 +323,11 @@ impl RowPen<'_, '_> {
         };
         self.session(
             &row.title,
-            live.current,
-            live.away,
+            Marks {
+                current: live.current,
+                pinned: live.pinned,
+                away: live.away,
+            },
             &time,
             &detail.join(" · "),
         );
@@ -383,8 +405,11 @@ impl RowPen<'_, '_> {
         };
         self.session(
             &saved.title,
-            saved.current,
-            saved.away,
+            Marks {
+                current: saved.current,
+                pinned: record.pinned,
+                away: saved.away,
+            },
             &time,
             &detail.join(" · "),
         );

@@ -167,6 +167,43 @@ fn switching_back_to_config_restores_the_actual_thread_policy() {
 }
 
 #[test]
+fn the_configured_policy_reports_how_far_it_reaches() {
+    let reach = |policy: &str| {
+        let mut s = opened();
+        let out = s.handle(&format!(
+            r#"{{"id":2,"result":{{"thread":{{"id":"t1"}},"model":"x",{policy}}}}}"#
+        ));
+        out.events.into_iter().find_map(|event| match event {
+            Event::ConfiguredAccess(access) => Some(access),
+            _ => None,
+        })
+    };
+    let sandbox = |approval: &str, kind: &str| {
+        reach(&format!(
+            r#""approvalPolicy":"{approval}","sandbox":{{"type":"{kind}"}}"#
+        ))
+    };
+    assert_eq!(sandbox("never", "readOnly"), Some(Access::Plan));
+    assert_eq!(sandbox("on-request", "readOnly"), Some(Access::Ask));
+    assert_eq!(sandbox("untrusted", "workspaceWrite"), Some(Access::Ask));
+    assert_eq!(
+        sandbox("on-request", "workspaceWrite"),
+        Some(Access::Workspace)
+    );
+    assert_eq!(sandbox("untrusted", "dangerFullAccess"), Some(Access::Ask));
+    assert_eq!(
+        sandbox("on-request", "dangerFullAccess"),
+        Some(Access::Workspace)
+    );
+    assert_eq!(sandbox("never", "dangerFullAccess"), Some(Access::Full));
+    // 说不清的不猜。
+    assert_eq!(sandbox("never", "externalSandbox"), None);
+    assert_eq!(reach(r#""other":1"#), None);
+    let named = r#""approvalPolicy":"never","activePermissionProfile":{"id":"custom"},"sandbox":{"type":"readOnly"}"#;
+    assert_eq!(reach(named), None);
+}
+
+#[test]
 fn config_restores_named_permission_profiles_without_a_legacy_sandbox_override() {
     let mut s = opened();
     s.handle(r#"{"id":2,"result":{"thread":{"id":"t1"},"model":"x","approvalPolicy":"on-request","activePermissionProfile":{"id":"custom","extends":null},"sandbox":{"type":"workspaceWrite"}}}"#);
@@ -590,6 +627,10 @@ fn resuming_lists_history_and_plans_and_sessions_come_through() {
         panic!("plan");
     };
     assert_eq!(steps[0].status, StepStatus::Active);
+    let sent = session.delete_thread("x");
+    assert!(sent.contains(r#""method":"thread/delete""#) && sent.contains(r#"{"threadId":"x"}"#));
+    let reply = format!(r#"{{"id":{},"result":{{}}}}"#, session.next_id);
+    assert_eq!(session.handle(&reply).events, [Event::SessionDeleted]);
     let list = session.sessions(Path::new("F:/w"));
     assert!(list[0].contains("\"thread/list\""));
     let id = session.next_id;
