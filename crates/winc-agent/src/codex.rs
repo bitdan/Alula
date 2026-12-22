@@ -62,6 +62,7 @@ enum Pending {
     Models,
     Skills,
     Sessions,
+    Delete,
     Other,
 }
 
@@ -247,6 +248,12 @@ impl Session {
         vec![self.request("thread/list", params, Pending::Sessions)]
     }
 
+    /// 永久删除会话 `id`。
+    fn delete_thread(&mut self, id: &str) -> String {
+        let params = Json::object([("threadId", Json::String(id.to_owned()))]);
+        self.request("thread/delete", params, Pending::Delete)
+    }
+
     /// 提问：会话已建立时发出，否则排队。
     pub(crate) fn ask(&mut self, input: Vec<Input>) -> Vec<String> {
         let Some(thread) = self.thread.clone() else {
@@ -403,6 +410,7 @@ impl Session {
                     out.events.push(Event::Commands(skills));
                 }
             }
+            Pending::Delete => out.events.push(Event::SessionDeleted),
             Pending::Models => {
                 let models = result.get("data").and_then(Json::as_array).unwrap_or(&[]);
                 let models: Vec<ModelInfo> = models
@@ -972,6 +980,12 @@ impl Protocol for Session {
     fn listing(&mut self, cwd: &Path) -> Vec<String> {
         let mut out = self.handshake();
         out.extend(Session::sessions(self, cwd));
+        out
+    }
+
+    fn deleting(&mut self, id: &str) -> Vec<String> {
+        let mut out = self.handshake();
+        out.push(self.delete_thread(id));
         out
     }
 

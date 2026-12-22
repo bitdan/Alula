@@ -275,6 +275,7 @@ impl App {
             entry.revision = revision;
             // 点开最后一块时不要被「跟着最新内容」拉走。
             self.agent.view.follow = false;
+            self.agent.view.release_find();
         }
         self.request_redraw();
     }

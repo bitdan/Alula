@@ -514,6 +514,8 @@ pub enum Event {
     },
     /// 这个目录下的历史会话，新的在前；见 [`crate::sessions`]。
     Sessions(Vec<SessionInfo>),
+    /// 会话已永久删除，见 [`crate::sessions::delete`]。
+    SessionDeleted,
     /// 续上的会话里已有的消息，见 [`Chat::start`] 的 `resume`。
     History(Vec<Past>),
     /// 权限模式变了：用户刚选的，或 Agent 自己改的（批准计划后离开规划模式）。
@@ -644,6 +646,10 @@ pub(crate) trait Protocol: Send {
     /// 代替 [`Protocol::opening`]：只握手，列出目录 `cwd` 下的历史会话，不建立会话（见
     /// [`crate::sessions`]）。不经 Agent 进程的（Claude 读文件）返回空。
     fn listing(&mut self, _cwd: &Path) -> Vec<String> {
+        Vec::new()
+    }
+    /// 代替 [`Protocol::opening`]：只握手，永久删除会话 `id`；没有正式办法的返回空。
+    fn deleting(&mut self, _id: &str) -> Vec<String> {
         Vec::new()
     }
     /// 提问。

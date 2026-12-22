@@ -15,6 +15,7 @@ mod activity;
 mod add;
 mod attach;
 mod context;
+pub(crate) mod find;
 mod flow;
 pub(crate) mod fold;
 mod footer;
@@ -145,6 +146,12 @@ pub(crate) enum ChatHit {
     Title,
     /// 顶栏的钟：在侧栏的「会话」视图里找会话。
     History,
+    /// 打开或关掉对话的搜索条。
+    Find,
+    /// 搜索条上的上一处、下一处、关闭。
+    FindPrevious,
+    FindNext,
+    FindClose,
     /// 点开或收起第几段的工具块。
     Toggle(usize),
     /// 点开或收起从第几段起折成一行的工具块。
@@ -294,7 +301,7 @@ impl App {
         if self.agent_chat_shown() {
             let dock = self.aux_tab_dock(crate::app::AuxTab::Agent);
             self.set_dock_open(dock, false);
-            if self.focus == Focus::AgentInput {
+            if matches!(self.focus, Focus::AgentInput | Focus::AgentFind) {
                 self.set_focus(Focus::Editor);
             }
             self.relayout();
@@ -454,6 +461,10 @@ impl App {
             ChatHit::New => self.new_agent_session(),
             ChatHit::Title => self.ask_rename_task(self.agent.chat.id),
             ChatHit::History => self.find_agent_sessions(),
+            ChatHit::Find if self.agent.view.find.is_none() => self.open_agent_find(),
+            ChatHit::Find | ChatHit::FindClose => self.close_agent_find(),
+            ChatHit::FindPrevious => self.step_agent_find(false),
+            ChatHit::FindNext => self.step_agent_find(true),
             ChatHit::Toggle(index) => self.toggle_agent_tool(index),
             ChatHit::Fold(index) => self.toggle_agent_fold(index),
             ChatHit::AutoResume => self.toggle_agent_auto_resume(),
@@ -787,6 +798,7 @@ impl App {
         }
         view.scroll = (view.scroll + dy).max(0.0);
         view.follow = false;
+        view.release_find();
         self.request_redraw();
         true
     }
@@ -845,8 +857,10 @@ impl App {
             self.request_redraw();
             return true;
         }
-        self.set_focus(Focus::AgentInput);
-        if self.field_at(x, y) == Some(Focus::AgentInput) {
+        let field =
+            (self.field_at(x, y)).filter(|f| matches!(f, Focus::AgentInput | Focus::AgentFind));
+        self.set_focus(field.unwrap_or(Focus::AgentInput));
+        if field.is_some() {
             self.click_field(x, y);
         }
         self.request_redraw();

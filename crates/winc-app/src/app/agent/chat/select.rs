@@ -150,6 +150,7 @@ impl App {
             view.scroll = (view.scroll + step.copysign(outside)).max(0.0);
             if outside < 0.0 {
                 view.follow = false;
+                view.release_find();
             }
         }
         if let (Some((anchor, _)), Some(head)) =
@@ -197,7 +198,7 @@ impl App {
     }
 
     /// 选中的字；没有选中时为 `None`。
-    fn agent_selected_text(&self) -> Option<String> {
+    pub(super) fn agent_selected_text(&self) -> Option<String> {
         let (a, b) = self.agent.view.sel?;
         if a == b {
             return None;

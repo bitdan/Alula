@@ -12,6 +12,7 @@ use crate::app::agent::hub::tests::{opened, says, start_two_turns};
 use crate::app::agent::tasks::Line;
 use crate::app::input::context_menu::MenuCommand;
 use crate::winc::Winc;
+use winc_i18n::t;
 
 fn lines(app: &mut App) -> Vec<Line> {
     app.refresh_agent_records();
@@ -320,8 +321,9 @@ fn a_row_can_be_renamed_and_taken_off_the_list() {
         backend: Backend::Claude,
         session: "b".into(),
     };
-    let remove = MenuCommand::AgentSession(SessionCommand::Remove);
+    let remove = MenuCommand::AgentSession(SessionCommand::Delete);
     app.run_agent_session_menu(remove, target);
+    app.press_alert_for_test(t!("agent-session-menu-remove"));
     assert_eq!(titles(app), ["修登录"]);
 
     // 停放着、闲着的也能移除，记录一起删掉。
@@ -334,8 +336,9 @@ fn a_row_can_be_renamed_and_taken_off_the_list() {
     winc.settle_for_test();
     let app = winc.app(a);
     assert_eq!(titles(app), ["停放的", "修登录"]);
-    let forget = MenuCommand::AgentTask(crate::app::agent::tasks::TaskCommand::Forget);
+    let forget = MenuCommand::AgentTask(crate::app::agent::tasks::TaskCommand::Delete);
     app.run_agent_task_menu(forget, id);
+    app.press_alert_for_test(t!("agent-session-menu-remove"));
     winc.settle_for_test();
     assert_eq!(titles(winc.app(a)), ["修登录"]);
     use_file_for_test(None);

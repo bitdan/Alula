@@ -86,6 +86,8 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
         MoreAction::Carry(Backend::Codex),
         MoreAction::CarrySummary(Backend::Codex),
         MoreAction::Fork,
+        MoreAction::Pin,
+        MoreAction::Delete,
     ];
     assert_eq!(chat.more_actions(), more);
     assert_eq!(chat.fresh().settings(), Settings::default());

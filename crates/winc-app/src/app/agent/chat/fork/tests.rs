@@ -237,7 +237,8 @@ fn session_keys_and_menus() {
     assert!(Saved::load().sessions[0].archived);
     app.open_agent_line(&crate::app::agent::tasks::Line::Archived(1, false));
     show(&mut app);
-    assert_eq!(keys(&app), ["R", "F", "A"]);
+    // 收藏过的归档以后仍能取消。
+    assert_eq!(keys(&app), ["P", "R", "F", "A"]);
     shoot_if_asked(&mut app, "agent-menu-archived");
     press(&mut app, "A");
     app.reset_session_page();
@@ -248,6 +249,55 @@ fn session_keys_and_menus() {
     show(&mut app);
     press(&mut app, "f");
     assert_eq!(app.agent.chat.pending_fork(), Some("original"));
+    saved::use_file_for_test(None);
+}
+
+#[test]
+fn every_backend_can_be_favorited_from_the_more_menu() {
+    use crate::app::agent::chat::handoff::MoreAction;
+    use crate::app::agent::tasks::Line;
+    let (_dir, mut app) = setup();
+    let pick = |app: &mut App| {
+        let chat = &app.agent.chat;
+        let at = (chat.more_actions().iter())
+            .position(|a| *a == MoreAction::Pin)
+            .unwrap();
+        let item = chat.more_items().swap_remove(at);
+        app.pick_more(at);
+        (item.label, item.disabled)
+    };
+    for backend in Backend::ALL {
+        let id = format!("fav-{}", backend.name());
+        let chat = &mut app.agent.chat;
+        chat.backend = backend;
+        chat.session = Some(id.clone());
+        // 还没有记录时点不了。
+        assert!(pick(&mut app).1);
+        saved::remember(&app.agent.chat, None);
+        assert_eq!(pick(&mut app), (t!("agent-session-pin").into(), false));
+        // 从文件重新读出来，和重启后一样。
+        let saved = |id: &str| (Saved::load().sessions.into_iter()).find(|r| r.session == id);
+        assert!(saved(&id).unwrap().pinned);
+
+        // 开着的和只有记录的行都带星标，排在最前面。
+        let row = app.agent.chat.row(None);
+        app.link.shared.agents.borrow_mut().overview.sessions = vec![row];
+        app.refresh_agent_records();
+        let lines = app.agent_session_lines();
+        assert!(matches!(&lines[..2], [Line::Pinned(1), Line::Live(l)] if l.pinned));
+        app.link
+            .shared
+            .agents
+            .borrow_mut()
+            .overview
+            .sessions
+            .clear();
+        let lines = app.agent_session_lines();
+        assert!(matches!(&lines[..2], [Line::Pinned(1), Line::Saved(s)] if s.record.pinned));
+
+        assert_eq!(pick(&mut app), (t!("agent-session-unpin").into(), false));
+        assert!(!saved(&id).unwrap().pinned);
+    }
     saved::use_file_for_test(None);
 }
 

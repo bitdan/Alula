@@ -656,6 +656,8 @@ impl App {
                 &self.agent.tasks.search,
             ),
         ];
+        let agent_find = (self.agent.view.find.as_ref())
+            .map(|f| (Focus::AgentFind, self.agent_chat_shown(), &f.field));
         let review = (self.agent.review.input.as_ref())
             .map(|input| (Focus::ReviewInput, self.review_input_shown(), &input.field));
 
@@ -667,6 +669,7 @@ impl App {
             .chain(terminal_find)
             .chain(tree_filter)
             .chain(panel)
+            .chain(agent_find)
             .chain(review)
             .find(|(_, shown, f)| *shown && f.view.area.contains(x, y))
             .map(|(focus, ..)| focus)
