@@ -37,6 +37,10 @@ jobs:
 
       - uses: actions/checkout@v7
 
+      # 安装脚本保留上游原文，打包时才换成 Alula 的名称；合并上游后替换表对不上时在这里就报错。
+      - name: Windows installer branding
+        run: node release/windows/brand.mjs release/out
+
       # 版本和组件见 rust-toolchain.toml。
       - name: Install Rust
         run: rustup toolchain install

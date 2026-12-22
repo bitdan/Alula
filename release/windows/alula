@@ -1,9 +1,0 @@
-#!/usr/bin/env sh
-# Starts alula from a shell. WSL finds this script through the Windows Path; alula receives the
-# distribution so that absolute paths given here resolve inside it. --launcher lets alula.exe start its
-# window in the background, so the command returns instead of waiting for alula to exit.
-dir="$(dirname "$(dirname "$(realpath "$0")")")"
-if [ -n "$WSL_DISTRO_NAME" ]; then
-    exec "$dir/alula.exe" --launcher --wsl "$WSL_DISTRO_NAME" "$@"
-fi
-exec "$dir/alula.exe" --launcher "$@"
