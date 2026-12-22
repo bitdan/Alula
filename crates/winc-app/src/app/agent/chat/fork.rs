@@ -133,7 +133,7 @@ impl App {
             id: r.session.clone(),
             title: title.clone(),
             settings: r.settings.as_deref().cloned(),
-            own_mode: false,
+            own_mode: r.own_mode,
             task: r.task.clone(),
         });
     }

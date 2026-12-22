@@ -260,7 +260,12 @@ impl App {
         if !self.agent.chat.models_fresh {
             self.agent.chat.load_cached_models();
         }
-        // 对话是空的：续上记下来的会话（见 `Restore`；没有时另起）。
+        let resume = self.take_restore();
+        self.start_agent_chat(resume.as_deref());
+    }
+
+    /// 对话是空的：取出要续上的会话（见 `Restore`），记录里的内容一起放回去；没有时另起。
+    pub(super) fn take_restore(&mut self) -> Option<String> {
         let restore = std::mem::replace(&mut self.agent.chat.restore, Restore::Nothing);
         let auto = matches!(restore, Restore::Latest);
         let resume = match restore {
@@ -268,6 +273,7 @@ impl App {
             Restore::Latest => self.latest_agent_record().map(|record| {
                 // 自动续上的工作树任务也能继续分叉。
                 self.agent.chat.restore_links(&record);
+                self.agent.chat.restore_mode(&record);
                 self.agent.chat.dir = record.dir.into();
                 self.agent.chat.task = record.task;
                 record.session
@@ -279,7 +285,7 @@ impl App {
             saved::opened(self.agent.chat.backend, id);
         }
         self.agent.chat.flow.auto_resume = auto && resume.is_some();
-        self.start_agent_chat(resume.as_deref());
+        resume
     }
 
     /// Agent 在哪个目录工作：打开的目录，没有时为当前目录。
