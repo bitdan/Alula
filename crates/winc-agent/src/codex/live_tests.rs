@@ -112,6 +112,17 @@ fn the_real_codex_renames_archives_forks_and_reverts() {
     );
     std::thread::sleep(Duration::from_secs(1));
     drop(fork);
+    // 从第一个问题处分叉：空的，照样打得开，读历史不报错。
+    let empty = Chat::fork(backend, dir, &set, &id, Some(&turns[0]), None, || {}).unwrap();
+    opened(&empty);
+    std::thread::sleep(Duration::from_secs(1));
+    while let Some(event) = empty.try_recv() {
+        assert!(
+            !matches!(event, Event::History(_) | Event::Hint(_)),
+            "{event:?}"
+        );
+    }
+    drop(empty);
     assert!(change(backend, &id, &Change::Archive(true), None).is_err());
 
     // 打开归档了的：自动取消归档。

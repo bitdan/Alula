@@ -259,10 +259,12 @@ pub(crate) enum TaskAction {
     Stop { id: u64 },
     /// 结束会话 `id` 的进程，对话留着（移除工作树之前）。
     Release { id: u64 },
-    /// 在开着工作树 `dir` 的窗口里和分支 `base` 比较；`since` 是什么时候点的。
+    /// 在开着工作树 `dir` 的窗口里和分支 `base` 比较，`snapshot` 时 `base` 是基准快照的提交号；
+    /// `since` 是什么时候点的。
     Compare {
         dir: PathBuf,
         base: String,
+        snapshot: bool,
         since: Instant,
     },
     /// 会话 `id` 改名；空的是改回第一个问题。
@@ -327,7 +329,24 @@ impl AgentHub {
     }
 }
 
+/// 通知里的标题最多显示多少个字。
+const NEWS_NAME_LIMIT: usize = 40;
+
 impl Session {
+    /// 通知里怎么称呼这段会话：和列表里一样的标题，压成一行、太长时截短；没有标题时是目录名。
+    fn news_name(&self) -> String {
+        let title = self.title().unwrap_or_default();
+        let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() {
+            return winc_editor::display_name(&self.dir).into_owned();
+        }
+        if line.chars().count() <= NEWS_NAME_LIMIT {
+            return line;
+        }
+        let short: String = line.chars().take(NEWS_NAME_LIMIT - 1).collect();
+        format!("{}…", short.trim_end())
+    }
+
     /// 状态从 `before` 变成了要用户知道的（等你处理、出错、答完了）时，要说的话。
     /// 追问不打扰用户。
     pub(crate) fn news_since(&self, before: TaskState) -> Option<(NoticeKind, String)> {
@@ -336,7 +355,7 @@ impl Session {
             return None;
         }
         let agent = self.backend.name();
-        let name = winc_editor::display_name(&self.dir);
+        let name = self.news_name();
         match now {
             TaskState::Asking => Some((
                 NoticeKind::Warning,
@@ -444,6 +463,8 @@ pub(crate) struct TasksView {
     pub(super) page: Page,
     /// 只有记录的会话。
     pub(super) records: super::chat::records::Records,
+    /// 正在移除的任务工作树。
+    removal: remove::Removal,
 }
 
 impl App {
@@ -850,6 +871,7 @@ mod delete;
 pub(super) mod list;
 mod menu;
 mod new;
+mod remove;
 mod setup;
 
 pub use delete::DeleteTarget;
@@ -858,6 +880,7 @@ pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
 pub(crate) use new::{Prep, Prepared, TaskInfo, branch_name, wake_session};
+pub(in crate::app) use remove::delete_tree_branch;
 #[cfg(test)]
 pub(in crate::app::agent) use setup::Step;
 pub(crate) use setup::{SetupAnswer, SetupState};

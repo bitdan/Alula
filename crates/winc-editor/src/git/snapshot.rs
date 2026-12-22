@@ -6,8 +6,11 @@ use winc_backend::fs;
 use winc_config::Json;
 use winc_i18n::t;
 
+mod discard;
 #[cfg(test)]
 mod tests;
+
+pub use discard::SnapshotBranch;
 
 /// 已算好的合并。检查完编辑器中未保存的文件后，交给 [`Git::apply_integration`]。
 #[derive(Debug)]
@@ -143,12 +146,20 @@ impl SnapshotCleanup {
     }
 
     fn rounds(&self) -> String {
-        format!("refs/winc/rounds/{}/", self.branch)
+        rounds(&self.branch)
     }
 
     fn backup(&self) -> String {
-        format!("refs/winc/snapshots/{}", self.branch)
+        backup(&self.branch)
     }
+}
+
+fn rounds(branch: &str) -> String {
+    format!("refs/winc/rounds/{branch}/")
+}
+
+fn backup(branch: &str) -> String {
+    format!("refs/winc/snapshots/{branch}")
 }
 
 /// 并入结果。文件均为绝对路径，冲突文件位于工作树中。
@@ -671,13 +682,7 @@ impl Git {
         {
             here.git(&["update-ref", "-d", &branch, &c.head])?;
         }
-        for name in here
-            .git(&["for-each-ref", "--format=%(refname)", &c.rounds()])?
-            .lines()
-        {
-            here.git(&["update-ref", "-d", name])?;
-        }
-        here.git(&["update-ref", "-d", &c.backup()])?;
+        here.delete_backups(&c.branch)?;
         c.done = true;
         Ok(())
     }
@@ -691,6 +696,18 @@ impl Snapshot {
 }
 
 impl Repo<'_> {
+    /// 删掉分支 `branch` 各轮冲突留的备份。
+    fn delete_backups(&self, branch: &str) -> Result<(), String> {
+        for name in self
+            .git(&["for-each-ref", "--format=%(refname)", &rounds(branch)])?
+            .lines()
+        {
+            self.git(&["update-ref", "-d", name])?;
+        }
+        self.git(&["update-ref", "-d", &backup(branch)])?;
+        Ok(())
+    }
+
     fn track_missing(&self, merged: &str) -> Result<(), String> {
         let tracked = self.git(&["ls-files", "-z"])?;
         let known: std::collections::HashSet<_> = tracked.split_terminator('\0').collect();

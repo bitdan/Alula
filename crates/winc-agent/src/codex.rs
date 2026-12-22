@@ -19,7 +19,7 @@
 //!
 //! 计划：`turn/plan/updated` 通知每次给出完整的计划。历史会话：`thread/list`（按工作目录筛）列出，
 //! 分叉用 `thread/fork`，返回新编号和已有各轮，后续只续上新编号。
-//! 续上时用 `thread/resume` 代替 `thread/start`，答复里的 `thread.turns` 是已有的消息。
+//! 续上时用 `thread/resume` 代替 `thread/start`。已有的各轮用 `thread/turns/list` 分页读，见 [`turns`]。
 //!
 //! 设置：启动时请求 `model/list` 列出模型（各自支持的思考强度）；选了模型、思考强度、权限模式时
 //! 每次 `turn/start` 都带上（`model`、`effort`、`approvalPolicy`、`sandboxPolicy`），没选的项用
@@ -43,6 +43,7 @@ mod history;
 mod limits;
 mod manage;
 mod revert;
+mod turns;
 
 #[cfg(test)]
 use crate::chat::ApprovalKind;
@@ -58,6 +59,10 @@ enum Pending {
     SideConfig(Json),
     ThreadStart,
     Fork(String),
+    /// 一页已有的各轮，见 [`turns`]。
+    Turns,
+    /// 不支持分页时一次读全部。
+    AllTurns,
     TurnStart(Vec<Input>),
     Review,
     Compact,
@@ -152,6 +157,9 @@ pub(crate) struct Session {
     next_id: u64,
     pending: HashMap<u64, Pending>,
     thread: Option<String>,
+    /// 续上或分叉的请求发出了，答复到了要分页读历史。
+    paged: bool,
+    loading: Option<Box<turns::Loading>>,
     turn: Option<String>,
     /// 正在审查的那一轮。审查时服务端还会开一轮内层的，只通知它开始，结束只通知外层这一轮。
     review_turn: Option<String>,
@@ -401,6 +409,9 @@ impl Session {
         let Some(message) = Json::parse(line) else {
             return out;
         };
+        if self.hold(&message, line) {
+            return out;
+        }
         let method = message.get("method").and_then(Json::as_str);
         let id = message.get("id");
         let params = message.get("params").unwrap_or(&Json::Null);
@@ -415,6 +426,9 @@ impl Session {
 
     fn response(&mut self, id: &Json, message: &Json, out: &mut Handled) {
         let Some(kind) = (id.as_number()).and_then(|n| self.pending.remove(&(n as u64))) else {
+            return;
+        };
+        let Some(kind) = self.load_turns(id, kind, message, out) else {
             return;
         };
         if let Some(error) = message.get("error") {
@@ -650,6 +664,8 @@ impl Session {
                 out.events.push(Event::Sessions(list));
             }
             Pending::Initialize
+            | Pending::Turns
+            | Pending::AllTurns
             | Pending::Steer(_)
             | Pending::Compact
             | Pending::Account

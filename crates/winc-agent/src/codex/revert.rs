@@ -113,10 +113,10 @@ mod tests {
     #[test]
     fn a_fork_can_stop_before_a_turn() {
         for (before, expected) in [
-            (None, r#"{"threadId":"t","cwd":"w"}"#),
+            (None, r#"{"threadId":"t","cwd":"w","excludeTurns":true}"#),
             (
                 Some("a"),
-                r#"{"threadId":"t","cwd":"w","beforeTurnId":"a"}"#,
+                r#"{"threadId":"t","cwd":"w","beforeTurnId":"a","excludeTurns":true}"#,
             ),
         ] {
             let sent = Session::default().fork(Path::new("w"), "t", before);

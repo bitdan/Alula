@@ -563,6 +563,9 @@ impl App {
     ///
     /// 没有窗口时（测试中）直接移除，已合并的分支一起删。
     pub(super) fn confirm_remove_worktree(&mut self, remove: RemoveCheck) {
+        if self.confirm_remove_agent_tree(&remove.path, remove.check) {
+            return;
+        }
         let RemoveCheck {
             path,
             branch,
@@ -660,6 +663,7 @@ impl App {
             return;
         }
         let target = self.git_path_arg(path);
+        let snapshot = self.take_agent_tree_branch();
         let what = t!("git-op-remove-worktree", name = name.as_str());
         self.git_operate_then(what, move |git, root| {
             git.operate(
@@ -667,6 +671,10 @@ impl App {
                 &["worktree", "remove", "--force", "--end-of-options", &target],
             )
             .map_err(|e| t!("git-worktree-remove-record-failed", error = e))?;
+            if let Some(branch) = snapshot {
+                let deleted = crate::app::agent::tasks::delete_tree_branch(git, root, &branch);
+                return deleted.map(|summary| (summary, Then::Refresh));
+            }
             let Some(branch) = branch else {
                 return Ok((String::new(), Then::Refresh));
             };

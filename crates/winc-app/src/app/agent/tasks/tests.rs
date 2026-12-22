@@ -60,6 +60,42 @@ fn the_state_follows_the_session_and_news_is_told_once() {
 }
 
 #[test]
+fn news_names_the_session_like_the_list_does() {
+    let mut session = Session::default();
+    session.dir = PathBuf::from("F:/work/fix-login-alt2");
+    let agent = session.backend.name();
+    // 等你处理、出错、答完三种都用同一个名字。
+    let news = |s: &mut Session| {
+        s.apply(Event::TurnStarted);
+        s.apply(command_approval());
+        let asks = s.news_since(TaskState::Running).unwrap().1;
+        s.approvals.clear();
+        s.apply(done(Some("503")));
+        let failed = s.news_since(TaskState::Running).unwrap().1;
+        s.apply(Event::TurnStarted);
+        s.apply(done(None));
+        let finished = s.news_since(TaskState::Running).unwrap().1;
+        [asks, failed, finished]
+    };
+    let named = |name: &str| {
+        [
+            t!("agent-chat-parked-asks", agent = agent, name = name),
+            t!("agent-chat-parked-failed", agent = agent, name = name),
+            t!("agent-chat-parked-done", agent = agent, name = name),
+        ]
+    };
+    assert_eq!(news(&mut session), named("fix-login-alt2"), "没有标题");
+    session.push_for_test(EntryKind::User, "修复 登录\n还有别的");
+    assert_eq!(news(&mut session), named("修复 登录"));
+    session.rename("登录任务");
+    assert_eq!(news(&mut session), named("登录任务"), "用户改的名字优先");
+    session.name = Some(format!("第一行\n  {}", "长".repeat(60)));
+    let short = format!("第一行 {}…", "长".repeat(35));
+    assert_eq!(short.chars().count(), NEWS_NAME_LIMIT);
+    assert_eq!(news(&mut session), named(&short));
+}
+
+#[test]
 fn a_session_with_only_startup_notes_is_not_listed() {
     let mut session = Session::default();
     assert!(session.task_row(None).is_none());

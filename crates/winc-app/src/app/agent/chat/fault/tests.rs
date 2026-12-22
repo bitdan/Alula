@@ -5,6 +5,7 @@ use super::*;
 use crate::app::agent::AgentHover;
 use crate::app::agent::chat::Strip;
 use crate::app::snapshot::{blank_app, shoot_if_asked};
+use winc_agent::chat::Past;
 
 const CLAUDE_LOGIN: &str = "Not logged in · Please run /login";
 const CODEX_QUOTA: &str = "Quota exceeded. Check your plan and billing details.";
@@ -434,6 +435,46 @@ fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
     // 照样能提问：真的失败了再按那次的错误说。
     ask(&mut app.agent.chat, "改一下登录");
     assert!(app.agent.chat.fault().is_none());
+}
+
+/// 历史分页读，没登录的答复先到：卡片留着，历史照样接上。
+#[test]
+fn the_login_card_stays_when_the_history_arrives_after_it() {
+    for resumed in [false, true] {
+        let mut chat = Session {
+            backend: Backend::Codex,
+            ..Session::default()
+        };
+        chat.flow.opening = true;
+        if resumed {
+            chat.flow.resume = Some("s1".into());
+            chat.flow.restore_history = true;
+        }
+        chat.apply(Event::SignedOut);
+        assert!(chat.flow.opening, "还在打开");
+        for event in [
+            Event::Ready {
+                model: "gpt".into(),
+            },
+            Event::Session("s1".into()),
+            Event::CanRevert,
+            Event::History(vec![
+                Past::Turn("a".into()),
+                Past::User("改登录".into()),
+                Past::Assistant("改好了".into()),
+            ]),
+        ] {
+            chat.apply(event);
+        }
+        let fault = chat.fault().unwrap();
+        assert_eq!(fault.cause, Some(Cause::SignIn));
+        assert!(chat.fault_text(fault).1.contains("codex login"));
+        assert_eq!(chat.entries[0].text, "改登录");
+        assert_eq!(chat.entries[0].turn.as_deref(), Some("a"));
+        assert_eq!(chat.entries[1].text, "改好了");
+        assert!(!chat.flow.opening && !chat.flow.failed);
+        assert_eq!(chat.session.as_deref(), Some("s1"));
+    }
 }
 
 #[test]

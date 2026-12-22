@@ -327,14 +327,24 @@ impl Winc {
                     None => {}
                 }
             }
-            TaskAction::Compare { dir, base, since } => {
+            TaskAction::Compare {
+                dir,
+                base,
+                snapshot,
+                since,
+            } => {
                 let mut windows = self.windows.iter_mut();
                 let slot = windows.find(|slot| slot.app.can_compare_agent_task(&dir));
                 match slot {
-                    Some(slot) => slot.app.compare_agent_task(base),
+                    Some(slot) => slot.app.compare_agent_task(base, snapshot),
                     // 窗口还没建好，或者还没读好 Git 状态：下次再做，太久了就算了。
                     None if since.elapsed() < COMPARE_WAIT => {
-                        let action = TaskAction::Compare { dir, base, since };
+                        let action = TaskAction::Compare {
+                            dir,
+                            base,
+                            snapshot,
+                            since,
+                        };
                         self.shared.agents.borrow_mut().push_action(action);
                     }
                     None => {}

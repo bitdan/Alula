@@ -41,7 +41,13 @@ impl Session {
         self.send_open(thread, params, fork)
     }
 
-    fn send_open(&mut self, thread: &str, params: Json, fork: bool) -> String {
+    /// 发出续上或分叉的请求。答复里不要各轮，另外分页读（见 [`super::turns`]）；重发时也一样，前一次
+    /// 出错的答复已经把 `paged` 清掉了。
+    fn send_open(&mut self, thread: &str, mut params: Json, fork: bool) -> String {
+        self.paged = true;
+        if let Json::Object(params) = &mut params {
+            params.insert("excludeTurns".into(), Json::Bool(true));
+        }
         if fork {
             self.request("thread/fork", params, Pending::Fork(thread.to_owned()))
         } else {
@@ -167,7 +173,7 @@ mod tests {
         s.opening(Path::new("F:/w"), Some("t"));
         assert!(s.rename("早了").is_none(), "会话还没建立");
         let out = s.handle(
-            r#"{"id":2,"result":{"thread":{"id":"t","name":" 修登录 \n第二行"},"model":"m"}}"#,
+            r#"{"id":2,"result":{"thread":{"id":"t","name":" 修登录 \n第二行","turns":[{}]},"model":"m"}}"#,
         );
         assert!(out.events.contains(&Event::SessionTitle("修登录".into())));
 
@@ -238,7 +244,7 @@ mod tests {
     #[test]
     fn forking_an_archived_session_archives_it_again() {
         for reply in [
-            r#""result":{"thread":{"id":"child"},"model":"m"}"#,
+            r#""result":{"thread":{"id":"child","turns":[{}]},"model":"m"}"#,
             r#""error":{"message":"no"}"#,
         ] {
             let mut s = Session::default();
