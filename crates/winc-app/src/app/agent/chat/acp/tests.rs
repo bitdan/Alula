@@ -33,7 +33,13 @@ fn login_card_preserves_queue_resume_and_unsent_draft() {
     assert!(!has(ChatHit::FreshSession));
     assert!(!has(ChatHit::Menu(MenuKind::Model)));
     assert!(!has(ChatHit::Menu(MenuKind::Mode)));
-    assert_eq!(LOGIN, b"agy login");
+    let command = |backend| login_command(backend, None);
+    assert_eq!(command(Backend::Antigravity), "agy login");
+    assert_eq!(command(Backend::Claude), "claude auth login");
+    assert_eq!(command(Backend::Codex), "codex login");
+    let custom = |path: &str| login_command(Backend::Codex, Some(path.as_ref()));
+    assert_eq!(custom("D:/bin/codex.cmd"), "D:/bin/codex.cmd login");
+    assert_eq!(custom("D:/my bin/codex.cmd"), "codex login");
     app.press_agent_chat(ChatHit::RetryOpen);
     assert_eq!(app.agent.view.input.text(), "草稿");
     assert_eq!(app.agent.chat.flow.waiting[0].shown, "原来的问题");

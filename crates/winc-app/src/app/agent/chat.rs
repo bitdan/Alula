@@ -15,6 +15,7 @@ mod activity;
 mod add;
 mod attach;
 mod context;
+pub(crate) mod fault;
 pub(crate) mod find;
 mod flow;
 pub(crate) mod fold;
@@ -211,6 +212,8 @@ pub(crate) enum ChatHit {
     ContextGroup(usize),
     /// 压缩当前会话。
     Compact,
+    /// 出错诊断卡片上的，见 `fault`。
+    Fault(fault::FaultHit),
 }
 
 impl App {
@@ -430,6 +433,7 @@ impl App {
             ChatHit::MenuBody => {}
             ChatHit::ContextGroup(index) => self.toggle_context_group(index),
             ChatHit::Compact => self.compact_agent_chat(),
+            ChatHit::Fault(hit) => self.press_agent_fault(hit),
             ChatHit::SubPick(index) => self.pick_agent_submenu(index),
             ChatHit::Send if self.agent.chat.busy() => self.stop_agent(),
             ChatHit::Send | ChatHit::Queue => self.send_agent_input(false),
@@ -667,7 +671,10 @@ impl App {
         match self.agent.chat.launch(wake, program, resume) {
             Ok(()) => true,
             Err(message) => {
-                self.notify(NoticeKind::Error, message);
+                // 面板开着时卡片已经说了。
+                if !self.agent_chat_shown() {
+                    self.notify(NoticeKind::Error, message);
+                }
                 false
             }
         }
@@ -873,7 +880,8 @@ impl ChatHit {
     fn on_card(self) -> bool {
         matches!(
             self,
-            ChatHit::Approve(_)
+            ChatHit::Fault(_)
+                | ChatHit::Approve(_)
                 | ChatHit::Choose(_)
                 | ChatHit::ConfirmChoice
                 | ChatHit::SkipQuestion

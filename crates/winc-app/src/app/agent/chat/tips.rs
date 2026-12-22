@@ -27,6 +27,11 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
             | ChatHit::CopyAnswer(_)
             | ChatHit::TurnDiff
             | ChatHit::StepChange(_)
+            | ChatHit::Login
+            | ChatHit::RetryOpen
+            | ChatHit::FreshSession
+            | ChatHit::AutoResume
+            | ChatHit::Fault(_)
     )
 }
 
@@ -61,7 +66,7 @@ impl App {
             ChatHit::TurnDiff => t!("agent-turn-tip-open").to_owned(),
             ChatHit::StepChange(true) => t!("agent-turn-tip-next").to_owned(),
             ChatHit::StepChange(false) => t!("agent-turn-tip-previous").to_owned(),
-            _ => return None,
+            _ => return Some((rect, chat.fault_tip(hit)?)),
         };
         Some((rect, text))
     }

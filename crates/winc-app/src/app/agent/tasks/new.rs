@@ -358,6 +358,7 @@ impl Session {
                 self.flow.opening = backend.supports(Capability::WaitForReady);
                 self.flow.failed = false;
                 self.login_required = false;
+                self.fault_launched();
                 self.chat = Some(chat);
                 self.links.stopped = false;
                 Ok(())
@@ -366,6 +367,7 @@ impl Session {
                 self.flow.failed = backend.supports(Capability::WaitForReady);
                 let message = self.open_error(crate::app::agent::oneshot::start_error(backend, &e));
                 self.push(EntryKind::Error, message.clone());
+                self.start_fault(&e);
                 Err(message)
             }
         }

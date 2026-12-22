@@ -1,5 +1,6 @@
 //! ACP v1：每行一条 JSON-RPC 消息，双向请求的编号互不干扰。
 
+mod held;
 mod history;
 pub(crate) mod lines;
 mod options;
@@ -58,7 +59,7 @@ struct Turn {
     cancelling: bool,
     thinking: bool,
     message: Option<String>,
-    prefix: String,
+    held: held::Held,
     failed: bool,
     /// 这一轮是压缩：成功时没有任何回答，出现的文字就是失败原因。
     compacting: Option<String>,
@@ -194,6 +195,13 @@ impl Session {
                 return;
             }
             let reason = text(error, "message").to_owned();
+            if matches!(
+                pending,
+                Pending::Initialize | Pending::Open | Pending::Fork(_)
+            ) {
+                let cause = crate::failure::antigravity(&reason);
+                out.events.extend(cause.map(Event::Cause));
+            }
             match pending {
                 Pending::Initialize | Pending::Open | Pending::Fork(_) => {
                     out.events.push(Event::OpenFailed(reason))
@@ -252,6 +260,13 @@ impl Session {
                 error = error.or_else(|| Some(text.into()));
             }
         }
+        if reason != "cancelled"
+            && let Some(said) = turn.held.error()
+        {
+            turn.failed = true;
+            error = error.or(Some(said));
+        }
+        out.events.extend(turn.held.release().map(Event::Text));
         let compacted = compacting && error.is_none();
         let status = match reason {
             "cancelled" => "interrupted",
@@ -264,6 +279,8 @@ impl Session {
         }
         // 打断压缩时已经收到的文字不算出错。
         let error = error.filter(|_| status != "interrupted");
+        let cause = error.as_deref().and_then(crate::failure::antigravity);
+        out.events.extend(cause.map(Event::Cause));
         out.events.push(Event::TurnDone {
             status: status.into(),
             error,

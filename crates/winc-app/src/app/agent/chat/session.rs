@@ -12,6 +12,7 @@ use winc_agent::chat::{
     Access, Approval, Backend, Chat, Decision, Event, ModelInfo, PlanStep, Remember, Settings,
 };
 use winc_agent::commands::SlashCommand;
+use winc_agent::failure::redact;
 use winc_i18n::t;
 
 use super::panel::Draft;
@@ -60,6 +61,8 @@ pub(crate) struct Session {
     /// 正在准备工作树。
     pub(in crate::app::agent) prep: Option<crate::app::agent::tasks::Prep>,
     pub flow: flow::Flow,
+    /// 出错诊断卡片，见 `fault`。
+    pub(in crate::app::agent) faults: super::fault::Faults,
     pub login_required: bool,
     pub(super) options: winc_agent::chat::SessionOptions,
     pub(super) agent_title: Option<String>,
@@ -137,6 +140,7 @@ impl Default for Session {
             side: false,
             prep: None,
             flow: flow::Flow::default(),
+            faults: Default::default(),
             login_required: false,
             options: Default::default(),
             agent_title: None,
@@ -326,6 +330,7 @@ impl Session {
     /// 处理 Agent 的一个事件，返回要窗口做的事。
     pub(in crate::app::agent) fn apply(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = Vec::new();
+        let fault = self.note_fault(&event);
         self.worker_event(&event);
         self.touched = Some(Instant::now());
         match &event {
@@ -366,6 +371,8 @@ impl Session {
             self.thought();
         }
         match event {
+            // `note_fault` 记下了，属于下一个事件。
+            Event::Cause(_) => {}
             Event::Context(usage) => self.context = Some(usage),
             Event::TurnUsage(usage) => self.flow.tokens = Some(usage),
             Event::Quota(limits) => crate::app::agent::quota::record(self.backend, limits),
@@ -408,7 +415,7 @@ impl Session {
                 }
                 self.flow.failed = true;
                 let message = if let Event::OpenFailed(error) = event {
-                    t!("agent-chat-open-failed", error = error)
+                    t!("agent-chat-open-failed", error = redact(&error))
                 } else {
                     t!("agent-side-windows-sandbox").to_owned()
                 };
@@ -533,10 +540,14 @@ impl Session {
                         self.push(EntryKind::Error, t!("agent-chat-failed"))
                     }
                     ("interrupted", _) => self.push(EntryKind::Note, t!("agent-chat-interrupted")),
-                    (_, Some(error)) => self.push(
-                        EntryKind::Error,
-                        t!("agent-chat-turn-failed", error = error),
-                    ),
+                    (_, Some(error)) => {
+                        let error = redact(&error);
+                        // Codex 出错时先说一遍，这一轮结束再说一遍。
+                        if !self.fault_said(&error) {
+                            let message = t!("agent-chat-turn-failed", error = error);
+                            self.push(EntryKind::Error, message);
+                        }
+                    }
                     _ => {}
                 }
                 // 标题和最后用过的时刻。
@@ -546,14 +557,14 @@ impl Session {
             }
             Event::Retrying(error) => {
                 let agent = self.backend.name();
-                let message = t!("agent-chat-retrying", agent = agent, error = error);
+                let message = t!("agent-chat-retrying", agent = agent, error = redact(&error));
                 effects.push(Effect::Flash(message));
             }
             Event::Error(error) => {
                 let message = t!(
                     "agent-chat-error",
                     agent = self.backend.name(),
-                    error = error
+                    error = redact(&error)
                 );
                 self.push(EntryKind::Error, self.open_error(message));
             }
@@ -639,7 +650,11 @@ impl Session {
                 let agent = self.backend.name();
                 self.stop();
                 let note = match error {
-                    Some(error) => t!("agent-chat-exited-with", agent = agent, error = error),
+                    Some(error) => t!(
+                        "agent-chat-exited-with",
+                        agent = agent,
+                        error = redact(&error)
+                    ),
                     None => t!("agent-chat-exited", agent = agent),
                 };
                 if self.pending_fork().is_some() {
@@ -656,6 +671,9 @@ impl Session {
             && b.text.is_empty()
         {
             self.entries.pop();
+        }
+        if let Some(fault) = fault {
+            self.raise_fault(fault);
         }
         if self.side {
             // 追问不留记录，也不动用户选的各项。

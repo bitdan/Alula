@@ -7,7 +7,7 @@ use super::{EntryKind, Session};
 use crate::app::{App, Focus};
 
 /// 入队时固定选区、路径和图片，发出时活动文档可能已经变了。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Submission {
     pub(super) shown: String,
     pub(super) input: Vec<Input>,
@@ -190,6 +190,7 @@ impl Session {
         self.cancel_carry(t!("agent-chat-carry-stale-session"));
         self.links = Default::default();
         self.flow = Flow::default();
+        self.reset_faults();
         self.reset_session_options();
         self.changes.clear();
         self.plan.clear();
@@ -292,6 +293,7 @@ impl Session {
             self.cancel_carry(t!("agent-chat-carry-stale-asked"));
         }
         self.links.stopped = false;
+        self.fault_asked(&submission);
         self.begin_worker();
         self.flow.begin_turn();
         let report = super::lead::report::body(&submission.input).map(str::to_owned);

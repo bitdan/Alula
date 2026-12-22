@@ -5,18 +5,29 @@ use super::{
     options::{MenuItem, mode_text},
 };
 use crate::app::App;
-use winc_agent::chat::{Capability, Choice, FULL_AUTO, Input, SessionOptions, Settings};
+use winc_agent::chat::{Backend, Capability, Choice, FULL_AUTO, Input, SessionOptions, Settings};
 use winc_i18n::t;
 
-const LOGIN: &[u8] = b"agy login";
+/// 登录 `backend` 的命令。设置里指定了程序时用它；路径里有空格时各种终端的写法不一样，只写程序名。
+fn login_command(backend: Backend, program: Option<&std::path::Path>) -> String {
+    let (name, login) = match backend {
+        Backend::Claude => ("claude", "auth login"),
+        Backend::Codex => ("codex", "login"),
+        Backend::Antigravity => ("agy", "login"),
+    };
+    let program = (program.and_then(std::path::Path::to_str))
+        .filter(|p| !p.contains(char::is_whitespace))
+        .unwrap_or(name);
+    format!("{program} {login}")
+}
 
 impl App {
     pub(super) fn prefill_agent_login(&mut self) {
-        if self.agent.chat.login_required {
-            // 只在新标签里预填，不向已有程序输入，也不附加回车。
-            self.terminal.pending_input = Some(LOGIN.to_vec());
-            self.new_terminal_tab();
-        }
+        let backend = self.agent.chat.backend;
+        let command = login_command(backend, self.agent_program(backend).as_deref());
+        // 只在新标签里预填，不向已有程序输入，也不附加回车。
+        self.terminal.pending_input = Some(command.into_bytes());
+        self.new_terminal_tab();
     }
 }
 

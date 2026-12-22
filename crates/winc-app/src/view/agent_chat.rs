@@ -30,6 +30,7 @@ const INPUT_ROWS: f32 = 12.0;
 const BUTTON_H: f32 = 22.0;
 
 mod context;
+mod fault;
 mod find;
 mod markdown;
 mod side;
@@ -229,6 +230,9 @@ fn rows_width(frame: &mut Frame<'_>, rows: &[Row], max: f32) -> f32 {
 
 /// 一段排好的行：提问和回答按 Markdown，过程说明和出错是纯文字，差异按代码。
 fn layout_entry(app: &App, frame: &mut Frame<'_>, entry: &Entry, width: f32) -> Vec<Row> {
+    if app.agent.chat.fault_hides(entry.revision) {
+        return Vec::new();
+    }
     let sizes = Sizes {
         text: app.fonts.ui,
         small: app.fonts.ui_small,
@@ -509,6 +513,8 @@ fn draw_actions(
     if !chat.questions.is_empty() || !chat.approvals.is_empty() {
         return bottom;
     }
+    // 准备工作树的说明优先；出错诊断卡片已经带上了登录、重试和额度那几行的按钮。
+    let fault = chat.fault().filter(|_| chat.setup_state().is_none());
     let steer = chat.backend.supports(winc_agent::chat::Capability::Steer);
     let mut row = |title: &str, buttons: &[(&str, ChatHit, bool)]| {
         if bottom < area.y + BAR + BUTTON_H {
@@ -551,6 +557,7 @@ fn draw_actions(
                 ],
             ),
         }
+    } else if fault.is_some() {
     } else if chat.login_required {
         row(
             "",
@@ -604,7 +611,10 @@ fn draw_actions(
         }
         row(&text, &buttons);
     }
-    bottom
+    match fault {
+        Some(fault) => fault::draw(app, frame, fault, (area, bottom), hits),
+        None => bottom,
+    }
 }
 
 /// 顶栏：会话的标题（名字或第一个问题），点了改名；右边是搜索、找会话、新会话和「更多」。
