@@ -28,6 +28,8 @@ pub enum Capability {
     CarryTarget,
     /// 从会话动态取得选项。
     SessionOptions,
+    /// 会话的名字和归档能告诉 Agent，见 [`crate::sessions::change`]。
+    SyncSession,
     /// 有正式的办法永久删除一段会话，见 [`crate::sessions::delete`]。
     DeleteSession,
 }
@@ -41,7 +43,7 @@ impl Backend {
             Steer | Review => true,
             WaitForReady | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
             // Claude 的 `claude rm` 保留对话，agy 的 ACP 没有删除，两家都只能从列表里移除。
-            ConfiguredMode | DeleteSession => self == Self::Codex,
+            ConfiguredMode | DeleteSession | SyncSession => self == Self::Codex,
             // Claude 的计划停在轮次中间等批准，走审批卡片。
             Proposal => matches!(self, Self::Codex | Self::Antigravity),
             Compact => true,

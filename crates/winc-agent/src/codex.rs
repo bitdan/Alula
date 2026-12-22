@@ -41,6 +41,7 @@ mod elicitation;
 mod hints;
 mod history;
 mod limits;
+mod manage;
 
 #[cfg(test)]
 use crate::chat::ApprovalKind;
@@ -63,6 +64,13 @@ enum Pending {
     Models,
     Skills,
     Account,
+    /// 取消归档后重发的请求，和原来的错误。
+    Unarchive(manage::Reopen, String),
+    Name(String),
+    /// 改了没开着的会话。
+    Change {
+        unarchive: bool,
+    },
     Sessions,
     Delete,
     Other,
@@ -149,6 +157,12 @@ pub(crate) struct Session {
     asked_async: Vec<String>,
     /// 会话用的模型（`thread/start` 的回复）：协作模式要带上模型名。
     model: Option<String>,
+    /// 正在续上或分叉的会话，见 [`manage`]。
+    reopen: Option<manage::Reopen>,
+    /// 分叉完要归档回去的原会话。
+    rearchive: Option<String>,
+    /// 改名发出去了、还没收到通知的名字。
+    naming: Vec<String>,
     /// 这一轮用掉的 token。
     tokens: crate::chat::CodexTurn,
 }
@@ -217,11 +231,7 @@ impl Session {
         let thread = match resume {
             Some(id) => {
                 let params = Json::object([("threadId", Json::String(id.to_owned())), cwd]);
-                if fork {
-                    self.request("thread/fork", params, Pending::Fork(id.to_owned()))
-                } else {
-                    self.request("thread/resume", params, Pending::ThreadStart)
-                }
+                self.open_thread(id, params, fork)
             }
             None => {
                 let ephemeral = ephemeral.then_some(("ephemeral", Json::Bool(true)));
@@ -391,7 +401,23 @@ impl Session {
             }
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
             let cause = crate::failure::codex(error);
+            if matches!(kind, Pending::ThreadStart | Pending::Fork(_))
+                && self.unarchive_to_open(text, out)
+            {
+                return;
+            }
+            if matches!(kind, Pending::Fork(_)) {
+                self.archive_again(out);
+            }
             let event = match kind {
+                Pending::Unarchive(_, original) => Event::OpenFailed(original),
+                Pending::Name(name) => {
+                    self.rename_failed(&name);
+                    Event::RenameFailed(text.to_owned())
+                }
+                Pending::Change { unarchive: true } if manage::was_not_archived(text) => {
+                    Event::SessionChanged
+                }
                 Pending::Initialize
                 | Pending::SideConfig(_)
                 | Pending::ThreadStart
@@ -425,6 +451,8 @@ impl Session {
             }
             Pending::Account if account::signed_out(result) => out.events.push(Event::SignedOut),
             Pending::Delete => out.events.push(Event::SessionDeleted),
+            Pending::Unarchive(reopen, _) => self.unarchived(reopen, out),
+            Pending::Change { .. } => out.events.push(Event::SessionChanged),
             Pending::Models => {
                 let models = result.get("data").and_then(Json::as_array).unwrap_or(&[]);
                 let models: Vec<ModelInfo> = models
@@ -476,6 +504,7 @@ impl Session {
                     .push(self.request("thread/start", params, Pending::ThreadStart));
             }
             Pending::ThreadStart | Pending::Fork(_) => {
+                self.archive_again(out);
                 if let Pending::Fork(source) = &kind
                     && result
                         .get("thread")
@@ -519,6 +548,10 @@ impl Session {
                 });
                 if let Some(thread) = &self.thread {
                     out.events.push(Event::Session(thread.clone()));
+                }
+                let thread = result.get("thread");
+                if let Some(name) = manage::name(thread.and_then(|t| t.get("name"))) {
+                    out.events.push(Event::SessionTitle(name));
                 }
                 if let Some(effort) = result.get("reasoningEffort").and_then(Json::as_str) {
                     out.events.push(Event::Effort(effort.to_owned()));
@@ -590,6 +623,7 @@ impl Session {
             | Pending::Steer(_)
             | Pending::Compact
             | Pending::Account
+            | Pending::Name(_)
             | Pending::Other => {}
         }
     }
@@ -612,6 +646,7 @@ impl Session {
             | "deprecationNotice"
             | "model/rerouted"
             | "mcpServer/startupStatus/updated" => self.hint(method, params, out),
+            "thread/name/updated" => self.name_updated(params, out),
             "thread/compacted" => self.compacted(params, out),
             "account/rateLimits/updated" => self.rate_limits(params, out),
             "thread/tokenUsage/updated" if self.thread.is_some() && text("threadId").is_some() => {
@@ -1009,6 +1044,16 @@ impl Protocol for Session {
         let mut out = self.handshake();
         out.push(self.delete_thread(id));
         out
+    }
+
+    fn changing(&mut self, id: &str, change: &crate::sessions::Change) -> Vec<String> {
+        let mut out = self.handshake();
+        out.push(self.change_thread(id, change));
+        out
+    }
+
+    fn rename(&mut self, name: &str) -> Option<String> {
+        self.rename_thread(name)
     }
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {

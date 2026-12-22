@@ -22,7 +22,7 @@ use super::{AgentRun, Asking, Entry, EntryKind, activity, approval_text, flow, t
 const NAME_LIMIT: usize = 100;
 
 /// 用户起的名字：只要第一行，去掉两头的空白；空的是 `None`。
-pub(super) fn clean_name(name: &str) -> Option<String> {
+pub(in crate::app::agent) fn clean_name(name: &str) -> Option<String> {
     let line = name.trim().lines().next().unwrap_or_default().trim();
     let name: String = line.chars().take(NAME_LIMIT).collect();
     Some(name).filter(|n| !n.is_empty())
@@ -48,6 +48,8 @@ pub(crate) struct Session {
     pub(in crate::app::agent) restore: Restore,
     /// 用户起的名字，比第一个问题优先。
     pub(in crate::app::agent) name: Option<String>,
+    /// 改了名还没告诉 Agent，见 `sync`。
+    pub(in crate::app::agent) name_unsent: bool,
     /// 记录里的标题：续上的对话还没读回来时显示它。
     pub(in crate::app::agent) saved_title: Option<String>,
     /// 一轮结束或出错以后用户还没看过：`Some(true)` 是出错，`Some(false)` 是答完了。见 `tasks`。
@@ -133,6 +135,7 @@ impl Default for Session {
             idle_since: None,
             restore: Restore::Latest,
             name: None,
+            name_unsent: false,
             saved_title: None,
             unseen: None,
             touched: None,
@@ -190,6 +193,8 @@ pub(crate) enum Restore {
 pub(crate) enum Effect {
     /// 在状态栏说一句。
     Flash(String),
+    /// 提醒用户有件事没做成；没有窗口在看时也要说。
+    Warn(String),
     /// 对话接上了历史：滚到最底下。
     Follow,
     /// 改动列表变了：「全部丢弃」要重新确认。
@@ -230,9 +235,22 @@ impl Session {
     /// 用户改名；空的是改回第一个问题。有记录时一起改。
     pub(crate) fn rename(&mut self, name: &str) {
         self.name = clean_name(name);
+        self.name_unsent = true;
         // 选了历史会话、还没启动 Agent 时也改它的记录。
         if let Some(id) = self.record_id() {
             super::saved::rename(self.backend, id, self.name.clone());
+        }
+    }
+
+    /// Agent 给了标题。它只当默认标题，用户起的名字优先；和用户起的一样时是我们告诉它的，不记，
+    /// 免得用户去掉名字以后又显示它。
+    fn titled(&mut self, title: String) {
+        if self.name.is_some() && self.name == clean_name(&title) {
+            return;
+        }
+        self.agent_title = Some(title);
+        if let (Some(id), Some(title)) = (self.record_id(), self.default_title()) {
+            super::saved::edit(self.backend, id, |r| r.title = title);
         }
     }
 
@@ -380,7 +398,12 @@ impl Session {
                 self.install_options(*options);
                 effects.push(Effect::ModelsChanged);
             }
-            Event::SessionTitle(title) => self.agent_title = Some(title),
+            Event::SessionTitle(title) => self.titled(title),
+            Event::RenameFailed(error) => effects.push(Effect::Warn(t!(
+                "agent-session-rename-local",
+                agent = self.backend.name(),
+                error = redact(&error)
+            ))),
             Event::AuthenticationRequired(input) => self.require_login(input),
             Event::SignedOut => self.signed_out_fault(),
             Event::IncompatibleSession => self.protocol_failure(t!("agent-acp-incompatible")),
@@ -572,7 +595,7 @@ impl Session {
             Event::Plan(plan) => self.set_plan(plan),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
             // 列会话时另外去读，见 `records`。
-            Event::Sessions(_) | Event::SessionDeleted => {}
+            Event::Sessions(_) | Event::SessionDeleted | Event::SessionChanged => {}
             // 对话还在时续上的会话：消息已经在对话里了。
             Event::History(past) if self.entries.is_empty() || self.flow.restore_history => {
                 self.links.positions.clear();

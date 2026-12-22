@@ -221,7 +221,7 @@ impl App {
         };
         winc_editor::background::spawn_blocking(move || {
             let result = winc_agent::sessions::delete(backend, &id, program.as_deref())
-                .map_err(|e| delete_error(backend, &e));
+                .map_err(|e| change_error(backend, &e));
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionDeleted(
                 backend, id, result,
             )));
@@ -229,7 +229,8 @@ impl App {
     }
 }
 
-fn delete_error(backend: Backend, error: &std::io::Error) -> String {
+/// 后台启动 Agent 改它的会话没成的原因。
+pub(in crate::app::agent) fn change_error(backend: Backend, error: &std::io::Error) -> String {
     match error.kind() {
         std::io::ErrorKind::NotFound => crate::app::agent::oneshot::start_error(backend, error),
         std::io::ErrorKind::TimedOut => t!("agent-oneshot-timeout", agent = backend.name()),

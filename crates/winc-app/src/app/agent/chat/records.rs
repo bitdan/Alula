@@ -508,6 +508,7 @@ impl App {
             }
             SessionCommand::Archive(on) => {
                 saved::edit(target.backend, &target.session, |r| r.set_archived(on));
+                self.sync_archive(target.backend, &target.session, on);
             }
             SessionCommand::Rename => {
                 let mut field = crate::app::TextField::default();
@@ -529,7 +530,19 @@ impl App {
     /// 只有记录的会话改名为 `name`；空的是改回第一个问题。
     pub(in crate::app) fn rename_agent_record(&mut self, backend: Backend, id: &str, name: &str) {
         let name = super::session::clean_name(name);
+        // 空的名字 Agent 不收，给它原来的标题。
+        let title = name.clone().or_else(|| {
+            let target = SessionTarget {
+                backend,
+                session: id.to_owned(),
+            };
+            super::session::clean_name(&self.saved_session(&target)?.title)
+        });
         saved::rename(backend, id, name);
+        if let Some(title) = title {
+            let mut hub = self.link.shared.agents.borrow_mut();
+            hub.sync(backend, id, winc_agent::sessions::Change::Rename(title));
+        }
         self.request_redraw();
     }
 }

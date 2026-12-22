@@ -190,6 +190,8 @@ impl App {
             &source.title
         };
         next.name = Some(fork_title(title));
+        // 不然 Codex 那边和原会话同名。
+        next.name_unsent = true;
         self.reset_session_page();
         self.show_agent_session(next);
         self.open_agent_chat();

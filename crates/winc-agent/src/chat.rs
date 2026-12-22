@@ -533,6 +533,10 @@ pub enum Event {
     AuthenticationRequired(Option<Vec<Input>>),
     /// 还没登录，提问多半会失败；会话照样建立了。区别于 [`Event::AuthenticationRequired`]。
     SignedOut,
+    /// 没开着的会话改好了名字或归档，见 [`crate::sessions::change`]。
+    SessionChanged,
+    /// [`Chat::rename`] 没成，附原因。
+    RenameFailed(String),
     /// 服务端提供的会话标题。
     SessionTitle(String),
     /// 握手版本不兼容或不支持加载指定会话。
@@ -655,6 +659,14 @@ pub(crate) trait Protocol: Send {
     /// 代替 [`Protocol::opening`]：只握手，永久删除会话 `id`；没有正式办法的返回空。
     fn deleting(&mut self, _id: &str) -> Vec<String> {
         Vec::new()
+    }
+    /// 代替 [`Protocol::opening`]：只握手，给会话 `id` 改名或归档；没有正式办法的返回空。
+    fn changing(&mut self, _id: &str, _change: &crate::sessions::Change) -> Vec<String> {
+        Vec::new()
+    }
+    /// 给正在用的会话改名；会话还没建立或没有正式办法时为 `None`。
+    fn rename(&mut self, _name: &str) -> Option<String> {
+        None
     }
     /// 提问。
     fn ask(&mut self, input: Vec<Input>) -> Vec<String>;
@@ -1009,6 +1021,15 @@ impl Chat {
         if let Some(line) = line {
             self.shared.send(vec![line]);
         }
+    }
+
+    /// 告诉 Agent 会话改名为 `name`（不能是空的），返回是否发出了；没成时来
+    /// [`Event::RenameFailed`]。
+    pub fn rename(&self, name: &str) -> bool {
+        let Some(line) = self.shared.protocol().rename(name) else {
+            return false;
+        };
+        self.shared.send(vec![line])
     }
 
     /// 压缩上下文，返回是否发出了；正在回答时不发。

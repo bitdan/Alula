@@ -89,6 +89,53 @@ pub fn delete(backend: Backend, id: &str, program: Option<&Path>) -> io::Result<
     )
 }
 
+/// 对会话做的一项改动，见 [`change`]。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// 改名，不能是空的。
+    Rename(String),
+    /// 归档，或取消归档。
+    Archive(bool),
+}
+
+/// 刚结束的进程可能还占着会话，隔这么久再试。
+const BUSY_RETRY: Duration = Duration::from_millis(500);
+
+/// 用 `backend` 自己的正式办法给没开着的会话 `id` 改名或归档。取消归档时，本来就没归档的也算成了。
+/// 要放在后台线程上。`program` 同 [`list`]。
+///
+/// # Errors
+///
+/// 没有正式办法的（见 [`Capability::SyncSession`]）报 [`io::ErrorKind::Unsupported`]；会话正被
+/// 别的进程用着也算失败；其余同 [`list`]。
+pub fn change(
+    backend: Backend,
+    id: &str,
+    change: &Change,
+    program: Option<&Path>,
+) -> io::Result<()> {
+    if !backend.supports(Capability::SyncSession) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let mut left = 6;
+    loop {
+        let result = ask(
+            backend,
+            &std::env::temp_dir(),
+            program,
+            |p| p.changing(id, change),
+            |event| matches!(event, Event::SessionChanged).then_some(()),
+        );
+        left -= 1;
+        match result {
+            Err(e) if left > 0 && e.to_string().contains("active writer") => {
+                std::thread::sleep(BUSY_RETRY);
+            }
+            result => return result,
+        }
+    }
+}
+
 /// 临时启动 `backend`，把 `open` 给的开场白发出去，把答回来的行交给协议处理，直到 `pick` 从
 /// 事件里拿到要的东西。退出时结束整棵进程树。
 fn ask<T>(

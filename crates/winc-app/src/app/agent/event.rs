@@ -40,6 +40,8 @@ pub enum AgentEvent {
     /// 后台永久删除会话有了结果：Agent、会话编号、失败的原因。发起的窗口关掉了也要更新列表，
     /// 由 `winc` 处理。
     SessionDeleted(Backend, String, Result<(), String>),
+    /// 会话的名字或归档在后台同步给 Agent 有了结果，由 `winc` 处理，见 [`super::sync`]。
+    SessionSynced(Box<super::sync::Job>, Result<(), String>),
     /// 换 Agent 继续：Antigravity 的对话已在后台读出（或失败）：发起的窗口、请求和结果，
     /// 见 `agent::chat::handoff`。
     CarryRead(
@@ -70,7 +72,7 @@ impl App {
                 self.agent_sessions_listed(backend, &dir, list);
             }
             // 由 `Winc` 处理，不会送到窗口。
-            AgentEvent::SessionDeleted(..) => {}
+            AgentEvent::SessionDeleted(..) | AgentEvent::SessionSynced(..) => {}
             AgentEvent::Delete(target, forever) => self.delete_session(&target, forever),
             AgentEvent::CarryRead(from, read) => {
                 let (pending, items) = *read;

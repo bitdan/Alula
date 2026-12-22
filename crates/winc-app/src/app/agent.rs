@@ -18,6 +18,7 @@ mod mount;
 pub(in crate::app) mod oneshot;
 pub(crate) mod quota;
 pub(crate) mod review;
+mod sync;
 pub(crate) mod tasks;
 
 pub(crate) use event::AgentEvent;

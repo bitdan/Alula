@@ -530,6 +530,13 @@ pub(in crate::app::agent) fn pinned(backend: Backend, id: &str) -> Option<bool> 
         .map(|r| r.pinned)
 }
 
+/// `backend` 的会话 `id` 是否归档；没有记录时为 `None`。
+pub(in crate::app::agent) fn archived(backend: Backend, id: &str) -> Option<bool> {
+    (Saved::load().sessions.iter())
+        .find(|r| r.backend == backend && r.session == id)
+        .map(|r| r.archived)
+}
+
 /// 打开时取消归档、标为已读，重新计算闲置时间。
 pub(in crate::app::agent) fn opened(backend: Backend, id: &str) {
     edit(backend, id, |r| {

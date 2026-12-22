@@ -61,6 +61,7 @@ pub(in crate::app::agent) use saved::saved_name;
 pub(in crate::app::agent) use saved::use_file_for_test;
 pub(crate) use saved::{Record, forget, remember};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
+pub(in crate::app::agent) use session::clean_name;
 pub(crate) use session::{Effect, Restore, Session};
 pub(crate) use status::{AgentRun, Strip, ago};
 pub(crate) use tips::has_tip;
@@ -717,6 +718,7 @@ impl App {
         for effect in self.agent.chat.apply(event) {
             match effect {
                 Effect::Flash(message) => self.flash(message),
+                Effect::Warn(message) => self.notify(NoticeKind::Warning, message),
                 Effect::Follow => self.agent.view.follow = true,
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),

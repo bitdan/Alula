@@ -29,6 +29,12 @@ impl Winc {
             AgentEvent::SessionDeleted(backend, id, result) => {
                 self.agent_session_deleted(backend, &id, result);
             }
+            AgentEvent::SessionSynced(job, result) => {
+                let failed = self.shared.agents.borrow_mut().synced(&job, result);
+                if let Some(message) = failed {
+                    self.tell(NoticeKind::Warning, message);
+                }
+            }
             event => {
                 if let Some(app) = self.recipient(to) {
                     app.user_event(event_loop, UserEvent::Agent(event));
@@ -90,6 +96,7 @@ impl Winc {
         for action in actions {
             self.task_action(action);
         }
+        self.sync_sessions();
         // 工作树已经移除的任务：会话不要了。
         let removed = self.shared.agents.borrow_mut().take_removed();
         for id in removed {
@@ -217,6 +224,32 @@ impl Winc {
         if let Some(count) = left {
             self.tell(NoticeKind::Info, t!("agent-chat-left", count = count));
         }
+    }
+
+    /// 把用户改过的名字告诉 Agent，开始做排着的下一项同步（见 `crate::app::agent` 的 `sync`）。
+    fn sync_sessions(&mut self) {
+        let mut hub = self.shared.agents.borrow_mut();
+        let mut renamed = Vec::new();
+        for s in (self.windows.iter_mut())
+            .map(|slot| &mut slot.app.agent.chat)
+            .chain(hub.parked_mut())
+        {
+            let backend = s.backend;
+            renamed.extend(s.sync_name().map(|(id, name)| (backend, id, name)));
+        }
+        for (backend, id, name) in renamed {
+            hub.sync(backend, &id, winc_agent::sessions::Change::Rename(name));
+        }
+        let Some(inner) = self.proxy.clone() else {
+            return;
+        };
+        let Some(job) = hub.next_sync() else {
+            return;
+        };
+        drop(hub);
+        let program = (self.windows.first()).and_then(|slot| slot.app.agent_program(job.backend()));
+        let to = super::Recipient::Active;
+        job.run(program, super::WindowProxy { to, inner });
     }
 
     /// 做窗口在总览里点的事（见 `crate::app::agent::tasks`）。
