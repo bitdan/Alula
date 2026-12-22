@@ -1080,6 +1080,15 @@ impl App {
         self.settings.scroll = scroll.clamp(0.0, layout.max_scroll());
     }
 
+    /// 设置窗口有了大小之后，重新滚到打开时指定的设置项：指定时窗口还没建好，高度是 0，
+    /// 算出的位置会把这一项滚出可见范围。
+    pub(in crate::app) fn settings_reveal_target(&mut self) {
+        if self.is_settings_window() && self.settings.open && self.settings.keyboard {
+            self.settings.scroll = 0.0;
+            self.settings_scroll_into_view();
+        }
+    }
+
     /// 把当前页在分类列表中的一项滚到可见范围内：从其他地方切换过来的页（如打开快捷键页）、
     /// 用键盘移到的下一页在列表下方时，也能看到它被选中。
     pub(in crate::app) fn settings_nav_into_view(&mut self) {

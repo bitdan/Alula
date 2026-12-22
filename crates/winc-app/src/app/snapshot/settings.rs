@@ -225,3 +225,26 @@ fn agent_settings_pages() {
     assert_eq!(app.settings.selected.page(), P::Modules);
     assert!(!pages(&app).contains(&P::Agent));
 }
+
+/// 出错卡片的「打开设置」：指定设置项时窗口还没建好，有了大小以后那一项要在可见范围内。
+#[test]
+fn a_new_settings_window_shows_the_requested_setting() {
+    let mut app = blank_app(false);
+    app.config.agent_enabled = Some(true);
+    app.window.settings_only = true;
+    let renderer = offscreen(&app, (800.0, 560.0), SCALE);
+    app.frame.renderer = None;
+    app.layout = Default::default();
+    app.open_settings_local(crate::winc::SettingsTarget::Setting(Setting::ClaudePath));
+
+    app.frame.renderer = Some(renderer);
+    app.relayout();
+    app.settings_reveal_target();
+    let layout = app.settings_layout();
+    let row = layout.row(Setting::ClaudePath).unwrap().row;
+    assert!(
+        row.y >= layout.body.y && row.bottom() <= layout.body.bottom(),
+        "{row:?} {:?}",
+        layout.body
+    );
+}

@@ -325,6 +325,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         self.relayout();
+        self.settings_reveal_target();
         // 恢复的视口可以不包含光标；命令行指定的位置由首帧的 run_when_loaded 定位。
         self.clamp_scroll();
 

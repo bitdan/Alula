@@ -13,6 +13,12 @@ pub(super) struct History {
     cursors: HashSet<String>,
 }
 
+/// 回放的提问没有编号，压缩命令和它后面的提问会连着来。命令自己的参数以空白开头，
+/// 不是空白开头的就是下一条提问。
+fn ends_at_compact(message: &str, next: &str) -> bool {
+    message == "/compact" && !next.starts_with(char::is_whitespace)
+}
+
 impl History {
     pub(super) fn replay(&mut self, update: &Json) {
         let value = text(field(update, "content"), "text");
@@ -25,7 +31,16 @@ impl History {
                 {
                     match last {
                         Past::Assistant(s) if !user => return s.push_str(value),
-                        Past::User(s) if user => return s.push_str(value),
+                        // 「计划」权限下的提问，`agy` 回放时在前面加上 `/plan`，不是用户写的。
+                        Past::User(s)
+                            if user && s == "/plan" && value.starts_with(char::is_whitespace) =>
+                        {
+                            *s = value.trim_start().into();
+                            return;
+                        }
+                        Past::User(s) if user && !ends_at_compact(s, value) => {
+                            return s.push_str(value);
+                        }
                         _ => {}
                     }
                 }
