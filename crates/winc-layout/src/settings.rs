@@ -278,6 +278,8 @@ pub enum Setting {
     Proxy,
     /// 用户自己的 `git` 命令是否使用代理（`network.proxyGit`）。
     ProxyGit,
+    /// 提交信息的 AI 请求是否使用代理（`network.proxyAi`）。
+    ProxyAi,
     /// 「关于」页的版本号，只读。
     Version,
     /// 「关于」页的更新状态和「检查更新」按钮。
@@ -442,8 +444,26 @@ pub enum Setting {
     GitPath,
     /// 是否在提交视图中用 Agent 生成提交信息（`git.generateCommitMessage`）。
     GitGenerateCommitMessage,
+    /// 模型服务的地址（`ai.baseUrl`）；未设置时使用协议的官方地址。
+    AiBaseUrl,
+    /// 模型服务的密钥（`ai.apiKey`）。
+    AiApiKey,
+    /// 模型服务的接口协议（`ai.protocol`）。
+    AiProtocol,
+    /// 调用的模型（`ai.model`）；未设置时无法调用模型。
+    AiModel,
+    /// 推理强度（`ai.reasoningEffort`）；未设置时使用模型的默认值。
+    AiReasoningEffort,
     /// 生成提交信息的提示词：内置的，或配置目录中的自定义文件。
-    GitCommitPrompt,
+    AiCommitPrompt,
+    /// 等待模型响应的最长时间（`ai.timeout`，秒）。
+    AiTimeout,
+    /// 验证模型服务的证书（`ai.verifyCertificate`）。
+    AiVerifyCertificate,
+    /// 「请求头」一组中名为该值的请求头（`ai.headers` 中的一项），右侧填写值。
+    AiHeader(&'static str),
+    /// 「请求头」一组末尾的「添加请求头…」：按「名称: 值」填写一项。
+    AddAiHeader,
     /// 终端模块的开关。
     TerminalModule,
     /// 远程模块的开关。
@@ -596,7 +616,7 @@ impl Setting {
                 "settings-group-agent-programs"
             }
             Setting::GitGenerateCommitMessage => "settings-git-generate-commit-message",
-            Setting::GitCommitPrompt => "settings-git-commit-prompt",
+            Setting::AiCommitPrompt => "settings-ai-commit-prompt",
             _ => return false,
         };
         winc_i18n::matches_other_locales(id, query)
@@ -811,6 +831,8 @@ impl SettingsLayout {
             SettingsPage::Remote => remote,
             SettingsPage::LanguageServices => lsp,
             SettingsPage::Agent => f32::from(u8::from(agent)),
+            // 上游的模型服务设置不列出，同 `SettingsPage::listed`。
+            SettingsPage::Ai => 0.0,
             SettingsPage::Debug => debug,
             SettingsPage::Plugins => f32::from(u8::from(plugins)),
             _ => 1.0,

@@ -60,7 +60,7 @@ fn staging_groups_partition_index_and_worktree_changes() {
 fn commit_messages_come_from_the_agent_and_are_set_up_on_the_agent_page() {
     use winc_layout::SettingsPage;
 
-    for setting in [Setting::GitGenerateCommitMessage, Setting::GitCommitPrompt] {
+    for setting in [Setting::GitGenerateCommitMessage, Setting::AiCommitPrompt] {
         assert_eq!(setting.page(), SettingsPage::Agent);
     }
     let folder = sample_folder("git-generate-agent-off");
@@ -92,9 +92,9 @@ fn commit_messages_come_from_the_agent_and_are_set_up_on_the_agent_page() {
     assert!(app.agent_one_shot().is_some());
 
     app.open_settings_local(crate::winc::SettingsTarget::Setting(
-        Setting::GitCommitPrompt,
+        Setting::AiCommitPrompt,
     ));
-    assert_eq!(app.settings.selected, Setting::GitCommitPrompt);
+    assert_eq!(app.settings.selected, Setting::AiCommitPrompt);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

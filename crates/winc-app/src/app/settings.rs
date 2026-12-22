@@ -12,6 +12,7 @@ pub(in crate::app) mod diagnostics;
 mod fields;
 mod fonts;
 mod formatters;
+mod headers;
 mod host;
 mod import_theme;
 mod lists;
@@ -413,7 +414,7 @@ impl App {
                         Setting::AgentModule
                     } else if matches!(
                         setting,
-                        Setting::GitGenerateCommitMessage | Setting::GitCommitPrompt
+                        Setting::GitGenerateCommitMessage | Setting::AiCommitPrompt
                     ) && !self.git_enabled()
                     {
                         Setting::GitModule

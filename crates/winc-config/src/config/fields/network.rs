@@ -21,4 +21,5 @@ pub(super) const NETWORK: &[Field] = &[
         write: |config| config.network_proxy.clone().map(Json::String),
     },
     bool_field!("proxyGit", network_proxy_git),
+    bool_field!("proxyAi", network_proxy_ai),
 ];

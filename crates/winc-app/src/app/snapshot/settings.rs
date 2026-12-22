@@ -154,6 +154,10 @@ fn agent_settings_pages() {
     let visible = pages(&app);
     let index = |p| visible.iter().position(|&page| page == p).unwrap();
     assert!(index(P::Terminal) < index(P::Agent) && index(P::Agent) < index(P::Plugins));
+    // 上游的 AI 页不列出，分类栏也不留位置。
+    assert!(!visible.contains(&P::Ai));
+    let layout = app.settings_layout();
+    assert!(layout.pages.iter().all(|&(page, _)| page != P::Ai));
     assert_eq!(S::AgentModule.page(), P::Modules);
     shoot_if_asked(&mut app, "settings-modules");
     app.settings_show_page(P::Agent);
@@ -174,11 +178,7 @@ fn agent_settings_pages() {
             "生成提交信息",
             "Generate Commit Messages",
         ),
-        (
-            S::GitCommitPrompt,
-            "提交信息提示词",
-            "Commit Message Prompt",
-        ),
+        (S::AiCommitPrompt, "提交信息提示词", "Commit Message Prompt"),
     ] {
         assert_eq!(setting.page(), P::Agent);
         assert!(app.settings_layout().row(setting).is_some());
@@ -207,10 +207,10 @@ fn agent_settings_pages() {
     }
     let mut config = app.config.clone();
     config.git_enabled = Some(false);
-    app.settings.selected = S::GitCommitPrompt;
+    app.settings.selected = S::AiCommitPrompt;
     app.adopt_config(config);
     assert_eq!(app.settings.selected, S::AgentArchive);
-    assert!(app.settings_layout().row(S::GitCommitPrompt).is_none());
+    assert!(app.settings_layout().row(S::AiCommitPrompt).is_none());
     assert!(
         !S::found(
             "commit message",
