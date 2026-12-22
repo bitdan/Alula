@@ -408,6 +408,7 @@ impl App {
                     since: Instant::now(),
                 });
         }
+        self.agent.tasks.removal.expect(row);
         self.remove_worktree(i);
         true
     }

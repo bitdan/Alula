@@ -461,6 +461,8 @@ pub(crate) struct TasksView {
     pub(super) page: Page,
     /// 只有记录的会话。
     pub(super) records: super::chat::records::Records,
+    /// 正在移除的任务工作树。
+    removal: remove::Removal,
 }
 
 impl App {
@@ -867,6 +869,7 @@ mod delete;
 pub(super) mod list;
 mod menu;
 mod new;
+mod remove;
 mod setup;
 
 pub use delete::DeleteTarget;
@@ -874,6 +877,7 @@ pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
 pub(crate) use new::{Prep, Prepared, TaskInfo, branch_name, wake_session};
+pub(in crate::app) use remove::delete_tree_branch;
 #[cfg(test)]
 pub(in crate::app::agent) use setup::Step;
 pub(crate) use setup::{SetupAnswer, SetupState};
