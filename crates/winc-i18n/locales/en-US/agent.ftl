@@ -16,6 +16,8 @@ agent-mention-sent = Sent { $name } to the agent
 # Codex (App Server).
 
 agent-chat-tab = Agent
+agent-panel-show = Show Agent panel
+agent-panel-hide = Hide Agent panel
 agent-chat-disabled = Turn on "Agent integration" under Settings → Modules first
 agent-chat-not-busy = The agent isn't answering
 agent-chat-start-failed = Couldn't start { $agent }: { $error } (install the CLI and sign in)

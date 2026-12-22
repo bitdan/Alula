@@ -37,6 +37,16 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
 }
 
 impl App {
+    /// 图标栏的 Agent 按钮的位置和提示，写法同旁边的 Git 面板按钮；没画按钮时为 `None`。
+    pub(crate) fn agent_button_tip(&self) -> Option<(Rect, String)> {
+        let text = match self.agent_chat_shown() {
+            true => t!("agent-panel-hide"),
+            false => t!("agent-panel-show"),
+        };
+        let action = Some(winc_keymap::Action::AgentChat);
+        Some((self.agent.view.button?, winc_layout::with_key(text, action)))
+    }
+
     /// 按钮 `hit` 的位置和提示；它不在面板上时为 `None`。
     pub(crate) fn agent_chat_tip(&self, hit: ChatHit) -> Option<(Rect, String)> {
         let chat = &self.agent.chat;
@@ -80,6 +90,32 @@ mod tests {
     use crate::app::Hover;
     use crate::app::agent::AgentHover;
     use crate::app::snapshot::{blank_app, shoot_if_asked};
+
+    /// 图标栏的 Agent 按钮有提示，文字跟着面板的开关变。
+    #[test]
+    fn the_activity_bar_button_has_a_tip() {
+        let mut app = blank_app(false);
+        app.config.ui_activity_bar = Some(true);
+        app.panels.sidebar.visible = true;
+        app.settle_animations();
+        app.relayout();
+        let bar = app.activity_bar_rect().unwrap();
+        let rect = winc_layout::activity_tool(bar, 0);
+        // 测试里没有事件循环，绘制时不会画出按钮，直接记下它的位置。
+        app.agent.view.button = Some(rect);
+        app.on_mouse_move(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        assert_eq!(app.pointer.hover, Hover::Agent(AgentHover::Button));
+        assert!(app.pointer.hover.has_tooltip());
+        let (at, text) = app.agent_tip(AgentHover::Button).unwrap();
+        assert_eq!(at, rect);
+        assert!(text.starts_with(t!("agent-panel-show")), "{text}");
+
+        app.agent.chat.saved_loaded = true;
+        app.show_agent_chat_tab();
+        app.agent.view.button = Some(rect);
+        let (_, text) = app.agent_tip(AgentHover::Button).unwrap();
+        assert!(text.starts_with(t!("agent-panel-hide")), "{text}");
+    }
 
     #[test]
     fn icon_buttons_in_the_panel_have_tips() {
