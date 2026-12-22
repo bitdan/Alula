@@ -402,8 +402,10 @@ fn retrying_a_failed_compaction_never_sends_a_question() {
 #[test]
 fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
     let mut app = blank_app(true);
+    app.agent.chat.backend = Backend::Codex;
+    app.agent.chat.saved_loaded = true;
+    app.show_agent_chat_tab();
     let chat = &mut app.agent.chat;
-    chat.backend = Backend::Codex;
     chat.apply(Event::Ready {
         model: "gpt".into(),
     });
@@ -423,8 +425,12 @@ fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
     // 重试是重新启动、再看一次，不会替用户发「继续」。
     assert!(chat.fault_restarts() && !chat.prepare_retry());
     assert!(chat.flow.waiting_for_test().is_empty());
-    app.agent.view.open = true;
-    shoot_if_asked(&mut app, "fault-signed-out");
+    for (width, size) in [(480.0, "wide"), (280.0, "narrow")] {
+        app.terminal.width = width;
+        app.relayout();
+        shoot_if_asked(&mut app, &format!("agent-fault-signed-out-{size}"));
+        assert!(app.agent_hit_rect(ChatHit::Login).is_some());
+    }
     // 照样能提问：真的失败了再按那次的错误说。
     ask(&mut app.agent.chat, "改一下登录");
     assert!(app.agent.chat.fault().is_none());
