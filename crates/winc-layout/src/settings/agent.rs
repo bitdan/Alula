@@ -1,0 +1,146 @@
+//! Agent 的设置项：键名、名称、说明、控件，以及 Agent 页的分组。
+//!
+//! 上游的 [`Setting`] 只有 [`Setting::Agent`] 一项，各处的 `match` 都转到这里。
+
+use super::*;
+
+/// 自动归档菜单里的闲置天数，0 表示从不。
+pub const ARCHIVE_DAYS: [u16; 6] = [0, 1, 2, 7, 14, 30];
+
+/// 自动归档天数 `days` 在菜单和设置中的名称。
+pub fn archive_label(days: u16) -> &'static str {
+    match days {
+        0 => t!("settings-archive-never"),
+        1 => t!("settings-archive-one"),
+        _ => kept(&t!("settings-archive-days", count = days as usize)),
+    }
+}
+
+/// 一个 Agent 设置项。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentSetting {
+    /// Agent 接入的开关（`agent.enabled`），列在「模块」页。
+    Module,
+    /// 会话闲置多少天后自动归档（`agent.autoArchiveDays`）。
+    Archive,
+    /// Claude 的命令行程序（`agent.claudePath`）。
+    ClaudePath,
+    /// Codex 的命令行程序（`agent.codexPath`）。
+    CodexPath,
+    /// Antigravity 的命令行程序（`agent.antigravityPath`）。
+    AntigravityPath,
+}
+
+impl AgentSetting {
+    /// 见 [`Setting::key`]。
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Module => "agent.enabled",
+            Self::Archive => "agent.autoArchiveDays",
+            Self::ClaudePath => "agent.claudePath",
+            Self::CodexPath => "agent.codexPath",
+            Self::AntigravityPath => "agent.antigravityPath",
+        }
+    }
+
+    /// 见 [`Setting::label`]。
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Module => t!("settings-agent-module"),
+            Self::Archive => t!("settings-agent-archive"),
+            Self::ClaudePath => t!("settings-agent-claude"),
+            Self::CodexPath => t!("settings-agent-codex"),
+            Self::AntigravityPath => t!("settings-agent-antigravity"),
+        }
+    }
+
+    /// 见 [`Setting::description`]。
+    pub(super) fn description(self) -> &'static str {
+        match self {
+            Self::Module => t!("settings-agent-module-desc"),
+            Self::Archive => t!("settings-agent-archive-desc"),
+            Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => {
+                t!("settings-agent-path-desc")
+            }
+        }
+    }
+
+    /// 见 [`Setting::control`]。
+    pub(super) fn control(self) -> SettingControl {
+        match self {
+            Self::Module => SettingControl::Switch,
+            Self::Archive => SettingControl::Choice,
+            Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => SettingControl::Command,
+        }
+    }
+
+    /// 见 [`Setting::page`]。
+    pub(super) fn page(self) -> SettingsPage {
+        match self {
+            Self::Module => SettingsPage::Modules,
+            _ => SettingsPage::Agent,
+        }
+    }
+}
+
+impl Setting {
+    /// 是否为 Agent 命令行程序的路径。
+    pub(super) fn is_agent_path(self) -> bool {
+        matches!(self, Self::Agent(agent) if agent.control() == SettingControl::Command)
+    }
+
+    /// 是否为生成提交信息的选项：由 Agent 生成，因此列在 Agent 页；Git 模块关闭时不列出。
+    pub fn is_commit_message(self) -> bool {
+        matches!(self, Self::GitGenerateCommitMessage | Self::AiCommitPrompt)
+    }
+
+    /// Agent 页的选项在其他界面语言中的名称是否含有 `query`；其余设置项为否。
+    pub(super) fn matches_other_locale(self, query: &str) -> bool {
+        let id = match self {
+            Self::Agent(AgentSetting::Module) => "settings-agent-module",
+            Self::Agent(AgentSetting::Archive) => "settings-agent-archive",
+            Self::Agent(_) => "settings-group-agent-programs",
+            Self::GitGenerateCommitMessage => "settings-git-generate-commit-message",
+            Self::AiCommitPrompt => "settings-ai-commit-prompt",
+            _ => return false,
+        };
+        winc_i18n::matches_other_locales(id, query)
+    }
+}
+
+impl SettingsPage {
+    /// 同 [`Self::sections`]，Git 模块关闭（`git` 为否）时去掉提交信息的选项。
+    pub(super) fn shown(self, listed: &Listed, git: bool) -> Vec<Section> {
+        let mut sections = self.sections(listed);
+        if !git {
+            sections.retain(|section| !section.items.iter().any(|item| item.is_commit_message()));
+        }
+        sections
+    }
+}
+
+/// Agent 页的各组设置项。
+pub(super) fn sections() -> Vec<Section> {
+    let group = |title, items| Section {
+        title: Some(title),
+        items,
+    };
+    vec![
+        group(
+            t!("settings-group-agent-sessions"),
+            vec![Setting::Agent(AgentSetting::Archive)],
+        ),
+        group(
+            t!("settings-group-agent-programs"),
+            vec![
+                Setting::Agent(AgentSetting::ClaudePath),
+                Setting::Agent(AgentSetting::CodexPath),
+                Setting::Agent(AgentSetting::AntigravityPath),
+            ],
+        ),
+        group(
+            t!("settings-group-git-commit-message"),
+            vec![Setting::GitGenerateCommitMessage, Setting::AiCommitPrompt],
+        ),
+    ]
+}

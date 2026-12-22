@@ -378,14 +378,17 @@ fn chosen_session_shows_its_saved_title_before_history_arrives() {
 
 #[test]
 fn program_fields_trim_clear_and_reset_without_starting_an_agent() {
-    use winc_layout::Setting;
+    use winc_layout::{AgentSetting, Setting};
     let mut app = crate::app::snapshot::blank_app(false);
     app.config.agent_enabled = Some(true);
     app.open_settings();
     for (setting, backend) in [
-        (Setting::ClaudePath, Backend::Claude),
-        (Setting::CodexPath, Backend::Codex),
-        (Setting::AntigravityPath, Backend::Antigravity),
+        (Setting::Agent(AgentSetting::ClaudePath), Backend::Claude),
+        (Setting::Agent(AgentSetting::CodexPath), Backend::Codex),
+        (
+            Setting::Agent(AgentSetting::AntigravityPath),
+            Backend::Antigravity,
+        ),
     ] {
         let key = setting.key().unwrap();
         let enter = |app: &mut App, text| {

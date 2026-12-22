@@ -10,6 +10,7 @@ impl Setting {
     pub fn key(self) -> Option<&'static str> {
         use Setting as S;
         Some(match self {
+            S::Agent(agent) => agent.key(),
             S::Theme => "theme",
             S::LightTheme => "lightTheme",
             S::DarkTheme => "darkTheme",
@@ -182,9 +183,6 @@ impl Setting {
             S::GitLogPlacement => "git.logPlacement",
             S::GitScanDepth => "git.repositoryScanDepth",
             S::GitPullMode => "git.pull",
-            S::ClaudePath => "agent.claudePath",
-            S::CodexPath => "agent.codexPath",
-            S::AntigravityPath => "agent.antigravityPath",
             S::GitPath => "git.path",
             S::GitGenerateCommitMessage => "git.generateCommitMessage",
             S::AiBaseUrl => "ai.baseUrl",
@@ -197,8 +195,6 @@ impl Setting {
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
             S::LspModule => "lsp.enabled",
-            S::AgentArchive => "agent.autoArchiveDays",
-            S::AgentModule => "agent.enabled",
             S::RemoteRememberPasswords => "remote.rememberPasswords",
             S::RemoteGitIdentity => "remote.gitIdentity",
             S::RemoteServerDir => "remote.serverDir",
@@ -265,6 +261,7 @@ impl Setting {
     /// 返回设置项左侧显示的名称。
     pub fn label(self) -> &'static str {
         match self {
+            Setting::Agent(agent) => agent.label(),
             Setting::Theme => t!("settings-theme"),
             Setting::Language => t!("settings-language"),
             Setting::LightTheme => t!("settings-light-theme"),
@@ -456,9 +453,6 @@ impl Setting {
             Setting::GitLogPlacement => t!("settings-git-log-placement"),
             Setting::GitScanDepth => t!("settings-git-scan-depth"),
             Setting::GitPullMode => t!("settings-git-pull"),
-            Setting::ClaudePath => t!("settings-agent-claude"),
-            Setting::CodexPath => t!("settings-agent-codex"),
-            Setting::AntigravityPath => t!("settings-agent-antigravity"),
             Setting::GitPath => t!("settings-git-path"),
             Setting::GitGenerateCommitMessage => t!("settings-git-generate-commit-message"),
             Setting::AiBaseUrl => t!("settings-ai-base-url"),
@@ -511,8 +505,6 @@ impl Setting {
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
             Setting::LspModule => t!("settings-lsp-module"),
-            Setting::AgentArchive => t!("settings-agent-archive"),
-            Setting::AgentModule => t!("settings-agent-module"),
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::RemoteGitIdentity => t!("settings-remote-git-identity"),
             Setting::RemoteServerDir => t!("settings-host-server-dir"),

@@ -76,11 +76,14 @@ fn commit_messages_come_from_the_agent_and_are_set_up_on_the_agent_page() {
         );
     };
     app.config.agent_enabled = Some(false);
-    notice(&mut app, Setting::AgentModule);
+    notice(&mut app, Setting::Agent(winc_layout::AgentSetting::Module));
     app.open_settings_local(crate::winc::SettingsTarget::Setting(
         Setting::GitGenerateCommitMessage,
     ));
-    assert_eq!(app.settings.selected, Setting::AgentModule);
+    assert_eq!(
+        app.settings.selected,
+        Setting::Agent(winc_layout::AgentSetting::Module)
+    );
     app.config.agent_enabled = Some(true);
     notice(&mut app, Setting::GitGenerateCommitMessage);
     app.config.git_generate_commit_message = Some(true);

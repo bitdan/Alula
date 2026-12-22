@@ -704,7 +704,6 @@ impl App {
             | Setting::VimClipboard
             | Setting::VimKey(_)
             | Setting::GitOpenWorktree
-            | Setting::AgentArchive
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView
@@ -751,7 +750,6 @@ impl App {
                         MenuTarget::PathSeparator(setting)
                     }
                     Setting::AiProtocol => MenuTarget::AiProtocol,
-                    Setting::AgentArchive => MenuTarget::AgentArchive,
                     Setting::GitLogPlacement => MenuTarget::LogPlacement,
                     Setting::OpenFolderInNewWindow => MenuTarget::OpenFolderIn,
                     Setting::DropFolder => MenuTarget::DropFolder,
@@ -802,6 +800,7 @@ impl App {
                 return self.open_context_menu(MenuTarget::Proxy, (row.control.right(), y));
             }
             _ if setting.is_text_field() => return self.settings_start_editing(setting),
+            Setting::Agent(_) => return self.open_archive_menu(setting, row.control),
             Setting::Updates => return self.settings_check_updates(),
             Setting::OpenConfig => return self.open_global_config(),
             Setting::DefaultApps => {

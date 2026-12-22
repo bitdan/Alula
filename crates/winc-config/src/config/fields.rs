@@ -162,7 +162,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("format", FORMAT),
     ("files", FILES),
     ("lsp", LSP),
-    ("agent", AGENT),
+    ("agent", super::agent::AGENT),
     ("debug", DEBUG),
     ("plugins", super::plugins::PLUGINS),
 ];
@@ -1283,29 +1283,6 @@ pub(super) const FORMAT: &[Field] = &[
     },
 ];
 
-/// `agent` 一节。
-const AGENT: &[Field] = &[
-    bool_field!("enabled", agent_enabled),
-    Field {
-        key: "autoArchiveDays",
-        hint: Hint::Number,
-        read: |config, value, name, problems| {
-            config.agent_archive_days = read_number(
-                value,
-                name,
-                0.0..=365.0,
-                t!("settings-agent-archive"),
-                problems,
-            )
-            .map(|n| n.round() as u16);
-        },
-        write: |config| config.agent_archive_days.map(|n| Json::Number(n.into())),
-    },
-    string_field!("claudePath", agent_claude_path),
-    string_field!("codexPath", agent_codex_path),
-    string_field!("antigravityPath", agent_antigravity_path),
-];
-
 /// 在 `fields` 中找键名为 `key` 的一项。
 pub(super) fn find<'a>(fields: &'a [Field], key: &str) -> Option<&'a Field> {
     fields.iter().find(|field| field.key == key)
@@ -1429,7 +1406,7 @@ fn number(value: f32) -> Json {
 }
 
 /// 读取字符串设置，类型不符或只有空白时向 `problems` 记录问题并返回 `None`。
-fn read_string(value: &Json, key: &str, problems: &mut Problems) -> Option<String> {
+pub(super) fn read_string(value: &Json, key: &str, problems: &mut Problems) -> Option<String> {
     match value.as_str() {
         Some(text) if !text.trim().is_empty() => Some(text.to_string()),
         Some(_) => {
@@ -1475,7 +1452,7 @@ pub(super) fn read_u64(
         .map(|v| v as u64)
 }
 
-fn read_number(
+pub(super) fn read_number(
     value: &Json,
     key: &str,
     range: std::ops::RangeInclusive<f32>,

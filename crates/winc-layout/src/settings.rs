@@ -8,6 +8,7 @@ use winc_config::AutoPair;
 use winc_i18n::t;
 
 mod about;
+mod agent;
 mod choices;
 mod controls;
 mod descriptions;
@@ -30,6 +31,7 @@ pub use plugins::{
 pub use plugins::{InstalledDetailTab, MarketDetailTab, PluginSplit, PluginTab};
 
 pub use about::*;
+pub use agent::*;
 pub use choices::*;
 pub use controls::*;
 pub use keys::*;
@@ -50,6 +52,8 @@ pub struct Section {
 /// 一个设置项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Setting {
+    /// Agent 的一个设置项。
+    Agent(AgentSetting),
     /// 主题。
     Theme,
     /// 浅色外观时用的主题。
@@ -470,16 +474,6 @@ pub enum Setting {
     RemoteModule,
     /// 语言服务器模块的开关（`lsp.enabled`）。
     LspModule,
-    /// Agent 接入的开关（`agent.enabled`）。
-    AgentModule,
-    /// Agent 会话闲置多少天后自动归档。
-    AgentArchive,
-    /// Claude 的命令行程序。
-    ClaudePath,
-    /// Codex 的命令行程序。
-    CodexPath,
-    /// Antigravity 的命令行程序。
-    AntigravityPath,
     /// 插件模块的开关。
     PluginsModule,
     /// 调试模块的开关。
@@ -599,27 +593,16 @@ pub enum Setting {
 impl Setting {
     /// 名称或说明中是否含有 `query`；`query` 须已去掉首尾空白并转为小写，比较时不区分大小写。
     pub fn matches(self, query: &str) -> bool {
+        if self.matches_other_locale(query) {
+            return true;
+        }
         let has = |text: &str| text.to_lowercase().contains(query);
         // 语言服务器的一行同样按内置服务器的名称查找。
         let server = match self {
             Setting::LspCommand(id, _) => winc_lsp::servers_for(id).any(|server| has(server.name)),
             _ => false,
         };
-        if server || has(self.label()) || self.description().is_some_and(|text| has(&text)) {
-            return true;
-        }
-        // 也可用另一种语言的名称找回 Agent 选项。
-        let id = match self {
-            Setting::AgentModule => "settings-agent-module",
-            Setting::AgentArchive => "settings-agent-archive",
-            Setting::ClaudePath | Setting::CodexPath | Setting::AntigravityPath => {
-                "settings-group-agent-programs"
-            }
-            Setting::GitGenerateCommitMessage => "settings-git-generate-commit-message",
-            Setting::AiCommitPrompt => "settings-ai-commit-prompt",
-            _ => return false,
-        };
-        winc_i18n::matches_other_locales(id, query)
+        server || has(self.label()) || self.description().is_some_and(|text| has(&text))
     }
 
     /// 返回搜索 `query` 时列出的设置项，顺序与搜索结果中从上到下的顺序相同（见
@@ -640,7 +623,7 @@ impl Setting {
                 // 「快捷键」页没有设置项，移动到该页即选中该页的搜索框。
                 SettingsPage::Keys => vec![Setting::KeySearch],
                 page => page
-                    .visible_sections(listed, modules.git)
+                    .shown(listed, modules.git)
                     .into_iter()
                     .flat_map(|section| section.items)
                     .collect(),
@@ -652,6 +635,8 @@ impl Setting {
 /// 计算设置浮层布局所需的界面状态。
 #[derive(Debug, Clone, Copy)]
 pub struct SettingsView<'a> {
+    /// 是否显示 Agent 页。
+    pub agent: bool,
     /// 当前页。
     pub page: SettingsPage,
     /// 分类栏顶部搜索框中的文字；不为空白时正文换成搜索结果。
@@ -667,8 +652,6 @@ pub struct SettingsView<'a> {
     pub remote: f32,
     /// 分类栏中「语言服务器」一项的显示比例，同 [`Self::terminal`]。
     pub lsp: f32,
-    /// 是否显示 Agent 页。
-    pub agent: bool,
     /// 同上，分类栏中的「调试」一项。
     pub debug: f32,
     /// 是否显示插件页。
@@ -789,6 +772,7 @@ impl SettingsLayout {
         measure: &mut dyn FnMut(&str, SettingsText) -> f32,
     ) -> Self {
         let &SettingsView {
+            agent,
             page,
             query,
             listed,
@@ -796,7 +780,6 @@ impl SettingsLayout {
             git,
             remote,
             lsp,
-            agent,
             debug,
             plugins,
             editing,
@@ -826,13 +809,13 @@ impl SettingsLayout {
             max_scroll: nav_max_scroll,
             pages,
         } = nav::NavParts::compute(nav, search_x, nav_top, nav_scroll, |page| match page {
+            SettingsPage::Agent => f32::from(u8::from(agent)),
+            // 上游的模型服务设置不列出，同 `SettingsPage::listed`。
+            SettingsPage::Ai => 0.0,
             SettingsPage::Terminal => terminal,
             SettingsPage::Git => git,
             SettingsPage::Remote => remote,
             SettingsPage::LanguageServices => lsp,
-            SettingsPage::Agent => f32::from(u8::from(agent)),
-            // 上游的模型服务设置不列出，同 `SettingsPage::listed`。
-            SettingsPage::Ai => 0.0,
             SettingsPage::Debug => debug,
             SettingsPage::Plugins => f32::from(u8::from(plugins)),
             _ => 1.0,
@@ -909,17 +892,17 @@ impl SettingsLayout {
 
         let sections = if searching {
             let modules = Modules {
+                agent,
                 git: git > 0.0,
                 terminal: terminal > 0.0,
                 remote: remote > 0.0,
                 lsp: lsp > 0.0,
-                agent,
                 debug: debug > 0.0,
                 plugins,
             };
             search_sections(query, listed, modules)
         } else {
-            page.visible_sections(listed, git > 0.0)
+            page.shown(listed, git > 0.0)
         };
         let mut placed = false;
         for section in sections {
@@ -1041,17 +1024,5 @@ impl SettingsLayout {
     /// 卡片顶部与标题行同高的一条，横跨两栏：其中没有部件的地方可以拖动卡片。
     pub fn title_strip(&self) -> Rect {
         Rect::new(self.card.x, self.card.y, self.card.w, self.header.h)
-    }
-}
-
-/// 自动归档菜单里的闲置天数，0 表示从不。
-pub const ARCHIVE_DAYS: [u16; 6] = [0, 1, 2, 7, 14, 30];
-
-/// 自动归档天数 `days` 在菜单和设置中的名称。
-pub fn archive_label(days: u16) -> &'static str {
-    match days {
-        0 => t!("settings-archive-never"),
-        1 => t!("settings-archive-one"),
-        _ => kept(&t!("settings-archive-days", count = days as usize)),
     }
 }

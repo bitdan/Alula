@@ -680,7 +680,7 @@ fn delegation_frames() {
     app.agent.chat.saved_loaded = true;
     app.show_agent_chat_tab();
     app.agent.chat.backend = Backend::Claude;
-    app.config.agent_codex_path = Some(dir.path().join("missing").display().to_string());
+    app.config.agent.codex_path = Some(dir.path().join("missing").display().to_string());
     paint(&mut app);
     let more = ChatHit::Menu(MenuKind::More);
     app.press_agent_chat(more);
@@ -1120,7 +1120,7 @@ fn project() -> (tempfile::TempDir, App, Session) {
     std::fs::write(repo.join("src/file"), "dirty").unwrap();
     std::fs::write(repo.join("src/new"), "new").unwrap();
     let mut app = App::for_test(Default::default(), Default::default());
-    app.config.agent_codex_path = Some(tmp.path().join("missing-codex").display().to_string());
+    app.config.agent.codex_path = Some(tmp.path().join("missing-codex").display().to_string());
     let mut s = lead("first");
     s.dir = repo.join("src");
     s.links.trusted = true;

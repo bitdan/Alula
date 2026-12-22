@@ -25,6 +25,7 @@ impl Setting {
             return Some(Cow::Owned(t!("settings-vim-key-desc", action = action)));
         }
         let text = match self {
+            Setting::Agent(agent) => Some(agent.description()),
             Setting::SystemTitleBar => Some(t!("settings-system-title-bar-desc")),
             Setting::Zoom => Some(t!("settings-ui-zoom-desc")),
             Setting::AutoSave => Some(t!("settings-auto-save-desc")),
@@ -147,11 +148,6 @@ impl Setting {
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::LspModule => Some(t!("settings-lsp-module-desc")),
-            Setting::ClaudePath | Setting::CodexPath | Setting::AntigravityPath => {
-                Some(t!("settings-agent-path-desc"))
-            }
-            Setting::AgentArchive => Some(t!("settings-agent-archive-desc")),
-            Setting::AgentModule => Some(t!("settings-agent-module-desc")),
             Setting::PluginsModule => Some(t!("settings-plugins-module-desc")),
             Setting::DebugModule => Some(t!("settings-debug-module-desc")),
             Setting::RemoteGitIdentity => Some(t!("settings-remote-git-identity-desc")),

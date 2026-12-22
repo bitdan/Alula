@@ -6,6 +6,7 @@ impl App {
     /// 开关 `setting` 当前是否开启。
     pub(crate) fn switch_on(&self, setting: Setting) -> bool {
         match setting {
+            Setting::Agent(_) => self.config.agent_enabled == Some(true),
             Setting::TrimTrailingWhitespace => {
                 self.config.files_trim_trailing_whitespace == Some(true)
             }
@@ -115,7 +116,6 @@ impl App {
             Setting::TerminalModule => self.terminal_enabled(),
             Setting::RemoteModule => self.remote_enabled(),
             Setting::LspModule => self.lsp_enabled(),
-            Setting::AgentModule => self.config.agent_enabled == Some(true),
             Setting::PluginsModule => self.plugins_enabled(),
             Setting::DebugModule => self.debug_enabled(),
             Setting::PluginCheckUpdates => self.config.plugins_check_updates != Some(false),
@@ -161,6 +161,7 @@ impl App {
         }
         self.vim_forget_option(setting);
         match setting {
+            Setting::Agent(_) => self.config.agent_enabled = Some(on),
             Setting::TrimTrailingWhitespace => {
                 self.config.files_trim_trailing_whitespace = Some(on)
             }
@@ -315,7 +316,6 @@ impl App {
             }
             Setting::RemoteModule => self.config.remote_enabled = Some(on),
             Setting::LspModule => self.config.lsp_enabled = Some(on),
-            Setting::AgentModule => self.config.agent_enabled = Some(on),
             Setting::PluginsModule => self.config.plugins_enabled = Some(on),
             Setting::DebugModule => {
                 self.config.debug_enabled = Some(on);
@@ -459,7 +459,7 @@ impl App {
         if setting == Setting::LspModule {
             self.lsp_module_changed();
         }
-        if setting == Setting::AgentModule {
+        if matches!(setting, Setting::Agent(_)) {
             self.sync_agent();
         }
         if setting == Setting::SystemTitleBar {

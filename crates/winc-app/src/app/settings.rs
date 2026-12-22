@@ -5,6 +5,7 @@
 
 pub(crate) mod about;
 mod adopt;
+mod agent;
 pub(in crate::app) mod app_icon;
 mod card;
 mod choices;
@@ -408,19 +409,7 @@ impl App {
                 self.settings_show_page(page);
             }
             crate::winc::SettingsTarget::Setting(setting) => {
-                // 通知发出后，另一个窗口可能已关闭模块。
-                let setting =
-                    if setting.page() == SettingsPage::Agent && !self.settings_modules().agent {
-                        Setting::AgentModule
-                    } else if matches!(
-                        setting,
-                        Setting::GitGenerateCommitMessage | Setting::AiCommitPrompt
-                    ) && !self.git_enabled()
-                    {
-                        Setting::GitModule
-                    } else {
-                        setting
-                    };
+                let setting = self.setting_or_module(setting);
                 self.settings_show_page(setting.page());
                 self.settings.selected = setting;
                 self.settings.keyboard = true;
@@ -482,6 +471,7 @@ impl App {
             self.refresh_community_view();
         }
         self.refresh_vim_key_rows();
+        self.refresh_ai_header_rows();
         self.refresh_host_rows();
         // 每次打开设置重新检查项目中的文件和工具的安装情况，新增的配置、新安装的工具随之列出。
         self.format.formatter.forget_tools();
@@ -699,6 +689,7 @@ impl App {
         measure: &mut dyn FnMut(&str, SettingsText) -> f32,
     ) -> SettingsLayout {
         let view = SettingsView {
+            agent: self.config.agent_enabled == Some(true),
             page: self.settings.selected.page(),
             query: self.settings.search.text(),
             listed: &self.settings.listed,
@@ -710,7 +701,6 @@ impl App {
             git: self.motion.module_fx.git.share(self.git_enabled()),
             remote: self.motion.module_fx.remote.share(self.remote_enabled()),
             lsp: self.motion.module_fx.lsp.share(self.lsp_enabled()),
-            agent: self.config.agent_enabled == Some(true),
             debug: self.motion.module_fx.debug.share(self.debug_enabled()),
             plugins: self.plugins_enabled(),
             editing: self.settings.editing.as_ref().map(|(s, _)| *s),
@@ -747,11 +737,11 @@ impl App {
     /// 各可选模块是否开启，决定设置中列出哪些页。
     pub(crate) fn settings_modules(&self) -> winc_layout::Modules {
         winc_layout::Modules {
+            agent: self.config.agent_enabled == Some(true),
             git: self.git_enabled(),
             terminal: self.terminal_enabled(),
             remote: self.remote_enabled(),
             lsp: self.lsp_enabled(),
-            agent: self.config.agent_enabled == Some(true),
             debug: self.debug_enabled(),
             plugins: self.plugins_enabled(),
         }
@@ -1081,15 +1071,6 @@ impl App {
 
         let scroll = scroll_to_show(self.settings.scroll, top, bottom, layout.body.h);
         self.settings.scroll = scroll.clamp(0.0, layout.max_scroll());
-    }
-
-    /// 设置窗口有了大小之后，重新滚到打开时指定的设置项：指定时窗口还没建好，高度是 0，
-    /// 算出的位置会把这一项滚出可见范围。
-    pub(in crate::app) fn settings_reveal_target(&mut self) {
-        if self.is_settings_window() && self.settings.open && self.settings.keyboard {
-            self.settings.scroll = 0.0;
-            self.settings_scroll_into_view();
-        }
     }
 
     /// 把当前页在分类列表中的一项滚到可见范围内：从其他地方切换过来的页（如打开快捷键页）、

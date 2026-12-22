@@ -244,6 +244,7 @@ fn draw_nav_row(
 
     let icon = (full.x + 16.0, full.y + full.h / 2.0);
     match page {
+        SettingsPage::Agent => icons::sparkle(frame, icon, p.text, layout.nav),
         SettingsPage::General => icons::sliders(frame, icon, p.text, layout.nav),
         SettingsPage::Appearance => icons::appearance(frame, icon, p.text, layout.nav),
         SettingsPage::Editor => icons::code(frame, icon, p.text, layout.nav),
@@ -255,7 +256,6 @@ fn draw_nav_row(
         SettingsPage::Git => icons::git(frame, icon, 1.0, p.text, layout.nav),
         SettingsPage::Terminal => icons::console(frame, icon, p.text, layout.nav),
         SettingsPage::Debug => icons::bug_scaled(frame, icon, 1.0, p.text, layout.nav),
-        SettingsPage::Agent => icons::sparkle(frame, icon, p.text, layout.nav),
         SettingsPage::Remote => icons::remote(frame, icon, p.text, layout.nav),
         SettingsPage::Ai => icons::sparkle(frame, icon, p.text, layout.nav),
         SettingsPage::Modules => icons::modules(frame, icon, p.text, layout.nav),
@@ -1034,6 +1034,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         .to_owned();
     let latex_auto = app.latex_tool_label();
     let (configured, placeholder) = match row.setting {
+        Setting::Agent(agent) => app.agent_path_field(agent),
         Setting::PluginValue(..) | Setting::GithubToken => (
             app.plugin_value_text(row.setting)
                 .filter(|text| !text.is_empty())
@@ -1071,18 +1072,6 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::Proxy => (None, t!("settings-proxy-placeholder")),
         Setting::AiHeader(name) => (app.config.ai_headers.get(name).cloned(), ""),
         Setting::AddAiHeader => (None, t!("settings-ai-header-placeholder")),
-        Setting::ClaudePath => (
-            app.config.agent_claude_path.clone(),
-            t!("settings-agent-claude-auto"),
-        ),
-        Setting::CodexPath => (
-            app.config.agent_codex_path.clone(),
-            t!("settings-agent-codex-auto"),
-        ),
-        Setting::AntigravityPath => (
-            app.config.agent_antigravity_path.clone(),
-            t!("settings-agent-antigravity-auto"),
-        ),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),
         Setting::LatexPath => (app.config.latex_path.clone(), latex_auto.as_str()),
         Setting::DebugAdapter(name) => (
