@@ -18,6 +18,7 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
             | ChatHit::Menu(MenuKind::More | MenuKind::Add | MenuKind::Context)
             | ChatHit::Send
             | ChatHit::Detach(_)
+            | ChatHit::EditAttachment(_)
             | ChatHit::DismissLive
             | ChatHit::CopyAnswer(_)
             | ChatHit::TurnDiff
@@ -43,6 +44,7 @@ impl App {
             ChatHit::Send if chat.busy() => format!("{} (Esc)", t!("agent-chat-tip-stop")),
             ChatHit::Send => format!("{} (Enter)", t!("agent-chat-tip-send")),
             ChatHit::Detach(_) => t!("agent-chat-tip-detach").to_owned(),
+            ChatHit::EditAttachment(_) => t!("agent-chat-summary-tip-edit").to_owned(),
             ChatHit::DismissLive => t!("agent-chat-tip-dismiss-live").to_owned(),
             ChatHit::CopyAnswer(_) => t!("agent-chat-tip-copy-answer").to_owned(),
             ChatHit::TurnDiff => t!("agent-turn-tip-open").to_owned(),

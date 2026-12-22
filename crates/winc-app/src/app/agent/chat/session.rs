@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use winc_agent::chat::{
-    Approval, Backend, Chat, Decision, Event, ModelInfo, PlanStep, Remember, Settings,
+    Access, Approval, Backend, Chat, Decision, Event, ModelInfo, PlanStep, Remember, Settings,
 };
 use winc_agent::commands::SlashCommand;
 use winc_i18n::t;
@@ -89,10 +89,19 @@ pub(crate) struct Session {
     pub session: Option<String>,
     /// 正在后台读对话、准备换 Agent 继续的请求，见 `handoff`。
     pub(crate) carrying: Option<super::handoff::PendingCarry>,
+    /// 正在请 Agent 写交接摘要；放掉它后台就停下，见 `summary`。
+    pub(super) summing: Option<std::sync::Arc<()>>,
     /// 这个会话最近一次上报的上下文用量。
     pub context: Option<Box<winc_agent::chat::ContextUsage>>,
     /// Agent 说的现在的权限模式。
     pub agent_mode: Option<String>,
+    /// 只用于这段会话的权限模式，优先于 `settings` 里的，也不记成用户给这个 Agent 选的：换 Agent
+    /// 继续时收紧的，见 `handoff`。
+    pub(super) own_mode: Option<String>,
+    /// 没选权限模式时，Agent 按自己的配置有多宽。
+    pub(super) configured: Option<Access>,
+    /// 历史读回来以后接着说的一句。
+    pub(super) after_history: Option<String>,
     /// Agent 说的现在的思考强度。
     pub agent_effort: Option<String>,
     /// Agent 送来的 `/` 命令列表，属于哪个 Agent。
@@ -144,8 +153,12 @@ impl Default for Session {
             saved_loaded: false,
             session: None,
             carrying: None,
+            summing: None,
             context: None,
             agent_mode: None,
+            own_mode: None,
+            configured: None,
+            after_history: None,
             agent_effort: None,
             commands: None,
             changes: Vec::new(),
@@ -415,6 +428,7 @@ impl Session {
                 effects.push(Effect::ModelsChanged);
             }
             Event::Mode(mode) => self.agent_mode = Some(mode),
+            Event::ConfiguredAccess(access) => self.configured = Some(access),
             Event::Effort(effort) => self.agent_effort = Some(effort),
             Event::TurnStarted => self.flow.begin_turn(),
             Event::Text(text) => self.append_answer(&text),
@@ -429,7 +443,10 @@ impl Session {
                 }
                 self.push(
                     EntryKind::Note,
-                    if done {
+                    if done && self.dynamic_options() {
+                        // 它在下次回答时才报压缩后的用量。
+                        t!("agent-chat-compacted-later")
+                    } else if done {
                         t!("agent-chat-compacted")
                     } else {
                         t!("agent-chat-compacting")
@@ -554,6 +571,9 @@ impl Session {
                 self.restore(past);
                 if let Some(notes) = notes {
                     self.entries.extend(notes);
+                }
+                if let Some(note) = self.after_history.take() {
+                    self.push(EntryKind::Note, note);
                 }
                 effects.push(Effect::Follow);
             }

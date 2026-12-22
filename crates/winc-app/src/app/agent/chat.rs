@@ -36,6 +36,7 @@ pub(super) mod saved;
 mod select;
 mod session;
 mod status;
+pub(crate) mod summary;
 mod switch;
 mod tips;
 mod tools;
@@ -168,6 +169,10 @@ pub(crate) enum ChatHit {
     Mention(usize),
     /// 拿掉第几个附件。
     Detach(usize),
+    /// 不再等交接摘要。
+    CancelSummary,
+    /// 把第几个附件（交接摘要）放进输入框里改。
+    EditAttachment(usize),
     /// 复制第几段所在这一轮的回答。
     CopyAnswer(usize),
     /// 跟着编辑器的附件不再带上。
@@ -464,6 +469,12 @@ impl App {
             }
             ChatHit::Mention(index) => self.accept_agent_mention(index),
             ChatHit::Detach(index) => self.detach_agent(index),
+            ChatHit::EditAttachment(index) => self.edit_agent_summary(index),
+            ChatHit::CancelSummary => {
+                self.agent
+                    .chat
+                    .cancel_carry(t!("agent-chat-summary-cancelled-reason"));
+            }
             ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),
             ChatHit::Approve(decision) => self.click_agent_approval(decision),

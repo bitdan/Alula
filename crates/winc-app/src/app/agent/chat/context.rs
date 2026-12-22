@@ -2,9 +2,11 @@
 
 use std::cell::Cell;
 
+use winc_agent::chat::Event;
 use winc_agent::chat::context::CategoryName;
 use winit::keyboard::{Key, NamedKey};
 
+use super::Session;
 use crate::app::App;
 
 #[derive(Debug, Default)]
@@ -54,8 +56,9 @@ impl App {
 
     /// 「更多」和上下文面板共用。按下时再检查一次，避免绘制之后刚好开始了新一轮。
     pub(super) fn compact_agent_chat(&mut self) {
-        let chat = &self.agent.chat;
-        if !chat.side && !chat.busy() && chat.chat.as_ref().is_some_and(|s| s.compact_context()) {
+        let chat = &mut self.agent.chat;
+        if chat.can_compact() && chat.chat.as_ref().is_some_and(|s| s.compact_context()) {
+            chat.compaction_requested();
             self.close_agent_menu();
         }
     }
@@ -72,6 +75,27 @@ impl App {
         }
         self.request_redraw();
         true
+    }
+}
+
+impl Session {
+    /// 现在能压缩上下文。选项随会话而定的 Agent 要说过话，而且会话提供这个命令。
+    pub(crate) fn can_compact(&self) -> bool {
+        let offered = || {
+            !self.no_talk()
+                && (self.commands.as_ref()).is_some_and(|(backend, commands)| {
+                    *backend == self.backend && commands.iter().any(|c| c.name == "compact")
+                })
+        };
+        !self.side && !self.busy() && (!self.dynamic_options() || offered())
+    }
+
+    /// 压缩请求发出去了。Claude、Codex 自己通知开始，Antigravity 只在做完时答复，先告诉用户。
+    fn compaction_requested(&mut self) {
+        if self.dynamic_options() {
+            self.apply(Event::TurnStarted);
+            self.apply(Event::Compaction(false));
+        }
     }
 }
 

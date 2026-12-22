@@ -302,9 +302,10 @@ impl App {
         let draft = self.agent.view.replace_draft(next.draft.take());
         let mut old = std::mem::replace(&mut self.agent.chat, next);
         old.draft = draft;
-        // 换 Agent 的读取只属于原窗口：离开视野就作废，结果到达时只提示、不写不切。
-        old.carrying = None;
-        self.agent.chat.carrying = None;
+        // 换 Agent 的读取和总结只属于原窗口：离开视野就作废，结果到达时只提示、不写不切。
+        if let Some(note) = old.cancel_carry(t!("agent-chat-carry-stale-session")) {
+            self.flash(note);
+        }
         old
     }
 

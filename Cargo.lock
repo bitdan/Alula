@@ -3464,6 +3464,7 @@ dependencies = [
  "libc",
  "tungstenite",
  "winc-config",
+ "winc-core",
  "winc-version",
  "windows-sys 0.59.0",
 ]

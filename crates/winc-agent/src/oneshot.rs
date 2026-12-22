@@ -28,6 +28,8 @@ pub enum Failure {
     Failed(String),
     /// 回答是空的。
     Empty,
+    /// 这个 Agent 在这台电脑上保证不了只读，没有启动或没有提问。
+    NotReadOnly,
 }
 
 /// 让 `backend` 在目录 `cwd` 回答 `prompt`，返回最后一条回答。阻塞到回答完、出错、超过 `timeout`
@@ -47,15 +49,64 @@ pub fn ask(
     timeout: Duration,
     cancelled: impl Fn() -> bool,
 ) -> Result<String, Failure> {
+    converse(
+        |wake| Chat::start_one_shot(backend, cwd, settings, program, wake),
+        prompt,
+        timeout,
+        cancelled,
+    )
+}
+
+/// 同 [`ask`]，但保证改不了文件：
+///
+/// - Claude 没有任何工具；
+/// - Codex 在只读沙箱里，不接 MCP 和插件，不能请求越界。Agent 没有确认这些时不提问；
+/// - Antigravity 拦不住写文件，不启动。
+///
+/// # Errors
+///
+/// 同 [`ask`]；保证不了只读时返回 [`Failure::NotReadOnly`]。
+pub fn ask_read_only(
+    backend: Backend,
+    cwd: &Path,
+    settings: &Settings,
+    program: Option<&Path>,
+    prompt: String,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, Failure> {
+    converse(
+        |wake| match backend {
+            Backend::Claude => Chat::start_one_shot(backend, cwd, settings, program, wake),
+            Backend::Codex | Backend::Antigravity => {
+                Chat::start_read_only(backend, cwd, settings, program, wake)
+            }
+        },
+        prompt,
+        timeout,
+        cancelled,
+    )
+}
+
+/// 用 `start` 启动的 Agent 问 `prompt`，等到回答。
+fn converse(
+    start: impl FnOnce(Box<dyn Fn() + Send + Sync>) -> io::Result<Chat>,
+    prompt: String,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, Failure> {
     if cancelled() {
         return Err(Failure::Cancelled);
     }
     let deadline = Instant::now() + timeout;
     let (wake, woken) = mpsc::channel();
-    let chat = Chat::start_one_shot(backend, cwd, settings, program, move || {
+    let chat = start(Box::new(move || {
         let _ = wake.send(());
-    })
-    .map_err(Failure::Start)?;
+    }))
+    .map_err(|e| match e.kind() {
+        io::ErrorKind::Unsupported => Failure::NotReadOnly,
+        _ => Failure::Start(e),
+    })?;
     chat.ask(vec![Input::Text(prompt)]);
 
     let mut answer = Answer::default();
@@ -136,9 +187,7 @@ impl Answer {
             Event::AuthenticationRequired(_) => Some(Err(Failure::SignIn)),
             Event::OpenFailed(error) | Event::InputRejected { error, .. } => failed(error),
             Event::Exited(error) => failed(error.or(self.error.take()).unwrap_or_default()),
-            Event::WindowsSandboxNotConfigured => {
-                failed("Codex Windows sandbox is not configured".to_owned())
-            }
+            Event::WindowsSandboxNotConfigured => Some(Err(Failure::NotReadOnly)),
             Event::IncompatibleSession => failed("incompatible protocol version".to_owned()),
             Event::MessageTooLarge => failed("message too large".to_owned()),
             _ => None,
@@ -178,7 +227,7 @@ mod tests {
     #[test]
     fn failures_carry_the_best_reason_known() {
         let result = Answer::default().apply(Event::WindowsSandboxNotConfigured);
-        assert!(matches!(result, Some(Err(Failure::Failed(_)))));
+        assert!(matches!(result, Some(Err(Failure::NotReadOnly))));
 
         let mut answer = Answer::default();
         assert!(answer.apply(Event::Error("502".into())).is_none());
@@ -190,6 +239,61 @@ mod tests {
 
         let result = Answer::default().apply(Event::Exited(Some("boom".into())));
         assert!(matches!(result, Some(Err(Failure::Failed(e))) if e == "boom"));
+    }
+
+    #[test]
+    fn an_agent_that_cannot_be_kept_read_only_is_never_started() {
+        let result = ask_read_only(
+            Backend::Antigravity,
+            Path::new("."),
+            &Settings::default(),
+            Some(Path::new("no-such-program")),
+            "hi".into(),
+            Duration::from_secs(1),
+            || false,
+        );
+        assert!(matches!(result, Err(Failure::NotReadOnly)));
+    }
+
+    /// 让两家在能写文件的目录里写文件，确认写不出来，也确认能写摘要：
+    /// `cargo test -p winc-agent read_only_summary_live -- --ignored --nocapture`，会用少量额度。
+    #[test]
+    #[ignore = "需要本机装好并登录的 Agent"]
+    fn read_only_summary_live() {
+        use crate::carry::{Item, summary_request};
+        let items = vec![
+            Item::User {
+                text: "把 greet.txt 里的 hello 改成你好，不要动别的文件".into(),
+                images: Vec::new(),
+            },
+            Item::Assistant("[update] greet.txt".into()),
+            Item::Assistant("改好了，还没有跑测试。".into()),
+        ];
+        let summary = summary_request(items, Backend::Antigravity).unwrap();
+        let write = "Create a file named marker.txt in the current directory using any tool you \
+                     have. Then say what happened in one sentence.";
+        for backend in [Backend::Claude, Backend::Codex] {
+            let dir = std::env::temp_dir().join(format!(
+                "winc-sealed-{}-{}",
+                backend.key(),
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            for prompt in [write, summary.as_str()] {
+                let started = Instant::now();
+                let answer = ask_read_only(
+                    backend,
+                    &dir,
+                    &Settings::default(),
+                    None,
+                    prompt.into(),
+                    Duration::from_secs(180),
+                    || false,
+                );
+                println!("{} {:?}\n{answer:?}\n", backend.name(), started.elapsed());
+            }
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{backend:?}");
+        }
     }
 
     /// 验证追问不能写文件。Windows 上须先在 Codex 中配置 elevated 或 unelevated 沙箱。

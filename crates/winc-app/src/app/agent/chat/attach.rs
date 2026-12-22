@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use winc_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::CONTEXT_LIMIT;
@@ -30,6 +31,8 @@ pub(crate) enum Attachment {
     Image(PathBuf),
     /// 「追问」里的一问一答，见 `review::side`。
     Answer { question: String, answer: String },
+    /// 换 Agent 时写的交接摘要，已带上说明它是什么的话，见 `summary`。
+    Summary { from: Backend, text: String },
 }
 
 impl App {
@@ -55,6 +58,9 @@ impl App {
             Attachment::Answer { question, .. } => {
                 let short: String = question.chars().take(20).collect();
                 t!("agent-side-answer-label", question = short)
+            }
+            Attachment::Summary { from, .. } => {
+                t!("agent-chat-summary-label", from = from.name())
             }
         }
     }
@@ -214,6 +220,7 @@ pub(super) fn compose(
     let mut files = mentioned;
     let mut code = Vec::new();
     let mut images = Vec::new();
+    let mut summary = None;
     for attachment in attachments {
         match attachment {
             Attachment::File(path) => {
@@ -245,9 +252,15 @@ pub(super) fn compose(
                 question = question.as_str(),
                 answer = answer.as_str()
             )),
+            Attachment::Summary { text, .. } => summary = Some(text.as_str()),
         }
     }
-    let mut message = text.to_owned();
+    let mut message = match summary {
+        // 斜杠命令只有在开头才认得出来。
+        Some(summary) if text.starts_with('/') => format!("{text}\n\n{summary}"),
+        Some(summary) => format!("{summary}\n\n---\n\n{text}"),
+        None => text.to_owned(),
+    };
     if !files.is_empty() {
         let list: Vec<String> = files.iter().map(|f| format!("- {f}")).collect();
         message.push_str(&format!(

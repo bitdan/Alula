@@ -82,7 +82,9 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
         MoreAction::Rename,
         MoreAction::Export,
         MoreAction::Carry(Backend::Claude),
+        MoreAction::CarrySummary(Backend::Claude),
         MoreAction::Carry(Backend::Codex),
+        MoreAction::CarrySummary(Backend::Codex),
         MoreAction::Fork,
     ];
     assert_eq!(chat.more_actions(), more);
@@ -176,4 +178,122 @@ fn discard_uses_the_absolute_path_from_an_acp_diff() {
     assert_eq!(app.agent.chat.changes[0].path, path);
     assert!(app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "before");
+}
+
+#[test]
+fn full_auto_is_offered_in_the_menu_and_not_remembered() {
+    let mut app = blank_app(false);
+    app.agent.chat.saved_loaded = true;
+    app.agent.chat.backend = Backend::Antigravity;
+    app.show_agent_chat_tab();
+    let mut options = SessionOptions::default();
+    for (value, name) in [
+        ("default", "Default"),
+        ("accept-edits", "Accept edits"),
+        ("plan", "Plan"),
+        (FULL_AUTO, FULL_AUTO),
+    ] {
+        options.modes.push(Choice {
+            value: value.into(),
+            name: name.into(),
+            description: String::new(),
+        });
+    }
+    options.current.mode = Some(FULL_AUTO.into());
+    let chat = &mut app.agent.chat;
+    chat.apply(Event::SessionOptions(Box::new(options)));
+    chat.push(EntryKind::User, "跑一下测试");
+    let label = t!("agent-mode-bypass");
+    assert_eq!(chat.session_mode_label().as_deref(), Some(label));
+    let items = chat.session_menu(MenuKind::Mode).unwrap();
+    assert_eq!(items[0].label, "Default");
+    assert!(items[3].checked);
+    assert_eq!(items[3].label, label);
+    assert_eq!(items[3].detail, t!("agent-mode-bypass-detail"));
+    assert_eq!(chat.mode().as_deref(), Some(FULL_AUTO), "按钮用醒目的颜色");
+    // 换 Agent、续上、分叉、新会话都不带着它。
+    assert_eq!(chat.settings(), Settings::default());
+    assert_eq!(chat.fork_settings().mode, None);
+    let next = chat.fresh();
+    assert_eq!(next.settings(), Settings::default());
+    assert_eq!(next.mode(), None);
+
+    shoot_if_asked(&mut app, "acp-full-auto");
+    app.press_agent_chat(ChatHit::Menu(MenuKind::Mode));
+    shoot_if_asked(&mut app, "acp-full-auto-menu");
+    let chat = &mut app.agent.chat;
+    chat.stop();
+    assert_eq!(chat.settings(), Settings::default());
+    chat.reset_session_options();
+    assert!(!chat.offers(MenuKind::Mode));
+}
+
+/// 菜单上仍勾着原来的模式时又点了它，也要发给 Agent：前一次切换可能还在路上。
+#[cfg(windows)]
+#[test]
+fn picking_the_old_mode_again_cancels_a_pending_full_auto() {
+    use std::{fs, time::Duration};
+    use winc_agent::chat::Chat;
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("fake.cmd");
+    // 收到第一次切换先改个标题报信，免得 `set /p` 一次读走两行；收到第二次才答复这两次，
+    // 少一次就等不到结果。
+    fs::write(&script, [
+        "@echo off",
+        "set /p init=",
+        r#"echo {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}"#,
+        "set /p open=",
+        r#"echo {"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"mode","type":"select","currentValue":"default","options":[{"value":"default"},{"value":"accept-edits"},{"value":"plan"}]}]}}"#,
+        "set /p first=",
+        r#"echo {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update","title":"got"}}}"#,
+        "set /p second=",
+        r#"echo {"jsonrpc":"2.0","id":3,"result":{}}"#,
+        r#"echo {"jsonrpc":"2.0","id":4,"result":{}}"#,
+        "set /p end=",
+        "",
+    ].join("\r\n")).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let chat = Chat::start(
+        Backend::Antigravity,
+        dir.path(),
+        &Settings::default(),
+        None,
+        Some(&script),
+        move || {
+            let _ = tx.send(());
+        },
+    )
+    .unwrap();
+    let mut session = Session {
+        backend: Backend::Antigravity,
+        chat: Some(chat),
+        ..Session::default()
+    };
+    let mut modes = Vec::new();
+    while modes.len() < 3 {
+        let event = session.chat.as_ref().unwrap().try_recv();
+        let Some(event) = event else {
+            rx.recv_timeout(Duration::from_secs(10)).expect("没有答复");
+            continue;
+        };
+        let options = matches!(event, Event::SessionOptions(_));
+        let first_arrived = matches!(event, Event::SessionTitle(_));
+        session.apply(event);
+        if first_arrived {
+            assert_eq!(session.mode().as_deref(), Some("default"), "菜单还没变");
+            assert!(session.pick_session_option(MenuKind::Mode, 0));
+        }
+        if options {
+            modes.push(session.mode().unwrap());
+            if modes.len() == 1 {
+                session.queue_for_test("排队的问题");
+                assert!(session.pick_session_option(MenuKind::Mode, 0));
+                assert!(session.flow.automatic(), "没有改变，不用重新确认");
+                assert!(session.pick_session_option(MenuKind::Mode, 3));
+                assert!(!session.flow.automatic());
+            }
+        }
+    }
+    assert_eq!(modes, ["default", "accept-edits", "default"]);
 }

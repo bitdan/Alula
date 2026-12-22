@@ -44,7 +44,7 @@ mod limits;
 #[cfg(test)]
 use crate::chat::ApprovalKind;
 use crate::chat::{
-    Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep, Protocol, Question,
+    Access, Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep, Protocol, Question,
     QuestionItem, QuestionOption, SessionInfo, Settings, StepStatus,
 };
 
@@ -90,6 +90,23 @@ impl ConfigPolicy {
             ("sandboxPolicy", sandbox.clone())
         };
         Some(Self { approval, access })
+    }
+
+    /// 按这份配置不经用户同意能做到哪一步；具名权限集里有什么不知道，为 `None`。
+    fn reach(&self) -> Option<Access> {
+        let ("sandboxPolicy", sandbox) = &self.access else {
+            return None;
+        };
+        let approval = self.approval.as_str();
+        Some(match sandbox.get("type").and_then(Json::as_str)? {
+            // 只读又不能请求越界，等于只能看。
+            "readOnly" if approval == Some("never") => Access::Plan,
+            "readOnly" => Access::Ask,
+            "workspaceWrite" | "dangerFullAccess" if approval == Some("untrusted") => Access::Ask,
+            "dangerFullAccess" if approval == Some("never") => Access::Full,
+            "workspaceWrite" | "dangerFullAccess" => Access::Workspace,
+            _ => return None,
+        })
     }
 }
 
@@ -470,6 +487,9 @@ impl Session {
                     return;
                 }
                 self.baseline = ConfigPolicy::from_thread(result);
+                if let Some(access) = self.baseline.as_ref().and_then(ConfigPolicy::reach) {
+                    out.events.push(Event::ConfiguredAccess(access));
+                }
                 let model = result.get("model").and_then(Json::as_str).unwrap_or("");
                 self.model = Some(model.to_owned()).filter(|m| !m.is_empty());
                 out.events.push(Event::Ready {

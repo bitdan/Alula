@@ -212,3 +212,57 @@ fn usage_stays_with_parked_sessions_and_is_cleared_on_switch() {
     app.new_agent_chat();
     assert!(app.agent.chat.context.is_none());
 }
+
+#[test]
+fn antigravity_compacts_only_when_the_session_offers_it() {
+    let mut app = app_for(Backend::Antigravity);
+    app.agent.chat.apply(Event::Context(Box::new(summary())));
+    paint(&mut app);
+    click(&mut app, BUTTON);
+    let offered = |app: &App| {
+        app.agent
+            .view
+            .hits
+            .iter()
+            .any(|(_, h)| *h == ChatHit::Compact)
+    };
+    assert!(!offered(&app), "会话没有这个命令");
+    shoot_if_asked(&mut app, "acp-compact-unavailable");
+    let command = |name: &str| winc_agent::commands::SlashCommand {
+        name: name.into(),
+        description: String::new(),
+        hint: String::new(),
+        skill: None,
+    };
+    let more = super::super::handoff::MoreAction::Compact;
+    assert!(!app.agent.chat.more_actions().contains(&more));
+    app.agent
+        .chat
+        .apply(Event::Commands(vec![command("compact")]));
+    paint(&mut app);
+    assert!(offered(&app));
+    assert!(app.agent.chat.more_actions().contains(&more));
+    shoot_if_asked(&mut app, "acp-compact");
+
+    app.agent.chat.compaction_requested();
+    paint(&mut app);
+    assert!(app.agent.chat.busy() && !offered(&app), "正在压缩");
+    assert!(!app.agent.chat.more_actions().contains(&more));
+    app.agent.chat.apply(Event::Compaction(true));
+    app.agent.chat.apply(Event::TurnDone {
+        status: "completed".into(),
+        error: None,
+    });
+    assert!(!app.agent.chat.busy() && app.agent.chat.can_compact());
+    let texts: Vec<_> = app
+        .agent
+        .chat
+        .entries
+        .iter()
+        .map(|e| e.text.as_str())
+        .collect();
+    assert!(texts.contains(&winc_i18n::t!("agent-chat-compacting")));
+    assert!(texts.contains(&winc_i18n::t!("agent-chat-compacted-later")));
+    app.close_agent_menu();
+    shoot_if_asked(&mut app, "acp-compacted");
+}

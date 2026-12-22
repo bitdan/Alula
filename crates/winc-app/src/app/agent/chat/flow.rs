@@ -187,6 +187,7 @@ impl Flow {
 
 impl Session {
     pub(super) fn reset_conversation(&mut self) {
+        self.cancel_carry(t!("agent-chat-carry-stale-session"));
         self.links = Default::default();
         self.flow = Flow::default();
         self.reset_session_options();
@@ -195,6 +196,9 @@ impl Session {
         self.agents.clear();
         self.session = None;
         self.context = None;
+        self.own_mode = None;
+        self.configured = None;
+        self.after_history = None;
     }
 
     pub(super) fn propose(&mut self, id: &str, text: &str, done: bool) {
@@ -284,6 +288,9 @@ impl Session {
         let Some(submission) = self.flow.take_next() else {
             return false;
         };
+        if self.summing.is_some() {
+            self.cancel_carry(t!("agent-chat-carry-stale-asked"));
+        }
         self.links.stopped = false;
         self.begin_worker();
         self.flow.begin_turn();
@@ -362,6 +369,7 @@ impl App {
         }
         let mode = if execute { "auto" } else { "plan" };
         let chat = &mut self.agent.chat;
+        chat.own_mode = None;
         chat.settings.entry(Backend::Codex).or_default().mode = Some(mode.into());
         if let Some(session) = &chat.chat {
             session.configure(&chat.settings());

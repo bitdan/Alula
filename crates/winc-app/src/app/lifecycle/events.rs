@@ -833,6 +833,10 @@ impl App {
                 let (pending, items) = *read;
                 self.agent_carry_read(from, pending, items);
             }
+            UserEvent::AgentCarrySummary(from, read) => {
+                let (pending, summary) = *read;
+                self.agent_carry_summary(from, pending, summary);
+            }
             UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
                 Some(request) if ok => self.request_close(request),
                 Some(CloseRequest::Quit) => super::closing::quit_abandoned(),

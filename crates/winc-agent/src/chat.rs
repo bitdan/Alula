@@ -21,10 +21,12 @@ use std::thread;
 
 use winc_config::Json;
 
+mod access;
 mod capabilities;
 pub mod context;
 mod tokens;
-pub use crate::acp::{Choice, SessionOptions};
+pub use crate::acp::{Choice, FULL_AUTO, SessionOptions};
+pub use access::{Access, carried_mode};
 pub use capabilities::Capability;
 pub use context::ContextUsage;
 pub(crate) use tokens::CodexTurn;
@@ -402,6 +404,8 @@ pub enum Event {
     Models(Vec<ModelInfo>),
     /// Agent 现在的权限模式。
     Mode(String),
+    /// 没有选权限模式时，Agent 按自己的配置实际有多宽。Agent 没说清时不发。
+    ConfiguredAccess(Access),
     /// Agent 现在的思考强度。
     Effort(String),
     /// 开始回答。
@@ -1069,10 +1073,12 @@ impl Chat {
         true
     }
 
-    /// 改设置，见 [`Settings`]。
-    pub fn configure(&self, settings: &Settings) {
+    /// 改设置，见 [`Settings`]。返回是否要告诉 Agent；和已经选的一样时不发。
+    pub fn configure(&self, settings: &Settings) -> bool {
         let send = self.shared.protocol().configure(settings);
+        let changed = !send.is_empty();
         self.shared.send(send);
+        changed
     }
 
     /// 是否正在回答。
