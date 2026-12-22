@@ -2,6 +2,7 @@
 //! 临时的空配置连本机的假接口）；各家原始消息怎么变成这些事件，见 `winc_agent::failure` 的测试。
 
 use super::*;
+use crate::app::agent::AgentHover;
 use crate::app::agent::chat::Strip;
 use crate::app::snapshot::{blank_app, shoot_if_asked};
 
@@ -325,7 +326,7 @@ fn cards_fit_wide_and_narrow_panels_and_every_button_has_a_tip() {
                 let card = app.agent.view.area;
                 assert!(rect.x >= card.x && rect.right() <= card.right(), "{hit:?}");
                 let hover = app.hover_at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-                assert_eq!(hover, crate::app::Hover::AgentChat(hit));
+                assert_eq!(hover, crate::app::Hover::Agent(AgentHover::Chat(hit)));
                 assert!(hover.has_tooltip(), "{hit:?}");
                 assert!(!app.agent_chat_tip(hit).unwrap().1.is_empty());
             }

@@ -779,7 +779,7 @@ impl App {
     pub(in crate::app) fn paste(&mut self) {
         let focus = self.focus;
         match focus {
-            Focus::AgentInput if self.paste_into_agent() => {}
+            Focus::Agent(agent::AgentFocus::Input) if self.paste_into_agent() => {}
             focus if focus.is_field() => {
                 if let Some(content) = self.clipboard_text() {
                     self.edit_field(|field| field.insert(&content));

@@ -6,6 +6,7 @@ use winc_i18n::t;
 
 use super::agent_chat::ellipsize;
 use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
+use crate::app::agent::AgentFocus;
 use crate::app::agent::review::{Purpose, ReviewHit};
 use crate::app::{App, Focus};
 
@@ -156,7 +157,7 @@ fn draw_input(
     let buttons = button_w(frame, small, send.0)
         + delete.map_or(0.0, |(label, ..)| button_w(frame, small, label) + 6.0);
     let line_w = w - 2.0 * PAD - buttons - 8.0;
-    let focused = app.focus == Focus::ReviewInput;
+    let focused = app.focus == Focus::Agent(AgentFocus::Review);
     let text_w = (line_w - 14.0).max(0.0);
     let wrap = wrap_area_field(app, frame, text_w, &mut input.field, focused);
     let rows = (wrap.lines() as f32).clamp(1.0, INPUT_ROWS);

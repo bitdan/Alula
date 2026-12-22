@@ -9,6 +9,7 @@ use winc_agent::chat::{Backend, Decision};
 use winc_i18n::t;
 
 use super::agent_chat::ellipsize;
+use crate::app::agent::AgentFocus;
 use crate::app::agent::tasks::{Line, LiveLine, SavedLine, TaskHit, TaskRow, TaskState, TermRow};
 use crate::app::{App, Focus};
 use crate::icons::{self, Direction};
@@ -73,7 +74,10 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
         SEARCH_H,
     );
     let mut field = std::mem::take(&mut app.agent.tasks.search);
-    let (focus, hint) = (Focus::SessionSearch, t!("agent-sessions-search"));
+    let (focus, hint) = (
+        Focus::Agent(AgentFocus::Sessions),
+        t!("agent-sessions-search"),
+    );
     super::draw_search_field(app, frame, search, p.sidebar_bg, &mut field, focus, hint);
     app.agent.tasks.search = field;
 
@@ -85,7 +89,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let max = (height - list.h).max(0.0);
     let mut scroll = app.agent.tasks.scroll.clamp(0.0, max);
     let cursor = (app.agent.tasks.cursor.as_ref())
-        .filter(|_| app.focus == Focus::SessionSearch)
+        .filter(|_| app.focus == Focus::Agent(AgentFocus::Sessions))
         .and_then(|key| lines.iter().position(|l| l.key().as_ref() == Some(key)));
     if std::mem::take(&mut app.agent.tasks.reveal)
         && let Some(at) = cursor

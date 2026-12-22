@@ -743,15 +743,7 @@ impl App {
                 .or_else(|| self.list_scrollbar_at(Scrollbar::SearchResults, x, y))
                 .unwrap_or(Target::SearchDock(part));
         }
-        // 辅助栏的 Agent 聊天（标签栏以下）：交给 `click_panel`。
-        if self.agent_chat_shown() && self.agent.view.area.contains(x, y) {
-            let hit = self
-                .agent_chat_hit(x, y)
-                .filter(|&h| crate::app::agent::chat::has_tip(h));
-            return Target::Panel(hit.map_or(Hover::None, Hover::AgentChat));
-        }
-        // 侧栏的「会话」视图：点击在 `click_panel` 里处理。
-        if let Some(hover) = self.agent_tasks_hover(x, y) {
+        if let Some(hover) = self.agent_hover_at(x, y) {
             return Target::Panel(hover);
         }
         if self.terminal_contains(x, y) {

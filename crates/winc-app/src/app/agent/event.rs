@@ -1,0 +1,88 @@
+//! Agent 送回主线程的事件和它们的处理。
+//!
+//! 上游的 [`UserEvent`](crate::app::UserEvent) 只有一项 `Agent`，新的事件加在 [`AgentEvent`]
+//! 里，不改上游的文件。应用一层先看一遍（见 `crate::winc` 的 `agents`）：会话的事件和删除的
+//! 结果由它处理，其余交给收件的窗口，在 [`App::agent_event`] 里处理。
+
+use std::io::ErrorKind;
+use std::path::PathBuf;
+
+use winc_agent::chat::{Backend, SessionInfo};
+
+use super::chat::handoff::PendingCarry;
+use super::chat::lead::{AgentIntegrateTarget, Consent};
+use super::chat::summary::Written;
+use super::tasks::{DeleteTarget, SetupAnswer};
+use crate::app::App;
+use crate::winc::WindowKey;
+
+/// Agent 送回主线程的事件。
+#[derive(Debug)]
+pub enum AgentEvent {
+    /// Agent（Claude Code）发来了要界面处理的请求（见 [`super`]）。
+    Request,
+    /// 编号为参数的会话来了事件，由 `winc` 交给看着它的窗口，或者停放它的 `AgentHub`。
+    Session(u64),
+    /// 退出前的确认结果（还有 Agent 没做完）：用户确认时为真。
+    Quit(bool),
+    /// 要不要丢掉没发的差异意见：用户确认时为真，见 `agent::review::comments`。
+    ReviewDiscard(bool),
+    /// 确认框中回答了要不要在新工作树里运行准备命令。
+    Setup(Box<SetupAnswer>),
+    /// 粘贴到输入框的图片已在后台存为文件：文件的路径或失败的原因。
+    ImageSaved(Result<PathBuf, String>),
+    /// 会话的目录所属的仓库已在后台查出：目录和主工作树，不在仓库里时为 `None`。
+    ProjectsFound(Vec<(String, Option<PathBuf>)>),
+    /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
+    SessionsListed(Backend, PathBuf, Result<Vec<SessionInfo>, ErrorKind>),
+    /// 确认框中确认了删除会话；布尔值为真时用 Agent 自己的接口永久删除。
+    Delete(Box<DeleteTarget>, bool),
+    /// 后台永久删除会话有了结果：Agent、会话编号、失败的原因。发起的窗口关掉了也要更新列表，
+    /// 由 `winc` 处理。
+    SessionDeleted(Backend, String, Result<(), String>),
+    /// 换 Agent 继续：Antigravity 的对话已在后台读出（或失败）：发起的窗口、请求和结果，
+    /// 见 `agent::chat::handoff`。
+    CarryRead(
+        Option<WindowKey>,
+        Box<(PendingCarry, Result<Vec<winc_agent::carry::Item>, String>)>,
+    ),
+    /// 换 Agent 继续：交接摘要写好了，或没写成的原因（取消时为 `None`），见 `agent::chat::summary`。
+    CarrySummary(
+        Option<WindowKey>,
+        Box<(PendingCarry, Result<Written, Option<String>>)>,
+    ),
+    /// 确认后请求并入无冲突标记的工作树版本。
+    MarkerlessIntegrate(AgentIntegrateTarget, Consent),
+}
+
+impl App {
+    /// 处理送到本窗口的 Agent 事件。
+    pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::Request => self.poll_agent(),
+            AgentEvent::Session(_) => self.poll_agent_chat(),
+            AgentEvent::Quit(ok) => self.agent_quit_confirmed(ok),
+            AgentEvent::ReviewDiscard(ok) => self.review_discard_answered(ok),
+            AgentEvent::Setup(answer) => self.agent_setup_answered(*answer),
+            AgentEvent::ImageSaved(result) => self.agent_image_saved(result),
+            AgentEvent::ProjectsFound(found) => self.agent_projects_found(found),
+            AgentEvent::SessionsListed(backend, dir, list) => {
+                self.agent_sessions_listed(backend, &dir, list);
+            }
+            // 由 `Winc` 处理，不会送到窗口。
+            AgentEvent::SessionDeleted(..) => {}
+            AgentEvent::Delete(target, forever) => self.delete_session(&target, forever),
+            AgentEvent::CarryRead(from, read) => {
+                let (pending, items) = *read;
+                self.agent_carry_read(from, pending, items);
+            }
+            AgentEvent::CarrySummary(from, read) => {
+                let (pending, summary) = *read;
+                self.agent_carry_summary(from, pending, summary);
+            }
+            AgentEvent::MarkerlessIntegrate(target, consent) => {
+                self.markerless_confirmed(target, consent);
+            }
+        }
+    }
+}

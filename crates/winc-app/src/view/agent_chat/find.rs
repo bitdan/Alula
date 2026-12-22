@@ -5,6 +5,7 @@
 //! 收着的工具块没有排好的行，直接在它的输出里找；点开后各行连起来就是同一段字，处数不变。
 
 use super::*;
+use crate::app::agent::AgentFocus;
 use crate::app::agent::chat::find::ChatFind;
 
 /// 搜索条的高度。
@@ -339,7 +340,7 @@ pub(super) fn draw_find(
         return top;
     };
     let p = app.palette.clone();
-    let focused = app.focus == Focus::AgentFind;
+    let focused = app.focus == Focus::Agent(AgentFocus::Find);
     let bar = Rect::new(area.x, top, area.w, BAR_H);
     let line = Rect::new(bar.x, bar.bottom() - 1.0, bar.w, 1.0);
     frame.rect_clipped(line, 0.0, p.separator, area);

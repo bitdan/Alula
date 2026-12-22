@@ -13,6 +13,7 @@ use winc_agent::chat::{Backend, SessionInfo};
 use winc_i18n::t;
 
 use super::saved::{self, Record, Saved, dir_key};
+use crate::app::agent::AgentEvent;
 use crate::app::agent::tasks::{DeleteTarget, Page, TaskAction, list::folder_key};
 use crate::app::agent::{chat::lead::AgentIntegrateTarget, hub::Integration};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
@@ -242,7 +243,7 @@ impl App {
             let found = (new.into_iter())
                 .map(|(folder, dir)| (folder, winc_editor::git::project_root(&dir)))
                 .collect();
-            let _ = proxy.send_event(UserEvent::AgentProjectsFound(found));
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::ProjectsFound(found)));
         });
     }
 
@@ -279,7 +280,9 @@ impl App {
             winc_editor::background::spawn_blocking(move || {
                 let list = winc_agent::sessions::list(backend, &dir, program.as_deref())
                     .map_err(|e| e.kind());
-                let _ = proxy.send_event(UserEvent::AgentSessionsListed(backend, dir, list));
+                let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionsListed(
+                    backend, dir, list,
+                )));
             });
         }
     }

@@ -9,6 +9,7 @@ use winc_agent::chat::Backend;
 
 use super::{Restore, Session};
 use crate::app::App;
+use crate::app::agent::AgentFocus;
 
 impl Session {
     /// 是窗口刚打开、还什么都没做的一段：没说过话、没在干活，也没续上什么。
@@ -92,7 +93,7 @@ impl App {
         if self.agent_chat_shown() {
             self.warm_agent_chat();
         }
-        self.set_focus(crate::app::Focus::AgentInput);
+        self.set_focus(crate::app::Focus::Agent(AgentFocus::Input));
         self.relayout();
         self.request_redraw();
     }

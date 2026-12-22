@@ -6,6 +6,7 @@
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
+use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
 use crate::field::TextField;
 
@@ -115,7 +116,7 @@ impl super::ChatView {
 impl App {
     /// 焦点在 Agent 面板里：查找命令找的是对话。
     pub(in crate::app) fn agent_find_target(&self) -> bool {
-        matches!(self.focus, Focus::AgentInput | Focus::AgentFind) && self.agent_chat_shown()
+        matches!(self.focus, Focus::Agent(focus) if focus.in_chat()) && self.agent_chat_shown()
     }
 
     /// 打开对话的搜索条，已经开着时焦点回到它里面。对话里选中了不到一行的字时就找这些字。
@@ -132,7 +133,7 @@ impl App {
             find.field.set_text(&text);
         }
         find.field.select_all();
-        self.set_focus(Focus::AgentFind);
+        self.set_focus(Focus::Agent(AgentFocus::Find));
         self.reset_blink();
         self.request_redraw();
     }
@@ -140,8 +141,8 @@ impl App {
     /// 关掉搜索条，焦点回到输入框。
     pub(super) fn close_agent_find(&mut self) {
         self.agent.view.find = None;
-        if self.focus == Focus::AgentFind {
-            self.set_focus(Focus::AgentInput);
+        if self.focus == Focus::Agent(AgentFocus::Find) {
+            self.set_focus(Focus::Agent(AgentFocus::Input));
         }
         self.request_redraw();
     }

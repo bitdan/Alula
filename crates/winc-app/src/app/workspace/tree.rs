@@ -197,7 +197,7 @@ impl App {
                 | Focus::Results
                 | Focus::CommitMessage
                 | Focus::CommitList
-                | Focus::SessionSearch
+                | Focus::Agent(agent::AgentFocus::Sessions)
         )
     }
 
@@ -412,7 +412,7 @@ impl App {
             (true, SidebarView::Files) => Focus::Tree,
             (true, SidebarView::Search) => Focus::GlobalQuery,
             (true, SidebarView::Commit) => self.commit_view_focus(),
-            (true, SidebarView::Tasks) => Focus::SessionSearch,
+            (true, SidebarView::Tasks) => Focus::Agent(agent::AgentFocus::Sessions),
             (false, _) => Focus::Editor,
         };
         self.set_focus(focus);

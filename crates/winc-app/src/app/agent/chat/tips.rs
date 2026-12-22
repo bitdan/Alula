@@ -1,4 +1,4 @@
-//! 聊天面板上图标按钮的悬停提示（`Hover::AgentChat`，提示框由 `view::tooltip` 画）。
+//! 聊天面板上图标按钮的悬停提示（`AgentHover::Chat`，提示框由 `view::tooltip` 画）。
 
 use cpui_render::Rect;
 use winc_i18n::t;
@@ -78,6 +78,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::Hover;
+    use crate::app::agent::AgentHover;
     use crate::app::snapshot::{blank_app, shoot_if_asked};
 
     #[test]
@@ -94,7 +95,7 @@ mod tests {
             .find(|(_, h)| *h == ChatHit::New)
             .unwrap();
         let hover = app.hover_at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-        assert_eq!(hover, Hover::AgentChat(ChatHit::New));
+        assert_eq!(hover, Hover::Agent(AgentHover::Chat(ChatHit::New)));
         assert!(hover.has_tooltip());
         let (_, text) = app.agent_chat_tip(ChatHit::New).unwrap();
         assert!(!text.is_empty());

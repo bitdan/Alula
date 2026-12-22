@@ -1176,7 +1176,7 @@ impl App {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
             SidebarView::Commit => self.commit_view_focus(),
-            SidebarView::Tasks => Focus::SessionSearch,
+            SidebarView::Tasks => Focus::Agent(agent::AgentFocus::Sessions),
         };
         self.set_focus(focus);
     }

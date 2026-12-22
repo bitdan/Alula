@@ -9,6 +9,7 @@ use winc_i18n::t;
 
 use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
 use super::ui_text_small;
+use crate::app::agent::AgentFocus;
 use crate::app::agent::chat::lead::{Progress, WorkCard};
 use crate::app::agent::chat::{
     ChatHit, ChatMenu, DelegationScroll, Entry, EntryKind, MenuItem, MenuKind, approval_text,
@@ -38,10 +39,12 @@ mod context;
 mod fault;
 mod find;
 mod markdown;
+mod quota;
 mod side;
 mod status;
 
 use markdown::{CELL_PAD, Row, RowKind, Sizes, Span, Style};
+pub(super) use quota::draw_quota;
 
 use crate::app::agent::chat::refs::SeenRef;
 use crate::app::agent::chat::{ChatPoint, ChatRun, ChatView, chars_in};
@@ -406,7 +409,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let col = column(area);
     // 底下的输入框（同 Claude 的样子）：附件标签在框里最上面，接着是文字，最底下一行左边「＋」、
     // 右边发送；Agent、模型、权限模式在框下面。先按宽度折行，框高随行数，最多 `INPUT_ROWS` 行。
-    let focused = app.focus == Focus::AgentInput;
+    let focused = app.focus == Focus::Agent(AgentFocus::Input);
     let box_w = col.w - 2.0 * PAD;
     let text_w = box_w - 20.0;
     let chips = layout_chips(app, frame, box_w - 16.0);

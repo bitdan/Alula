@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use winc_i18n::t;
 
 use super::options::MenuItem;
+use crate::app::agent::AgentFocus;
 use crate::app::workspace::files::Pick;
 use crate::app::{App, Focus};
 
@@ -94,7 +95,7 @@ impl App {
             }
             field.insert(text);
         }
-        self.set_focus(Focus::AgentInput);
+        self.set_focus(Focus::Agent(AgentFocus::Input));
         self.reset_blink();
     }
 

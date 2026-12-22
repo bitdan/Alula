@@ -7,6 +7,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 use super::super::tools::Tool;
 use super::super::{ChatHit, Entry, EntryKind};
+use crate::app::agent::{AgentFocus, AgentHover};
 use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
 use crate::app::{App, Focus, Hover};
 
@@ -92,7 +93,7 @@ fn every_agent_finds_questions_answers_and_steps_and_shows_folded_ones() {
 
         // 从看得见的地方找起，大小写不分，收着的步骤也算。
         find(&mut app, "timeout");
-        assert_eq!(app.focus, Focus::AgentFind);
+        assert_eq!(app.focus, Focus::Agent(AgentFocus::Find));
         assert_eq!(count(&app).1, 6);
         assert_eq!(count(&app).0, 5);
         seen(&app);
@@ -135,7 +136,7 @@ fn every_agent_finds_questions_answers_and_steps_and_shows_folded_ones() {
 
         assert!(app.agent_find_key(&Key::Named(NamedKey::Escape)));
         assert!(app.agent.view.find.is_none());
-        assert_eq!(app.focus, Focus::AgentInput);
+        assert_eq!(app.focus, Focus::Agent(AgentFocus::Input));
         paint(&mut app);
     }
 }
@@ -195,9 +196,9 @@ fn the_shortcut_belongs_to_the_focused_side() {
     app.run_action(Action::Find);
     assert!(app.agent.view.find.is_none());
 
-    app.set_focus(Focus::AgentInput);
+    app.set_focus(Focus::Agent(AgentFocus::Input));
     assert!(app.run_action(Action::Find));
-    assert_eq!(app.focus, Focus::AgentFind);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Find));
     // 组字期间不找，提交了才找。
     app.on_ime(Ime::Preedit("ni hao".into(), None));
     paint(&mut app);
@@ -208,14 +209,14 @@ fn the_shortcut_belongs_to_the_focused_side() {
     assert!(app.ime.cursor.is_some());
 
     // 换到输入框再按一次，回到搜索条，字还在。
-    app.set_focus(Focus::AgentInput);
+    app.set_focus(Focus::Agent(AgentFocus::Input));
     assert!(app.run_action(Action::Find));
     assert_eq!(app.agent.view.find.as_ref().unwrap().field.text(), "你好");
     // 换一段会话：搜索条收起来，焦点不留在没有的框里。
     app.new_agent_session();
     app.settle_focus();
     assert!(app.agent.view.find.is_none());
-    assert_eq!(app.focus, Focus::AgentInput);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Input));
 }
 
 #[test]
@@ -235,14 +236,14 @@ fn the_mouse_opens_steps_and_closes_and_narrow_panels_fit() {
         let rect = app.agent_hit_rect(hit).unwrap();
         let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         let hover = app.hover_at(x, y);
-        assert_eq!(hover, Hover::AgentChat(hit));
+        assert_eq!(hover, Hover::Agent(AgentHover::Chat(hit)));
         assert!(hover.has_tooltip());
         assert!(!app.agent_chat_tip(hit).unwrap().1.is_empty());
         assert!(app.click_agent_chat(x, y));
         paint(app);
     };
     press(&mut app, ChatHit::Find);
-    assert_eq!(app.focus, Focus::AgentFind);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Find));
     app.on_ime(Ime::Commit("超时".into()));
     for (width, name) in [(480., "normal"), (280., "narrow")] {
         app.terminal.width = width;
@@ -264,10 +265,10 @@ fn the_mouse_opens_steps_and_closes_and_narrow_panels_fit() {
     // 点输入框、再点搜索条里的字：焦点跟着走。
     let input = app.agent.view.input.view.area;
     app.click_agent_chat(input.x + 2.0, input.y + 2.0);
-    assert_eq!(app.focus, Focus::AgentInput);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Input));
     let field = app.agent.view.find.as_ref().unwrap().field.view.area;
     app.click_agent_chat(field.x + 2.0, field.y + field.h / 2.0);
-    assert_eq!(app.focus, Focus::AgentFind);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Find));
     press(&mut app, ChatHit::FindClose);
     assert!(app.agent.view.find.is_none());
 }

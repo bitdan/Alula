@@ -50,9 +50,7 @@ impl App {
             Focus::Prompt => self.prompt_field_mut(),
             Focus::GlobalQuery => Some(&mut self.panels.global.query),
             Focus::CommitMessage => Some(&mut self.git.commit.message),
-            Focus::AgentInput => Some(&mut self.agent.view.input),
-            Focus::AgentFind => self.agent.view.find.as_mut().map(|f| &mut f.field),
-            Focus::SessionSearch => Some(&mut self.agent.tasks.search),
+            Focus::Agent(focus) => self.agent.field_mut(focus),
             Focus::GlobalReplace => Some(&mut self.panels.global.replace),
             Focus::GlobalInclude => Some(&mut self.panels.global.include),
             Focus::GlobalExclude => Some(&mut self.panels.global.exclude),
@@ -81,7 +79,6 @@ impl App {
             Focus::TerminalFind => self.terminal.find.as_mut().map(|f| &mut f.field),
             Focus::TerminalRename => self.terminal.rename.as_mut().map(|(_, field)| field),
             Focus::TabRename => self.tabs.rename.as_mut().map(|(_, field)| field),
-            Focus::ReviewInput => self.agent.review.input.as_mut().map(|i| &mut i.field),
             Focus::Editor
             | Focus::GitPanel
             | Focus::Tree
@@ -126,7 +123,7 @@ impl App {
                 Focus::Setting => self.settings_live_font(),
                 Focus::LogFilter => self.log_filter_changed(),
                 Focus::TreeFilter => self.tree_filter_changed(),
-                Focus::SessionSearch => self.session_search_changed(),
+                Focus::Agent(agent::AgentFocus::Sessions) => self.session_search_changed(),
                 Focus::LogBranchSearch => self.log_branch_search_changed(),
                 Focus::TerminalFind => self.terminal_find_changed(),
                 Focus::SettingsSearch => self.settings_search_changed(),

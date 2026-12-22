@@ -5,7 +5,6 @@
 //! [`Action`](winc_keymap::Action)，或直接修改状态。
 
 pub(crate) mod agent;
-use agent::chat::lead::{AgentIntegrateTarget, Consent};
 pub(crate) mod animation;
 pub(crate) mod bar_buttons;
 pub(crate) mod debug;
@@ -486,8 +485,8 @@ pub enum UserEvent {
     TerminalEnvironment,
     /// 终端的辅助进程发来了消息。
     Terminal,
-    /// Agent（Claude Code）发来了要界面处理的请求（见 [`agent`]）。
-    Agent,
+    /// Agent 送回的事件（见 [`agent::AgentEvent`]）。
+    Agent(agent::AgentEvent),
     /// 确认框中确认关闭参数所指的终端（其中仍有程序在运行）：为真时关掉它所在的整个标签。
     TerminalClose(u16, bool),
     /// 确认框中确认重新启动参数所指的终端标签（伪终端已断开，其中的程序可能仍在运行）。
@@ -501,14 +500,6 @@ pub enum UserEvent {
     TerminalShells(Vec<terminal::shells::ShellChoice>),
     /// 退出或关闭窗口前的确认结果（终端中有程序在运行）：用户确认时为真，取消时为假。
     TerminalQuit(bool),
-    /// 编号为参数的 Agent 会话来了事件，由 `winc` 交给看着它的窗口，或者停放它的 `AgentHub`。
-    AgentSession(u64),
-    /// 退出前的确认结果（还有 Agent 没做完）：用户确认时为真。
-    AgentQuit(bool),
-    /// 要不要丢掉没发的差异意见：用户确认时为真，见 `agent::review::comments`。
-    ReviewDiscard(bool),
-    /// 确认框中回答了要不要在新工作树里运行准备命令。
-    AgentSetup(Box<agent::tasks::SetupAnswer>),
     /// 关闭前确认（`confirm_close`）的结果：用户确认时为真，取消时为假。
     CloseConfirmed(bool),
     /// 确认框中确认把文字粘贴到指定的终端标签（多行文字，且程序未开启括号粘贴）。
@@ -517,43 +508,10 @@ pub enum UserEvent {
     TerminalUploaded(u16, Result<Vec<String>, String>),
     /// 要粘贴到本机终端标签的图片已在后台存为文件：标签，文件的路径或失败的原因。
     TerminalImageSaved(u16, Result<PathBuf, String>),
-    /// 粘贴到 Agent 输入框的图片已在后台存为文件：文件的路径或失败的原因。
-    AgentImageSaved(Result<PathBuf, String>),
-    /// 会话的目录所属的仓库已在后台查出：目录和主工作树，不在仓库里时为 `None`。
-    AgentProjectsFound(Vec<(String, Option<PathBuf>)>),
-    /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
-    AgentSessionsListed(
-        winc_agent::chat::Backend,
-        PathBuf,
-        Result<Vec<winc_agent::chat::SessionInfo>, std::io::ErrorKind>,
-    ),
-    /// 确认框中确认了删除会话；布尔值为真时用 Agent 自己的接口永久删除。
-    AgentDelete(Box<agent::tasks::DeleteTarget>, bool),
-    /// 后台永久删除会话有了结果：Agent、会话编号、失败的原因。
-    AgentSessionDeleted(winc_agent::chat::Backend, String, Result<(), String>),
-    /// 换 Agent 继续：Antigravity 的对话已在后台读出（或失败）：发起的窗口、请求和结果，
-    /// 见 `agent::chat::handoff`。
-    AgentCarryRead(
-        Option<crate::winc::WindowKey>,
-        Box<(
-            agent::chat::handoff::PendingCarry,
-            Result<Vec<winc_agent::carry::Item>, String>,
-        )>,
-    ),
-    /// 换 Agent 继续：交接摘要写好了，或没写成的原因（取消时为 `None`），见 `agent::chat::summary`。
-    AgentCarrySummary(
-        Option<crate::winc::WindowKey>,
-        Box<(
-            agent::chat::handoff::PendingCarry,
-            Result<agent::chat::summary::Written, Option<String>>,
-        )>,
-    ),
     /// 确认框中确认日志中对一个提交的操作（签出该提交、硬重置）。
     GitLogConfirmed(PathBuf, git::log::LogConfirmed),
     /// 确认框中确认移除参数所指的工作树；第二个参数是一并删除的分支（勾选「同时删除分支」时）。
     GitRemoveWorktree(PathBuf, Option<String>),
-    /// 确认后请求并入无冲突标记的工作树版本。
-    AgentMarkerlessIntegrate(AgentIntegrateTarget, Consent),
     /// 提示框中选定了打开工作树的方式：目录、是否在新窗口、是否记住。
     GitOpenWorktree(PathBuf, bool, bool),
     /// 拖放结束后询问拖入的目录怎样处理：目录，以及落在文件树上时的目标目录。
@@ -634,6 +592,8 @@ pub enum Focus {
     GlobalInclude,
     /// 侧栏搜索面板的「排除」输入。
     GlobalExclude,
+    /// Agent 的输入框（见 [`agent::AgentFocus`]）。
+    Agent(agent::AgentFocus),
     /// 侧栏搜索面板的结果列表。
     Results,
     /// 终端面板。
@@ -662,12 +622,6 @@ pub enum Focus {
     SettingsSearch,
     /// 侧栏提交视图的提交信息输入框。
     CommitMessage,
-    /// Agent 聊天的输入框。
-    AgentInput,
-    /// Agent 对话的搜索条。
-    AgentFind,
-    /// 侧栏「会话」视图的搜索框。
-    SessionSearch,
     /// 侧栏提交视图的改动列表。
     CommitList,
     /// 文件视图底部大纲的符号列表。
@@ -684,8 +638,6 @@ pub enum Focus {
     PluginInput,
     /// 文件标签页上的内联重命名输入框。
     TabRename,
-    /// 差异里紧挨着选区的输入框，见 `agent::review`。
-    ReviewInput,
     /// 调试面板或问题面板最大化时占位，避免按键与输入法写入被遮挡的编辑区。
     Debug,
 }
@@ -1257,7 +1209,7 @@ impl App {
         match done {
             // 无窗口测试由会话自己收取准备进度。
             #[cfg(test)]
-            UserEvent::AgentSession(_) => {}
+            UserEvent::Agent(agent::AgentEvent::Session(_)) => {}
             UserEvent::GitStatus => self.poll_git(),
             UserEvent::GitContent => self.poll_git_content(),
             UserEvent::GitCombined => self.poll_combined(),

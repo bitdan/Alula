@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+use crate::app::agent::AgentEvent;
 use crate::app::terminal::run::AgentSetup;
 use winc_agent::chat::Chat;
 use winc_editor::format::Cancel;
@@ -40,12 +41,12 @@ pub(crate) struct TaskInfo {
 /// 有事件时唤醒主线程。
 pub(crate) type Wake = Box<dyn Fn() + Send + Sync>;
 
-/// 发 `UserEvent::AgentSession(id)` 唤醒主线程。
+/// 发 `AgentEvent::Session(id)` 唤醒主线程。
 pub(crate) fn wake_session(proxy: WindowProxy, id: u64) -> Wake {
     let proxy = std::sync::Mutex::new(proxy);
     Box::new(move || {
         if let Ok(proxy) = proxy.lock() {
-            let _ = proxy.send_event(UserEvent::AgentSession(id));
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Session(id)));
         }
     })
 }
@@ -508,7 +509,7 @@ impl App {
         let shell = self.format.formatter.shell().clone();
         let globs = self.config.git_worktree_copy.clone();
         let target = self.git_path_arg(&job.dir);
-        self.spawn_git(UserEvent::AgentSession(job.id), move |git| {
+        self.spawn_git(UserEvent::Agent(AgentEvent::Session(job.id)), move |git| {
             let result = git
                 .map_err(|e| crate::app::git::unusable(&e))
                 .and_then(|git| job.create(&git, &target, &globs));

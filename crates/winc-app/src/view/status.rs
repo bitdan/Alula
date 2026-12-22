@@ -89,7 +89,7 @@ const MARK_ADVANCE: f32 = 22.0;
 /// 计算。`opacity` 为整组内容的不透明度，小于 1 时各项随之淡化且不可点击。返回时 `right` 位于
 /// 最左一项左侧一个 `STATUS_GAP` 处。
 #[allow(clippy::too_many_arguments)]
-fn draw_group(
+pub(super) fn draw_group(
     frame: &mut Frame<'_>,
     app: &App,
     motion: &mut StatusMotion,
@@ -504,24 +504,11 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         &mut status_hits,
     );
 
-    // 聊天用的 Agent 报过额度时：各种额度用了多少，快用完时带警告记号和多久后重置。
-    let mut items = Vec::new();
-    if app.config.agent_enabled == Some(true) {
-        let backend = app.agent.chat.backend;
-        let limits = crate::app::agent::quota::latest(backend);
-        let now = crate::app::agent::chat::saved_now();
-        if let Some(text) = crate::app::agent::quota::status_text(backend, &limits, now) {
-            items.push((StatusKey::AgentQuota, text, None));
-        }
-    }
-    draw_group(
+    agent_chat::draw_quota(
         frame,
         app,
         &mut motion,
         animate,
-        &[StatusKey::AgentQuota],
-        items,
-        1.0,
         bar,
         &mut right,
         &mut status_hits,

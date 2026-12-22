@@ -624,7 +624,6 @@ impl App {
         if self.tabs.rename.is_some() && self.focus != Focus::TabRename {
             self.finish_tab_rename(true);
         }
-        self.settle_review_input();
         let prompt = self.panels.name_input.is_some() || self.bars.goto_input.is_some();
         if self.focus == Focus::Prompt && !prompt {
             self.focus = Focus::Tree;
@@ -635,15 +634,7 @@ impl App {
         if matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch) && !self.log_active() {
             self.focus = Focus::Editor;
         }
-        // 换了会话或收起了面板，搜索条跟着没有了。
-        if self.focus == Focus::AgentFind && !self.agent_chat_shown() {
-            self.focus = Focus::Editor;
-        } else if self.focus == Focus::AgentFind && self.agent.view.find.is_none() {
-            self.focus = Focus::AgentInput;
-        }
-        if self.focus == Focus::SessionSearch && !self.agent_sessions_open() {
-            self.focus = Focus::Editor;
-        }
+        self.settle_agent_focus();
         self.settle_command_popup();
     }
 
@@ -716,11 +707,7 @@ impl App {
             #[cfg(all(unix, not(target_os = "macos")))]
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
-            UserEvent::Agent => self.poll_agent(),
-            UserEvent::AgentSession(_) => self.poll_agent_chat(),
-            UserEvent::AgentQuit(ok) => self.agent_quit_confirmed(ok),
-            UserEvent::ReviewDiscard(ok) => self.review_discard_answered(ok),
-            UserEvent::AgentSetup(answer) => self.agent_setup_answered(*answer),
+            UserEvent::Agent(event) => self.agent_event(event),
             UserEvent::Definitions => {
                 self.poll_definitions();
                 self.poll_lsp_places();
@@ -827,22 +814,6 @@ impl App {
             UserEvent::TerminalPaste(id, text) => self.confirmed_terminal_paste(id, text),
             UserEvent::TerminalUploaded(id, result) => self.terminal_uploaded(id, result),
             UserEvent::TerminalImageSaved(id, result) => self.terminal_image_saved(id, result),
-            UserEvent::AgentImageSaved(result) => self.agent_image_saved(result),
-            UserEvent::AgentProjectsFound(found) => self.agent_projects_found(found),
-            UserEvent::AgentSessionsListed(backend, dir, list) => {
-                self.agent_sessions_listed(backend, &dir, list);
-            }
-            // 由 `Winc` 处理，不会送到窗口。
-            UserEvent::AgentSessionDeleted(..) => {}
-            UserEvent::AgentDelete(target, forever) => self.delete_session(&target, forever),
-            UserEvent::AgentCarryRead(from, read) => {
-                let (pending, items) = *read;
-                self.agent_carry_read(from, pending, items);
-            }
-            UserEvent::AgentCarrySummary(from, read) => {
-                let (pending, summary) = *read;
-                self.agent_carry_summary(from, pending, summary);
-            }
             UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
                 Some(request) if ok => self.request_close(request),
                 Some(CloseRequest::Quit) => super::closing::quit_abandoned(),
@@ -863,9 +834,6 @@ impl App {
                 }
             }
             UserEvent::GitRemoveWorktree(path, branch) => self.remove_worktree_now(&path, branch),
-            UserEvent::AgentMarkerlessIntegrate(target, consent) => {
-                self.markerless_confirmed(target, consent)
-            }
             UserEvent::GitOpenWorktree(path, new, remember) => {
                 self.open_worktree_chosen(&path, new, remember);
             }
@@ -1281,14 +1249,7 @@ impl App {
 
         earliest(&mut wake, self.format_progress_tick(now));
 
-        if let Some(at) = self.agent.elapsed_at {
-            if now >= at {
-                self.agent.elapsed_at = None;
-                self.request_redraw();
-            } else {
-                earliest(&mut wake, Some(at));
-            }
-        }
+        earliest(&mut wake, self.agent_elapsed_tick(now));
 
         earliest(&mut wake, self.log_tick(now));
         earliest(&mut wake, self.definition_tick(now));
@@ -1331,8 +1292,8 @@ impl App {
     }
 
     /// 退出前是否需要询问用户：开了关闭前确认，存在退出时不会写入备份的未保存文档
-    /// （[`App::kept_on_quit`]），终端中有程序在运行（[`App::terminal_busy`]），或有 Agent
-    /// 没做完。
+    /// （[`App::kept_on_quit`]），或终端中有程序在运行（[`App::terminal_busy`]）。
+    /// 有 Agent 没做完时同样询问。
     ///
     /// macOS 上为假时 `⌘Q`、注销和关机直接退出，退出前在 [`App::prepare_exit`] 中写入备份；为真时
     /// 取消本次退出，回到事件循环询问，注销和关机也随之中断。

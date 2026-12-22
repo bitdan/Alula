@@ -99,10 +99,10 @@ impl App {
     ///
     /// 下次启动时恢复会话（设置中关掉了「恢复上次的会话」时除外）。
     pub(crate) fn request_quit(&mut self) {
-        if !self.confirm_unsent_comments(CloseRequest::Quit)
-            && !self.confirm_agent_quit()
-            && !self.confirm_terminal_quit(CloseRequest::Quit)
-        {
+        if self.agent_holds_quit() {
+            return;
+        }
+        if !self.confirm_terminal_quit(CloseRequest::Quit) {
             self.request_close(CloseRequest::Quit);
         }
     }

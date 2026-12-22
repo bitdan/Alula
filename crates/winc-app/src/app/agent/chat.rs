@@ -69,6 +69,7 @@ pub(crate) use tools::Tool;
 use winc_agent::chat::{ApprovalKind, Backend, Capability, Decision, Event, Input};
 use winc_i18n::t;
 
+use crate::app::agent::AgentFocus;
 use crate::app::lifecycle::notice::NoticeKind;
 use crate::app::{App, Focus};
 use crate::field::TextField;
@@ -243,7 +244,7 @@ impl App {
         self.sync_agent_folder();
         self.load_agent_saved();
         self.warm_agent_chat();
-        self.set_focus(Focus::AgentInput);
+        self.set_focus(Focus::Agent(AgentFocus::Input));
         self.relayout();
         self.request_redraw();
     }
@@ -315,7 +316,7 @@ impl App {
         if self.agent_chat_shown() {
             let dock = self.aux_tab_dock(crate::app::AuxTab::Agent);
             self.set_dock_open(dock, false);
-            if matches!(self.focus, Focus::AgentInput | Focus::AgentFind) {
+            if matches!(self.focus, Focus::Agent(focus) if focus.in_chat()) {
                 self.set_focus(Focus::Editor);
             }
             self.relayout();
@@ -738,7 +739,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 取走 Agent 送来的事件（[`UserEvent::AgentSession`]）。
+    /// 取走 Agent 送来的事件（[`AgentEvent::Session`]）。
     pub(crate) fn poll_agent_chat(&mut self) {
         let before = self.agent.chat.task_state();
         self.poll_agent_prep();
@@ -875,13 +876,13 @@ impl App {
         // 对话上：按在字上开始选字，焦点给输入框（`Ctrl+C` 复制选中的字）。
         if self.agent.view.transcript.contains(x, y) {
             self.press_agent_text(x, y);
-            self.set_focus(Focus::AgentInput);
+            self.set_focus(Focus::Agent(AgentFocus::Input));
             self.request_redraw();
             return true;
         }
         let field =
-            (self.field_at(x, y)).filter(|f| matches!(f, Focus::AgentInput | Focus::AgentFind));
-        self.set_focus(field.unwrap_or(Focus::AgentInput));
+            (self.field_at(x, y)).filter(|f| matches!(f, Focus::Agent(focus) if focus.in_chat()));
+        self.set_focus(field.unwrap_or(Focus::Agent(AgentFocus::Input)));
         if field.is_some() {
             self.click_field(x, y);
         }

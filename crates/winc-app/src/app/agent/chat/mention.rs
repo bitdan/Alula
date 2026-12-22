@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use winit::keyboard::{Key, NamedKey};
 
+use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
 
 /// 补全最多列出几个文件。
@@ -129,7 +130,7 @@ pub(crate) fn mentioned(text: &str) -> Vec<&str> {
 impl App {
     /// 每帧：按光标前的文字更新补全。
     pub(in crate::app) fn update_agent_mention(&mut self) {
-        if self.focus != Focus::AgentInput || !self.agent_chat_shown() {
+        if self.focus != Focus::Agent(AgentFocus::Input) || !self.agent_chat_shown() {
             self.agent.view.mention = None;
             return;
         }
@@ -455,7 +456,7 @@ mod tests {
         let mut skill = command("pdf", "PDF tools");
         skill.skill = Some("C:/s/pdf/SKILL.md".into());
         app.agent.chat.commands = Some((winc_agent::chat::Backend::Codex, vec![skill]));
-        app.focus = crate::app::Focus::AgentInput;
+        app.focus = crate::app::Focus::Agent(AgentFocus::Input);
         app.agent.view.input.set_text("/p");
         app.update_agent_mention();
         let mention = app.agent.view.mention.as_ref().unwrap();
@@ -555,7 +556,7 @@ mod tests {
             assert!(app.agent.view.input.text().is_empty());
             app.reset_session_page();
             app.show_agent_chat_tab();
-            app.focus = crate::app::Focus::AgentInput;
+            app.focus = crate::app::Focus::Agent(AgentFocus::Input);
             app.agent.view.input.set_text("/res");
             app.update_agent_mention();
             app.accept_agent_mention(0);

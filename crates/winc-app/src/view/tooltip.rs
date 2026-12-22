@@ -239,8 +239,7 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             }
             .to_owned(),
         ),
-        Hover::AgentChat(hit) => app.agent_chat_tip(hit)?,
-        Hover::AgentElsewhere(index) => app.agent_elsewhere_tip(index)?,
+        Hover::Agent(hover) => app.agent_tip(hover)?,
         Hover::Commit(crate::app::CommitTarget::Generate) => (
             app.commit_parts().generate?,
             match app.git.commit.generating.running() {
