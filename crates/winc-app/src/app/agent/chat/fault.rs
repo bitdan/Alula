@@ -589,9 +589,9 @@ impl App {
             FaultHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
             FaultHit::New => self.new_agent_session(),
             FaultHit::Carry(to) => {
-                let more = self.agent.chat.more_actions();
-                if let Some(at) = more.iter().position(|a| *a == MoreAction::Carry(to)) {
-                    self.pick_more(at);
+                let action = MoreAction::Carry(to);
+                if self.agent.chat.more_actions().contains(&action) {
+                    self.run_more(action);
                 }
             }
             FaultHit::Details => {

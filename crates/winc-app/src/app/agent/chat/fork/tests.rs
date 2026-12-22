@@ -259,7 +259,7 @@ fn every_backend_can_be_favorited_from_the_more_menu() {
     let (_dir, mut app) = setup();
     let pick = |app: &mut App| {
         let chat = &app.agent.chat;
-        let at = (chat.more_actions().iter())
+        let at = (chat.more_rows().iter())
             .position(|a| *a == MoreAction::Pin)
             .unwrap();
         let item = chat.more_items().swap_remove(at);

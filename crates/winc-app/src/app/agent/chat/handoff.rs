@@ -20,6 +20,8 @@ pub(crate) enum MoreAction {
     Review,
     /// 压缩上下文。
     Compact,
+    /// 弹出「换 Agent 继续」的二级菜单，里面是下面两种。
+    CarryMenu,
     /// 换到另一个 Agent 继续。
     Carry(Backend),
     /// 先写一份交接摘要，只带着它换到另一个 Agent。
@@ -33,6 +35,24 @@ pub(crate) enum MoreAction {
     Delete,
     /// 允许 Claude 把任务交给 Codex。
     Lead,
+}
+
+impl MoreAction {
+    /// 是换到另一个 Agent 的一种。
+    fn carries(self) -> bool {
+        matches!(self, Self::Carry(_) | Self::CarrySummary(_))
+    }
+
+    /// 菜单里的第几组，组之间画分隔线：指挥、会话本身、对内容做的事、去别处继续、删除。
+    fn group(self) -> u8 {
+        match self {
+            Self::Lead => 0,
+            Self::Rename | Self::Pin | Self::Fork | Self::Export => 1,
+            Self::Review | Self::Compact => 2,
+            Self::CarryMenu | Self::Carry(_) | Self::CarrySummary(_) | Self::CopyResume => 3,
+            Self::Delete => 4,
+        }
+    }
 }
 
 impl Session {
@@ -86,7 +106,7 @@ impl Session {
         !self.side && !self.no_talk()
     }
 
-    /// 「⋯」菜单现在有的项，按显示顺序。
+    /// 现在能对这段会话做的事，按「⋯」菜单里的顺序。
     pub(crate) fn more_actions(&self) -> Vec<MoreAction> {
         let mut out = Vec::new();
         if self.can_lead() {
@@ -94,6 +114,9 @@ impl Session {
         }
         if self.can_rename() {
             out.push(MoreAction::Rename);
+        }
+        if !self.side && self.record_id().is_some() {
+            out.extend([MoreAction::Pin, MoreAction::Fork]);
         }
         if !self.no_talk() {
             out.push(MoreAction::Export);
@@ -129,9 +152,6 @@ impl Session {
                 out.push(MoreAction::CopyResume);
             }
         }
-        if self.record_id().is_some() {
-            out.extend([MoreAction::Fork, MoreAction::Pin]);
-        }
         // 执行者的工作树还在时，要从会话列表里连同工作树一起移除。
         if (self.record_id().is_some() || !self.no_talk())
             && !(self.links.worker.as_ref()).is_some_and(|w| w.tree_root().is_some())
@@ -141,14 +161,54 @@ impl Session {
         out
     }
 
+    /// 其中换 Agent 的几种：在二级菜单里。
+    pub(super) fn carry_actions(&self) -> Vec<MoreAction> {
+        (self.more_actions().into_iter())
+            .filter(|action| action.carries())
+            .collect()
+    }
+
+    /// 「⋯」菜单的各行：换 Agent 的几种并成一行。
+    pub(super) fn more_rows(&self) -> Vec<MoreAction> {
+        let mut rows = self.more_actions();
+        if let Some(first) = rows.iter().position(|action| action.carries()) {
+            rows.insert(first, MoreAction::CarryMenu);
+            rows.retain(|action| !action.carries());
+        }
+        rows
+    }
+
+    /// 「换 Agent 继续」二级菜单的各项。
+    pub(super) fn carry_items(&self) -> Vec<MenuItem> {
+        (self.carry_actions().into_iter())
+            .filter_map(|action| {
+                let (to, label, detail) = match action {
+                    MoreAction::Carry(to) => {
+                        (to, to.name().to_owned(), t!("agent-chat-carry-full"))
+                    }
+                    MoreAction::CarrySummary(to) => (
+                        to,
+                        t!("agent-chat-carry-brief", agent = to.name()),
+                        t!("agent-chat-carry-summary-detail"),
+                    ),
+                    _ => return None,
+                };
+                let mut item = MenuItem::new(label, detail.to_owned(), false);
+                item.icon = Some(to);
+                Some(item)
+            })
+            .collect()
+    }
+
     /// 「⋯」菜单的各项。
     pub(crate) fn more_items(&self) -> Vec<MenuItem> {
-        let mut carried = false;
-        let mut reviewed = false;
+        let mut group = None;
         let pinned = (self.record_id()).and_then(|id| saved::pinned(self.backend, id));
-        (self.more_actions().into_iter())
+        (self.more_rows().into_iter())
             .map(|action| {
-                let (label, detail) = match action {
+                let own_group = action.group();
+                let separator = group.replace(own_group).is_some_and(|g| g != own_group);
+                let label = match action {
                     MoreAction::Lead => {
                         let busy = self.active() || self.links.unfinished;
                         let mut item = MenuItem::new(
@@ -164,39 +224,22 @@ impl Session {
                         item.disabled = busy;
                         return item;
                     }
-                    MoreAction::Rename => (t!("agent-task-menu-rename").to_owned(), String::new()),
-                    MoreAction::Export => (
-                        t!("agent-chat-export").to_owned(),
-                        t!("agent-chat-export-detail").to_owned(),
-                    ),
-                    MoreAction::Review => (
-                        t!("agent-chat-review").to_owned(),
-                        t!("agent-chat-review-detail").to_owned(),
-                    ),
-                    MoreAction::Compact => (
-                        t!("agent-chat-compact").to_owned(),
-                        t!("agent-chat-compact-detail").to_owned(),
-                    ),
-                    MoreAction::Carry(to) => (
-                        t!("agent-chat-carry", agent = to.name()),
-                        t!("agent-chat-carry-detail", agent = to.name()),
-                    ),
-                    MoreAction::CarrySummary(to) => (
-                        t!("agent-chat-carry-summary", agent = to.name()),
-                        t!("agent-chat-carry-summary-detail").to_owned(),
-                    ),
-                    MoreAction::Fork => (t!("agent-session-fork").into(), String::new()),
-                    MoreAction::Pin => {
-                        let command = SessionCommand::Pin(pinned != Some(true));
-                        (command.label().into(), String::new())
+                    MoreAction::Rename => t!("agent-task-menu-rename"),
+                    MoreAction::Export => t!("agent-chat-export"),
+                    MoreAction::Review => t!("agent-chat-review"),
+                    MoreAction::Compact => t!("agent-chat-compact"),
+                    // 单独的两种只在二级菜单里，见 `carry_items`。
+                    MoreAction::CarryMenu | MoreAction::Carry(_) | MoreAction::CarrySummary(_) => {
+                        t!("agent-chat-carry-menu")
                     }
-                    MoreAction::Delete => (SessionCommand::Delete.label().into(), String::new()),
-                    MoreAction::CopyResume => (
-                        t!("agent-chat-copy-resume").to_owned(),
-                        resume_command(self.backend, self.known_session().unwrap_or("")),
-                    ),
+                    MoreAction::Fork => t!("agent-session-fork"),
+                    MoreAction::Pin => SessionCommand::Pin(pinned != Some(true)).label(),
+                    MoreAction::Delete => SessionCommand::Delete.label(),
+                    MoreAction::CopyResume => t!("agent-chat-copy-resume"),
                 };
-                let mut item = MenuItem::new(label, detail, false);
+                let mut item = MenuItem::new(label.to_owned(), String::new(), false);
+                item.submenu = action == MoreAction::CarryMenu;
+                item.separator = separator;
                 item.disabled = match action {
                     MoreAction::Fork => self.active() || self.prep.is_some(),
                     // 第一次提问后才有记录。
@@ -204,14 +247,6 @@ impl Session {
                     MoreAction::Delete => !self.can_delete(),
                     _ => false,
                 };
-                // 分组：审查、压缩一组；换 Agent、复制命令一组。
-                let first_carry = matches!(action, MoreAction::Carry(_)) && !carried;
-                carried |= first_carry;
-                let separate_compact =
-                    !std::mem::replace(&mut reviewed, action == MoreAction::Review);
-                item.separator = first_carry
-                    || matches!(action, MoreAction::Review | MoreAction::Delete)
-                    || (separate_compact && action == MoreAction::Compact);
                 item
             })
             .collect()
@@ -230,9 +265,13 @@ fn resume_command(backend: Backend, id: &str) -> String {
 impl App {
     /// 选了「⋯」菜单的第 `index` 项。
     pub(in crate::app::agent) fn pick_more(&mut self, index: usize) {
-        let Some(action) = self.agent.chat.more_actions().get(index).copied() else {
-            return;
-        };
+        if let Some(action) = self.agent.chat.more_rows().get(index).copied() {
+            self.run_more(action);
+        }
+    }
+
+    /// 做「⋯」菜单或它的二级菜单里的 `action`。
+    pub(in crate::app::agent) fn run_more(&mut self, action: MoreAction) {
         let chat = &self.agent.chat;
         match action {
             MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
@@ -491,13 +530,13 @@ mod tests {
         assert_eq!(
             chat.more_actions(),
             [
+                MoreAction::Pin,
+                MoreAction::Fork,
                 MoreAction::Review,
                 MoreAction::Carry(Backend::Claude),
                 MoreAction::CarrySummary(Backend::Claude),
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CarrySummary(Backend::Codex),
-                MoreAction::Fork,
-                MoreAction::Pin,
                 MoreAction::Delete
             ]
         );
@@ -513,9 +552,9 @@ mod tests {
         assert_eq!(
             chat.more_actions(),
             [
-                MoreAction::Review,
-                MoreAction::Fork,
                 MoreAction::Pin,
+                MoreAction::Fork,
+                MoreAction::Review,
                 MoreAction::Delete
             ]
         );
@@ -549,40 +588,44 @@ mod tests {
             [
                 MoreAction::Lead,
                 MoreAction::Rename,
+                MoreAction::Pin,
+                MoreAction::Fork,
                 MoreAction::Export,
                 MoreAction::Review,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CarrySummary(Backend::Codex),
                 MoreAction::CopyResume,
-                MoreAction::Fork,
-                MoreAction::Pin,
                 MoreAction::Delete
             ]
         );
-        // 审查和压缩是一组，线画在审查上面。
-        let lines: Vec<_> = chat.more_items().iter().map(|i| i.separator).collect();
-        assert_eq!(lines[3..6], [true, false, true]);
+        // 指挥｜会话本身四项｜审查、压缩｜换 Agent、复制命令｜删除。
+        let lines: Vec<_> = (chat.more_items().iter().enumerate())
+            .filter(|(_, item)| item.separator)
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(lines, [1, 5, 7, 9]);
         chat.backend = Backend::Codex;
         assert_eq!(
             chat.more_actions(),
             [
                 MoreAction::Rename,
+                MoreAction::Pin,
+                MoreAction::Fork,
                 MoreAction::Export,
                 MoreAction::Review,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Claude),
                 MoreAction::CarrySummary(Backend::Claude),
                 MoreAction::CopyResume,
-                MoreAction::Fork,
-                MoreAction::Pin,
                 MoreAction::Delete
             ]
         );
         let items = chat.more_items();
-        assert_eq!(items.len(), 10);
-        assert_eq!(items[6].detail, "codex resume abc");
-        assert!(items[4].separator && items[2].separator);
+        assert_eq!(items.len(), 9);
+        assert!(items[6].submenu, "换 Agent 的两种并成一行");
+        assert_eq!(items[7].label, t!("agent-chat-copy-resume"));
+        assert_eq!(resume_command(Backend::Codex, "abc"), "codex resume abc");
     }
 
     #[test]
@@ -597,17 +640,20 @@ mod tests {
             chat.more_actions(),
             [
                 MoreAction::Lead,
+                MoreAction::Pin,
+                MoreAction::Fork,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CarrySummary(Backend::Codex),
                 MoreAction::CopyResume,
-                MoreAction::Fork,
-                MoreAction::Pin,
                 MoreAction::Delete
             ]
         );
-        assert_eq!(chat.more_items()[4].detail, "claude --resume old");
-        assert!(chat.more_items()[1].separator, "没有审查时线画在压缩上面");
+        assert_eq!(
+            resume_command(chat.backend, chat.known_session().unwrap()),
+            "claude --resume old"
+        );
+        assert!(chat.more_items()[3].separator, "没有审查时线画在压缩上面");
         chat.session = Some("new".into());
         assert_eq!(chat.known_session(), Some("new"));
     }

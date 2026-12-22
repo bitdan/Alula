@@ -107,6 +107,7 @@ mod tests {
             submenu: false,
             separator: false,
             disabled: false,
+            icon: None,
         }
     }
 

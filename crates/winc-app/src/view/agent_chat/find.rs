@@ -43,6 +43,11 @@ pub(super) struct Found<'a> {
 }
 
 impl<'a> Found<'a> {
+    /// 工具块的标题里有命中。
+    pub(super) fn in_title(self) -> bool {
+        self.on_row(TITLE).next().is_some()
+    }
+
     /// 第 `row` 行上的命中：（起、止、是不是当前那一处）。
     pub(super) fn on_row(self, row: u32) -> impl Iterator<Item = (usize, usize, bool)> + 'a {
         let from = self.marks.partition_point(|m| m.row < row);

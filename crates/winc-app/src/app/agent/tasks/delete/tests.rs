@@ -30,9 +30,8 @@ fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {
 
 /// 从「⋯」菜单里点删除。
 fn pick(app: &mut App) {
-    let actions = app.agent.chat.more_actions();
-    let at = actions.iter().position(|a| *a == MoreAction::Delete);
-    app.pick_more(at.unwrap());
+    assert!(app.agent.chat.more_actions().contains(&MoreAction::Delete));
+    app.run_more(MoreAction::Delete);
 }
 
 fn ids() -> Vec<String> {

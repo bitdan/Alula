@@ -160,7 +160,7 @@ mod tests {
             assert!(rows(2).count() > 1);
             assert!(rows(2).all(|r| r.x > left + 20.0));
             for entry in [0, 2, 4] {
-                assert!((end(entry) - (right - 12.0)).abs() < 1.0, "{entry}");
+                assert!((end(entry) - (right - 14.0)).abs() < 1.0, "{entry}");
             }
             assert!(rows(1).next().is_some_and(|r| r.x == left));
         }
