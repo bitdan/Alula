@@ -1,4 +1,6 @@
 //! 菜单只使用当前会话报告的选项。切换模型后思考强度列表也会改变。
+use std::collections::BTreeMap;
+
 use super::{Event, Handled, Json, Pending, Session, Settings, array, string, text};
 
 /// 「全自动」在菜单里的值，和 Claude 的同名模式一致。Agent 不认识它，只在本地处理：Agent 那边
@@ -42,6 +44,9 @@ pub struct SessionOptions {
     switching: usize,
     /// 全自动已经生效。
     auto: bool,
+    /// 还没都答复的模型、思考强度切换：选项编号 → 用户最后选的值和没答复的次数。`current` 这时
+    /// 还是旧的，不能拿来比较。
+    asked: BTreeMap<String, (String, usize)>,
 }
 
 impl SessionOptions {
@@ -52,6 +57,7 @@ impl SessionOptions {
                 wanted: self.wanted.take(),
                 switching: self.switching,
                 auto: self.auto,
+                asked: std::mem::take(&mut self.asked),
                 ..Self::default()
             };
             for option in options {
@@ -110,6 +116,16 @@ impl SessionOptions {
             }
         }
         self.report(out);
+    }
+
+    /// 选项 `id` 的一次切换有了答复，成没成都算。
+    pub(super) fn answered(&mut self, id: &str) {
+        if let Some((_, left)) = self.asked.get_mut(id) {
+            *left -= 1;
+            if *left == 0 {
+                self.asked.remove(id);
+            }
+        }
     }
 
     /// Agent 所在的模式变了。
@@ -199,19 +215,24 @@ impl Session {
                 &options.current.effort,
             ),
         ] {
-            if value != current
+            let chosen = (options.asked.get(key).map(|(v, _)| v)).or(current.as_ref());
+            if value.as_ref() != chosen
                 && let Some(value) = value
                 && choices.iter().any(|c| c.value == *value)
             {
-                changes.push(Json::object([
-                    ("sessionId", string(&id)),
-                    ("configId", string(key)),
-                    ("value", string(value)),
-                ]));
+                changes.push((key.clone(), value.clone()));
             }
         }
-        for params in changes {
-            send.push(self.request("session/set_config_option", params, Pending::Configure));
+        for (key, value) in changes {
+            let params = Json::object([
+                ("sessionId", string(&id)),
+                ("configId", string(&key)),
+                ("value", string(&value)),
+            ]);
+            let asked = self.options.asked.entry(key.clone()).or_default();
+            *asked = (value, asked.1 + 1);
+            let pending = Pending::Configure(key);
+            send.push(self.request("session/set_config_option", params, pending));
         }
         if let Some(mode) = &settings.mode
             && let Some(mode) = self.options.choose_mode(mode)

@@ -71,6 +71,8 @@ pub(crate) struct Fault {
     entry: Option<u64>,
     /// 分不清有没有收到的问题。
     question: Option<Submission>,
+    /// 没成的是压缩：重试就再压缩一次，没有要接着答的问题。
+    compacting: bool,
 }
 
 /// 会话的出错情况。
@@ -85,6 +87,8 @@ pub(in crate::app::agent) struct Faults {
     alive: bool,
     /// 最近发出的问题。
     last: Option<Submission>,
+    /// 正在进行的这一轮是压缩。
+    compacting: bool,
 }
 
 /// 处理事件之前看出来的错误，处理完再出卡片。
@@ -224,6 +228,7 @@ impl Session {
             open,
             entry,
             question,
+            compacting: stage == Stage::Turn && self.faults.compacting,
         });
         self.cards_changed();
     }
@@ -276,7 +281,15 @@ impl Session {
     pub(super) fn fault_asked(&mut self, question: &Submission) {
         self.close_fault();
         self.faults.retries = 0;
+        // 自己输入命令也一样。
+        self.faults.compacting = question.shown.trim() == "/compact";
         self.faults.last = Some(question.clone());
+    }
+
+    /// 发出了压缩请求。
+    pub(super) fn fault_compacting(&mut self) {
+        self.close_fault();
+        self.faults.compacting = true;
     }
 
     /// 要显示的卡片。审批和提问优先。
@@ -489,7 +502,10 @@ impl Session {
                 f if f.stage == Stage::Exit && f.question.is_some() => {
                     t!("agent-fault-tip-unsure", agent = agent)
                 }
-                f if f.stage != Stage::Turn => t!("agent-fault-tip-open", agent = agent),
+                f if f.stage != Stage::Turn || (f.compacting && self.fault_restarts()) => {
+                    t!("agent-fault-tip-open", agent = agent)
+                }
+                f if f.compacting => t!("agent-chat-compact-detail").into(),
                 _ if self.fault_restarts() && self.restart_id().is_none() => {
                     t!("agent-fault-tip-unsure", agent = agent)
                 }
@@ -525,6 +541,8 @@ impl Session {
             return false;
         };
         let question = match fault.stage {
+            // 最近的问题早就答过了，不能再发一遍。
+            Stage::Turn if fault.compacting => None,
             Stage::Turn if continues => {
                 let text = t!("agent-limit-continue-prompt").to_owned();
                 self.flow.waiting.push_front(Submission {
@@ -596,6 +614,12 @@ impl App {
             return;
         }
         let restarts = self.agent.chat.fault_restarts();
+        let compacting = (self.agent.chat.fault()).is_some_and(|f| f.compacting);
+        if compacting && !restarts {
+            self.compact_agent_chat();
+            self.request_redraw();
+            return;
+        }
         let continues = self.agent.chat.prepare_retry();
         if restarts {
             self.agent.chat.stop();

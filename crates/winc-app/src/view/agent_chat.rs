@@ -575,10 +575,16 @@ fn draw_actions(
             ],
         );
     } else if chat.can_use_proposal() {
+        // Codex 换到「自动」执行，Antigravity 换回「默认」。
+        let execute = if chat.dynamic_options() {
+            t!("agent-chat-execute-default")
+        } else {
+            t!("agent-chat-execute")
+        };
         row(
             t!("agent-chat-proposal"),
             &[
-                (t!("agent-chat-execute"), ChatHit::ExecutePlan, true),
+                (execute, ChatHit::ExecutePlan, true),
                 (t!("agent-chat-revise"), ChatHit::RevisePlan, false),
             ],
         );

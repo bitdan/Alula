@@ -1092,7 +1092,7 @@ fn hex(n: usize) -> String {
 }
 
 /// 随机 UUID：v4，或者开头是毫秒时间的 v7（Codex 的会话编号用 v7）。
-fn uuid(v7: bool) -> String {
+pub(crate) fn uuid(v7: bool) -> String {
     let mut h: Vec<u8> = hex(16).into_bytes();
     if v7 {
         let ms = format!("{:012x}", now_ms() & 0xffff_ffff_ffff);

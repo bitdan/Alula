@@ -376,3 +376,24 @@ fn the_buttons_open_the_model_list_and_a_terminal_with_the_login_command() {
         Some(&b"codex login"[..])
     );
 }
+
+#[test]
+fn retrying_a_failed_compaction_never_sends_a_question() {
+    for backend in Backend::ALL {
+        let mut chat = asked(backend);
+        done(&mut chat);
+        chat.compaction_requested();
+        fail(&mut chat, Some(Cause::Busy), "529 Overloaded");
+        assert!(chat.fault().unwrap().compacting);
+        assert!(!chat.prepare_retry(), "{backend:?}");
+        assert!(chat.flow.waiting_for_test().is_empty(), "{backend:?}");
+        // 之后普通的问题出错，照旧接着答。
+        ask(&mut chat, "再来");
+        fail(&mut chat, Some(Cause::Busy), "529 Overloaded");
+        assert!(!chat.fault().unwrap().compacting);
+        // 自己输入的命令也认得。
+        ask(&mut chat, "/compact");
+        fail(&mut chat, Some(Cause::Busy), "529 Overloaded");
+        assert!(chat.fault().unwrap().compacting);
+    }
+}

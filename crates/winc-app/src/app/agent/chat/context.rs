@@ -91,7 +91,8 @@ impl Session {
     }
 
     /// 压缩请求发出去了。Claude、Codex 自己通知开始，Antigravity 只在做完时答复，先告诉用户。
-    fn compaction_requested(&mut self) {
+    pub(super) fn compaction_requested(&mut self) {
+        self.fault_compacting();
         if self.dynamic_options() {
             self.apply(Event::TurnStarted);
             self.apply(Event::Compaction(false));

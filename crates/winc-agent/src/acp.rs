@@ -47,7 +47,8 @@ enum Pending {
     Open,
     Fork(String),
     List,
-    Configure,
+    /// 改模型或思考强度：选项编号。
+    Configure(String),
     Mode(String),
     Prompt(Vec<Input>),
     Steer(Vec<Input>),
@@ -219,7 +220,10 @@ impl Session {
                     self.options.mode_answered(None, out);
                     out.events.push(Event::Error(reason));
                 }
-                _ => out.events.push(Event::Error(reason)),
+                Pending::Configure(id) => {
+                    self.options.answered(&id);
+                    out.events.push(Event::Error(reason));
+                }
             }
             return;
         }
@@ -229,7 +233,10 @@ impl Session {
             Pending::Open => self.opened(result, out),
             Pending::Fork(source) => self.forked(&source, result, out),
             Pending::List => self.listed(result, out),
-            Pending::Configure => self.options.update(result, out),
+            Pending::Configure(id) => {
+                self.options.answered(&id);
+                self.options.update(result, out);
+            }
             Pending::Mode(mode) => self.options.mode_answered(Some(mode), out),
             Pending::Prompt(_) => {
                 let usage = result.get("usage").and_then(crate::chat::TurnUsage::acp);

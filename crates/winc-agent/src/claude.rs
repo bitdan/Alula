@@ -40,6 +40,7 @@ pub(crate) use host::add_host_args;
 pub(crate) mod image;
 mod notes;
 mod requests;
+mod steer;
 
 pub(crate) use history::past as history;
 
@@ -58,6 +59,8 @@ pub(crate) const ARGS: &[&str] = &[
     "stream-json",
     "--verbose",
     "--include-partial-messages",
+    // 读到一条提问时回显它，用来知道追加的内容什么时候送到了。
+    "--replay-user-messages",
     "--permission-prompt-tool",
     "stdio",
     // 让工具条能切到「全自动」（bypassPermissions）；只是允许切，启动时不开。
@@ -130,6 +133,8 @@ pub(crate) struct Session {
     compacted: bool,
     /// 发了打断，这一轮的结束算「已停止」而不是出错。
     interrupting: bool,
+    /// 追加了、Claude 还没读到的内容：编号和原文。
+    steers: Vec<(String, Vec<Input>)>,
     /// 这一轮出错的原因：出错的那条回答说得比 `result` 细。
     cause: Option<crate::failure::Cause>,
 }
@@ -198,6 +203,46 @@ fn answered(response: Option<&Json>, out: &mut Handled) {
     }
 }
 
+/// 提问的一行；`uuid` 是这条消息的编号，回显和撤回时用。
+fn user_line(input: Vec<Input>, note: Option<LeadNote>, uuid: Option<&str>) -> String {
+    let mut content = Vec::new();
+    let text = input
+        .into_iter()
+        .map(|part| match part {
+            Input::Text(text) => text,
+            // 图片直接发；路径也写上，它要处理这个文件时用得到，发不了图片时能自己读。
+            Input::Image(path) => {
+                content.extend(image::block(&path));
+                format!("（附图：{}）", path.display())
+            }
+            Input::Skill { name, .. } => format!("/{name}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    content.push(Json::object([
+        ("type", Json::String("text".into())),
+        ("text", Json::String(text)),
+    ]));
+    if let Some(note) = note {
+        content.push(Json::object([
+            ("type", Json::String("text".into())),
+            ("text", Json::String(note.text().into())),
+        ]));
+    }
+    let message = Json::object([
+        ("role", Json::String("user".into())),
+        ("content", Json::Array(content)),
+    ]);
+    let mut line = vec![
+        ("type", Json::String("user".into())),
+        ("message", message),
+        ("parent_tool_use_id", Json::Null),
+        ("session_id", Json::String(String::new())),
+    ];
+    line.extend(uuid.map(|id| ("uuid", Json::String(id.to_owned()))));
+    Json::object(line).compact()
+}
+
 impl Protocol for Session {
     fn set_host_tools(&mut self, tools: Vec<crate::chat::HostTool>) {
         self.host.tools = tools;
@@ -251,41 +296,11 @@ impl Protocol for Session {
     fn ask_with_note(&mut self, input: Vec<Input>, note: Option<LeadNote>) -> Vec<String> {
         self.busy = true;
         self.interrupting = false;
-        let mut content = Vec::new();
-        let text = input
-            .into_iter()
-            .map(|part| match part {
-                Input::Text(text) => text,
-                // 图片直接发；路径也写上，它要处理这个文件时用得到，发不了图片时能自己读。
-                Input::Image(path) => {
-                    content.extend(image::block(&path));
-                    format!("（附图：{}）", path.display())
-                }
-                Input::Skill { name, .. } => format!("/{name}"),
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        content.push(Json::object([
-            ("type", Json::String("text".into())),
-            ("text", Json::String(text)),
-        ]));
-        if let Some(note) = note {
-            content.push(Json::object([
-                ("type", Json::String("text".into())),
-                ("text", Json::String(note.text().into())),
-            ]));
-        }
-        let message = Json::object([
-            ("role", Json::String("user".into())),
-            ("content", Json::Array(content)),
-        ]);
-        let line = Json::object([
-            ("type", Json::String("user".into())),
-            ("message", message),
-            ("parent_tool_use_id", Json::Null),
-            ("session_id", Json::String(String::new())),
-        ]);
-        vec![line.compact()]
+        vec![user_line(input, note, None)]
+    }
+
+    fn steer(&mut self, input: &[Input]) -> Option<String> {
+        self.add_steer(input)
     }
 
     fn interrupt(&mut self) -> Vec<String> {
@@ -294,8 +309,10 @@ impl Protocol for Session {
         }
         self.clear_tool_calls();
         self.interrupting = true;
+        let mut out = self.withdraw_steers();
         let request = Json::object([("subtype", Json::String("interrupt".into()))]);
-        vec![self.control_request("", request)]
+        out.push(self.control_request("", request));
+        out
     }
 
     fn request_context_usage(&mut self) -> Option<String> {
@@ -404,7 +421,11 @@ impl Protocol for Session {
                     }
                 }
             }
+            "command_lifecycle" if text("state") != "queued" => {
+                self.steer_read(text("command_uuid"));
+            }
             "user" => {
+                self.steer_read(text("uuid"));
                 // 工具的结构化结果（改文件时带着改之前的内容）在消息的顶层，一条消息一个工具。
                 let result = message.get("tool_use_result");
                 for block in blocks(&message) {
@@ -471,6 +492,11 @@ impl Protocol for Session {
                     status: status.to_owned(),
                     error,
                 });
+                // 没赶上这一轮的追加内容，Claude 马上接着答，不用再发。
+                if !self.steers.is_empty() {
+                    self.busy = true;
+                    out.events.push(Event::TurnStarted);
+                }
             }
             _ => {}
         }

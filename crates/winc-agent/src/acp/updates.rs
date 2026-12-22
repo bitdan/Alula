@@ -150,9 +150,17 @@ impl Turn {
         if done
             && let Some(tool) = self.tools.remove(&id)
             && status == "completed"
-            && !tool.changes.is_empty()
         {
-            out.events.push(Event::Files(tool.changes));
+            if let Some(text) = tool.plan {
+                // 计划写在它自己的目录里，不算改了项目的文件。
+                out.events.push(Event::Proposal {
+                    id,
+                    text,
+                    done: true,
+                });
+            } else if !tool.changes.is_empty() {
+                out.events.push(Event::Files(tool.changes));
+            }
         }
     }
 }
@@ -166,6 +174,8 @@ pub(super) struct Tool {
     pub output: String,
     /// 命令的退出码；失败的命令也可能报 `completed`，只看状态会当成成功。
     pub exit: Option<i64>,
+    /// 写的是请用户确认的计划：全文。
+    pub plan: Option<String>,
 }
 
 // agy 在 Windows 盘符路径前可能多给一个斜杠。保留其他路径的原始写法。
@@ -194,6 +204,12 @@ impl Tool {
         }
         if let Some(input) = item.get("rawInput").filter(|v| **v != Json::Null) {
             self.detail = input.compact();
+            let asks = input
+                .get("ArtifactMetadata")
+                .and_then(|m| m.get("RequestFeedback"));
+            self.plan = (asks.and_then(Json::as_bool) == Some(true))
+                .then(|| text(input, "Content").to_owned())
+                .filter(|plan| !plan.trim().is_empty());
             self.command = input
                 .get("CommandLine")
                 .and_then(Json::as_str)
