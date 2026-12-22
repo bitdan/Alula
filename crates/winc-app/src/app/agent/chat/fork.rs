@@ -6,6 +6,7 @@ use std::time::Instant;
 use winc_agent::chat::{Backend, FULL_AUTO, Settings};
 use winc_i18n::t;
 
+use super::rewind::Before;
 use super::{Record, Restore, Session};
 use crate::app::App;
 use crate::app::agent::tasks::{TaskAction, TaskInfo, TaskRow, TaskState};
@@ -21,6 +22,8 @@ pub(crate) struct Source {
     /// 权限模式只属于原会话（换 Agent 时收紧的），分叉沿用，但不当成用户给这个 Agent 选的。
     own_mode: bool,
     task: Option<TaskInfo>,
+    /// 从这条提问处分叉，只带走它之前的历史。
+    before: Option<Before>,
 }
 
 impl Session {
@@ -95,6 +98,11 @@ fn fork_title(title: &str) -> String {
 
 impl App {
     pub(in crate::app::agent) fn fork_task(&mut self, row: &TaskRow) {
+        self.fork_row(row, None);
+    }
+
+    /// 分叉 `row`；`before` 是只到这条提问之前。
+    pub(super) fn fork_row(&mut self, row: &TaskRow, before: Option<Before>) {
         if !row.can_fork() {
             return;
         }
@@ -116,6 +124,7 @@ impl App {
             settings: Some(*row.settings.clone()),
             own_mode: self.has_own_mode(row.id),
             task,
+            before,
         });
     }
 
@@ -135,6 +144,7 @@ impl App {
             settings: r.settings.as_deref().cloned(),
             own_mode: r.own_mode,
             task: r.task.clone(),
+            before: None,
         });
     }
 
@@ -172,6 +182,10 @@ impl App {
         next.links.announced = (super::saved::Saved::load().sessions.iter())
             .any(|r| r.backend == source.backend && r.session == source.id && r.announced);
         next.flow.fork_source = Some(source.id);
+        if let Some(before) = source.before {
+            next.flow.fork_before = Some(before.turn);
+            next.put_back(&before.question);
+        }
         if next.backend != source.backend {
             next.backend = source.backend;
             next.models.clear();

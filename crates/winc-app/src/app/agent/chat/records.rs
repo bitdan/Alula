@@ -134,6 +134,9 @@ pub enum SessionCommand {
     Archive(bool),
     Rename,
     Delete,
+    /// 对话里的提问用的，见 `rewind`：从它之前分叉、回退到它之前。
+    ForkHere,
+    Revert,
 }
 
 impl SessionCommand {
@@ -143,6 +146,8 @@ impl SessionCommand {
             SessionCommand::Reveal => crate::system::reveal_label(),
             SessionCommand::Terminal => t!("settings-page-terminal"),
             SessionCommand::Fork => t!("agent-session-fork"),
+            SessionCommand::ForkHere => t!("agent-chat-fork-here"),
+            SessionCommand::Revert => t!("agent-chat-revert"),
             SessionCommand::CopyId => t!("agent-session-copy-id"),
             SessionCommand::Pin(true) => t!("agent-session-pin"),
             SessionCommand::Pin(false) => t!("agent-session-unpin"),
@@ -496,6 +501,8 @@ impl App {
         match command {
             SessionCommand::Open | SessionCommand::OpenWindow => self.open_saved_session(&record),
             SessionCommand::Fork => self.fork_record(&record),
+            // 只在对话的菜单里。
+            SessionCommand::ForkHere | SessionCommand::Revert => {}
             SessionCommand::CopyId => self.copy_session_id(record.session),
             SessionCommand::Reveal | SessionCommand::Terminal => {
                 self.session_directory_action(command, Path::new(&record.dir))

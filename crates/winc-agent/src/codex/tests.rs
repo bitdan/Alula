@@ -918,7 +918,7 @@ fn unsupported_elicitations_decline_the_entire_request() {
 #[test]
 fn fork_returns_a_new_thread_and_history_or_fails_closed() {
     let mut session = Session::default();
-    let request = session.fork(Path::new("F:/work"), "parent");
+    let request = session.fork(Path::new("F:/work"), "parent", None);
     let msg = Json::parse(&request[2]).unwrap();
     assert_eq!(msg.get("method").unwrap().as_str(), Some("thread/fork"));
     let params = msg.get("params").unwrap();
@@ -933,7 +933,7 @@ fn fork_returns_a_new_thread_and_history_or_fails_closed() {
         reply.replace("child", "parent"),
     ] {
         let mut session = Session::default();
-        session.fork(Path::new("."), "parent");
+        session.fork(Path::new("."), "parent", None);
         assert!(matches!(
             session.handle(&bad).events.as_slice(),
             [Event::OpenFailed(_)]

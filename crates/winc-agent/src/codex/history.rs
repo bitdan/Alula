@@ -38,6 +38,8 @@ pub(super) fn past(turns: &[Json]) -> Vec<Past> {
         let answered = (items(turn).iter()).any(|item| {
             field(item, "type") == "agentMessage" && !field(item, "text").trim().is_empty()
         });
+        // 途中追加的提问不是新的一轮，只有第一个提问带编号。
+        let mut id = Some(field(turn, "id")).filter(|id| !id.is_empty());
         for item in items(turn) {
             let text = field(item, "text");
             match field(item, "type") {
@@ -46,7 +48,9 @@ pub(super) fn past(turns: &[Json]) -> Vec<Past> {
                     let said: Vec<&str> = (parts.iter())
                         .filter_map(|p| p.get("text").and_then(Json::as_str))
                         .collect();
+                    let id = id.take();
                     if !said.is_empty() {
+                        out.extend(id.map(|id| Past::Turn(id.to_owned())));
                         out.push(Past::User(said.join("\n")));
                     }
                 }
@@ -121,6 +125,7 @@ mod tests {
         assert_eq!(
             past(turns.as_array().unwrap()),
             [
+                Past::Turn("01".into()),
                 Past::User("先停一下".into()),
                 Past::Review { done: false },
                 Past::Tool {

@@ -105,6 +105,8 @@ pub(crate) struct Session {
     pub(super) own_mode: Option<String>,
     /// 没选权限模式时，Agent 按自己的配置有多宽。
     pub(super) configured: Option<Access>,
+    /// 这个会话能回退，见 `rewind`。
+    pub(super) can_revert: bool,
     /// 历史读回来以后接着说的一句。
     pub(super) after_history: Option<String>,
     /// Agent 说的现在的思考强度。
@@ -165,6 +167,7 @@ impl Default for Session {
             agent_mode: None,
             own_mode: None,
             configured: None,
+            can_revert: false,
             after_history: None,
             agent_effort: None,
             commands: None,
@@ -195,6 +198,8 @@ pub(crate) enum Effect {
     Flash(String),
     /// 提醒用户有件事没做成；没有窗口在看时也要说。
     Warn(String),
+    /// 回退掉的提问放回输入框。
+    PutBack(String),
     /// 对话接上了历史：滚到最底下。
     Follow,
     /// 改动列表变了：「全部丢弃」要重新确认。
@@ -302,6 +307,7 @@ impl Session {
             tool: None,
             took: None::<Duration>,
             tokens: None,
+            turn: None,
             unfolded: false,
         });
     }
@@ -398,6 +404,15 @@ impl Session {
                 self.install_options(*options);
                 effects.push(Effect::ModelsChanged);
             }
+            Event::CanRevert => self.can_revert = true,
+            Event::TurnId(turn) => self.turn_named(turn),
+            Event::Reverted(turn) => effects.extend(self.reverted(&turn)),
+            Event::RevertFailed(error) => {
+                effects.push(Effect::Warn(t!(
+                    "agent-chat-revert-failed",
+                    error = redact(&error)
+                )));
+            }
             Event::SessionTitle(title) => self.titled(title),
             Event::RenameFailed(error) => effects.push(Effect::Warn(t!(
                 "agent-session-rename-local",
@@ -410,6 +425,7 @@ impl Session {
             Event::MessageTooLarge => self.protocol_failure(t!("agent-acp-too-large")),
             Event::Ready { model } => {
                 self.flow.opening = false;
+                self.can_revert = false;
                 self.model = Some(model).filter(|m| !m.is_empty());
             }
             Event::OpenFailed(_) | Event::WindowsSandboxNotConfigured => {

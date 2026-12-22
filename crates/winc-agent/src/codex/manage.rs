@@ -242,7 +242,7 @@ mod tests {
             r#""error":{"message":"no"}"#,
         ] {
             let mut s = Session::default();
-            s.fork(Path::new("F:/w"), "old");
+            s.fork(Path::new("F:/w"), "old", None);
             let (id, ..) = method(&s.handle(&error("2", ARCHIVED)).send[0]);
             let out = s.handle(&format!(r#"{{"id":{id},"result":{{}}}}"#));
             let (id, name, _) = method(&out.send[0]);

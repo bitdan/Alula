@@ -38,6 +38,10 @@ pub(crate) struct Flow {
     pub(in crate::app::agent) opening: bool,
     /// 分叉来源不是本会话的编号，重启时只在尚未拿到新编号前使用。
     pub(in crate::app::agent) fork_source: Option<String>,
+    /// 分叉时只要这一轮之前的历史，见 `rewind`；和 `fork_source` 一起用。
+    pub(in crate::app::agent) fork_before: Option<String>,
+    /// 刚发出的提问是第几段，等着它那一轮的编号。
+    pub(super) asking: Option<usize>,
     pub(in crate::app::agent) resume: Option<String>,
     pub(in crate::app::agent) restore_history: bool,
     /// `resume` 是打开面板时自动挑的（本目录最近的一段），不是用户选的：续不上就另起一段。
@@ -171,6 +175,12 @@ impl Flow {
         }
     }
 
+    /// 第 `at` 段和以后的去掉了。
+    pub(super) fn forget_after(&mut self, at: usize) {
+        self.asking = None;
+        self.proposal.take_if(|p| p.entry >= at);
+    }
+
     /// 现在、或者刚结束的是第几轮。
     pub(in crate::app::agent) fn turn(&self) -> u64 {
         self.turn
@@ -239,6 +249,7 @@ impl Session {
 
     pub(super) fn finish_turn(&mut self, status: &str) {
         self.flow.in_turn = false;
+        self.flow.asking = None;
         self.record_took();
         if status != "completed" {
             self.flow.pause();
@@ -297,11 +308,13 @@ impl Session {
         self.fault_asked(&submission);
         self.begin_worker();
         self.flow.begin_turn();
+        self.flow.asking = None;
         let report = super::lead::report::body(&submission.input).map(str::to_owned);
         if let Some(text) = &report {
             self.push_report_or_user(text.clone());
         } else {
             self.push(EntryKind::User, submission.shown);
+            self.flow.asking = Some(self.entries.len() - 1);
         }
         let note = self.lead_note(&submission.input);
         let sent = send(self, submission.input, note);

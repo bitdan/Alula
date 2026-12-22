@@ -36,6 +36,7 @@ mod question;
 pub(crate) mod records;
 pub(crate) mod refs;
 mod resume;
+pub(in crate::app::agent) mod rewind;
 pub(super) mod saved;
 mod select;
 mod session;
@@ -96,6 +97,8 @@ pub(crate) struct Entry {
     pub took: Option<std::time::Duration>,
     /// 这一轮用掉的 token，和 `took` 记在同一段上。
     pub tokens: Option<winc_agent::chat::TurnUsage>,
+    /// 这个提问开始的那一轮的编号，见 `rewind`；途中追加的、Agent 没给编号的没有。
+    pub turn: Option<String>,
     /// 从这一段起连着的几个工具块折成的一行点开了，见 `fold`。
     pub unfolded: bool,
 }
@@ -719,6 +722,7 @@ impl App {
             match effect {
                 Effect::Flash(message) => self.flash(message),
                 Effect::Warn(message) => self.notify(NoticeKind::Warning, message),
+                Effect::PutBack(question) => self.put_back_question(&question),
                 Effect::Follow => self.agent.view.follow = true,
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),

@@ -106,9 +106,19 @@ impl Session {
 
     /// 续上的会话里已有的消息放回对话里。
     pub(super) fn restore(&mut self, past: Vec<Past>) {
+        let mut turn = None;
         for item in past {
             match item {
-                Past::User(text) => self.push_report_or_user(text),
+                Past::Turn(id) => turn = Some(id),
+                Past::User(text) => {
+                    self.push_report_or_user(text);
+                    let turn = turn.take();
+                    if let Some(entry) = self.entries.last_mut()
+                        && entry.kind == EntryKind::User
+                    {
+                        entry.turn = turn;
+                    }
+                }
                 Past::Proposal { text, actionable } => self.restore_proposal(text, actionable),
                 Past::Assistant(text) => {
                     self.push(EntryKind::Agent, text);

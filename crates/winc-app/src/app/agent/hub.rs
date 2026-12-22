@@ -200,6 +200,7 @@ impl Session {
                         super::chat::forget(backend, &id);
                         removed.push((backend, id));
                     }
+                    Effect::PutBack(question) => self.put_back(&question),
                     Effect::Warn(message) => warning = Some((NoticeKind::Warning, message)),
                     _ => {}
                 }

@@ -30,6 +30,10 @@ pub enum Capability {
     SessionOptions,
     /// 会话的名字和归档能告诉 Agent，见 [`crate::sessions::change`]。
     SyncSession,
+    /// 能从某条提问处分叉，只带走它之前的历史。
+    ForkAtQuestion,
+    /// 能回退到某条提问之前；还要看会话（[`super::Event::CanRevert`]）。
+    Revert,
     /// 有正式的办法永久删除一段会话，见 [`crate::sessions::delete`]。
     DeleteSession,
 }
@@ -43,7 +47,9 @@ impl Backend {
             Steer | Review => true,
             WaitForReady | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
             // Claude 的 `claude rm` 保留对话，agy 的 ACP 没有删除，两家都只能从列表里移除。
-            ConfiguredMode | DeleteSession | SyncSession => self == Self::Codex,
+            ConfiguredMode | DeleteSession | SyncSession | ForkAtQuestion | Revert => {
+                self == Self::Codex
+            }
             // Claude 的计划停在轮次中间等批准，走审批卡片。
             Proposal => matches!(self, Self::Codex | Self::Antigravity),
             Compact => true,
