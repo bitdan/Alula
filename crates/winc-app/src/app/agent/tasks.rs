@@ -259,10 +259,12 @@ pub(crate) enum TaskAction {
     Stop { id: u64 },
     /// 结束会话 `id` 的进程，对话留着（移除工作树之前）。
     Release { id: u64 },
-    /// 在开着工作树 `dir` 的窗口里和分支 `base` 比较；`since` 是什么时候点的。
+    /// 在开着工作树 `dir` 的窗口里和分支 `base` 比较，`snapshot` 时 `base` 是基准快照的提交号；
+    /// `since` 是什么时候点的。
     Compare {
         dir: PathBuf,
         base: String,
+        snapshot: bool,
         since: Instant,
     },
     /// 会话 `id` 改名；空的是改回第一个问题。

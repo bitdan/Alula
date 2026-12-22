@@ -1,4 +1,4 @@
-//! 用真实的仓库移除并行任务。
+//! 用真实的仓库移除、比较并行任务。
 
 use std::time::{Duration, Instant};
 
@@ -7,7 +7,9 @@ use winit::keyboard::{Key, NamedKey};
 use super::*;
 use crate::app::agent::chat::lead::Worker;
 use crate::app::agent::hub::tests::opened;
-use crate::app::agent::tasks::TaskInfo;
+use crate::app::agent::tasks::{TaskCommand, TaskInfo, TaskState};
+use crate::app::input::context_menu::{MenuCommand, MenuEntry};
+use crate::winc::Winc;
 
 const BRANCH: &str = "agent/fix-login";
 
@@ -98,6 +100,7 @@ fn wait(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
         assert!(Instant::now() < until, "没等到{what}");
         app.poll_branch_ops();
         app.agent_tree_checked();
+        app.poll_log();
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -188,4 +191,74 @@ fn an_ordinary_worktree_task_keeps_the_usual_flow() {
     // 没有窗口时沿用原来的流程，直接移除；没合并的分支留着。
     wait(&mut app, "移除", |app| idle(app) && !c.dir.exists());
     assert!(app.overlays.alert.is_none() && c.branch_left());
+}
+
+fn compare_item(app: &App, id: u64) -> (TaskCommand, bool) {
+    (app.agent_task_menu(id).iter())
+        .find_map(|e| match e {
+            MenuEntry::Item(
+                MenuCommand::AgentTask(c @ (TaskCommand::Compare | TaskCommand::CompareSnapshot)),
+                on,
+            ) => Some((*c, *on)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_parallel_task_is_compared_with_its_base_snapshot() {
+    let c = Case::new();
+    // 执行者不提交：改动和新文件都要看得到，基准里用户自己的改动不算。
+    std::fs::write(c.dir.join("a"), "任务改的\n").unwrap();
+    std::fs::write(c.dir.join("new"), "新文件\n").unwrap();
+    let (mut app, row) = c.open(&c.dir, &c.base);
+    assert_eq!(row.state, TaskState::Idle);
+    assert_eq!(
+        compare_item(&app, row.id),
+        (TaskCommand::CompareSnapshot, true)
+    );
+    let command = MenuCommand::AgentTask(TaskCommand::CompareSnapshot);
+    app.run_agent_task_menu(command, row.id);
+    let compared = |app: &App| {
+        let compare = app.log_view()?.compare.clone()?;
+        let files = compare.files?;
+        let names = files
+            .iter()
+            .map(|f| winc_editor::display_name(&f.path).into_owned());
+        Some((compare.from, names.collect::<Vec<_>>()))
+    };
+    wait(&mut app, "比较", |app| compared(app).is_some());
+    let (from, files) = compared(&app).unwrap();
+    assert_eq!(from, c.base);
+    assert_eq!(files, ["a", "new"]);
+    assert_eq!(git(&c.dir, &["status", "--porcelain"]), " M a\n?? new\n");
+
+    // 老记录没有基准。
+    let (app, row) = c.open(&c.dir, "");
+    assert_eq!(
+        compare_item(&app, row.id),
+        (TaskCommand::CompareSnapshot, false)
+    );
+}
+
+#[test]
+fn a_comparison_is_done_by_the_window_of_the_worktree() {
+    let c = Case::new();
+    std::fs::write(c.dir.join("a"), "任务改的\n").unwrap();
+    let mut winc = Winc::new(None, None);
+    let (app, row) = c.open(&c.repo, &c.base);
+    let main = winc.add_detached(app);
+    let mut tree = opened(&c.dir);
+    tree.git.root = Some(c.dir.clone());
+    tree.git.status = Some(Default::default());
+    let tree = winc.add_detached(tree);
+    winc.settle_for_test();
+    let command = MenuCommand::AgentTask(TaskCommand::CompareSnapshot);
+    winc.app(main).run_agent_task_menu(command, row.id);
+    winc.settle_for_test();
+    assert!(winc.app(main).log_view().is_none());
+    wait(winc.app(tree), "比较", |app| {
+        let compare = app.log_view().and_then(|v| v.compare.as_ref());
+        compare.is_some_and(|x| x.from == c.base && x.files.as_ref().is_some_and(|f| f.len() == 1))
+    });
 }

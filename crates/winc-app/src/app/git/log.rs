@@ -21,6 +21,7 @@ mod picked;
 mod repository;
 mod select;
 pub(crate) use select::{LogChoice, LogChoices};
+mod snapshot;
 mod time;
 mod tree;
 

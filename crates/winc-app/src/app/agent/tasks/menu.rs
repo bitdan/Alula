@@ -2,7 +2,8 @@
 //! 只有记录的会话的菜单见 `chat::records`。
 //!
 //! 比较（只对工作树任务）用 Git 日志的分支比较，它只看自己窗口的仓库，所以先打开工作树的窗口，等
-//! 那里的 Git 状态读好了再比。它只比较已提交的内容，有没提交的改动时说一声。
+//! 那里的 Git 状态读好了再比。它只比较已提交的内容，有没提交的改动时说一声。并行任务没有基准分支，
+//! 和建任务时的基准快照比，没提交的改动也算（`git_compare_snapshot`）。
 //!
 //! 删除会话见 `delete`，工作树和分支留着。
 //!
@@ -46,6 +47,8 @@ pub enum TaskCommand {
     Cleanup,
     Stop,
     Compare,
+    /// 并行任务：和基准快照比较。
+    CompareSnapshot,
     /// 连同工作树一起移除。
     Remove,
     /// 删除这段会话，见 `delete`。
@@ -67,6 +70,7 @@ impl TaskCommand {
             TaskCommand::Cleanup => t!("agent-task-cleanup"),
             TaskCommand::Stop => t!("agent-task-menu-stop"),
             TaskCommand::Compare => t!("agent-task-menu-compare"),
+            TaskCommand::CompareSnapshot => t!("agent-task-menu-compare-snapshot"),
             TaskCommand::Remove => t!("agent-task-menu-remove"),
             TaskCommand::Delete => SessionCommand::Delete.label(),
         }
@@ -79,6 +83,25 @@ pub(crate) struct Removing {
     pub id: u64,
     pub dir: PathBuf,
     pub since: Instant,
+}
+
+impl TaskRow {
+    /// 工作树任务用哪一项比较、和什么比；没有可比的为 `None`。
+    fn comparison(&self) -> (TaskCommand, Option<&str>) {
+        let base = self.base.as_deref();
+        if self
+            .worker
+            .as_ref()
+            .is_some_and(|w| w.tree_root().is_some())
+        {
+            // 老记录没有存基准。
+            let base = base.filter(|b| winc_editor::git::is_commit_hash(b));
+            (TaskCommand::CompareSnapshot, base)
+        } else {
+            // 从分离的提交建的没有可比的分支。
+            (TaskCommand::Compare, base.filter(|b| *b != "HEAD"))
+        }
+    }
 }
 
 impl From<&TaskRow> for DeleteTarget {
@@ -166,11 +189,9 @@ impl App {
             menu.extend(w.integration_menu(row.integration_idle));
         }
         if row.branch.is_some() {
-            // 从分离的提交建的没有可比的分支。
-            let based = !row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
-                && row.base.as_deref().is_some_and(|b| b != "HEAD");
+            let (command, base) = row.comparison();
             let made = row.state != TaskState::Preparing;
-            menu.push(item(TaskCommand::Compare, based && made));
+            menu.push(item(command, base.is_some() && made));
         }
         menu.push(MenuEntry::Separator);
         if record.is_some() {
@@ -258,11 +279,12 @@ impl App {
                 self.link.shared.request(request);
             }
             TaskCommand::Rename => self.ask_rename_task(id),
-            TaskCommand::Compare => {
-                if let Some(base) = row.base.clone()
-                    && !row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
+            TaskCommand::Compare | TaskCommand::CompareSnapshot => {
+                if let (now, Some(base)) = row.comparison()
+                    && now == command
                 {
-                    self.ask_compare_task(row.dir.clone(), base);
+                    let snapshot = now == TaskCommand::CompareSnapshot;
+                    self.ask_compare_task(row.dir.clone(), base.to_owned(), snapshot);
                 }
             }
             TaskCommand::Stop => {
@@ -283,15 +305,17 @@ impl App {
         self.request_redraw();
     }
 
-    /// 和基准分支 `base` 比较工作树 `dir`：不在本窗口时先打开它的窗口。
-    fn ask_compare_task(&mut self, dir: PathBuf, base: String) {
+    /// 和基准分支（`snapshot` 时是基准快照的提交号）`base` 比较工作树 `dir`：不在本窗口时先打开
+    /// 它的窗口。
+    fn ask_compare_task(&mut self, dir: PathBuf, base: String, snapshot: bool) {
         if self.can_compare_agent_task(&dir) {
-            self.compare_agent_task(base);
+            self.compare_agent_task(base, snapshot);
             return;
         }
         let action = TaskAction::Compare {
             dir: dir.clone(),
             base,
+            snapshot,
             since: Instant::now(),
         };
         self.link.shared.agents.borrow_mut().push_action(action);
@@ -304,8 +328,13 @@ impl App {
         self.shows_agent_dir(dir) && self.git.status.is_some()
     }
 
-    /// 在本窗口比较当前分支和 `base`。
-    pub(crate) fn compare_agent_task(&mut self, base: String) {
+    /// 在本窗口比较当前分支和 `base`；`snapshot` 时比较工作树和基准快照。
+    pub(crate) fn compare_agent_task(&mut self, base: String, snapshot: bool) {
+        if snapshot {
+            self.git_compare_snapshot(base);
+            self.request_redraw();
+            return;
+        }
         let dirty = self.agent_task_dirty();
         self.git_compare_branch(format!("refs/heads/{base}"), base, false);
         if dirty {
@@ -567,7 +596,7 @@ mod tests {
         let a = winc.add_detached(opened(one.path()));
         winc.app(a).sync_agent_folder();
         winc.app(a)
-            .ask_compare_task(two.path().to_path_buf(), "dev".into());
+            .ask_compare_task(two.path().to_path_buf(), "dev".into(), false);
         winc.settle_for_test();
         let waiting = |winc: &mut Winc| winc.app(a).link.shared.agents.borrow().actions.len();
         assert_eq!(waiting(&mut winc), 1, "窗口还没开");
