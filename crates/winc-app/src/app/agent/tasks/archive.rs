@@ -75,7 +75,7 @@ impl AgentHub {
 
 impl App {
     pub(crate) fn archive_days(&self) -> u16 {
-        self.config.agent_archive_days.unwrap_or(7)
+        self.config.agent.archive_days.unwrap_or(7)
     }
     pub(in crate::app::agent) fn start_session_archive(&mut self) {
         if self.link.shared.agents.borrow().archive_check.is_none() {

@@ -2,6 +2,7 @@
 //!
 //! 每一项设置的键名和读写规则由 `fields` 模块给出。
 
+mod agent;
 mod auto_pairs;
 mod completion;
 pub use completion::ConfigFile;
@@ -27,6 +28,7 @@ use crate::{
 use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
+pub use agent::AgentConfig;
 pub use auto_pairs::{AutoPair, AutoPairs};
 pub use display::{
     BackgroundFit, BracketGuides, CursorStyle, RenderWhitespace, SmoothCaret, SplitPosition,
@@ -48,6 +50,10 @@ pub const ENVIRONMENT_SELECT: &str = "environment";
 /// 每一项都是可选的，`None`（集合类型为空）表示用户没写过，使用默认值。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
+    /// 是否启用 Agent 接入（让内置终端里的 Claude Code 连上本窗口），默认为否。
+    pub agent_enabled: Option<bool>,
+    /// `agent` 一节的其余设置。
+    pub agent: AgentConfig,
     /// 编辑区等宽字体，可以是字体名（如 `Menlo`），也可以是字体文件路径。
     pub editor_font: Option<String>,
     /// 编辑区字号（点）。
@@ -573,16 +579,6 @@ pub struct Config {
     pub fix_commands: BTreeMap<String, String>,
     /// 是否启用语言服务器模块（为打开的文件提供语言服务器），默认为否。
     pub lsp_enabled: Option<bool>,
-    /// 是否启用 Agent 接入（让内置终端里的 Claude Code 连上本窗口），默认为否。
-    pub agent_enabled: Option<bool>,
-    /// 闲置多少天后归档会话，0 表示从不。
-    pub agent_archive_days: Option<u16>,
-    /// Agent 面板启动 Claude 用的程序路径；没写时在 `PATH` 里找 `claude`。
-    pub agent_claude_path: Option<String>,
-    /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。
-    pub agent_codex_path: Option<String>,
-    /// 用户指定的 Antigravity 程序或启动脚本；未设置时在 PATH 中查找 agy。
-    pub agent_antigravity_path: Option<String>,
     /// 是否启用插件模块，默认为否。
     pub plugins_enabled: Option<bool>,
     /// 是否启用调试模块，默认为否。调试在终端中运行程序，须同时启用终端模块。
@@ -1508,7 +1504,5 @@ pub fn project_config_path(root: &Path) -> PathBuf {
     root.join(".winc").join("config.json")
 }
 
-#[cfg(test)]
-mod agent_tests;
 #[cfg(test)]
 mod tests;

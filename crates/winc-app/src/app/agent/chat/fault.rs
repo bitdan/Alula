@@ -571,11 +571,11 @@ impl App {
             FaultHit::Retry => self.retry_agent_fault(),
             FaultHit::Stop => self.stop_agent(),
             FaultHit::Settings => {
-                use winc_layout::Setting;
+                use winc_layout::{AgentSetting, Setting};
                 let setting = match self.agent.chat.backend {
-                    Backend::Claude => Setting::ClaudePath,
-                    Backend::Codex => Setting::CodexPath,
-                    Backend::Antigravity => Setting::AntigravityPath,
+                    Backend::Claude => Setting::Agent(AgentSetting::ClaudePath),
+                    Backend::Codex => Setting::Agent(AgentSetting::CodexPath),
+                    Backend::Antigravity => Setting::Agent(AgentSetting::AntigravityPath),
                 };
                 self.open_settings_target(crate::winc::SettingsTarget::Setting(setting));
             }

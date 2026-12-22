@@ -443,7 +443,7 @@ impl App {
             }
             MenuTarget::AgentArchive => {
                 if let MenuCommand::AgentArchive(days) = command {
-                    self.config.agent_archive_days = Some(days);
+                    self.config.agent.archive_days = Some(days);
                     self.save_config();
                     self.check_session_archive();
                 }

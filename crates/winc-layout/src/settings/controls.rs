@@ -8,10 +8,7 @@ impl Setting {
     pub fn is_text_field(self) -> bool {
         matches!(
             self,
-            Setting::ClaudePath
-                | Setting::CodexPath
-                | Setting::AntigravityPath
-                | Setting::GitPath
+            Setting::GitPath
                 | Setting::LatexPath
                 | Setting::DebugAdapter(_)
                 | Setting::TerminalStartFolder
@@ -34,6 +31,7 @@ impl Setting {
                     | winc_config::plugin::SettingType::Secret
             )
         ) || self.is_plugin_path()
+            || self.is_agent_path()
             || self.is_ai_text()
             || self.is_markdown_image()
     }
@@ -41,15 +39,9 @@ impl Setting {
     /// 是否为照原样保存在配置中、提交时不做检查的文本设置。
     pub fn is_plain_text(self) -> bool {
         self.is_ai_text()
+            || self.is_agent_path()
             || self.is_markdown_image()
-            || matches!(
-                self,
-                Setting::ClaudePath
-                    | Setting::CodexPath
-                    | Setting::AntigravityPath
-                    | Setting::TerminalStartFolder
-                    | Setting::WordSeparators
-            )
+            || matches!(self, Setting::TerminalStartFolder | Setting::WordSeparators)
     }
 
     /// 是否为插件的文件或文件夹设置：输入框右端带「浏览」按钮。
@@ -105,6 +97,7 @@ impl Setting {
     /// 返回设置项右侧的控件种类。
     pub fn control(self) -> SettingControl {
         match self {
+            Setting::Agent(agent) => agent.control(),
             Setting::PluginValue(_, _, kind) => match kind {
                 winc_config::plugin::SettingType::Boolean => SettingControl::Switch,
                 winc_config::plugin::SettingType::Choice => SettingControl::Choice,
@@ -235,7 +228,6 @@ impl Setting {
             | Setting::TerminalModule
             | Setting::RemoteModule
             | Setting::LspModule
-            | Setting::AgentModule
             | Setting::PluginsModule
             | Setting::DebugModule
             | Setting::PluginCheckUpdates
@@ -258,9 +250,6 @@ impl Setting {
             | Setting::LspCommand(..)
             | Setting::TerminalShell
             | Setting::Proxy
-            | Setting::ClaudePath
-            | Setting::CodexPath
-            | Setting::AntigravityPath
             | Setting::GitPath
             | Setting::LatexPath
             | Setting::DebugAdapter(_)
@@ -309,7 +298,6 @@ impl Setting {
             | Setting::SmoothCaret
             | Setting::TerminalRightClick
             | Setting::GitOpenWorktree
-            | Setting::AgentArchive
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView

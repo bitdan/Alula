@@ -29,7 +29,8 @@ impl App {
             return;
         }
         let Some(agent) = self.agent_one_shot() else {
-            let action = NoticeAction::ShowSetting(Setting::AgentModule);
+            let action =
+                NoticeAction::ShowSetting(Setting::Agent(winc_layout::AgentSetting::Module));
             self.notify_with(NoticeKind::Warning, t!("git-generate-agent-off"), action);
             return;
         };

@@ -21,6 +21,8 @@ pub enum SettingsPage {
     /// 通用：界面语言、启动、窗口、保存、最近打开、网络代理、系统集成和设置文件。
     #[default]
     General,
+    /// Agent：会话、程序路径和提交信息；模块关闭时不列出。
+    Agent,
     /// 外观：主题、界面字体、界面的组成部分和背景图片。
     Appearance,
     /// 编辑器：编辑区的字体、文本、显示、括号、光标、自动配对、新建文件的语言和 Vim 模式。
@@ -41,8 +43,6 @@ pub enum SettingsPage {
     Terminal,
     /// 调试：各调试适配器在本机的命令；模块关闭时不列出。
     Debug,
-    /// Agent：会话、程序路径和提交信息。
-    Agent,
     /// 远程：SSH 远程的选项；模块关闭时不列出。
     Remote,
     /// AI：模型服务的地址、密钥、接口协议、调用的模型和超时时间。
@@ -58,14 +58,14 @@ pub enum SettingsPage {
 /// 各可选模块是否开启：决定分类栏列出哪些页。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Modules {
+    /// Agent 模块是否开启。
+    pub agent: bool,
     /// Git 模块是否开启。
     pub git: bool,
     /// 终端模块是否开启。
     pub terminal: bool,
     /// 远程模块是否开启。
     pub remote: bool,
-    /// Agent 模块是否开启。
-    pub agent: bool,
     /// 语言服务器模块是否开启。
     pub lsp: bool,
     /// 插件模块是否开启。
@@ -99,15 +99,15 @@ impl SettingsPage {
     /// 返回分类栏列出的分类，顺序同 [`Self::ALL`]；模块关闭时不列出它的那一页。
     pub fn listed(modules: Modules) -> impl Iterator<Item = SettingsPage> {
         Self::ALL.into_iter().filter(move |&page| match page {
+            SettingsPage::Agent => modules.agent,
+            // 上游的模型服务设置：提交信息由 Agent 生成，不列出。
+            SettingsPage::Ai => false,
             SettingsPage::Git => modules.git,
             SettingsPage::Terminal => modules.terminal,
             SettingsPage::Remote => modules.remote,
             SettingsPage::LanguageServices => modules.lsp,
-            SettingsPage::Agent => modules.agent,
             SettingsPage::Plugins => modules.plugins,
             SettingsPage::Debug => modules.debug,
-            // 上游的模型服务设置：提交信息由 Agent 生成，不列出。
-            SettingsPage::Ai => false,
             _ => true,
         })
     }
@@ -115,6 +115,7 @@ impl SettingsPage {
     /// 返回分类的标题。
     pub fn title(self) -> &'static str {
         match self {
+            SettingsPage::Agent => t!("settings-page-agent"),
             SettingsPage::General => t!("settings-page-general"),
             SettingsPage::Appearance => t!("settings-page-appearance"),
             SettingsPage::Editor => t!("settings-page-editor"),
@@ -122,7 +123,6 @@ impl SettingsPage {
             SettingsPage::Markdown => t!("settings-page-markdown"),
             SettingsPage::Format => t!("settings-page-format"),
             SettingsPage::LanguageServices => t!("settings-page-language-services"),
-            SettingsPage::Agent => t!("settings-page-agent"),
             SettingsPage::Plugins => t!("settings-page-plugins"),
             SettingsPage::Git => t!("settings-page-git"),
             SettingsPage::Terminal => t!("settings-page-terminal"),
@@ -139,11 +139,6 @@ impl SettingsPage {
     ///
     /// 格式化页中每种语言占一行，Vim 分组下每个冲突的键占一行，由 `listed` 给出。
     pub fn sections(self, listed: &Listed) -> Vec<Section> {
-        self.visible_sections(listed, true)
-    }
-
-    /// Git 关闭时，Agent 页和搜索结果都隐藏提交信息。
-    pub(super) fn visible_sections(self, listed: &Listed, git: bool) -> Vec<Section> {
         use Setting as S;
         let plain = |items: Vec<Setting>| Section { title: None, items };
         let group = |title: &'static str, items: Vec<Setting>| Section {
@@ -151,6 +146,7 @@ impl SettingsPage {
             items,
         };
         match self {
+            SettingsPage::Agent => agent::sections(),
             SettingsPage::Plugins => listed.plugin_sections(),
             SettingsPage::General => {
                 // 「随最后一个窗口退出」只在 macOS 上列出：其他平台上关闭最后一个窗口总是退出。
@@ -452,22 +448,6 @@ impl SettingsPage {
                     group(t!("settings-group-behavior"), behavior),
                 ]
             }
-            SettingsPage::Agent => {
-                let mut groups = vec![
-                    group(t!("settings-group-agent-sessions"), vec![S::AgentArchive]),
-                    group(
-                        t!("settings-group-agent-programs"),
-                        vec![S::ClaudePath, S::CodexPath, S::AntigravityPath],
-                    ),
-                ];
-                if git {
-                    groups.push(group(
-                        t!("settings-group-git-commit-message"),
-                        vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
-                    ));
-                }
-                groups
-            }
             SettingsPage::Git => {
                 let mut groups = vec![
                     group(
@@ -591,7 +571,7 @@ impl SettingsPage {
                 S::TerminalModule,
                 S::RemoteModule,
                 S::LspModule,
-                S::AgentModule,
+                S::Agent(AgentSetting::Module),
                 S::PluginsModule,
                 S::DebugModule,
             ])],
@@ -681,6 +661,9 @@ impl Setting {
     pub fn page(self) -> SettingsPage {
         use Setting as S;
         match self {
+            S::Agent(agent) => agent.page(),
+            // 提交信息由 Agent 生成，列在 Agent 页。
+            _ if self.is_commit_message() => SettingsPage::Agent,
             S::Language
             | S::RestoreFolder
             | S::StartupView
@@ -840,17 +823,13 @@ impl Setting {
             | S::GitTrustAllRepositories
             | S::GitTrustedRepo(_)
             | S::GitClearTrustedRepos => SettingsPage::Git,
-            S::AgentArchive
-            | S::ClaudePath
-            | S::CodexPath
-            | S::AntigravityPath
-            | S::GitGenerateCommitMessage
-            | S::AiCommitPrompt => SettingsPage::Agent,
-            S::AiBaseUrl
+            S::GitGenerateCommitMessage
+            | S::AiBaseUrl
             | S::AiApiKey
             | S::AiProtocol
             | S::AiModel
             | S::AiReasoningEffort
+            | S::AiCommitPrompt
             | S::AiTimeout
             | S::AiVerifyCertificate
             | S::AiHeader(_)
@@ -896,7 +875,6 @@ impl Setting {
             | S::TerminalModule
             | S::RemoteModule
             | S::LspModule
-            | S::AgentModule
             | S::PluginsModule
             | S::DebugModule => SettingsPage::Modules,
             S::DebugAdapter(_) => SettingsPage::Debug,
@@ -933,15 +911,13 @@ pub fn search_sections(query: &str, listed: &Listed, modules: Modules) -> Vec<Se
         } else if page == SettingsPage::Plugins {
             listed.search_plugins(whole, named)
         } else {
-            let items = page
-                .visible_sections(listed, modules.git)
-                .into_iter()
-                .flat_map(|section| {
-                    let whole = whole || section.title.is_some_and(named);
-                    (section.items.into_iter())
-                        .filter(|s| s.control() != SettingControl::Action)
-                        .filter(move |s| whole || s.matches(query))
-                });
+            let items = page.sections(listed).into_iter().flat_map(|section| {
+                let whole = whole || section.title.is_some_and(named);
+                (section.items.into_iter())
+                    .filter(|s| s.control() != SettingControl::Action)
+                    .filter(move |s| modules.git || !s.is_commit_message())
+                    .filter(move |s| whole || s.matches(query))
+            });
             items.collect()
         };
         Section {

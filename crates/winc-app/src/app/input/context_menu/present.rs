@@ -1335,7 +1335,7 @@ impl App {
             MenuTarget::StartupView => Some(Setting::StartupView),
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::Proxy => Some(Setting::Proxy),
-            MenuTarget::AgentArchive => Some(Setting::AgentArchive),
+            MenuTarget::AgentArchive => Some(Setting::Agent(winc_layout::AgentSetting::Archive)),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::OpenFolderIn => Some(Setting::OpenFolderInNewWindow),
             MenuTarget::DropFolder => Some(Setting::DropFolder),
