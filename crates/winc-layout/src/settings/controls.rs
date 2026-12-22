@@ -13,6 +13,7 @@ impl Setting {
                 | Setting::AntigravityPath
                 | Setting::GitPath
                 | Setting::LatexPath
+                | Setting::DebugAdapter(_)
                 | Setting::TerminalStartFolder
                 | Setting::EditorRulers
                 | Setting::WordSeparators
@@ -194,6 +195,7 @@ impl Setting {
             | Setting::FixOnSave
             | Setting::LspAutoStart
             | Setting::LspInlayHints
+            | Setting::LspProblems
             | Setting::GitModule
             | Setting::ProxyGit
             | Setting::GitConfirmPush
@@ -242,6 +244,7 @@ impl Setting {
             | Setting::AntigravityPath
             | Setting::GitPath
             | Setting::LatexPath
+            | Setting::DebugAdapter(_)
             | Setting::MarkdownImageFolder
             | Setting::MarkdownImageName
             | Setting::TerminalStartFolder
@@ -481,6 +484,7 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
                     Setting::FormatCommand(_)
                         | Setting::FixCommand(_)
                         | Setting::LspCommand(..)
+                        | Setting::DebugAdapter(_)
                         | Setting::Proxy
                 ) =>
         {

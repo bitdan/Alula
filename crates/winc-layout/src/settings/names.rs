@@ -134,6 +134,7 @@ impl Setting {
             S::FormatOnSave => "format.onSave",
             S::LspAutoStart => "lsp.autoStart",
             S::LspInlayHints => "lsp.inlayHints",
+            S::LspProblems => "lsp.problems",
             S::LspInitializeTimeout => "lsp.initializeTimeout",
             S::FixOnSave => "format.fixOnSave",
             S::SkipOnSave => "format.onSaveExclude",
@@ -204,7 +205,8 @@ impl Setting {
             | S::FixCommand(_)
             | S::AddLanguage
             | S::AddLspLanguage
-            | S::LspCommand(..) => return None,
+            | S::LspCommand(..)
+            | S::DebugAdapter(_) => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
@@ -385,6 +387,7 @@ impl Setting {
             Setting::SkipOnSave => t!("settings-skip-on-save"),
             Setting::LspAutoStart => t!("settings-lsp-auto-start"),
             Setting::LspInlayHints => t!("settings-lsp-inlay-hints"),
+            Setting::LspProblems => t!("settings-lsp-problems"),
             Setting::LspInitializeTimeout => t!("settings-lsp-initialize-timeout"),
             Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id, _) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
@@ -493,7 +496,7 @@ impl Setting {
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::RemoteGitIdentity => t!("settings-remote-git-identity"),
             Setting::RemoteServerDir => t!("settings-host-server-dir"),
-            Setting::RemoteEnv(name) => name,
+            Setting::RemoteEnv(name) | Setting::DebugAdapter(name) => name,
             Setting::AddRemoteEnv => t!("settings-host-env-add"),
             Setting::HostShell => t!("settings-host-shell"),
             Setting::HostServerDir => t!("settings-host-server-dir"),

@@ -710,6 +710,7 @@ impl App {
             remote: self.motion.module_fx.remote.share(self.remote_enabled()),
             lsp: self.motion.module_fx.lsp.share(self.lsp_enabled()),
             agent: self.config.agent_enabled == Some(true),
+            debug: self.motion.module_fx.debug.share(self.debug_enabled()),
             plugins: self.plugins_enabled(),
             editing: self.settings.editing.as_ref().map(|(s, _)| *s),
             nav_scroll: self.settings.nav_scroll,
@@ -750,6 +751,7 @@ impl App {
             remote: self.remote_enabled(),
             lsp: self.lsp_enabled(),
             agent: self.config.agent_enabled == Some(true),
+            debug: self.debug_enabled(),
             plugins: self.plugins_enabled(),
         }
     }

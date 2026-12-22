@@ -48,3 +48,32 @@ impl App {
         self.activity_bar_rect().is_some_and(|bar| bar.x >= 0.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use winc_keymap::Action;
+
+    use crate::app::snapshot::{blank_app, paint};
+    use crate::app::{BarButtonId, Hover};
+
+    /// 开着图标栏时终端的开关在图标栏底部，悬停和点击与状态栏上的相同；关掉图标栏后回到状态栏。
+    #[test]
+    fn the_terminal_toggle_works_in_the_activity_bar_and_in_the_status_bar() {
+        let mut app = blank_app(false);
+        app.config.terminal_enabled = Some(true);
+        app.panels.sidebar.visible = true;
+        app.settle_animations();
+        let id = BarButtonId::Builtin(Action::ToggleTerminalPanel);
+        for on in [true, false] {
+            app.config.ui_activity_bar = Some(on);
+            app.relayout();
+            paint(&mut app);
+            let rect = app.bar_button_rect(id).unwrap();
+            let area = app.activity_bar_rect().unwrap_or(app.layout.status);
+            let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            assert!(area.contains(x, y), "{on}");
+            app.on_mouse_move(x, y);
+            assert_eq!(app.pointer.hover, Hover::BarButton(id), "{on}");
+        }
+    }
+}

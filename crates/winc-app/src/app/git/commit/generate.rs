@@ -199,11 +199,13 @@ impl App {
                 return;
             }
         };
-        let language = match winc_i18n::locale() {
-            winc_i18n::Locale::ZhCn => "Simplified Chinese",
-            winc_i18n::Locale::ZhHant => "Traditional Chinese",
-            winc_i18n::Locale::EnUs => "English",
-        };
+        let language = winc_i18n::external_native_name().unwrap_or_else(|| {
+            match winc_i18n::locale() {
+                winc_i18n::Locale::ZhCn => "Simplified Chinese",
+                winc_i18n::Locale::EnUs => "English",
+            }
+            .to_owned()
+        });
         let generating = &mut self.git.commit.generating;
         let id = generating.next;
         generating.next += 1;
@@ -215,7 +217,7 @@ impl App {
                 let changes = changes(git, root, &scopes, &cancel)?;
                 let subjects = git.recent_subjects(root, RECENT_SUBJECTS, &cancel)?;
                 let branch = branch.as_deref();
-                let prompt = request(template.as_deref(), language, branch, &subjects, &changes);
+                let prompt = request(template.as_deref(), &language, branch, &subjects, &changes);
                 agent.ask(prompt, TIMEOUT, || cancel.is_cancelled())
             });
             let _ = sender.send(Outcome::Generated(id, result.map(|r| message_from(&r))));

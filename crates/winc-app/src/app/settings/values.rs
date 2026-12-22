@@ -249,6 +249,7 @@ impl App {
             remote: true,
             lsp: true,
             agent: true,
+            debug: true,
             plugins: true,
         };
         let mut changed = Vec::new();

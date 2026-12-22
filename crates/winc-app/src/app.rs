@@ -7,6 +7,7 @@
 pub(crate) mod agent;
 use agent::chat::lead::{AgentIntegrateTarget, Consent};
 pub(crate) mod animation;
+pub(crate) mod bar_buttons;
 pub(crate) mod debug;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -39,6 +40,7 @@ use animation::{
     EXIT_FADE, FOLD_ANIMATION, PICKER_ANIMATION, POPUP_IN, POPUP_OUT, SIDEBAR_ANIMATION, TAB_SLIDE,
     TREE_ANIMATION,
 };
+pub(crate) use bar_buttons::BarButtonId;
 pub(crate) use diff::{DIFF_TEXT_PAD, DiffParts, DiffTarget, HunkKind, diff_parts};
 pub use editor::PromptKind;
 pub use editor::conflict::{ConflictAction, OverwriteChoice};
@@ -330,6 +332,12 @@ pub enum UserEvent {
     Debug,
     /// 确认框中同意按参数所指的调试配置开始调试。
     DebugApproved(Box<debug::DebugEntry>),
+    /// 后台生成了调试配置，尚未写入文件。
+    DebugDrafted(debug::Drafted),
+    /// 确认框中同意生成调试配置。
+    DebugDraftApproved(Box<debug::Draft>),
+    /// 后台把调试配置加到了配置文件，或没有成功。
+    DebugDraftAdded(debug::Added),
     /// 提示框中回答了是否信任 Git 仓库（第一个参数）指纹为第二个参数的配置。
     GitTrust(PathBuf, u64, bool),
     /// 已取得用户 shell 的环境，格式化工具在其 `PATH` 中查找。
@@ -678,7 +686,7 @@ pub enum Focus {
     TabRename,
     /// 差异里紧挨着选区的输入框，见 `agent::review`。
     ReviewInput,
-    /// 调试面板最大化时占位，避免按键与输入法写入被遮挡的编辑区。
+    /// 调试面板或问题面板最大化时占位，避免按键与输入法写入被遮挡的编辑区。
     Debug,
 }
 
