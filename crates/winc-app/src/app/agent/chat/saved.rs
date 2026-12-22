@@ -93,6 +93,9 @@ pub(crate) struct Record {
     pub updated: u64,
     /// 最近一轮使用的设置，旧记录没有时沿用该 Agent 的选择。
     pub settings: Option<Box<Settings>>,
+    /// `settings` 里的权限模式只属于这段会话（换 Agent 时收紧的），续上时仍用它，见
+    /// [`Session::restore_mode`]。
+    pub own_mode: bool,
     /// 上次打开或取消标记的时间（Unix 秒），只用于计算闲置天数。
     pub last_active: u64,
     /// 收藏的会话单列，不自动归档或淘汰。
@@ -158,6 +161,7 @@ impl Saved {
                         "settings",
                         r.settings.as_deref().map_or(Json::Null, options),
                     ),
+                    ("ownMode", Json::Bool(r.own_mode)),
                     ("task", task),
                     ("leads", Json::Bool(r.leads)),
                     ("leadAnnounced", Json::Bool(r.announced)),
@@ -241,6 +245,7 @@ impl Saved {
                     .get("settings")
                     .filter(|v| **v != Json::Null)
                     .map(|v| Box::new(options(v))),
+                own_mode: r.get("ownMode").and_then(Json::as_bool).unwrap_or_default(),
                 title: text(r, "title").unwrap_or_default(),
                 name: text(r, "name").filter(|n| !n.trim().is_empty()),
                 updated: r.get("updated").and_then(Json::as_number).unwrap_or(0.0) as u64,
@@ -454,6 +459,7 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
         name: session.name.clone(),
         updated: now(),
         settings: Some(Box::new(session.fork_settings())),
+        own_mode: session.own_mode.is_some(),
         last_active: 0,
         pinned: false,
         archived: false,
@@ -604,6 +610,13 @@ pub(crate) fn now() -> u64 {
 }
 
 impl Session {
+    /// 续上 `record`：换 Agent 时收紧过的权限模式接着用，不换回平时给这个 Agent 选的。
+    pub(super) fn restore_mode(&mut self, record: &Record) {
+        self.own_mode = (record.settings.as_ref())
+            .filter(|_| record.own_mode)
+            .and_then(|s| s.mode.clone());
+    }
+
     /// 用记下来的选择：Agent 和各 Agent 的设置。
     pub(super) fn apply_saved(&mut self, saved: &Saved) {
         if let Some(backend) = saved.backend {
@@ -655,6 +668,7 @@ impl App {
                 .find(|r| r.backend == chat.backend && r.session == id)
         {
             record.settings = Some(Box::new(chat.fork_settings()));
+            record.own_mode = chat.own_mode.is_some();
         }
         saved.store();
     }
@@ -702,6 +716,7 @@ mod tests {
             name: None,
             updated: 7,
             settings: None,
+            own_mode: false,
             last_active: 0,
             pinned: false,
             archived: false,

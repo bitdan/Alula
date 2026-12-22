@@ -353,3 +353,78 @@ fn the_tightened_mode_yields_to_the_user_and_stays_out_of_the_defaults() {
     assert_eq!(usual(app).as_deref(), Some("acceptEdits"));
     saved::use_file_for_test(None);
 }
+
+/// 重启：用同一份记录另开一个窗口，还没续上任何会话。
+fn restarted(dir: &std::path::Path) -> (Winc, crate::winc::WindowKey) {
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(opened(dir));
+    let app = winc.app(key);
+    app.sync_agent_folder();
+    app.load_agent_saved();
+    app.refresh_agent_records();
+    (winc, key)
+}
+
+#[test]
+fn the_tightened_mode_survives_a_restart_until_the_user_changes_it() {
+    use super::super::MenuKind;
+    let _homes = Homes::new();
+    let (dir, mut winc, key) = carried_from(Some("default"), Some("bypassPermissions"));
+    let usual = |app: &App| app.agent.chat.settings[&Backend::Claude].mode.clone();
+    // 换过来还没问过就关掉，也已经记下了。
+    winc.app(key).save_agent_choices();
+    let id = winc.app(key).agent.chat.session.clone().unwrap();
+    let record = |id: &str| {
+        let saved = saved::Saved::load();
+        let found = saved.sessions.into_iter().find(|r| r.session == id);
+        found.unwrap()
+    };
+    assert!(record(&id).own_mode);
+    assert_eq!(record(&id).title, "问过了");
+    drop(winc);
+
+    // 打开面板时自动续上。
+    let (mut winc, key) = restarted(dir.path());
+    let app = winc.app(key);
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("bypassPermissions"));
+    assert_eq!(app.take_restore().as_deref(), Some(id.as_str()));
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("acceptEdits"));
+    assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
+    assert_eq!(
+        app.agent.chat.fresh().mode().as_deref(),
+        Some("bypassPermissions"),
+        "新会话照旧用平时选的"
+    );
+
+    // 从列表里点开。
+    let (mut winc, key) = restarted(dir.path());
+    let app = winc.app(key);
+    app.open_agent_record(&record(&id));
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("acceptEdits"));
+    // Agent 自己换了模式：还是只属于这段会话，也记下来。
+    app.agent_chat_event(winc_agent::chat::Event::ModeChanged("default".into()));
+    let changed = record(&id);
+    assert!(changed.own_mode);
+    assert_eq!(changed.settings.unwrap().mode.as_deref(), Some("default"));
+    assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
+
+    // 直接从记录分叉，也不放宽，不改平时的选择。
+    let (mut winc, key) = restarted(dir.path());
+    let app = winc.app(key);
+    app.fork_record(&record(&id));
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
+    assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
+
+    // 用户手动改过以后不再收紧。
+    let (mut winc, key) = restarted(dir.path());
+    let app = winc.app(key);
+    app.open_agent_record(&record(&id));
+    app.apply_agent_menu(MenuKind::Mode, 3);
+    assert!(!record(&id).own_mode);
+    let chosen = usual(app);
+    let (mut winc, key) = restarted(dir.path());
+    let app = winc.app(key);
+    app.open_agent_record(&record(&id));
+    assert_eq!(app.agent.chat.mode(), chosen);
+    saved::use_file_for_test(None);
+}

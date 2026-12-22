@@ -371,11 +371,15 @@ impl App {
         };
         let to = pending.to;
         let before = self.agent.chat.access();
+        let title = self.agent.chat.title();
         self.switch_agent(to);
         self.new_agent_chat();
         let mode_note = self.agent.chat.limit_mode(before);
         let started = self.start_agent_chat(Some(&carried.id));
         self.agent.chat.session = Some(carried.id.clone());
+        // 会话文件已经写好，不等第一个问题就记下：没问就重启，也还用收紧后的权限。
+        self.agent.chat.saved_title = title;
+        saved::remember(&self.agent.chat, None);
         if started {
             // 历史随后才读回来：等它显示完再说，免得被顶到最上面。
             self.agent.chat.after_history = mode_note;

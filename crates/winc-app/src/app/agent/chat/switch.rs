@@ -73,6 +73,7 @@ impl App {
                 next.load_cached_models();
             }
             next.restore_links(record);
+            next.restore_mode(record);
             next.task = record.task.clone();
             next.restore = Restore::Id(id.to_owned());
             next.name = super::saved_name(backend, id);
