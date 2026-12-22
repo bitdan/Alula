@@ -14,6 +14,10 @@ $version = (& node "$PSScriptRoot/../common/version.mjs").Trim()
 if ($LASTEXITCODE -ne 0) { throw 'cannot read the VERSION file' }
 $config = Get-Content "$env:RUNNER_TEMP/build-config.json" -Raw | ConvertFrom-Json
 if ($config.version -ne $version) { throw 'build configuration does not match the VERSION file' }
+# The installer scripts and launchers here are upstream's originals; package their Alula versions.
+$branded = "$root/release/out"
+& node "$PSScriptRoot/brand.mjs" $branded
+if ($LASTEXITCODE -ne 0) { throw 'cannot generate the Alula installer scripts' }
 $release = "$root/target/$Target/release"
 $bundle = "$release/bundle"
 $stage = "$bundle/stage"
@@ -26,9 +30,9 @@ foreach ($name in @('alula.exe', 'winc-pty.exe', 'conpty.dll', 'OpenConsole.exe'
 Copy-Item "$root/LICENSE", "$root/NOTICE", "$bundle/icons/winc.ico" $stage -Force
 # WSL runs bin/alula with sh, which rejects CRLF line endings however the source was checked out.
 New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
-$launcher = [IO.File]::ReadAllText("$PSScriptRoot/alula").Replace("`r`n", "`n")
+$launcher = [IO.File]::ReadAllText("$branded/alula").Replace("`r`n", "`n")
 [IO.File]::WriteAllText("$stage/bin/alula", $launcher, (New-Object Text.UTF8Encoding $false))
-Copy-Item "$PSScriptRoot/alula.cmd" "$stage/bin/alula.cmd" -Force
+Copy-Item "$branded/alula.cmd" "$stage/bin/alula.cmd" -Force
 Copy-Item "$PSScriptRoot/path.ps1" $stage -Force
 # Document icons for the file types, one per group of types (see installer.nsi).
 New-Item -ItemType Directory -Force "$stage/icons" | Out-Null
@@ -40,7 +44,7 @@ if ($Phase -eq 'portable') {
     # A data folder beside alula.exe keeps settings and state out of the user profile; the readme
     # inside also keeps Compress-Archive from dropping the folder as empty.
     New-Item -ItemType Directory -Force "$stage/data" | Out-Null
-    Copy-Item "$PSScriptRoot/portable-data-readme.txt" "$stage/data/README.txt" -Force
+    Copy-Item "$branded/portable-data-readme.txt" "$stage/data/README.txt" -Force
     # Enumerate the files: installer markers never enter a portable archive.
     Compress-Archive -Path "$stage/alula.exe", "$stage/winc-pty.exe", "$stage/conpty.dll", "$stage/OpenConsole.exe", "$stage/winc-watch", "$stage/bin", "$stage/data", "$stage/LICENSE", "$stage/NOTICE", "$stage/winc.ico" -DestinationPath "$portable/$stem-portable.zip" -Force
     return
@@ -56,14 +60,14 @@ $numericVersion = (($config.msiVersion.Split('.') + @('0', '0', '0', '0'))[0..3]
 $nsis = "$bundle/nsis/$stem-setup.exe"
 $nsisArgs = @('/V2', '/INPUTCHARSET', 'UTF8', "/DVERSION=$version", "/DVIVERSION=$numericVersion", "/DSOURCE=$stage", "/DOUT_FILE=$nsis")
 if ($env:WINDOWS_CERTIFICATE_THUMBPRINT) { $nsisArgs += "/DSIGN_SCRIPT=$PSScriptRoot/sign.ps1" }
-& $makensis @nsisArgs "$root/release/windows/installer.nsi"
+& $makensis @nsisArgs "$branded/installer.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed with $LASTEXITCODE" }
 
 # WiX's license dialog consumes RTF; escape the plain-text license without a new dependency.
 $license = (Get-Content "$root/LICENSE" -Raw).Replace('\', '\\').Replace('{', '\{').Replace('}', '\}').Replace("`r", '').Replace("`n", '\par ')
 [IO.File]::WriteAllText("$stage/license.rtf", "{\rtf1\ansi $license}")
 $msi = "$bundle/msi/$stem.msi"
-& "$wix/candle.exe" -nologo -ext WixUtilExtension -arch $targetInfo.WixArch "-dVersion=$($config.msiVersion)" "-dSource=$stage" -out "$stage/installer.wixobj" "$root/release/windows/installer.wxs"
+& "$wix/candle.exe" -nologo -ext WixUtilExtension -arch $targetInfo.WixArch "-dVersion=$($config.msiVersion)" "-dSource=$stage" -out "$stage/installer.wixobj" "$branded/installer.wxs"
 if ($LASTEXITCODE -ne 0) { throw "candle failed with $LASTEXITCODE" }
 & "$wix/light.exe" -nologo -ext WixUIExtension -ext WixUtilExtension -out $msi "$stage/installer.wixobj"
 if ($LASTEXITCODE -ne 0) { throw "light failed with $LASTEXITCODE" }
