@@ -25,6 +25,7 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
             | ChatHit::EditAttachment(_)
             | ChatHit::DismissLive
             | ChatHit::CopyAnswer(_)
+            | ChatHit::ToBottom
             | ChatHit::TurnDiff
             | ChatHit::StepChange(_)
             | ChatHit::Login
@@ -63,6 +64,7 @@ impl App {
             ChatHit::EditAttachment(_) => t!("agent-chat-summary-tip-edit").to_owned(),
             ChatHit::DismissLive => t!("agent-chat-tip-dismiss-live").to_owned(),
             ChatHit::CopyAnswer(_) => t!("agent-chat-tip-copy-answer").to_owned(),
+            ChatHit::ToBottom => t!("agent-chat-tip-bottom").to_owned(),
             ChatHit::TurnDiff => t!("agent-turn-tip-open").to_owned(),
             ChatHit::StepChange(true) => t!("agent-turn-tip-next").to_owned(),
             ChatHit::StepChange(false) => t!("agent-turn-tip-previous").to_owned(),

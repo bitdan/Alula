@@ -211,6 +211,12 @@ impl App {
             self.agent.elapsed_at = Some(self.agent.elapsed_at.map_or(at, |old| old.min(at)));
         }
     }
+
+    /// 画出了「正在回答」的动画：不久后重画。节拍比屏幕刷新慢得多，长时间回答也不费电。
+    pub(crate) fn watch_working(&mut self) {
+        let at = Instant::now() + std::time::Duration::from_millis(120);
+        self.agent.elapsed_at = Some(self.agent.elapsed_at.map_or(at, |old| old.min(at)));
+    }
 }
 
 impl Overview {

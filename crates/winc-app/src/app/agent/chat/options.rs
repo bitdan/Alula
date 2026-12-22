@@ -12,7 +12,7 @@ use cpui_render::Rect;
 use winc_agent::chat::{Backend, Capability, ModelInfo, Settings};
 use winc_i18n::t;
 
-use super::{ChatHit, Session};
+use super::{ChatHit, Session, wording};
 use crate::app::App;
 
 /// 哪一个下拉菜单。
@@ -28,6 +28,8 @@ pub(crate) enum MenuKind {
     Effort,
     /// 顶栏的「更多」：导出对话……
     More,
+    /// 换到哪个 Agent 继续、怎么带历史：「更多」的二级菜单。
+    Carry,
     /// 输入框左下角的「＋」，见 `add`。
     Add,
     /// 输入框下面的「当前目录 / 新工作树」，见 `tasks::new`。
@@ -52,6 +54,8 @@ pub(crate) struct MenuItem {
     /// 上面画一条分隔线。
     pub separator: bool,
     pub disabled: bool,
+    /// 名字前面画哪家 Agent 的图标。
+    pub icon: Option<Backend>,
 }
 
 impl MenuItem {
@@ -64,6 +68,7 @@ impl MenuItem {
             submenu: false,
             separator: false,
             disabled: false,
+            icon: None,
         }
     }
 }
@@ -81,7 +86,7 @@ pub(crate) struct ChatMenu {
     pub empty: String,
     /// 列表底下的一行说明（例如「正在更新」）；没有时为空。
     pub note: String,
-    /// 开着的二级菜单（思考强度），锚在弹出它的那一行上。
+    /// 开着的二级菜单（思考强度、换 Agent 继续），锚在弹出它的那一行上。
     pub sub: Option<Box<ChatMenu>>,
     /// 键盘移到的那一项，见 `menu_keys`。
     pub cursor: Option<usize>,
@@ -162,7 +167,7 @@ impl Session {
     /// 模型名。
     pub(crate) fn model_label(&self) -> String {
         match (self.model_info(), self.settings().model, &self.model) {
-            (Some(info), _, _) if !info.name.is_empty() => info.name.clone(),
+            (Some(info), _, _) if !info.name.is_empty() => wording::model_name(&info.name),
             (_, Some(id), _) => id,
             (_, None, Some(model)) => model.clone(),
             _ => t!("agent-chat-model-default").to_owned(),
@@ -182,7 +187,7 @@ pub(crate) fn mode_text(mode: &str) -> (String, String) {
     let (name, detail) = match mode {
         "default" => (t!("agent-mode-default"), t!("agent-mode-default-detail")),
         "plan" => (t!("agent-mode-plan"), t!("agent-mode-plan-detail")),
-        "acceptEdits" => (t!("agent-mode-edits"), t!("agent-mode-edits-detail")),
+        "acceptEdits" | "accept-edits" => (t!("agent-mode-edits"), t!("agent-mode-edits-detail")),
         "bypassPermissions" => (t!("agent-mode-bypass"), t!("agent-mode-bypass-detail")),
         "read-only" => (
             t!("agent-mode-read-only"),
@@ -210,6 +215,11 @@ pub(crate) fn effort_label(effort: &str) -> String {
         "low" => t!("agent-effort-low").to_owned(),
         "medium" => t!("agent-effort-medium").to_owned(),
         "high" => t!("agent-effort-high").to_owned(),
+        "none" => t!("agent-effort-none").to_owned(),
+        "xhigh" => t!("agent-effort-xhigh").to_owned(),
+        "max" => t!("agent-effort-max").to_owned(),
+        "ultra" => t!("agent-effort-ultra").to_owned(),
+        "persistent" => t!("agent-effort-persistent").to_owned(),
         other => other.to_owned(),
     }
 }
@@ -271,7 +281,7 @@ impl App {
             menu.items = items;
             menu.empty = empty;
             menu.note = note;
-            if !self.agent.chat.offers(MenuKind::Effort) {
+            if kind == MenuKind::Model && !self.agent.chat.offers(MenuKind::Effort) {
                 menu.sub = None;
             }
             if let (Some(open), Some((items, empty))) = (menu.sub.as_mut(), sub) {
@@ -298,13 +308,17 @@ impl App {
     /// 点了菜单里弹出二级菜单的那一行（第 `index` 项）：开着时关掉，否则在旁边弹出。
     fn toggle_agent_submenu(&mut self, index: usize) {
         let anchor = self.agent_hit_rect(ChatHit::Pick(index));
-        let (items, empty) = self.agent_menu_items(MenuKind::Effort);
+        let kind = match self.agent.view.menu.as_ref().map(|m| m.kind) {
+            Some(MenuKind::More) => MenuKind::Carry,
+            _ => MenuKind::Effort,
+        };
+        let (items, empty) = self.agent_menu_items(kind);
         let Some(menu) = self.agent.view.menu.as_mut() else {
             return;
         };
         menu.sub = match (menu.sub.take(), anchor) {
             (None, Some(anchor)) => Some(Box::new(ChatMenu {
-                kind: MenuKind::Effort,
+                kind,
                 anchor,
                 items,
                 empty,
@@ -327,7 +341,10 @@ impl App {
         match kind {
             MenuKind::Agent => {
                 let items = (Backend::ALL.iter())
-                    .map(|&b| item(b.name().to_owned(), String::new(), b == chat.backend))
+                    .map(|&b| MenuItem {
+                        icon: Some(b),
+                        ..item(b.name().to_owned(), String::new(), b == chat.backend)
+                    })
                     .collect();
                 (items, String::new())
             }
@@ -352,7 +369,11 @@ impl App {
                 let mut items: Vec<MenuItem> = (chat.models.iter())
                     .map(|m| {
                         let checked = current.as_deref() == Some(m.id.as_str());
-                        item(m.name.clone(), m.description.clone(), checked)
+                        item(
+                            wording::model_name(&m.name),
+                            wording::describe(&m.description),
+                            checked,
+                        )
                     })
                     .collect();
                 // 分隔线下面：思考强度，点开二级菜单。
@@ -410,6 +431,7 @@ impl App {
                 }
                 (items, String::new())
             }
+            MenuKind::Carry => (chat.carry_items(), String::new()),
             MenuKind::Add => (super::add::add_items(), String::new()),
             MenuKind::Place => (self.agent_place_items(), String::new()),
             MenuKind::Context => (Vec::new(), String::new()),
@@ -529,6 +551,12 @@ impl App {
             }
             MenuKind::More => {
                 self.pick_more(index);
+                return;
+            }
+            MenuKind::Carry => {
+                if let Some(action) = chat.carry_actions().get(index).copied() {
+                    self.run_more(action);
+                }
                 return;
             }
             MenuKind::Add => {

@@ -11,7 +11,8 @@ use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
 use super::ui_text_small;
 use crate::app::agent::chat::lead::{Progress, WorkCard};
 use crate::app::agent::chat::{
-    ChatHit, ChatMenu, DelegationScroll, Entry, EntryKind, MenuKind, approval_text, mode_label,
+    ChatHit, ChatMenu, DelegationScroll, Entry, EntryKind, MenuItem, MenuKind, approval_text,
+    mode_label,
 };
 use crate::app::agent::tasks::SetupState;
 use crate::app::{App, Focus};
@@ -23,7 +24,11 @@ const PAD: f32 = 12.0;
 /// 小字和代码的行高。
 const SMALL_LINE: f32 = 17.0;
 /// 段与段的间距。
-const GAP: f32 = 8.0;
+const GAP: f32 = 12.0;
+/// 挨着的工具块之间的距离：成一组，比段间距小。
+const TOOL_GAP: f32 = 2.0;
+/// 对话和输入框最宽多少；面板更宽时居中，一行字不至于太长。
+const COLUMN: f32 = 780.0;
 /// 输入框最多显示几行，再多就在框里滚动。
 const INPUT_ROWS: f32 = 12.0;
 /// 按钮的高度。
@@ -197,11 +202,11 @@ pub(crate) struct LayoutCache {
 /// 计划的卡片里文字离边的距离。
 const BUBBLE: f32 = 8.0;
 /// 提问的气泡里文字离左右边、上下边的距离。
-const ASK_PAD: (f32, f32) = (12.0, 7.0);
+const ASK_PAD: (f32, f32) = (14.0, 9.0);
 /// 提问的气泡最多占对话宽度的这么多，左边总留着空，一眼看出是谁说的。
 const ASK_SHARE: f32 = 0.85;
 /// 每次提问前面比段间距多留的空。
-const TURN_GAP: f32 = 10.0;
+const TURN_GAP: f32 = 14.0;
 
 /// 对话宽 `width` 时，提问的气泡里文字最宽多少。
 fn ask_width(width: f32) -> f32 {
@@ -285,9 +290,9 @@ fn entry_height(entry: &Entry, rows: &[Row]) -> f32 {
 }
 
 /// 一轮回答末尾那一行（用时、复制）的高度。
-const FOOT: f32 = SMALL_LINE + 4.0;
+const FOOT: f32 = BUTTON_H + 6.0;
 
-/// 一轮回答末尾的一行：用时，右边一个「复制」。
+/// 一轮回答末尾的一行：复制按钮，右边是用时。
 fn draw_footer(
     app: &App,
     frame: &mut Frame<'_>,
@@ -302,25 +307,25 @@ fn draw_footer(
 ) {
     let p = &*app.palette;
     let small = Font::ui(app.fonts.ui_small);
-    let line = Rect::new(x, bottom - SMALL_LINE, width, SMALL_LINE);
-    let base = baseline(line.y, SMALL_LINE);
+    let line = Rect::new(x, bottom - BUTTON_H, width, BUTTON_H);
+    let base = (line.y + BUTTON_H / 2.0 + app.fonts.ui_small * 0.36).round();
     let mut took = crate::app::agent::chat::took_text(took);
     if let Some(tokens) = tokens {
         took.push_str(" · ");
         took.push_str(&crate::app::agent::chat::tokens_text(tokens));
     }
-    let end = frame.text(small, (x, base), &took, p.text_dim, clip);
-    let label = t!("agent-chat-copy-answer");
-    let w = frame.measure(small, label) + 12.0;
-    let button = Rect::new(end + 8.0, line.y, w, SMALL_LINE);
+    // 图标的左边和正文对齐。
+    let button = Rect::new(x - 5.0, line.y, BUTTON_H, BUTTON_H);
     let (mx, my) = app.mouse_position();
     let ink = if button.contains(mx, my) {
-        frame.rounded(button, 4.0, p.hover);
+        frame.rounded(button, 5.0, p.hover);
         p.text
     } else {
         p.text_muted
     };
-    frame.text(small, (button.x + 6.0, base), label, ink, clip);
+    let center = (button.x + BUTTON_H / 2.0, button.y + BUTTON_H / 2.0);
+    crate::icons::copy(frame, center, ink, clip);
+    frame.text(small, (button.right() + 4.0, base), &took, p.text_dim, clip);
     hits.push((button, ChatHit::CopyAnswer(index)));
 }
 
@@ -361,6 +366,20 @@ fn baseline(top: f32, line: f32) -> f32 {
     (top + line * 0.72).round()
 }
 
+/// 对话、输入框和各种卡片所在的一栏：`area` 太宽时居中。
+fn column(area: Rect) -> Rect {
+    let w = area.w.min(COLUMN + 2.0 * PAD);
+    Rect::new((area.x + (area.w - w) / 2.0).round(), area.y, w, area.h)
+}
+
+/// 浮着的卡片：阴影、细边、底色。
+fn popup(app: &App, frame: &mut Frame<'_>, card: Rect) {
+    let p = &*app.palette;
+    frame.shadow(card, CARD_RADIUS, 18.0, 5.0, p.shadow.alpha(0.18), None);
+    frame.rounded(card.inset(-1.0, -1.0), CARD_RADIUS + 1.0, p.popup_border);
+    frame.rounded(card, CARD_RADIUS, p.popup_bg);
+}
+
 /// 绘制聊天面板。面板在辅助栏的卡片里，标签栏以下都归它。
 pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let dock = app.aux_tab_dock(crate::app::AuxTab::Agent);
@@ -384,10 +403,11 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         &mut hits,
     );
 
+    let col = column(area);
     // 底下的输入框（同 Claude 的样子）：附件标签在框里最上面，接着是文字，最底下一行左边「＋」、
     // 右边发送；Agent、模型、权限模式在框下面。先按宽度折行，框高随行数，最多 `INPUT_ROWS` 行。
     let focused = app.focus == Focus::AgentInput;
-    let box_w = area.w - 2.0 * PAD;
+    let box_w = col.w - 2.0 * PAD;
     let text_w = box_w - 20.0;
     let chips = layout_chips(app, frame, box_w - 16.0);
     let chips_h = chips.height();
@@ -397,9 +417,11 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let most = (area.h * 0.4 / AREA_LINE).floor().clamp(2.0, INPUT_ROWS);
     let rows = (wrap_info.lines() as f32).clamp(2.0, most);
     let box_h = chips_h + rows * AREA_LINE + 16.0 + TOOLBAR;
-    let options = Rect::new(area.x + PAD, area.bottom() - 6.0 - OPTIONS, box_w, OPTIONS);
-    let input = Rect::new(area.x + PAD, options.y - 2.0 - box_h, box_w, box_h);
-    let ring = if focused { p.accent } else { p.border };
+    let options = Rect::new(col.x + PAD, area.bottom() - 6.0 - OPTIONS, box_w, OPTIONS);
+    let input = Rect::new(col.x + PAD, options.y - 2.0 - box_h, box_w, box_h);
+    let shadow = p.shadow.alpha(p.shadow.a * 0.5);
+    frame.shadow(input, INPUT_RADIUS, 12.0, 3.0, shadow, None);
+    let ring = if focused { p.accent } else { p.popup_border };
     frame.rounded(input.inset(-1.0, -1.0), INPUT_RADIUS + 1.0, ring);
     frame.rounded(input, INPUT_RADIUS, p.editor_bg);
     draw_chips(
@@ -453,18 +475,18 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     draw_toolbar(app, frame, toolbar, &mut hits);
     draw_options(app, frame, options, &mut hits);
     let mut bottom = input.y - 6.0;
-    bottom = draw_actions(app, frame, area, bottom, &mut hits);
+    bottom = draw_actions(app, frame, col, bottom, &mut hits);
 
     // 状态条：计划、子代理、改动；展开的一项画在它上方。
-    let strip_top = status::draw_strip(app, frame, (area, bottom), &mut hits);
+    let strip_top = status::draw_strip(app, frame, (col, bottom), &mut hits);
     if strip_top < bottom {
         bottom = strip_top - 4.0;
         match app.agent.chat.open_strip(app.agent.view.strip) {
             Some(crate::app::agent::chat::Strip::Changes) => {
-                bottom = draw_changes(app, frame, (area, bottom), &mut hits) - 6.0;
+                bottom = draw_changes(app, frame, (col, bottom), &mut hits) - 6.0;
             }
             Some(item) => {
-                bottom = status::draw_list(app, frame, item, (area, bottom), &mut hits) - 6.0;
+                bottom = status::draw_list(app, frame, item, (col, bottom), &mut hits) - 6.0;
             }
             None => {}
         }
@@ -472,7 +494,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
 
     // 问题卡片。
     if let Some(asking) = app.agent.chat.questions.front().cloned() {
-        bottom = draw_question(app, frame, &asking, (area, bottom), &mut hits) - 6.0;
+        bottom = draw_question(app, frame, &asking, (col, bottom), &mut hits) - 6.0;
     }
 
     // 审批卡片。
@@ -483,7 +505,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         app.agent.view.delegation = None;
     }
     if let Some(approval) = app.agent.chat.approvals.front().cloned() {
-        bottom = draw_approval(app, frame, &approval, (area, bottom), &mut hits) - 6.0;
+        bottom = draw_approval(app, frame, &approval, (col, bottom), &mut hits) - 6.0;
     }
 
     let top = side::draw(app, frame, (area, separator.bottom()), &mut hits);
@@ -493,7 +515,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     draw_transcript(app, frame, transcript, &mut hits);
     // `@文件` 补全盖在输入框上方，点击先算它。
     let mut popup = Vec::new();
-    draw_mention(app, frame, (area, input.y - 4.0), &mut popup);
+    draw_mention(app, frame, (col, input.y - 4.0), &mut popup);
     if !context::draw(app, frame, area, &hits, &mut popup) {
         draw_menu(app, frame, area, &mut popup);
     }
@@ -693,14 +715,16 @@ const TOOLBAR: f32 = 32.0;
 /// 输入框下面选项一行的高度。
 const OPTIONS: f32 = 24.0;
 /// 输入框的圆角。
-const INPUT_RADIUS: f32 = 10.0;
+const INPUT_RADIUS: f32 = 14.0;
+/// 菜单和卡片的圆角。
+const CARD_RADIUS: f32 = 10.0;
 
 /// 输入框最底下一行：左边「＋」（添加附件、斜杠命令……），右边发送（回答中是停止）。
 fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
     let p = &*app.palette;
     let chat = &app.agent.chat;
-    let h = 24.0;
-    let y = bar.y + (bar.h - h) / 2.0 - 1.0;
+    let h = 26.0;
+    let y = bar.y + (bar.h - h) / 2.0 - 2.0;
 
     // 左边：「＋」菜单。
     let add = Rect::new(bar.x + 6.0, y, h, h);
@@ -722,21 +746,21 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     let busy = chat.busy();
     let ready = busy || !app.agent.view.input.text().trim().is_empty();
     let fill = match (busy, ready) {
-        (true, _) => p.error,
+        (true, _) => p.text,
         (false, true) => p.accent,
         (false, false) => p.hover,
     };
-    frame.rounded(send, h / 2.0, fill);
+    frame.rounded(send, 8.0, fill);
     let center = (send.x + h / 2.0, send.y + h / 2.0);
     if busy {
         frame.rounded(
             Rect::new(center.0 - 4.0, center.1 - 4.0, 8.0, 8.0),
             1.5,
-            p.text_on_accent,
+            p.editor_bg,
         );
     } else {
         let ink = if ready { p.text_on_accent } else { p.text_dim };
-        crate::icons::chevron(frame, center, 10.0, crate::icons::Direction::Up, ink, bar);
+        crate::icons::stroke(frame, crate::icons::Icon::ArrowUp, center, ink, bar);
     }
     hits.push((send, ChatHit::Send));
 }
@@ -759,13 +783,18 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         (MenuKind::Mode, mode),
     ];
     // 先量好宽度：总宽放不下时每个最多分到一样宽。
-    let share = ((bar.w - 4.0) / 3.0 - 20.0).max(24.0);
+    let share = ((bar.w - 4.0 - AGENT_ICON) / 3.0 - 20.0).max(24.0);
     let labels: Vec<(MenuKind, String, f32)> = buttons
         .into_iter()
         .filter(|(kind, _)| chat.offers(*kind))
         .map(|(kind, label)| {
             let label = ellipsize(frame, small, &label, share.min(180.0));
-            let w = frame.measure(small, &label) + 20.0;
+            let icon = if kind == MenuKind::Agent {
+                AGENT_ICON
+            } else {
+                0.0
+            };
+            let w = frame.measure(small, &label) + 20.0 + icon;
             (kind, label, w)
         })
         .collect();
@@ -818,7 +847,13 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         } else {
             p.text_muted
         };
-        frame.text(small, (x + 6.0, base), &label, ink, bar);
+        let mut left = x + 6.0;
+        if kind == MenuKind::Agent {
+            let center = (left + 6.5, y + h / 2.0);
+            crate::icons::agent(frame, chat.backend, center, 13.0, p.text, bar);
+            left += AGENT_ICON;
+        }
+        frame.text(small, (left, base), &label, ink, bar);
         let arrow = (rect.right() - 8.0, y + h / 2.0);
         let direction = if open {
             crate::icons::Direction::Up
@@ -830,6 +865,9 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         x = rect.right() + 2.0;
     }
 }
+
+/// 输入框下面 Agent 名字前的图标连同间隔占多宽。
+const AGENT_ICON: f32 = 18.0;
 
 /// 不用审批就能动手的权限模式：工具条上用醒目的颜色。
 fn is_open_mode(mode: &str) -> bool {
@@ -862,17 +900,33 @@ const SEP_H: f32 = 9.0;
 /// 菜单底下说明的高度。
 const NOTE_H: f32 = 24.0;
 
-/// 菜单每行的高度：有说明的两行字。
-fn menu_row_h(menu: &ChatMenu) -> f32 {
-    if menu.items.iter().any(|i| !i.detail.is_empty()) {
-        38.0
-    } else {
-        26.0
+/// 菜单里一行的高度：有说明的两行字。
+fn menu_row_h(item: &MenuItem) -> f32 {
+    if item.detail.is_empty() { 28.0 } else { 40.0 }
+}
+
+/// 菜单 `menu` 里最长的一行要多宽。
+fn menu_width(app: &App, frame: &mut Frame<'_>, menu: &ChatMenu) -> f32 {
+    let small = Font::ui(app.fonts.ui_small);
+    let mut width = frame
+        .measure(small, &menu.empty)
+        .max(frame.measure(small, &menu.note));
+    for item in &menu.items {
+        let font = if item.checked { small.bold() } else { small };
+        let mut text = frame.measure(font, &item.label);
+        if !item.value.is_empty() {
+            text += frame.measure(small, &item.value) + 16.0;
+        }
+        text = text.max(frame.measure(small, &item.detail));
+        // 图标，以及右边的打勾或 ›。
+        text += if item.icon.is_some() { 24.0 } else { 0.0 };
+        width = width.max(text + 20.0);
     }
+    (width + 30.0).ceil()
 }
 
 /// 画出菜单 `menu` 的卡片底，返回卡片的位置。`beside` 是它的上一级菜单：二级菜单贴在它旁边
-/// （右边放不下就放左边），底边和弹出它的那一行对齐。
+/// （右边放不下就放左边），和弹出它的那一行对齐。
 fn menu_card(
     app: &App,
     frame: &mut Frame<'_>,
@@ -880,29 +934,31 @@ fn menu_card(
     area: Rect,
     beside: Option<Rect>,
 ) -> Rect {
-    let p = &*app.palette;
-    let row_h = menu_row_h(menu);
-    let lines = menu.items.len().max(1) as f32;
+    // 没有项时一行「正在加载」。
+    let first = menu.items.first().map_or(28.0, menu_row_h);
+    let rows: f32 = menu.items.iter().map(menu_row_h).sum();
+    let natural = menu_width(app, frame, menu);
     let seps = menu.items.iter().filter(|i| i.separator).count() as f32;
     let note = if menu.note.is_empty() { 0.0 } else { NOTE_H };
-    let full = lines * row_h + seps * SEP_H + note + 8.0;
+    let full = rows.max(first) + seps * SEP_H + note + 8.0;
     let card = match beside {
         None => {
             let above = menu.anchor.y - 4.0 - area.y - 4.0;
             let below = area.bottom() - menu.anchor.bottom() - 8.0;
-            let w = (area.w - 2.0 * PAD).min(300.0).max(menu.anchor.w);
+            let w = natural.clamp(180.0, 300.0).min(area.w - 2.0 * PAD);
+            let w = w.max(menu.anchor.w);
             let x = menu.anchor.x.min(area.right() - PAD - w).max(area.x + PAD);
             // 上方放不下、下方更宽敞时（顶栏的菜单）往下弹。
             if full > above && below > above {
-                let h = full.min(below.max(row_h + 8.0));
+                let h = full.min(below.max(first + 8.0));
                 Rect::new(x, menu.anchor.bottom() + 4.0, w, h)
             } else {
-                let h = full.min(above.max(row_h + 8.0));
+                let h = full.min(above.max(first + 8.0));
                 Rect::new(x, menu.anchor.y - 4.0 - h, w, h)
             }
         }
         Some(parent) => {
-            let w = 160.0_f32.min(area.w - 2.0 * PAD);
+            let w = natural.clamp(140.0, 260.0).min(area.w - 2.0 * PAD);
             let right = parent.right() + 4.0;
             let x = if right + w <= area.right() - 2.0 {
                 right
@@ -910,12 +966,25 @@ fn menu_card(
                 (parent.x - 4.0 - w).max(area.x + 2.0)
             };
             let h = full.min(area.h - 8.0);
-            let y = (menu.anchor.bottom() + 4.0 - h).max(area.y + 4.0);
+            // 两边都放不下时盖住上一级的一部分：让开弹出它的那一行。
+            let covers = x < parent.right() && x + w > parent.x;
+            let top = if covers {
+                menu.anchor.bottom() + 2.0
+            } else {
+                menu.anchor.y - 4.0
+            };
+            // 下面放得下就往下排，否则往上。
+            let y = if top + h <= area.bottom() - 4.0 {
+                top
+            } else if covers {
+                (menu.anchor.y - 2.0 - h).max(area.y + 4.0)
+            } else {
+                (menu.anchor.bottom() + 4.0 - h).max(area.y + 4.0)
+            };
             Rect::new(x, y, w, h)
         }
     };
-    frame.rounded(card.inset(-1.0, -1.0), 7.0, p.border);
-    frame.rounded(card, 6.0, p.popup_bg);
+    popup(app, frame, card);
     card
 }
 
@@ -931,9 +1000,8 @@ fn draw_menu_items(
     let p = &*app.palette;
     let size = app.fonts.ui_small;
     let small = Font::ui(size);
-    let row_h = menu_row_h(menu);
     if menu.items.is_empty() {
-        let base = (card.y + 4.0 + row_h / 2.0 + size * 0.36).round();
+        let base = (card.y + 4.0 + 14.0 + size * 0.36).round();
         frame.text(small, (card.x + 12.0, base), &menu.empty, p.text_dim, card);
         return;
     }
@@ -961,18 +1029,19 @@ fn draw_menu_items(
             frame.rect(Rect::new(card.x + 8.0, line, card.w - 16.0, 1.0), p.border);
             y += SEP_H;
         }
+        let row_h = menu_row_h(item);
         if y + row_h > bottom + 0.5 {
             break;
         }
         let row = Rect::new(card.x + 4.0, y, card.w - 8.0, row_h);
         y += row_h;
         if !item.disabled && (row.contains(mx, my) || keyed || (item.submenu && open_sub)) {
-            frame.rounded(row, 4.0, p.hover);
+            frame.rounded(row, 6.0, p.hover);
         }
         let (name_base, detail_base) = if item.detail.is_empty() {
             ((row.y + row.h / 2.0 + size * 0.36).round(), 0.0)
         } else {
-            ((row.y + 15.0).round(), (row.y + 31.0).round())
+            ((row.y + 16.0).round(), (row.y + 32.0).round())
         };
         // 右边：现值和 ›，或者打勾。
         let mut right = row.right() - 8.0;
@@ -997,25 +1066,24 @@ fn draw_menu_items(
             crate::icons::check(frame, center, 12.0, p.accent, card);
             right -= 18.0;
         }
-        let text_w = (right - row.x - 10.0).max(0.0);
+        let left = row.x + 10.0 + if item.icon.is_some() { 24.0 } else { 0.0 };
+        if let Some(backend) = item.icon {
+            let center = (row.x + 18.0, row.y + row.h / 2.0);
+            crate::icons::agent(frame, backend, center, 15.0, p.text, card);
+        }
+        let text_w = (right - left).max(0.0);
         let name = ellipsize(frame, small, &item.label, text_w);
         let font = if item.checked { small.bold() } else { small };
         frame.text(
             font,
-            (row.x + 10.0, name_base),
+            (left, name_base),
             &name,
             if item.disabled { p.text_dim } else { p.text },
             card,
         );
         if !item.detail.is_empty() {
             let detail = ellipsize(frame, small, &item.detail, text_w);
-            frame.text(
-                small,
-                (row.x + 10.0, detail_base),
-                &detail,
-                p.text_dim,
-                card,
-            );
+            frame.text(small, (left, detail_base), &detail, p.text_dim, card);
         }
         if !item.disabled {
             hits.push((row, pick(index)));
@@ -1192,8 +1260,8 @@ fn draw_approval(
     }
     let h = text_h + buttons_h;
     let card = Rect::new(area.x + PAD, bottom - h, area.w - 2.0 * PAD, h);
-    frame.rounded(card.inset(-1.0, -1.0), 7.0, p.warning);
-    frame.rounded(card, 6.0, p.popup_bg);
+    frame.rounded(card.inset(-1.0, -1.0), CARD_RADIUS + 1.0, p.warning);
+    frame.rounded(card, CARD_RADIUS, p.popup_bg);
     let mut y = card.y + 8.0;
     let x = card.x + 10.0;
     for (index, line) in lines.iter().enumerate() {
@@ -1338,13 +1406,16 @@ fn draw_question(
         + BUTTON_H
         + 8.0;
     let card = Rect::new(area.x + PAD, bottom - h, area.w - 2.0 * PAD, h);
-    frame.rounded(card.inset(-1.0, -1.0), 7.0, p.accent);
-    frame.rounded(card, 6.0, p.popup_bg);
+    frame.rounded(card.inset(-1.0, -1.0), CARD_RADIUS + 1.0, p.accent);
+    frame.rounded(card, CARD_RADIUS, p.popup_bg);
     let x = card.x + 10.0;
     let mut y = card.y + 8.0;
+    let backend = app.agent.chat.backend;
+    let center = (x + 6.5, y + SMALL_LINE / 2.0);
+    crate::icons::agent(frame, backend, center, 13.0, p.text, card);
     frame.text(
         small,
-        (x, baseline(y, SMALL_LINE)),
+        (x + AGENT_ICON, baseline(y, SMALL_LINE)),
         &head,
         p.text_muted,
         card,
@@ -1497,7 +1568,8 @@ fn draw_transcript(
         return;
     }
     let p = app.palette.clone();
-    let width = area.w - 2.0 * PAD;
+    let col = column(area);
+    let width = col.w - 2.0 * PAD;
     let busy = app.agent.chat.busy();
     // 搜索从看得见的地方找起。
     let top_entry = app.agent.view.runs.iter().map(|r| r.entry).min();
@@ -1509,7 +1581,21 @@ fn draw_transcript(
         let font = Font::ui(app.fonts.ui_small);
         let mut lines = Vec::new();
         wrap(frame, font, &text, width.min(320.0), &mut lines);
-        let mut y = area.y + (area.h - lines.len() as f32 * SMALL_LINE) / 2.0;
+        // 图标、问候、说明三样，矮的面板只留说明。
+        let hello = Font::ui((app.fonts.ui * 1.35).round()).bold();
+        let text_h = lines.len() as f32 * SMALL_LINE;
+        let full = area.h >= text_h + HELLO_H + 24.0;
+        let head = if full { HELLO_H } else { 0.0 };
+        let mut y = area.y + (area.h - text_h - head) / 2.0;
+        if full {
+            let mid = area.x + area.w / 2.0;
+            let backend = app.agent.chat.backend;
+            crate::icons::agent(frame, backend, (mid, y + 18.0), 34.0, p.text, area);
+            let title = ellipsize(frame, hello, t!("agent-chat-hello"), width);
+            let x = mid - frame.measure(hello, &title) / 2.0;
+            frame.text(hello, (x, (y + 68.0).round()), &title, p.text, area);
+            y += head;
+        }
         for line in lines {
             let w = frame.measure(font, &line);
             let x = area.x + (area.w - w) / 2.0;
@@ -1562,6 +1648,8 @@ fn draw_transcript(
     let mut y = GAP;
     let mut next_fold = folds.iter().peekable();
     let mut hidden = 0..0;
+    // 前面紧挨着工具块：接着的不是工具块时补足段间距。
+    let mut after_tool = false;
     let mut tasks = Vec::new();
     let mut place = |index, y: &mut f32| {
         for card in cards.iter().filter(|c| c.at == index) {
@@ -1584,7 +1672,8 @@ fn draw_transcript(
         place(i, &mut y);
         if let Some(fold) = next_fold.next_if(|f| f.start == i) {
             summaries.push((fold, y));
-            y += TOOL_H + GAP;
+            y += TOOL_H + TOOL_GAP;
+            after_tool = true;
             if !entry.unfolded {
                 hidden = fold.start..fold.end;
             }
@@ -1598,6 +1687,11 @@ fn draw_transcript(
         if entry.kind != EntryKind::Tool && (rows.is_empty() || entry.text.is_empty()) {
             continue;
         }
+        let tool = entry.kind == EntryKind::Tool;
+        if after_tool && !tool {
+            y += GAP - TOOL_GAP;
+        }
+        after_tool = tool;
         if entry.kind == EntryKind::User && !blocks.is_empty() {
             y += TURN_GAP;
         }
@@ -1606,9 +1700,12 @@ fn draw_transcript(
         }
         let h = entry_height(entry, rows);
         blocks.push((i, y, h));
-        y += h + GAP;
+        y += h + if tool { TOOL_GAP } else { GAP };
     }
     place(entries.len(), &mut y);
+    if after_tool {
+        y += GAP - TOOL_GAP;
+    }
     if busy {
         y += SMALL_LINE + GAP;
     }
@@ -1647,11 +1744,12 @@ fn draw_transcript(
     }
     let sel = view.sel;
     let mut drawn = Drawn::default();
+    let started = app.agent.chat.turn_started();
 
     frame.within(area, |frame| {
         let small = Font::ui(app.fonts.ui_small);
         for (card, top, h) in tasks {
-            let rect = Rect::new(area.x + PAD, area.y + top - scroll, width, h);
+            let rect = Rect::new(col.x + PAD, area.y + top - scroll, width, h);
             if visible(rect, area).is_some() {
                 app.watch_elapsed(card.since);
                 draw_work(app, frame, card, rect, area, hits);
@@ -1667,7 +1765,7 @@ fn draw_transcript(
             let live = (busy && !open && fold.at_tail(&entries))
                 .then(|| fold.last_title(&entries))
                 .flatten();
-            let row = (x_of(area), y, width);
+            let row = (col.x + PAD, y, width);
             draw_fold(app, frame, (fold, open, live), row, area, hits);
         }
         for &(i, top, h) in &blocks {
@@ -1676,7 +1774,7 @@ fn draw_transcript(
             if y + h < area.y - SMALL_LINE || y > area.bottom() + SMALL_LINE {
                 continue;
             }
-            let x = area.x + PAD;
+            let x = col.x + PAD;
             if entry.kind == EntryKind::Proposal {
                 let at = (x, baseline(y - SMALL_LINE, SMALL_LINE));
                 frame.text(small, at, t!("agent-chat-proposal"), p.text_dim, area);
@@ -1701,7 +1799,7 @@ fn draw_transcript(
                 let text_w = rows_width(frame, rows, ask_width(width));
                 let w = text_w + 2.0 * ASK_PAD.0;
                 let bubble = Rect::new(x + width - w, y, w, h);
-                frame.rounded(bubble, 10.0, p.hover);
+                frame.rounded(bubble, 12.0, p.hover);
                 let inner = (bubble.x + ASK_PAD.0, y + ask_insets(rows).0);
                 let pick = Pick {
                     entry: i,
@@ -1741,22 +1839,72 @@ fn draw_transcript(
         }
         if busy {
             let y = area.y + total - scroll - SMALL_LINE - GAP;
-            let text = t!("agent-chat-working");
-            frame.text(
-                small,
-                (area.x + PAD, baseline(y, SMALL_LINE)),
-                text,
-                p.text_dim,
-                area,
-            );
+            let x = col.x + PAD;
+            draw_working(frame, (x + 6.0, y + SMALL_LINE / 2.0), p.accent, area);
+            let mut text = t!("agent-chat-working").to_owned();
+            if let Some(since) = started {
+                text.push_str(" · ");
+                text.push_str(&crate::app::agent::chat::took_text(since.elapsed()));
+            }
+            let at = (x + 20.0, baseline(y, SMALL_LINE));
+            frame.text(small, at, &text, p.text_muted, area);
+            if y < area.bottom() {
+                app.watch_working();
+            }
         }
     });
+    if max - scroll > SMALL_LINE * 2.0 {
+        draw_to_bottom(app, frame, area, hits);
+    }
     app.agent.chat.entries = entries;
     app.agent.view.layout = cache;
     app.agent.view.find = finding;
     app.agent.view.runs = drawn.runs;
     app.agent.view.seen_refs = drawn.refs;
     app.check_agent_refs();
+}
+
+/// 空对话里图标和问候占的高度。
+const HELLO_H: f32 = 88.0;
+
+/// 正在回答的动画：四个点轮流变大。
+fn draw_working(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
+    let phase = crate::icons::spin_turn() * 0.7;
+    for (i, (dx, dy)) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        // 离轮到的那个点越近越大，也越实。
+        let near = (phase - i as f32 / 4.0).rem_euclid(1.0);
+        let near = (1.0 - 2.0 * near.min(1.0 - near)).powi(2);
+        let r = 1.3 + 0.9 * near;
+        let dot = Rect::new(cx + dx * 3.4 - r, cy + dy * 3.4 - r, 2.0 * r, 2.0 * r);
+        frame.rect_clipped(dot, r, color.alpha(0.45 + 0.55 * near), clip);
+    }
+}
+
+/// 没有滚到底时，对话下边正中的「回到最新内容」。
+fn draw_to_bottom(app: &App, frame: &mut Frame<'_>, area: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
+    const SIZE: f32 = 28.0;
+    if area.h < 3.0 * SIZE {
+        return;
+    }
+    let p = &*app.palette;
+    let x = (area.x + (area.w - SIZE) / 2.0).round();
+    let button = Rect::new(x, (area.bottom() - SIZE - 6.0).round(), SIZE, SIZE);
+    let r = SIZE / 2.0;
+    frame.shadow(button, r, 10.0, 2.0, p.shadow.alpha(0.18), None);
+    frame.rounded(button.inset(-1.0, -1.0), r + 1.0, p.popup_border);
+    frame.rounded(button, r, p.popup_bg);
+    let (mx, my) = app.mouse_position();
+    if button.contains(mx, my) {
+        frame.rounded(button, r, p.hover);
+    }
+    let center = (button.x + r, button.y + r);
+    let icon = crate::icons::Icon::ArrowDown;
+    crate::icons::stroke(frame, icon, center, p.text_muted, button);
+    // 盖在对话上面，先算它。
+    hits.insert(0, (button, ChatHit::ToBottom));
 }
 
 /// 画排好的行，左上角在 (`x`, `y`)。
@@ -1778,12 +1926,7 @@ fn draw_rows(
             y += row.h;
             continue;
         }
-        if let RowKind::Table { header, top, end } = row.kind {
-            // 先铺表头的底色，再铺选区，最后画线和字。
-            if header && let Some(last) = row.cells.last() {
-                let band = Rect::new(x, y, last.x + last.w, row.h);
-                frame.rect_clipped(band, 0.0, p.hover, clip);
-            }
+        if let RowKind::Table { header, end, .. } = row.kind {
             let mut edges = Vec::new();
             for (c, cell) in row.cells.iter().enumerate() {
                 char_edges(
@@ -1805,7 +1948,7 @@ fn draw_rows(
                 edges,
                 clip,
             );
-            draw_table_row(app, frame, row, (x, y), (top, end), clip, pick.drawn);
+            draw_table_row(app, frame, row, (x, y), (header, end), clip, pick.drawn);
             y += row.h;
             continue;
         }
@@ -1824,7 +1967,8 @@ fn draw_rows(
                 let top = if first { 4.0 } else { 0.0 };
                 let bottom = if last { 4.0 } else { 0.0 };
                 let bg = Rect::new(x, y - top, width, row.h + top + bottom);
-                frame.rect_clipped(bg, 0.0, p.hover, clip);
+                let (above, below) = (if first { 8.0 } else { 0.0 }, if last { 8.0 } else { 0.0 });
+                frame.rect_clipped(bg, [above, above, below, below], p.hover, clip);
             }
         }
         let x0 = x + row.indent;
@@ -1862,13 +2006,13 @@ fn draw_rows(
     }
 }
 
-/// 表格的一行：四周和格间画线（表头的底色由调用处先铺），各格的字从格的左边留白处开始。
+/// 表格的一行：只在每行下面画线，表头下面的深一些；各格的字从格的左边留白处开始。
 fn draw_table_row(
     app: &App,
     frame: &mut Frame<'_>,
     row: &Row,
     (x, y): (f32, f32),
-    (top, end): (bool, bool),
+    (header, end): (bool, bool),
     clip: Rect,
     drawn: &mut Drawn,
 ) {
@@ -1877,17 +2021,11 @@ fn draw_table_row(
         return;
     };
     let w = last.x + last.w;
-    let line = |frame: &mut Frame<'_>, rect: Rect| frame.rect_clipped(rect, 0.0, p.border, clip);
-    if top {
-        line(frame, Rect::new(x, y, w, 1.0));
-    }
     if end {
-        line(frame, Rect::new(x, y + row.h - 1.0, w, 1.0));
+        let ink = if header { p.text_dim } else { p.border };
+        let line = Rect::new(x, y + row.h - 1.0, w, 1.0);
+        frame.rect_clipped(line, 0.0, ink, clip);
     }
-    for cell in &row.cells {
-        line(frame, Rect::new(x + cell.x, y, 1.0, row.h));
-    }
-    line(frame, Rect::new(x + w - 1.0, y, 1.0, row.h));
     let base = (y + row.h / 2.0 + row.size * 0.36).round();
     for cell in &row.cells {
         let cell_clip = Rect::new(x + cell.x, y, cell.w - CELL_PAD / 2.0, row.h).intersect(clip);
@@ -1913,11 +2051,57 @@ fn span_color(p: &winc_theme::Palette, style: Style) -> Color {
     }
 }
 
-fn x_of(area: Rect) -> f32 {
-    area.x + PAD
+/// 工具块的字离左边多远：前面是图标。
+const TOOL_X: f32 = 20.0;
+
+/// 工具块名字后面的小箭头：收着朝右，点开朝下。
+fn draw_arrow(app: &App, frame: &mut Frame<'_>, at: (f32, f32), open: bool, clip: Rect) {
+    let direction = if open {
+        crate::icons::Direction::Down
+    } else {
+        crate::icons::Direction::Right
+    };
+    crate::icons::chevron(frame, at, 7.0, direction, app.palette.text_dim, clip);
 }
 
-/// 折起来的一串工具块那一行：箭头、「运行 3 条命令 · 思考 2 次」、正在做的事，右边失败几个。
+/// 按标题看是哪种工具，用哪个图标。
+fn tool_icon(tool: &crate::app::agent::chat::Tool) -> crate::icons::Icon {
+    use crate::icons::Icon;
+    if tool.thinking {
+        return Icon::Lightbulb;
+    }
+    if tool.file.is_some() {
+        return Icon::Edit;
+    }
+    if tool.title.starts_with("$ ") {
+        return Icon::Prompt;
+    }
+    // 标题里的工具名已经是界面语言的，见 `wording`。
+    let named = |names: &[&str]| names.iter().any(|name| tool.title.starts_with(name));
+    if named(&[t!("agent-tool-read"), t!("agent-tool-file")]) {
+        return Icon::FileText;
+    }
+    if named(&[
+        t!("agent-tool-search"),
+        t!("agent-tool-fetch"),
+        t!("agent-chat-web-search"),
+    ]) {
+        return Icon::Globe;
+    }
+    if named(&[
+        t!("agent-tool-grep"),
+        t!("agent-tool-glob"),
+        t!("agent-tool-find"),
+    ]) {
+        return Icon::Search;
+    }
+    match tool.title.split_whitespace().next().unwrap_or_default() {
+        "Search" => Icon::Search,
+        _ => Icon::Wrench,
+    }
+}
+
+/// 折起来的一串工具块那一行：「运行 3 条命令 · 思考 2 次」、箭头、正在做的事，右边失败几个。
 fn draw_fold(
     app: &App,
     frame: &mut Frame<'_>,
@@ -1935,24 +2119,22 @@ fn draw_fold(
     let size = app.fonts.ui_small;
     let small = Font::ui(size);
     let base = (y + TOOL_H / 2.0 + size * 0.36).round();
-    frame.text(
-        small,
-        (x + 2.0, base),
-        if open { "▾" } else { "▸" },
-        p.text_dim,
-        clip,
-    );
+    let hovered = row.contains(mx, my) && clip.contains(mx, my);
+    let center = (x + 6.0, y + TOOL_H / 2.0);
+    crate::icons::stroke(frame, crate::icons::Icon::Wrench, center, p.text_dim, clip);
     let mut right = row.right() - 6.0;
     if let Some(failed) = fold.failed_text() {
         let w = frame.measure(small, &failed);
         frame.text(small, (right - w, base), &failed, p.error, clip);
         right -= w + 8.0;
     }
-    let room = Rect::new(x + 14.0, y, (right - x - 14.0).max(0.0), TOOL_H).intersect(clip);
-    let summary = ellipsize(frame, small, &fold.summary(), room.w);
-    let end = frame.text(small, (x + 14.0, base), &summary, p.text_muted, room);
+    let room = Rect::new(x + TOOL_X, y, (right - x - TOOL_X).max(0.0), TOOL_H).intersect(clip);
+    let summary = ellipsize(frame, small, &fold.summary(), (room.w - 16.0).max(0.0));
+    let ink = if hovered { p.text } else { p.text_muted };
+    let end = frame.text(small, (x + TOOL_X, base), &summary, ink, room);
+    draw_arrow(app, frame, (end + 10.0, y + TOOL_H / 2.0), open, clip);
     if let Some(live) = live {
-        let at = end + 10.0;
+        let at = end + 24.0;
         let font = Font::mono(size);
         let text = ellipsize(frame, font, live, (room.right() - at).max(0.0));
         frame.text(font, (at, base), &text, p.text_dim, room);
@@ -1962,7 +2144,7 @@ fn draw_fold(
     }
 }
 
-/// 工具块的标题行：箭头、标题、结果，改文件的块右边有「差异」。点标题行点开或收起。
+/// 工具块的标题行：图标、标题、结果、箭头，改文件的块右边有「差异」。点标题行点开或收起。
 fn draw_tool(
     app: &App,
     frame: &mut Frame<'_>,
@@ -1975,19 +2157,18 @@ fn draw_tool(
     let row = Rect::new(x - 4.0, y, width + 8.0, TOOL_H);
     let (mx, my) = app.mouse_position();
     let hovered = row.contains(mx, my) && clip.contains(mx, my);
-    frame.rounded(row, 5.0, if hovered { p.hover } else { p.group_bg });
+    if hovered {
+        frame.rounded(row, 6.0, p.hover);
+    }
     let size = app.fonts.ui_small;
     let small = Font::ui(size);
     let base = (y + TOOL_H / 2.0 + size * 0.36).round();
     let has_detail = !tool.detail.is_empty();
-    let arrow = match (has_detail, tool.open) {
-        (false, _) => "·",
-        (true, false) => "▸",
-        (true, true) => "▾",
-    };
-    frame.text(small, (x + 2.0, base), arrow, p.text_dim, clip);
+    let mid = y + TOOL_H / 2.0;
+    let ink = if tool.ok { p.text_dim } else { p.error };
+    crate::icons::stroke(frame, tool_icon(tool), (x + 6.0, mid), ink, clip);
 
-    // 右边：「差异」按钮和结果。
+    // 最右边：「差异」按钮。
     let mut right = row.right() - 6.0;
     if tool.file.is_some() {
         let label = t!("agent-chat-diff");
@@ -2002,27 +2183,52 @@ fn draw_tool(
         }
         right = button.x - 4.0;
     }
-    if !tool.result.is_empty() {
-        let ink = if tool.ok { p.text_muted } else { p.error };
-        let w = frame.measure(small, &tool.result);
-        frame.text(small, (right - w, base), &tool.result, ink, clip);
-        right -= w + 8.0;
-    }
+    // 结果和箭头跟在标题后面，先给它们留出地方。
+    let result_w = match tool.result.as_str() {
+        "" => 0.0,
+        result => frame.measure(small, result) + 8.0,
+    };
+    let arrow_w = if has_detail { 16.0 } else { 0.0 };
+    right -= result_w + arrow_w;
     // 思考块的标题是一句话，不是命令。
     let font = if tool.thinking {
         small
     } else {
         Font::mono(size)
     };
-    let title_clip = Rect::new(x + 14.0, y, (right - x - 14.0).max(0.0), TOOL_H).intersect(clip);
+    let title_clip =
+        Rect::new(x + TOOL_X, y, (right - x - TOOL_X).max(0.0), TOOL_H).intersect(clip);
     let ink = match (tool.ok, tool.thinking) {
         (false, _) => p.error,
-        (true, true) => p.text_muted,
-        (true, false) => p.text,
+        _ if hovered => p.text,
+        _ => p.text_muted,
     };
-    let at = (x + 14.0, title_clip);
-    let title = find::title(app, frame, (font, &tool.title), at, found);
-    frame.text(font, (x + 14.0, base), &title, ink, title_clip);
+    let at = (x + TOOL_X, title_clip);
+    // 命令前面有图标了，不再写 `$`；标题里有搜索命中时照原样，命中的位置才对得上。
+    let title = match tool.title.strip_prefix("$ ") {
+        Some(command) if !found.in_title() => command,
+        _ => &tool.title,
+    };
+    let title = find::title(app, frame, (font, title), at, found);
+    let mut end = frame.text(font, (x + TOOL_X, base), &title, ink, title_clip);
+    if !tool.result.is_empty() {
+        end += 8.0;
+        // 「+3 −1」：加的绿、删的红。
+        let counts = (tool.result.split_once(' ')).filter(|_| tool.ok && tool.file.is_some());
+        end = match counts {
+            Some((added, deleted)) => {
+                let end = frame.text(small, (end, base), added, p.git_added, clip);
+                frame.text(small, (end + 4.0, base), deleted, p.git_deleted, clip)
+            }
+            None => {
+                let ink = if tool.ok { p.text_dim } else { p.error };
+                frame.text(small, (end, base), &tool.result, ink, clip)
+            }
+        };
+    }
+    if has_detail {
+        draw_arrow(app, frame, (end + 10.0, mid), tool.open, clip);
+    }
     if has_detail && let Some(seen) = visible(row, clip) {
         hits.push((seen, ChatHit::Toggle(index)));
     }
@@ -2074,8 +2280,7 @@ fn draw_changes(
     let rows = shown + usize::from(more);
     let h = 26.0 + rows as f32 * CHANGE_H + if rows > 0 { 4.0 } else { 0.0 };
     let card = Rect::new(area.x + PAD, bottom - h, area.w - 2.0 * PAD, h);
-    frame.rounded(card.inset(-1.0, -1.0), 7.0, p.border);
-    frame.rounded(card, 6.0, p.popup_bg);
+    popup(app, frame, card);
     let size = app.fonts.ui_small;
     let small = Font::ui(size);
     let (mx, my) = app.mouse_position();
@@ -2189,8 +2394,7 @@ fn draw_mention(
         area.w - 2.0 * PAD,
         h,
     );
-    frame.rounded(card.inset(-1.0, -1.0), 7.0, p.border);
-    frame.rounded(card, 6.0, p.popup_bg);
+    popup(app, frame, card);
     let (mx, my) = app.mouse_position();
     if mention.results.is_empty() {
         let base = (card.y + 4.0 + row_h / 2.0 + size * 0.36).round();

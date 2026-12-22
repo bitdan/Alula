@@ -261,6 +261,9 @@ impl App {
             .map(|(_, list)| list.clone())
             .unwrap_or_default();
         commands.retain(|c| c.name != "resume");
+        for command in &mut commands {
+            command.description = super::wording::describe(&command.description);
+        }
         commands.push(winc_agent::commands::SlashCommand {
             name: "resume".into(),
             description: winc_i18n::t!("agent-sessions-cli").into(),

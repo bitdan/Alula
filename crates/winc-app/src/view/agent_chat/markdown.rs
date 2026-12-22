@@ -137,13 +137,15 @@ pub(crate) struct Sizes {
 }
 
 /// 行高相对字号的倍数。
-const LEADING: f32 = 1.55;
+const LEADING: f32 = 1.65;
 /// 代码的行高倍数。
-const CODE_LEADING: f32 = 1.45;
+const CODE_LEADING: f32 = 1.5;
+/// 表格的行高倍数：没有竖线，行之间留宽一点。
+const TABLE_LEADING: f32 = 1.9;
 /// 每级列表的缩进。
 const LIST_INDENT: f32 = 16.0;
 /// 段落之间的空隙。
-const PARAGRAPH_GAP: f32 = 5.0;
+const PARAGRAPH_GAP: f32 = 10.0;
 /// 表格每格左右的留白。
 pub(crate) const CELL_PAD: f32 = 8.0;
 /// 表格最窄的一列。
@@ -649,7 +651,7 @@ fn table_rows(
     if columns == 0 {
         return;
     }
-    let h = (size * LEADING).round();
+    let h = (size * TABLE_LEADING).round();
     let parsed: Vec<Vec<Vec<Span>>> = (table.iter().enumerate())
         .map(|(r, cells)| {
             let base = if header && r == 0 {

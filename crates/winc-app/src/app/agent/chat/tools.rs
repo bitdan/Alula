@@ -189,7 +189,7 @@ impl Session {
             t!("agent-chat-failed").to_owned()
         };
         self.push_tool(Tool {
-            title: text,
+            title: super::wording::tool_title(&text).unwrap_or(text),
             result,
             ok,
             detail: clip_lines(output),

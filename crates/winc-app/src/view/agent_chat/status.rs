@@ -160,8 +160,7 @@ pub(super) fn draw_list(
     let shown = rows.len().min(ROWS);
     let h = shown as f32 * ROW_H + 8.0;
     let card = Rect::new(area.x + PAD, bottom - h, area.w - 2.0 * PAD, h);
-    frame.rounded(card.inset(-1.0, -1.0), 7.0, p.border);
-    frame.rounded(card, 6.0, p.popup_bg);
+    super::popup(app, frame, card);
     let size = app.fonts.ui_small;
     let small = Font::ui(size);
     // 计划较长时让正在做的那一步露出来。
@@ -182,7 +181,16 @@ pub(super) fn draw_list(
         match mark {
             Mark::Done => crate::icons::check(frame, center, 11.0, p.git_added, card),
             Mark::Failed => crate::icons::close(frame, center, 9.0, p.error, card),
-            Mark::Active => crate::icons::spinner(frame, center, 4.5, 0.0, p.accent, card),
+            Mark::Active => {
+                crate::icons::spinner(
+                    frame,
+                    center,
+                    4.5,
+                    crate::icons::spin_turn(),
+                    p.accent,
+                    card,
+                );
+            }
             Mark::Pending => {
                 let dot = Rect::new(center.0 - 3.5, center.1 - 3.5, 7.0, 7.0);
                 frame.rounded(dot.inset(-1.0, -1.0), 4.5, p.text_dim);

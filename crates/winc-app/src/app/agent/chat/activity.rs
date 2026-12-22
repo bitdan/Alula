@@ -22,7 +22,8 @@ pub(super) fn title(action: &ToolAction) -> String {
             format!("{} {path}", t!("agent-chat-image-generation"))
         }
         ToolAction::HookPrompt => t!("agent-chat-hook-prompt").to_owned(),
-        ToolAction::Dynamic(tool) => format!("{} {tool}", t!("agent-chat-dynamic-tool")),
+        ToolAction::Dynamic(tool) => super::wording::tool_title(tool)
+            .unwrap_or_else(|| format!("{} {tool}", t!("agent-chat-dynamic-tool"))),
         ToolAction::Sleep(ms) => t!("agent-chat-sleep", ms = ms),
         ToolAction::WebSearch(query) => format!("{} {query}", t!("agent-chat-web-search")),
     };

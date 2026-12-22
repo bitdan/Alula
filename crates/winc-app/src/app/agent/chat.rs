@@ -23,6 +23,8 @@ mod footer;
 pub(crate) mod fork;
 pub(crate) mod handoff;
 pub(crate) mod lead;
+#[cfg(test)]
+mod look_tests;
 mod mention;
 mod menu_keys;
 mod models;
@@ -42,12 +44,13 @@ pub(crate) mod summary;
 mod switch;
 mod tips;
 mod tools;
+mod wording;
 
 pub(crate) use add::attach_title;
 pub(crate) use attach::Attachment;
 pub(crate) use footer::{tokens_text, took_text};
 pub(crate) use mention::MENTION_ROWS;
-pub(crate) use options::{ChatMenu, MenuKind, mode_label};
+pub(crate) use options::{ChatMenu, MenuItem, MenuKind, mode_label};
 pub(crate) use panel::{ChatView, DelegationScroll};
 pub(crate) use plan::{limit_window, resets_text};
 pub(crate) use question::Asking;
@@ -181,6 +184,8 @@ pub(crate) enum ChatHit {
     CancelSummary,
     /// 把第几个附件（交接摘要）放进输入框里改。
     EditAttachment(usize),
+    /// 回到对话的最下面。
+    ToBottom,
     /// 复制第几段所在这一轮的回答。
     CopyAnswer(usize),
     /// 跟着编辑器的附件不再带上。
@@ -495,6 +500,10 @@ impl App {
                 self.agent
                     .chat
                     .cancel_carry(t!("agent-chat-summary-cancelled-reason"));
+            }
+            ChatHit::ToBottom => {
+                self.agent.view.follow = true;
+                self.agent.view.release_find();
             }
             ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),
@@ -930,6 +939,7 @@ pub(crate) fn approval_text(what: &ApprovalKind) -> String {
         }
         ApprovalKind::Tool { name, detail } => {
             let tool = format!("{name} {detail}");
+            let tool = wording::tool_title(&tool).unwrap_or(tool);
             t!("agent-chat-ask-tool", tool = tool.trim_end())
         }
         ApprovalKind::Delegation {

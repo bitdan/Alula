@@ -2,7 +2,8 @@
 use super::{
     EntryKind, MenuKind, Session,
     flow::Submission,
-    options::{MenuItem, mode_text},
+    options::{MenuItem, effort_label, mode_text},
+    wording,
 };
 use crate::app::App;
 use winc_agent::chat::{Backend, Capability, Choice, FULL_AUTO, Input, SessionOptions, Settings};
@@ -31,23 +32,32 @@ impl App {
     }
 }
 
-fn label(choices: &[Choice], value: Option<&str>) -> Option<String> {
+fn label(kind: MenuKind, choices: &[Choice], value: Option<&str>) -> Option<String> {
     let value = value?;
     Some(
         choices
             .iter()
             .find(|item| item.value == value)
-            .map_or_else(|| value.into(), |item| choice_text(item).0),
+            .map_or_else(|| value.into(), |item| choice_text(kind, item).0),
     )
 }
 
-/// 选项的名字和说明。「全自动」是应用自己加的，用和 Claude 一样的文案；其余照服务端的。
-fn choice_text(choice: &Choice) -> (String, String) {
+/// 选项的名字和说明。「全自动」是应用自己加的，用和 Claude 一样的文案；认识的模式和思考强度
+/// 用界面语言，其余照服务端的。
+fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
     if choice.value == FULL_AUTO {
-        mode_text(FULL_AUTO)
-    } else {
-        (choice.name.clone(), choice.description.clone())
+        return mode_text(FULL_AUTO);
     }
+    let detail = wording::describe(&choice.description);
+    let own = match kind {
+        _ if wording::english() => None,
+        MenuKind::Mode => Some(mode_text(&choice.value).0),
+        MenuKind::Effort => Some(effort_label(&choice.value)),
+        _ => None,
+    };
+    // 不认识的值原样返回：用服务端起的名字。
+    let name = own.filter(|name| *name != choice.value);
+    (name.unwrap_or_else(|| choice.name.clone()), detail)
 }
 
 impl Session {
@@ -115,14 +125,26 @@ impl Session {
     }
 
     pub(crate) fn session_mode_label(&self) -> Option<String> {
-        label(&self.options.modes, self.options.current.mode.as_deref())
+        label(
+            MenuKind::Mode,
+            &self.options.modes,
+            self.options.current.mode.as_deref(),
+        )
     }
 
     pub(super) fn session_model_button(&self) -> String {
         let options = &self.options;
-        let model = label(&options.models, options.current.model.as_deref())
-            .unwrap_or_else(|| t!("agent-chat-model-default").into());
-        match label(&options.efforts, options.current.effort.as_deref()) {
+        let model = label(
+            MenuKind::Model,
+            &options.models,
+            options.current.model.as_deref(),
+        )
+        .unwrap_or_else(|| t!("agent-chat-model-default").into());
+        match label(
+            MenuKind::Effort,
+            &options.efforts,
+            options.current.effort.as_deref(),
+        ) {
             Some(effort) => format!("{model} · {effort}"),
             None => model,
         }
@@ -149,13 +171,14 @@ impl Session {
         let mut items: Vec<_> = choices
             .iter()
             .map(|choice| {
-                let (name, detail) = choice_text(choice);
+                let (name, detail) = choice_text(kind, choice);
                 MenuItem::new(name, detail, Some(choice.value.as_str()) == current)
             })
             .collect();
         if kind == MenuKind::Model && self.offers(MenuKind::Effort) {
             let mut effort = MenuItem::new(t!("agent-chat-effort").into(), String::new(), false);
             effort.value = label(
+                MenuKind::Effort,
                 &self.options.efforts,
                 self.options.current.effort.as_deref(),
             )

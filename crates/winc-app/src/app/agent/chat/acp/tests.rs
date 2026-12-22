@@ -86,17 +86,24 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
     chat.push(EntryKind::User, "问");
     let more = [
         MoreAction::Rename,
+        MoreAction::Pin,
+        MoreAction::Fork,
         MoreAction::Export,
         MoreAction::Review,
         MoreAction::Carry(Backend::Claude),
         MoreAction::CarrySummary(Backend::Claude),
         MoreAction::Carry(Backend::Codex),
         MoreAction::CarrySummary(Backend::Codex),
-        MoreAction::Fork,
-        MoreAction::Pin,
         MoreAction::Delete,
     ];
     assert_eq!(chat.more_actions(), more);
+    // 换 Agent 的四种并成一行，点开才列出来。
+    let items = chat.more_items();
+    let switch: Vec<_> = items.iter().filter(|i| i.submenu).collect();
+    assert_eq!(items.len(), more.len() - 3);
+    assert_eq!(switch.len(), 1);
+    assert_eq!(switch[0].label, t!("agent-chat-carry-menu"));
+    assert_eq!(chat.carry_items().len(), 4);
     assert_eq!(chat.fresh().settings(), Settings::default());
     chat.stop();
     assert!(!chat.offers_commands());
@@ -196,18 +203,28 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     app.agent.chat.backend = Backend::Antigravity;
     app.show_agent_chat_tab();
     let mut options = SessionOptions::default();
-    for (value, name) in [
-        ("default", "Default"),
-        ("accept-edits", "Accept edits"),
-        ("plan", "Plan"),
-        (FULL_AUTO, FULL_AUTO),
-    ] {
-        options.modes.push(Choice {
-            value: value.into(),
-            name: name.into(),
-            description: String::new(),
-        });
-    }
+    let choice = |value: &str, name: &str, description: &str| Choice {
+        value: value.into(),
+        name: name.into(),
+        description: description.into(),
+    };
+    // agy 实际报的写法。
+    options.modes = vec![
+        choice(
+            "default",
+            "Default",
+            "Ask before edits and commands, per your permission settings.",
+        ),
+        choice(
+            "accept-edits",
+            "Accept edits",
+            "Approve file edits in the workspace without asking.",
+        ),
+        choice("plan", "Plan", "Plan carefully before executing a task."),
+        choice(FULL_AUTO, FULL_AUTO, ""),
+    ];
+    options.efforts = vec![choice("high", "High", ""), choice("xhigh", "Extra", "")];
+    options.current.effort = Some("xhigh".into());
     options.current.mode = Some(FULL_AUTO.into());
     let chat = &mut app.agent.chat;
     chat.apply(Event::SessionOptions(Box::new(options)));
@@ -215,7 +232,13 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     let label = t!("agent-mode-bypass");
     assert_eq!(chat.session_mode_label().as_deref(), Some(label));
     let items = chat.session_menu(MenuKind::Mode).unwrap();
-    assert_eq!(items[0].label, "Default");
+    assert_eq!(items[0].label, t!("agent-mode-default"));
+    assert_eq!(items[1].label, t!("agent-mode-edits"));
+    assert_eq!(items[0].detail, t!("agent-known-mode-ask"));
+    assert_eq!(items[1].detail, t!("agent-known-mode-edits"));
+    assert_eq!(items[2].detail, t!("agent-known-mode-plan"));
+    let efforts = chat.session_menu(MenuKind::Effort).unwrap();
+    assert_eq!(efforts[1].label, t!("agent-effort-xhigh"));
     assert!(items[3].checked);
     assert_eq!(items[3].label, label);
     assert_eq!(items[3].detail, t!("agent-mode-bypass-detail"));

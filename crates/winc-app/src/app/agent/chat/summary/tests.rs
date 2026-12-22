@@ -268,15 +268,20 @@ fn the_menu_and_the_panel_show_every_step() {
         app.agent.chat.summing = None;
         shoot_if_asked(app, &name("idle"));
         app.press_agent_chat(ChatHit::Menu(MenuKind::More));
-        let at = (app.agent.chat.more_actions().iter())
+        let row = (app.agent.chat.more_rows().iter())
+            .position(|a| *a == MoreAction::CarryMenu)
+            .unwrap();
+        shoot_if_asked(app, &name("menu"));
+        app.press_agent_chat(ChatHit::Pick(row));
+        let at = (app.agent.chat.carry_actions().iter())
             .position(|a| *a == MoreAction::CarrySummary(Backend::Claude))
             .unwrap();
         assert_eq!(
-            app.agent.chat.more_actions()[at - 1],
+            app.agent.chat.carry_actions()[at - 1],
             MoreAction::Carry(Backend::Claude)
         );
-        shoot_if_asked(app, &name("menu"));
-        assert!(hit(app, ChatHit::Pick(at)));
+        shoot_if_asked(app, &name("submenu"));
+        assert!(hit(app, ChatHit::SubPick(at)));
         app.agent.view.menu = None;
 
         app.agent.chat.carrying = Some(pending.clone());

@@ -5,7 +5,7 @@
 //! 有一个 `↗`。
 
 use cpui_render::{Color, Font, Frame, Rect};
-use winc_agent::chat::Decision;
+use winc_agent::chat::{Backend, Decision};
 use winc_i18n::t;
 
 use super::agent_chat::ellipsize;
@@ -158,6 +158,8 @@ struct Marks {
     pinned: bool,
     /// 点了在别的窗口打开。
     away: bool,
+    /// 哪家 Agent：图标画在说明前面。
+    backend: Backend,
 }
 
 /// 画一行用的东西。
@@ -193,6 +195,10 @@ impl RowPen<'_, '_> {
                 self.head(Some(arrow), name, &count.to_string(), p.text_muted, true)
             }
             Line::Agent { backend, note } => {
+                let center = (self.clip.x + PAD + 6.0, self.rect.y + HEAD_H / 2.0);
+                icons::agent(self.frame, *backend, center, 13.0, p.text, self.clip);
+                self.clip.x += 18.0;
+                self.clip.w = (self.clip.w - 18.0).max(0.0);
                 self.head(None, backend.name(), note, p.text_muted, true)
             }
             Line::Pinned(n) => self.head(
@@ -266,6 +272,7 @@ impl RowPen<'_, '_> {
             current,
             pinned,
             away,
+            backend,
         } = marks;
         let (mut left, mut right) = self.span();
         if pinned {
@@ -292,7 +299,10 @@ impl RowPen<'_, '_> {
         );
         self.frame
             .text(font, (left, base), &title, p.text, self.clip);
-        let (left, right) = self.span();
+        let (mut left, right) = self.span();
+        let center = (left + 6.0, self.rect.y + 32.0);
+        icons::agent(self.frame, backend, center, 12.0, p.text_muted, self.clip);
+        left += 16.0;
         let detail = ellipsize(self.frame, small, detail, (right - left).max(0.0));
         let at = (left, base + 18.0);
         self.frame.text(small, at, &detail, p.text_muted, self.clip);
@@ -327,6 +337,7 @@ impl RowPen<'_, '_> {
                 current: live.current,
                 pinned: live.pinned,
                 away: live.away,
+                backend: row.backend,
             },
             &time,
             &detail.join(" · "),
@@ -409,6 +420,7 @@ impl RowPen<'_, '_> {
                 current: saved.current,
                 pinned: record.pinned,
                 away: saved.away,
+                backend: record.backend,
             },
             &time,
             &detail.join(" · "),
