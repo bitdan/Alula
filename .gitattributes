@@ -2,8 +2,9 @@
 crates/winc-vim/fixtures/* linguist-generated=true
 # shell 集成脚本由 Linux、WSL 和远端主机上的 shell 读取：总以 LF 检出，Windows 上同样如此。
 crates/winc-pty/shell/* text eol=lf
-# 内容与上游无关的文档：合并上游时保留本仓库的版本。只在命令行带上 `merge.ours.driver` 时生效
-# （命令见 docs/todo.md 的「开发约定」），平时合并分支仍按普通文本处理。
+# 内容与上游无关的文档：用下面的命令合并上游时保留本仓库的版本。
+#   git -c merge.ours.driver=true -c rerere.enabled=true merge upstream/main
+# 不要把 `merge.ours.driver` 写进 Git 配置：平时合并分支会悄悄丢掉另一边对这些文档的修改。
 /README.md merge=ours
 /README.zh-CN.md merge=ours
 /.github/CONTRIBUTING.md merge=ours
