@@ -483,6 +483,8 @@ pub struct Config {
     pub network_proxy: Option<String>,
     /// 用户自己的 `git` 命令是否使用代理设置，默认为是，关闭时这些命令不设代理。
     pub network_proxy_git: Option<bool>,
+    /// 提交信息的 AI 请求是否使用代理设置，默认为是。
+    pub network_proxy_ai: Option<bool>,
     /// 是否在光标所在行的末尾淡淡地显示最后修改这一行的作者、时间和提交说明，默认为是。
     pub git_inline_blame: Option<bool>,
     /// 是否在提交视图的更改下方列出最近的提交和提交图，默认为否。
@@ -528,6 +530,23 @@ pub struct Config {
     pub git_worktree_copy: Vec<String>,
     /// 是否在提交视图中用 Agent 生成提交信息，默认为否；用 Agent 面板里选的 Agent 和模型。
     pub git_generate_commit_message: Option<bool>,
+    /// 调用模型的接口协议，默认 [`AiProtocol::ChatCompletions`]。
+    pub ai_protocol: Option<AiProtocol>,
+    /// 接口地址，包含版本路径（如 `/v1`）；未设置时使用协议的官方地址。
+    pub ai_base_url: Option<String>,
+    /// 模型名；未设置时不调用模型。
+    pub ai_model: Option<String>,
+    /// 随请求发送的推理强度，可用的值由模型决定；未设置时不发送。
+    pub ai_reasoning_effort: Option<String>,
+    /// 接口的密钥；不需要认证的接口（如本地部署的模型）不设置。
+    pub ai_api_key: Option<String>,
+    /// 等待模型响应的最长时间（秒），默认 [`Config::AI_TIMEOUT`]，可用范围见
+    /// [`Config::AI_TIMEOUT_RANGE`]。
+    pub ai_timeout: Option<u64>,
+    /// 是否验证模型服务的证书，默认验证。
+    pub ai_verify_certificate: Option<bool>,
+    /// 请求模型服务时附加的请求头（名称 → 值），名称相同（不分大小写）时代替内置的请求头。
+    pub ai_headers: BTreeMap<String, String>,
     /// 文件树、快速打开、全局搜索和目录监视排除的条目（`files.exclude`），按 `.gitignore`
     /// 的写法；为 `None` 时使用默认的名单（`winc_search::DEFAULT_EXCLUDE`）。项目配置中的规则
     /// 追加在用户配置之后。
@@ -838,6 +857,59 @@ impl PullMode {
     }
 }
 
+/// 调用模型的接口协议：请求的路径、认证的请求头、请求和响应的写法都随协议而定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiProtocol {
+    /// `POST /chat/completions`，`Authorization: Bearer` 认证。
+    #[default]
+    ChatCompletions,
+    /// `POST /responses`，`Authorization: Bearer` 认证。
+    Responses,
+    /// `POST /messages`，`x-api-key` 认证。
+    Messages,
+    /// `POST /interactions`，`x-goog-api-key` 认证。
+    Interactions,
+}
+
+impl AiProtocol {
+    /// 全部取值，按设置菜单中的顺序排列。
+    pub const ALL: [Self; 4] = [
+        Self::ChatCompletions,
+        Self::Responses,
+        Self::Messages,
+        Self::Interactions,
+    ];
+
+    /// 返回配置文件中的写法。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "chatCompletions",
+            Self::Responses => "responses",
+            Self::Messages => "messages",
+            Self::Interactions => "interactions",
+        }
+    }
+
+    /// 返回协议的名称，用于设置中的显示。
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "Chat Completions",
+            Self::Responses => "Responses",
+            Self::Messages => "Messages",
+            Self::Interactions => "Interactions",
+        }
+    }
+
+    /// 返回未设置接口地址时使用的官方地址。
+    pub fn default_base_url(self) -> &'static str {
+        match self {
+            Self::ChatCompletions | Self::Responses => "https://api.openai.com/v1",
+            Self::Messages => "https://api.anthropic.com/v1",
+            Self::Interactions => "https://generativelanguage.googleapis.com/v1beta",
+        }
+    }
+}
+
 /// 日志和文件历史显示在哪里。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LogPlacement {
@@ -1029,6 +1101,14 @@ impl Config {
     ///
     /// 超出范围的值在读入时忽略并报告；上限取自调参，更长的等待与不超时无异。
     pub const VIM_TIMEOUT_LEN_RANGE: std::ops::RangeInclusive<f32> = 0.0..=60_000.0;
+    /// 等待模型响应的默认最长时间（秒）。
+    ///
+    /// 取自调参：提交信息的回答很短，响应时间通常远短于 30 秒；推理较慢的模型可在设置中调大。
+    pub const AI_TIMEOUT: u64 = 30;
+    /// 等待模型响应的最长时间的合法范围（秒）。
+    ///
+    /// 超出范围的值在读入时忽略并报告；上限取自调参，更长的等待与服务失去响应无异。
+    pub const AI_TIMEOUT_RANGE: std::ops::RangeInclusive<f32> = 10.0..=600.0;
     /// 语言服务器初始化握手的默认最长等待时间（秒）。
     pub const LSP_INITIALIZE_TIMEOUT: u64 = 15;
     /// 语言服务器初始化超时秒数的合法范围（5 到 600 秒）。
@@ -1125,10 +1205,7 @@ impl Config {
         }
         if let Json::Object(object) = &root {
             for key in object.keys() {
-                if sections.iter().any(|(name, _)| name == key)
-                    || find(top, key).is_some()
-                    || (!project && key == RETIRED_AI)
-                {
+                if sections.iter().any(|(name, _)| name == key) || find(top, key).is_some() {
                     continue;
                 }
                 let allowed = sections
@@ -1333,7 +1410,9 @@ impl Config {
                 .flatten()
                 .any(|command| !command.env.is_empty())
         };
-        self.network_proxy.is_some()
+        self.ai_api_key.is_some()
+            || !self.ai_headers.is_empty()
+            || self.network_proxy.is_some()
             || command_env(&self.lsp_commands)
             || self.lsp_servers.values().any(|server| {
                 !server.env.is_empty()
@@ -1395,8 +1474,7 @@ impl Config {
         let text =
             edited.unwrap_or_else(|| self.render(original.map(|root| (root, base)), servers));
         let config = Config::parse(&text).0;
-        let retired = original.is_some_and(|root| root.contains_key(RETIRED_AI));
-        if config.has_credentials() || retired {
+        if config.has_credentials() {
             write_private(path, text)?;
         } else {
             write_atomic(path, &text)?;
@@ -1404,10 +1482,6 @@ impl Config {
         Ok(Saved { config, backup })
     }
 }
-
-/// 旧版保存模型服务地址和密钥的节：提交信息改由 Agent 生成后不再读取。原文件里有时原样保留，不当成
-/// 写错的键提示，保存时仍按含有凭据处理。
-const RETIRED_AI: &str = "ai";
 
 /// 返回用户级配置文件的路径；无法确定用户目录时返回 `None`。
 ///

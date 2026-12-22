@@ -93,6 +93,15 @@ impl App {
         } else if setting == Setting::GitPullMode {
             let choice = self.config.git_pull.unwrap_or_default();
             (winc_layout::pull_mode_label(choice).to_owned(), false)
+        } else if setting == Setting::AiProtocol {
+            (
+                self.config
+                    .ai_protocol
+                    .unwrap_or_default()
+                    .name()
+                    .to_owned(),
+                false,
+            )
         } else if setting == Setting::VimClipboard {
             let choice = self.config.vim_clipboard.unwrap_or_default();
             (winc_layout::vim_clipboard_label(choice).to_owned(), false)
@@ -132,12 +141,12 @@ impl App {
                 name.unwrap_or_else(|| t!("settings-background-none").to_owned()),
                 none,
             )
-        } else if setting == Setting::GitCommitPrompt {
+        } else if setting == Setting::AiCommitPrompt {
             let custom = self.settings.custom_commit_prompt;
             let text = if custom {
-                t!("settings-git-commit-prompt-custom")
+                t!("settings-ai-commit-prompt-custom")
             } else {
-                t!("settings-git-commit-prompt-builtin")
+                t!("settings-ai-commit-prompt-builtin")
             };
             (text.to_owned(), !custom)
         } else if setting == Setting::TerminalPosition {
@@ -291,7 +300,7 @@ impl App {
             );
         }
         if self.settings.custom_commit_prompt {
-            changed.push(Setting::GitCommitPrompt);
+            changed.push(Setting::AiCommitPrompt);
         }
         self.settings.changed = changed;
     }
@@ -301,7 +310,7 @@ impl App {
         if matches!(setting, Setting::PluginValue(..)) {
             return self.reset_plugin_value(setting);
         }
-        if setting == Setting::GitCommitPrompt {
+        if setting == Setting::AiCommitPrompt {
             return self.reset_commit_prompt();
         }
         if setting == Setting::GithubToken {

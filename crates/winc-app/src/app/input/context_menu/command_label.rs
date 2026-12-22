@@ -349,6 +349,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::PullMode(i) => winc_config::PullMode::ALL
             .get(i)
             .map_or("", |&choice| winc_layout::pull_mode_label(choice)),
+        MenuCommand::AiProtocol(i) => {
+            (winc_config::AiProtocol::ALL.get(i)).map_or("", |&choice| choice.name())
+        }
         MenuCommand::AgentArchive(days) => winc_layout::archive_label(days),
         MenuCommand::LogPlacement(i) => winc_config::LogPlacement::ALL
             .get(i)
@@ -386,7 +389,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::MoreRecent => t!("workspace-recent-more"),
         MenuCommand::BackgroundChoose => t!("settings-background-choose"),
         MenuCommand::BackgroundNone => t!("settings-background-none"),
-        MenuCommand::CommitPromptEdit => t!("settings-git-commit-prompt-edit"),
+        MenuCommand::CommitPromptEdit => t!("settings-ai-commit-prompt-edit"),
         MenuCommand::CommitPromptReset => t!("settings-reset"),
         MenuCommand::PastePlain => t!("menu-paste-plain"),
         MenuCommand::OpenImage => t!("menu-open-image"),

@@ -3,7 +3,7 @@
 use super::*;
 
 impl Setting {
-    /// 是否为填写的文本（程序路径、列表、令牌）：没有可选的菜单，始终绘制为
+    /// 是否为填写的文本（程序路径、列表、接口地址、模型名、密钥）：没有可选的菜单，始终绘制为
     /// 输入框。
     pub fn is_text_field(self) -> bool {
         matches!(
@@ -18,6 +18,7 @@ impl Setting {
                 | Setting::EditorRulers
                 | Setting::WordSeparators
                 | Setting::FilesExclude
+                | Setting::AiHeader(_)
                 | Setting::GithubToken
                 | Setting::RemoteServerDir
                 | Setting::RemoteEnv(_)
@@ -33,12 +34,14 @@ impl Setting {
                     | winc_config::plugin::SettingType::Secret
             )
         ) || self.is_plugin_path()
+            || self.is_ai_text()
             || self.is_markdown_image()
     }
 
     /// 是否为照原样保存在配置中、提交时不做检查的文本设置。
     pub fn is_plain_text(self) -> bool {
-        self.is_markdown_image()
+        self.is_ai_text()
+            || self.is_markdown_image()
             || matches!(
                 self,
                 Setting::ClaudePath
@@ -69,6 +72,11 @@ impl Setting {
         )
     }
 
+    /// 是否为「请求头」一组中填写的一行：某个请求头，或「添加请求头…」。
+    pub fn is_ai_header(self) -> bool {
+        matches!(self, Setting::AiHeader(_) | Setting::AddAiHeader)
+    }
+
     /// 是否为远程默认或当前主机的文本/环境变量设置：默认服务程序目录、全局远端环境变量、
     /// 主机默认 shell、主机服务程序目录、主机环境变量，或「添加变量…」。
     pub fn is_host_setting(self) -> bool {
@@ -81,6 +89,14 @@ impl Setting {
                 | Setting::HostServerDir
                 | Setting::HostEnv(_)
                 | Setting::AddHostEnv
+        )
+    }
+
+    /// 是否为调用模型的一项文本设置：接口地址、模型名、推理强度或密钥。
+    pub fn is_ai_text(self) -> bool {
+        matches!(
+            self,
+            Setting::AiBaseUrl | Setting::AiModel | Setting::AiReasoningEffort | Setting::AiApiKey
         )
     }
 }
@@ -112,7 +128,8 @@ impl Setting {
             | Setting::TabWidth
             | Setting::MaxTabs
             | Setting::GitScanDepth
-            | Setting::LspInitializeTimeout => SettingControl::Stepper,
+            | Setting::LspInitializeTimeout
+            | Setting::AiTimeout => SettingControl::Stepper,
             Setting::Theme => SettingControl::Themes,
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
             Setting::AppIcon => SettingControl::AppIcons,
@@ -189,6 +206,7 @@ impl Setting {
             | Setting::MarkdownTypewriter
             | Setting::MarkdownSelectionToolbar
             | Setting::CheckUpdates
+            | Setting::AiVerifyCertificate
             | Setting::TrimTrailingWhitespace
             | Setting::InsertFinalNewline
             | Setting::FormatOnSave
@@ -198,6 +216,7 @@ impl Setting {
             | Setting::LspProblems
             | Setting::GitModule
             | Setting::ProxyGit
+            | Setting::ProxyAi
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials
             | Setting::GitTrustAllRepositories
@@ -251,7 +270,12 @@ impl Setting {
             | Setting::EditorRulers
             | Setting::WordSeparators
             | Setting::FilesExclude
+            | Setting::AiBaseUrl
+            | Setting::AiModel
+            | Setting::AiReasoningEffort
+            | Setting::AiApiKey
             | Setting::GithubToken
+            | Setting::AiHeader(_)
             | Setting::RemoteServerDir
             | Setting::RemoteEnv(_)
             | Setting::HostShell
@@ -291,11 +315,13 @@ impl Setting {
             | Setting::StartupView
             | Setting::CopyPathSeparator
             | Setting::CopyRelativePathSeparator
-            | Setting::GitCommitPrompt
+            | Setting::AiProtocol
+            | Setting::AiCommitPrompt
             | Setting::Keymap => SettingControl::Choice,
             Setting::AddLanguage
             | Setting::AddFixLanguage
             | Setting::AddLspLanguage
+            | Setting::AddAiHeader
             | Setting::AddRemoteEnv
             | Setting::AddHostEnv
             | Setting::NewTheme(_)
@@ -463,9 +489,13 @@ pub(super) fn segmented_width() -> f32 {
 /// 返回一行中控件的位置：靠右、垂直居中；主题缩略图占满控件区的高度。
 pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
     let (w, h) = match setting.control() {
-        // 「添加变量…」输入时排在组内，换成与命令同宽的输入框。
+        // 「添加请求头…」「添加变量…」输入时排在组内，换成与命令同宽的输入框。
         SettingControl::Action
-            if editing && matches!(setting, Setting::AddRemoteEnv | Setting::AddHostEnv) =>
+            if editing
+                && matches!(
+                    setting,
+                    Setting::AddAiHeader | Setting::AddRemoteEnv | Setting::AddHostEnv
+                ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)
         }

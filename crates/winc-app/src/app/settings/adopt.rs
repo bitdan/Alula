@@ -204,12 +204,16 @@ impl App {
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
         }
+        if old.ai_headers != self.config.ai_headers {
+            self.refresh_ai_header_rows();
+        }
         if old.remote_hosts != self.config.remote_hosts {
             self.refresh_host_rows();
         }
         if old.system_proxy != self.config.system_proxy
             || old.network_proxy != self.config.network_proxy
             || old.network_proxy_git != self.config.network_proxy_git
+            || old.network_proxy_ai != self.config.network_proxy_ai
         {
             winc_editor::proxy::configure(&self.config);
         }
@@ -276,7 +280,7 @@ impl App {
             && !self.git_enabled()
             && matches!(
                 self.settings.selected,
-                Setting::GitGenerateCommitMessage | Setting::GitCommitPrompt
+                Setting::GitGenerateCommitMessage | Setting::AiCommitPrompt
             )
         {
             self.settings.selected = SettingsPage::Agent.first();

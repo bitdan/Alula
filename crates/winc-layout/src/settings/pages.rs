@@ -45,6 +45,8 @@ pub enum SettingsPage {
     Agent,
     /// 远程：SSH 远程的选项；模块关闭时不列出。
     Remote,
+    /// AI：模型服务的地址、密钥、接口协议、调用的模型和超时时间。
+    Ai,
     /// 模块：可选模块的开关。
     Modules,
     /// 快捷键：只列出键位，不含设置项，整页由 [`KeysLayout`] 单独布局。
@@ -74,7 +76,7 @@ pub struct Modules {
 
 impl SettingsPage {
     /// 全部分类，顺序与分类栏从上到下的顺序一致。
-    pub const ALL: [SettingsPage; 16] = [
+    pub const ALL: [SettingsPage; 17] = [
         SettingsPage::General,
         SettingsPage::Appearance,
         SettingsPage::Editor,
@@ -88,6 +90,7 @@ impl SettingsPage {
         SettingsPage::Remote,
         SettingsPage::Agent,
         SettingsPage::Plugins,
+        SettingsPage::Ai,
         SettingsPage::Modules,
         SettingsPage::Keys,
         SettingsPage::About,
@@ -103,6 +106,8 @@ impl SettingsPage {
             SettingsPage::Agent => modules.agent,
             SettingsPage::Plugins => modules.plugins,
             SettingsPage::Debug => modules.debug,
+            // 上游的模型服务设置：提交信息由 Agent 生成，不列出。
+            SettingsPage::Ai => false,
             _ => true,
         })
     }
@@ -123,6 +128,7 @@ impl SettingsPage {
             SettingsPage::Terminal => t!("settings-page-terminal"),
             SettingsPage::Debug => t!("settings-debug-module"),
             SettingsPage::Remote => t!("settings-page-remote"),
+            SettingsPage::Ai => t!("settings-page-ai"),
             SettingsPage::Modules => t!("settings-page-modules"),
             SettingsPage::Keys => t!("settings-page-keys"),
             SettingsPage::About => t!("settings-page-about"),
@@ -457,7 +463,7 @@ impl SettingsPage {
                 if git {
                     groups.push(group(
                         t!("settings-group-git-commit-message"),
-                        vec![S::GitGenerateCommitMessage, S::GitCommitPrompt],
+                        vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
                     ));
                 }
                 groups
@@ -516,6 +522,32 @@ impl SettingsPage {
                     groups.push(group(t!("settings-group-git-trusted"), rows));
                 }
                 groups
+            }
+            SettingsPage::Ai => {
+                let headers = listed.ai_headers.iter().map(|&name| S::AiHeader(name));
+                vec![
+                    group(
+                        t!("settings-group-features"),
+                        vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
+                    ),
+                    group(
+                        t!("settings-group-api"),
+                        vec![
+                            S::AiBaseUrl,
+                            S::AiApiKey,
+                            S::AiProtocol,
+                            S::AiModel,
+                            S::AiReasoningEffort,
+                            S::AiTimeout,
+                            S::AiVerifyCertificate,
+                        ],
+                    ),
+                    // 与语言服务器页相同：没有请求头时只有「添加请求头…」。
+                    group(
+                        t!("settings-group-ai-headers"),
+                        headers.chain([S::AddAiHeader]).collect(),
+                    ),
+                ]
             }
             SettingsPage::Remote => {
                 let remote_env = listed.remote_env.iter().map(|&name| S::RemoteEnv(name));
@@ -663,7 +695,7 @@ impl Setting {
             | S::ConfirmClose
             | S::CloseWhenEmpty
             | S::QuitOnLastWindowClose => SettingsPage::General,
-            S::Proxy | S::ProxyGit => SettingsPage::General,
+            S::Proxy | S::ProxyGit | S::ProxyAi => SettingsPage::General,
             S::CheckUpdates => SettingsPage::About,
             S::Theme
             | S::LightTheme
@@ -813,7 +845,16 @@ impl Setting {
             | S::CodexPath
             | S::AntigravityPath
             | S::GitGenerateCommitMessage
-            | S::GitCommitPrompt => SettingsPage::Agent,
+            | S::AiCommitPrompt => SettingsPage::Agent,
+            S::AiBaseUrl
+            | S::AiApiKey
+            | S::AiProtocol
+            | S::AiModel
+            | S::AiReasoningEffort
+            | S::AiTimeout
+            | S::AiVerifyCertificate
+            | S::AiHeader(_)
+            | S::AddAiHeader => SettingsPage::Ai,
             S::ExplorerMenu | S::FileAssociations | S::DefaultApps => SettingsPage::General,
             S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::InstallPlugin

@@ -271,6 +271,9 @@ impl App {
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
                 .collect(),
+            MenuTarget::AiProtocol => (0..winc_config::AiProtocol::ALL.len())
+                .map(|i| MenuEntry::Item(MenuCommand::AiProtocol(i), true))
+                .collect(),
             MenuTarget::AgentArchive => winc_layout::ARCHIVE_DAYS
                 .into_iter()
                 .map(|days| MenuEntry::Item(MenuCommand::AgentArchive(days), true))
@@ -1291,6 +1294,7 @@ impl App {
                 | MenuTarget::OpenWorktree
                 | MenuTarget::PullMode
                 | MenuTarget::StartupView
+                | MenuTarget::AiProtocol
                 | MenuTarget::Proxy
                 | MenuTarget::AgentArchive
                 | MenuTarget::LogPlacement
@@ -1329,6 +1333,7 @@ impl App {
             MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::StartupView => Some(Setting::StartupView),
+            MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::AgentArchive => Some(Setting::AgentArchive),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
