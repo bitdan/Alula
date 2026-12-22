@@ -183,3 +183,26 @@ fn table_rows_copy_cells_with_tabs() {
         .collect();
     assert_eq!(cells, vec!["a\tb", "1\t2"]);
 }
+
+#[test]
+fn a_bracketed_word_before_a_link_stays_out_of_it() {
+    let parts = |text| -> Vec<(String, Style)> {
+        inline(text, Style::Plain)
+            .into_iter()
+            .map(|s| (s.text, s.style))
+            .collect()
+    };
+    let link = |text: &str| (text.to_owned(), Style::Link);
+    let plain = |text: &str| (text.to_owned(), Style::Plain);
+    // Antigravity 的计划就这样写要改的文件。
+    assert_eq!(
+        parts("[MODIFY] [文档](https://x)"),
+        [plain("[MODIFY] "), link("文档")]
+    );
+    // 链接文字里可以有成对的方括号；没有收尾的 `[` 原样显示。
+    assert_eq!(parts("[a[0]](https://x)"), [link("a[0]")]);
+    assert_eq!(
+        parts("[没收尾 [文档](https://x)"),
+        [plain("[没收尾 "), link("文档")]
+    );
+}

@@ -1445,3 +1445,32 @@ fn a_plan_that_asks_for_feedback_is_a_proposal_not_a_file_change() {
     let events = update(&mut s, &write(true, "failed"));
     assert!(!events.iter().any(is_plan));
 }
+
+#[test]
+fn a_replayed_compact_command_does_not_run_into_the_next_question() {
+    let replay = |chunks: &[&str]| {
+        let mut s = opening(Some("s"));
+        for text in chunks {
+            let item = format!(
+                r#"{{"sessionUpdate":"user_message_chunk","content":{{"text":"{text}"}}}}"#
+            );
+            assert!(update(&mut s, &item).is_empty());
+        }
+        let opened = s.handle(r#"{"id":2,"result":{}}"#);
+        let Event::History(past) = opened.events[0].clone() else {
+            panic!("{:?}", opened.events);
+        };
+        past
+    };
+    let user = |text: &str| Past::User(text.into());
+    assert_eq!(
+        replay(&["/compact", "看看改动"]),
+        [user("/compact"), user("看看改动")]
+    );
+    // 命令的参数、分几段来的同一条提问仍然并在一起。
+    assert_eq!(
+        replay(&["/compact", " 只留结论"]),
+        [user("/compact 只留结论")]
+    );
+    assert_eq!(replay(&["看看", "改动"]), [user("看看改动")]);
+}

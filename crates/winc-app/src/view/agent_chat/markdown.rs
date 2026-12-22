@@ -389,7 +389,8 @@ pub(crate) fn inline(text: &str, base: Style) -> Vec<Span> {
             words(&body[..end], Style::Italic, &mut push);
             rest = &body[end + 1..];
         } else if let Some(body) = tail.strip_prefix('[')
-            && let Some(close) = body.find("](")
+            && let Some(close) = closing_bracket(body)
+            && body[close..].starts_with("](")
             && let Some(end) = body[close + 2..].find(')')
         {
             let target = refs::parse_link(&body[close + 2..close + 2 + end]);
@@ -402,6 +403,20 @@ pub(crate) fn inline(text: &str, base: Style) -> Vec<Span> {
         }
     }
     spans
+}
+
+/// 和开头的 `[`（不在 `body` 里）配对的 `]` 的位置，中间可以有成对的方括号。
+fn closing_bracket(body: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (at, c) in body.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' if depth == 0 => return Some(at),
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// 把 Markdown 文字 `text` 按宽度 `width` 排成行。`measure` 量一段文字在某字体下的宽度。
