@@ -327,7 +327,24 @@ impl AgentHub {
     }
 }
 
+/// 通知里的标题最多显示多少个字。
+const NEWS_NAME_LIMIT: usize = 40;
+
 impl Session {
+    /// 通知里怎么称呼这段会话：和列表里一样的标题，压成一行、太长时截短；没有标题时是目录名。
+    fn news_name(&self) -> String {
+        let title = self.title().unwrap_or_default();
+        let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() {
+            return winc_editor::display_name(&self.dir).into_owned();
+        }
+        if line.chars().count() <= NEWS_NAME_LIMIT {
+            return line;
+        }
+        let short: String = line.chars().take(NEWS_NAME_LIMIT - 1).collect();
+        format!("{}…", short.trim_end())
+    }
+
     /// 状态从 `before` 变成了要用户知道的（等你处理、出错、答完了）时，要说的话。
     /// 追问不打扰用户。
     pub(crate) fn news_since(&self, before: TaskState) -> Option<(NoticeKind, String)> {
@@ -336,7 +353,7 @@ impl Session {
             return None;
         }
         let agent = self.backend.name();
-        let name = winc_editor::display_name(&self.dir);
+        let name = self.news_name();
         match now {
             TaskState::Asking => Some((
                 NoticeKind::Warning,
