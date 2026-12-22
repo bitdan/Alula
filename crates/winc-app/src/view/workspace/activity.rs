@@ -6,6 +6,7 @@
 use cpui_render::{Frame, Rect};
 
 use super::*;
+use crate::app::BarButtonId;
 use winc_layout::SidebarView;
 
 /// 图标的缩放，与顶上三段切换的一样。
@@ -64,12 +65,11 @@ fn draw_dot(frame: &mut Frame<'_>, color: Color, button: Rect, ring: Color, clip
 
 /// 在图标栏底部绘制面板开关（见 [`App::activity_tools_shown`]），从下往上：终端、Git 面板。
 ///
-/// 在状态栏之后调用：位置追加到状态栏的命中（`hits.status`）里，悬停提示和点击沿用状态栏上
-/// 同一个按钮的处理。按钮的样子同视图切换：开着的面板图标亮，悬停铺浅色。
+/// 位置记入 `hits.activity_tools`，悬停提示和点击沿用状态栏上同一个按钮的处理
+/// （`crate::app::bar_buttons`）。按钮的样子同视图切换：开着的面板图标亮，悬停铺浅色。
 pub(in crate::view) fn draw_activity_tools(app: &mut App, frame: &mut Frame<'_>) {
-    use crate::app::StatusItem;
-
     app.agent.view.button = None;
+    app.hits.activity_tools.clear();
     if !app.activity_tools_shown() {
         return;
     }
@@ -78,21 +78,21 @@ pub(in crate::view) fn draw_activity_tools(app: &mut App, frame: &mut Frame<'_>)
     };
     let mut tools = Vec::new();
     if app.terminal_enabled() {
-        tools.push((StatusItem::Terminal, app.terminal.primary.open));
+        tools.push((Action::ToggleTerminalPanel, app.terminal.primary.open));
     }
     if app.git_panel_button() {
-        tools.push((StatusItem::GitPanel, app.git_panel_shown()));
+        tools.push((Action::GitShowLog, app.git_panel_shown()));
     }
     let count = tools.len();
     let p = &*app.palette;
     let mut hits = Vec::new();
-    for (i, (item, open)) in tools.into_iter().enumerate() {
+    for (i, (action, open)) in tools.into_iter().enumerate() {
         let rect = winc_layout::activity_tool(bar, i);
         // 图标栏矮到底部按钮会压住视图切换时不画。
         if rect.y < TOP_BAR_END {
             break;
         }
-        let hovered = app.pointer.hover == Hover::Status(item);
+        let hovered = app.pointer.hover == Hover::BarButton(BarButtonId::Builtin(action));
         if hovered {
             frame.rect_clipped(rect, RADIUS_ROW, p.hover, bar);
         }
@@ -101,13 +101,13 @@ pub(in crate::view) fn draw_activity_tools(app: &mut App, frame: &mut Frame<'_>)
         } else {
             p.text_muted
         };
-        match item {
-            StatusItem::Terminal => icons::terminal(frame, center(rect), color, bar),
+        match action {
+            Action::ToggleTerminalPanel => icons::terminal(frame, center(rect), color, bar),
             _ => icons::git(frame, center(rect), ICON, color, bar),
         }
-        hits.push((rect, item));
+        hits.push((rect, action));
     }
-    app.hits.status.extend(hits);
+    app.hits.activity_tools = hits;
     draw_agent_button(app, frame, bar, count);
 }
 

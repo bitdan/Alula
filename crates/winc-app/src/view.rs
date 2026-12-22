@@ -29,6 +29,7 @@ pub(crate) mod agent_chat;
 mod agent_review;
 pub(crate) mod agent_tasks;
 mod alert;
+mod bar_buttons;
 mod card;
 mod controls;
 mod dialog;
@@ -38,7 +39,6 @@ mod fields;
 mod find_bar;
 mod git;
 mod overlays;
-mod plugin_buttons;
 mod plugin_input;
 mod popover;
 mod popup_menu;
@@ -110,7 +110,7 @@ fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
     }
     if front {
         if !partial || frame.damaged(app.layout.plugin_toolbar) {
-            plugin_buttons::draw_toolbar(app, frame);
+            bar_buttons::draw_toolbar(app, frame);
         }
         if !partial {
             app.sync_merge_panes();
@@ -304,7 +304,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     }
     if !partial || frame.damaged(layout.status) {
         draw_status(app, frame);
-        // 竖向图标栏底部的面板开关：命中追加在状态栏的后面，因此只随状态栏一起重绘。
+        // 竖向图标栏底部的面板开关：是否画在这里决定了状态栏上有没有它们，因此随状态栏一起重绘。
         workspace::activity::draw_activity_tools(app, frame);
     }
     draw_island_corners(app, frame, !covered && !git_full, !git_full);

@@ -25,7 +25,6 @@ fn tokens(n: u64, language: Locale) -> String {
     }
     let (unit, suffix) = match language {
         Locale::ZhCn => (10_000, "万"),
-        Locale::ZhHant => (10_000, "萬"),
         Locale::EnUs if n >= 999_950 => (1_000_000, "M"),
         Locale::EnUs => (1_000, "k"),
     };
@@ -439,7 +438,6 @@ mod tests {
         assert_eq!(tokens(12_000, Locale::ZhCn), "1.2万");
         assert_eq!(tokens(268_950, Locale::ZhCn), "26.9万");
         assert_eq!(tokens(400_000, Locale::ZhCn), "40万");
-        assert_eq!(tokens(27_000, Locale::ZhHant), "2.7萬");
         assert_eq!(tokens(12_000, Locale::EnUs), "12k");
         assert_eq!(tokens(400_000, Locale::EnUs), "400k");
         assert_eq!(tokens(1_000_000, Locale::EnUs), "1M");
