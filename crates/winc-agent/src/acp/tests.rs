@@ -1447,7 +1447,7 @@ fn a_plan_that_asks_for_feedback_is_a_proposal_not_a_file_change() {
 }
 
 #[test]
-fn a_replayed_compact_command_does_not_run_into_the_next_question() {
+fn replayed_commands_stay_out_of_the_questions() {
     let replay = |chunks: &[&str]| {
         let mut s = opening(Some("s"));
         for text in chunks {
@@ -1473,4 +1473,10 @@ fn a_replayed_compact_command_does_not_run_into_the_next_question() {
         [user("/compact 只留结论")]
     );
     assert_eq!(replay(&["看看", "改动"]), [user("看看改动")]);
+    // 「计划」权限下的提问，前面的 `/plan` 是 `agy` 加的；单独一条 `/plan` 照原样显示。
+    assert_eq!(
+        replay(&["/plan", " 改第 3 行", "，先不动文件"]),
+        [user("改第 3 行，先不动文件")]
+    );
+    assert_eq!(replay(&["/plan"]), [user("/plan")]);
 }

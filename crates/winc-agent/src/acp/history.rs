@@ -31,6 +31,13 @@ impl History {
                 {
                     match last {
                         Past::Assistant(s) if !user => return s.push_str(value),
+                        // 「计划」权限下的提问，`agy` 回放时在前面加上 `/plan`，不是用户写的。
+                        Past::User(s)
+                            if user && s == "/plan" && value.starts_with(char::is_whitespace) =>
+                        {
+                            *s = value.trim_start().into();
+                            return;
+                        }
                         Past::User(s) if user && !ends_at_compact(s, value) => {
                             return s.push_str(value);
                         }
