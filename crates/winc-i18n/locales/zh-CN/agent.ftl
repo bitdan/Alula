@@ -16,6 +16,8 @@ agent-mention-sent = 已把 { $name } 发给 Agent
 # Codex（App Server 接法）。
 
 agent-chat-tab = Agent
+agent-panel-show = 显示 Agent 面板
+agent-panel-hide = 隐藏 Agent 面板
 agent-chat-disabled = 先在设置的「模块」里打开「Agent 接入」
 agent-chat-not-busy = Agent 没有在回答
 agent-chat-start-failed = 无法启动 { $agent }：{ $error }（需要装好命令行并登录）

@@ -37,6 +37,8 @@ impl AgentFocus {
 /// 鼠标悬停在 Agent 的哪个部件上；都是悬停片刻后显示提示的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentHover {
+    /// 图标栏的 Agent 按钮。
+    Button,
     /// 聊天面板上有提示的按钮（见 `agent::chat::tips`）。
     Chat(ChatHit),
     /// 「会话」视图里会在别的窗口打开的一行，参数是它在上一帧可点的地方里的序号。
@@ -143,6 +145,7 @@ impl App {
     /// 悬停目标 `hover` 的位置和提示；它已不在界面上时为 `None`。
     pub(crate) fn agent_tip(&self, hover: AgentHover) -> Option<(cpui_render::Rect, String)> {
         match hover {
+            AgentHover::Button => self.agent_button_tip(),
             AgentHover::Chat(hit) => self.agent_chat_tip(hit),
             AgentHover::Elsewhere(index) => self.agent_elsewhere_tip(index),
         }

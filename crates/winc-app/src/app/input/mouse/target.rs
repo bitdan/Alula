@@ -599,7 +599,7 @@ impl App {
             return Target::OutlineDivider;
         }
         if self.on_agent_button(x, y) {
-            return Target::Panel(Hover::None);
+            return Target::Panel(Hover::Agent(crate::app::agent::AgentHover::Button));
         }
         // 提交视图中工作树与储藏区域的上沿分隔线，先于标题行和相邻列表判定。
         if let Some(drawer) = self.commit_drawer_divider_at(x, y) {
