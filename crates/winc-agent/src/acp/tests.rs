@@ -1369,3 +1369,79 @@ fn other_settings_neither_drop_nor_start_full_auto() {
     assert!(asks(&mut s));
     assert_eq!(s.options.current.mode.as_deref(), Some("accept-edits"));
 }
+
+#[test]
+fn the_last_model_and_effort_picked_win_while_a_switch_is_pending() {
+    let options = |id: u32, model: &str, effort: &str| {
+        format!(
+            r#"{{"id":{id},"result":{{"sessionId":"s","configOptions":[{{"id":"model","type":"select","currentValue":"{model}","options":[{{"value":"a"}},{{"value":"b"}}]}},{{"id":"thought_level","type":"select","currentValue":"{effort}","options":[{{"value":"low"}},{{"value":"high"}}]}}]}}}}"#
+        )
+    };
+    let model = |v: &str| Settings {
+        model: Some(v.into()),
+        ..Settings::default()
+    };
+    let effort = |v: &str| Settings {
+        effort: Some(v.into()),
+        ..Settings::default()
+    };
+    let start = || {
+        let mut s = opening(None);
+        s.handle(&options(2, "a", "low"));
+        s
+    };
+    let mut s = start();
+    assert_eq!(s.configure(&model("b")).len(), 1);
+    // 菜单上还勾着 a，也要发。
+    let back = s.configure(&model("a"));
+    assert!(back.len() == 1 && back[0].contains(r#""value":"a""#));
+    assert!(s.configure(&model("a")).is_empty(), "已经在等同一个");
+    // 思考强度各算各的。
+    assert_eq!(s.configure(&effort("high")).len(), 1);
+    assert_eq!(s.configure(&effort("low")).len(), 1);
+    s.handle(&options(3, "b", "low"));
+    assert!(s.configure(&model("a")).is_empty(), "后一次还没答复");
+    s.handle(&options(4, "a", "low"));
+    assert_eq!(s.options.current.model.as_deref(), Some("a"));
+    assert!(s.configure(&model("a")).is_empty(), "都答复了，照常比较");
+    s.handle(&options(5, "a", "high"));
+    s.handle(&options(6, "a", "low"));
+    assert_eq!(s.configure(&effort("high")).len(), 1);
+
+    // 没换成：可以再选一次。
+    let mut s = start();
+    s.configure(&model("b"));
+    s.handle(r#"{"id":3,"error":{"code":-32603,"message":"boom"}}"#);
+    assert_eq!(s.configure(&model("b")).len(), 1);
+}
+
+#[test]
+fn a_plan_that_asks_for_feedback_is_a_proposal_not_a_file_change() {
+    let write = |asks: bool, status: &str| {
+        format!(
+            r##"{{"sessionUpdate":"tool_call_update","toolCallId":"w","title":"File plan.md","status":"{status}","rawInput":{{"ArtifactMetadata":{{"RequestFeedback":{asks}}},"Content":"# 计划"}},"content":[{{"type":"diff","path":"/tmp/plan.md","oldText":"","newText":"# 计划\n"}}]}}"##
+        )
+    };
+    let is_plan =
+        |e: &Event| matches!(e, Event::Proposal { text, done: true, .. } if text == "# 计划");
+    let is_files = |e: &Event| matches!(e, Event::Files(_));
+    let mut s = talking();
+    assert!(
+        !update(&mut s, &write(true, "in_progress"))
+            .iter()
+            .any(is_plan),
+        "还没写完"
+    );
+    let events = update(&mut s, &write(true, "completed"));
+    assert!(
+        events.iter().any(is_plan) && !events.iter().any(is_files),
+        "{events:?}"
+    );
+    let events = update(&mut s, &write(false, "completed"));
+    assert!(
+        !events.iter().any(is_plan) && events.iter().any(is_files),
+        "{events:?}"
+    );
+    let events = update(&mut s, &write(true, "failed"));
+    assert!(!events.iter().any(is_plan));
+}

@@ -87,6 +87,7 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
     let more = [
         MoreAction::Rename,
         MoreAction::Export,
+        MoreAction::Review,
         MoreAction::Carry(Backend::Claude),
         MoreAction::CarrySummary(Backend::Claude),
         MoreAction::Carry(Backend::Codex),
@@ -304,4 +305,43 @@ fn picking_the_old_mode_again_cancels_a_pending_full_auto() {
         }
     }
     assert_eq!(modes, ["default", "accept-edits", "default"]);
+}
+
+#[test]
+fn a_finished_plan_offers_to_start_or_revise() {
+    for dark in [false, true] {
+        let mut app = blank_app(dark);
+        app.agent.chat.saved_loaded = true;
+        app.agent.chat.backend = Backend::Antigravity;
+        app.show_agent_chat_tab();
+        app.agent.view.input.set_text("草稿");
+        for event in [
+            Event::TurnStarted,
+            Event::Proposal {
+                id: "w".into(),
+                text: "## 计划\n\n把第 2 行改成 `TWO`".into(),
+                done: true,
+            },
+            Event::Text("可以开始吗？".into()),
+        ] {
+            app.agent_chat_event(event);
+        }
+        app.relayout();
+        assert!(
+            app.agent_hit_rect(ChatHit::ExecutePlan).is_none(),
+            "还没说完"
+        );
+        app.agent_chat_event(Event::TurnDone {
+            status: "completed".into(),
+            error: None,
+        });
+        shoot_if_asked(&mut app, ["agy-plan", "agy-plan-dark"][usize::from(dark)]);
+        assert!(app.agent_hit_rect(ChatHit::ExecutePlan).is_some());
+        app.press_agent_chat(ChatHit::RevisePlan);
+        assert_eq!(app.agent.view.input.text(), "草稿");
+        assert!(app.agent.chat.can_use_proposal(), "还没写意见，卡片留着");
+        // 不碰 Codex 的权限设置。
+        let codex = app.agent.chat.settings.get(&Backend::Codex);
+        assert!(codex.is_none_or(|s| s.mode.is_none()));
+    }
 }

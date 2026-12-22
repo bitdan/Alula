@@ -16,7 +16,7 @@ pub(crate) enum MoreAction {
     Rename,
     /// 在编辑器里打开整段对话。
     Export,
-    /// Codex 审查未提交的更改。
+    /// 审查未提交的更改。
     Review,
     /// 压缩上下文。
     Compact,
@@ -104,13 +104,14 @@ impl Session {
         }
         let idle = !self.busy();
         if self.backend.supports(Capability::Review) && idle && self.session.is_some() {
-            out.extend([MoreAction::Review, MoreAction::Compact]);
-        } else if self.backend.supports(Capability::Compact)
-            && !self.backend.supports(Capability::Review)
-            && self.can_compact()
-            && self.known_session().is_some()
-        {
-            // 审查在 Claude 里是斜杠命令。
+            out.push(MoreAction::Review);
+        }
+        let compact = if self.backend == Backend::Codex {
+            idle && self.session.is_some()
+        } else {
+            self.can_compact() && self.known_session().is_some()
+        };
+        if self.backend.supports(Capability::Compact) && compact {
             out.push(MoreAction::Compact);
         }
         // 正在后台读这段会话时不再提供切换。
@@ -143,6 +144,7 @@ impl Session {
     /// 「⋯」菜单的各项。
     pub(crate) fn more_items(&self) -> Vec<MenuItem> {
         let mut carried = false;
+        let mut reviewed = false;
         let pinned = (self.record_id()).and_then(|id| saved::pinned(self.backend, id));
         (self.more_actions().into_iter())
             .map(|action| {
@@ -205,7 +207,8 @@ impl Session {
                 // 分组：审查、压缩一组；换 Agent、复制命令一组。
                 let first_carry = matches!(action, MoreAction::Carry(_)) && !carried;
                 carried |= first_carry;
-                let separate_compact = !self.backend.supports(Capability::Review);
+                let separate_compact =
+                    !std::mem::replace(&mut reviewed, action == MoreAction::Review);
                 item.separator = first_carry
                     || matches!(action, MoreAction::Review | MoreAction::Delete)
                     || (separate_compact && action == MoreAction::Compact);
@@ -239,11 +242,7 @@ impl App {
             MoreAction::Rename => self.ask_rename_task(chat.id),
             MoreAction::Export => self.export_agent_chat(),
             MoreAction::Compact => self.compact_agent_chat(),
-            MoreAction::Review if !chat.busy() => {
-                if let Some(session) = &chat.chat {
-                    session.review();
-                }
-            }
+            MoreAction::Review if !chat.busy() => self.review_agent_changes(),
             MoreAction::Carry(to) => self.carry_agent_chat(to),
             MoreAction::CarrySummary(to) => self.summarize_agent_chat(to),
             MoreAction::Delete => {
@@ -265,6 +264,27 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// 审查未提交的更改：Codex 有内置的，其余两家没有，发一条写好的提问。
+    fn review_agent_changes(&mut self) {
+        let chat = &self.agent.chat;
+        if chat.backend == Backend::Codex {
+            if let Some(session) = &chat.chat {
+                session.review();
+            }
+            return;
+        }
+        if chat.chat.is_none() && !self.start_agent_chat(None) {
+            return;
+        }
+        // 输入框里的草稿和附件留着。
+        let text = t!("agent-chat-review-prompt").to_owned();
+        let input = vec![winc_agent::chat::Input::Text(text.clone())];
+        self.agent.chat.flow.question(text, input);
+        self.agent.view.follow = true;
+        self.flush_agent_queue();
+        self.request_redraw();
     }
 
     /// 把当前会话换到 `to` 继续：写成 `to` 的新会话，切过去续上它。Antigravity 的来源要启动
@@ -471,6 +491,7 @@ mod tests {
         assert_eq!(
             chat.more_actions(),
             [
+                MoreAction::Review,
                 MoreAction::Carry(Backend::Claude),
                 MoreAction::CarrySummary(Backend::Claude),
                 MoreAction::Carry(Backend::Codex),
@@ -491,7 +512,12 @@ mod tests {
         });
         assert_eq!(
             chat.more_actions(),
-            [MoreAction::Fork, MoreAction::Pin, MoreAction::Delete]
+            [
+                MoreAction::Review,
+                MoreAction::Fork,
+                MoreAction::Pin,
+                MoreAction::Delete
+            ]
         );
         chat.carrying = None;
         assert!(
@@ -524,6 +550,7 @@ mod tests {
                 MoreAction::Lead,
                 MoreAction::Rename,
                 MoreAction::Export,
+                MoreAction::Review,
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CarrySummary(Backend::Codex),
@@ -533,6 +560,9 @@ mod tests {
                 MoreAction::Delete
             ]
         );
+        // 审查和压缩是一组，线画在审查上面。
+        let lines: Vec<_> = chat.more_items().iter().map(|i| i.separator).collect();
+        assert_eq!(lines[3..6], [true, false, true]);
         chat.backend = Backend::Codex;
         assert_eq!(
             chat.more_actions(),
@@ -577,6 +607,7 @@ mod tests {
             ]
         );
         assert_eq!(chat.more_items()[4].detail, "claude --resume old");
+        assert!(chat.more_items()[1].separator, "没有审查时线画在压缩上面");
         chat.session = Some("new".into());
         assert_eq!(chat.known_session(), Some("new"));
     }

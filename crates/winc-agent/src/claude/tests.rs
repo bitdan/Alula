@@ -436,3 +436,163 @@ fn ask_user_question_hands_the_answers_back_in_the_input() {
     let reply = s.answer(&Json::String("q2".into()), None);
     assert!(reply[0].contains(r#""behavior":"deny""#), "{}", reply[0]);
 }
+
+/// 追加一段，返回它的编号。
+fn steered(s: &mut Session, text: &str) -> String {
+    let line = Json::parse(&s.steer(&[Input::Text(text.into())]).unwrap()).unwrap();
+    assert_eq!(field(&line, "type"), "user");
+    field(&line, "uuid").to_owned()
+}
+
+const DONE: &str = r#"{"type":"result","subtype":"success","is_error":false}"#;
+
+fn turn_done(status: &str) -> Event {
+    Event::TurnDone {
+        status: status.into(),
+        error: None,
+    }
+}
+
+#[test]
+fn an_addition_joins_the_turn_or_starts_the_next_one() {
+    let mut s = session();
+    assert!(s.steer(&[Input::Text("早了".into())]).is_none());
+    s.ask(vec![Input::Text("问".into())]);
+    let first = steered(&mut s, "一");
+    let second = steered(&mut s, "二");
+    assert_ne!(first, second);
+    s.handle(&format!(
+        r#"{{"type":"command_lifecycle","command_uuid":"{first}","state":"queued"}}"#
+    ));
+    assert_eq!(s.steers.len(), 2, "只是排上了");
+    s.handle(&format!(
+        r#"{{"type":"user","uuid":"{first}","isReplay":true,"message":{{"role":"user","content":[{{"type":"text","text":"一"}}]}}}}"#
+    ));
+    // 第二段没赶上：这一轮结束，Claude 自己接着答。
+    let end = s.handle(DONE).events;
+    assert!(
+        end.ends_with(&[turn_done("completed"), Event::TurnStarted]),
+        "{end:?}"
+    );
+    assert!(s.busy());
+    s.handle(&format!(
+        r#"{{"type":"command_lifecycle","command_uuid":"{second}","state":"started"}}"#
+    ));
+    assert!(s.handle(DONE).events.ends_with(&[turn_done("completed")]));
+    assert!(!s.busy());
+    assert!(s.steer(&[Input::Text("晚了".into())]).is_none());
+}
+
+#[test]
+fn stopping_takes_back_what_was_not_read_yet() {
+    let stopped = r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#;
+    let mut s = session();
+    s.ask(vec![Input::Text("问".into())]);
+    let first = steered(&mut s, "一");
+    let second = steered(&mut s, "二");
+    let lines = s.interrupt();
+    assert_eq!(lines.len(), 3);
+    assert!(
+        lines[0].contains(&second) && lines[1].contains(&first),
+        "从后往前撤"
+    );
+    assert!(lines[2].contains(r#""subtype":"interrupt""#));
+    assert!(s.steer(&[Input::Text("三".into())]).is_none());
+    let answer = |id: &str, cancelled: bool| {
+        format!(
+            r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"winc-withdraw-{id}","response":{{"cancelled":{cancelled}}}}}}}"#
+        )
+    };
+    s.handle(&format!(
+        r#"{{"type":"command_lifecycle","command_uuid":"{second}","state":"cancelled"}}"#
+    ));
+    let back = s.handle(&answer(&second, true)).events;
+    assert!(
+        matches!(&back[..], [Event::InputRejected { input, .. }] if *input == [Input::Text("二".into())]),
+        "{back:?}"
+    );
+    assert!(
+        s.handle(&answer(&first, false)).events.is_empty(),
+        "已经读到了"
+    );
+    assert_eq!(s.handle(stopped).events, [turn_done("interrupted")]);
+    assert!(!s.busy());
+
+    // 旧版本撤不回：打断后它会接着答，也还能再打断。
+    s.ask(vec![Input::Text("问".into())]);
+    let id = steered(&mut s, "一");
+    s.interrupt();
+    let refused = s.handle(&format!(
+        r#"{{"type":"control_response","response":{{"subtype":"error","request_id":"winc-withdraw-{id}","error":"unknown"}}}}"#
+    ));
+    assert!(refused.events.is_empty());
+    assert_eq!(
+        s.handle(stopped).events,
+        [turn_done("interrupted"), Event::TurnStarted]
+    );
+    assert!(s.busy() && !s.interrupt().is_empty());
+}
+
+#[test]
+#[ignore = "需要本机的 claude，会用少量额度"]
+fn claude_reads_additions_and_gives_them_back_when_stopped() {
+    use crate::chat::{Backend, Chat};
+    use std::time::{Duration, Instant};
+
+    let settings = Settings {
+        model: Some("haiku".into()),
+        ..Default::default()
+    };
+    let dir = std::env::temp_dir();
+    let chat = Chat::start(Backend::Claude, &dir, &settings, None, None, || {}).unwrap();
+    let say = |text: &str| vec![Input::Text(text.into())];
+    let end = Instant::now() + Duration::from_secs(55);
+    // 收到 `until` 为止，返回说过的话和各事件。
+    let wait = |until: &dyn Fn(&Event) -> bool| {
+        let (mut said, mut seen) = (String::new(), Vec::new());
+        loop {
+            assert!(Instant::now() < end, "{seen:?}");
+            std::thread::sleep(Duration::from_millis(30));
+            for event in std::iter::from_fn(|| chat.try_recv()) {
+                if let Event::Text(text) = &event {
+                    said.push_str(text);
+                }
+                let last = until(&event) && !chat.busy();
+                seen.push(event);
+                if last {
+                    return (said, seen);
+                }
+            }
+        }
+    };
+    let ended = |e: &Event| matches!(e, Event::TurnDone { .. });
+    let begun = |chat: &Chat| {
+        while !std::iter::from_fn(|| chat.try_recv()).any(|e| matches!(e, Event::Text(_))) {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
+    // 连着追加两段，两段都要答到，而且最后能停下来。
+    assert!(chat.ask(say(
+        "Write an 80-word paragraph about rivers. Use no tools."
+    )));
+    begun(&chat);
+    assert!(chat.steer(&say("Now reply with just the word PINEAPPLE.")));
+    assert!(chat.steer(&say("Also reply with just the word WALNUT.")));
+    let (said, seen) = wait(&ended);
+    assert!(
+        said.contains("PINEAPPLE") && said.contains("WALNUT"),
+        "{seen:?}"
+    );
+    // 打断：没读到的退回来。
+    assert!(chat.ask(say("Write a 400-word essay about mountains. Use no tools.")));
+    begun(&chat);
+    assert!(chat.steer(&say("Reply with the word CHERRY.")));
+    chat.interrupt();
+    let (_, seen) = wait(&ended);
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, Event::InputRejected { .. })),
+        "{seen:?}"
+    );
+}

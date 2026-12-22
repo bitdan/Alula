@@ -51,7 +51,7 @@ fn choice_text(choice: &Choice) -> (String, String) {
 }
 
 impl Session {
-    pub(super) fn dynamic_options(&self) -> bool {
+    pub(crate) fn dynamic_options(&self) -> bool {
         self.backend.supports(Capability::SessionOptions)
     }
 
@@ -168,16 +168,13 @@ impl Session {
     }
 
     pub(super) fn pick_session_option(&mut self, kind: MenuKind, index: usize) -> bool {
-        let Some((choices, current)) = self.choices(kind) else {
+        let Some((choices, _)) = self.choices(kind) else {
             return false;
         };
         let Some(choice) = choices.get(index) else {
             return true;
         };
-        // 菜单上的模式要等 Agent 确认才变，是不是同一个由协议层判断。
-        if kind != MenuKind::Mode && current == Some(choice.value.as_str()) {
-            return true;
-        }
+        // 菜单上勾着的要等 Agent 确认才变，是不是同一个由协议层判断。
         let value = Some(choice.value.clone());
         let mut settings = Settings::default();
         match kind {

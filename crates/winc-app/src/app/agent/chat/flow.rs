@@ -1,6 +1,6 @@
 //! 计划正文、继续补充与排队发送。
 
-use winc_agent::chat::{Backend, Input};
+use winc_agent::chat::{Backend, Input, Settings};
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
@@ -369,12 +369,27 @@ impl App {
         if !self.agent.chat.can_use_proposal() {
             return;
         }
-        let mode = if execute { "auto" } else { "plan" };
         let chat = &mut self.agent.chat;
         chat.own_mode = None;
-        chat.settings.entry(Backend::Codex).or_default().mode = Some(mode.into());
-        if let Some(session) = &chat.chat {
-            session.configure(&chat.settings());
+        if chat.dynamic_options() {
+            // 权限只在这次连接里有效，不记进设置。不在「计划」里写的计划，执行时权限照旧。
+            let mode = match (execute, chat.mode().as_deref()) {
+                (true, Some("plan")) => Some("default"),
+                (true, _) => None,
+                (false, _) => Some("plan"),
+            };
+            if let Some((session, mode)) = chat.chat.as_ref().zip(mode) {
+                session.configure(&Settings {
+                    mode: Some(mode.into()),
+                    ..Settings::default()
+                });
+            }
+        } else {
+            let mode = if execute { "auto" } else { "plan" };
+            chat.settings.entry(Backend::Codex).or_default().mode = Some(mode.into());
+            if let Some(session) = &chat.chat {
+                session.configure(&chat.settings());
+            }
         }
         self.save_agent_choices();
         self.set_focus(Focus::AgentInput);
@@ -446,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_queues_while_answering_but_cannot_steer() {
+    fn claude_can_queue_or_steer_while_answering() {
         let mut app = blank_app(false);
         app.agent.chat.saved_loaded = true;
         app.agent.chat.backend = Backend::Claude;
@@ -457,7 +472,7 @@ mod tests {
         shoot_if_asked(&mut app, "claude-queue");
         let hits: Vec<ChatHit> = app.agent.view.hits.iter().map(|(_, hit)| *hit).collect();
         assert!(hits.contains(&ChatHit::Queue), "{hits:?}");
-        assert!(!hits.contains(&ChatHit::Steer));
+        assert!(hits.contains(&ChatHit::Steer));
 
         app.agent
             .chat

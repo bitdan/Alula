@@ -18,7 +18,7 @@ pub enum Capability {
     Proposal,
     /// 模式菜单可显式恢复配置文件的设置。
     ConfiguredMode,
-    /// 内置审查。
+    /// 审查未提交的更改：Codex 有内置的，其余两家发一条提问。
     Review,
     /// 压缩上下文。
     Compact,
@@ -38,9 +38,12 @@ impl Backend {
         use Capability::*;
         match capability {
             HostTools => self == Self::Claude,
-            WaitForReady | Steer | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
+            Steer | Review => true,
+            WaitForReady | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
             // Claude 的 `claude rm` 保留对话，agy 的 ACP 没有删除，两家都只能从列表里移除。
-            Proposal | ConfiguredMode | Review | DeleteSession => self == Self::Codex,
+            ConfiguredMode | DeleteSession => self == Self::Codex,
+            // Claude 的计划停在轮次中间等批准，走审批卡片。
+            Proposal => matches!(self, Self::Codex | Self::Antigravity),
             Compact => true,
             CarryTarget => matches!(self, Self::Claude | Self::Codex),
             CarrySource => true,
