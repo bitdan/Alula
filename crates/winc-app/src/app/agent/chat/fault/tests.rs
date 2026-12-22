@@ -398,3 +398,42 @@ fn retrying_a_failed_compaction_never_sends_a_question() {
         assert!(chat.fault().unwrap().compacting);
     }
 }
+
+#[test]
+fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
+    let mut app = blank_app(true);
+    let chat = &mut app.agent.chat;
+    chat.backend = Backend::Codex;
+    chat.apply(Event::Ready {
+        model: "gpt".into(),
+    });
+    chat.apply(Event::Session("s1".into()));
+    chat.apply(Event::SignedOut);
+    chat.apply(Event::Models(Vec::new()));
+    let fault = chat.fault().unwrap();
+    let (title, advice) = chat.fault_text(fault);
+    assert_eq!(title, t!("agent-fault-signed-out", agent = "Codex"));
+    assert!(advice.contains("codex login"), "{advice}");
+    let shown = buttons(chat);
+    assert_eq!(
+        shown[..2],
+        [ChatHit::Login, ChatHit::Fault(FaultHit::Retry)]
+    );
+    assert!(chat.entries.is_empty(), "对话里不留记录");
+    // 重试是重新启动、再看一次，不会替用户发「继续」。
+    assert!(chat.fault_restarts() && !chat.prepare_retry());
+    assert!(chat.flow.waiting_for_test().is_empty());
+    app.agent.view.open = true;
+    shoot_if_asked(&mut app, "fault-signed-out");
+    // 照样能提问：真的失败了再按那次的错误说。
+    ask(&mut app.agent.chat, "改一下登录");
+    assert!(app.agent.chat.fault().is_none());
+}
+
+#[test]
+fn being_signed_out_does_not_hide_a_more_specific_error() {
+    let mut chat = asked(Backend::Codex);
+    fail(&mut chat, Some(Cause::Quota), CODEX_QUOTA);
+    chat.apply(Event::SignedOut);
+    assert_eq!(chat.fault().unwrap().cause, Some(Cause::Quota));
+}

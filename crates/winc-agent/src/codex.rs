@@ -34,6 +34,7 @@ use std::path::Path;
 
 use winc_config::Json;
 
+mod account;
 mod activity;
 mod approvals;
 mod elicitation;
@@ -61,6 +62,7 @@ enum Pending {
     Steer(Vec<Input>),
     Models,
     Skills,
+    Account,
     Sessions,
     Delete,
     Other,
@@ -236,6 +238,9 @@ impl Session {
             ),
             self.skills_request(&cwd_text),
         ]);
+        if !ephemeral {
+            out.push(self.account_request());
+        }
         out
     }
 
@@ -380,6 +385,10 @@ impl Session {
             return;
         };
         if let Some(error) = message.get("error") {
+            // 旧版本没有这个请求：不知道登录没有，不打扰。
+            if matches!(kind, Pending::Account) {
+                return;
+            }
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
             let cause = crate::failure::codex(error);
             let event = match kind {
@@ -414,6 +423,7 @@ impl Session {
                     out.events.push(Event::Commands(skills));
                 }
             }
+            Pending::Account if account::signed_out(result) => out.events.push(Event::SignedOut),
             Pending::Delete => out.events.push(Event::SessionDeleted),
             Pending::Models => {
                 let models = result.get("data").and_then(Json::as_array).unwrap_or(&[]);
@@ -576,7 +586,11 @@ impl Session {
                     .collect();
                 out.events.push(Event::Sessions(list));
             }
-            Pending::Initialize | Pending::Steer(_) | Pending::Compact | Pending::Other => {}
+            Pending::Initialize
+            | Pending::Steer(_)
+            | Pending::Compact
+            | Pending::Account
+            | Pending::Other => {}
         }
     }
 

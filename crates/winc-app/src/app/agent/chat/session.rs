@@ -382,6 +382,7 @@ impl Session {
             }
             Event::SessionTitle(title) => self.agent_title = Some(title),
             Event::AuthenticationRequired(input) => self.require_login(input),
+            Event::SignedOut => self.signed_out_fault(),
             Event::IncompatibleSession => self.protocol_failure(t!("agent-acp-incompatible")),
             Event::MessageTooLarge => self.protocol_failure(t!("agent-acp-too-large")),
             Event::Ready { model } => {

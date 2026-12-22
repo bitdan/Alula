@@ -531,6 +531,8 @@ pub enum Event {
     SessionOptions(Box<SessionOptions>),
     /// 需要在外部完成身份验证。若提问被拒绝，保留输入供重试。
     AuthenticationRequired(Option<Vec<Input>>),
+    /// 还没登录，提问多半会失败；会话照样建立了。区别于 [`Event::AuthenticationRequired`]。
+    SignedOut,
     /// 服务端提供的会话标题。
     SessionTitle(String),
     /// 握手版本不兼容或不支持加载指定会话。
