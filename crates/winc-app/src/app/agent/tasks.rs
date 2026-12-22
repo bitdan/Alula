@@ -15,6 +15,7 @@ use winc_i18n::t;
 
 use super::chat::{EntryKind, Record, Session, approval_text};
 use super::hub::AgentHub;
+use crate::app::agent::{AgentFocus, AgentHover, AgentNotice};
 use crate::app::lifecycle::notice::NoticeKind;
 use crate::app::{App, Focus, Hover, NoticeAction};
 use crate::winc::WindowKey;
@@ -481,7 +482,7 @@ impl App {
     /// 打开「会话」视图，焦点放进搜索框。
     pub(in crate::app::agent) fn find_agent_sessions(&mut self) {
         self.show_agent_tasks();
-        self.set_focus(Focus::SessionSearch);
+        self.set_focus(Focus::Agent(AgentFocus::Sessions));
         self.agent.tasks.search.select_all();
         self.request_redraw();
     }
@@ -491,8 +492,8 @@ impl App {
         if !self.agent_tasks_shown() || !self.agent.tasks.area.is_some_and(|a| a.contains(x, y)) {
             return false;
         }
-        if self.field_at(x, y) == Some(Focus::SessionSearch) {
-            self.set_focus(Focus::SessionSearch);
+        if self.field_at(x, y) == Some(Focus::Agent(AgentFocus::Sessions)) {
+            self.set_focus(Focus::Agent(AgentFocus::Sessions));
             self.click_field(x, y);
             self.request_redraw();
             return true;
@@ -525,7 +526,7 @@ impl App {
             Line::Saved(saved) => self.open_saved_session(&saved.record),
             Line::Archived(..) => {
                 self.agent.tasks.page = Page::Archived;
-                self.set_focus(Focus::SessionSearch);
+                self.set_focus(Focus::Agent(AgentFocus::Sessions));
                 self.session_search_changed();
             }
             Line::Back(_) => {
@@ -560,7 +561,7 @@ impl App {
             TaskHit::Line(line) => line.elsewhere().is_some(),
             _ => false,
         });
-        Some(tip.map_or(Hover::None, Hover::AgentElsewhere))
+        Some(tip.map_or(Hover::None, |at| Hover::Agent(AgentHover::Elsewhere(at))))
     }
 
     /// 命令行入口和跨窗口会话的提示。
@@ -816,7 +817,7 @@ impl App {
         if watching && self.window.focused {
             return;
         }
-        self.notify_with(kind, text, NoticeAction::AgentShow(id));
+        self.notify_with(kind, text, NoticeAction::Agent(AgentNotice::Show(id)));
         if !self.window.focused
             && let Some(window) = &self.window.handle
         {

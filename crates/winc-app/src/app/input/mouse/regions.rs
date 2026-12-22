@@ -19,13 +19,8 @@ impl App {
         }
 
         let spilled = self.in_commit_overflow(x, y) || self.in_result_overflow(x, y);
-        // 竖向图标栏在侧栏卡片左边：它上面的视图切换也在这里处理；底部的终端、Git 面板开关
-        // 记在状态栏的命中里，交给后面处理。
-        let on_bar = self
-            .activity_bar_rect()
-            .is_some_and(|bar| bar.contains(x, y))
-            && hit(&self.sidebar_tabs(), x, y).is_some();
-        if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled || on_bar) {
+        let spilled = spilled || self.on_activity_tabs(x, y);
+        if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled) {
             return None;
         }
 
@@ -518,13 +513,8 @@ impl App {
         }
 
         let spilled = self.in_commit_overflow(x, y) || self.in_result_overflow(x, y);
-        // 竖向图标栏在侧栏卡片左边：它上面的视图切换也在这里处理；底部的终端、Git 面板开关
-        // 记在状态栏的命中里，交给后面处理。
-        let on_bar = self
-            .activity_bar_rect()
-            .is_some_and(|bar| bar.contains(x, y))
-            && hit(&self.sidebar_tabs(), x, y).is_some();
-        if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled || on_bar) {
+        let spilled = spilled || self.on_activity_tabs(x, y);
+        if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled) {
             return false;
         }
 
@@ -653,21 +643,7 @@ impl App {
                 self.commit_shown() && self.commit_compose_shown(),
                 &self.git.commit.message,
             ),
-            (
-                Focus::AgentInput,
-                self.agent_chat_shown(),
-                &self.agent.view.input,
-            ),
-            (
-                Focus::SessionSearch,
-                self.agent_tasks_shown(),
-                &self.agent.tasks.search,
-            ),
         ];
-        let agent_find = (self.agent.view.find.as_ref())
-            .map(|f| (Focus::AgentFind, self.agent_chat_shown(), &f.field));
-        let review = (self.agent.review.input.as_ref())
-            .map(|input| (Focus::ReviewInput, self.review_input_shown(), &input.field));
 
         visible
             .into_iter()
@@ -677,8 +653,7 @@ impl App {
             .chain(terminal_find)
             .chain(tree_filter)
             .chain(panel)
-            .chain(agent_find)
-            .chain(review)
+            .chain(self.agent_fields())
             .find(|(_, shown, f)| *shown && f.view.area.contains(x, y))
             .map(|(focus, ..)| focus)
     }

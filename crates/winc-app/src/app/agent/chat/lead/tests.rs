@@ -1,6 +1,7 @@
 use super::super::{ChatHit, EntryKind, MenuKind};
 use super::*;
 use crate::app::UserEvent;
+use crate::app::agent::AgentEvent;
 use crate::app::agent::tasks::{Line, Overview, Step, TaskAction, TaskCommand, TaskState};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
@@ -2619,10 +2620,10 @@ fn markerless_sidebar_confirmation_live_event_and_stale_consents() {
                 .unwrap(),
         )
     };
-    app.handle_event(UserEvent::AgentMarkerlessIntegrate(
+    app.handle_event(UserEvent::Agent(AgentEvent::MarkerlessIntegrate(
         AgentIntegrateTarget::Live(id),
         consent.clone(),
-    ));
+    )));
     let queued = app
         .link
         .shared
@@ -2794,10 +2795,10 @@ fn markerless_saved_record_is_confirmed_once() {
         assert_eq!(hub.integrations.len(), 1);
         assert_eq!(hub.integrations[0].consent.as_ref(), Some(&consent));
     }
-    app.handle_event(UserEvent::AgentMarkerlessIntegrate(
+    app.handle_event(UserEvent::Agent(AgentEvent::MarkerlessIntegrate(
         AgentIntegrateTarget::Saved(target.clone()),
         consent.clone(),
-    ));
+    )));
     {
         let hub = app.link.shared.agents.borrow();
         assert_eq!(hub.parked().count(), 1);

@@ -11,6 +11,7 @@ use winc_agent::chat::{Backend, Capability};
 use winc_i18n::t;
 
 use super::TaskState;
+use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::{Restore, Session, saved};
 use crate::app::agent::hub::AgentHub;
 use crate::app::lifecycle::alert::AlertButton;
@@ -165,7 +166,10 @@ impl App {
             None,
             move |i, _| {
                 let forever = choices.get(i).copied().flatten()?;
-                Some(UserEvent::AgentDelete(Box::new(target.clone()), forever))
+                Some(UserEvent::Agent(AgentEvent::Delete(
+                    Box::new(target.clone()),
+                    forever,
+                )))
             },
         );
     }
@@ -218,7 +222,9 @@ impl App {
         winc_editor::background::spawn_blocking(move || {
             let result = winc_agent::sessions::delete(backend, &id, program.as_deref())
                 .map_err(|e| delete_error(backend, &e));
-            let _ = proxy.send_event(UserEvent::AgentSessionDeleted(backend, id, result));
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionDeleted(
+                backend, id, result,
+            )));
         });
     }
 }

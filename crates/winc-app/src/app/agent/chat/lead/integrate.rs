@@ -1,5 +1,6 @@
 //! 并入由执行者持有。调用撤回后，已经开始的写入仍要收尾。
 use super::*;
+use crate::app::agent::AgentEvent;
 use crate::app::{
     AlertButton, NoticeKind, UserEvent,
     agent::tasks::TaskCommand,
@@ -302,8 +303,12 @@ impl App {
             ],
             None,
             move |i, _| {
-                (i == 1)
-                    .then(|| UserEvent::AgentMarkerlessIntegrate(target.clone(), consent.clone()))
+                (i == 1).then(|| {
+                    UserEvent::Agent(AgentEvent::MarkerlessIntegrate(
+                        target.clone(),
+                        consent.clone(),
+                    ))
+                })
             },
         );
         if !shown {
@@ -441,7 +446,7 @@ impl Windows {
     ) -> mpsc::Receiver<T> {
         let (tx, rx) = mpsc::channel();
         self.jobs.push(Box::new(move |app| {
-            app.spawn_git(UserEvent::AgentSession(id), move |git| {
+            app.spawn_git(UserEvent::Agent(AgentEvent::Session(id)), move |git| {
                 let _ = tx.send(f(git.map_err(|e| crate::app::git::unusable(&e))));
             })
         }));

@@ -33,6 +33,8 @@ const DROP_EDGE: f32 = 96.0;
 /// 面板标签栏上的一个辅助标签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AuxTab {
+    /// Agent 聊天，见 `crate::app::agent::chat`。
+    Agent,
     /// 大纲。
     Outline,
     /// 调试面板。
@@ -41,8 +43,6 @@ pub(crate) enum AuxTab {
     Problems,
     /// 结果标签，见 [`ResultTab`]。
     Result(ResultTab),
-    /// Agent 聊天，见 `crate::app::agent::chat`。
-    Agent,
 }
 
 impl App {
@@ -63,11 +63,11 @@ impl App {
     /// 辅助标签 `tab` 是否在右侧的辅助栏。
     pub(crate) fn aux_tab_right(&self, tab: AuxTab) -> bool {
         match tab {
+            AuxTab::Agent => self.agent.view.right,
             AuxTab::Outline => self.config.outline_position == Some(OutlinePosition::Right),
             AuxTab::Debug => (self.debug.panel.right).unwrap_or_else(|| self.terminal_right()),
             AuxTab::Problems => (self.lsp.panel.right).unwrap_or_else(|| self.terminal_right()),
             AuxTab::Result(tab) => self.result_tab_right(tab),
-            AuxTab::Agent => self.agent.view.right,
         }
     }
 
@@ -84,15 +84,14 @@ impl App {
     pub(crate) fn aux_tabs_in(&self, dock: Dock) -> Vec<AuxTab> {
         let outline = self.outline_docked().then_some(AuxTab::Outline);
         let results = self.result_tabs().into_iter().map(AuxTab::Result);
-        let agent = self.agent.view.open.then_some(AuxTab::Agent);
+        let results = results.chain(self.agent.view.open.then_some(AuxTab::Agent));
         let debug = self.debug_tab_open().then_some(AuxTab::Debug);
         let problems = self.problems_tab_open().then_some(AuxTab::Problems);
         (outline
             .into_iter()
             .chain(debug)
             .chain(problems)
-            .chain(results)
-            .chain(agent))
+            .chain(results))
         .filter(|&tab| self.aux_tab_dock(tab) == dock)
         .collect()
     }
@@ -115,9 +114,10 @@ impl App {
     pub(crate) fn shown_aux_tab_in(&self, dock: Dock) -> Option<AuxTab> {
         let outline = AuxTab::Outline;
         let result = AuxTab::Result(self.search_dialog.pinned);
-        if self.agent_chat_shown() && self.aux_tab_dock(AuxTab::Agent) == dock {
-            Some(AuxTab::Agent)
-        } else if self.outline_tab_shown() && self.aux_tab_dock(outline) == dock {
+        if let Some(tab) = self.shown_agent_tab_in(dock) {
+            return Some(tab);
+        }
+        if self.outline_tab_shown() && self.aux_tab_dock(outline) == dock {
             Some(outline)
         } else if self.docked_search_shown() && self.aux_tab_dock(result) == dock {
             Some(result)
@@ -145,11 +145,11 @@ impl App {
     /// 面板 `dock` 改为显示终端：其中的辅助标签不再显示。
     pub(in crate::app) fn hide_aux_tab(&mut self, dock: Dock) {
         match self.shown_aux_tab_in(dock) {
+            Some(AuxTab::Agent) => self.agent.view.in_panel = false,
             Some(AuxTab::Outline) => self.panels.outline.in_panel = false,
             Some(AuxTab::Debug) => self.debug.panel.in_panel = false,
             Some(AuxTab::Problems) => self.lsp.panel.in_panel = false,
             Some(AuxTab::Result(_)) => self.search_dialog.in_panel = false,
-            Some(AuxTab::Agent) => self.agent.view.in_panel = false,
             None => {}
         }
     }
@@ -186,6 +186,7 @@ impl App {
     /// 显示辅助标签 `tab`。
     pub(in crate::app) fn show_aux_tab(&mut self, tab: AuxTab) {
         match tab {
+            AuxTab::Agent => self.show_agent_chat_tab(),
             AuxTab::Outline => self.show_outline_tab(),
             AuxTab::Debug => self.show_debug_tab(),
             AuxTab::Problems => self.show_problems_tab(),
@@ -194,7 +195,6 @@ impl App {
                 self.yield_aux_panel(self.aux_tab_dock(tab));
                 self.show_result_tab(result);
             }
-            AuxTab::Agent => self.show_agent_chat_tab(),
         }
     }
 
@@ -223,14 +223,14 @@ impl App {
 
     /// 面板 `dock` 中的大纲、调试面板和问题面板换下来，让给结果标签。
     pub(in crate::app) fn yield_aux_panel(&mut self, dock: Dock) {
+        if self.aux_tab_dock(AuxTab::Agent) == dock {
+            self.agent.view.in_panel = false;
+        }
         if self.aux_tab_dock(AuxTab::Outline) == dock {
             self.panels.outline.in_panel = false;
         }
         if self.aux_tab_dock(AuxTab::Debug) == dock {
             self.debug.panel.in_panel = false;
-        }
-        if self.aux_tab_dock(AuxTab::Agent) == dock {
-            self.agent.view.in_panel = false;
         }
         if self.aux_tab_dock(AuxTab::Problems) == dock {
             self.lsp.panel.in_panel = false;
@@ -240,11 +240,11 @@ impl App {
     /// 关闭辅助标签 `tab`：大纲放回文件树下方，其他标签关掉。
     pub(in crate::app) fn close_aux_tab(&mut self, tab: AuxTab) {
         match tab {
+            AuxTab::Agent => self.close_agent_chat_tab(),
             AuxTab::Outline => self.set_outline_position(OutlinePosition::Sidebar),
             AuxTab::Debug => self.close_debug_tab(),
             AuxTab::Problems => self.close_problems_tab(),
             AuxTab::Result(tab) => self.close_result_tab(tab),
-            AuxTab::Agent => self.close_agent_chat_tab(),
         }
     }
 
@@ -285,6 +285,7 @@ impl App {
         let old = self.aux_tab_dock(tab);
         let shown = self.shown_aux_tab_in(old) == Some(tab);
         match tab {
+            AuxTab::Agent => self.agent.view.right = right,
             AuxTab::Outline => {
                 let position = if right {
                     OutlinePosition::Right
@@ -301,7 +302,6 @@ impl App {
                 sides.retain(|(t, _)| *t != result);
                 sides.push((result, right));
             }
-            AuxTab::Agent => self.agent.view.right = right,
         }
         if shown {
             self.show_aux_tab(tab);
@@ -332,7 +332,7 @@ impl App {
         // 焦点所在的辅助标签已不再显示时交还编辑区。
         let left = match self.focus {
             Focus::Outline => self.outline_docked() && !self.outline_tab_shown(),
-            Focus::AgentInput | Focus::AgentFind => !self.agent_chat_shown(),
+            Focus::Agent(focus) => focus.in_chat() && !self.agent_chat_shown(),
             Focus::Debug => !self.debug_tab_shown() && !self.problems_tab_shown(),
             _ => self.focus_in_docked_search() && !self.docked_search_shown(),
         };

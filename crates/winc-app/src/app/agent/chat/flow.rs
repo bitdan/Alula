@@ -4,6 +4,7 @@ use winc_agent::chat::{Backend, Input, Settings};
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
+use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
 
 /// 入队时固定选区、路径和图片，发出时活动文档可能已经变了。
@@ -392,7 +393,7 @@ impl App {
             }
         }
         self.save_agent_choices();
-        self.set_focus(Focus::AgentInput);
+        self.set_focus(Focus::Agent(AgentFocus::Input));
         if !execute {
             self.flash(t!("agent-chat-revise-hint"));
             return;

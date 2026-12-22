@@ -104,6 +104,8 @@ pub enum Hover {
     Placeholder(PlaceholderAction),
     /// 开始页上的一个可点击项。
     Start(StartAction),
+    /// Agent 的部件（见 [`agent::AgentHover`]）。
+    Agent(agent::AgentHover),
     /// 文件树工具栏上的按钮。
     TreeTool(TreeTool),
     /// 文件树工具栏收起后的「⋯」按钮。
@@ -158,18 +160,11 @@ pub enum Hover {
     Blame(usize),
     /// 行尾当前行追溯标注，参数为行序号（从 0 起）。
     InlineBlame(usize),
-    /// Agent 聊天面板上的按钮（有提示的那些，见 `agent::chat::tips`）。
-    AgentChat(crate::app::agent::chat::ChatHit),
-    /// 「会话」视图里会在别的窗口打开的一行，参数是它在上一帧可点的地方里的序号。
-    AgentElsewhere(usize),
 }
 
 impl Hover {
     /// 是否为悬停足够久后会显示提示文字的按钮。
     pub fn has_tooltip(self) -> bool {
-        if let Hover::AgentChat(hit) = self {
-            return crate::app::agent::chat::has_tip(hit);
-        }
         matches!(
             self,
             Hover::TreeTool(_)
@@ -205,7 +200,7 @@ impl Hover {
                 )
                 | Hover::Commit(CommitTarget::Generate)
                 | Hover::SidebarButton
-                | Hover::AgentElsewhere(_)
+                | Hover::Agent(_)
                 | Hover::Tab(..)
                 | Hover::TabList
                 | Hover::Preview(_)

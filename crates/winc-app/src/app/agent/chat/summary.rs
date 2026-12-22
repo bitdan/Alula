@@ -17,6 +17,7 @@ use winc_i18n::t;
 use super::handoff::{PendingCarry, carry_read_error};
 use super::{Attachment, EntryKind, Restore, Session, Tool};
 use crate::app::agent::oneshot::{AskError, OneShot};
+use crate::app::agent::{AgentEvent, AgentFocus};
 use crate::app::{App, UserEvent};
 
 /// 写摘要最多等这么久：长对话加上思考可能要几分钟，用户随时能取消。
@@ -106,7 +107,7 @@ impl App {
                 })
             })();
             let done = Box::new((pending, written));
-            let _ = proxy.send_event(UserEvent::AgentCarrySummary(window, done));
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::CarrySummary(window, done)));
         });
     }
 
@@ -200,7 +201,7 @@ impl App {
         let text = format!("{text}\n\n---\n\n{typed}");
         view.attachments.remove(index);
         view.input.set_text(&text);
-        self.set_focus(crate::app::Focus::AgentInput);
+        self.set_focus(crate::app::Focus::Agent(AgentFocus::Input));
         self.request_redraw();
     }
 }

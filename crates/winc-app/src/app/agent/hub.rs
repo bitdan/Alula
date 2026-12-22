@@ -8,7 +8,7 @@
 //! 原来那段也停放到这里（见 `chat::switch`），按编号取回（[`AgentHub::take_id`]）。
 //!
 //! 停放期间照样收事件、记改动、发出排队的消息，只是没有界面。Agent 来了新事件时
-//! [`UserEvent::AgentSession`] 带着会话的编号，由 `crate::winc` 交给现在的主人。
+//! [`AgentEvent::Session`] 带着会话的编号，由 `crate::winc` 交给现在的主人。
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ use winc_i18n::t;
 
 use super::chat::lead::Consent;
 use super::chat::{Effect, Session};
+use crate::app::agent::AgentEvent;
 pub(crate) use crate::app::lifecycle::notice::NoticeKind;
 use crate::app::{App, CloseRequest, UserEvent};
 
@@ -368,7 +369,7 @@ impl App {
             &t!("agent-chat-quit-confirm", count = count),
             t!("agent-chat-quit-confirm-detail"),
             t!("cmd-quit"),
-            |ok| Some(UserEvent::AgentQuit(ok)),
+            |ok| Some(UserEvent::Agent(AgentEvent::Quit(ok))),
         );
         // 没有弹出时与取消相同（见 `App::confirm_terminal_quit`）。
         if shown {

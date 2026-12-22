@@ -12,6 +12,7 @@ use winc_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::CONTEXT_LIMIT;
+use crate::app::agent::AgentFocus;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, Focus};
 
@@ -106,7 +107,7 @@ impl App {
             self.agent.view.attachments.push(attachment);
         }
         if self.agent_chat_shown() {
-            self.set_focus(Focus::AgentInput);
+            self.set_focus(Focus::Agent(AgentFocus::Input));
         } else {
             self.open_agent_chat();
         }

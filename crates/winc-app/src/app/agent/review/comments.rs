@@ -13,6 +13,7 @@ use winc_editor::diff_view::{DiffView, LEFT, RIGHT};
 use winc_i18n::t;
 
 use super::{Purpose, Quote};
+use crate::app::agent::AgentEvent;
 use crate::app::lifecycle::closing::{CloseRequest, quit_abandoned};
 use crate::app::{App, UserEvent};
 
@@ -173,7 +174,7 @@ impl App {
             &t!("agent-comments-clear-confirm", count = count),
             "",
             t!("agent-comments-clear"),
-            |ok| Some(UserEvent::ReviewDiscard(ok)),
+            |ok| Some(UserEvent::Agent(AgentEvent::ReviewDiscard(ok))),
         );
     }
 
@@ -192,7 +193,7 @@ impl App {
             &t!("agent-comments-close-confirm", count = count),
             t!("agent-comments-close-detail"),
             t!("agent-comments-discard"),
-            |ok| Some(UserEvent::ReviewDiscard(ok)),
+            |ok| Some(UserEvent::Agent(AgentEvent::ReviewDiscard(ok))),
         );
         // 没有弹出时与取消相同（见 `App::confirm_terminal_quit`）。
         if shown {

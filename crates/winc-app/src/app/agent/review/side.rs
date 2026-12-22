@@ -12,6 +12,7 @@ use winc_editor::DocumentId;
 use winc_i18n::t;
 
 use super::{Purpose, Quote};
+use crate::app::agent::AgentFocus;
 use crate::app::agent::chat::{Attachment, EntryKind, Restore, Session, approval_text};
 use crate::app::agent::hub::AgentHub;
 use crate::app::{App, AuxTab, Focus};
@@ -224,7 +225,7 @@ impl App {
         if !self.agent.view.attachments.contains(&answer) {
             self.agent.view.attachments.push(answer);
         }
-        self.set_focus(Focus::AgentInput);
+        self.set_focus(Focus::Agent(AgentFocus::Input));
         self.request_redraw();
     }
 }

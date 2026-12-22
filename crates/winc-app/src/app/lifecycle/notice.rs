@@ -81,10 +81,8 @@ pub enum NoticeAction {
     ShowSetting(Setting),
     /// 「新建终端」：用于只对新终端生效的设置。
     NewTerminal,
-    /// 「接受」：接受 Agent 在这个差异标签里提议的修改（见 `crate::app::agent`）。
-    AgentAccept(DocumentId),
-    /// 「查看」：显示这段 Agent 会话（见 `crate::app::agent::tasks`）。
-    AgentShow(u64),
+    /// Agent 的提示条上的按钮。
+    Agent(agent::AgentNotice),
     /// 「安装方法」：在浏览器中打开插件为需要的程序给出的 `https://` 页面。
     OpenUrl(String),
     /// 「允许」：允许当前项目开启用户已关闭的插件，参数为记录决定的键。
@@ -173,8 +171,7 @@ impl NoticeAction {
             NoticeAction::OpenProject(_) => t!("workspace-notice-open-project"),
             NoticeAction::TrustGitRepository(_) => t!("workspace-notice-trust-repository"),
             NoticeAction::NewTerminal => t!("cmd-new-terminal"),
-            NoticeAction::AgentAccept(_) => t!("agent-diff-accept"),
-            NoticeAction::AgentShow(_) => t!("agent-tasks-show"),
+            NoticeAction::Agent(action) => action.label(),
             NoticeAction::GrantPluginPermissions(_) | NoticeAction::AllowProjectPlugin(_) => {
                 t!("settings-plugin-allow")
             }
@@ -522,8 +519,7 @@ impl App {
             NoticeAction::VimKey(c) => self.show_setting(Setting::VimKey(c)),
             NoticeAction::ShowSetting(setting) => self.show_setting(setting),
             NoticeAction::NewTerminal => self.new_terminal_tab(),
-            NoticeAction::AgentAccept(id) => self.agent_accept(id),
-            NoticeAction::AgentShow(id) => self.show_agent_news(id),
+            NoticeAction::Agent(action) => self.run_agent_notice(action),
             NoticeAction::AllowProjectPlugin(key) => self.allow_project_plugin(key),
             NoticeAction::GrantPluginPermissions(grant) => {
                 let (approval, added) = *grant;

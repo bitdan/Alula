@@ -7,6 +7,7 @@ use winc_core::Lines;
 use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT, ReadSelection};
 
 use super::{Purpose, ReviewHit};
+use crate::app::agent::AgentFocus;
 use crate::app::agent::chat::{Attachment, ChatHit, EntryKind, Session, Strip};
 use crate::app::agent::hub::tests::opened;
 use crate::app::snapshot::shoot_if_asked;
@@ -218,7 +219,7 @@ fn only_supported_agents_take_follow_ups_and_the_input_closes_when_left_empty() 
     let (quote, anchor) = app.review_quote().unwrap();
     app.open_review_input(Purpose::Ask, quote, anchor);
     shoot_if_asked(&mut app, "agent-ask-input");
-    assert_eq!(app.focus, Focus::ReviewInput);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Review));
     let card = app.agent.review.cards[0];
     assert!(app.layout.editor.contains(card.x, card.y));
     assert!(app.layout.editor.contains(card.right(), card.bottom()));

@@ -5,13 +5,38 @@ use std::time::Instant;
 
 use winc_agent::chat::Backend;
 use winc_i18n::t;
+use winit::application::ApplicationHandler;
+use winit::event_loop::ActiveEventLoop;
 
-use super::Winc;
+use super::{Recipient, Winc};
+use crate::app::UserEvent;
+use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::Session;
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction};
 
 impl Winc {
+    /// 分派 Agent 的事件：会话的交给它现在的主人，删除的结果由应用一层处理（发起的窗口关掉了
+    /// 也要更新列表），其余交给收件的窗口 `to`；那个窗口已经关掉时丢弃。
+    pub(super) fn agent_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        to: Recipient,
+        event: AgentEvent,
+    ) {
+        match event {
+            AgentEvent::Session(id) => self.agent_session(id),
+            AgentEvent::SessionDeleted(backend, id, result) => {
+                self.agent_session_deleted(backend, &id, result);
+            }
+            event => {
+                if let Some(app) = self.recipient(to) {
+                    app.user_event(event_loop, UserEvent::Agent(event));
+                }
+            }
+        }
+    }
+
     /// 会话 `id` 来了事件：看着它的窗口处理，没有时由停放它的 `AgentHub` 处理。
     pub(super) fn agent_session(&mut self, id: u64) {
         let mut windows = self.windows.iter_mut();

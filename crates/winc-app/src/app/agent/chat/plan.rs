@@ -8,6 +8,7 @@ use winc_agent::chat::{ApprovalKind, Decision, RateLimit};
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
+use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
 
 impl Session {
@@ -95,7 +96,7 @@ impl App {
     /// 点了审批卡片上的按钮。
     pub(super) fn click_agent_approval(&mut self, decision: Decision) {
         if decision == Decision::Deny && self.agent.chat.plan_waiting() {
-            self.set_focus(Focus::AgentInput);
+            self.set_focus(Focus::Agent(AgentFocus::Input));
             self.flash(t!("agent-chat-revise-hint"));
             return;
         }
@@ -156,7 +157,7 @@ mod tests {
             assert!(!has(ChatHit::ExecutePlan), "那是 Codex 的");
             app.click_agent_approval(Decision::Deny);
             assert!(app.agent.chat.plan_waiting(), "写好意见才拒绝");
-            assert_eq!(app.focus, Focus::AgentInput);
+            assert_eq!(app.focus, Focus::Agent(AgentFocus::Input));
         }
     }
 

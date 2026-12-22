@@ -1,0 +1,233 @@
+//! Agent 在上游界面里的挂载点：焦点、悬停、提示按钮和鼠标判断。
+//!
+//! 上游的枚举里各只有一项 `Agent`，细分在这里；上游的函数里各留一行调用，判断写在这里。
+//! 增加输入框、悬停目标时改本文件，不改上游的文件。
+
+use std::time::Instant;
+
+use winc_editor::DocumentId;
+use winc_i18n::t;
+use winit::event::{KeyEvent, MouseButton};
+
+use super::AgentState;
+use super::chat::ChatHit;
+use crate::app::{App, AuxTab, Drag, Focus, Hover};
+use crate::field::TextField;
+
+/// Agent 的哪个输入框持有焦点。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentFocus {
+    /// 聊天的输入框。
+    Input,
+    /// 对话的搜索条。
+    Find,
+    /// 侧栏「会话」视图的搜索框。
+    Sessions,
+    /// 差异里紧挨着选区的输入框，见 `agent::review`。
+    Review,
+}
+
+impl AgentFocus {
+    /// 是否在聊天面板里。
+    pub(crate) fn in_chat(self) -> bool {
+        matches!(self, AgentFocus::Input | AgentFocus::Find)
+    }
+}
+
+/// 鼠标悬停在 Agent 的哪个部件上；都是悬停片刻后显示提示的。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentHover {
+    /// 聊天面板上有提示的按钮（见 `agent::chat::tips`）。
+    Chat(ChatHit),
+    /// 「会话」视图里会在别的窗口打开的一行，参数是它在上一帧可点的地方里的序号。
+    Elsewhere(usize),
+}
+
+/// Agent 的提示条上的按钮。
+#[derive(Debug, Clone, PartialEq)]
+pub enum AgentNotice {
+    /// 「接受」：接受 Agent 在这个差异标签里提议的修改（见 [`super`]）。
+    Accept(DocumentId),
+    /// 「查看」：显示这段会话（见 `agent::tasks`）。
+    Show(u64),
+}
+
+impl AgentNotice {
+    /// 按钮上的文字。
+    pub(in crate::app) fn label(&self) -> &'static str {
+        match self {
+            AgentNotice::Accept(_) => t!("agent-diff-accept"),
+            AgentNotice::Show(_) => t!("agent-tasks-show"),
+        }
+    }
+}
+
+impl AgentState {
+    /// `focus` 对应的输入框；没有打开时为 `None`。
+    pub(in crate::app) fn field_mut(&mut self, focus: AgentFocus) -> Option<&mut TextField> {
+        match focus {
+            AgentFocus::Input => Some(&mut self.view.input),
+            AgentFocus::Find => self.view.find.as_mut().map(|f| &mut f.field),
+            AgentFocus::Sessions => Some(&mut self.tasks.search),
+            AgentFocus::Review => self.review.input.as_mut().map(|i| &mut i.field),
+        }
+    }
+}
+
+impl App {
+    /// 焦点在 Agent 的输入框里时的按键。
+    pub(in crate::app) fn on_key_agent(
+        &mut self,
+        focus: AgentFocus,
+        event: &KeyEvent,
+        base: &str,
+        cmd: bool,
+    ) {
+        match focus {
+            AgentFocus::Input => self.on_key_agent_input(event, base, cmd),
+            AgentFocus::Find => self.on_key_agent_find(event, base, cmd),
+            AgentFocus::Sessions => self.on_key_session_search(event, base, cmd),
+            AgentFocus::Review => self.on_key_review_input(event, base, cmd),
+        }
+    }
+
+    /// 核对焦点与 Agent 的输入框（见 [`App::settle_focus`]）：换了会话或收起了面板，搜索条跟着
+    /// 没有了。
+    pub(in crate::app) fn settle_agent_focus(&mut self) {
+        self.settle_review_input();
+        let Focus::Agent(focus) = self.focus else {
+            return;
+        };
+        match focus {
+            AgentFocus::Find if !self.agent_chat_shown() => self.focus = Focus::Editor,
+            AgentFocus::Find if self.agent.view.find.is_none() => {
+                self.focus = Focus::Agent(AgentFocus::Input);
+            }
+            AgentFocus::Sessions if !self.agent_sessions_open() => self.focus = Focus::Editor,
+            _ => {}
+        }
+    }
+
+    /// Agent 的各个输入框：焦点、是否正在显示、内容（见 [`App::field_at`]）。
+    pub(in crate::app) fn agent_fields(&self) -> impl Iterator<Item = (Focus, bool, &TextField)> {
+        let (view, tasks, review) = (&self.agent.view, &self.agent.tasks, &self.agent.review);
+        let chat = self.agent_chat_shown();
+        let find = view.find.as_ref();
+        let input = review.input.as_ref();
+        [
+            Some((AgentFocus::Input, chat, &view.input)),
+            Some((
+                AgentFocus::Sessions,
+                self.agent_tasks_shown(),
+                &tasks.search,
+            )),
+            find.map(|f| (AgentFocus::Find, chat, &f.field)),
+            input.map(|i| (AgentFocus::Review, self.review_input_shown(), &i.field)),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|(focus, shown, field)| (Focus::Agent(focus), shown, field))
+    }
+
+    /// (`x`, `y`) 在聊天面板（标签栏以下）或「会话」视图上时的悬停目标；点击由 `click_panel` 处理。
+    pub(in crate::app) fn agent_hover_at(&self, x: f32, y: f32) -> Option<Hover> {
+        if self.agent_chat_shown() && self.agent.view.area.contains(x, y) {
+            let hit = self
+                .agent_chat_hit(x, y)
+                .filter(|&h| super::chat::has_tip(h));
+            return Some(hit.map_or(Hover::None, |h| Hover::Agent(AgentHover::Chat(h))));
+        }
+        self.agent_tasks_hover(x, y)
+    }
+
+    /// 悬停目标 `hover` 的位置和提示；它已不在界面上时为 `None`。
+    pub(crate) fn agent_tip(&self, hover: AgentHover) -> Option<(cpui_render::Rect, String)> {
+        match hover {
+            AgentHover::Chat(hit) => self.agent_chat_tip(hit),
+            AgentHover::Elsewhere(index) => self.agent_elsewhere_tip(index),
+        }
+    }
+
+    /// 在浮在差异上的输入框（见 `agent::review`）上按下：它挡住下面的差异。返回是否处理了。
+    pub(in crate::app) fn click_review_card(
+        &mut self,
+        button: MouseButton,
+        x: f32,
+        y: f32,
+    ) -> bool {
+        if self.settings.open || self.overlays.has_dialog() || !self.over_review_card(x, y) {
+            return false;
+        }
+        if button == MouseButton::Left {
+            self.press_review_card(x, y);
+        }
+        true
+    }
+
+    /// 鼠标在对话的字上，或者正在拖选：显示文本光标。
+    pub(in crate::app) fn over_agent_text(&self, x: f32, y: f32) -> bool {
+        self.pointer.drag == Drag::AgentText
+            || self.agent.view.transcript.contains(x, y)
+                && self.agent_chat_hit(x, y).is_none()
+                && self.agent_text_at(x, y, false).is_some()
+    }
+
+    /// 鼠标在点得动的引用上，且没有在拖动：显示手形光标。
+    pub(in crate::app) fn over_agent_ref(&self, x: f32, y: f32) -> bool {
+        self.pointer.drag == Drag::None && self.agent_ref_at(x, y).is_some()
+    }
+
+    /// (`x`, `y`) 在竖向图标栏的视图切换上。图标栏在侧栏卡片左边，点击和悬停与侧栏顶部的切换
+    /// 一起处理；底部的终端、Git 面板开关记在状态栏的命中里，不算在内。
+    pub(in crate::app) fn on_activity_tabs(&self, x: f32, y: f32) -> bool {
+        self.activity_bar_rect()
+            .is_some_and(|bar| bar.contains(x, y))
+            && (self.sidebar_tabs().iter()).any(|(rect, _)| rect.contains(x, y))
+    }
+
+    /// 面板 `dock` 正在显示聊天时返回它的标签（见 [`App::shown_aux_tab_in`]）。
+    pub(in crate::app) fn shown_agent_tab_in(
+        &self,
+        dock: crate::app::terminal::Dock,
+    ) -> Option<AuxTab> {
+        (self.agent_chat_shown() && self.aux_tab_dock(AuxTab::Agent) == dock)
+            .then_some(AuxTab::Agent)
+    }
+
+    /// 焦点放进聊天的输入框。
+    pub(in crate::app) fn focus_agent_input(&mut self) {
+        self.set_focus(Focus::Agent(AgentFocus::Input));
+    }
+
+    /// 退出前是否要先等用户回答：有没发的差异意见，或者还有 Agent 没做完。
+    pub(in crate::app) fn agent_holds_quit(&mut self) -> bool {
+        self.confirm_unsent_comments(crate::app::CloseRequest::Quit) || self.confirm_agent_quit()
+    }
+
+    /// 对话里的用时到了下一次变化的时刻时重画；没到时返回那个时刻。
+    pub(in crate::app) fn agent_elapsed_tick(&mut self, now: Instant) -> Option<Instant> {
+        let at = self.agent.elapsed_at?;
+        if now < at {
+            return Some(at);
+        }
+        self.agent.elapsed_at = None;
+        self.request_redraw();
+        None
+    }
+
+    /// 点击了 Agent 提示条上的按钮。
+    pub(in crate::app) fn run_agent_notice(&mut self, action: AgentNotice) {
+        match action {
+            AgentNotice::Accept(id) => self.agent_accept(id),
+            AgentNotice::Show(id) => self.show_agent_news(id),
+        }
+    }
+
+    /// 测试用：选中提示框里写着 `title` 的按钮。
+    #[cfg(test)]
+    pub(in crate::app) fn press_alert_for_test(&mut self, title: &str) {
+        let alert = self.overlays.alert.as_ref().unwrap();
+        let index = alert.buttons.iter().position(|b| b.title == title);
+        self.press_alert(index.unwrap());
+    }
+}

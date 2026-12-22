@@ -43,10 +43,7 @@ use winc_theme::SCROLLBAR_HIT;
 /// - 下面是当前视图：文件树（底部是可以展开的大纲，见 [`outline::draw_outline`]）、全局搜索
 ///   面板或提交视图。
 pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
-    match app.activity_bar_on() {
-        true => super::activity::draw_activity_bar(app, frame),
-        false => panel::draw_view_tabs(app, frame),
-    }
+    panel::draw_view_tabs(app, frame);
     if app.panels.sidebar.view != SidebarView::Files {
         app.hits.plugin_sidebar.clear();
     }

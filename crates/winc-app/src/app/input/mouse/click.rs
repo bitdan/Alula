@@ -235,11 +235,7 @@ impl App {
             return;
         }
 
-        // 浮在差异上的输入框（见 `agent::review`）挡住下面的差异。
-        if !self.settings.open && !self.overlays.has_dialog() && self.over_review_card(x, y) {
-            if button == MouseButton::Left {
-                self.press_review_card(x, y);
-            }
+        if self.click_review_card(button, x, y) {
             return;
         }
 

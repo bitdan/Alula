@@ -7,6 +7,7 @@ use winc_i18n::t;
 use super::options::{MenuItem, mode_label};
 use super::records::SessionCommand;
 use super::{EntryKind, Session, saved};
+use crate::app::agent::AgentEvent;
 use crate::app::{App, UserEvent};
 
 /// 「⋯」菜单里的一项。
@@ -361,7 +362,10 @@ impl App {
         winc_editor::background::spawn_blocking(move || {
             let read = winc_agent::sessions::conversation(&id, &cwd, program.as_deref())
                 .map_err(|e| carry_read_error(&e));
-            let _ = proxy.send_event(UserEvent::AgentCarryRead(window, Box::new((pending, read))));
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::CarryRead(
+                window,
+                Box::new((pending, read)),
+            )));
         });
     }
 

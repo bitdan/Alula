@@ -14,6 +14,7 @@ use winc_i18n::t;
 
 use super::{ChatHit, Session, wording};
 use crate::app::App;
+use crate::app::agent::AgentFocus;
 
 /// 哪一个下拉菜单。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -566,7 +567,7 @@ impl App {
             MenuKind::Context => return,
             MenuKind::Place => {
                 self.agent.view.new_worktree = index == 1;
-                self.set_focus(crate::app::Focus::AgentInput);
+                self.set_focus(crate::app::Focus::Agent(AgentFocus::Input));
                 self.request_redraw();
                 return;
             }

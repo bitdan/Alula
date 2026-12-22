@@ -4,6 +4,7 @@ use winc_agent::chat::{Approval, ApprovalKind, Event, Remember};
 
 use super::*;
 use crate::app::agent::hub::tests::opened;
+use crate::app::agent::{AgentFocus, AgentHover};
 use crate::winc::Winc;
 
 fn command_approval() -> Event {
@@ -305,7 +306,7 @@ fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
         .unwrap()
         .0;
     let hover = app.hover_at(rect.x + 20.0, rect.y + 20.0);
-    let Hover::AgentElsewhere(index) = hover else {
+    let Hover::Agent(AgentHover::Elsewhere(index)) = hover else {
         panic!("{hover:?}");
     };
     assert!(hover.has_tooltip());
@@ -333,7 +334,7 @@ fn the_keyboard_searches_and_walks_through_a_long_list() {
     app.set_sidebar(false);
     app.find_agent_sessions();
     app.settle_focus();
-    assert_eq!(app.focus, Focus::SessionSearch);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Sessions));
     app.relayout();
     shoot_if_asked(&mut app, "agent-sessions-recent");
     let saved = |app: &App| {
@@ -362,10 +363,10 @@ fn the_keyboard_searches_and_walks_through_a_long_list() {
     assert_eq!(first.as_deref(), Some("39"), "回车打开找到的第一段");
 
     // `Esc` 先清空，再离开。
-    app.set_focus(Focus::SessionSearch);
+    app.set_focus(Focus::Agent(AgentFocus::Sessions));
     key(&mut app, NamedKey::Escape);
     assert!(app.agent.tasks.search.text().is_empty());
-    assert_eq!(app.focus, Focus::SessionSearch);
+    assert_eq!(app.focus, Focus::Agent(AgentFocus::Sessions));
     key(&mut app, NamedKey::Escape);
     assert_eq!(app.focus, Focus::Editor);
     use_file_for_test(None);

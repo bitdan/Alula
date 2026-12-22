@@ -159,17 +159,14 @@ impl App {
             || matches!(
                 self.pointer.drag,
                 Drag::LogText
-                    | Drag::AgentText
                     | Drag::MarkdownText
                     | Drag::DiffSelect { .. }
                     | Drag::DiffSelectRead { .. }
                     | Drag::DiffColumns { .. }
             )
+            || self.over_agent_text(x, y)
             || matches!(target, Target::MarkdownText(None))
-            || (matches!(target, Target::LogText) && self.log_text_at(x, y, false).is_some())
-            || (self.agent.view.transcript.contains(x, y)
-                && self.agent_chat_hit(x, y).is_none()
-                && self.agent_text_at(x, y, false).is_some());
+            || (matches!(target, Target::LogText) && self.log_text_at(x, y, false).is_some());
 
         let icon = if let Hover::ResizeEdge(direction) = self.pointer.hover {
             resize_cursor(direction)
@@ -290,9 +287,7 @@ impl App {
             || matches!(target, Target::InlineBlame(_)) && self.command_held()
             || self.terminal.link.is_some()
             || self.pointer.link.is_some()
-            || self.pointer.drag == Drag::None
-                && matches!(target, Target::Panel(_))
-                && self.agent_ref_at(x, y).is_some()
+            || matches!(target, Target::Panel(_)) && self.over_agent_ref(x, y)
             || matches!(target, Target::Panel(Hover::Panel(PanelButton::OpenFolder)))
         {
             // 提交图中的线可点击（沿线跳转）；终端中命令块的色带和吸顶的命令行同样可点击。

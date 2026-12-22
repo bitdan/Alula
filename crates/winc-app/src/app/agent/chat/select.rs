@@ -7,6 +7,7 @@
 use cpui_render::Rect;
 
 use super::EntryKind;
+use crate::app::agent::AgentFocus;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, Drag, Focus};
 
@@ -219,7 +220,7 @@ impl App {
 
     /// 输入框没有选中的字、对话里有选中的字时，把对话里选中的字复制下来，返回是否复制了。
     pub(in crate::app) fn copy_agent_selection(&mut self) -> bool {
-        if self.focus != Focus::AgentInput
+        if self.focus != Focus::Agent(AgentFocus::Input)
             || self.agent.view.input.selection().0 != self.agent.view.input.selection().1
         {
             return false;
@@ -319,7 +320,7 @@ impl App {
         let end = input.text().len();
         input.set_caret(end, false);
         self.agent.view.sel = None;
-        self.set_focus(Focus::AgentInput);
+        self.set_focus(Focus::Agent(AgentFocus::Input));
         self.reset_blink();
     }
 }

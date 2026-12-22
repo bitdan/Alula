@@ -12,11 +12,16 @@
 //! 默认关闭；关闭时不监听端口、不写锁文件，终端的环境也不变。
 
 pub(crate) mod chat;
+mod event;
 pub(crate) mod hub;
+mod mount;
 pub(in crate::app) mod oneshot;
 pub(crate) mod quota;
 pub(crate) mod review;
 pub(crate) mod tasks;
+
+pub(crate) use event::AgentEvent;
+pub(crate) use mount::{AgentFocus, AgentHover, AgentNotice};
 
 use std::path::{Path, PathBuf};
 
@@ -135,7 +140,7 @@ impl App {
         };
         let wake = move || {
             if let Ok(proxy) = proxy.lock() {
-                let _ = proxy.send_event(UserEvent::Agent);
+                let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Request));
             }
         };
         match Server::start(options, wake) {
@@ -469,7 +474,7 @@ impl App {
             ),
             t!("agent-diff-pending-hint"),
         );
-        let action = NoticeAction::AgentAccept(diff.doc);
+        let action = NoticeAction::Agent(AgentNotice::Accept(diff.doc));
         self.pin_notice(NoticeKey::Agent, message, action);
     }
 

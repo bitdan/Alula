@@ -16,6 +16,7 @@ use winc_editor::diff_view::{DiffView, LEFT};
 use winc_i18n::t;
 
 use super::chat::CONTEXT_LIMIT;
+use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
 use crate::field::TextField;
 
@@ -209,7 +210,7 @@ impl App {
             doc,
             anchor,
         });
-        self.set_focus(Focus::ReviewInput);
+        self.set_focus(Focus::Agent(AgentFocus::Review));
         self.reset_blink();
         self.request_redraw();
     }
@@ -224,7 +225,7 @@ impl App {
     fn close_review_input(&mut self) {
         self.agent.review.input = None;
         self.ime.field_preedit.clear();
-        if self.focus == Focus::ReviewInput {
+        if self.focus == Focus::Agent(AgentFocus::Review) {
             self.set_focus(Focus::Editor);
         }
         self.request_redraw();
@@ -276,7 +277,7 @@ impl App {
 
     /// 输入框和焦点对不上时改好：没写字、没改过就离开的关掉，写了字的留着，点一下接着写。
     pub(in crate::app) fn settle_review_input(&mut self) {
-        let focused = self.focus == Focus::ReviewInput;
+        let focused = self.focus == Focus::Agent(AgentFocus::Review);
         let review = &self.agent.review;
         let untouched = |input: &ReviewInput| {
             let was = match input.purpose {
@@ -326,8 +327,8 @@ impl App {
             }
             Some(ReviewHit::SendAll) => self.send_comments(),
             Some(ReviewHit::ClearAll) => self.ask_clear_comments(),
-            None if self.field_at(x, y) == Some(Focus::ReviewInput) => {
-                self.set_focus(Focus::ReviewInput);
+            None if self.field_at(x, y) == Some(Focus::Agent(AgentFocus::Review)) => {
+                self.set_focus(Focus::Agent(AgentFocus::Review));
                 self.click_field(x, y);
             }
             None if (self.agent.review.cards.iter()).any(|card| card.contains(x, y)) => {}

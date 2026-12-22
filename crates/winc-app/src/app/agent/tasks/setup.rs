@@ -18,6 +18,7 @@ use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
 use super::new::{Prepared, wake_session};
+use crate::app::agent::AgentEvent;
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::terminal::run::AgentSetup;
 use crate::app::{App, UserEvent};
@@ -273,10 +274,10 @@ impl App {
         self.show_alert(message, &detail, buttons, None, move |index, _| {
             (index < 2).then(|| {
                 let run = index == 0;
-                UserEvent::AgentSetup(Box::new(SetupAnswer {
+                UserEvent::Agent(AgentEvent::Setup(Box::new(SetupAnswer {
                     run,
                     ..answer.clone()
-                }))
+                })))
             })
         });
         true
@@ -358,7 +359,7 @@ impl App {
         };
         let send = sending(sender, wake);
         let shell = self.format.formatter.shell().clone();
-        self.spawn_blocking_then(UserEvent::AgentSession(id), move || {
+        self.spawn_blocking_then(UserEvent::Agent(AgentEvent::Session(id)), move || {
             run_setup(&shell, &setup, &dir, &cancel, send);
         });
     }

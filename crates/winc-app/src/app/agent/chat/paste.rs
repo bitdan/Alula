@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use winc_i18n::t;
 
+use crate::app::agent::AgentEvent;
 use crate::app::{App, NoticeKind, UserEvent};
 
 impl App {
@@ -36,7 +37,7 @@ impl App {
         match self.link.proxy.clone() {
             Some(proxy) => {
                 winc_editor::background::spawn_blocking(move || {
-                    let _ = proxy.send_event(UserEvent::AgentImageSaved(task()));
+                    let _ = proxy.send_event(UserEvent::Agent(AgentEvent::ImageSaved(task())));
                 });
             }
             None => {
@@ -87,10 +88,11 @@ mod tests {
     #[test]
     fn pasted_lines_stay_whole_and_the_box_grows() {
         use crate::app::Focus;
+        use crate::app::agent::AgentFocus;
         let mut app = blank_app(false);
         app.agent.chat.saved_loaded = true;
         app.show_agent_chat_tab();
-        app.set_focus(Focus::AgentInput);
+        app.set_focus(Focus::Agent(AgentFocus::Input));
         let text = "已经实现，参考现有的选人功能。\r\n\r\n在提交弹窗中：\r\n- 展示名称和状态。\r\n\
                     - 默认选中原来的人，支持搜索。\r\n- 不可用的账号禁止选择。\r\n- 支持刷新状态。";
         let whole = text.replace("\r\n", "\n");

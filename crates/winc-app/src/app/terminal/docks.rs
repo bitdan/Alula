@@ -463,9 +463,9 @@ impl App {
     /// 编辑区。
     pub(in crate::app) fn focus_maximized_dock(&mut self, dock: Dock) {
         match self.shown_aux_tab_in(dock) {
+            Some(crate::app::AuxTab::Agent) => self.focus_agent_input(),
             Some(crate::app::AuxTab::Result(_)) => self.set_focus(Focus::SearchDock),
             Some(crate::app::AuxTab::Outline) => self.set_focus(Focus::Outline),
-            Some(crate::app::AuxTab::Agent) => self.set_focus(Focus::AgentInput),
             Some(crate::app::AuxTab::Debug | crate::app::AuxTab::Problems) => {
                 self.set_focus(Focus::Debug);
             }

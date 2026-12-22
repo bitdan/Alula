@@ -246,9 +246,7 @@ impl App {
             | Focus::GlobalExclude => self.on_key_panel_field(event, &base, cmd),
             Focus::Results => self.on_key_results(event),
             Focus::CommitMessage => self.on_key_commit_message(event, &base, cmd),
-            Focus::AgentInput => self.on_key_agent_input(event, &base, cmd),
-            Focus::AgentFind => self.on_key_agent_find(event, &base, cmd),
-            Focus::SessionSearch => self.on_key_session_search(event, &base, cmd),
+            Focus::Agent(focus) => self.on_key_agent(focus, event, &base, cmd),
             Focus::CommitList => self.on_key_commit_list(event),
             Focus::Outline => self.outline_key(&event.logical_key),
             Focus::LogFilter | Focus::LogBranchSearch => self.on_key_log_field(event, &base, cmd),
@@ -258,7 +256,6 @@ impl App {
             Focus::TerminalFind => self.on_key_terminal_find(event, &base, cmd),
             Focus::TerminalRename => self.on_key_terminal_rename(event, &base, cmd),
             Focus::TabRename => self.on_key_tab_rename(event, &base, cmd),
-            Focus::ReviewInput => self.on_key_review_input(event, &base, cmd),
             Focus::Debug => {}
         }
     }
