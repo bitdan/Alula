@@ -822,3 +822,42 @@ fn cleanup_resumes_from_original_record() {
         assert!(sh(&c.root, &["for-each-ref", "refs/heads/agent", "refs/winc"]).is_empty());
     }
 }
+
+#[test]
+fn a_removed_task_deletes_only_the_branch_it_recorded() {
+    let Some(c) = Case::new("discard") else {
+        return;
+    };
+    disk::write(c.root.join("a"), "未提交\n").unwrap();
+    c.start();
+    let find = |name: &str| c.git.snapshot_branch(&c.root, &c.dir, name, &c.cancel);
+    let refs = || sh(&c.root, &["for-each-ref", "--format=%(refname)"]);
+    let drop = |b: &SnapshotBranch| c.git.delete_snapshot_branch(&c.root, b, &c.cancel);
+    assert_eq!(
+        find("agent/other").unwrap_err(),
+        t!("git-snapshot-branch-changed")
+    );
+    let old = find("agent/test").unwrap();
+    assert_eq!(old.name(), "agent/test");
+    for name in ["snapshots/agent/test", "rounds/agent/test/1"] {
+        let name = format!("refs/winc/{name}");
+        sh(&c.root, &["update-ref", &name, "agent/test"]);
+    }
+    sh(&c.root, &["branch", "agent/test2", "agent/test"]);
+    // 工作树还在，不删。
+    assert_eq!(drop(&old).unwrap_err(), t!("git-snapshot-branch-held"));
+    // 确认以后又有了新提交，不删。
+    sh(&c.dir, &["commit", "-qm", "later", "--allow-empty"]);
+    let new = find("agent/test").unwrap();
+    let dir = c.dir.display().to_string();
+    sh(&c.root, &["worktree", "remove", "--force", &dir]);
+    assert_eq!(drop(&old).unwrap_err(), t!("git-snapshot-branch-changed"));
+    assert!(refs().contains("refs/heads/agent/test\n") && refs().contains("refs/winc/"));
+    // 被另一个工作树签出，不删。
+    sh(&c.root, &["worktree", "add", "-q", &dir, "agent/test"]);
+    assert_eq!(drop(&new).unwrap_err(), t!("git-snapshot-branch-held"));
+    sh(&c.root, &["worktree", "remove", "--force", &dir]);
+    drop(&new).unwrap();
+    assert!(!refs().contains("refs/heads/agent/test\n") && !refs().contains("refs/winc/"));
+    assert!(refs().contains("refs/heads/agent/test2"), "别的分支不动");
+}

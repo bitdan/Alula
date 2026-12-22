@@ -941,3 +941,95 @@ fn fork_returns_a_new_thread_and_history_or_fails_closed() {
         assert!(session.thread.is_none());
     }
 }
+
+/// 续上 `th1`，返回会话；第 2 个请求是 `thread/resume`，历史分页读。
+fn resumed() -> Session {
+    let mut s = Session::default();
+    let sent = s.opening(Path::new("F:/w"), Some("th1"));
+    assert!(sent[2].contains(r#""excludeTurns":true"#), "{}", sent[2]);
+    s
+}
+
+fn page(id: u64, text: &str, next: &str) -> String {
+    format!(
+        r#"{{"id":{id},"result":{{"data":[{{"id":"{text}","items":[{{"type":"agentMessage","text":"{text}"}}]}}],"nextCursor":{next}}}}}"#
+    )
+}
+
+#[test]
+fn history_is_paged_before_anything_else_happens() {
+    let mut s = resumed();
+    let reply = r#"{"id":2,"result":{"model":"gpt","thread":{"id":"th1","turns":[]}}}"#;
+    let out = s.handle(reply);
+    assert!(out.events.is_empty(), "读完历史才算打开");
+    let first = Json::parse(&out.send[0]).unwrap();
+    assert_eq!(
+        first.get("method").and_then(Json::as_str),
+        Some("thread/turns/list")
+    );
+    assert_eq!(
+        first.get("params"),
+        Json::parse(r#"{"threadId":"th1","itemsView":"full","sortDirection":"asc","limit":100}"#)
+            .as_ref()
+    );
+    // 这时提的问题排队，通知留到后面。
+    assert!(s.ask(vec![Input::Text("新问题".into())]).is_empty());
+    let usage = r#"{"method":"warning","params":{"threadId":"th1","message":"later"}}"#;
+    assert!(s.handle(usage).events.is_empty());
+
+    let out = s.handle(&page(s.next_id, "一", r#""c1""#));
+    assert!(out.events.is_empty() && out.send[0].contains(r#""cursor":"c1""#));
+    let out = s.handle(&page(s.next_id, "二", "null"));
+    let at = |event: &Event| out.events.iter().position(|e| e == event);
+    let history = at(&Event::History(vec![
+        Past::Assistant("一".into()),
+        Past::Assistant("二".into()),
+    ]));
+    assert!(at(&Event::Session("th1".into())) < history);
+    assert!(history.is_some() && history < at(&Event::Hint("later".into())));
+    assert!(out.send.len() == 1 && out.send[0].contains("新问题"));
+}
+
+#[test]
+fn a_fork_reads_the_history_of_the_new_thread() {
+    let mut s = Session::default();
+    let sent = s.fork(Path::new("F:/w"), "parent");
+    assert!(sent[2].contains(r#""excludeTurns":true"#));
+    let out = s.handle(r#"{"id":2,"result":{"model":"gpt","thread":{"id":"child","turns":[]}}}"#);
+    assert!(out.send[0].contains("thread/turns/list") && out.send[0].contains("child"));
+    let events = s.handle(&page(s.next_id, "答", "null")).events;
+    assert!(events.contains(&Event::Session("child".into())));
+    assert!(events.contains(&Event::History(vec![Past::Assistant("答".into())])));
+}
+
+#[test]
+fn codex_without_paging_sends_the_whole_history_at_once() {
+    let mut s = resumed();
+    s.handle(r#"{"id":2,"result":{"model":"gpt","thread":{"id":"th1","turns":[]}}}"#);
+    let refused = format!(
+        r#"{{"id":{},"error":{{"message":"unknown method"}}}}"#,
+        s.next_id
+    );
+    let out = s.handle(&refused);
+    assert!(out.events.is_empty());
+    assert!(out.send[0].contains("thread/resume") && !out.send[0].contains("excludeTurns"));
+    let whole = format!(
+        r#"{{"id":{},"result":{{"thread":{{"id":"th1","turns":[{{"items":[{{"type":"agentMessage","text":"答"}}]}}]}}}}}}"#,
+        s.next_id
+    );
+    let events = s.handle(&whole).events;
+    assert!(events.contains(&Event::History(vec![Past::Assistant("答".into())])));
+
+    // 都读不出来时会话仍然打开，说明原因。
+    let mut s = resumed();
+    s.handle(r#"{"id":2,"result":{"model":"gpt","thread":{"id":"th1"}}}"#);
+    for _ in 0..2 {
+        let refused = format!(r#"{{"id":{},"error":{{"message":"broken"}}}}"#, s.next_id);
+        let events = s.handle(&refused).events;
+        if !events.is_empty() {
+            assert!(events.contains(&Event::Session("th1".into())));
+            assert_eq!(events.last(), Some(&Event::Hint("broken".into())));
+        }
+    }
+    assert_eq!(s.thread.as_deref(), Some("th1"));
+}

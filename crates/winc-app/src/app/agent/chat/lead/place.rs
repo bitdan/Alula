@@ -276,6 +276,28 @@ impl Tree {
 }
 
 impl Worker {
+    /// 测试用：在工作树 `root` 里做完了任务 `task` 的执行者。
+    #[cfg(test)]
+    pub(in crate::app::agent) fn in_tree_for_test(root: &Path, task: &TaskInfo) -> Self {
+        let text = |s: &str| Json::String(s.to_owned());
+        let path = |p: &Path| text(&p.display().to_string());
+        let tree = Json::object([
+            ("root", path(root)),
+            ("dir", path(root)),
+            ("repo", path(&task.repo)),
+            ("branch", text(&task.branch)),
+            ("base", text(&task.base)),
+        ]);
+        Self::parse(&Json::object([
+            ("lead", text("lead")),
+            ("id", Json::Number(1.0)),
+            ("title", text("task")),
+            ("state", text("completed")),
+            ("tree", tree),
+        ]))
+        .unwrap()
+    }
+
     pub(crate) fn consent(&self) -> Option<Consent> {
         self.tree.as_ref()?.consent()
     }

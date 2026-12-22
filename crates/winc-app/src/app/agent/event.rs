@@ -15,6 +15,7 @@ use super::chat::summary::Written;
 use super::tasks::{DeleteTarget, SetupAnswer};
 use crate::app::App;
 use crate::winc::WindowKey;
+use winc_editor::git::SnapshotBranch;
 
 /// Agent 送回主线程的事件。
 #[derive(Debug)]
@@ -35,6 +36,10 @@ pub enum AgentEvent {
     ProjectsFound(Vec<(String, Option<PathBuf>)>),
     /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
     SessionsListed(Backend, PathBuf, Result<Vec<SessionInfo>, ErrorKind>),
+    /// 要移除的任务的快照分支查好了，见 `agent::tasks::remove`。
+    TreeChecked,
+    /// 确认移除任务的工作树；有分支时连它一起删。
+    RemoveTree(PathBuf, Option<SnapshotBranch>),
     /// 确认框中确认了删除会话；布尔值为真时用 Agent 自己的接口永久删除。
     Delete(Box<DeleteTarget>, bool),
     /// 后台永久删除会话有了结果：Agent、会话编号、失败的原因。发起的窗口关掉了也要更新列表，
@@ -71,6 +76,8 @@ impl App {
             }
             // 由 `Winc` 处理，不会送到窗口。
             AgentEvent::SessionDeleted(..) => {}
+            AgentEvent::TreeChecked => self.agent_tree_checked(),
+            AgentEvent::RemoveTree(path, branch) => self.remove_agent_tree(&path, branch),
             AgentEvent::Delete(target, forever) => self.delete_session(&target, forever),
             AgentEvent::CarryRead(from, read) => {
                 let (pending, items) = *read;
