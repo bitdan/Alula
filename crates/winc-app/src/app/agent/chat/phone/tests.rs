@@ -68,8 +68,8 @@ fn an_unknown_mode_counts_as_full_auto_until_the_agent_says() {
 #[test]
 fn a_revoked_device_leaves_the_usual_mode_or_a_safe_one() {
     let back = |session: &Session| match session.mode_after_revoke() {
-        Some(Op::Mode(mode)) => Some(mode),
-        _ => None,
+        Op::Mode(mode) => mode,
+        _ => panic!("只换模式"),
     };
     let with = |backend: Backend, usual: Option<&str>, own: &str| {
         let mut session = session(backend);
@@ -77,7 +77,7 @@ fn a_revoked_device_leaves_the_usual_mode_or_a_safe_one() {
         session.own_mode = Some(Some(own.to_owned()));
         session
     };
-    let mode = |mode: &str| Some(Some(mode.to_owned()));
+    let mode = |mode: &str| Some(mode.to_owned());
     let full = "bypassPermissions";
     assert_eq!(
         back(&with(Backend::Claude, Some("plan"), full)),
@@ -88,15 +88,10 @@ fn a_revoked_device_leaves_the_usual_mode_or_a_safe_one() {
         back(&with(Backend::Claude, Some(full), full)),
         mode("default")
     );
-    assert_eq!(
-        back(&with(Backend::Claude, None, "plan")),
-        None,
-        "不是全自动"
-    );
     let mut codex = with(Backend::Codex, None, "full-access");
     assert_eq!(back(&codex), mode("auto"), "不知道配置有多宽");
     codex.configured = Some(Access::Ask);
-    assert_eq!(back(&codex), Some(None), "照它自己的配置");
+    assert_eq!(back(&codex), None, "照它自己的配置");
 }
 
 #[test]
@@ -118,6 +113,7 @@ fn every_refusal_has_its_own_code() {
         (Refused::Off, NotPossible),
         (Refused::NotStarted("C:/secret/path".to_owned()), Failed),
         (Refused::Lost, Failed),
+        (Refused::Unsaved, Failed),
     ];
     for (refused, code) in table {
         let failure = refused_out(&refused, false);

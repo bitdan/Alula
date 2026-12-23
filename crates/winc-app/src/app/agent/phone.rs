@@ -79,6 +79,8 @@ impl std::fmt::Debug for Offer {
 pub(crate) enum PhoneAction {
     /// 显示二维码，配上以后给这个权限；已经亮着时换一个。
     Pair(Access),
+    /// 卡片打开了：数一数各台设备开的全自动。
+    Look,
     /// 不配了，一次性密码作废。
     StopPairing,
     /// 改设备的权限。
@@ -104,6 +106,8 @@ pub(crate) struct Shown {
 pub(crate) struct Phone {
     pub status: Status,
     pub devices: Vec<Device>,
+    /// 各台设备开到全自动的会话有几段；卡片开着时才数。
+    pub raised: HashMap<String, usize>,
     pub pairing: Pairing,
     /// 运行中的服务。
     pub server: Option<Arc<Server>>,
@@ -131,6 +135,7 @@ impl Default for Phone {
         Self {
             status: Status::default(),
             devices: Vec::new(),
+            raised: HashMap::new(),
             pairing: Pairing::default(),
             server: None,
             tried: None,

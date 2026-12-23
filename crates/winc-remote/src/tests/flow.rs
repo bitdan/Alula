@@ -258,24 +258,21 @@ fn revoking_cuts_the_device_off() {
     let (_, mut other) = desk.join(Access::FullAuto);
     client.ok("mode.set", FULL);
     client.ok("session.open", r#"{"session":"s1"}"#);
-    // 交给了界面线程、还没答复的切换，也要算上。
+    // 交给了界面线程、还没答复的，撤销以后再答复也没关系。
     desk.run(|_, fake| fake.hold = true);
     client.send("late", "mode.set", r#"{"session":"s2","mode":"auto"}"#);
     desk.until(|_, fake| fake.held.len() == 1);
 
-    let revoked = desk.run(|server, fake| {
+    desk.run(|server, fake| {
         let id = server.devices()[0].id.clone();
-        let revoked = server.revoke(&id);
-        assert!(revoked.saved.is_ok());
+        server.revoke(&id).unwrap();
         // 撤销以后的变化不能送给它。
         fake.talk("s1").say("秘密");
         fake.publish(server);
         let request = fake.held.pop().unwrap();
         fake.hold = false;
         server.reply(request.key, Ok(Reply::Mode("auto".to_owned())));
-        revoked.full_auto
     });
-    assert_eq!(revoked, ["s1", "s2"]);
     let mut entries = Vec::new();
     let reason = loop {
         match client.next() {
@@ -352,44 +349,6 @@ fn access_decides_what_a_device_can_do() {
     assert_eq!(client.err("turn.stop", "{}"), "bad_request");
     assert_eq!(client.err("future.op", "{}"), "unknown_op");
     client.ok("ping", "{}");
-}
-
-#[test]
-fn full_auto_turned_on_by_someone_else_is_left_alone() {
-    let desk = with_talk(1);
-    let (_, mut client) = desk.join(Access::FullAuto);
-    // 电脑上本来就开着的，设备又切了一次：不算它开的。
-    desk.change(|fake| {
-        let session = fake.session("s1");
-        (session.full_auto, session.mode) = (true, "auto".to_owned());
-    });
-    client.ok("mode.set", FULL);
-    // 设备开了以后，电脑上改回去又自己打开。
-    client.ok("mode.set", r#"{"session":"s2","mode":"auto"}"#);
-    desk.change(|fake| fake.session("s2").full_auto = false);
-    desk.change(|fake| fake.session("s2").full_auto = true);
-    let left = desk.run(|server, _| {
-        let id = server.devices()[0].id.clone();
-        server.revoke(&id).full_auto
-    });
-    assert!(left.is_empty(), "{left:?}");
-}
-
-#[test]
-fn full_auto_picked_while_the_mode_was_unknown_is_taken_back() {
-    let desk = with_talk(1);
-    let (_, mut client) = desk.join(Access::FullAuto);
-    // 电脑还不知道现在的模式，按全自动标着；设备选的才算数。
-    desk.change(|fake| {
-        let session = fake.session("s1");
-        (session.full_auto, session.mode) = (true, String::new());
-    });
-    client.ok("mode.set", FULL);
-    let left = desk.run(|server, _| {
-        let id = server.devices()[0].id.clone();
-        server.revoke(&id).full_auto
-    });
-    assert_eq!(left, ["s1"]);
 }
 
 #[test]

@@ -107,9 +107,10 @@ impl App {
             access,
             ..Panel::default()
         });
-        if pair {
-            self.ask_phone(PhoneAction::Pair(access));
-        }
+        self.ask_phone(match pair {
+            true => PhoneAction::Pair(access),
+            false => PhoneAction::Look,
+        });
         self.request_redraw();
     }
 

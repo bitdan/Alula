@@ -42,6 +42,11 @@ pub(crate) enum Op {
     AnswerAll { card: Card, answers: Vec<Written> },
     /// 换权限模式；`None` 是按 Agent 自己的配置（只有 Codex 有）。
     Mode(Option<String>),
+    /// 设备（手机远程）换到全自动的模式：先记下是哪台设备开的，记不下就不换。
+    Raise {
+        mode: Option<String>,
+        device: String,
+    },
 }
 
 impl Op {
@@ -161,6 +166,8 @@ pub(crate) enum Refused {
     NotStarted(String),
     /// 消息没能写进进程，它刚退出。
     Lost,
+    /// 要先存下来的没存下，什么都没改。
+    Unsaved,
 }
 
 /// 启动会话的进程要用的东西，从窗口取出来，会话自己不碰窗口。
@@ -268,7 +275,8 @@ impl Session {
                 self.check_question(&card)?;
                 self.reply_all(answers)
             }
-            Op::Mode(mode) => self.choose_mode(mode, launcher),
+            Op::Mode(mode) => self.choose_mode(mode, None, launcher),
+            Op::Raise { mode, device } => self.choose_mode(mode, Some(device), launcher),
         }
     }
 
@@ -432,13 +440,30 @@ impl Session {
         })
     }
 
-    /// 换权限模式。
-    fn choose_mode(&mut self, mode: Option<String>, launcher: &Launcher) -> Result<Done, Refused> {
+    /// 换权限模式，`device` 是把它换到全自动的设备。
+    fn choose_mode(
+        &mut self,
+        mode: Option<String>,
+        device: Option<String>,
+        launcher: &Launcher,
+    ) -> Result<Done, Refused> {
         if self.side || self.links.worker.is_some() {
             return Err(Refused::Fixed);
         }
+        // 已经选着它、又选一次的不算这台设备开的。
+        let chosen = match &mode {
+            Some(_) => self.mode() == mode,
+            None => self.settings().mode.is_none(),
+        };
+        let raiser = match device {
+            Some(_) if chosen => self.raiser().map(str::to_owned),
+            device => device,
+        };
         if self.dynamic_options() {
-            return self.choose_session_mode(mode.as_deref());
+            // 它的权限模式只在这次连接里有效，不存。
+            let done = self.choose_session_mode(mode.as_deref())?;
+            self.raised_by = raiser;
+            return Ok(done);
         }
         let known = match &mode {
             Some(mode) => self.backend.modes().contains(&mode.as_str()),
@@ -447,16 +472,25 @@ impl Session {
         if !known {
             return Err(Refused::Invalid);
         }
+        // 先存下再换：中途崩溃时，记录里可能多出一段没开成的，不会有开了却没人记得的。
+        if let Some(device) = &raiser {
+            (self.save_raise(mode.as_deref(), device)).map_err(|_| Refused::Unsaved)?;
+        }
         // 改了授权范围后，已排队的消息要让用户重新确认发送。
         if self.settings().mode != mode {
             self.flow.pause();
         }
-        self.set_mode(mode, launcher);
+        self.set_mode_by(mode, raiser, launcher);
         Ok(Done::Applied)
     }
 
     /// 记下权限模式并告诉 Agent；改不改这个 Agent 平时用的，见 [`Launcher`] 的 `usual`。
     pub(super) fn set_mode(&mut self, mode: Option<String>, launcher: &Launcher) {
+        self.set_mode_by(mode, None, launcher);
+    }
+
+    fn set_mode_by(&mut self, mode: Option<String>, by: Option<String>, launcher: &Launcher) {
+        self.raised_by = by;
         if launcher.usual {
             self.own_mode = None;
             self.settings.entry(self.backend).or_default().mode = mode;
@@ -497,6 +531,7 @@ impl Session {
         let execute = matches!(reply, PlanReply::Execute);
         if self.dynamic_options() {
             self.own_mode = None;
+            self.raised_by = None;
             // 权限只在这次连接里有效，不记进设置。不在「计划」里写的计划，执行时权限照旧。
             let mode = match (execute, self.mode().as_deref()) {
                 (true, Some("plan")) => Some("default"),

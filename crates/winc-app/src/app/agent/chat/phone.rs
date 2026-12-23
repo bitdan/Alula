@@ -25,7 +25,7 @@ const CONFIGURED: &str = "config";
 ///
 /// 按各家实际的行为定，不按名字：Codex 的 `auto` 有沙箱，越界时还会问；Claude 的 `auto` 由分类器代替
 /// 用户审批，用户一次也不会被问到。
-fn is_full_auto(backend: Backend, mode: &str) -> bool {
+pub(super) fn is_full_auto(backend: Backend, mode: &str) -> bool {
     (backend, mode) == (Backend::Claude, "auto")
         || (backend.access(mode)).is_none_or(|access| access == Access::Full)
 }
@@ -73,22 +73,21 @@ impl Session {
         configured.into_iter().chain(modes).collect()
     }
 
-    /// 撤销了把它切到全自动的设备：要切回的模式。已经不是全自动时为 `None`。
-    pub(crate) fn mode_after_revoke(&self) -> Option<Op> {
-        if !self.runs_unasked() {
-            return None;
-        }
+    /// 哪台设备把它切到了全自动；已经不是全自动时为 `None`。
+    pub(crate) fn raiser(&self) -> Option<&str> {
+        self.raised_by.as_deref().filter(|_| self.runs_unasked())
+    }
+
+    /// 它的记录：Agent 和会话编号。
+    pub(crate) fn record_key(&self) -> Option<(Backend, String)> {
+        Some((self.backend, self.record_id()?.to_owned()))
+    }
+
+    /// 撤销了把它切到全自动的设备：要切回的模式。
+    pub(crate) fn mode_after_revoke(&self) -> Op {
         let usual = self.settings.get(&self.backend);
         let usual = usual.and_then(|settings: &Settings| settings.mode.clone());
-        let mode = match (self.backend, usual) {
-            // 权限只在这次连接里有效，没有「平时用的」。
-            (Backend::Antigravity, _) => Some("default".to_owned()),
-            (backend, Some(mode)) if !is_full_auto(backend, &mode) => Some(mode),
-            (Backend::Codex, None) if !self.config_unasked() => None,
-            (Backend::Codex, _) => Some("auto".to_owned()),
-            (Backend::Claude, _) => Some("default".to_owned()),
-        };
-        Some(Op::Mode(mode))
+        Op::Mode(safe_mode(self.backend, usual, !self.config_unasked()))
     }
 
     /// 会话现在的样子，不含对话内容。`millis` 把时刻换成 Unix 毫秒。
@@ -350,6 +349,23 @@ impl Session {
     }
 }
 
+/// 从全自动切回哪个模式：平时用的，它也是全自动时用问用户的那个。`config_asks` 说知道 Agent 自己的配置
+/// 不是全自动。
+pub(super) fn safe_mode(
+    backend: Backend,
+    usual: Option<String>,
+    config_asks: bool,
+) -> Option<String> {
+    match (backend, usual) {
+        // 权限只在一次连接里有效，没有「平时用的」。
+        (Backend::Antigravity, _) => Some("default".to_owned()),
+        (backend, Some(mode)) if !is_full_auto(backend, &mode) => Some(mode),
+        (Backend::Codex, None) if config_asks => None,
+        (Backend::Codex, _) => Some("auto".to_owned()),
+        (Backend::Claude, _) => Some("default".to_owned()),
+    }
+}
+
 /// 会话在约定里的编号。
 pub(crate) fn phone_id(id: u64) -> String {
     format!("s{id}")
@@ -419,6 +435,7 @@ pub(crate) fn refused_out(refused: &Refused, computer: bool) -> Failure {
         Refused::Off => (Code::NotPossible, "agents are off"),
         Refused::NotStarted(_) => (Code::Failed, "the agent did not start"),
         Refused::Lost => (Code::Failed, "the agent had just exited"),
+        Refused::Unsaved => (Code::Failed, "could not save who turned it on"),
     };
     Failure::new(code, why)
 }

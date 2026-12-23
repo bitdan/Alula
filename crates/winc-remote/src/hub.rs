@@ -187,16 +187,6 @@ pub struct Request {
     pub call: Call,
 }
 
-/// 撤销设备的结果。
-#[derive(Debug)]
-#[must_use]
-pub struct Revoked {
-    /// 由它开启、可能还在全自动的会话：调用方要切回各自的默认模式。
-    pub full_auto: Vec<String>,
-    /// 设备列表存下了没有。没存下时这次已经断开，但下次启动它又能连，要告诉用户。
-    pub saved: io::Result<()>,
-}
-
 /// 发给一个连接线程的。
 pub(crate) enum Note {
     /// 一条写好的 JSON：请求的答复。
@@ -337,10 +327,7 @@ struct Pending {
 /// 答复给谁。
 enum Want {
     /// 改变状态的请求：答复给记录里等着的连接。
-    Recorded {
-        /// 切换权限模式：为真是从不是全自动切到全自动，为假是切到不是全自动的。
-        raises: Option<bool>,
-    },
+    Recorded,
     /// 打开会话。
     Open(u64),
     /// 取全文：`gen` 和条目编号。
@@ -351,13 +338,6 @@ struct Queued {
     key: u64,
     /// 至少要有的权限；交给调用方以前再看一次。
     need: Access,
-}
-
-/// 哪台设备让会话进了全自动。
-struct Raised {
-    device: PublicKey,
-    /// 会话已经显示成全自动：之后又不是了，就是有人改回去了。
-    seen: bool,
 }
 
 #[derive(Default)]
@@ -376,7 +356,6 @@ struct State {
     pairing: Option<Pairing>,
     queue: VecDeque<Queued>,
     pending: HashMap<u64, Pending>,
-    raised: HashMap<String, Raised>,
     next: u64,
 }
 
@@ -433,7 +412,7 @@ impl State {
         match pending.want {
             Want::Open(conn) => self.send(conn, Note::Loaded(pending.id, Err(why.clone()))),
             Want::Entry(conn, ..) => self.send(conn, Note::Reply(reply)),
-            Want::Recorded { .. } => {
+            Want::Recorded => {
                 self.finish(&pending.device, &pending.id, reply);
                 if let Some(history) = self.history.get_mut(&pending.device) {
                     history.forget(&pending.id);
@@ -743,47 +722,21 @@ impl Hub {
         self.save()
     }
 
-    pub(crate) fn revoke(&self, device: &str) -> Revoked {
+    pub(crate) fn revoke(&self, device: &str) -> io::Result<()> {
         let _saving = lock(&self.saving);
-        let full_auto = {
+        {
             let mut state = self.state();
             let found = (state.devices.iter()).position(|d| encode_key(&d.key) == device);
             let Some(found) = found else {
-                return Revoked {
-                    full_auto: Vec::new(),
-                    saved: Ok(()),
-                };
+                return Ok(());
             };
             let key = state.devices.remove(found).key;
             state.history.remove(&key);
             for peer in state.peers.values().filter(|p| p.key == Some(key)) {
                 peer.line.send(Note::Bye(Reason::Revoked));
             }
-            // 已经交给调用方、还没答复的切换，也可能会生效。
-            let queued: Vec<u64> = state.queue.iter().map(|q| q.key).collect();
-            let mut sessions: Vec<String> = (state.pending.iter())
-                .filter(|(n, p)| {
-                    p.device == key
-                        && matches!(p.want, Want::Recorded { raises: Some(true) })
-                        && !queued.contains(n)
-                })
-                .map(|(_, p)| p.call.session().to_owned())
-                .collect();
-            state.raised.retain(|session, raised| {
-                let mine = raised.device == key;
-                if mine {
-                    sessions.push(session.clone());
-                }
-                !mine
-            });
-            sessions.sort_unstable();
-            sessions.dedup();
-            sessions
-        };
-        Revoked {
-            full_auto,
-            saved: self.save(),
         }
+        self.save()
     }
 
     // ---- 调用方送来的 ----
@@ -813,21 +766,12 @@ impl Hub {
                 }
             };
             let id = published.session.id.clone();
-            let full_auto = published.session.full_auto;
-            if let Some(raised) = state.raised.get_mut(&id) {
-                if raised.seen && !full_auto {
-                    state.raised.remove(&id);
-                } else {
-                    raised.seen |= full_auto;
-                }
-            }
             state.sessions.insert(id, published);
         }
         for gone in old.keys() {
             changed = true;
             state.mirrors.remove(gone);
             state.idle.retain(|id| id != gone);
-            state.raised.remove(gone);
         }
         if changed {
             state.mark_all();
@@ -886,7 +830,7 @@ impl Hub {
                 };
                 state.send(*conn, Note::Reply(reply));
             }
-            Want::Recorded { .. } => {
+            Want::Recorded => {
                 let why = Failure::new(Code::Failed, "wrong kind of reply");
                 state.abandon(pending, &why);
             }
@@ -900,29 +844,13 @@ impl Hub {
         let Some(pending) = state.pending.remove(&key.0) else {
             return;
         };
-        let Want::Recorded { raises } = pending.want else {
+        let Want::Recorded = pending.want else {
             // 打开会话只能用 `show` 答复；这里是会话不在了之类。
             let why = result
                 .err()
                 .unwrap_or_else(|| Failure::new(Code::Failed, "conversation was not given"));
             return state.abandon(pending, &why);
         };
-        if let (Call::SetMode { session, .. }, Ok(_)) = (&pending.call, &result) {
-            match raises {
-                // 设备已经撤销的，撤销时就列出来了。
-                Some(true) if state.access(&pending.device).is_some() => {
-                    let raised = Raised {
-                        device: pending.device,
-                        seen: false,
-                    };
-                    state.raised.insert(session.clone(), raised);
-                }
-                Some(true) | None => {}
-                Some(false) => {
-                    state.raised.remove(session);
-                }
-            }
-        }
         let reply = match result {
             Ok(reply) => success(&pending.id, &reply.json()),
             Err(why) => failure(&pending.id, &why),
@@ -1105,7 +1033,7 @@ impl Hub {
         access: Access,
         op: Op,
     ) -> Result<Option<(Call, Want, Access)>, Failure> {
-        let (call, need, raises) = match op {
+        let (call, need) = match op {
             Op::Send { session, text, now } => {
                 let sent = id.to_owned();
                 let call = Call::Send {
@@ -1114,11 +1042,11 @@ impl Hub {
                     now,
                     sent,
                 };
-                (call, Access::Operate, None)
+                (call, Access::Operate)
             }
-            Op::Stop { session } => (Call::Stop { session }, Access::Operate, None),
-            Op::SendNext { session } => (Call::SendNext { session }, Access::Operate, None),
-            Op::Seen { session } => (Call::Seen { session }, Access::Read, None),
+            Op::Stop { session } => (Call::Stop { session }, Access::Operate),
+            Op::SendNext { session } => (Call::SendNext { session }, Access::Operate),
+            Op::Seen { session } => (Call::Seen { session }, Access::Read),
             Op::Answer {
                 session,
                 card,
@@ -1129,7 +1057,7 @@ impl Hub {
                     card,
                     answer,
                 };
-                (call, Access::Operate, None)
+                (call, Access::Operate)
             }
             Op::SetMode { session, mode } => {
                 let now = state.sessions.get(&session).map(|s| &s.session);
@@ -1139,10 +1067,7 @@ impl Hub {
                     true => Access::FullAuto,
                     false => Access::Operate,
                 };
-                // 已经选着这个模式的，不算它开的。只看 `full_auto` 不够：拿不准时也标成全自动。
-                let already = full_auto && now.is_some_and(|s| s.full_auto && s.mode == mode);
-                let raises = (!already).then_some(full_auto);
-                (Call::SetMode { session, mode }, need, raises)
+                (Call::SetMode { session, mode }, need)
             }
             Op::Mute { session, muted } => {
                 let published = state.sessions.get(&session).ok_or_else(no_session)?;
@@ -1177,7 +1102,7 @@ impl Hub {
         }
         let history = state.history.entry(*key).or_default();
         history.start(id, conn, Instant::now());
-        Ok(Some((call, Want::Recorded { raises }, need)))
+        Ok(Some((call, Want::Recorded, need)))
     }
 
     /// 存下静音。存不下只是重启以后要再设一次，不算失败。

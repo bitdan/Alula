@@ -104,6 +104,9 @@ pub(crate) struct Session {
     /// 继续时收紧的（见 `handoff`）、按编号换的（见 `remote`）。`Some(None)` 是这段会话按 Agent
     /// 自己的配置。
     pub(super) own_mode: Option<Option<String>>,
+    /// 哪台设备（手机远程，`winc_remote::Device::id`）把它切到了全自动：撤销那台设备时要切回来。
+    /// 只在仍是全自动时算数，见 [`Session::raiser`]。
+    pub(in crate::app::agent) raised_by: Option<String>,
     /// 没选权限模式时，Agent 按自己的配置有多宽。
     pub(super) configured: Option<Access>,
     /// 这个会话能回退，见 `rewind`。
@@ -167,6 +170,7 @@ impl Default for Session {
             context: None,
             agent_mode: None,
             own_mode: None,
+            raised_by: None,
             configured: None,
             can_revert: false,
             after_history: None,

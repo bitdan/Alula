@@ -79,6 +79,8 @@ impl Session {
     /// 权限不宽于 `before`（换过来之前实际生效的）：上次给这个 Agent 选的更宽时收紧，只用于这段
     /// 会话。返回要告诉用户的话；和换之前一样宽时没有。
     pub(super) fn limit_mode(&mut self, before: Option<Access>) -> Option<String> {
+        // 换 Agent 是在电脑上做的，不再算设备开的。
+        self.raised_by = None;
         let to = self.backend;
         let last = (self.settings.get(&to)).and_then(|s| s.mode.clone());
         let mode = carried_mode(to, last.as_deref(), before);

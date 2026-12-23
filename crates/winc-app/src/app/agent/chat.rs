@@ -60,9 +60,9 @@ pub(crate) use question::Asking;
 pub(crate) use resume::limit_row_text;
 pub(crate) use saved::now as saved_now;
 pub(in crate::app::agent) use saved::saved_name;
+pub(crate) use saved::{Record, forget, raised, remember, take_back};
 #[cfg(test)]
-pub(in crate::app::agent) use saved::use_file_for_test;
-pub(crate) use saved::{Record, forget, remember};
+pub(in crate::app::agent) use saved::{load_saved, use_file_for_test};
 pub(crate) use select::{ChatPoint, ChatRun, chars_in};
 pub(in crate::app::agent) use session::clean_name;
 pub(crate) use session::{Effect, Restore, Session};

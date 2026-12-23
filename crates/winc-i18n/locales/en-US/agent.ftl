@@ -542,6 +542,11 @@ agent-phone-offline = Offline
 agent-phone-revoke = Revoke
 agent-phone-revoke-confirm = Revoke “{ $name }”?
 agent-phone-revoke-detail = It disconnects right away and must scan a code to connect again. Sessions it switched to full auto go back to their usual access.
+agent-phone-revoke-failed = Some sessions’ access couldn’t be saved, so the device is not revoked yet and was limited to view only. Revoke it again: { $error }
+agent-phone-still-raised = { $count ->
+    [one] { $count } session
+   *[other] { $count } sessions
+} it switched to full auto will stay that way. Lowering access doesn’t change them; revoking the device does.
 agent-phone-revoke-unsaved = The device was disconnected, but the change couldn’t be saved, so it can connect again after a restart: { $error }
 agent-phone-access-unsaved = The new access is in effect, but it couldn’t be saved and will change back after a restart: { $error }
 agent-phone-on-computer = Please handle this on the computer.

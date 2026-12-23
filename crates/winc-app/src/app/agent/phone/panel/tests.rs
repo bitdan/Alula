@@ -56,6 +56,7 @@ fn staged(app: &mut App, dir: &std::path::Path, pairing: bool) {
             false,
         ),
     ];
+    phone.raised.insert("Pixel 9".to_owned(), 2);
     if pairing {
         phone.pairing = Pairing::Waiting(Box::new(offer));
     }
@@ -124,6 +125,7 @@ fn revoking_asks_first_and_access_changes_at_once() {
     staged(&mut app, dir.path(), false);
     app.open_phone_panel(false);
     let actions = |app: &App| app.link.shared.agents.borrow_mut().take_actions();
+    assert_eq!(actions(&app), [TaskAction::Phone(PhoneAction::Look)]);
     app.press_phone(PhoneHit::Revoke(0));
     assert_eq!(actions(&app), [], "还没确认");
     shoot_if_asked(&mut app, "phone-revoke");
@@ -131,6 +133,7 @@ fn revoking_asks_first_and_access_changes_at_once() {
     let revoke = PhoneAction::Revoke("Pixel 9".to_owned());
     assert_eq!(actions(&app), [TaskAction::Phone(revoke)]);
 
+    // 已经由它开启的全自动降了权限也不变，卡片上有说明。
     app.press_phone(PhoneHit::DeviceAccess(0, Access::Operate));
     assert_eq!(actions(&app), [], "本来就是");
     app.press_phone(PhoneHit::DeviceAccess(0, Access::Read));

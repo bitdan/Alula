@@ -135,7 +135,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             column.rule();
             pairing(&mut column, &hub.phone.pairing, &panel);
             column.rule();
-            devices(&mut column, &hub.phone.devices);
+            devices(&mut column, &hub.phone);
         }
         column.gap(PAD);
         (column.items, column.y)
@@ -395,7 +395,8 @@ fn pairing(
 }
 
 /// 第三段：已配对的设备。
-fn devices(column: &mut Column<'_, '_>, devices: &[Device]) {
+fn devices(column: &mut Column<'_, '_>, phone: &crate::app::agent::phone::Phone) {
+    let devices: &[Device] = &phone.devices;
     let p = std::sync::Arc::clone(&column.app.palette);
     column.text(t!("settings-agent-phone-devices"), p.text, false);
     if devices.is_empty() {
@@ -435,6 +436,12 @@ fn devices(column: &mut Column<'_, '_>, devices: &[Device]) {
         column.y = top + BUTTON + 6.0;
         (column.x, column.w) = (x + 16.0, w - 16.0);
         column.levels(device.access, |access| PhoneHit::DeviceAccess(at, access));
+        let raised = phone.raised.get(&device.id).copied().unwrap_or(0);
+        if raised > 0 && device.access != Access::FullAuto {
+            // 降权限不会切回它以前开的。
+            let text = t!("agent-phone-still-raised", count = raised);
+            column.text(&text, p.warning, true);
+        }
         (column.x, column.w) = (x, w);
     }
 }

@@ -233,6 +233,7 @@ impl Session {
         self.session = None;
         self.context = None;
         self.own_mode = None;
+        self.raised_by = None;
         self.configured = None;
         self.after_history = None;
     }

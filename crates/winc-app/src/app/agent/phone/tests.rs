@@ -10,7 +10,10 @@ use winc_remote::test_support::{Client, Phone as Handset, code, text};
 use super::panel::PhoneHit;
 use super::*;
 use crate::app::App;
-use crate::app::agent::chat::{Attachment, EntryKind, Session};
+use crate::app::agent::chat::remote::Op;
+use crate::app::agent::chat::{
+    Attachment, EntryKind, Record, Session, remember, use_file_for_test,
+};
 use crate::app::agent::hub::tests::{opened, says};
 use crate::app::snapshot::blank_app;
 use crate::winc::{Winc, WindowKey};
@@ -667,4 +670,255 @@ fn a_busy_port_and_damaged_files_are_explained() {
     app.ask_phone(PhoneAction::Reset);
     winc.settle_for_test();
     assert_eq!(status(&mut winc).0, Status::On);
+}
+
+const FULL: &str = "bypassPermissions";
+
+/// 会话记录写在临时目录里，用完换回「不读不写」。
+struct Records(tempfile::TempDir);
+
+impl Records {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        use_file_for_test(Some(dir.path().join("agent-chat.json")));
+        Self(dir)
+    }
+
+    /// 唯一的一条。
+    fn only(&self) -> Record {
+        let mut saved = crate::app::agent::chat::load_saved();
+        assert_eq!(saved.len(), 1);
+        saved.remove(0)
+    }
+
+    /// 记下来的权限模式，和是哪台设备开的。
+    fn mode(&self) -> (Option<String>, Option<String>) {
+        let record = self.only();
+        (record.settings.and_then(|s| s.mode), record.raised_by)
+    }
+
+    /// 让文件写不进去（像是更新的版本写的），或恢复。
+    fn lock(&self, locked: bool) {
+        let file = self.0.path().join("agent-chat.json");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let json = Json::parse(&text).unwrap();
+        let version = json.get("version").and_then(Json::as_number).unwrap() as u64;
+        let to = if locked { version + 90 } else { version - 90 };
+        let swap = |v: u64| format!("\"version\":{v}");
+        assert!(text.contains(&swap(version)), "{text}");
+        std::fs::write(&file, text.replace(&swap(version), &swap(to))).unwrap();
+    }
+}
+
+impl Drop for Records {
+    fn drop(&mut self) {
+        use_file_for_test(None);
+    }
+}
+
+impl Desk {
+    fn recorded(&mut self) {
+        self.look(|s| {
+            s.session = Some("rec1".to_owned());
+            remember(s, None);
+        });
+    }
+
+    fn set_mode(&mut self, client: &mut Client, mode: &str) {
+        let args = format!(r#"{{"session":"{}","mode":"{mode}"}}"#, self.session());
+        self.while_phone(|| client.ok("mode.set", &args));
+    }
+
+    fn mode(&mut self) -> String {
+        self.look(|s| s.mode()).unwrap()
+    }
+
+    /// 撤销第 `at` 台设备。
+    fn revoke(&mut self, at: usize) {
+        let second = self.second;
+        revoke(&mut self.winc, second, at);
+    }
+}
+
+fn revoke(winc: &mut Winc, key: WindowKey, at: usize) {
+    let app = winc.app(key);
+    let id = app.link.shared.agents.borrow().phone.devices[at].id.clone();
+    app.ask_phone(PhoneAction::Revoke(id));
+    winc.settle_for_test();
+}
+
+fn devices(winc: &mut Winc, key: WindowKey) -> usize {
+    let app = winc.app(key);
+    app.link.shared.agents.borrow().phone.devices.len()
+}
+
+/// 会话在切换时有没有记录、重启以后有没有打开，撤销都切得回来。
+#[test]
+fn full_auto_is_taken_back_after_a_restart() {
+    for (recorded, reopened) in [(true, false), (true, true), (false, false), (false, true)] {
+        let records = Records::new();
+        let mut desk = Desk::new(false, &[]);
+        if recorded {
+            desk.recorded();
+        }
+        let (_, mut owner, _) = desk.pair(Access::FullAuto);
+        desk.set_mode(&mut owner, FULL);
+        if !recorded {
+            desk.recorded();
+        }
+        let device = desk.hub(|hub| hub.phone.devices[0].id.clone());
+        assert_eq!(records.mode(), (Some(FULL.to_owned()), Some(device)));
+        let state = desk.state.path().to_path_buf();
+        let kept = tempfile::tempdir().unwrap();
+        for file in std::fs::read_dir(&state).unwrap() {
+            let file = file.unwrap();
+            std::fs::copy(file.path(), kept.path().join(file.file_name())).unwrap();
+        }
+        let folder = desk._dir.path().to_path_buf();
+        let stale = records.only();
+        desk.look(Session::release);
+
+        // 另一个进程：只有存下来的东西。
+        let mut winc = Winc::new(None, None);
+        let key = winc.add_detached(opened(&folder));
+        winc.open_phone_for_test(kept.path());
+        if reopened {
+            winc.app(key).resume_agent_record(&stale);
+            winc.settle_for_test();
+            assert_eq!(winc.app(key).agent.chat.mode().as_deref(), Some(FULL));
+        }
+        revoke(&mut winc, key, 0);
+        assert_eq!(devices(&mut winc, key), 0);
+        assert_eq!(records.mode(), (Some("default".to_owned()), None));
+        if !reopened {
+            // 列表里画着的还是旧的那条，点开也不会又是全自动。
+            winc.app(key).resume_agent_record(&stale);
+        }
+        let chat = &winc.app(key).agent.chat;
+        assert_eq!(chat.mode().as_deref(), Some("default"));
+    }
+}
+
+#[test]
+fn a_remote_turned_off_and_on_still_knows_who_turned_it_on() {
+    let records = Records::new();
+    let mut desk = Desk::new(true, &[]);
+    let (_, mut owner, _) = desk.pair(Access::FullAuto);
+    desk.set_mode(&mut owner, FULL);
+    desk.winc.close_phone_for_test();
+    // 关着的时候才有了记录，又换了编号（Claude 续上时会这样）。
+    desk.recorded();
+    desk.look(|s| {
+        s.session = Some("rec2".to_owned());
+        remember(s, Some("rec1"));
+    });
+    let state = desk.state.path().to_path_buf();
+    let since = Instant::now();
+    while desk.hub(|hub| hub.phone.status != Status::On) {
+        assert!(since.elapsed() < Duration::from_secs(30), "没有启动");
+        desk.winc.open_phone_for_test(&state);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    desk.revoke(0);
+    assert_eq!(desk.mode(), "default");
+    assert_eq!(records.mode(), (Some("default".to_owned()), None));
+}
+
+#[test]
+fn nothing_changes_when_the_owner_cannot_be_saved() {
+    let records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let (_, mut owner, _) = desk.pair(Access::FullAuto);
+    let args = format!(r#"{{"session":"{}","mode":"{FULL}"}}"#, desk.session());
+    records.lock(true);
+    let refused = desk.while_phone(|| owner.err("mode.set", &args));
+    assert_eq!(refused, "failed");
+    assert_eq!(desk.mode(), "default");
+    assert_eq!(desk.look(|s| s.raised_by.clone()), None);
+    records.lock(false);
+    desk.set_mode(&mut owner, FULL);
+
+    // 撤销时存不下：不能忘了是它开的，先让它只能看，再撤销一次才算。
+    records.lock(true);
+    desk.revoke(0);
+    let left = desk.hub(|hub| hub.phone.devices.clone());
+    assert_eq!((left.len(), left[0].access), (1, Access::Read));
+    records.lock(false);
+    desk.revoke(0);
+    assert_eq!(desk.hub(|hub| hub.phone.devices.len()), 0);
+    assert_eq!(records.mode(), (Some("default".to_owned()), None));
+}
+
+#[test]
+fn a_mode_changed_on_the_computer_is_no_longer_the_devices() {
+    let records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let (_, mut owner, _) = desk.pair(Access::FullAuto);
+    desk.set_mode(&mut owner, FULL);
+    let id = desk.id;
+    let pick = |desk: &mut Desk, mode: &str| {
+        desk.winc
+            .agent_op(id, Op::Mode(Some(mode.to_owned())))
+            .unwrap();
+    };
+    pick(&mut desk, "default");
+    assert_eq!(records.mode(), (Some("default".to_owned()), None));
+    pick(&mut desk, FULL);
+    // 本来就是全自动，设备又选一次：不算它的。
+    desk.set_mode(&mut owner, FULL);
+    assert_eq!(records.mode(), (Some(FULL.to_owned()), None));
+    desk.revoke(0);
+    assert_eq!(desk.mode(), FULL, "是电脑上自己开的");
+}
+
+#[test]
+fn the_last_device_to_turn_it_on_owns_it() {
+    let _records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let (_, mut a, _) = desk.pair(Access::FullAuto);
+    let (_, mut b, _) = desk.pair(Access::FullAuto);
+    let (_, _c, _) = desk.pair(Access::FullAuto);
+    desk.set_mode(&mut a, FULL);
+    desk.set_mode(&mut b, FULL);
+    let ids = desk.hub(|hub| hub.phone.devices.clone());
+    let by = |desk: &mut Desk| desk.look(|s| s.raiser().map(str::to_owned));
+    assert_eq!(by(&mut desk).as_ref(), Some(&ids[0].id), "已经是 a 开的");
+    desk.set_mode(&mut b, "plan");
+    assert_eq!(by(&mut desk), None);
+    desk.set_mode(&mut b, FULL);
+    assert_eq!(by(&mut desk).as_ref(), Some(&ids[1].id));
+    desk.revoke(0);
+    assert_eq!(desk.mode(), FULL);
+
+    // 降低 b 的权限不会切回，卡片上说还有几段；撤销才切回。
+    let second = desk.second;
+    let app = desk.winc.app(second);
+    app.open_phone_panel(false);
+    app.ask_phone(PhoneAction::Access(ids[1].id.clone(), Access::Read));
+    desk.winc.settle_for_test();
+    assert_eq!(desk.mode(), FULL);
+    assert_eq!(
+        desk.hub(|hub| hub.phone.raised.get(&ids[1].id).copied()),
+        Some(1)
+    );
+    desk.revoke(0);
+    assert_eq!(desk.mode(), "default");
+}
+
+/// 设备列表坏了、只能重置时，不知道有哪些设备，由它们开启的也都切回。
+#[test]
+fn resetting_takes_back_what_every_device_turned_on() {
+    let records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let (_, mut owner, _) = desk.pair(Access::FullAuto);
+    desk.set_mode(&mut owner, FULL);
+    let second = desk.second;
+    desk.winc.app(second).ask_phone(PhoneAction::Reset);
+    desk.winc.settle_for_test();
+    assert_eq!(desk.mode(), "default");
+    assert_eq!(records.mode(), (Some("default".to_owned()), None));
 }

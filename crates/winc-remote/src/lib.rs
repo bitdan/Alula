@@ -29,7 +29,7 @@ pub mod test_support;
 mod write;
 
 pub use device::{Access, Device, Storage};
-pub use hub::{Call, Reason, Reply, Request, RequestKey, Revoked, Sent};
+pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
 pub use limits::DEFAULT_PORT;
 pub use message::{Answer, Choice, Code, Decision, Failure};
 pub use mirror::{Conversation, Entry, EntryKind, Format, Tool, ToolState};

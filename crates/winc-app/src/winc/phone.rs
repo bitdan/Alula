@@ -19,6 +19,7 @@ use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::Session;
 use crate::app::agent::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session_id};
 use crate::app::agent::chat::remote::{Message, Op};
+use crate::app::agent::chat::{raised, take_back};
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::phone::address::{self, computer_name};
 use crate::app::agent::phone::store::Store;
@@ -311,12 +312,17 @@ impl Winc {
             let devices = server.devices();
             (devices.iter()).any(|d| d.id == device && d.access == Access::FullAuto)
         };
-        let result = self.phone_call(call, full_auto);
+        let result = self.phone_call(call, &device, full_auto);
         server.reply(key, result);
     }
 
-    /// 做一件手机要做的事。`full_auto` 说发来请求的设备现在能不能切换到全自动。
-    fn phone_call(&mut self, call: Call, full_auto: impl Fn() -> bool) -> Result<Reply, Failure> {
+    /// 做一件设备 `device` 要做的事。`full_auto` 说它现在能不能切换到全自动。
+    fn phone_call(
+        &mut self,
+        call: Call,
+        device: &str,
+        full_auto: impl Fn() -> bool,
+    ) -> Result<Reply, Failure> {
         let id = call.session().to_owned();
         let (op, mode) = match call {
             Call::Load { .. } => return Err(Failure::new(Code::Failed, "not an operation")),
@@ -350,7 +356,14 @@ impl Winc {
                 if unasked && !full_auto() {
                     return Err(forbidden());
                 }
-                (Op::Mode(mode_in(&mode)), Some(mode))
+                let op = match unasked {
+                    true => Op::Raise {
+                        mode: mode_in(&mode),
+                        device: device.to_owned(),
+                    },
+                    false => Op::Mode(mode_in(&mode)),
+                };
+                (op, Some(mode))
             }
         };
         let sending = matches!(op, Op::Send(_));
@@ -379,6 +392,7 @@ impl Winc {
     pub(super) fn phone_action(&mut self, action: PhoneAction) {
         match action {
             PhoneAction::Pair(access) => self.pair_phone(access),
+            PhoneAction::Look => {}
             PhoneAction::StopPairing => {
                 if let Some(server) = self.phone_server() {
                     server.cancel_pairing();
@@ -395,10 +409,9 @@ impl Winc {
             PhoneAction::Revoke(device) => self.revoke_phone(&device),
             PhoneAction::Retry => self.shared.agents.borrow_mut().phone.tried = None,
             PhoneAction::Reset => {
-                let reset = match self.phone_store() {
-                    Some(store) => store.reset(),
-                    None => Ok(()),
-                };
+                // 设备都不要了，由它们开启的也都切回去。
+                let reset = (self.take_back_full_auto(None))
+                    .and_then(|()| self.phone_store().map_or(Ok(()), |store| store.reset()));
                 match reset {
                     Ok(()) => self.shared.agents.borrow_mut().phone.tried = None,
                     Err(error) => {
@@ -432,24 +445,65 @@ impl Winc {
         self.shared.agents.borrow_mut().phone.pairing = pairing;
     }
 
-    /// 撤销设备，把由它开启、还在全自动的会话切回去。
+    /// 把由设备 `device`（`None` 是任何一台）开到全自动的会话切回去：开着的、停放的和只有记录的。
+    ///
+    /// # Errors
+    ///
+    /// 记录写不进去时返回错误；开着的已经切回。
+    fn take_back_full_auto(&mut self, device: Option<&str>) -> io::Result<()> {
+        let live: Vec<(u64, Op)> = {
+            let hub = self.shared.agents.borrow();
+            (self.windows.iter())
+                .map(|slot| &slot.app.agent.chat)
+                .chain(hub.parked())
+                .filter(|s| (s.raiser()).is_some_and(|by| device.is_none_or(|d| d == by)))
+                .map(|s| (s.id, s.mode_after_revoke()))
+                .collect()
+        };
+        for (id, op) in live {
+            // 进程已经结束的 Antigravity 会话切不了，它的全自动也随连接结束了。
+            let _ = self.agent_op(id, op);
+        }
+        take_back(device)
+    }
+
+    /// 撤销设备。先把由它开启的全自动切回去再撤销：中途退出时设备还在列表里，再撤销一次就行。
     fn revoke_phone(&mut self, device: &str) {
         let Some(server) = self.phone_server() else {
             return;
         };
-        let revoked = server.revoke(device);
-        for id in &revoked.full_auto {
-            let back = self.with_phone_session(id, |s| Some((s.id, s.mode_after_revoke()?)));
-            if let Ok(Some((id, op))) = back {
-                // 进程已经结束的 Antigravity 会话切不了，它的全自动也随连接结束了。
-                let _ = self.agent_op(id, op);
-            }
-        }
-        if let Err(error) = revoked.saved {
+        if let Err(error) = self.take_back_full_auto(Some(device)) {
+            // 现在撤销的话，以后就不知道哪些会话是它开的了：先让它什么都做不了。
+            let _ = server.set_access(device, Access::Read);
+            let text = t!("agent-phone-revoke-failed", error = error.to_string());
+            self.tell(NoticeKind::Error, text);
+        } else if let Err(error) = server.revoke(device) {
             let text = t!("agent-phone-revoke-unsaved", error = error.to_string());
             self.tell(NoticeKind::Error, text);
         }
         self.publish_phone(true);
+    }
+
+    /// 各台设备开到全自动、现在仍是的会话有几段。
+    fn count_raised(&self) -> std::collections::HashMap<String, usize> {
+        let mut live = std::collections::HashSet::new();
+        let mut found: Vec<String> = Vec::new();
+        let hub = self.shared.agents.borrow();
+        let windows = self.windows.iter().map(|slot| &slot.app.agent.chat);
+        for session in windows.chain(hub.parked()) {
+            found.extend(session.raiser().map(str::to_owned));
+            live.extend(session.record_key());
+        }
+        for (backend, session, device) in raised() {
+            if !live.contains(&(backend, session)) {
+                found.push(device);
+            }
+        }
+        let mut count = std::collections::HashMap::new();
+        for device in found {
+            *count.entry(device).or_default() += 1;
+        }
+        count
     }
 
     /// 重新读设备和配对的状态，变了就重画。
@@ -458,9 +512,16 @@ impl Winc {
             return;
         };
         let (devices, left) = (server.devices(), server.pairing());
+        let open = (self.windows.iter()).any(|slot| slot.app.phone_panel_open());
+        let raised = if open {
+            self.count_raised()
+        } else {
+            Default::default()
+        };
         let changed = {
             let phone = &mut self.shared.agents.borrow_mut().phone;
-            let mut changed = phone.devices != devices;
+            let mut changed = phone.devices != devices || phone.raised != raised;
+            phone.raised = raised;
             if let (Pairing::Waiting(offer), None) = (&phone.pairing, left) {
                 changed = true;
                 phone.pairing = match devices.last() {

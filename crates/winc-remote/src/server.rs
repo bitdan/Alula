@@ -11,7 +11,7 @@ use mio::{Events, Interest, Poll, Token, Waker};
 
 use crate::conn;
 use crate::device::{Access, Device, Storage};
-use crate::hub::{Hub, Line, Reason, Reply, Request, RequestKey, Revoked, Timing};
+use crate::hub::{Hub, Line, Reason, Reply, Request, RequestKey, Timing};
 use crate::message::Failure;
 use crate::mirror::Conversation;
 use crate::pairing::PairingLink;
@@ -157,7 +157,14 @@ impl Server {
     }
 
     /// 撤销设备，马上断开；它发来的、还没取走的请求也不再送出。
-    pub fn revoke(&self, device: &str) -> Revoked {
+    ///
+    /// 由它开启的全自动会话要由调用方先切回去：哪台设备开的（[`Request::device`]）要和会话的权限模式
+    /// 存在一起才不会漏，服务不记。
+    ///
+    /// # Errors
+    ///
+    /// 设备列表没存下时返回错误：这次已经断开，但下次启动它又能连，要告诉用户。
+    pub fn revoke(&self, device: &str) -> io::Result<()> {
         self.hub.revoke(device)
     }
 

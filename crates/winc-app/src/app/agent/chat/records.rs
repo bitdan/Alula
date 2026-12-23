@@ -93,6 +93,7 @@ impl Records {
                 updated: s.updated,
                 settings: None,
                 own_mode: false,
+                raised_by: None,
                 last_active: 0,
                 pinned: false,
                 unread: false,
