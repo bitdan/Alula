@@ -1,4 +1,5 @@
 # 格式、Clippy 和测试。Alula 主要在 Windows 上使用，Linux 上一并检查。
+# 手机 App（mobile/）有自己的检查，见 mobile.yml；PR 只改了它时这里不跑。
 name: CI
 
 on:
@@ -6,7 +7,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**"]
+    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "mobile/**", ".github/workflows/mobile.yml"]
   workflow_dispatch:
 
 permissions:
@@ -22,8 +23,46 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # 有没有改到 App 以外的文件。
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.diff.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: |
+          desktop=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # 检出的是 PR 和目标分支的合并提交，第一个父提交是目标分支。
+            files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            if [[ -n "$files" ]] && ! grep -qvE '^(mobile/|\.github/workflows/mobile\.yml$)' <<< "$files"; then
+              desktop=false
+            fi
+          fi
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+
+  # `main` 要求下面两个平台的检查通过才能合并。不用跑时由它们用同样的名字报通过，否则 PR 会一直等着。
+  not-needed:
+    name: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.desktop == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    steps:
+      - run: echo "只改了 mobile/，不用检查电脑端"
+
   check:
     name: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
