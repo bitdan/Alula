@@ -63,3 +63,54 @@ fn last_install_error_is_read_once_and_cleared() {
     assert_eq!(take_last_error_in(&dir), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 更新进程把失败的原因写在更新包旁边，下次启动从同一个目录读出；目录名随产品名。
+#[test]
+fn a_failed_install_is_reported_on_the_next_start() {
+    assert_eq!(update_dir(), std::env::temp_dir().join("alula-update"));
+
+    let root = std::env::temp_dir().join(format!("winc-installer-fail-{}", std::process::id()));
+    let dir = root.join("update");
+    std::fs::create_dir_all(&dir).unwrap();
+    let setup = dir.join("winc-setup.exe");
+    std::fs::write(&setup, b"not the verified package").unwrap();
+    let exe = root.join("alula.exe");
+    std::fs::write(&exe, b"installed").unwrap();
+    let mut parent = Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+    parent.wait().unwrap();
+
+    // 摘要不符：更新进程不运行更新包，也不动已安装的程序。
+    let status = Command::new(system_powershell())
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(include_str!("update.ps1"))
+        .env("WINC_UPDATE_PARENT", parent.id().to_string())
+        .env("WINC_UPDATE_SETUP", &setup)
+        .env("WINC_UPDATE_SHA256", digest(b"the verified package"))
+        .env("WINC_UPDATE_EXE", &exe)
+        .env("WINC_UPDATE_KIND", "nsis")
+        .env("WINC_UPDATE_RELAUNCH", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+    let error = take_last_error_in(&dir).unwrap();
+    assert!(error.contains("changed after it was verified"), "{error}");
+    assert_eq!(std::fs::read(&exe).unwrap(), b"installed");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 更新进程等安装目录中的程序退出，等的名字须包括本产品的主程序。
+#[test]
+fn the_updater_waits_for_this_product() {
+    let names = include_str!("update.ps1")
+        .split_once("Get-Process -Name ")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .unwrap();
+    assert!(
+        names
+            .split(',')
+            .any(|n| n == winc_version::product::COMMAND)
+    );
+}
