@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+/android/
+/ios/
+/modules/*/android/build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.env*
+.claude/worktrees/
