@@ -274,6 +274,10 @@ impl App {
         if !self.agent_wanted() || self.agent.chat.chat.is_some() || self.agent.chat.flow.failed {
             return;
         }
+        self.take_opened_by_phone();
+        if self.agent.chat.chat.is_some() {
+            return;
+        }
         if !self.agent.chat.models_fresh {
             self.agent.chat.load_cached_models();
         }

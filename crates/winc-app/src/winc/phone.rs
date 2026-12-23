@@ -220,6 +220,11 @@ impl Winc {
         }
         (hub.phone.published, hub.phone.due) = (Some(at), None);
         let base = hub.phone.base;
+        let open = (self.windows.iter()).map(|slot| &slot.app.agent.chat);
+        let live = (open.chain(hub.parked()).filter_map(Session::record_key))
+            .chain(hub.being_deleted().iter().cloned())
+            .collect();
+        hub.phone.shelf.refresh(live);
         let mut known = std::mem::take(&mut hub.phone.shown);
         let sessions: Vec<&Session> = (self.windows.iter())
             .map(|slot| &slot.app.agent.chat)
@@ -240,6 +245,7 @@ impl Winc {
                 shown.insert(session.id, Shown { touched, talk });
                 view
             })
+            .chain(hub.phone.shelf.views())
             .collect();
         server.set_sessions(views);
         for session in sessions {
@@ -293,8 +299,24 @@ impl Winc {
             .ok_or_else(gone)
     }
 
+    /// `call` 是对一段只有记录的会话的：先停放起来；要看它时启动 Agent，由它送来以前的对话。
+    fn open_record(&mut self, call: &Call) {
+        let Some(id) = session_id(call.session()) else {
+            return;
+        };
+        let open: Vec<_> = (self.windows.iter())
+            .filter_map(|slot| slot.app.agent.chat.record_key())
+            .collect();
+        let found = self.shared.agents.borrow_mut().unshelve(id, &open);
+        if found && matches!(call, Call::Load { .. }) {
+            // 启动不了时原因写在对话里，手机上看得到。
+            let _ = self.warm_agent_session(id);
+        }
+    }
+
     fn phone_request(&mut self, server: &Server, request: Request) {
         let Request { key, device, call } = request;
+        self.open_record(&call);
         if let Call::Load { session } = &call {
             // 找到了就在里面答复；没找到时编号还在，另外答复。
             let mut key = Some(key);

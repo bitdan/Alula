@@ -165,7 +165,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
  "sessions": []}
 ```
 
-- `sessions` 是全部会话，先后没有含义。`computer.platform`：`windows`、`macos`、`linux`。
+- `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段。`computer.platform`：`windows`、`macos`、`linux`。
 - 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
 
 ### `message.send`
@@ -230,7 +230,11 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 ```
 
 - `id` 只在一个 `epoch` 里有效。`record` 跨启动不变，会话还没有记录时没有这一项。`epoch` 变了以后，
-  App 用 `record` 把本地缓存和新的 `id` 对上，对不上的缓存删掉。
+  App 用 `record` 把本地缓存和新的 `id` 对上，对不上的缓存删掉，但还有草稿或没发出的消息时要留着，标明已经不在电脑上。
+- 历史记录里的会话也有 `id`，请求和别的一样发。第一次 `session.open` 时电脑启动它的 Agent 把对话读回来，读到以前
+  `entries` 可能是空的，之后由事件送来。它的目录不在了时回 `not_found`。
+- 在电脑上打开历史记录里的会话时，它会换一个 `id`：同一个 `sessions` 事件里，`removed` 是旧的，`changed` 里有
+  `record` 相同的新的。App 要当成同一段，草稿、待发消息和打开着的对话都接着用。
 - `state`：`asking`、`failed`、`preparing`、`running`、`done`（答完还没看）、`idle`。不认识的按 `idle`。
 - `agent`：`claude`、`codex`、`antigravity`。不认识的照原文显示。
 - `since`：这一轮的开始时间，只在运行中有。`branch`：只有工作树任务有。

@@ -20,6 +20,24 @@ impl Session {
             && self.pending_fork().is_none()
     }
 
+    /// 另起一段来续上 `record`：设置用这一段的，还没有进程，目录和模型列表由调用方填。
+    pub(in crate::app::agent) fn resuming(&self, record: &super::Record) -> Self {
+        let mut next = self.fresh();
+        if next.backend != record.backend {
+            next.backend = record.backend;
+            next.models.clear();
+        }
+        next.restore_links(record);
+        next.restore_mode(record);
+        next.task = record.task.clone();
+        next.restore = Restore::Id(record.session.clone());
+        next.name = record.name.clone();
+        // 列表里显示的可能是名字，不当成第一个问题。
+        let title = Some(record.title.clone());
+        next.saved_title = title.filter(|t| !t.is_empty() && next.name.as_ref() != Some(t));
+        next
+    }
+
     /// 它在 Agent 那边的会话编号，选了历史会话、还没启动 Agent 时也有。
     pub(in crate::app::agent) fn record_id(&self) -> Option<&str> {
         let restoring = match &self.restore {
@@ -31,6 +49,26 @@ impl Session {
 }
 
 impl App {
+    /// 窗口第一次要自动续上最近一段时，手机可能已经在后台打开了这个目录的会话：接过来，不去续更早的。
+    pub(super) fn take_opened_by_phone(&mut self) {
+        let chat = &self.agent.chat;
+        let fresh = chat.restore == Restore::Latest && chat.untouched();
+        if !fresh || !self.agent.view.input.text().is_empty() {
+            return;
+        }
+        let (backend, dir) = (chat.backend, self.agent_cwd());
+        let opened = {
+            let mut hub = self.link.shared.agents.borrow_mut();
+            let found = (hub.in_dir(&dir))
+                .find(|s| s.backend == backend && s.links.worker.is_none())
+                .map(|s| s.id);
+            found.and_then(|id| hub.take_id(id))
+        };
+        if let Some(opened) = opened {
+            self.show_agent_session(opened);
+        }
+    }
+
     /// 「＋」：另开一段会话，原来的停放起来接着跑。原来那段还什么都没做时就用它。
     pub(in crate::app::agent) fn new_agent_session(&mut self) {
         let draft =
@@ -67,20 +105,15 @@ impl App {
             found.and_then(|found| hub.take_id(found))
         };
         let next = parked.unwrap_or_else(|| {
-            let mut next = self.agent.chat.fresh();
-            if next.backend != backend {
-                next.backend = backend;
-                next.models.clear();
+            // 列表画出来以后可能改过名字、撤销过设备，以文件里现在的为准。
+            let now = super::saved::current(record);
+            let mut next = self.agent.chat.resuming(&super::Record {
+                title: title.to_owned(),
+                ..now
+            });
+            if next.models.is_empty() {
                 next.load_cached_models();
             }
-            next.restore_links(record);
-            next.restore_mode(record);
-            next.task = record.task.clone();
-            next.restore = Restore::Id(id.to_owned());
-            next.name = super::saved_name(backend, id);
-            // 列表里显示的可能是名字，不当成第一个问题。
-            next.saved_title =
-                Some(title.to_owned()).filter(|t| !t.is_empty() && next.name.as_ref() != Some(t));
             next.dir = dir;
             next
         });

@@ -12,7 +12,7 @@ use super::*;
 use crate::app::App;
 use crate::app::agent::chat::remote::Op;
 use crate::app::agent::chat::{
-    Attachment, EntryKind, Record, Session, remember, use_file_for_test,
+    Attachment, EntryKind, Record, Session, remember, saved, use_file_for_test,
 };
 use crate::app::agent::hub::tests::{opened, says};
 use crate::app::snapshot::blank_app;
@@ -921,4 +921,76 @@ fn resetting_takes_back_what_every_device_turned_on() {
     desk.winc.settle_for_test();
     assert_eq!(desk.mode(), "default");
     assert_eq!(records.mode(), (Some("default".to_owned()), None));
+}
+
+/// 没打开的记录也列给手机，打开时在后台续上，编号不变。
+#[test]
+fn sessions_from_the_history_are_listed_and_opened() {
+    let records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let add = |session: &str, archived: bool| {
+        let mut record = records.only();
+        (record.session, record.updated) = (session.to_owned(), 5);
+        (record.title, record.archived) = (format!("问过 {session}"), archived);
+        record
+    };
+    let mut moved = add("moved", false);
+    moved.dir += "-没有这个目录";
+    for record in [add("old", false), add("archived", true), moved] {
+        saved::add_for_test(record);
+    }
+    let (_, mut client, hello) = desk.pair(Access::Operate);
+    let sessions = list(&hello, "sessions");
+    let mut titles: Vec<&str> = sessions.iter().map(|s| text(s, "title")).collect();
+    titles.sort_unstable();
+    assert_eq!(
+        titles,
+        ["以前问的", "问过 moved", "问过 old"],
+        "开着的只列一次"
+    );
+    let find = |title: &str| {
+        (sessions.iter())
+            .find(|s| text(s, "title") == title)
+            .unwrap()
+    };
+    let old = find("问过 old");
+    assert_eq!(text(old, "record"), "claude:old");
+    assert_eq!(text(old, "state"), "idle");
+    assert_eq!(old.get("touched").and_then(Json::as_number), Some(5000.0));
+    let (old, moved) = (
+        text(old, "id").to_owned(),
+        text(find("问过 moved"), "id").to_owned(),
+    );
+    let parked = |desk: &mut Desk| {
+        desk.hub(|hub| {
+            hub.parked()
+                .filter_map(Session::record_key)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(parked(&mut desk), [], "只列出来不打开");
+
+    // 记录变了重新列，编号不变。
+    saved::rename(Backend::Claude, "old", Some("新名字".to_owned()));
+    desk.while_phone(|| {
+        let session = until(&mut client, &old, |s| text(s, "title") == "新名字");
+        assert_eq!(text(&session, "record"), "claude:old");
+        // 目录不在了的续不上。
+        let open = |id: &str| format!(r#"{{"session":"{id}"}}"#);
+        assert_eq!(client.err("session.open", &open(&moved)), "not_found");
+        client.ok("session.open", &open(&old));
+        client.ok(
+            "mode.set",
+            &format!(r#"{{"session":"{old}","mode":"plan"}}"#),
+        );
+    });
+    assert_eq!(parked(&mut desk), [(Backend::Claude, "old".to_owned())]);
+    let id = desk.hub(|hub| hub.parked().next().unwrap().id);
+    assert_eq!(format!("s{id}"), old);
+    assert_eq!(
+        desk.hub(|hub| hub.parked().next().unwrap().mode())
+            .as_deref(),
+        Some("plan")
+    );
 }

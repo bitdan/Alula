@@ -38,7 +38,7 @@ thread_local! {
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
 /// 记录改过几次：没变时不用重新读。
-pub(super) fn version() -> u64 {
+pub(in crate::app::agent) fn version() -> u64 {
     CHANGES.load(Ordering::Relaxed)
 }
 
@@ -605,7 +605,7 @@ pub(crate) fn forget(backend: Backend, id: &str) {
 }
 
 /// `backend` 的会话 `id` 改名（`None` 是去掉名字），次序和时刻不变。
-pub(super) fn rename(backend: Backend, id: &str, name: Option<String>) {
+pub(in crate::app::agent) fn rename(backend: Backend, id: &str, name: Option<String>) {
     let mut saved = Saved::load();
     let record = (saved.sessions.iter_mut()).find(|r| r.backend == backend && r.session == id);
     if let Some(record) = record {
@@ -620,6 +620,21 @@ pub(in crate::app::agent) fn saved_name(backend: Backend, id: &str) -> Option<St
     (saved.sessions.into_iter())
         .find(|r| r.backend == backend && r.session == id)
         .and_then(|r| r.name)
+}
+
+/// `record` 在文件里现在的样子；没有这条时是它自己。
+pub(super) fn current(record: &Record) -> Record {
+    (Saved::load().sessions.into_iter())
+        .find(|r| r.backend == record.backend && r.session == record.session)
+        .unwrap_or_else(|| record.clone())
+}
+
+/// 测试用：添一条记录。
+#[cfg(test)]
+pub(in crate::app::agent) fn add_for_test(record: Record) {
+    let mut saved = Saved::load();
+    saved.sessions.push(record);
+    saved.store();
 }
 
 /// 测试用：全部记录。
@@ -670,11 +685,6 @@ pub(crate) fn now() -> u64 {
 impl Session {
     /// 续上 `record`：换 Agent 时收紧过的权限模式接着用，不换回平时给这个 Agent 选的。
     pub(super) fn restore_mode(&mut self, record: &Record) {
-        // 列表画出来以后可能撤销过设备，以文件里现在的为准。
-        let saved = Saved::load();
-        let now = (saved.sessions.iter())
-            .find(|r| r.backend == record.backend && r.session == record.session);
-        let record = now.unwrap_or(record);
         self.own_mode = (record.settings.as_ref())
             .filter(|_| record.own_mode)
             .map(|s| s.mode.clone());
@@ -709,7 +719,7 @@ impl Session {
     }
 
     /// 用记下来的选择：Agent 和各 Agent 的设置。
-    pub(super) fn apply_saved(&mut self, saved: &Saved) {
+    pub(in crate::app::agent) fn apply_saved(&mut self, saved: &Saved) {
         if let Some(backend) = saved.backend {
             self.backend = backend;
         }

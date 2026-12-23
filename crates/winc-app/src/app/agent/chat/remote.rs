@@ -607,6 +607,16 @@ impl AgentHub {
         Ok(session.needs_process(op) && session.ensure_open(launcher)?)
     }
 
+    /// 停放着的会话 `id` 没有进程时启动它。
+    ///
+    /// # Errors
+    ///
+    /// 启动不了时返回原因。
+    pub(crate) fn warm_parked(&mut self, id: u64, launcher: &Launcher) -> Result<(), Refused> {
+        let session = self.parked_mut().find(|s| s.id == id);
+        (session.ok_or(Refused::NoSession)?.ensure_open(launcher)).map(drop)
+    }
+
     /// 会话 `id` 的工作树正在移除。
     pub(crate) fn is_removing(&self, id: u64) -> bool {
         self.removing.iter().any(|r| r.id == id)

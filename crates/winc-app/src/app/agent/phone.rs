@@ -7,6 +7,7 @@
 
 pub(crate) mod address;
 pub(crate) mod panel;
+pub(crate) mod shelf;
 pub(crate) mod store;
 
 use std::collections::HashMap;
@@ -121,6 +122,8 @@ pub(crate) struct Phone {
     pub published: Option<Instant>,
     pub due: Option<Instant>,
     pub shown: HashMap<u64, Shown>,
+    /// 没有打开、只有记录的会话。
+    pub shelf: shelf::Shelf,
     /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
     pub base: (Instant, u64),
     /// 测试用：开着，只听回环地址，存在这个目录里。
@@ -144,6 +147,7 @@ impl Default for Phone {
             published: None,
             due: None,
             shown: HashMap::new(),
+            shelf: shelf::Shelf::default(),
             base: (Instant::now(), millis),
             #[cfg(test)]
             test: None,

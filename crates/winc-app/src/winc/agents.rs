@@ -93,6 +93,21 @@ impl Winc {
         }
     }
 
+    /// 停放着的会话 `id` 没有进程时启动它，把以前的对话读回来。
+    ///
+    /// # Errors
+    ///
+    /// 启动不了时返回原因。
+    pub(super) fn warm_agent_session(&mut self, id: u64) -> Result<(), Refused> {
+        let denied = self.agent_start_denied(id);
+        let launcher = (self.windows.first())
+            .map(|slot| slot.app.parked_agent_launcher(denied))
+            .unwrap_or_default();
+        (self.shared.agents.borrow_mut()).warm_parked(id, &launcher)?;
+        self.agent_session(id);
+        Ok(())
+    }
+
     /// 现在不能为会话 `id` 启动进程的原因。
     fn agent_start_denied(&self, id: u64) -> Option<Refused> {
         if self.shared.agents.borrow().is_removing(id) {
