@@ -35,6 +35,7 @@ mod plan;
 mod question;
 pub(crate) mod records;
 pub(crate) mod refs;
+pub(crate) mod remote;
 mod resume;
 pub(in crate::app::agent) mod rewind;
 pub(super) mod saved;
@@ -68,8 +69,11 @@ pub(crate) use status::{AgentRun, Strip, ago};
 pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
 
-use winc_agent::chat::{ApprovalKind, Backend, Capability, Decision, Event, Input};
+use winc_agent::chat::{ApprovalKind, Backend, Decision, Event, Input};
 use winc_i18n::t;
+
+use question::Reply;
+use remote::{Message, Op, Refused};
 
 use crate::app::agent::AgentFocus;
 use crate::app::lifecycle::notice::NoticeKind;
@@ -337,18 +341,16 @@ impl App {
 
     /// 「Agent：停止回答」。
     pub(in crate::app) fn stop_agent(&mut self) {
-        if self.agent.chat.worker_running() && self.agent.chat.prep.is_some() {
-            self.agent.chat.interrupt_turn();
+        let chat = &mut self.agent.chat;
+        // 执行者的进程还没打开：这里只让排着的先不发，侧栏上的「停止」才结束它。
+        if chat.worker_running() && chat.flow.opening && chat.prep.is_none() {
+            chat.flow.pause();
+            chat.mark_interrupted();
+            self.flash(t!("agent-chat-not-busy"));
             return;
         }
-        self.agent.chat.flow.pause();
-        self.agent.chat.mark_interrupted();
-        match &self.agent.chat.chat {
-            Some(chat) if chat.busy() => {
-                chat.interrupt();
-                self.agent.chat.clear_turn_requests();
-            }
-            _ => self.flash(t!("agent-chat-not-busy")),
+        if self.run_agent_op(Op::Stop).is_err() {
+            self.flash(t!("agent-chat-not-busy"));
         }
     }
 
@@ -523,7 +525,7 @@ impl App {
             ChatHit::TurnDiff => self.open_agent_turn(),
             ChatHit::StepChange(forward) => self.step_agent_change(forward),
             ChatHit::SkipQuestion => {
-                self.skip_agent_question();
+                self.answer_agent_question(Reply::Skip);
                 self.flush_agent_queue();
             }
         }
@@ -597,7 +599,6 @@ impl App {
             self.agent.view.input.set_text("");
             return;
         }
-        let steer = steer && self.agent.chat.backend.supports(Capability::Steer);
         if self.agent.chat.flow.failed {
             self.retry_agent_open(false);
             return;
@@ -617,87 +618,41 @@ impl App {
             .collect();
         let mut input = vec![Input::Text(message)];
         input.extend(images.into_iter().map(Input::Image));
-        input.extend(self.agent_skill_input(&text));
-        if steer
-            && !self
-                .agent
-                .chat
-                .chat
-                .as_ref()
-                .is_some_and(|session| session.steer(&input))
-        {
-            self.flash(t!("agent-chat-not-steerable"));
+        let mut shown = text.clone();
+        if !labels.is_empty() {
+            shown.push_str(&format!("\n\n↳ {}", labels.join(" · ")));
+        }
+        // 正在回答的会话不会要新工作树，追加和新建任务碰不到一起。
+        if self.agent_wants_worktree() {
+            input.extend(self.agent.chat.skill_input(&text));
+            self.clear_agent_input();
+            self.start_agent_task(&text, shown, input);
+            self.request_redraw();
             return;
         }
-        let task = self.agent_wants_worktree();
-        let preparing = self.agent.chat.prep.is_some();
-        if !task
-            && !preparing
-            && !self.agent.chat.links.blocked
-            && self.agent.chat.chat.is_none()
-            && !self.start_agent_chat(None)
-        {
-            return;
+        let message = Message {
+            text,
+            shown,
+            input,
+            steer,
+        };
+        match self.run_agent_op(Op::Send(message)) {
+            // 没写进进程的已经在对话里，进程退出时另有说明。
+            Ok(_) | Err(Refused::Lost) => self.clear_agent_input(),
+            Err(Refused::NotSteerable) => self.flash(t!("agent-chat-not-steerable")),
+            Err(_) => {}
         }
-        let chat = &mut self.agent.chat;
+    }
+
+    /// 消息交出去了：清空输入框和附件，滚到最底下。
+    fn clear_agent_input(&mut self) {
         let view = &mut self.agent.view;
         view.input = TextField::multiline();
         view.mention = None;
         view.attachments.clear();
         view.live_dismissed = None;
         view.follow = true;
-        let mut shown = text.clone();
-        if !labels.is_empty() {
-            shown.push_str(&format!("\n\n↳ {}", labels.join(" · ")));
-        }
-        if task {
-            self.start_agent_task(&text, shown, input);
-        } else if steer {
-            chat.push(EntryKind::User, shown);
-        } else {
-            chat.flow.question(shown, input);
-            self.flush_agent_queue();
-        }
         self.request_redraw();
-    }
-
-    /// 在打开的目录（没有时在当前目录；工作树任务在它的工作树里）启动选中的 Agent，`resume` 是
-    /// 要续上的历史会话；失败时提示，返回是否启动了。
-    pub(in crate::app::agent) fn start_agent_chat(&mut self, resume: Option<&str>) -> bool {
-        let Some(proxy) = self.link.proxy.clone() else {
-            return false;
-        };
-        // 工作树未建成时不能在原目录启动；准备成功后自动启动（见 `tasks::new`）。
-        if self.agent.chat.prep.is_some()
-            || self
-                .agent
-                .chat
-                .links
-                .worker
-                .as_ref()
-                .is_some_and(|w| w.tree_failed)
-        {
-            return false;
-        }
-        if self.agent.chat.links.blocked {
-            return false;
-        }
-        if self.agent.chat.task.is_none() && self.agent.chat.links.worker.is_none() {
-            self.agent.chat.dir = self.agent_cwd();
-        }
-        let program = self.agent_program(self.agent.chat.backend);
-        let wake = crate::app::agent::tasks::wake_session(proxy, self.agent.chat.id);
-        self.configure_lead();
-        match self.agent.chat.launch(wake, program, resume) {
-            Ok(()) => true,
-            Err(message) => {
-                // 面板开着时卡片已经说了。
-                if !self.agent_chat_shown() {
-                    self.notify(NoticeKind::Error, message);
-                }
-                false
-            }
-        }
     }
 
     /// 设置里指定的 `backend` 的程序；没指定时为 `None`（在 PATH 里找）。

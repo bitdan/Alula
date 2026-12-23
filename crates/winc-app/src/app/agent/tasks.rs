@@ -13,6 +13,7 @@ use std::time::Instant;
 use winc_agent::chat::{ApprovalKind, Backend, Decision};
 use winc_i18n::t;
 
+use super::chat::remote::{Card, Op};
 use super::chat::{EntryKind, Record, Session, approval_text};
 use super::hub::AgentHub;
 use crate::app::agent::{AgentFocus, AgentHover, AgentNotice};
@@ -113,9 +114,10 @@ impl Session {
                 ) && a.decisions.contains(&Decision::Allow)
                     && a.decisions.contains(&Decision::Deny)
             })
-            .map(|a| TaskCard {
+            .zip(self.approval_card())
+            .map(|(a, request)| TaskCard {
                 text: approval_text(&a.what),
-                cards: self.cards,
+                request,
             });
         TaskRow {
             id: self.id,
@@ -173,12 +175,12 @@ pub(crate) struct TaskRow {
 }
 
 /// 总览卡片上的审批。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TaskCard {
     /// 要做的事，一句话。
     pub text: String,
-    /// 会话的 `cards`：答复时还是它，才是卡片上画的那个审批。
-    pub cards: u64,
+    /// 卡片上画的是哪个审批。
+    pub request: Card,
 }
 
 /// 终端里报告状态（OSC 7501）的 Agent。
@@ -247,10 +249,10 @@ impl Overview {
 pub(crate) enum TaskAction {
     /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
     Show { id: u64, dir: PathBuf },
-    /// 答复会话 `id` 卡片上的审批，`cards` 见 [`TaskCard::cards`]。
+    /// 答复会话 `id` 卡片上的审批。
     Answer {
         id: u64,
-        cards: u64,
+        card: Card,
         decision: Decision,
     },
     /// 切到窗口 `window` 的终端标签 `tab`。
@@ -320,13 +322,6 @@ impl AgentHub {
             f(session);
         }
     }
-
-    /// 停放着的会话 `id` 卡片上的审批：还是 `cards` 那个时答复。返回是否答复了。
-    pub(crate) fn answer(&mut self, id: u64, cards: u64, decision: Decision) -> bool {
-        self.parked_mut()
-            .find(|s| s.id == id)
-            .is_some_and(|s| s.answer_card(cards, decision))
-    }
 }
 
 /// 通知里的标题最多显示多少个字。
@@ -385,8 +380,8 @@ impl Session {
         }
     }
 
-    /// 停下正在回答的这一轮，排着的问题先不发。
-    pub(crate) fn interrupt_turn(&mut self) {
+    /// 停下正在回答的这一轮，排着的问题先不发。返回是否有东西停下了。
+    pub(crate) fn interrupt_turn(&mut self) -> bool {
         self.mark_interrupted();
         if self.worker_running()
             && let Some(prep) = &mut self.prep
@@ -396,12 +391,12 @@ impl Session {
             self.push(EntryKind::Note, t!("agent-chat-interrupted"));
             self.flow.drop_waiting();
             self.end_worker("interrupted during preparation");
-            return;
+            return true;
         }
         if self.worker_running() && self.flow.opening {
             self.stop();
             self.flow.drop_waiting();
-            return;
+            return true;
         }
         self.cancel_calls();
         self.flow.pause();
@@ -410,23 +405,9 @@ impl Session {
         {
             chat.interrupt();
             self.clear_turn_requests();
+            return true;
         }
-    }
-
-    /// 答复卡片上的审批，还是 `cards` 那个时。返回是否答复了。
-    pub(crate) fn answer_card(&mut self, cards: u64, decision: Decision) -> bool {
-        if self
-            .approvals
-            .front()
-            .is_some_and(|a| matches!(a.what, ApprovalKind::Delegation { .. }))
-            || self.cards != cards
-            || self.approvals.is_empty()
-        {
-            return false;
-        }
-        self.approve(decision);
-        self.send_waiting();
-        true
+        false
     }
 }
 
@@ -794,14 +775,15 @@ impl App {
         let Some(card) = &row.card else {
             return;
         };
+        let card = card.request.clone();
         if self.agent.chat.id == row.id {
-            self.agent.chat.answer_card(card.cards, decision);
-            self.request_redraw();
+            // 已经答过、换成了别的请求时不答，列表会跟着刷新。
+            let _ = self.run_agent_op_by_id(Op::Approve { card, decision }, None);
             return;
         }
         let action = TaskAction::Answer {
             id: row.id,
-            cards: card.cards,
+            card,
             decision,
         };
         self.link.shared.agents.borrow_mut().push_action(action);
@@ -879,7 +861,7 @@ pub(in crate::app::agent) use delete::change_error;
 pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
-pub(crate) use new::{Prep, Prepared, TaskInfo, branch_name, wake_session};
+pub(crate) use new::{Prep, Prepared, TaskInfo, Wake, branch_name, wake_session};
 pub(in crate::app) use remove::delete_tree_branch;
 #[cfg(test)]
 pub(in crate::app::agent) use setup::Step;

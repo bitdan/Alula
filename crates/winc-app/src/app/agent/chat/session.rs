@@ -732,17 +732,17 @@ impl Session {
         self.flow.started
     }
 
-    /// 答复最前面的审批。
-    pub(crate) fn approve(&mut self, decision: Decision) {
+    /// 答复最前面的审批，返回是否交给了 Agent。
+    pub(crate) fn approve(&mut self, decision: Decision) -> bool {
         if !self
             .approvals
             .front()
             .is_some_and(|a| a.decisions.contains(&decision))
         {
-            return;
+            return false;
         }
         let Some(approval) = self.approvals.pop_front() else {
-            return;
+            return false;
         };
         self.cards_changed();
         if matches!(
@@ -750,18 +750,18 @@ impl Session {
             winc_agent::chat::ApprovalKind::Delegation { .. }
         ) {
             self.confirm_call(&approval.id, decision);
-            return;
+            return true;
         }
         if !self
             .chat
             .as_ref()
             .is_some_and(|s| s.approve(&approval.id, decision))
         {
-            return;
+            return false;
         }
         if approval.what == winc_agent::chat::ApprovalKind::Plan {
             self.push(EntryKind::Note, super::plan::approved_text(decision));
-            return;
+            return true;
         }
         let result = match (decision, approval.remember) {
             (Decision::Deny, _) => t!("agent-chat-declined"),
@@ -773,6 +773,7 @@ impl Session {
         let what = approval_text(&approval.what);
         // 允许改的文件改完以后另有工具块，这里只记一句。
         self.push(EntryKind::Note, format!("{what} · {result}"));
+        true
     }
 }
 

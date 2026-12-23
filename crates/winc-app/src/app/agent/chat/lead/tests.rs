@@ -98,7 +98,6 @@ fn consent_is_local_and_cancellation_removes_the_card() {
         run(&mut h, &mut s);
         assert_eq!(s.task_state(), TaskState::Asking);
         assert!(s.row(None).card.is_none());
-        assert!(!s.answer_card(s.cards, Decision::Allow));
         assert!(
             matches!(&s.approvals[0].what,ApprovalKind::Delegation{title,text,mode,folder,worktree:false} if title=="修复" && text=="task text" && mode=="auto" && folder=="F:/work")
         );
@@ -111,7 +110,9 @@ fn consent_is_local_and_cancellation_removes_the_card() {
             1 => {
                 s.apply(Event::Resolved(Json::String("call".into())));
             }
-            2 => s.interrupt_turn(),
+            2 => {
+                s.interrupt_turn();
+            }
             3 => {
                 s.apply(Event::Exited(None));
             }

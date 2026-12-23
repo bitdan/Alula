@@ -1,8 +1,9 @@
 //! 计划正文、继续补充与排队发送。
 
-use winc_agent::chat::{Backend, Input, Settings};
+use winc_agent::chat::Input;
 use winc_i18n::t;
 
+use super::remote::{Launcher, Op, PlanReply, Refused};
 use super::{EntryKind, Session};
 use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
@@ -56,6 +57,8 @@ pub(crate) struct Flow {
     /// 勾了「重置后自动继续」：到点的 Unix 秒。
     pub(super) continue_at: Option<u64>,
     pub failed: bool,
+    /// 最近发出的一条没能写进进程。
+    pub(super) unsent: bool,
     /// 第几轮，每开始一轮加一。
     turn: u64,
     proposal: Option<Proposal>,
@@ -277,6 +280,25 @@ impl Session {
             })
     }
 
+    /// Codex 的计划那一段现在的 `revision`。
+    pub(super) fn proposal_revision(&self) -> Option<u64> {
+        let proposal = self.flow.proposal.as_ref()?;
+        self.entries.get(proposal.entry).map(|e| e.revision)
+    }
+
+    /// 上次没打开成，再打开一次，续的还是那段会话。
+    pub(super) fn retry_open(&mut self, launcher: &Launcher) -> Result<(), Refused> {
+        let resume = self.flow.resume.clone();
+        // 不把原会话的指令自动交给另一个会话，保留队列供用户确认。
+        self.flow.pause();
+        let retry_login = self.login_required;
+        launcher.start(self, resume.as_deref())?;
+        if retry_login {
+            self.flow.deliver();
+        }
+        Ok(())
+    }
+
     /// 发出排队的下一条，返回是否发了。正在回答、有审批或问题没答时不发。
     pub(in crate::app::agent) fn send_waiting(&mut self) -> bool {
         if self.links.blocked
@@ -319,6 +341,7 @@ impl Session {
         let note = self.lead_note(&submission.input);
         let sent = send(self, submission.input, note);
         self.links.note_failed = !sent && note.is_some();
+        self.flow.unsent = !sent;
         if !sent {
             // 消息已经出队。普通会话照旧等 Exited，执行者另设兜底期限。
             self.wait_worker_exit();
@@ -363,64 +386,30 @@ impl App {
         if !self.agent.chat.flow.failed {
             return;
         }
-        let resume = if new {
+        if new {
             let waiting = std::mem::take(&mut self.agent.chat.flow.waiting);
             self.new_agent_chat();
             self.agent.chat.flow.waiting = waiting;
-            None
-        } else {
-            self.agent.chat.flow.resume.clone()
-        };
-        // 不把原会话的指令自动交给另一个会话，保留队列供用户确认。
-        self.agent.chat.flow.pause();
-        let retry_login = self.agent.chat.login_required && !new;
-        if self.start_agent_chat(resume.as_deref()) && retry_login {
-            self.agent.chat.flow.deliver();
         }
+        self.reopen_agent_chat();
     }
 
     pub(super) fn act_on_proposal(&mut self, execute: bool) {
-        if !self.agent.chat.can_use_proposal() {
+        let Some(revision) = self.agent.chat.proposal_card() else {
             return;
-        }
-        let chat = &mut self.agent.chat;
-        chat.own_mode = None;
-        if chat.dynamic_options() {
-            // 权限只在这次连接里有效，不记进设置。不在「计划」里写的计划，执行时权限照旧。
-            let mode = match (execute, chat.mode().as_deref()) {
-                (true, Some("plan")) => Some("default"),
-                (true, _) => None,
-                (false, _) => Some("plan"),
-            };
-            if let Some((session, mode)) = chat.chat.as_ref().zip(mode) {
-                session.configure(&Settings {
-                    mode: Some(mode.into()),
-                    ..Settings::default()
-                });
-            }
+        };
+        let reply = if execute {
+            PlanReply::Execute
         } else {
-            let mode = if execute { "auto" } else { "plan" };
-            chat.settings.entry(Backend::Codex).or_default().mode = Some(mode.into());
-            if let Some(session) = &chat.chat {
-                session.configure(&chat.settings());
-            }
-        }
-        self.save_agent_choices();
+            PlanReply::Revise(None)
+        };
+        let done = self.run_agent_op(Op::Proposal { revision, reply });
         self.set_focus(Focus::Agent(AgentFocus::Input));
         if !execute {
             self.flash(t!("agent-chat-revise-hint"));
-            return;
+        } else if done.is_ok() {
+            self.agent.view.follow = true;
         }
-        if self.agent.chat.chat.is_none() && !self.start_agent_chat(None) {
-            return;
-        }
-        // 执行只携带确认指令，保留用户的草稿和未发送的附件。
-        let text = t!("agent-chat-execute-prompt").to_owned();
-        self.agent
-            .chat
-            .flow
-            .enqueue(text.clone(), vec![Input::Text(text)]);
-        self.flush_agent_queue();
     }
 }
 

@@ -287,21 +287,6 @@ impl App {
             .collect()
     }
 
-    /// 问题以 Codex 的某个 Skill（`/名字`）开头时，随消息带上的 Skill。
-    pub(in crate::app) fn agent_skill_input(&self, text: &str) -> Option<winc_agent::chat::Input> {
-        let chat = &self.agent.chat;
-        let name = text.strip_prefix('/')?.split_whitespace().next()?;
-        let (backend, commands) = chat.commands.as_ref()?;
-        if *backend != chat.backend {
-            return None;
-        }
-        let command = commands.iter().find(|c| c.name == name)?;
-        Some(winc_agent::chat::Input::Skill {
-            name: command.name.clone(),
-            path: command.skill.clone()?,
-        })
-    }
-
     /// `@查询` 的候选，见模块说明。最多 [`MENTION_ROWS`] 个，不重复。
     fn mention_candidates(&mut self, query: &str) -> Vec<Candidate> {
         let root = self.editor.root().map(Path::to_path_buf);
@@ -464,13 +449,13 @@ mod tests {
         app.accept_agent_mention(0);
         assert_eq!(app.agent.view.input.text(), "/pdf ");
         assert_eq!(
-            app.agent_skill_input("/pdf 合并"),
+            app.agent.chat.skill_input("/pdf 合并"),
             Some(winc_agent::chat::Input::Skill {
                 name: "pdf".into(),
                 path: "C:/s/pdf/SKILL.md".into()
             })
         );
-        assert_eq!(app.agent_skill_input("/other"), None);
+        assert_eq!(app.agent.chat.skill_input("/other"), None);
     }
 
     #[test]
