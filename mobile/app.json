@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Alula",
+    "slug": "alula-mobile",
+    "version": "0.0.1",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "io.github.bitdan.alula",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Connects to Alula on your computer. 用来连接你电脑上的 Alula。"
+      }
+    },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": false
+        }
+      ],
+      "expo-localization",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scans the pairing code on your computer. 用来扫描电脑上的配对码。",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "android": {
+      "package": "io.github.bitdan.alula",
+      "allowBackup": false
+    }
+  }
+}

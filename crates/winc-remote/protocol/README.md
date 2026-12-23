@@ -1,9 +1,9 @@
 # Alula 远程协议 v1
 
 手机、平板（App）和电脑上的 Alula 之间的通信约定。电脑端是 `winc-remote`，App 在
-[bitdan/alula-mobile](https://github.com/bitdan/alula-mobile)。
+[`mobile/`](../../../mobile/README.md)。
 
-`examples/` 是示例消息，每条写着名字、由谁发出（`app` 或 `computer`）和内容，两个仓库的测试都要用。
+`examples/` 是示例消息，每条写着名字、由谁发出（`app` 或 `computer`）和内容，两边的测试都要用。
 `examples/noise.json` 不一样，是用固定密钥算出来的握手和分段，见第 2 节。改格式时先改这里，再改两边的代码。
 
 ## 原则
