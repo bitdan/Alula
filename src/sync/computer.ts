@@ -1,0 +1,528 @@
+import type { ConnectionTools, Channel } from '../connection/channel';
+import { ConnectionLostError, Link, type LinkStatus, type Reply } from '../connection/link';
+import { decodeEntries, decodeEntry } from '../protocol/decode';
+import { MessageTooLongError } from '../protocol/framing';
+import type { KeyPair } from '../protocol/noise';
+import type { Access, CardAnswer, ComputerMessage, Entry, ErrorCode, Hello, Session } from '../protocol/types';
+import type { Vault } from '../storage/vault';
+import { applyOlder, applyOpened, applyUpdate, trimConversation, type Conversation } from './conversation';
+import { afterReconnect, changeMessage, withoutConfirmed, type OutgoingMessage } from './outbox';
+
+/** `key` stays the same when the computer restarts and gives the session a new `id`. */
+export type LocalSession = Session & { key: string };
+
+export type ConversationView = {
+  conversation: Conversation | null;
+  /** `current` once the computer has confirmed the copy on this connection. */
+  state: 'cached' | 'opening' | 'current' | 'missing';
+  isLoadingOlder: boolean;
+};
+
+export type ComputerState = {
+  status: LinkStatus;
+  name: string;
+  access: Access;
+  sessions: readonly LocalSession[];
+  conversations: ReadonlyMap<string, ConversationView>;
+  outbox: readonly OutgoingMessage[];
+  /** Cards with an answer on its way, and answered ones the computer has not taken away yet. */
+  answeredCards: ReadonlySet<string>;
+};
+
+/** `offline`: nothing was sent. `lost`: sent, but nobody knows whether it was carried out. */
+export type ActionResult = 'ok' | 'offline' | 'lost' | ErrorCode;
+
+export type ComputerOptions = {
+  addresses: readonly string[];
+  computerKey: Uint8Array;
+  device: KeyPair;
+  name: string;
+  vault: Vault;
+  tools: ConnectionTools;
+  appVersion: string;
+  /** The computer has removed this device. Everything about it must be deleted. */
+  onRevoked: () => void;
+};
+
+type PendingAction = {
+  id: string;
+  op: string;
+  sessionKey: string;
+  args: object;
+  epoch: string;
+  startedAt: number;
+  finish: (result: ActionResult) => void;
+};
+
+type CachedConversation = { conversation: Conversation };
+
+const CACHED_ENTRIES = 50;
+const SAVE_DELAY_MS = 1500;
+/** Resending an old "stop" could stop a later answer, so an action is given up after this long. */
+const ACTION_RESENT_WITHIN_MS = 30000;
+
+const NO_CONVERSATION: ConversationView = { conversation: null, state: 'cached', isLoadingOlder: false };
+
+/** Everything this app knows about one paired computer, kept in step with it. */
+export class Computer {
+  private state: ComputerState;
+  private readonly link: Link;
+  private readonly listeners = new Set<() => void>();
+  private epoch = '';
+  private openSessions = new Set<string>();
+  private drafts = new Map<string, string>();
+  private actions = new Map<string, PendingAction>();
+  private saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private isFlushing = false;
+
+  constructor(private readonly options: ComputerOptions) {
+    this.state = {
+      status: 'connecting',
+      name: options.name,
+      access: 'read',
+      sessions: [],
+      conversations: new Map(),
+      outbox: [],
+      answeredCards: new Set(),
+    };
+    this.link = new Link({
+      ...options,
+      onOnline: (hello) => this.greeted(hello),
+      onMessage: (message) => this.receive(message),
+      onStatus: (status) => {
+        this.update({ status });
+        if (status === 'revoked') options.onRevoked();
+      },
+    });
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getState = (): ComputerState => this.state;
+
+  /** Shows what this device remembers. Call before `start`. */
+  async restore(): Promise<void> {
+    const { vault } = this.options;
+    const [saved, outbox, drafts] = await Promise.all([vault.get('computer'), vault.get('outbox'), vault.get('drafts')]);
+    if (saved) {
+      const { epoch, access, name, sessions } = saved as { epoch: string } & Pick<ComputerState, 'access' | 'name' | 'sessions'>;
+      this.epoch = epoch;
+      this.update({ access, name, sessions });
+    }
+    if (outbox) this.update({ outbox: (outbox as OutgoingMessage[]).filter((message) => message.state !== 'delivered') });
+    if (drafts) this.drafts = new Map(Object.entries(drafts as Record<string, string>));
+  }
+
+  start(channel?: Channel): void {
+    this.link.start(channel);
+  }
+
+  stop(): void {
+    this.link.stop();
+    for (const name of [...this.saveTimers.keys()]) this.saveNow(name);
+  }
+
+  /** Stops for good and deletes the local copy. */
+  async destroy(): Promise<void> {
+    this.link.stop();
+    this.saveTimers.forEach((timer) => clearTimeout(timer));
+    this.saveTimers.clear();
+    this.finishActions('lost');
+    this.drafts.clear();
+    this.update({ sessions: [], conversations: new Map(), outbox: [] });
+    await this.options.vault.destroy();
+  }
+
+  retryNow = (): void => this.link.retryNow();
+  setForeground = (isForeground: boolean): void => this.link.setForeground(isForeground);
+  setNetwork = (hasNetwork: boolean): void => this.link.setNetwork(hasNetwork);
+
+  // --- Conversations
+
+  /** Keeps a conversation in step until `closeSession`. Works offline, from the local copy. */
+  async openSession(key: string): Promise<void> {
+    this.openSessions.add(key);
+    if (!this.view(key).conversation) {
+      const cached = (await this.options.vault.get(conversationName(key))) as CachedConversation | null;
+      if (cached && !this.view(key).conversation) this.changeView(key, { conversation: cached.conversation });
+    }
+    if (this.openSessions.has(key)) await this.requestOpen(key);
+  }
+
+  closeSession(key: string): void {
+    this.openSessions.delete(key);
+    const session = this.session(key);
+    if (this.isOnline() && session) this.link.request('session.close', { session: session.id }).catch(() => undefined);
+    if (this.view(key).state !== 'missing') this.changeView(key, { state: 'cached', isLoadingOlder: false });
+  }
+
+  async loadOlder(key: string): Promise<void> {
+    const { conversation, state, isLoadingOlder } = this.view(key);
+    const session = this.session(key);
+    const before = conversation?.entries[0]?.id;
+    if (!conversation?.more || !before || state !== 'current' || isLoadingOlder || !session) return;
+    this.changeView(key, { isLoadingOlder: true });
+    const { gen } = conversation;
+    const reply = await this.ask('session.before', { session: session.id, gen, before });
+    const current = this.view(key).conversation;
+    if (reply?.ok && current) this.changeView(key, { conversation: applyOlder(current, gen, decodeEntries(reply.data)) });
+    this.changeView(key, { isLoadingOlder: false });
+    if (reply && !reply.ok && reply.error.code === 'not_found') await this.requestOpen(key);
+  }
+
+  /** The whole of an entry that was cut. Kept apart: later additions continue the cut one. */
+  async fetchEntry(key: string, entry: string): Promise<Entry | null> {
+    const { conversation } = this.view(key);
+    const session = this.session(key);
+    if (!conversation || !session) return null;
+    const reply = await this.ask('entry.get', { session: session.id, gen: conversation.gen, entry });
+    if (reply && !reply.ok && reply.error.code === 'not_found') void this.requestOpen(key);
+    return reply?.ok ? decodeEntry((reply.data as { entry?: unknown } | null)?.entry) : null;
+  }
+
+  // --- Messages
+
+  getDraft = (key: string): string => this.drafts.get(key) ?? '';
+
+  setDraft(key: string, text: string): void {
+    if (text) this.drafts.set(key, text);
+    else this.drafts.delete(key);
+    this.saveSoon('drafts');
+  }
+
+  sendMessage(sessionKey: string, text: string, when: OutgoingMessage['when'] = 'queue'): void {
+    const message: OutgoingMessage = {
+      id: this.options.tools.createId(),
+      sessionKey,
+      text,
+      when,
+      createdAt: Date.now(),
+      state: 'waiting',
+      epoch: null,
+      failure: null,
+    };
+    this.update({ outbox: [...this.state.outbox, message] });
+    this.saveNow('outbox');
+    void this.flushOutbox();
+  }
+
+  /** Trying again is a new message with a new id: the old one was answered, or may have arrived. */
+  retryMessage(id: string): void {
+    const message = this.state.outbox.find((candidate) => candidate.id === id);
+    if (message?.state !== 'failed' && message?.state !== 'unsure') return;
+    this.discardMessage(id);
+    this.sendMessage(message.sessionKey, message.text, message.when);
+  }
+
+  discardMessage(id: string): void {
+    this.update({ outbox: this.state.outbox.filter((message) => message.id !== id) });
+    this.saveNow('outbox');
+  }
+
+  // --- Actions. Not kept while offline: a stop or an approval is meant for now, not for later.
+
+  stopTurn = (key: string): Promise<ActionResult> => this.act('turn.stop', key);
+  sendNextQueued = (key: string): Promise<ActionResult> => this.act('queue.next', key);
+  setMode = (key: string, mode: string): Promise<ActionResult> => this.act('mode.set', key, { mode });
+  setMuted = (key: string, muted: boolean): Promise<ActionResult> => this.act('session.mute', key, { muted });
+  markSeen = (key: string): Promise<ActionResult> => this.act('session.seen', key);
+
+  async answerCard(key: string, card: string, answer: CardAnswer): Promise<ActionResult> {
+    if (this.state.answeredCards.has(card)) return 'ok';
+    this.update({ answeredCards: new Set(this.state.answeredCards).add(card) });
+    const result = await this.act('card.answer', key, { card, answer });
+    // Someone answered it on the computer first. That is as good as done.
+    if (result === 'ok' || result === 'already_handled') return 'ok';
+    const answeredCards = new Set(this.state.answeredCards);
+    answeredCards.delete(card);
+    this.update({ answeredCards });
+    return result;
+  }
+
+  // --- Internals
+
+  private isOnline(): boolean {
+    return this.state.status === 'online';
+  }
+
+  private session(key: string): LocalSession | undefined {
+    return this.state.sessions.find((session) => session.key === key);
+  }
+
+  private view(key: string): ConversationView {
+    return this.state.conversations.get(key) ?? NO_CONVERSATION;
+  }
+
+  private changeView(key: string, change: Partial<ConversationView>): void {
+    this.update({ conversations: new Map(this.state.conversations).set(key, { ...this.view(key), ...change }) });
+  }
+
+  private update(change: Partial<ComputerState>): void {
+    this.state = { ...this.state, ...change };
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  private ask(op: string, args: object): Promise<Reply | null> {
+    return this.link.request(op, args).catch(() => null);
+  }
+
+  private greeted(hello: Hello): void {
+    const isSameRun = hello.epoch === this.epoch;
+    const previous = this.state.sessions;
+    const sessions = hello.sessions.map((session): LocalSession => {
+      const known = previous.find((candidate) =>
+        isSameRun && candidate.id === session.id ? true : session.record !== null && candidate.record === session.record,
+      );
+      return { ...session, key: known?.key ?? newKey(session, hello.epoch) };
+    });
+    this.epoch = hello.epoch;
+    const conversations = new Map(this.state.conversations);
+    conversations.forEach((view, key) => conversations.set(key, { ...view, state: 'cached', isLoadingOlder: false }));
+    // Online first: opening and sending below depend on it.
+    this.update({
+      status: 'online',
+      access: hello.access,
+      name: hello.computer.name || this.state.name,
+      sessions,
+      conversations,
+      answeredCards: new Set(),
+      outbox: afterReconnect(this.state.outbox, hello.epoch, Date.now()),
+    });
+    const kept = new Set(sessions.map((session) => session.key));
+    this.forget(previous.filter((session) => !kept.has(session.key)).map((session) => session.key));
+    this.confirmQueued(sessions);
+    this.saveNow('computer');
+    this.saveNow('outbox');
+    for (const key of this.openSessions) void this.requestOpen(key);
+    this.resendActions();
+    void this.flushOutbox();
+  }
+
+  private receive(message: ComputerMessage): void {
+    switch (message.type) {
+      case 'sessions':
+        this.sessionsChanged(message.changed, message.removed);
+        break;
+      case 'entries': {
+        const key = this.state.sessions.find((session) => session.id === message.session)?.key;
+        if (!key || !this.openSessions.has(key)) break;
+        const next = applyUpdate(this.view(key).conversation, message.update);
+        if (next) this.conversationChanged(key, next, message.update.entries);
+        else if (this.view(key).state === 'current') void this.requestOpen(key);
+        break;
+      }
+      case 'access':
+        this.update({ access: message.access });
+        this.saveSoon('computer');
+        break;
+    }
+  }
+
+  private sessionsChanged(changed: readonly Session[], removed: readonly string[]): void {
+    const incoming = new Map(changed.map((session) => [session.id, session]));
+    const removedKeys: string[] = [];
+    const sessions = this.state.sessions.flatMap((session): LocalSession[] => {
+      if (removed.includes(session.id)) {
+        removedKeys.push(session.key);
+        return [];
+      }
+      const next = incoming.get(session.id);
+      incoming.delete(session.id);
+      return [next ? { ...next, key: session.key } : session];
+    });
+    for (const session of incoming.values()) sessions.push({ ...session, key: newKey(session, this.epoch) });
+    const cards = new Set(sessions.flatMap((session) => session.cards.map((card) => card.id)));
+    const answeredCards = new Set([...this.state.answeredCards].filter((card) => cards.has(card)));
+    this.update({ sessions, answeredCards });
+    this.confirmQueued(sessions);
+    this.forget(removedKeys);
+    this.saveSoon('computer');
+  }
+
+  private forget(keys: readonly string[]): void {
+    if (keys.length === 0) return;
+    const conversations = new Map(this.state.conversations);
+    for (const key of keys) {
+      if (this.openSessions.has(key)) conversations.set(key, { ...this.view(key), state: 'missing' });
+      else conversations.delete(key);
+      this.drafts.delete(key);
+      clearTimeout(this.saveTimers.get(conversationName(key)));
+      this.saveTimers.delete(conversationName(key));
+      void this.options.vault.remove(conversationName(key)).catch(() => undefined);
+    }
+    const isGone = (message: OutgoingMessage) => keys.includes(message.sessionKey) && !this.openSessions.has(message.sessionKey);
+    this.update({ conversations, outbox: this.state.outbox.filter((message) => !isGone(message)) });
+    this.saveSoon('drafts');
+    this.saveSoon('outbox');
+  }
+
+  private async requestOpen(key: string): Promise<void> {
+    const session = this.session(key);
+    if (!this.isOnline() || !session) return;
+    const askedAt = Date.now();
+    const { conversation } = this.view(key);
+    this.changeView(key, { state: 'opening' });
+    const known = conversation ? { gen: conversation.gen, rev: conversation.rev } : {};
+    const reply = await this.ask('session.open', { session: session.id, ...known });
+    if (!reply || !this.openSessions.has(key)) return;
+    if (!reply.ok) {
+      this.changeView(key, { state: reply.error.code === 'not_found' ? 'missing' : 'cached' });
+      return;
+    }
+    const update = decodeEntries(reply.data);
+    const opened = applyOpened(this.view(key).conversation, update);
+    if (!opened) {
+      const hadCopy = this.view(key).conversation !== null;
+      this.changeView(key, { conversation: null, state: 'cached' });
+      if (hadCopy) await this.requestOpen(key);
+      return;
+    }
+    this.changeView(key, { state: 'current' });
+    // The computer's copy now covers every message that was delivered before this was asked for.
+    const covered = this.state.outbox.filter(
+      (message) => message.sessionKey === key && message.state === 'delivered' && message.createdAt < askedAt,
+    );
+    this.confirm(new Set(covered.map((message) => message.id)));
+    this.conversationChanged(key, opened, update.entries);
+  }
+
+  private conversationChanged(key: string, conversation: Conversation, changed: readonly Entry[]): void {
+    this.changeView(key, { conversation });
+    this.confirm(new Set(changed.flatMap((entry) => (entry.sent ? [entry.sent] : []))));
+    this.saveSoon(conversationName(key));
+  }
+
+  private confirmQueued(sessions: readonly Session[]): void {
+    this.confirm(new Set(sessions.flatMap((session) => session.queue.flatMap((queued) => (queued.sent ? [queued.sent] : [])))));
+  }
+
+  private confirm(ids: ReadonlySet<string>): void {
+    const outbox = withoutConfirmed(this.state.outbox, ids);
+    if (outbox === this.state.outbox) return;
+    this.update({ outbox });
+    this.saveNow('outbox');
+  }
+
+  private async flushOutbox(): Promise<void> {
+    if (this.isFlushing) return;
+    this.isFlushing = true;
+    try {
+      for (;;) {
+        const message = this.state.outbox.find((candidate) => candidate.state === 'waiting');
+        if (!message || !this.isOnline()) return;
+        const session = this.session(message.sessionKey);
+        if (!session) {
+          this.changeOutgoing(message.id, { state: 'failed', failure: 'session_gone' });
+          continue;
+        }
+        // Saved as sent before it is sent: if the app dies in between, it must not go out twice.
+        this.changeOutgoing(message.id, { state: 'sent', epoch: this.epoch });
+        await this.saveNow('outbox');
+        this.deliver(message, session.id);
+      }
+    } finally {
+      this.isFlushing = false;
+    }
+  }
+
+  private deliver(message: OutgoingMessage, session: string): void {
+    const args = { session, text: message.text, when: message.when };
+    this.link.request('message.send', args, message.id).then(
+      (reply) => {
+        this.changeOutgoing(message.id, reply.ok ? { state: 'delivered' } : { state: 'failed', failure: reply.error.code });
+        this.saveNow('outbox');
+      },
+      (error: unknown) => {
+        // A lost connection leaves it as sent; the next `hello` decides what to do with it.
+        if (error instanceof MessageTooLongError) this.changeOutgoing(message.id, { state: 'failed', failure: 'too_long' });
+        this.saveNow('outbox');
+      },
+    );
+  }
+
+  private changeOutgoing(id: string, change: Partial<OutgoingMessage>): void {
+    this.update({ outbox: changeMessage(this.state.outbox, id, change) });
+  }
+
+  private act(op: string, sessionKey: string, args: object = {}): Promise<ActionResult> {
+    if (!this.isOnline()) return Promise.resolve('offline');
+    return new Promise((finish) => {
+      const id = this.options.tools.createId();
+      const action: PendingAction = { id, op, sessionKey, args, epoch: this.epoch, startedAt: Date.now(), finish };
+      this.actions.set(id, action);
+      this.sendAction(action);
+    });
+  }
+
+  private sendAction(action: PendingAction): void {
+    const session = this.session(action.sessionKey);
+    if (!session) {
+      this.finishAction(action, 'not_found');
+      return;
+    }
+    this.link.request(action.op, { session: session.id, ...action.args }, action.id).then(
+      (reply) => this.finishAction(action, reply.ok ? 'ok' : reply.error.code),
+      (error: unknown) => {
+        if (!(error instanceof ConnectionLostError)) this.finishAction(action, 'bad_request');
+        else setTimeout(() => this.finishAction(action, 'lost'), ACTION_RESENT_WITHIN_MS);
+      },
+    );
+  }
+
+  private resendActions(): void {
+    for (const action of [...this.actions.values()]) {
+      const isRecent = Date.now() - action.startedAt < ACTION_RESENT_WITHIN_MS;
+      if (action.epoch === this.epoch && isRecent) this.sendAction(action);
+      else this.finishAction(action, 'lost');
+    }
+  }
+
+  private finishAction(action: PendingAction, result: ActionResult): void {
+    if (this.actions.delete(action.id)) action.finish(result);
+  }
+
+  private finishActions(result: ActionResult): void {
+    for (const action of [...this.actions.values()]) this.finishAction(action, result);
+  }
+
+  // --- Saving
+
+  private saveSoon(name: string): void {
+    if (this.saveTimers.has(name)) return;
+    this.saveTimers.set(name, setTimeout(() => void this.saveNow(name), SAVE_DELAY_MS));
+  }
+
+  private saveNow(name: string): Promise<void> {
+    clearTimeout(this.saveTimers.get(name));
+    this.saveTimers.delete(name);
+    const value = this.valueToSave(name);
+    // Failing to save must not get in the way of using the app; the computer has the real copy.
+    return value === undefined ? Promise.resolve() : this.options.vault.set(name, value).catch(() => undefined);
+  }
+
+  private valueToSave(name: string): unknown {
+    if (name === 'outbox') return this.state.outbox;
+    if (name === 'drafts') return Object.fromEntries(this.drafts);
+    if (name === 'computer') {
+      const { access, name: computerName, sessions } = this.state;
+      // Cards may be answered elsewhere while this device is away, so they are never shown from the cache.
+      return { epoch: this.epoch, access, name: computerName, sessions: sessions.map((session) => ({ ...session, cards: [] })) };
+    }
+    const key = name.slice(CONVERSATION_PREFIX.length);
+    const { conversation } = this.view(key);
+    return conversation ? ({ conversation: trimConversation(conversation, CACHED_ENTRIES) } satisfies CachedConversation) : undefined;
+  }
+}
+
+const CONVERSATION_PREFIX = 'conversation/';
+
+function conversationName(key: string): string {
+  return CONVERSATION_PREFIX + key;
+}
+
+function newKey(session: Session, epoch: string): string {
+  return session.record ?? `${epoch}/${session.id}`;
+}
