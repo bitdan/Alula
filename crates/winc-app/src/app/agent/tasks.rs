@@ -566,7 +566,7 @@ impl App {
                 folds.retain(|(k, _)| k != key);
                 folds.push((key.clone(), !*open));
             }
-            Line::Project { .. } | Line::Asking(_) | Line::Empty(_) => {}
+            Line::Project { .. } | Line::Asking(_) | Line::Hint(_) | Line::Empty(_) => {}
         }
         self.request_redraw();
     }

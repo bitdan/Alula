@@ -8,7 +8,7 @@ use cpui_render::{Color, Font, Frame, Rect};
 use winc_agent::chat::{Backend, Decision};
 use winc_i18n::t;
 
-use super::agent_chat::ellipsize;
+use super::agent_chat::{ellipsize, wrap};
 use crate::app::agent::AgentFocus;
 use crate::app::agent::tasks::{Line, LiveLine, SavedLine, TaskHit, TaskRow, TaskState, TermRow};
 use crate::app::{App, Focus};
@@ -31,9 +31,13 @@ const CARD_H: f32 = 30.0;
 /// 会话的字比左边的状态点靠右多少。
 const INDENT: f32 = 14.0;
 
-/// 一行的高度。
-fn line_height(line: &Line) -> f32 {
+/// 说明折行后每行的高度。
+const HINT_LINE: f32 = 18.0;
+
+/// 一行的高度；`hint` 是说明折成了几行。
+fn line_height(line: &Line, hint: usize) -> f32 {
     match line {
+        Line::Hint(_) => hint as f32 * HINT_LINE + 8.0,
         Line::Live(live) if live.row.card.is_some() => ROW_H + CARD_H,
         Line::Live(_) | Line::Saved(_) => ROW_H,
         _ => HEAD_H,
@@ -85,7 +89,16 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let list = Rect::new(area.x, top, area.w, (area.bottom() - top).max(0.0));
     app.refresh_agent_records();
     let lines = app.agent_session_lines();
-    let height = lines.iter().map(line_height).sum::<f32>() + 8.0;
+    let mut hint = Vec::new();
+    if let Some(text) = lines.iter().find_map(|l| match l {
+        Line::Hint(text) => Some(*text),
+        _ => None,
+    }) {
+        let room = (list.w - 2.0 * PAD).max(1.0);
+        wrap(frame, Font::ui(size), text, room, &mut hint);
+    }
+    let line_height = |line: &Line| line_height(line, hint.len());
+    let height = lines.iter().map(&line_height).sum::<f32>() + 8.0;
     let max = (height - list.h).max(0.0);
     let mut scroll = app.agent.tasks.scroll.clamp(0.0, max);
     let cursor = (app.agent.tasks.cursor.as_ref())
@@ -94,7 +107,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     if std::mem::take(&mut app.agent.tasks.reveal)
         && let Some(at) = cursor
     {
-        let top: f32 = lines[..at].iter().map(line_height).sum();
+        let top: f32 = lines[..at].iter().map(&line_height).sum();
         let bottom = top + line_height(&lines[at]);
         scroll = scroll.min(top).max(bottom - list.h).clamp(0.0, max);
     }
@@ -128,6 +141,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
             hits: &mut hits,
             rect,
             clip: list,
+            hint: &hint,
         };
         let current = match &line {
             Line::Live(live) => live.current,
@@ -173,6 +187,8 @@ struct RowPen<'a, 'f> {
     hits: &'a mut Vec<(Rect, TaskHit)>,
     rect: Rect,
     clip: Rect,
+    /// 说明折好的各行。
+    hint: &'a [String],
 }
 
 impl RowPen<'_, '_> {
@@ -221,6 +237,16 @@ impl RowPen<'_, '_> {
                 self.head(Some(Direction::Right), &label, "", p.text_muted, false);
             }
             Line::Back(title) => self.head(Some(Direction::Left), title, "", p.text, true),
+            Line::Hint(_) => {
+                let small = self.small();
+                for (i, text) in self.hint.iter().enumerate() {
+                    let at = (
+                        self.clip.x + PAD,
+                        self.base(i as f32 * HINT_LINE, HINT_LINE),
+                    );
+                    self.frame.text(small, at, text, p.text_dim, self.clip);
+                }
+            }
             Line::Empty(text) => self.head(None, text, "", p.text_dim, false),
             Line::Live(live) => self.live(live),
             Line::Terminal { row, away } => self.terminal(row, *away),
