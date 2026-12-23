@@ -24,11 +24,15 @@ class BackgroundModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("AlulaBackground")
-    Events("onTimer", "onOpen")
+    Events("onTimer", "onOpen", "onRemoved")
 
-    OnCreate { timers = Timers(context) { id -> sendEvent("onTimer", mapOf("id" to id)) } }
+    OnCreate {
+      timers = Timers(context) { id -> sendEvent("onTimer", mapOf("id" to id)) }
+      ConnectionService.onRemoved = { sendEvent("onRemoved") }
+    }
 
     OnDestroy {
+      ConnectionService.onRemoved = null
       timers?.close()
       if (awake.isHeld) awake.release()
       ConnectionService.stop(context)

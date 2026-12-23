@@ -562,6 +562,36 @@ describe('in the background', () => {
     await pass(600_000);
     expect(network.opened.length - tried).toBeLessThanOrEqual(2);
   });
+
+  it.each([['not allowed to go on', false], ['swiped away', true]])('does not try at all when %s, until it is opened again', async (_, wasKeptAlive) => {
+    const { computer, state } = await connected();
+    network.hosts.clear();
+    if (wasKeptAlive) computer.setForeground(false, true);
+    fake.cutConnections();
+    await pass(20_000);
+    computer.setForeground(false, false);
+    const tried = network.opened.length;
+    computer.setNetwork(false);
+    computer.setNetwork(true);
+    await pass(3_600_000);
+    expect(network.opened.length).toBe(tried);
+    network.hosts.set(ADDRESS, fake);
+    computer.setForeground(true);
+    await pass();
+    expect(state().status).toBe('online');
+  });
+
+  it('does not reconnect when the connection breaks while it is asleep', async () => {
+    const { computer, state } = await connected();
+    computer.setForeground(false, false);
+    const tried = network.opened.length;
+    fake.cutConnections();
+    await pass(600_000);
+    expect(network.opened.length).toBe(tried);
+    computer.setForeground(false, true);
+    await pass();
+    expect(state().status).toBe('online');
+  });
 });
 
 describe('starting and changing sessions', () => {
