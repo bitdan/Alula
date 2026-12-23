@@ -2,7 +2,7 @@
   "expo": {
     "name": "Alula",
     "slug": "alula-mobile",
-    "version": "0.0.1",
+    "version": "0.0.2",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "platforms": [
@@ -32,7 +32,8 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "./plugins/withReleaseSigning"
     ],
     "android": {
       "package": "io.github.bitdan.alula",
