@@ -108,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: unix, os: macos-26, only: "" }
+          - { name: unix, os: macos-15, only: "" }
           - { name: windows, os: windows-2022, only: windows }
     defaults:
       run:
@@ -247,13 +247,15 @@ jobs:
     name: macOS ${{ matrix.arch }}
     needs: [prepare, servers]
     # Intel 版也在 Apple 芯片的机器上交叉编译，与上游相同。
-    runs-on: macos-26
+    # macos-26 的机器常常分配不到，用 macos-15，再选定图标编译需要的 Xcode 26。
+    runs-on: macos-15
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         arch: [arm64, x64]
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
       BINARY_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
     steps:
