@@ -103,12 +103,12 @@ jobs:
     name: Remote servers (${{ matrix.name }})
     needs: prepare
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: unix, os: macos-15, only: "" }
+          - { name: unix, os: macos-26-intel, only: "" }
           - { name: windows, os: windows-2022, only: windows }
     defaults:
       run:
@@ -138,7 +138,10 @@ jobs:
             file -b winc-server-Linux-x86_64 | grep -q '^ELF 64-bit'
             file -b winc-server-Linux-aarch64 | grep -q '^ELF 64-bit'
             file -b winc-server-Darwin-x86_64 | grep -q 'Mach-O 64-bit executable x86_64'
-            ./winc-server-Darwin-arm64 </dev/null
+            file -b winc-server-Darwin-arm64 | grep -q 'Mach-O 64-bit executable arm64'
+            codesign --verify winc-server-Darwin-arm64
+            # 只能运行与这台机器架构相同的那个。
+            "./winc-server-Darwin-$(uname -m)" </dev/null
           fi
       - uses: actions/upload-artifact@v7
         with:
@@ -246,16 +249,14 @@ jobs:
   macos:
     name: macOS ${{ matrix.arch }}
     needs: [prepare, servers]
-    # Intel 版也在 Apple 芯片的机器上交叉编译，与上游相同。
-    # macos-26 的机器常常分配不到，用 macos-15，再选定图标编译需要的 Xcode 26。
-    runs-on: macos-15
-    timeout-minutes: 60
+    # 两种芯片的包都在 Intel 机器上构建：Apple 芯片的机器（macos-26）常常整夜分配不到。
+    runs-on: macos-26-intel
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         arch: [arm64, x64]
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
       BINARY_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}
     steps:
