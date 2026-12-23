@@ -82,6 +82,8 @@ pub struct StartOptions {
     pub agents: Vec<Agent>,
     /// 平时用的 Agent，[`Agent::id`]。
     pub agent: String,
+    /// 能不能在新工作树里做（[`Start::worktree`]）。
+    pub worktree: bool,
 }
 
 /// 要新建的对话，见 [`crate::Call::Start`]。
@@ -99,6 +101,8 @@ pub struct Start {
     pub mode: Option<String>,
     /// 第一条消息。
     pub text: String,
+    /// 在新工作树里做，不在 `project` 里直接开始。
+    pub worktree: bool,
 }
 
 impl Mode {
@@ -175,6 +179,7 @@ impl StartOptions {
             .list("projects", self.projects.iter().map(Project::json))
             .list("agents", agents)
             .text("agent", &self.agent)
+            .flag("worktree", self.worktree)
             .done()
     }
 }

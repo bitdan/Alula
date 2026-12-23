@@ -9,7 +9,9 @@ use winc_agent::chat::{Access, Backend, Capability, ModelInfo};
 use winc_i18n::t;
 use winc_remote as remote;
 
+use super::super::flow::Submission;
 use super::super::options::{MenuKind, effort_label};
+use super::super::remote::Message;
 use super::super::{Restore, Session, acp, saved, wording};
 use crate::app::agent::hub::AgentHub;
 
@@ -97,6 +99,7 @@ pub(crate) fn start_options(
         projects: projects(open),
         agents: Backend::ALL.into_iter().map(agent).collect(),
         agent: base.backend.key().to_owned(),
+        worktree: true,
     }
 }
 
@@ -107,6 +110,35 @@ pub(crate) fn started(agent: &str, dir: PathBuf) -> Option<Session> {
     session.load_cached_models();
     session.dir = dir;
     Some(session)
+}
+
+impl Session {
+    /// 排上设备 `sent` 发来的第一条消息：工作树建好后发出去。
+    pub(crate) fn queue_first(&mut self, text: &str, sent: String) {
+        let message = Message::plain(text);
+        let mut input = message.input;
+        input.extend(self.skill_input(text));
+        self.saved_title = text.trim().lines().next().map(str::to_owned);
+        self.flow.asked(Submission {
+            shown: message.shown,
+            input,
+            sent: Some(sent),
+        });
+    }
+
+    /// 工作树没建成：设备发来的消息放进对话。设备那边已经当成发出去了，不放的话就找不回来。返回
+    /// 有没有这样的消息。
+    pub(in crate::app::agent) fn keep_unsent(&mut self) -> bool {
+        let waiting: Vec<Submission> = (self.flow.waiting.iter())
+            .filter(|message| message.sent.is_some())
+            .cloned()
+            .collect();
+        let any = !waiting.is_empty();
+        for message in waiting {
+            self.push_asked(message.shown, message.sent);
+        }
+        any
+    }
 }
 
 impl AgentHub {

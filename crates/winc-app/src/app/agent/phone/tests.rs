@@ -1169,6 +1169,12 @@ fn a_phone_starts_sessions_only_where_and_how_it_may() {
             ),
             // 测试里没有事件循环，启动不了。
             (claude, "not_possible"),
+            // 不是仓库，建不了工作树；写错了也不能当成直接在这里开始。
+            (
+                r#""agent":"claude","mode":"default","worktree":true"#,
+                "not_possible",
+            ),
+            (r#""agent":"claude","worktree":"yes""#, "bad_request"),
         ] {
             let args = start(&folder, rest);
             assert_eq!(client.err("session.start", &args), code, "{rest}");

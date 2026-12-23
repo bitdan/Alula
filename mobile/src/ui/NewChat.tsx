@@ -2,9 +2,9 @@ import { FolderOpen } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { useStrings } from '../i18n/strings';
+import { type Strings, useStrings } from '../i18n/strings';
 import type { Access, AgentOptions, Project, StartOptions } from '../protocol/types';
-import type { Computer } from '../sync/computer';
+import type { Computer, StartResult } from '../sync/computer';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { EffortChoices, mayUse, ModeChoices, ModelChoices } from './choices';
@@ -25,8 +25,8 @@ export type NewChatStart = {
 
 type NewChatProps = { computer: Computer; start: NewChatStart; onClose: () => void; onOpen: (key: string) => void };
 
-type Page = 'main' | 'project' | 'folder' | 'agent' | 'model' | 'effort' | 'mode';
-type Choice = { project: Project | null; agent: string; model: string | null; effort: string | null; mode: string };
+type Page = 'main' | 'project' | 'folder' | 'place' | 'agent' | 'model' | 'effort' | 'mode';
+type Choice = { project: Project | null; agent: string; model: string | null; effort: string | null; mode: string; isWorktree: boolean };
 
 export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
   const theme = useTheme();
@@ -77,17 +77,18 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
       ...(choice.model !== null && { model: choice.model }),
       ...(choice.effort !== null && { effort: choice.effort }),
       ...(choice.mode !== '' && { mode: choice.mode }),
+      ...(choice.isWorktree && { worktree: true as const }),
     });
     setIsStarting(false);
     if (started.result !== 'ok') {
-      Alert.alert(started.result === 'not_found' ? strings.projectGone : started.result === 'failed' || started.result === 'not_possible' ? strings.notStarted : strings.errors[started.result]);
+      Alert.alert(whyNotStarted(started.result, choice.isWorktree, strings));
       return;
     }
     onClose();
     onOpen(started.key);
   };
 
-  const titles = { main: strings.newChat, project: strings.project, folder: strings.chooseFolder, agent: strings.agent, model: strings.model, effort: strings.effort, mode: strings.mode };
+  const titles = { main: strings.newChat, project: strings.project, folder: strings.chooseFolder, place: strings.workIn, agent: strings.agent, model: strings.model, effort: strings.effort, mode: strings.mode };
   const hint = !isOnline ? strings.errors.offline : isFailed ? strings.noStartOptions : options ? '' : strings.loadingShort;
   return (
     <BottomSheet title={titles[page]} onBack={page === 'main' ? undefined : () => setPage(page === 'folder' ? 'project' : 'main')} onClose={onClose} closeLabel={strings.cancel}>
@@ -114,6 +115,7 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
         {choice && agent && (
           <Group>
             <GroupRow label={strings.project} value={project?.name ?? strings.chooseFolder} onPress={() => setPage('project')} />
+            {options?.canUseWorktree && <GroupRow label={strings.workIn} value={choice.isWorktree ? strings.inNewWorktree : strings.projectFolder} onPress={() => setPage('place')} />}
             <GroupRow label={strings.agent} value={strings.agents[agent.id] ?? agent.id} onPress={() => setPage('agent')} />
             {agent.models.length > 0 && <GroupRow label={strings.model} value={model?.name ?? strings.usual} onPress={() => setPage('model')} />}
             {model && model.efforts.length > 0 && <GroupRow label={strings.effort} value={effort?.name ?? strings.usual} onPress={() => setPage('effort')} />}
@@ -158,6 +160,12 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
               </Group>
             </>
           )}
+          {page === 'place' && (
+            <Group>
+              <GroupRow label={strings.projectFolder} note={strings.projectFolderNote} isChosen={!choice.isWorktree} onPress={() => choose({ isWorktree: false })} />
+              <GroupRow label={strings.inNewWorktree} note={strings.newWorktreeNote} isChosen={choice.isWorktree} onPress={() => choose({ isWorktree: true })} />
+            </Group>
+          )}
           {page === 'agent' && (
             <Group>
               {options.agents.map((item) => (
@@ -195,7 +203,14 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
   );
 }
 
-function usualOf(agent: AgentOptions, access: Access): Omit<Choice, 'project'> {
+function whyNotStarted(result: Exclude<StartResult['result'], 'ok'>, isWorktree: boolean, strings: Strings): string {
+  if (result === 'not_found') return strings.projectGone;
+  if (result === 'not_possible' && isWorktree) return strings.noWorktree;
+  if (result === 'needs_computer' && isWorktree) return strings.setupUnapproved;
+  return result === 'failed' || result === 'not_possible' ? strings.notStarted : strings.errors[result];
+}
+
+function usualOf(agent: AgentOptions, access: Access): Omit<Choice, 'project' | 'isWorktree'> {
   const usual = agent.modes.find((mode) => mode.id === agent.mode);
   // What is usual on the computer may be more than this device is allowed.
   const mode = usual && mayUse(usual, access) ? usual : agent.modes.find((candidate) => mayUse(candidate, access));
@@ -206,7 +221,7 @@ function firstChoice(options: StartOptions, start: NewChatStart, access: Access)
   const project = start.project ?? options.projects.find(({ name }) => name === start.folder) ?? options.projects[0] ?? null;
   const installed = options.agents.filter((agent) => !agent.isMissing);
   const agent = [start.agent, options.agent].map((id) => installed.find((candidate) => candidate.id === id)).find(Boolean) ?? installed[0];
-  return agent ? { project, ...usualOf(agent, access) } : null;
+  return agent ? { project, isWorktree: false, ...usualOf(agent, access) } : null;
 }
 
 const styles = StyleSheet.create({

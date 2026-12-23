@@ -109,7 +109,7 @@ impl Winc {
     }
 
     /// 现在不能为会话 `id` 启动进程的原因。
-    fn agent_start_denied(&self, id: u64) -> Option<Refused> {
+    pub(super) fn agent_start_denied(&self, id: u64) -> Option<Refused> {
         if self.shared.agents.borrow().is_removing(id) {
             return Some(Refused::Unavailable);
         }

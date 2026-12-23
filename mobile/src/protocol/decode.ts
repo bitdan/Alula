@@ -232,6 +232,8 @@ export function decodeStartOptions(value: unknown): StartOptions {
       };
     }),
     agent: text(data.agent),
+    // An older computer would ignore the wish, and start right in the project.
+    canUseWorktree: data.worktree === true,
   };
 }
 
