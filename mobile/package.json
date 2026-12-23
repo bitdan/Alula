@@ -1,6 +1,5 @@
 {
   "name": "alula-mobile",
-  "version": "0.0.1",
   "private": true,
   "license": "MIT",
   "main": "index.ts",
@@ -10,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
-    "fake": "tsx tools/fakeComputer/server.ts"
+    "fake": "tsx tools/fakeComputer/server.ts",
+    "release": "tsx tools/release/release.ts"
   },
   "dependencies": {
     "@legendapp/list": "^3.10.0",

@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.bitdan.alula'
+version = '0.0.1'
+
+def fromEnvironment = { String name, String otherwise -> "\"${providers.environmentVariable(name).getOrElse(otherwise)}\"" }
+
+android {
+  namespace "io.github.bitdan.alula.updater"
+  defaultConfig {
+    versionCode 1
+    versionName "0.0.1"
+    // Base64 of the 32-byte Ed25519 key. Empty in development: the app never looks for updates then.
+    buildConfigField "String", "PUBLIC_KEY", fromEnvironment('ALULA_UPDATE_PUBLIC_KEY', '')
+    // Another address is only for trying updates out with a local server.
+    buildConfigField "String", "MANIFEST_URL",
+      fromEnvironment('ALULA_UPDATE_URL', 'https://github.com/bitdan/Alula/releases/download/mobile-latest/mobile-update.json')
+  }
+  buildFeatures { buildConfig true }
+}

@@ -1,0 +1,26 @@
+// Signs release builds with the key named by the environment. Without one they keep the template's debug
+// key, which is fine for a build of your own, but never for one that takes updates (see modules/updater):
+// Android refuses an update signed with another key than the installed app.
+def keystore = System.getenv('ALULA_KEYSTORE_FILE')
+def password = System.getenv('ALULA_KEYSTORE_PASSWORD')
+
+if (!keystore && System.getenv('ALULA_UPDATE_PUBLIC_KEY')) {
+  throw new GradleException('ALULA_UPDATE_PUBLIC_KEY is set, so this build would update itself. It must be signed with the release key: set ALULA_KEYSTORE_FILE and ALULA_KEYSTORE_PASSWORD.')
+}
+
+if (keystore) {
+  if (!new File(keystore).isFile()) throw new GradleException("ALULA_KEYSTORE_FILE does not exist: ${keystore}")
+  if (!password) throw new GradleException('ALULA_KEYSTORE_PASSWORD is not set')
+  android {
+    signingConfigs {
+      alula {
+        storeFile new File(keystore)
+        storePassword password
+        keyAlias System.getenv('ALULA_KEY_ALIAS') ?: 'alula'
+        // PKCS12 has one password for the store and its keys.
+        keyPassword password
+      }
+    }
+    buildTypes { release { signingConfig signingConfigs.alula } }
+  }
+}

@@ -3,8 +3,10 @@ import { getLocales, useLocales } from 'expo-localization';
 import type { LinkStatus } from '../connection/link';
 import type { ErrorCode } from '../protocol/types';
 import type { OutgoingMessage } from '../sync/outbox';
+import type { UpdateProblem, UpdateState } from '../update/updater';
 
 const zh = {
+  language: 'zh' as 'zh' | 'en',
   appName: 'Alula',
   close: '关闭',
   back: '返回',
@@ -126,6 +128,41 @@ const zh = {
     done: (agent: string) => `${agent} 答完了`,
   },
 
+  update: {
+    title: '更新',
+    installed: '当前版本',
+    off: '自己打包的版本不检查更新',
+    check: '检查更新',
+    checks: {
+      idle: '',
+      checking: '正在检查…',
+      current: '已经是最新版',
+      failed: '没有查到，请检查网络后再试。',
+      untrusted: '更新信息的签名不对，已经忽略。',
+    } satisfies Record<UpdateState['check'], string>,
+    available: (version: string) => `有新版 ${version}`,
+    size: (size: string) => `要下载 ${size} MB`,
+    download: '更新',
+    later: '以后再说',
+    downloading: '正在下载更新',
+    verifying: '正在核对…',
+    ready: '下载好了。安装时 App 会关闭，装完重新打开；配对和草稿都会保留。',
+    install: '安装',
+    asking: '安装前，要先在系统设置里允许 Alula 安装应用。打开开关后回到这里，会接着装。',
+    allow: '去允许',
+    installing: '请在系统弹出的窗口里确认。没有看到就再点一次「安装」。',
+    problems: {
+      network: '下载中断了，请检查网络后再试。',
+      damaged: '下载的文件和发布的不一致，已经删除，没有安装。',
+      space: '存储空间不够，请先清理一些。',
+      notAllowed: '还没有允许 Alula 安装应用。',
+      cancelled: '没有安装。需要时再点「安装」。',
+      signature: '新版的签名和现在装的不一致，系统不让覆盖安装。要先卸载再装新版，然后重新配对。',
+      blocked: '系统或设备管理员不允许安装。',
+      failed: '系统没能装上，还是原来的版本。',
+    } satisfies Record<UpdateProblem, string>,
+  },
+
   latest: '回到最新',
   waitingForYou: '等你处理',
   noCopy: '还没有这段对话的内容，连上电脑后显示。',
@@ -243,6 +280,7 @@ const zh = {
 export type Strings = typeof zh;
 
 const en: Strings = {
+  language: 'en',
   appName: 'Alula',
   close: 'Close',
   back: 'Back',
@@ -362,6 +400,41 @@ const en: Strings = {
     asking: (agent: string) => `${agent} needs you`,
     failed: (agent: string) => `${agent} stopped with an error`,
     done: (agent: string) => `${agent} is done`,
+  },
+
+  update: {
+    title: 'Updates',
+    installed: 'Installed version',
+    off: 'Builds of your own do not check for updates',
+    check: 'Check for updates',
+    checks: {
+      idle: '',
+      checking: 'Checking…',
+      current: 'You have the latest version',
+      failed: 'Could not check. Check the network and try again.',
+      untrusted: 'The update information is not signed correctly, so it was ignored.',
+    },
+    available: (version) => `Version ${version} is available`,
+    size: (size) => `${size} MB to download`,
+    download: 'Update',
+    later: 'Later',
+    downloading: 'Downloading the update',
+    verifying: 'Verifying…',
+    ready: 'Downloaded. The app closes while it installs; open it again afterwards. Pairings and drafts are kept.',
+    install: 'Install',
+    asking: 'First allow Alula to install apps in system settings. Turn it on and come back here to continue.',
+    allow: 'Open settings',
+    installing: 'Confirm in the window the system shows. If there is none, tap Install again.',
+    problems: {
+      network: 'The download was interrupted. Check the network and try again.',
+      damaged: 'The download does not match what was published. It was deleted, not installed.',
+      space: 'Not enough storage. Free up some space first.',
+      notAllowed: 'Alula is not allowed to install apps yet.',
+      cancelled: 'Not installed. Tap Install whenever you like.',
+      signature: 'The new version is signed with another key, so the system will not install it over this one. Uninstall the app, install the new version and pair again.',
+      blocked: 'The system or an administrator does not allow the installation.',
+      failed: 'The system could not install it. You still have the earlier version.',
+    },
   },
 
   latest: 'Latest',

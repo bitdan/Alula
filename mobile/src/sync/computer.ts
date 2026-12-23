@@ -606,6 +606,10 @@ export class Computer {
 
   // --- Saving
 
+  async saveAll(): Promise<void> {
+    await Promise.all([...this.saveTimers.keys()].map((name) => this.saveNow(name)));
+  }
+
   private saveSoon(name: string): void {
     if (this.saveTimers.has(name)) return;
     this.saveTimers.set(name, setTimeout(() => void this.saveNow(name), SAVE_DELAY_MS));

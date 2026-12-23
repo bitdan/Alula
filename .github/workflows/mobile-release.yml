@@ -1,0 +1,232 @@
+# 安卓版 Alula（mobile/）的安装包和应用内更新。
+#
+# - 推送 `mobile-v<版本>` 标签：构建并发布。版本以 mobile/app.json 为准，标签对不上就停下。
+# - 手动触发并勾选 release：同样发布，标签建在本次构建的提交上。不勾选时，安装包只在本次运行的
+#   Artifacts 里。
+#
+# 发布分两步：先把 APK 传到 `mobile-v<版本>` 的 Release，确认能下载，再更新 `mobile-latest` 里签了名的
+# 清单，App 只看这份清单。顺序不能反，否则 App 会找到一个下载不了的版本。
+#
+# 电脑端从 `releases/latest/download` 检查更新，所以这里的 Release 一律用 `--latest=false`。这两种标签
+# 都不触发 alula-build.yml（`alula-v*`）和上游的 release.yml（`v*`）。
+#
+# 需要的 Secret：
+# - ALULA_ANDROID_KEYSTORE            base64 的 PKCS12 密钥库，里面的别名是 alula
+# - ALULA_ANDROID_KEYSTORE_PASSWORD   密钥库的密码
+# - WINC_UPDATE_PRIVATE_KEY           给更新清单签名的 Ed25519 种子，和电脑端共用
+# 需要的 Variable：
+# - ALULA_ANDROID_CERT_SHA256         签名证书的指纹，防止密钥库被换错。换了签名，用户就不能覆盖安装
+# 生成的办法见 mobile/README.md。少任何一个都不会发布。
+name: Mobile release
+
+on:
+  push:
+    tags:
+      - "mobile-v*"
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish it as a GitHub Release, and offer it to installed apps"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# 依次进行：后一次才能看到前一次发布的版本。
+concurrency:
+  group: mobile-release
+  cancel-in-progress: false
+
+env:
+  PACKAGE: io.github.bitdan.alula
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      tag: ${{ steps.version.outputs.tag }}
+      public_key: ${{ steps.key.outputs.public_key }}
+      publish: ${{ github.event_name == 'push' || inputs.release }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install
+        run: |
+          npm install --global pnpm@10.13.1
+          pnpm install --frozen-lockfile
+      - name: Typecheck and test
+        run: |
+          pnpm typecheck
+          pnpm test
+      - name: Check the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/mobile-v" --jq '.[].ref | sub("^refs/tags/"; "")')"
+          pushed=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then pushed=(--tag "$GITHUB_REF_NAME"); fi
+          pnpm exec tsx tools/release/release.ts version "${pushed[@]}" $tags > "$RUNNER_TEMP/version"
+          cat "$RUNNER_TEMP/version"
+          cat "$RUNNER_TEMP/version" >> "$GITHUB_OUTPUT"
+      # 公钥写进 App，私钥只在这一步和签清单时用到，构建时拿不到。
+      - name: Derive the public key
+        id: key
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+        run: |
+          key="$(pnpm exec tsx tools/release/release.ts public-key)"
+          echo "public_key=$key" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install
+        run: |
+          npm install --global pnpm@10.13.1
+          pnpm install --frozen-lockfile --config.node-linker=hoisted
+          pnpm exec expo prebuild -p android --no-install
+      - name: Compile
+        env:
+          KEYSTORE: ${{ secrets.ALULA_ANDROID_KEYSTORE }}
+          ALULA_KEYSTORE_PASSWORD: ${{ secrets.ALULA_ANDROID_KEYSTORE_PASSWORD }}
+          ALULA_UPDATE_PUBLIC_KEY: ${{ needs.prepare.outputs.public_key }}
+        run: |
+          if [[ -z "$KEYSTORE" || -z "$ALULA_KEYSTORE_PASSWORD" || -z "$ALULA_UPDATE_PUBLIC_KEY" ]]; then
+            echo "::error::缺少签名密钥或更新公钥，不能打正式包。见 mobile/README.md"
+            exit 1
+          fi
+          export ALULA_KEYSTORE_FILE="$RUNNER_TEMP/alula.p12"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          trap 'rm -f "$ALULA_KEYSTORE_FILE"' EXIT
+          base64 --decode <<< "$KEYSTORE" > "$ALULA_KEYSTORE_FILE"
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --console=plain
+      - name: Verify
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          CERTIFICATE: ${{ vars.ALULA_ANDROID_CERT_SHA256 }}
+        run: |
+          mkdir -p dist
+          apk="dist/Alula-$VERSION-android-arm64.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          bash tools/release/verify-apk.sh "$apk" "$PACKAGE" "$VERSION_CODE" "$VERSION" arm64-v8a "$CERTIFICATE"
+          ls -l "$apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: alula-android
+          path: mobile/dist/*.apk
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PUBLIC_KEY: ${{ needs.prepare.outputs.public_key }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install
+        run: |
+          npm install --global pnpm@10.13.1
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v7
+        with:
+          name: alula-android
+          path: mobile/dist
+      # 发布到一半失败后可以重跑；清单已经指向这个版本就不行：它的 APK 不能再变，要提高版本号。
+      - name: Check that it is not out yet
+        run: |
+          status="$(curl -sL --retry 3 -o "$RUNNER_TEMP/published.json" -w '%{http_code}' \
+            "https://github.com/$GH_REPO/releases/download/mobile-latest/mobile-update.json")"
+          if [[ "$status" == 200 ]]; then
+            published="$(pnpm exec tsx tools/release/release.ts published --manifest "$RUNNER_TEMP/published.json" --key "$PUBLIC_KEY")"
+            if (( published >= VERSION_CODE )); then
+              echo "::error::已经发布到 versionCode $published，请先提高 mobile/app.json 里的版本"
+              exit 1
+            fi
+          elif [[ "$status" != 404 ]]; then
+            echo "::error::读不到现在的更新清单（HTTP $status）"
+            exit 1
+          fi
+          # 标签已经在别的提交上时停下，否则 Release 里的源码和安装包对不上。
+          if commit="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha 2>/dev/null)" && [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::标签 $TAG 在另一个提交 $commit 上"
+            exit 1
+          fi
+      - name: Publish the APK
+        run: |
+          apk="dist/Alula-$VERSION-android-arm64.apk"
+          pnpm exec tsx tools/release/release.ts notes > "$RUNNER_TEMP/notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$apk" --clobber
+          else
+            gh release create "$TAG" "$apk" --latest=false --target "$GITHUB_SHA" \
+              --title "Alula Android $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          url="https://github.com/$GH_REPO/releases/download/$TAG/$(basename "$apk")"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/downloaded.apk" "$url"
+          cmp "$apk" "$RUNNER_TEMP/downloaded.apk"
+          echo "URL=$url" >> "$GITHUB_ENV"
+      - name: Sign the manifest
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+        run: |
+          pnpm exec tsx tools/release/release.ts manifest --apk "$RUNNER_TEMP/downloaded.apk" --url "$URL" --out "$RUNNER_TEMP/mobile-update.json"
+          # 用写进 App 的那把公钥核对，防止两个任务之间换了密钥。
+          test "$(pnpm exec tsx tools/release/release.ts published --manifest "$RUNNER_TEMP/mobile-update.json" --key "$PUBLIC_KEY")" = "$VERSION_CODE"
+      - name: Offer it to installed apps
+        run: |
+          if ! gh release view mobile-latest >/dev/null 2>&1; then
+            gh release create mobile-latest --latest=false --target "$GITHUB_SHA" --title "Alula Android 更新清单" \
+              --notes "安卓版 Alula 从这里检查更新，不用手动下载。安装包在 \`mobile-v*\` 的 Release 里。"
+          fi
+          gh release upload mobile-latest "$RUNNER_TEMP/mobile-update.json" --clobber
+          latest="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [[ "$latest" == mobile-* ]]; then
+            echo "::error::$latest 成了仓库的最新 Release，电脑端会检查不到更新。请把最新的 alula-v* 设为 latest"
+            exit 1
+          fi
+          echo "已发布 $TAG（versionCode $VERSION_CODE），仓库的最新 Release 还是 ${latest:-（没有）}"

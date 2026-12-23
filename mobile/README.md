@@ -16,7 +16,7 @@
 
 Expo 是写和打包这个 App 的框架，只在开发的电脑上用。Expo Go 是另一回事：装在设备上的一个 App，不打包就能打开这里的代码，现在只给 iPad 用。
 
-两个安卓版的包名不同，可以同时装，配对各算各的。还没有可以下载的 APK，要自己打包。
+两个安卓版的包名不同，可以同时装，配对各算各的。正式发布后，APK 在 [Releases](https://github.com/bitdan/Alula/releases) 里名为「Alula Android」的那几项；装上以后，新版在 App 里更新。
 
 ## 安卓：打包和安装
 
@@ -30,7 +30,7 @@ pnpm install --config.node-linker=hoisted
 
 ### 开发版
 
-装一次就行。之后改界面和 TypeScript 代码，保存就更新；只有改了 `modules`、`app.json`、`app.config.ts` 或带原生代码的依赖，才要重新打包。
+装一次就行。之后改界面和 TypeScript 代码，保存就更新；只有改了 `modules`、`plugins`、`app.json`、`app.config.ts` 或带原生代码的依赖，才要重新打包。
 
 ```powershell
 $env:APP_VARIANT = 'dev'
@@ -56,13 +56,64 @@ pnpm start --localhost
 
 ### 正式版
 
-只在发版时打。它不需要电脑上的开发服务，流畅度以它为准，开发版明显更慢。新开一个终端（不设 `APP_VARIANT`），重新运行上面的 `expo prebuild`，再运行：
+发给别人用的由 CI 打，见[发布](#发布)。自己也可以打一个试流畅度：它不需要电脑上的开发服务，流畅度以它为准，开发版明显更慢。新开一个终端（不设 `APP_VARIANT`），重新运行上面的 `expo prebuild`，再运行：
 
 ```powershell
 Push-Location android; .\gradlew.bat :app:assembleRelease; Pop-Location
 ```
 
-APK 在 `android/app/build/outputs/apk/release`。现在用的是模板自带的调试签名，只适合自己用；公开发布前要换成自己的签名密钥。换签名后不能覆盖安装，要先卸载旧的，再重新配对。
+APK 在 `android/app/build/outputs/apk/release`。加上 `-PreactNativeArchitectures=arm64-v8a` 只打手机用的架构，体积小一半左右。
+
+这样打的包用模板自带的调试签名，不检查更新，也不能和正式发布的版本互相覆盖安装：换过去要先卸载，再重新配对。
+
+### 应用内更新
+
+只有安卓的正式发布版有。App 打开或回到前台后检查，每天最多一次；设置里可以手动检查。找到新版只在会话列表上方提示，点了「更新」才下载，下载完再点「安装」，由系统确认。
+
+| 步骤 | 做法 |
+| --- | --- |
+| 找新版 | 读 `mobile-latest` 这个 Release 里的 `mobile-update.json`。里面有版本、说明、APK 的地址、大小和 SHA-256 |
+| 核对 | 清单用 Ed25519 签名，公钥在构建时写进 App。签名不对、版本号不更大，都不提示 |
+| 下载 | 放在 App 自己的缓存目录。大小或 SHA-256 不对就删掉，不安装 |
+| 安装 | `modules/updater` 交给系统的 PackageInstaller。安装前先把草稿、没提交的回答存好，因为系统会关掉 App |
+| 清理 | 装完或有更新的版本后，下次打开时删掉旧的 APK |
+
+构建时读这些环境变量，都不设就是上面的自用版：
+
+| 变量 | 内容 |
+| --- | --- |
+| `ALULA_UPDATE_PUBLIC_KEY` | base64 的更新公钥。设了它就必须同时设密钥库，否则构建报错，不会退回调试签名 |
+| `ALULA_KEYSTORE_FILE`、`ALULA_KEYSTORE_PASSWORD` | PKCS12 密钥库的路径和密码 |
+| `ALULA_KEY_ALIAS` | 密钥库里的别名，不设就是 `alula` |
+| `ALULA_UPDATE_URL` | 换一个清单地址，只用来在本机试更新 |
+
+## 发布
+
+### 第一次：准备密钥
+
+密钥库在自己的电脑上生成，密码不会显示出来。`-Backup` 选离线的地方，比如 U 盘。**密钥库丢了，已经装好的 App 就再也不能覆盖更新**，所以再多备份一份。在仓库根目录运行：
+
+```powershell
+.\mobile\tools\release\new-keystore.ps1 -Backup E:\alula-android-key
+```
+
+它会设好 `ALULA_ANDROID_KEYSTORE`、`ALULA_ANDROID_KEYSTORE_PASSWORD` 两个 Secret，和证书指纹 `ALULA_ANDROID_CERT_SHA256` 这个 Variable。需要 JDK 和登录过的 `gh`。
+
+更新清单用电脑端的更新密钥签名，也就是 `WINC_UPDATE_PRIVATE_KEY` 这个 Secret。换掉它，已经装好的 App 就不再认新的清单。
+
+### 每次
+
+1. 提高 [`app.json`](app.json) 里的 `version`。只改这一处：Android 的 versionCode 由它算出，`1.2.3` 是 `1002003`，所以后两段都要小于 1000。
+2. 在 [`release-notes.json`](release-notes.json) 里给这个版本写中英文说明，App 里会显示。
+3. 合入 `main` 后，在 `main` 上手动运行 Mobile release 并勾选 release；或推送 `mobile-v<版本>` 标签：
+
+```powershell
+gh workflow run mobile-release.yml -R bitdan/Alula --ref main -f release=true
+```
+
+不勾选 release 就只打包，APK 在那次运行的 Artifacts 里。
+
+[流程](../.github/workflows/mobile-release.yml)只打 arm64-v8a，核对包名、版本和签名证书，先传 APK，确认能下载后再换清单。中途失败可以重新运行；清单已经换了就要提高版本号再发。这些 Release 都不设为 latest，因为电脑端从 latest 检查更新。
 
 ## iPad：用 Expo Go 试
 
@@ -119,16 +170,20 @@ pnpm test
 | `src/sync` | 会话和对话的增量、待发消息、草稿、多台电脑 |
 | `src/storage` | 加密的本地缓存 |
 | `src/notify` | 什么时候提醒、什么时候撤回，通知上写什么 |
-| `src/platform` | 用到系统能力的地方：安全存储、文件、网络、后台连接 |
+| `src/update` | 应用内更新：核对清单、下载和安装的各个状态 |
+| `src/platform` | 用到系统能力的地方：安全存储、文件、网络、后台连接、更新 |
 | `src/i18n` | 中文和英文 |
 | `src/markdown` | 解析 Markdown，流式时只重算末尾 |
 | `src/selection` | 长按选字和引用，安卓、iOS 各一份 |
 | `src/composer` | 输入框和回车规则 |
 | `src/ui` | 布局、配对、列表、对话和卡片 |
 | `modules/background` | 安卓模块：在后台保持连接、计时、弹出和撤回通知 |
+| `modules/updater` | 安卓模块：核对下载的文件、交给系统安装 |
+| `plugins` | 生成 `android/` 时接入正式签名 |
 | `tools/fakeComputer` | 假电脑端，测试也用它 |
+| `tools/release` | 发布用：检查版本、签更新清单、核对 APK、生成密钥库 |
 
-`src/protocol`、`src/connection`、`src/sync`、`src/notify` 和 `src/storage` 不依赖 React Native，在 Node 里就能测。
+`src/protocol`、`src/connection`、`src/sync`、`src/notify`、`src/storage` 和 `src/update` 不依赖 React Native，在 Node 里就能测。
 
 ## 数据放在哪
 
@@ -138,7 +193,7 @@ pnpm test
 
 ## 现在的限制
 
-- **iPad 没有后台连接和通知**：现在只有安卓做了。
+- **iPad 没有后台连接、通知和应用内更新**：现在只有安卓做了。
 - **iPad 外接键盘的 `Shift+Enter` 和 `Esc`**：React Native 在 iOS 上不告诉 App 按了哪个修饰键。现在回车能发送，换行用输入框下面的切换，停止用按钮。
 - **安卓外接键盘的 `Esc`**：按键事件在 React Native 里默认关闭，还没有打开。
 - **安卓选中文字后引用**：系统不把选区告诉 App。长按回答打开「选择文字」，选中后先点系统的「复制」，再点「引用」。
