@@ -114,6 +114,12 @@ impl App {
         self.request_redraw();
     }
 
+    /// 二维码亮着。
+    fn phone_pairing(&self) -> bool {
+        let hub = self.link.shared.agents.borrow();
+        matches!(hub.phone.pairing, Pairing::Waiting(_))
+    }
+
     /// 关掉卡片，二维码跟着作废。
     fn close_phone_panel(&mut self) {
         self.overlays.phone = None;
@@ -128,7 +134,8 @@ impl App {
         hub.push_action(TaskAction::Phone(action));
     }
 
-    /// 在卡片打开时按下鼠标，返回是否处理了：卡片是模态的，点外面就关掉。
+    /// 在卡片打开时按下鼠标，返回是否处理了：卡片是模态的，点外面就关掉；二维码亮着时不关，
+    /// 免得碰一下窗口就作废。
     pub(in crate::app) fn click_phone_panel(&mut self, left: bool, x: f32, y: f32) -> bool {
         let Some(panel) = &self.overlays.phone else {
             return false;
@@ -141,7 +148,7 @@ impl App {
             .map(|(_, hit)| hit.clone());
         match hit {
             Some(hit) => self.press_phone(hit),
-            None if !panel.card.contains(x, y) => self.close_phone_panel(),
+            None if !panel.card.contains(x, y) && !self.phone_pairing() => self.close_phone_panel(),
             None => {}
         }
         true

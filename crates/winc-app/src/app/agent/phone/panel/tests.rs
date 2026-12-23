@@ -210,3 +210,18 @@ fn the_card_is_modal() {
     assert!(!app.phone_panel_open());
     assert!(app.settings.open, "只关掉卡片");
 }
+
+#[test]
+fn a_click_beside_the_card_does_not_waste_the_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    staged(&mut app, dir.path(), true);
+    app.open_phone_panel(false);
+    shoot_if_asked(&mut app, "phone-pairing-click");
+    let card = app.overlays.phone.as_ref().unwrap().card;
+    let (x, y) = (card.x - 30.0, card.y + 30.0);
+    assert!(app.click_phone_panel(true, x, y));
+    assert!(app.phone_panel_open());
+    app.phone_panel_key(&Key::Named(NamedKey::Escape));
+    assert!(!app.phone_panel_open());
+}
