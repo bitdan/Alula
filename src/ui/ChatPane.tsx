@@ -94,7 +94,7 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList, onOpen, 
           session={live}
           onClose={closeSheet}
           onOpen={onOpen}
-          onNewChat={(agent) => onNewChat({ folder: live.folder, agent })}
+          onNewChat={(agent) => onNewChat({ folder: live.folder, ...(live.project && { project: live.project }), agent })}
         />
       )}
       {live && sheet === 'menu' && (
@@ -108,7 +108,7 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList, onOpen, 
                   disabled={!isOnline}
                   onPress={() => {
                     closeSheet();
-                    onNewChat({ folder: live.folder, agent: live.agent });
+                    onNewChat({ folder: live.folder, ...(live.project && { project: live.project }), agent: live.agent });
                   }}
                 />
               )}

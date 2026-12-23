@@ -1,4 +1,4 @@
-import { BellOff, Plus, Settings, ShieldAlert } from 'lucide-react-native';
+import { BellOff, ChevronDown, ChevronRight, Plus, Settings, ShieldAlert } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -7,7 +7,9 @@ import type { LocalSession } from '../sync/computer';
 import type { PairedComputer } from '../sync/pairedComputers';
 import { Group } from './Group';
 import { IconButton } from './IconButton';
-import { groupSessions, matches, timeAgo } from './model';
+import { useKeptMap } from './kept';
+import { groupSessions, isActive, matches, timeAgo, type ProjectGroup } from './model';
+import type { NewChatStart } from './NewChat';
 import { SearchBox } from './SearchBox';
 import { StatusBanner } from './StatusBanner';
 import { useTheme } from './theme';
@@ -20,7 +22,7 @@ type SessionListProps = {
   showStatus: boolean;
   onSelect: (sessionKey: string) => void;
   onSettings: () => void;
-  onNewChat: () => void;
+  onNewChat: (start: NewChatStart) => void;
 };
 
 export function SessionList({ selected, selectedKey, showStatus, onSelect, onSettings, onNewChat }: SessionListProps) {
@@ -33,7 +35,19 @@ export function SessionList({ selected, selectedKey, showStatus, onSelect, onSet
   const mayStart = useComputer(computer, (state) => state.access !== 'read');
   const now = useNow();
   const [query, setQuery] = useState('');
-  const found = sessions.filter(({ title, folder, branch }) => matches(query, title, folder, branch ?? ''));
+  const found = sessions.filter(({ title, folder, project, branch }) => matches(query, title, folder, project?.name ?? '', branch ?? ''));
+  const { waiting, projects } = groupSessions(found);
+  const [folds, setFold] = useKeptMap<boolean>(`folds/${selected.id}`);
+  const row = (session: LocalSession, inProject: boolean) => (
+    <SessionRow
+      key={session.key}
+      session={session}
+      now={now}
+      inProject={inProject}
+      isSelected={session.key === selectedKey}
+      onPress={() => onSelect(session.key)}
+    />
+  );
 
   return (
     <View style={styles.fill}>
@@ -56,17 +70,30 @@ export function SessionList({ selected, selectedKey, showStatus, onSelect, onSet
         {found.length === 0 && (query !== '' || isOnline) && (
           <Text style={[styles.empty, { color: theme.muted }]}>{query === '' ? strings.noSessions : strings.nothingFound}</Text>
         )}
-        {groupSessions(found).map((group) => (
-          <Group key={group.kind} title={strings.sessionGroups[group.kind]}>
-            {group.sessions.map((session) => (
-              <SessionRow key={session.key} session={session} now={now} isSelected={session.key === selectedKey} onPress={() => onSelect(session.key)} />
-            ))}
-          </Group>
-        ))}
+        <Group title={strings.waitingForYou}>{waiting.map((session) => row(session, false))}</Group>
+        {projects.map((group, index) => {
+          // Like on the computer: the project in use is open, and searching looks into all of them.
+          const isOpen = query !== '' || (folds.get(group.key) ?? index === 0);
+          return (
+            <Group
+              key={group.key}
+              header={
+                <ProjectHeader
+                  group={group}
+                  isOpen={isOpen}
+                  onToggle={() => setFold(group.key, !isOpen)}
+                  onNewChat={mayStart && isOnline ? () => onNewChat(group.project ? { project: group.project } : { folder: group.name }) : undefined}
+                />
+              }
+            >
+              {group.sessions.filter((session) => isOpen || isActive(session) || session.key === selectedKey).map((session) => row(session, true))}
+            </Group>
+          );
+        })}
       </ScrollView>
       <View style={styles.footer}>
         <SearchBox onChange={setQuery} />
-        {mayStart && <IconButton icon={Plus} kind="filled" label={strings.newChat} size={48} disabled={!isOnline} onPress={onNewChat} />}
+        {mayStart && <IconButton icon={Plus} kind="filled" label={strings.newChat} size={48} disabled={!isOnline} onPress={() => onNewChat({})} />}
       </View>
     </View>
   );
@@ -81,10 +108,40 @@ function useNow(): number {
   return now;
 }
 
-function SessionRow({ session, now, isSelected, onPress }: { session: LocalSession; now: number; isSelected: boolean; onPress: () => void }) {
+type ProjectHeaderProps = { group: ProjectGroup; isOpen: boolean; onToggle: () => void; onNewChat: (() => void) | undefined };
+
+function ProjectHeader({ group, isOpen, onToggle, onNewChat }: ProjectHeaderProps) {
+  const theme = useTheme();
+  const strings = useStrings();
+  const Chevron = isOpen ? ChevronDown : ChevronRight;
+  return (
+    <View style={styles.project}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${group.name}, ${group.sessions.length}`}
+        accessibilityState={{ expanded: isOpen }}
+        onPress={onToggle}
+        style={({ pressed }) => [styles.projectName, pressed && styles.pressed]}
+      >
+        <Chevron color={theme.muted} size={18} />
+        <Text numberOfLines={1} style={[styles.name, styles.strong, styles.shrink, { color: theme.text }]}>
+          {group.name}
+        </Text>
+        <Text style={[styles.small, { color: theme.muted }]}>{group.sessions.length}</Text>
+      </Pressable>
+      {onNewChat && <IconButton icon={Plus} label={strings.newChatHere(group.name)} onPress={onNewChat} />}
+    </View>
+  );
+}
+
+type SessionRowProps = { session: LocalSession; now: number; inProject: boolean; isSelected: boolean; onPress: () => void };
+
+function SessionRow({ session, now, inProject, isSelected, onPress }: SessionRowProps) {
   const theme = useTheme();
   const strings = useStrings();
   const stateColor = { asking: theme.warning, failed: theme.danger, preparing: theme.muted, running: theme.accent, done: theme.ok, idle: theme.muted }[session.state];
+  // Under its project only a folder inside it is worth a word.
+  const folder = inProject && session.folder === (session.project?.name ?? session.folder) ? null : session.folder;
   const state = session.isGone ? strings.gone : strings.states[session.state] || timeAgo(session.touched, now, strings.times);
   return (
     <Pressable
@@ -101,7 +158,7 @@ function SessionRow({ session, now, isSelected, onPress }: { session: LocalSessi
       </View>
       <View style={styles.meta}>
         <Text numberOfLines={1} style={[styles.small, styles.shrink, { color: theme.muted }]}>
-          {[strings.agents[session.agent] ?? session.agent, session.folder, session.branch].filter(Boolean).join(' · ')}
+          {[strings.agents[session.agent] ?? session.agent, folder, session.branch].filter(Boolean).join(' · ')}
         </Text>
         {session.fullAuto && <ShieldAlert accessibilityLabel={strings.fullAuto} color={theme.warning} size={14} />}
         {session.muted && <BellOff accessibilityLabel={strings.muted} color={theme.muted} size={14} />}
@@ -116,8 +173,11 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 10, paddingVertical: 10 },
   title: { fontSize: 26, fontWeight: '700' },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  content: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 12, gap: 18 },
+  content: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 12, gap: 10 },
   empty: { fontSize: 14, padding: 14 },
+  project: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  projectName: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingLeft: 6 },
+  pressed: { opacity: 0.6 },
   session: { gap: 3, minHeight: 60, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10 },
   name: { fontSize: 16, lineHeight: 22 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
