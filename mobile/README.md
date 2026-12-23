@@ -1,6 +1,6 @@
 # Alula Mobile
 
-[Alula](https://github.com/bitdan/Alula) 的移动端：离开电脑时，用安卓手机或 iPad 查看 Agent 会话、新建对话、换模型和 Agent、答审批、继续提问。
+[Alula](../README.md) 的移动端：离开电脑时，用安卓手机或 iPad 查看 Agent 会话、新建对话、换模型和 Agent、答审批、继续提问。
 
 代码、Agent 和账号都留在你的电脑上，这里只是遥控器，不是编辑器。
 
@@ -20,9 +20,9 @@ Expo 是写和打包这个 App 的框架，只在开发的电脑上用。Expo Go
 
 ## 安卓：打包和安装
 
-需要 Node 24、pnpm、JDK 和 Android SDK。
+需要 Node 24、pnpm、JDK 和 Android SDK。下面的命令都在 `mobile` 目录里运行。
 
-在 Windows 上，`node_modules/.pnpm` 里的路径超过 260 个字符，C++ 会编译失败。先把仓库放在很短的路径下（如 `F:\a`），用下面的命令装依赖，并把 CMake 的 `CMAKE_OBJECT_PATH_MAX` 设成 240：
+在 Windows 上，`node_modules/.pnpm` 里的路径超过 260 个字符，C++ 会编译失败。先把 `mobile` 目录复制到很短的路径下（如 `F:\a`），用下面的命令装依赖，并把 CMake 的 `CMAKE_OBJECT_PATH_MAX` 设成 240：
 
 ```powershell
 pnpm install --config.node-linker=hoisted
@@ -113,7 +113,7 @@ pnpm test
 
 | 位置 | 内容 |
 | --- | --- |
-| `protocol` | 和桌面端共用的通信约定和示例，原样复制，来源见 `protocol/SOURCE.md` |
+| [`../crates/winc-remote/protocol`](../crates/winc-remote/protocol/README.md) | 和电脑端共用的通信约定和示例，测试直接读它们。改格式先改这里 |
 | `src/protocol` | 加密握手、分段、配对链接、消息解析 |
 | `src/connection` | 同时试多个地址、心跳、重连、配对 |
 | `src/sync` | 会话和对话的增量、待发消息、草稿、多台电脑 |
@@ -150,4 +150,4 @@ pnpm test
 
 ## 许可证
 
-[MIT](LICENSE)
+这个目录里的代码用 [MIT](LICENSE)，仓库的其他部分用 [GPL](../LICENSE)。不要把其他部分的代码复制进来。

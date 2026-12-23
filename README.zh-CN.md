@@ -134,6 +134,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 | --- | --- |
 | `crates/winc-agent` | 与 Claude Code、Codex、Antigravity 通信，会话转换 |
 | `crates/winc-app/src/app/agent` | 聊天面板、会话视图、工作树任务 |
+| `mobile` | 安卓手机和 iPad 上的 App，见 [mobile/README.md](mobile/README.md) |
 | `crates/winc-version/src/product.rs` | 产品名、命令名和各链接 |
 
 其余 crate 的职责见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md#开发)。
@@ -149,4 +150,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## 许可证
 
-Alula 与 Winc 一样，以 [GNU General Public License v3.0 or later](LICENSE) 授权。Winc 的版权归 Chenyme 和 DEEIX AI 所有，修改说明和第三方声明见 [NOTICE](NOTICE)。
+Alula 与 Winc 一样，以 [GNU General Public License v3.0 or later](LICENSE) 授权。Winc 的版权归 Chenyme 和 DEEIX AI 所有，修改说明和第三方声明见 [NOTICE](NOTICE)。`mobile` 目录里的 App 单独以 [MIT](mobile/LICENSE) 授权。
