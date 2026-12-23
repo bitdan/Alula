@@ -4,6 +4,14 @@ use std::collections::BTreeSet;
 
 use winc_config::Json;
 
+mod client;
+mod desk;
+mod examples;
+mod flow;
+mod guard;
+mod mirror;
+mod replica;
+
 const SPEC: &str = include_str!("../protocol/README.md");
 const EXAMPLES: [&str; 4] = [
     include_str!("../protocol/examples/connect.json"),

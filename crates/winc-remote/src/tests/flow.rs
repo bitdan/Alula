@@ -1,0 +1,536 @@
+//! 经过真实连接的场景：配对、同步、去重、撤销、两台设备。
+
+use winc_config::Json;
+
+use super::client::{Closed, code, text};
+use super::desk::{Desk, command_card, entry, session};
+use super::replica::{Replica, items};
+use crate::limits::*;
+use crate::*;
+
+fn with_talk(lines: usize) -> Desk {
+    let desk = Desk::new();
+    desk.change(move |fake| {
+        fake.sessions = vec![session("s1"), session("s2")];
+        (0..lines).for_each(|n| fake.talk("s1").say(format!("第 {n} 条")));
+    });
+    desk
+}
+
+/// 收事件，直到副本和电脑上的一样。
+fn catch_up(desk: &Desk, client: &mut super::client::Client, app: &mut Replica) -> usize {
+    let mut events = 0;
+    loop {
+        let held = std::mem::take(app);
+        let (same, held) = desk.run(move |_, fake| (held.matches(fake.talk("s1")), held));
+        *app = held;
+        if same {
+            return events;
+        }
+        assert!(app.merge(&client.event("entries")));
+        events += 1;
+    }
+}
+
+const SEND: &str = r#"{"session":"s1","text":"你好","when":"queue"}"#;
+const ALLOW: &str = r#"{"session":"s1","card":"c1","answer":{"decision":"allow"}}"#;
+const FULL: &str = r#"{"session":"s1","mode":"auto"}"#;
+
+#[test]
+fn pair_greet_open_and_follow() {
+    let desk = with_talk(3);
+    let (_, mut client) = desk.pair(Access::Operate);
+    let hello = client.hello();
+    assert_eq!(text(&hello, "access"), "operate");
+    assert_eq!(text(hello.get("computer").unwrap(), "name"), "TEST-PC");
+    assert_eq!(items(&hello, "sessions").len(), 2);
+
+    let mut app = Replica::default();
+    assert!(app.merge(&client.ok("session.open", r#"{"session":"s1"}"#)));
+    catch_up(&desk, &mut client, &mut app);
+    desk.change(|fake| fake.talk("s1").say("正在想"));
+    for _ in 0..20 {
+        desk.change(|fake| fake.talk("s1").stream("，再想想"));
+    }
+    catch_up(&desk, &mut client, &mut app);
+
+    // 发消息：答复说明怎么发的，对话里带着同一个编号。
+    client.send("my-id", "message.send", SEND);
+    let reply = client.answer("my-id").unwrap();
+    assert_eq!(text(reply.get("data").unwrap(), "as"), "sent");
+    catch_up(&desk, &mut client, &mut app);
+    let sent = desk.run(|_, fake| {
+        let talk = fake.talk("s1");
+        talk.entry(talk.len() - 1).sent.unwrap().into_owned()
+    });
+    assert_eq!(sent, "my-id");
+
+    // 关上以后不再送；列表的变化还是送。
+    client.ok("session.close", r#"{"session":"s1"}"#);
+    desk.change(|fake| {
+        fake.talk("s1").say("没有人看");
+        fake.sessions.pop();
+    });
+    let gone = client.event("sessions");
+    assert_eq!(items(&gone, "removed"), [Json::String("s2".to_owned())]);
+    assert!(client.events.is_empty());
+    assert_eq!(
+        client.err("session.open", r#"{"session":"s2"}"#),
+        "not_found"
+    );
+}
+
+#[test]
+fn coming_back_only_fetches_what_changed() {
+    let desk = with_talk(200);
+    let (me, mut client) = desk.join(Access::Read);
+    let mut app = Replica::default();
+    app.merge(&client.ok("session.open", r#"{"session":"s1"}"#));
+    client.drop_line();
+
+    desk.change(|fake| {
+        fake.talk("s1").edit(180, |e| e.text = "改过".into());
+        fake.talk("s1").say("断线时说的");
+    });
+    let mut client = desk.back(&me);
+    let opened = client.ok("session.open", &app.args("s1"));
+    assert_eq!(opened.get("reset"), Some(&Json::Bool(false)));
+    assert_eq!(items(&opened, "entries").len(), 2);
+    app.merge(&opened);
+    catch_up(&desk, &mut client, &mut app);
+
+    // 电脑上回退了：换了一串，手里的不能用了。
+    client.drop_line();
+    desk.change(|fake| fake.talk("s1").truncate(100));
+    let mut client = desk.back(&me);
+    let opened = client.ok("session.open", &app.args("s1"));
+    assert_eq!(opened.get("reset"), Some(&Json::Bool(true)));
+    app.merge(&opened);
+    catch_up(&desk, &mut client, &mut app);
+}
+
+#[test]
+fn the_whole_text_comes_on_request() {
+    let desk = with_talk(0);
+    let whole = "全文".repeat(100_000);
+    let long = whole.clone();
+    desk.change(|fake| fake.talk("s1").say(long));
+    let (_, mut client) = desk.join(Access::Read);
+    let opened = client.ok("session.open", r#"{"session":"s1"}"#);
+    let shown = &items(&opened, "entries")[0];
+    assert!(text(shown, "text").len() <= ENTRY_TEXT);
+    let chain = text(&opened, "gen");
+    let args = format!(r#"{{"session":"s1","gen":"{chain}","entry":"e0"}}"#);
+    let full = client.ok("entry.get", &args);
+    assert!(text(full.get("entry").unwrap(), "text") == whole);
+    let args = r#"{"session":"s1","gen":"old","entry":"e0"}"#;
+    assert_eq!(client.err("entry.get", args), "not_found");
+}
+
+#[test]
+fn the_same_id_runs_once() {
+    let desk = with_talk(1);
+    let (me, mut client) = desk.join(Access::Operate);
+    client.send("once", "message.send", SEND);
+    let first = client.answer("once").unwrap();
+    client.send("once", "message.send", SEND);
+    assert_eq!(client.answer("once").unwrap(), first);
+
+    // 还没做完就断了，重连后用原来的编号再发：等它做完，只做一次。
+    desk.run(|_, fake| fake.hold = true);
+    client.send("slow", "message.send", SEND);
+    desk.until(|_, fake| fake.held.len() == 1);
+    client.drop_line();
+    let mut client = desk.back(&me);
+    client.send("slow", "message.send", SEND);
+    // 后发的先答复了，说明上一条已经收到、在等。
+    client.ok("ping", "{}");
+    desk.run(|server, fake| {
+        assert_eq!(fake.held.len(), 1);
+        let request = fake.held.pop().unwrap();
+        fake.handle(server, request);
+    });
+    assert_eq!(
+        client.answer("slow").unwrap().get("ok"),
+        Some(&Json::Bool(true))
+    );
+    assert_eq!(desk.done().len(), 2);
+
+    // 没有执行的不记：权限改了以后，同一个编号能再试。
+    let device = desk.run(|server, _| server.devices()[0].id.clone());
+    let (id, back) = (device.clone(), device);
+    desk.run(move |server, _| server.set_access(&id, Access::Read).unwrap());
+    client.send("later", "message.send", SEND);
+    assert_eq!(code(&client.answer("later").unwrap()), "forbidden");
+    desk.run(move |server, fake| {
+        fake.hold = false;
+        server.set_access(&back, Access::Operate).unwrap();
+    });
+    client.send("later", "message.send", SEND);
+    let reply = client.answer("later").unwrap();
+    assert_eq!(reply.get("ok"), Some(&Json::Bool(true)));
+}
+
+#[test]
+fn two_devices_answer_one_card() {
+    let desk = with_talk(1);
+    desk.change(|fake| fake.session("s1").cards = vec![command_card("c1", "cargo test")]);
+    let (_, mut a) = desk.join(Access::Operate);
+    let (_, mut b) = desk.join(Access::Operate);
+    // 两边都看着卡片时答，都交到了界面线程。
+    desk.run(|_, fake| fake.hold = true);
+    a.send("a", "card.answer", ALLOW);
+    b.send("b", "card.answer", ALLOW);
+    desk.until(|_, fake| fake.held.len() == 2);
+    desk.run(|server, fake| {
+        fake.hold = false;
+        for request in std::mem::take(&mut fake.held) {
+            fake.handle(server, request);
+        }
+    });
+    let replies = [a.answer("a").unwrap(), b.answer("b").unwrap()];
+    let won = replies
+        .iter()
+        .filter(|r| r.get("ok") == Some(&Json::Bool(true)));
+    assert_eq!(won.count(), 1);
+    let lost = replies.iter().find(|r| r.get("error").is_some()).unwrap();
+    assert_eq!(code(lost), "already_handled");
+    // 两边都看到卡片没了。
+    for client in [&mut a, &mut b] {
+        let changed = client.event("sessions");
+        assert!(items(&items(&changed, "changed")[0], "cards").is_empty());
+    }
+    // 之后再答，不用问界面线程也知道没了。
+    assert_eq!(a.err("card.answer", ALLOW), "already_handled");
+}
+
+#[test]
+fn revoking_cuts_the_device_off() {
+    let desk = with_talk(1);
+    let (me, mut client) = desk.join(Access::FullAuto);
+    let (_, mut other) = desk.join(Access::FullAuto);
+    client.ok("mode.set", FULL);
+    client.ok("session.open", r#"{"session":"s1"}"#);
+    // 交给了界面线程、还没答复的切换，也要算上。
+    desk.run(|_, fake| fake.hold = true);
+    client.send("late", "mode.set", r#"{"session":"s2","mode":"auto"}"#);
+    desk.until(|_, fake| fake.held.len() == 1);
+
+    let revoked = desk.run(|server, fake| {
+        let id = server.devices()[0].id.clone();
+        let revoked = server.revoke(&id);
+        assert!(revoked.saved.is_ok());
+        // 撤销以后的变化不能送给它。
+        fake.talk("s1").say("秘密");
+        fake.publish(server);
+        let request = fake.held.pop().unwrap();
+        fake.hold = false;
+        server.reply(request.key, Ok(Reply::Mode("auto".to_owned())));
+        revoked.full_auto
+    });
+    assert_eq!(revoked, ["s1", "s2"]);
+    let mut entries = Vec::new();
+    let reason = loop {
+        match client.next() {
+            Ok(message) if text(&message, "event") == "bye" => {
+                break text(message.get("data").unwrap(), "reason").to_owned();
+            }
+            Ok(message) => entries.push(format!("{message:?}")),
+            Err(Closed) => panic!("没说原因"),
+        }
+    };
+    assert_eq!(reason, "revoked");
+    assert_eq!(client.next(), Err(Closed));
+    assert!(entries.iter().all(|e| !e.contains("秘密")));
+
+    // 重新连上也什么都没有；别的设备不受影响。
+    let mut client = desk.dial(&me);
+    assert_eq!(client.err("hello", r#"{"protocol":1}"#), "not_paired");
+    assert_eq!(client.next(), Err(Closed));
+    other.ok("ping", "{}");
+    assert_eq!(desk.run(|server, _| server.devices().len()), 1);
+}
+
+#[test]
+fn requests_waiting_when_access_is_taken_away_never_reach_the_computer() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.join(Access::Operate);
+    // 界面线程忙的时候发来的，等它忙完时权限已经改了。
+    let (busy, free) = std::sync::mpsc::channel::<()>();
+    let (started, start) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        let desk = &desk;
+        scope.spawn(move || {
+            desk.run(move |server, _| {
+                started.send(()).unwrap();
+                free.recv().unwrap();
+                let id = server.devices()[0].id.clone();
+                server.set_access(&id, Access::Read).unwrap();
+            });
+        });
+        start.recv().unwrap();
+        client.send("q", "message.send", SEND);
+        // 连接线程按先后处理，这条有了答复，上一条就已经排上了。
+        client.ok("ping", "{}");
+        busy.send(()).unwrap();
+    });
+    assert_eq!(code(&client.answer("q").unwrap()), "forbidden");
+    assert!(desk.done().is_empty());
+    assert_eq!(text(&client.event("access"), "access"), "read");
+}
+
+#[test]
+fn access_decides_what_a_device_can_do() {
+    let desk = with_talk(1);
+    desk.change(|fake| fake.session("s1").cards = vec![command_card("c1", "ls")]);
+    let (_, mut reader) = desk.join(Access::Read);
+    reader.ok("session.open", r#"{"session":"s1"}"#);
+    reader.ok("session.seen", r#"{"session":"s1"}"#);
+    for (op, args) in [
+        ("message.send", SEND),
+        ("turn.stop", r#"{"session":"s1"}"#),
+        ("card.answer", ALLOW),
+        ("mode.set", r#"{"session":"s1","mode":"default"}"#),
+        ("mode.set", FULL),
+    ] {
+        assert_eq!(reader.err(op, args), "forbidden", "{op}");
+    }
+    let (_, mut client) = desk.join(Access::Operate);
+    client.ok("mode.set", r#"{"session":"s1","mode":"default"}"#);
+    assert_eq!(client.err("mode.set", FULL), "forbidden");
+    let nowhere = r#"{"session":"s1","mode":"nowhere"}"#;
+    assert_eq!(client.err("mode.set", nowhere), "bad_request");
+    assert_eq!(client.err("turn.stop", r#"{"session":"s9"}"#), "not_found");
+    assert_eq!(client.err("turn.stop", "{}"), "bad_request");
+    assert_eq!(client.err("future.op", "{}"), "unknown_op");
+    client.ok("ping", "{}");
+}
+
+#[test]
+fn full_auto_turned_on_by_someone_else_is_left_alone() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.join(Access::FullAuto);
+    // 电脑上本来就开着的，设备又切了一次：不算它开的。
+    desk.change(|fake| fake.session("s1").full_auto = true);
+    client.ok("mode.set", FULL);
+    // 设备开了以后，电脑上改回去又自己打开。
+    client.ok("mode.set", r#"{"session":"s2","mode":"auto"}"#);
+    desk.change(|fake| fake.session("s2").full_auto = false);
+    desk.change(|fake| fake.session("s2").full_auto = true);
+    let left = desk.run(|server, _| {
+        let id = server.devices()[0].id.clone();
+        server.revoke(&id).full_auto
+    });
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_new_connection_takes_over() {
+    let desk = with_talk(1);
+    let (me, mut old) = desk.join(Access::Read);
+    // 只是握手，还没证明自己，不顶掉旧的。
+    let mut new = desk.dial(&me);
+    old.ok("ping", "{}");
+    new.hello();
+    assert_eq!(old.bye(), "replaced");
+    new.ok("ping", "{}");
+    assert!(desk.run(|server, _| server.devices()[0].online));
+    new.drop_line();
+    desk.until(|server, _| !server.devices()[0].online);
+}
+
+#[test]
+fn muting_is_for_one_device_and_survives_a_restart() {
+    let desk = with_talk(1);
+    desk.change(|fake| fake.session("s1").record = None);
+    let (me, mut client) = desk.join(Access::Read);
+    let (_, mut other) = desk.join(Access::Read);
+    client.ok("session.mute", r#"{"session":"s1","muted":true}"#);
+    // 会话有了记录，静音跟着记录走。
+    desk.change(|fake| fake.session("s1").record = Some("claude:new".to_owned()));
+    let muted = |hello: &Json| {
+        let all = items(hello, "sessions").iter();
+        let mut one = all.filter(|s| text(s, "id") == "s1");
+        one.next().unwrap().get("muted").unwrap().as_bool().unwrap()
+    };
+    assert!(muted(&client.hello()));
+    assert!(!muted(&other.hello()));
+
+    client.ok("session.mute", r#"{"session":"s1","muted":true}"#);
+    let storage = desk.storage.clone();
+    desk.stop(Reason::Quit);
+    assert_eq!(client.bye(), "quit");
+    let desk = Desk::with(storage, super::desk::quick());
+    desk.change(|fake| {
+        let mut again = session("s1");
+        again.record = Some("claude:new".to_owned());
+        fake.sessions = vec![again];
+    });
+    // 私钥和设备都还在，不用重新配对。
+    assert!(muted(&desk.dial(&me).hello()));
+}
+
+#[test]
+fn a_slow_device_does_not_hold_anything_up() {
+    let desk = with_talk(0);
+    desk.change(|fake| (0..40).for_each(|_| fake.talk("s1").say("")));
+    let (_, mut slow) = desk.join(Access::Read);
+    let (_, mut fast) = desk.join(Access::Read);
+    let mut apps = [Replica::default(), Replica::default()];
+    apps[0].merge(&slow.ok("session.open", r#"{"session":"s1"}"#));
+    apps[1].merge(&fast.ok("session.open", r#"{"session":"s1"}"#));
+
+    // 每一轮都换掉约 1 MiB。慢的那台一直不收，快的每一轮都收全了才换下一轮。
+    const ROUNDS: usize = 40;
+    for round in 0..ROUNDS {
+        desk.change(move |fake| {
+            for at in 0..40 {
+                let text = format!("{round:02}").repeat(12_000);
+                fake.talk("s1").edit(at, |e| e.text = text.into());
+            }
+        });
+        catch_up(&desk, &mut fast, &mut apps[1]);
+    }
+    // 中间的那些合并掉了，没有替它攒着：只有系统缓冲区里的和最后的样子。
+    let events = catch_up(&desk, &mut slow, &mut apps[0]);
+    assert!(events < ROUNDS / 2, "攒了 {events} 条");
+}
+
+#[test]
+fn a_huge_session_list_arrives_in_pieces() {
+    let desk = Desk::new();
+    desk.change(|fake| {
+        for n in 0..8 {
+            let mut one = session(&format!("s{n}"));
+            one.cards = vec![command_card(&format!("c{n}"), "x".repeat(900_000))];
+            fake.sessions.push(one);
+        }
+        let mut large = session("large");
+        large.cards = vec![command_card("big", "x".repeat(CARDS))];
+        fake.sessions.push(large);
+    });
+    let (_, mut client) = desk.pair(Access::Operate);
+    // 每条消息不超过上限由客户端核对。
+    let hello = client.hello();
+    let mut cards = std::collections::BTreeMap::new();
+    let mut take = |sessions: &[Json]| {
+        for one in sessions {
+            let kinds = items(one, "cards")
+                .iter()
+                .map(|c| text(c, "kind").to_owned());
+            cards.insert(text(one, "id").to_owned(), kinds.collect::<Vec<_>>());
+        }
+        cards.values().all(|kinds| !kinds.is_empty())
+    };
+    assert_eq!(items(&hello, "sessions").len(), 9, "列表是全的");
+    let mut whole = take(items(&hello, "sessions"));
+    assert!(!whole);
+    while !whole {
+        whole = take(items(&client.event("sessions"), "changed"));
+    }
+    assert_eq!(cards["large"], ["computer"]);
+    assert_eq!(cards["s7"], ["command"]);
+    let args = r#"{"session":"large","card":"big","answer":{"decision":"allow"}}"#;
+    assert_eq!(client.err("card.answer", args), "needs_computer");
+}
+
+#[test]
+fn answers_must_fit_the_card() {
+    let desk = with_talk(1);
+    let question = |multi, other| Question {
+        header: "范围".to_owned(),
+        question: "改哪些？".to_owned(),
+        options: ["甲", "乙"]
+            .map(|label| QuestionOption {
+                label: label.to_owned(),
+                description: String::new(),
+            })
+            .into(),
+        multi,
+        other,
+    };
+    let card = move |id: &str, what, decisions| Card {
+        id: id.to_owned(),
+        what,
+        decisions,
+        remember: None,
+    };
+    let questions = vec![question(true, false), question(false, true)];
+    desk.change(move |fake| {
+        let plan = CardKind::Plan {
+            text: "计划".to_owned(),
+        };
+        let kinds = vec![Decision::Allow, Decision::Deny];
+        fake.session("s1").cards = vec![
+            command_card("command", "ls"),
+            card("plan", plan, kinds),
+            card("ask", CardKind::Question { questions }, Vec::new()),
+        ];
+    });
+    let (_, mut client) = desk.join(Access::Operate);
+    let mut check = |card: &str, answer: &str| {
+        let args = format!(r#"{{"session":"s1","card":"{card}","answer":{answer}}}"#);
+        client.ask("card.answer", &args).unwrap()
+    };
+    for (card, answer) in [
+        ("command", r#"{"decision":"cancel"}"#),
+        ("command", r#"{"decision":"whatever"}"#),
+        ("command", r#"{"decision":"deny","feedback":"为什么"}"#),
+        ("command", r#"{"skip":true}"#),
+        ("plan", r#"{"decision":"allow","feedback":"好"}"#),
+        ("ask", r#"{"decision":"allow"}"#),
+        ("ask", r#"{"skip":false}"#),
+        ("ask", r#"{"answers":[{"options":[0]}]}"#),
+        ("ask", r#"{"answers":[{"options":[0,0]},{"options":[0]}]}"#),
+        ("ask", r#"{"answers":[{"options":[2]},{"options":[0]}]}"#),
+        ("ask", r#"{"answers":[{"options":[-1]},{"options":[0]}]}"#),
+        ("ask", r#"{"answers":[{"options":[0]},{"options":[0,1]}]}"#),
+        (
+            "ask",
+            r#"{"answers":[{"options":[],"text":"丙"},{"options":[0]}]}"#,
+        ),
+        ("ask", r#"{"answers":[{"options":[0]},{"options":[]}]}"#),
+    ] {
+        assert_eq!(code(&check(card, answer)), "bad_request", "{card} {answer}");
+    }
+    for (card, answer) in [
+        ("command", r#"{"decision":"deny"}"#),
+        ("plan", r#"{"decision":"deny","feedback":"先别动数据库"}"#),
+        (
+            "ask",
+            r#"{"answers":[{"options":[0,1]},{"options":[],"text":"丙"}]}"#,
+        ),
+    ] {
+        let reply = check(card, answer);
+        assert_eq!(reply.get("ok"), Some(&Json::Bool(true)), "{card} {answer}");
+    }
+}
+
+#[test]
+fn closing_while_opening_stops_the_updates() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.join(Access::Read);
+    let (free, busy) = std::sync::mpsc::channel::<()>();
+    let (started, start) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        let desk = &desk;
+        scope.spawn(move || {
+            desk.run(move |_, _| {
+                started.send(()).unwrap();
+                busy.recv().unwrap();
+            });
+        });
+        start.recv().unwrap();
+        client.send("open", "session.open", r#"{"session":"s1"}"#);
+        client.ok("session.close", r#"{"session":"s1"}"#);
+        free.send(()).unwrap();
+    });
+    client.answer("open").unwrap();
+    desk.change(|fake| {
+        fake.talk("s1").push(entry(EntryKind::Note, "没有人看"));
+        fake.session("s1").title = "改了".to_owned();
+    });
+    client.event("sessions");
+    client.ok("ping", "{}");
+    assert!(client.events.is_empty());
+}

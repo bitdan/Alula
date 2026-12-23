@@ -1,0 +1,1313 @@
+//! 各线程共用的状态：会话、设备、去重记录、等调用方处理的请求。
+//!
+//! 占着锁时只读写内存；写 socket、写文件、把对话写成 JSON 和叫醒调用方都在放开锁以后，慢的连接
+//! 挡不住别的连接和界面线程。
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::io;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use mio::Waker;
+
+use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, write_devices};
+use crate::limits::*;
+use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
+use crate::mirror::{Batch, Conversation, Cursor, Mirror};
+use crate::noise::{Identity, PublicKey, random};
+use crate::pairing::{Pairing, PairingLink};
+use crate::session::{Published, Session};
+use crate::write::Object;
+
+/// 电脑主动断开的原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Alula 要退出了。
+    Quit,
+    /// 用户关掉了远程控制。
+    Disabled,
+    /// 这台设备被撤销了。
+    Revoked,
+    /// 同一台设备有了新连接。
+    Replaced,
+}
+
+impl Reason {
+    /// 约定里的名字。
+    pub fn name(self) -> &'static str {
+        match self {
+            Reason::Quit => "quit",
+            Reason::Disabled => "disabled",
+            Reason::Revoked => "revoked",
+            Reason::Replaced => "replaced",
+        }
+    }
+}
+
+/// 要调用方做的事。会话都是存在的，卡片的答复已经和卡片核对过，设备的权限也够。
+#[derive(Clone, PartialEq, Eq)]
+pub enum Call {
+    /// 有设备要看这段对话：用 [`crate::Server::show`] 交回它现在的样子。
+    Load {
+        /// 会话编号。
+        session: String,
+    },
+    /// 发一条消息。答复 [`Reply::Sent`]。
+    Send {
+        /// 会话编号。
+        session: String,
+        /// 消息。
+        text: String,
+        /// 正在回答时：为真是追加到这一轮，为假是排队。
+        now: bool,
+        /// 原样填进由它产生的排队项或条目的 `sent`。
+        sent: String,
+    },
+    /// 停止回答。
+    Stop {
+        /// 会话编号。
+        session: String,
+    },
+    /// 答复卡片。处理前要再看一眼卡片还在不在：可能刚在电脑上或别的设备上答过，那时答复
+    /// [`Code::AlreadyHandled`]。
+    Answer {
+        /// 会话编号。
+        session: String,
+        /// 卡片编号。
+        card: String,
+        /// 答复。
+        answer: Answer,
+    },
+    /// 切换权限模式。答复 [`Reply::Mode`]。
+    SetMode {
+        /// 会话编号。
+        session: String,
+        /// [`crate::Mode::id`]。
+        mode: String,
+    },
+    /// 用户在设备上看过这段会话了。
+    Seen {
+        /// 会话编号。
+        session: String,
+    },
+}
+
+/// 消息和答复是对话内容，`Debug` 不显示。
+impl std::fmt::Debug for Call {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Call::Load { .. } => "Load",
+            Call::Send { .. } => "Send",
+            Call::Stop { .. } => "Stop",
+            Call::Answer { .. } => "Answer",
+            Call::SetMode { .. } => "SetMode",
+            Call::Seen { .. } => "Seen",
+        };
+        f.debug_struct(name)
+            .field("session", &self.session())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Call {
+    /// 是哪段会话的。
+    pub fn session(&self) -> &str {
+        match self {
+            Call::Load { session }
+            | Call::Send { session, .. }
+            | Call::Stop { session }
+            | Call::Answer { session, .. }
+            | Call::SetMode { session, .. }
+            | Call::Seen { session } => session,
+        }
+    }
+}
+
+/// 消息实际是怎么发的。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    /// 马上发了。
+    Sent,
+    /// 排队了。
+    Queued,
+    /// 追加到这一轮了。
+    Steered,
+}
+
+/// 做成了的答复。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reply {
+    /// 做好了，没有别的要说。
+    Done,
+    /// 消息发出去了。
+    Sent(Sent),
+    /// 现在的权限模式。
+    Mode(String),
+}
+
+impl Reply {
+    fn json(&self) -> String {
+        let out = Object::new();
+        match self {
+            Reply::Done => out,
+            Reply::Sent(Sent::Sent) => out.text("as", "sent"),
+            Reply::Sent(Sent::Queued) => out.text("as", "queued"),
+            Reply::Sent(Sent::Steered) => out.text("as", "steered"),
+            Reply::Mode(mode) => out.text("mode", mode),
+        }
+        .done()
+    }
+}
+
+/// 一个请求的标识，答复时交回；不能复制，所以只能答复一次。
+#[derive(Debug, PartialEq, Eq)]
+pub struct RequestKey(pub(crate) u64);
+
+/// 等调用方处理的请求。
+#[derive(Debug, PartialEq, Eq)]
+pub struct Request {
+    /// 答复时交回。每个请求都要答复，做不了也要，否则设备会一直等。
+    pub key: RequestKey,
+    /// 哪台设备发的，[`Device::id`]。
+    pub device: String,
+    /// 要做的事。
+    pub call: Call,
+}
+
+/// 撤销设备的结果。
+#[derive(Debug)]
+#[must_use]
+pub struct Revoked {
+    /// 由它开启、可能还在全自动的会话：调用方要切回各自的默认模式。
+    pub full_auto: Vec<String>,
+    /// 设备列表存下了没有。没存下时这次已经断开，但下次启动它又能连，要告诉用户。
+    pub saved: io::Result<()>,
+}
+
+/// 发给一个连接线程的。
+pub(crate) enum Note {
+    /// 一条写好的 JSON：请求的答复。
+    Reply(String),
+    /// 会话的副本是最新的了，可以答复这个编号的 `session.open`；或者没能打开。
+    Loaded(String, Result<(), Failure>),
+    /// 一条写好的事件，只发给打过招呼的。
+    Event(String),
+    /// 断开。
+    Bye(Reason),
+}
+
+/// 找到一个连接线程的办法。
+pub(crate) struct Line {
+    waker: Waker,
+    notes: Mutex<Vec<Note>>,
+    /// 会话或打开着的对话有变化，还没取。
+    dirty: AtomicBool,
+}
+
+impl Line {
+    pub(crate) fn new(waker: Waker) -> Self {
+        Self {
+            waker,
+            notes: Mutex::new(Vec::new()),
+            dirty: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn wake(&self) {
+        let _ = self.waker.wake();
+    }
+
+    pub(crate) fn send(&self, note: Note) {
+        lock(&self.notes).push(note);
+        self.wake();
+    }
+
+    pub(crate) fn notes(&self) -> Vec<Note> {
+        std::mem::take(&mut *lock(&self.notes))
+    }
+
+    /// 有变化。连接还没取走上一次的就不再叫醒它：流式回答时界面线程不必每次都做系统调用。
+    pub(crate) fn mark(&self) {
+        if !self.dirty.swap(true, Ordering::SeqCst) {
+            self.wake();
+        }
+    }
+
+    pub(crate) fn is_marked(&self) -> bool {
+        self.dirty.load(Ordering::SeqCst)
+    }
+
+    fn unmark(&self) {
+        self.dirty.store(false, Ordering::SeqCst);
+    }
+}
+
+/// 时间上的限制，测试里换成短的。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Timing {
+    pub(crate) handshake: Duration,
+    pub(crate) unpaired: Duration,
+    pub(crate) idle: Duration,
+    pub(crate) close: Duration,
+    pub(crate) interval: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            handshake: HANDSHAKE_TIMEOUT,
+            unpaired: UNPAIRED_TIMEOUT,
+            idle: IDLE_TIMEOUT,
+            close: CLOSE_TIMEOUT,
+            interval: EVENT_INTERVAL,
+        }
+    }
+}
+
+struct Peer {
+    ip: IpAddr,
+    line: Arc<Line>,
+    /// 证明过自己有这把私钥。
+    key: Option<PublicKey>,
+    /// 打过招呼了。
+    greeted: bool,
+}
+
+/// 一个改变状态的请求的结果。
+enum Outcome {
+    /// 还在做，做完告诉这些连接。
+    Pending(Vec<u64>),
+    /// 答复过的 JSON。
+    Done(Arc<str>),
+}
+
+/// 一台设备最近的请求。
+#[derive(Default)]
+struct History {
+    results: HashMap<String, Outcome>,
+    order: VecDeque<(Instant, String)>,
+}
+
+impl History {
+    fn start(&mut self, id: &str, conn: u64, now: Instant) {
+        (self.results).insert(id.to_owned(), Outcome::Pending(vec![conn]));
+        self.order.push_back((now, id.to_owned()));
+        while self.order.len() > HISTORY_MIN {
+            let Some((at, id)) = self.order.front() else {
+                break;
+            };
+            let old = now.saturating_duration_since(*at) >= HISTORY_AGE;
+            // 还在做的不丢：丢了以后重发会再做一次。
+            let done = matches!(self.results.get(id), Some(Outcome::Done(_)) | None);
+            if !done || !(old || self.order.len() > HISTORY_MAX) {
+                break;
+            }
+            self.results.remove(id);
+            self.order.pop_front();
+        }
+    }
+
+    fn forget(&mut self, id: &str) {
+        self.results.remove(id);
+        self.order.retain(|(_, known)| known != id);
+    }
+}
+
+/// 交给调用方、还没答复的请求。
+struct Pending {
+    id: String,
+    call: Call,
+    device: PublicKey,
+    want: Want,
+}
+
+/// 答复给谁。
+enum Want {
+    /// 改变状态的请求：答复给记录里等着的连接。
+    Recorded {
+        /// 切换权限模式：为真是从不是全自动切到全自动，为假是切到不是全自动的。
+        raises: Option<bool>,
+    },
+    /// 打开会话。
+    Open(u64),
+    /// 取全文：`gen` 和条目编号。
+    Entry(u64, String, String),
+}
+
+struct Queued {
+    key: u64,
+    /// 至少要有的权限；交给调用方以前再看一次。
+    need: Access,
+}
+
+/// 哪台设备让会话进了全自动。
+struct Raised {
+    device: PublicKey,
+    /// 会话已经显示成全自动：之后又不是了，就是有人改回去了。
+    seen: bool,
+}
+
+#[derive(Default)]
+struct State {
+    sessions: BTreeMap<String, Published>,
+    version: u64,
+    mirrors: HashMap<String, Mirror>,
+    /// 没有设备打开着的副本，最早关掉的在前面。
+    idle: VecDeque<String>,
+    /// 打开着各段会话的连接；同一个连接可以出现多次。
+    watching: HashMap<String, Vec<u64>>,
+    chains: u64,
+    devices: Vec<Paired>,
+    history: HashMap<PublicKey, History>,
+    peers: HashMap<u64, Peer>,
+    pairing: Option<Pairing>,
+    queue: VecDeque<Queued>,
+    pending: HashMap<u64, Pending>,
+    raised: HashMap<String, Raised>,
+    next: u64,
+}
+
+impl State {
+    fn number(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    fn access(&self, key: &PublicKey) -> Option<Access> {
+        self.devices
+            .iter()
+            .find(|d| d.key == *key)
+            .map(|d| d.access)
+    }
+
+    fn send(&self, conn: u64, note: Note) {
+        if let Some(peer) = self.peers.get(&conn) {
+            peer.line.send(note);
+        }
+    }
+
+    fn mark_all(&self) {
+        for peer in self.peers.values().filter(|p| p.greeted) {
+            peer.line.mark();
+        }
+    }
+
+    fn mark_watching(&self, session: &str) {
+        for conn in self.watching.get(session).into_iter().flatten() {
+            if let Some(peer) = self.peers.get(conn) {
+                peer.line.mark();
+            }
+        }
+    }
+
+    /// 记下结果，告诉等着的连接。
+    fn finish(&mut self, device: &PublicKey, id: &str, reply: String) {
+        let outcome = (self.history.get_mut(device)).and_then(|h| h.results.get_mut(id));
+        // 设备撤销以后记录就没了，也没有谁在等。
+        let Some(outcome) = outcome else { return };
+        if let Outcome::Pending(waiting) =
+            std::mem::replace(outcome, Outcome::Done(reply.as_str().into()))
+        {
+            for conn in waiting {
+                self.send(conn, Note::Reply(reply.clone()));
+            }
+        }
+    }
+
+    /// 没有执行：不记结果，同一个编号以后可以再试。
+    fn abandon(&mut self, pending: Pending, why: &Failure) {
+        let reply = failure(&pending.id, why);
+        match pending.want {
+            Want::Open(conn) => self.send(conn, Note::Loaded(pending.id, Err(why.clone()))),
+            Want::Entry(conn, ..) => self.send(conn, Note::Reply(reply)),
+            Want::Recorded { .. } => {
+                self.finish(&pending.device, &pending.id, reply);
+                if let Some(history) = self.history.get_mut(&pending.device) {
+                    history.forget(&pending.id);
+                }
+            }
+        }
+    }
+
+    fn is_muted(&self, device: &PublicKey, session: &Published) -> bool {
+        (self.devices.iter())
+            .any(|d| d.key == *device && d.muted.iter().any(|m| m == session.mute_key()))
+    }
+}
+
+/// 处理一个请求的结果。
+pub(crate) enum Handled {
+    /// 现在就能答复的 JSON。
+    Reply(String),
+    /// 以后由 [`Note`] 答复。
+    Wait,
+}
+
+/// 一个连接要送出的变化。
+#[derive(Default)]
+pub(crate) struct Changes {
+    /// 写好的 `sessions` 事件的内容。
+    pub(crate) sessions: Option<String>,
+    /// 各段对话的变化。
+    pub(crate) entries: Vec<(String, Batch)>,
+}
+
+/// 一个连接看到的会话列表和打开着的对话。
+#[derive(Default)]
+pub(crate) struct View {
+    /// 送出过的会话和当时的版本、静音。
+    known: HashMap<String, (u64, bool)>,
+    /// 打开着的对话。
+    pub(crate) open: BTreeMap<String, Cursor>,
+}
+
+/// 各线程共用的。
+pub(crate) struct Hub {
+    state: Mutex<State>,
+    /// 改设备列表并存下来的过程，一次只有一个；先占它再占 `state`。
+    saving: Mutex<()>,
+    storage: Arc<dyn Storage>,
+    wake: Box<dyn Fn() + Send + Sync>,
+    pub(crate) identity: Identity,
+    pub(crate) epoch: String,
+    /// `hello` 里电脑的名字、版本和系统，写好的 JSON。
+    computer: String,
+    too_large_text: String,
+    pub(crate) timing: Timing,
+    stop: Mutex<Option<Reason>>,
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn not_paired() -> Failure {
+    Failure::new(Code::NotPaired, "unknown device")
+}
+
+fn no_session() -> Failure {
+    Failure::new(Code::NotFound, "no such session")
+}
+
+fn no_entry() -> Failure {
+    Failure::new(Code::NotFound, "no such entry, open the session again")
+}
+
+impl Hub {
+    pub(crate) fn new(
+        storage: Arc<dyn Storage>,
+        wake: Box<dyn Fn() + Send + Sync>,
+        options: &crate::Options,
+        timing: Timing,
+    ) -> io::Result<Self> {
+        let identity = match storage.load_key()? {
+            Some(key) => Identity::from_private(&key)?,
+            None => {
+                let identity = Identity::generate()?;
+                storage.save_key(identity.private())?;
+                identity
+            }
+        };
+        let devices = match storage.load_devices()? {
+            Some(text) => crate::device::read_devices(&text)?,
+            None => Vec::new(),
+        };
+        let epoch = data_encoding::HEXLOWER.encode(&random::<8>()?);
+        let computer = Object::new()
+            .text("name", &options.name)
+            .text("version", &options.version)
+            .text("platform", std::env::consts::OS)
+            .done();
+        Ok(Self {
+            state: Mutex::new(State {
+                devices,
+                ..State::default()
+            }),
+            saving: Mutex::new(()),
+            storage,
+            wake,
+            identity,
+            epoch,
+            computer,
+            too_large_text: options.too_large_text.clone(),
+            timing,
+            stop: Mutex::new(None),
+        })
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+
+    // ---- 停止和连接 ----
+
+    pub(crate) fn stopping(&self) -> Option<Reason> {
+        *lock(&self.stop)
+    }
+
+    /// 让全部连接说完 `bye` 就断开，以后的新连接也不接。
+    pub(crate) fn stop(&self, reason: Reason) {
+        *lock(&self.stop) = Some(reason);
+        for peer in self.state().peers.values() {
+            peer.line.send(Note::Bye(reason));
+        }
+    }
+
+    /// 登记一个新连接；连接太多或正在停止时返回 `None`。
+    pub(crate) fn join(&self, ip: IpAddr, line: Arc<Line>) -> Option<u64> {
+        let mut state = self.state();
+        // 占着 `state` 再看：停止时先记下原因再通知各连接，不会漏掉刚登记的。
+        if self.stopping().is_some() {
+            return None;
+        }
+        let waiting = state.peers.values().filter(|p| !p.greeted);
+        let (all, same) = waiting.fold((0, 0), |(all, same), p| {
+            (all + 1, same + usize::from(p.ip == ip))
+        });
+        if all >= MAX_WAITING || same >= MAX_WAITING_PER_IP {
+            return None;
+        }
+        let conn = state.number();
+        state.peers.insert(
+            conn,
+            Peer {
+                ip,
+                line,
+                key: None,
+                greeted: false,
+            },
+        );
+        Some(conn)
+    }
+
+    /// 连接断开了。
+    pub(crate) fn leave(&self, conn: u64) {
+        let greeted = {
+            let mut state = self.state();
+            let sessions: Vec<String> = (state.watching.iter())
+                .filter(|(_, conns)| conns.contains(&conn))
+                .map(|(session, _)| session.clone())
+                .collect();
+            for session in sessions {
+                while state.unwatch(&session, conn) {}
+            }
+            state.peers.remove(&conn).is_some_and(|peer| peer.greeted)
+        };
+        if greeted {
+            (self.wake)();
+        }
+    }
+
+    /// 对方证明了自己有这把私钥。返回它配过对没有。
+    pub(crate) fn identify(&self, conn: u64, key: PublicKey) -> bool {
+        let mut state = self.state();
+        if let Some(peer) = state.peers.get_mut(&conn) {
+            peer.key = Some(key);
+        }
+        state.access(&key).is_some()
+    }
+
+    pub(crate) fn is_paired(&self, key: &PublicKey) -> bool {
+        self.state().access(key).is_some()
+    }
+
+    // ---- 配对和设备 ----
+
+    pub(crate) fn begin_pairing(
+        &self,
+        addresses: &[String],
+        access: Access,
+    ) -> io::Result<PairingLink> {
+        let _saving = lock(&self.saving);
+        let pairing = Pairing::new(random()?, access, Instant::now());
+        let link = pairing.link(&self.identity.public, addresses);
+        self.state().pairing = Some(pairing);
+        Ok(link)
+    }
+
+    pub(crate) fn cancel_pairing(&self) {
+        let _saving = lock(&self.saving);
+        self.state().pairing = None;
+    }
+
+    pub(crate) fn pairing(&self) -> Option<Duration> {
+        self.state().pairing.as_ref()?.remaining(Instant::now())
+    }
+
+    /// 配对。做成了返回给它的权限。
+    pub(crate) fn pair(
+        &self,
+        key: &PublicKey,
+        secret: Option<&[u8; SECRET_LEN]>,
+        name: &str,
+        platform: &str,
+    ) -> Result<Access, Failure> {
+        let _saving = lock(&self.saving);
+        let (access, devices) = {
+            let mut state = self.state();
+            // 上次配上了但没收到答复：再说一次就行，不用掉新的密码。
+            if let Some(access) = state.access(key) {
+                return Ok(access);
+            }
+            let full = state.devices.len() >= MAX_DEVICES;
+            let access = state.pairing.as_mut().and_then(|pairing| {
+                (pairing.check(secret, Instant::now())).then_some(pairing.access)
+            });
+            let Some(access) = access else {
+                drop(state);
+                // 输错可能让密码作废，界面要跟着变。
+                (self.wake)();
+                return Err(Failure::new(Code::PairFailed, "pairing secret rejected"));
+            };
+            if full {
+                return Err(Failure::new(Code::Failed, "too many devices"));
+            }
+            let mut devices = state.devices.clone();
+            let name = clean_name(name);
+            devices.push(Paired {
+                key: *key,
+                name: if name.is_empty() {
+                    clean_name(platform)
+                } else {
+                    name
+                },
+                platform: clean_name(platform),
+                access,
+                paired: (SystemTime::now().duration_since(UNIX_EPOCH))
+                    .map_or(0, |d| d.as_millis() as u64),
+                muted: VecDeque::new(),
+            });
+            (access, devices)
+        };
+        // 先存下再算数。没存下时密码还能用。
+        if self.storage.save_devices(&write_devices(&devices)).is_err() {
+            return Err(Failure::new(Code::Failed, "could not save the device"));
+        }
+        {
+            let mut state = self.state();
+            state.devices = devices;
+            state.pairing = None;
+        }
+        (self.wake)();
+        Ok(access)
+    }
+
+    pub(crate) fn devices(&self) -> Vec<Device> {
+        let state = self.state();
+        (state.devices.iter())
+            .map(|device| Device {
+                id: encode_key(&device.key),
+                name: device.name.clone(),
+                platform: device.platform.clone(),
+                access: device.access,
+                paired: device.paired,
+                online: (state.peers.values()).any(|p| p.greeted && p.key == Some(device.key)),
+            })
+            .collect()
+    }
+
+    /// 把现在的设备列表存下来。调用时占着 `saving`。
+    fn save(&self) -> io::Result<()> {
+        let devices = write_devices(&self.state().devices);
+        self.storage.save_devices(&devices)
+    }
+
+    pub(crate) fn set_access(&self, device: &str, access: Access) -> io::Result<()> {
+        let _saving = lock(&self.saving);
+        {
+            let mut state = self.state();
+            let found = (state.devices.iter_mut()).find(|d| encode_key(&d.key) == device);
+            let Some(found) = found.filter(|d| d.access != access) else {
+                return Ok(());
+            };
+            found.access = access;
+            let key = found.key;
+            let data = Object::new().text("access", access.name()).done();
+            for peer in state.peers.values().filter(|p| p.key == Some(key)) {
+                peer.line.send(Note::Event(event("access", &data)));
+            }
+        }
+        self.save()
+    }
+
+    pub(crate) fn revoke(&self, device: &str) -> Revoked {
+        let _saving = lock(&self.saving);
+        let full_auto = {
+            let mut state = self.state();
+            let found = (state.devices.iter()).position(|d| encode_key(&d.key) == device);
+            let Some(found) = found else {
+                return Revoked {
+                    full_auto: Vec::new(),
+                    saved: Ok(()),
+                };
+            };
+            let key = state.devices.remove(found).key;
+            state.history.remove(&key);
+            for peer in state.peers.values().filter(|p| p.key == Some(key)) {
+                peer.line.send(Note::Bye(Reason::Revoked));
+            }
+            // 已经交给调用方、还没答复的切换，也可能会生效。
+            let queued: Vec<u64> = state.queue.iter().map(|q| q.key).collect();
+            let mut sessions: Vec<String> = (state.pending.iter())
+                .filter(|(n, p)| {
+                    p.device == key
+                        && matches!(p.want, Want::Recorded { raises: Some(true) })
+                        && !queued.contains(n)
+                })
+                .map(|(_, p)| p.call.session().to_owned())
+                .collect();
+            state.raised.retain(|session, raised| {
+                let mine = raised.device == key;
+                if mine {
+                    sessions.push(session.clone());
+                }
+                !mine
+            });
+            sessions.sort_unstable();
+            sessions.dedup();
+            sessions
+        };
+        Revoked {
+            full_auto,
+            saved: self.save(),
+        }
+    }
+
+    // ---- 调用方送来的 ----
+
+    pub(crate) fn set_sessions(&self, sessions: Vec<Session>) {
+        let mut state = self.state();
+        let state = &mut *state;
+        let mut old = std::mem::take(&mut state.sessions);
+        let mut changed = false;
+        for session in sessions {
+            let published = match old.remove(&session.id) {
+                Some(known) if known.session == session => known,
+                known => {
+                    changed = true;
+                    // 有了记录以后，静音改记到记录上。
+                    if let (Some(known), Some(record)) = (&known, &session.record)
+                        && known.session.record.is_none()
+                    {
+                        for device in &mut state.devices {
+                            if device.mute(&session.id, false) {
+                                device.mute(record, true);
+                            }
+                        }
+                    }
+                    state.version += 1;
+                    Published::new(session, state.version, &self.too_large_text)
+                }
+            };
+            let id = published.session.id.clone();
+            let full_auto = published.session.full_auto;
+            if let Some(raised) = state.raised.get_mut(&id) {
+                if raised.seen && !full_auto {
+                    state.raised.remove(&id);
+                } else {
+                    raised.seen |= full_auto;
+                }
+            }
+            state.sessions.insert(id, published);
+        }
+        for gone in old.keys() {
+            changed = true;
+            state.mirrors.remove(gone);
+            state.idle.retain(|id| id != gone);
+            state.raised.remove(gone);
+        }
+        if changed {
+            state.mark_all();
+        }
+    }
+
+    pub(crate) fn update(&self, session: &str, now: &dyn Conversation) {
+        let mut state = self.state();
+        // 没有设备在看，或第一次还没交过来：打开时会再要。
+        if state.watching.contains_key(session)
+            && state.mirrors.contains_key(session)
+            && self.sync(&mut state, session, now)
+        {
+            state.mark_watching(session);
+        }
+    }
+
+    fn sync(&self, state: &mut State, session: &str, now: &dyn Conversation) -> bool {
+        let epoch = &self.epoch;
+        let chains = &mut state.chains;
+        let mut next = || {
+            *chains += 1;
+            format!("{epoch}-{chains}")
+        };
+        let mirror = match state.mirrors.entry(session.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(found) => found.into_mut(),
+            std::collections::hash_map::Entry::Vacant(free) => free.insert(Mirror::new(next())),
+        };
+        mirror.sync(now, next)
+    }
+
+    pub(crate) fn show(&self, key: RequestKey, now: &dyn Conversation) {
+        let mut state = self.state();
+        let Some(pending) = state.pending.remove(&key.0) else {
+            return;
+        };
+        let session = pending.call.session().to_owned();
+        if !state.sessions.contains_key(&session) {
+            return state.abandon(pending, &no_session());
+        }
+        // 没有谁在看时也对一遍：取全文要用现在的版本。
+        if self.sync(&mut state, &session, now) {
+            state.mark_watching(&session);
+        }
+        match &pending.want {
+            Want::Open(conn) => state.send(*conn, Note::Loaded(pending.id, Ok(()))),
+            Want::Entry(conn, chain, entry) => {
+                let mirror = state.mirrors.get(&session);
+                let full = mirror.and_then(|mirror| {
+                    let at = mirror.find(chain, entry)?;
+                    Some(mirror.full(at, &now.entry(at)))
+                });
+                let reply = match full {
+                    Some(full) => success(&pending.id, &Object::new().raw("entry", &full).done()),
+                    None => failure(&pending.id, &no_entry()),
+                };
+                state.send(*conn, Note::Reply(reply));
+            }
+            Want::Recorded { .. } => {
+                let why = Failure::new(Code::Failed, "wrong kind of reply");
+                state.abandon(pending, &why);
+            }
+        }
+        // 等的时候设备断开了，没有谁在看。
+        state.rest(&session);
+    }
+
+    pub(crate) fn reply(&self, key: RequestKey, result: Result<Reply, Failure>) {
+        let mut state = self.state();
+        let Some(pending) = state.pending.remove(&key.0) else {
+            return;
+        };
+        let Want::Recorded { raises } = pending.want else {
+            // 打开会话只能用 `show` 答复；这里是会话不在了之类。
+            let why = result
+                .err()
+                .unwrap_or_else(|| Failure::new(Code::Failed, "conversation was not given"));
+            return state.abandon(pending, &why);
+        };
+        if let (Call::SetMode { session, .. }, Ok(_)) = (&pending.call, &result) {
+            match raises {
+                // 设备已经撤销的，撤销时就列出来了。
+                Some(true) if state.access(&pending.device).is_some() => {
+                    let raised = Raised {
+                        device: pending.device,
+                        seen: false,
+                    };
+                    state.raised.insert(session.clone(), raised);
+                }
+                Some(true) | None => {}
+                Some(false) => {
+                    state.raised.remove(session);
+                }
+            }
+        }
+        let reply = match result {
+            Ok(reply) => success(&pending.id, &reply.json()),
+            Err(why) => failure(&pending.id, &why),
+        };
+        state.finish(&pending.device, &pending.id, reply);
+    }
+
+    pub(crate) fn next_request(&self) -> Option<Request> {
+        let mut state = self.state();
+        while let Some(Queued { key, need }) = state.queue.pop_front() {
+            let Some(pending) = state.pending.get(&key) else {
+                continue;
+            };
+            // 排队的时候可能改了权限或撤销了设备。
+            let refused = match state.access(&pending.device) {
+                Some(access) if access >= need => None,
+                Some(_) => Some(Failure::new(Code::Forbidden, "access was lowered")),
+                None => Some(not_paired()),
+            };
+            match refused {
+                None => {
+                    return Some(Request {
+                        key: RequestKey(key),
+                        device: encode_key(&pending.device),
+                        call: pending.call.clone(),
+                    });
+                }
+                Some(why) => {
+                    if let Some(pending) = state.pending.remove(&key) {
+                        state.abandon(pending, &why);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    // ---- 连接线程用的 ----
+
+    /// 打招呼：返回答复的内容，同一台设备的旧连接让位。设备没配对时返回 `None`。
+    pub(crate) fn hello(&self, conn: u64, key: &PublicKey, view: &mut View) -> Option<String> {
+        let data = {
+            let mut state = self.state();
+            let access = state.access(key)?;
+            for (&other, peer) in &mut state.peers {
+                if other != conn && peer.greeted && peer.key == Some(*key) {
+                    peer.greeted = false;
+                    peer.line.send(Note::Bye(Reason::Replaced));
+                }
+            }
+            if let Some(peer) = state.peers.get_mut(&conn) {
+                peer.greeted = true;
+            }
+            view.known.clear();
+            let mut size = 0;
+            let mut sessions = Vec::with_capacity(state.sessions.len());
+            for (id, session) in &state.sessions {
+                let muted = state.is_muted(key, session);
+                let mut json = session.json(muted, true);
+                let mut version = session.version;
+                size += json.len();
+                if size > HELLO_BUDGET {
+                    // 列表要全，放不下的先不带卡片，紧接着的事件里补上。
+                    size -= json.len();
+                    json = session.json(muted, false);
+                    version = 0;
+                    if let Some(peer) = state.peers.get(&conn) {
+                        peer.line.mark();
+                    }
+                }
+                view.known.insert(id.clone(), (version, muted));
+                sessions.push(json);
+            }
+            Object::new()
+                .number("protocol", u64::from(crate::PROTOCOL))
+                .text("epoch", &self.epoch)
+                .text("access", access.name())
+                .raw("computer", &self.computer)
+                .list("sessions", sessions)
+                .done()
+        };
+        (self.wake)();
+        Some(data)
+    }
+
+    /// 处理打过招呼以后的请求。设备已经撤销时返回 `None`。
+    pub(crate) fn handle(
+        &self,
+        conn: u64,
+        key: &PublicKey,
+        id: &str,
+        op: Op,
+        view: &mut View,
+    ) -> Option<Handled> {
+        let mut state = self.state();
+        let access = state.access(key)?;
+        let done = |data: &str| Some(Handled::Reply(success(id, data)));
+        let refuse = |why: &Failure| Some(Handled::Reply(failure(id, why)));
+        let call = match op {
+            // 这几样在连接线程里处理。
+            Op::Pair { .. } | Op::Hello { .. } | Op::Ping => return done("{}"),
+            Op::Close { session } => {
+                if view.open.remove(&session).is_some() {
+                    state.unwatch(&session, conn);
+                }
+                return done("{}");
+            }
+            Op::Before {
+                session,
+                chain,
+                before,
+            } => {
+                let page = (state.mirrors.get(&session)).and_then(|m| m.before(&chain, &before));
+                let Some(page) = page else {
+                    return refuse(&no_entry());
+                };
+                drop(state);
+                if let Some(cursor) = view.open.get_mut(&session) {
+                    cursor.forget(&page);
+                }
+                return done(&page.json());
+            }
+            Op::Open { session, .. } => {
+                if !state.sessions.contains_key(&session) {
+                    return refuse(&no_session());
+                }
+                // 从现在起就算在看：交回来以后、答复以前的变化不能漏。
+                state.watch(&session, conn);
+                (Call::Load { session }, Want::Open(conn), Access::Read)
+            }
+            Op::Entry {
+                session,
+                chain,
+                entry,
+            } => {
+                let found = (state.mirrors.get(&session)).and_then(|m| m.find(&chain, &entry));
+                if found.is_none() {
+                    return refuse(&no_entry());
+                }
+                let want = Want::Entry(conn, chain, entry);
+                (Call::Load { session }, want, Access::Read)
+            }
+            op => {
+                if let Some(known) = state.recall(key, id, conn) {
+                    return Some(known);
+                }
+                match self.command(&mut state, key, id, conn, access, op) {
+                    Ok(Some(call)) => call,
+                    Ok(None) => {
+                        drop(state);
+                        self.save_mutes();
+                        return Some(Handled::Wait);
+                    }
+                    Err(why) => return refuse(&why),
+                }
+            }
+        };
+        let (call, want, need) = call;
+        let number = state.number();
+        let pending = Pending {
+            id: id.to_owned(),
+            call,
+            device: *key,
+            want,
+        };
+        state.pending.insert(number, pending);
+        state.queue.push_back(Queued { key: number, need });
+        drop(state);
+        (self.wake)();
+        Some(Handled::Wait)
+    }
+
+    /// 核对改变状态的请求，记下编号。已经在这里做完的（静音）返回 `None`。
+    fn command(
+        &self,
+        state: &mut State,
+        key: &PublicKey,
+        id: &str,
+        conn: u64,
+        access: Access,
+        op: Op,
+    ) -> Result<Option<(Call, Want, Access)>, Failure> {
+        let (call, need, raises) = match op {
+            Op::Send { session, text, now } => {
+                let sent = id.to_owned();
+                let call = Call::Send {
+                    session,
+                    text,
+                    now,
+                    sent,
+                };
+                (call, Access::Operate, None)
+            }
+            Op::Stop { session } => (Call::Stop { session }, Access::Operate, None),
+            Op::Seen { session } => (Call::Seen { session }, Access::Read, None),
+            Op::Answer {
+                session,
+                card,
+                answer,
+            } => {
+                let call = Call::Answer {
+                    session,
+                    card,
+                    answer,
+                };
+                (call, Access::Operate, None)
+            }
+            Op::SetMode { session, mode } => {
+                let now = state.sessions.get(&session).map(|s| &s.session);
+                let to = now.and_then(|s| s.modes.iter().find(|m| m.id == mode));
+                let full_auto = to.is_some_and(|m| m.full_auto);
+                let need = match full_auto {
+                    true => Access::FullAuto,
+                    false => Access::Operate,
+                };
+                // 本来就是全自动的，不算它开的。
+                let already = full_auto && now.is_some_and(|s| s.full_auto);
+                let raises = (!already).then_some(full_auto);
+                (Call::SetMode { session, mode }, need, raises)
+            }
+            Op::Mute { session, muted } => {
+                let published = state.sessions.get(&session).ok_or_else(no_session)?;
+                let name = published.mute_key().to_owned();
+                if let Some(device) = state.devices.iter_mut().find(|d| d.key == *key) {
+                    device.mute(&name, muted);
+                }
+                let history = state.history.entry(*key).or_default();
+                history.start(id, conn, Instant::now());
+                state.finish(key, id, success(id, "{}"));
+                if let Some(peer) = state.peers.get(&conn) {
+                    peer.line.mark();
+                }
+                return Ok(None);
+            }
+            _ => return Err(Failure::new(Code::UnknownOp, "unknown op")),
+        };
+        // 先看权限：权限不够的设备试不出别的。
+        if access < need {
+            let what = format!("{} access required", need.name());
+            return Err(Failure::new(Code::Forbidden, what));
+        }
+        let published = (state.sessions.get(call.session())).ok_or_else(no_session)?;
+        match &call {
+            Call::Answer { card, answer, .. } => published.accepts(card, answer)?,
+            Call::SetMode { mode, .. }
+                if !published.session.modes.iter().any(|m| m.id == *mode) =>
+            {
+                return Err(Failure::new(Code::BadRequest, "unknown mode"));
+            }
+            _ => {}
+        }
+        let history = state.history.entry(*key).or_default();
+        history.start(id, conn, Instant::now());
+        Ok(Some((call, Want::Recorded { raises }, need)))
+    }
+
+    /// 存下静音。存不下只是重启以后要再设一次，不算失败。
+    fn save_mutes(&self) {
+        let _saving = lock(&self.saving);
+        let _ = self.save();
+    }
+
+    /// 副本交来了：答复 `session.open`，从此有变化就送。`listen` 为假时只答复，等的时候已经关上了。
+    pub(crate) fn open(
+        &self,
+        conn: u64,
+        key: &PublicKey,
+        id: &str,
+        (session, since, listen): (String, Option<Since>, bool),
+        view: &mut View,
+    ) -> Option<String> {
+        let mut state = self.state();
+        state.access(key)?;
+        let Some(mirror) = state.mirrors.get(&session) else {
+            state.unwatch(&session, conn);
+            return Some(failure(id, &no_session()));
+        };
+        let (batch, cursor) = mirror.open(since.as_ref());
+        // 打开时记了一次；原来就开着的，两次合成一次。
+        if !listen || view.open.insert(session.clone(), cursor).is_some() {
+            state.unwatch(&session, conn);
+        }
+        drop(state);
+        Some(success(id, &batch.opened()))
+    }
+
+    /// 打开会话没成。
+    pub(crate) fn open_failed(&self, conn: u64, session: &str) {
+        self.state().unwatch(session, conn);
+    }
+
+    /// 取走要送的变化。设备已经撤销时返回 `None`。
+    pub(crate) fn changes(
+        &self,
+        conn: u64,
+        key: &PublicKey,
+        line: &Line,
+        view: &mut View,
+    ) -> Option<Changes> {
+        let mut state = self.state();
+        state.access(key)?;
+        // 占着锁清掉：之后的变化会重新标上。
+        line.unmark();
+        let mut changes = Changes::default();
+        let (mut changed, mut size) = (Vec::new(), 0);
+        for (id, session) in &state.sessions {
+            let now = (session.version, state.is_muted(key, session));
+            if view.known.get(id) == Some(&now) {
+                continue;
+            }
+            if size >= MESSAGE_BUDGET {
+                // 其余的下一次送。
+                line.mark();
+                break;
+            }
+            let json = session.json(now.1, true);
+            size += json.len();
+            changed.push(json);
+            view.known.insert(id.clone(), now);
+        }
+        let gone: Vec<String> = (view.known.keys())
+            .filter(|id| !state.sessions.contains_key(*id))
+            .cloned()
+            .collect();
+        for id in &gone {
+            view.known.remove(id);
+        }
+        if !changed.is_empty() || !gone.is_empty() {
+            let data = Object::new()
+                .list("changed", changed)
+                .texts("removed", gone.iter().map(String::as_str))
+                .done();
+            changes.sessions = Some(data);
+        }
+        view.open.retain(|session, cursor| {
+            if !state.sessions.contains_key(session) {
+                state.unwatch(session, conn);
+                return false;
+            }
+            let batch = (state.mirrors.get(session)).and_then(|m| m.since(cursor));
+            if let Some(batch) = batch {
+                changes.entries.push((session.clone(), batch));
+            }
+            true
+        });
+        Some(changes)
+    }
+}
+
+impl State {
+    /// 同一个编号做过或正在做时，返回该怎么答复。
+    fn recall(&mut self, key: &PublicKey, id: &str, conn: u64) -> Option<Handled> {
+        match self.history.get_mut(key)?.results.get_mut(id)? {
+            Outcome::Done(reply) => Some(Handled::Reply(reply.to_string())),
+            Outcome::Pending(waiting) => {
+                // 同一个连接重发时也要答两次：App 可能在等两个答复。
+                waiting.push(conn);
+                Some(Handled::Wait)
+            }
+        }
+    }
+
+    fn watch(&mut self, session: &str, conn: u64) {
+        let conns = self.watching.entry(session.to_owned()).or_default();
+        conns.push(conn);
+        self.idle.retain(|id| id != session);
+    }
+
+    /// 少看一次，返回原来在不在看。没有连接在看的副本留最近几份。
+    fn unwatch(&mut self, session: &str, conn: u64) -> bool {
+        let Some(conns) = self.watching.get_mut(session) else {
+            return false;
+        };
+        let Some(at) = conns.iter().position(|&c| c == conn) else {
+            return false;
+        };
+        conns.swap_remove(at);
+        if conns.is_empty() {
+            self.watching.remove(session);
+            self.rest(session);
+        }
+        true
+    }
+
+    /// 没有连接在看的副本排进队，超过上限时丢掉最早的。
+    fn rest(&mut self, session: &str) {
+        let watched = self.watching.contains_key(session);
+        if watched || !self.mirrors.contains_key(session) {
+            return;
+        }
+        self.idle.retain(|id| id != session);
+        self.idle.push_back(session.to_owned());
+        while self.idle.len() > IDLE_MIRRORS {
+            if let Some(oldest) = self.idle.pop_front() {
+                self.mirrors.remove(&oldest);
+            }
+        }
+    }
+}
