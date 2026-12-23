@@ -20,7 +20,7 @@ function styleFor(run: Run, theme: Theme): TextStyle {
   if (run.code) {
     style.fontFamily = MONOSPACE;
     style.fontSize = 14;
-    style.backgroundColor = theme.codeBackground;
+    style.backgroundColor = theme.inlineCodeBackground;
   }
   if (run.href) {
     style.color = theme.accent;

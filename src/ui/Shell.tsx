@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import type { LegendListRef } from '@legendapp/list/react-native';
+import { useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +24,7 @@ export function Shell() {
   const [sessionId, setSessionId] = useState('long');
   const [listOpen, setListOpen] = useState(false);
   const session = useSession(sessionId);
+  const list = useRef<LegendListRef>(null);
   const listCovers = !twoPane && listOpen;
   const chatOnly = !twoPane && !listOpen;
 
@@ -72,8 +74,8 @@ export function Shell() {
               onPress={() => chatStore.startLongReply(sessionId)}
             />
           </View>
-          <Conversation key={`list:${sessionId}`} sessionId={sessionId} />
-          <Composer key={`composer:${sessionId}`} session={session} />
+          <Conversation key={`list:${sessionId}`} sessionId={sessionId} list={list} />
+          <Composer key={`composer:${sessionId}`} session={session} onSent={() => void list.current?.scrollToEnd({ animated: false })} />
         </View>
       </KeyboardAvoidingView>
     </View>

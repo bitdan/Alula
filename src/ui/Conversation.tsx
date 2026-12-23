@@ -1,5 +1,5 @@
 import { LegendList, type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -13,10 +13,9 @@ import { ChatRow } from './ChatRow';
 import { useTheme } from './theme';
 
 /** Mount with `key={sessionId}`: a session's list starts where the reader left it. */
-export function Conversation({ sessionId }: { sessionId: string }) {
+export function Conversation({ sessionId, list }: { sessionId: string; list: RefObject<LegendListRef | null> }) {
   const theme = useTheme();
   const session = useSession(sessionId);
-  const list = useRef<LegendListRef>(null);
   const [isFollowing, setIsFollowing] = useState(() => chatStore.getAnchor(sessionId) === null);
   const [initialPosition] = useState(() => {
     const anchor = chatStore.getAnchor(sessionId);
@@ -28,7 +27,7 @@ export function Conversation({ sessionId }: { sessionId: string }) {
   const selectedText = useSelectedText();
   useSelectionSource();
 
-  useEffect(() => list.current?.getState().listen('isFollowingEnd', setIsFollowing), []);
+  useEffect(() => list.current?.getState().listen('isFollowingEnd', setIsFollowing), [list]);
   useEffect(() => clearSelection, []);
 
   // Read once on leaving, while the list is still attached: this cleanup runs before its own.
@@ -38,7 +37,7 @@ export function Conversation({ sessionId }: { sessionId: string }) {
       const anchor = current?.anchorVisibleContent({ hold: false });
       if (current && anchor) chatStore.setAnchor(sessionId, current.getState().isFollowingEnd ? null : anchor);
     };
-  }, [sessionId]);
+  }, [list, sessionId]);
 
   const quote = useCallback(
     (text: string) => {

@@ -7,7 +7,8 @@ import { Shell } from './src/ui/Shell';
 export default function App() {
   return (
     <SafeAreaProvider>
-      <KeyboardProvider>
+      {/* Without these the provider insets the app itself and the white window shows behind the system bars. */}
+      <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
         <Shell />
         <StatusBar style="auto" />
       </KeyboardProvider>

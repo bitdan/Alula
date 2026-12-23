@@ -11,6 +11,8 @@ const light = {
   accent: '#2f5fd0',
   onAccent: '#ffffff',
   codeBackground: '#f0f0ee',
+  /** See-through, because Android paints it over the selection highlight. */
+  inlineCodeBackground: '#1c1c1a12',
   selected: '#e3e8f5',
   danger: '#b3261e',
   ok: '#2b7a3f',
@@ -30,6 +32,7 @@ const dark: Theme = {
   accent: '#7ea2f5',
   onAccent: '#10182b',
   codeBackground: '#262624',
+  inlineCodeBackground: '#ececea1a',
   selected: '#2b3347',
   danger: '#f2867e',
   ok: '#7ecb91',

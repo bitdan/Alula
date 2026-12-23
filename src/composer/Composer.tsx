@@ -13,7 +13,7 @@ import { useKeyboardMode } from './useKeyboardMode';
  * frame or an input method can never move the cursor. The only write is emptying it after sending.
  * Quotes are cards above the box for the same reason. Mount with `key={session.id}`.
  */
-export function Composer({ session }: { session: Session }) {
+export function Composer({ session, onSent }: { session: Session; onSent: () => void }) {
   const theme = useTheme();
   const input = useRef<TextInputInstance>(null);
   const [initialDraft] = useState(() => chatStore.getDraft(session.id));
@@ -31,6 +31,8 @@ export function Composer({ session }: { session: Session }) {
     if (!chatStore.send(session.id, chatStore.getDraft(session.id))) return;
     input.current?.clear();
     setHasText(false);
+    // A queued message is not in the conversation yet, so there is nothing to go and see.
+    if (!isRunning) onSent();
   };
 
   return (
