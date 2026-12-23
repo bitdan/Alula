@@ -44,11 +44,12 @@ fn ink(p: &Palette, percent: Option<u8>) -> Color {
     }
 }
 
-/// 只用「当前目录」和 Agent 之间剩下的空间。
+/// 靠左画在 `space` 里，两端各留 `pad`；放不下就不画。
 pub(super) fn button(
     app: &App,
     frame: &mut Frame<'_>,
     space: Rect,
+    pad: f32,
     hits: &mut Vec<(Rect, ChatHit)>,
 ) {
     let Some(usage) = &app.agent.chat.context else {
@@ -57,11 +58,11 @@ pub(super) fn button(
     let label = usage
         .percent
         .map_or_else(|| tokens(usage.used, locale()), |n| format!("{n}%"));
-    let w = frame.measure(Font::ui(app.fonts.ui_small), &label) + 12.0;
-    if w + 2.0 > space.w {
+    let w = frame.measure(Font::ui(app.fonts.ui_small), &label) + 2.0 * pad;
+    if w > space.w {
         return;
     }
-    let rect = Rect::new(space.right() - w - 2.0, space.y, w, space.h);
+    let rect = Rect::new(space.x, space.y, w, space.h);
     if app
         .agent
         .view
@@ -76,7 +77,7 @@ pub(super) fn button(
     ui_text_small(
         frame,
         app,
-        rect.x + 6.0,
+        rect.x + pad,
         rect,
         &label,
         ink(&app.palette, usage.percent),

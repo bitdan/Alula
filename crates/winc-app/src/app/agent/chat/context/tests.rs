@@ -113,6 +113,37 @@ fn usage_needs_data_and_spare_room_without_moving_the_dropdowns() {
 }
 
 #[test]
+fn the_row_below_the_input_tightens_before_it_overlaps() {
+    let kinds = [MenuKind::Agent, MenuKind::Model, MenuKind::Mode];
+    let mut gaps = Vec::new();
+    for (width, name) in [
+        (280.0, "agent-options-narrow"),
+        (380.0, "agent-options-medium"),
+        (700.0, "agent-options-wide"),
+    ] {
+        let mut app = app_for(Backend::Codex);
+        app.terminal.width = width;
+        app.agent.chat.model = Some("gpt-example".into());
+        app.agent.chat.agent_mode = Some("full-access".into());
+        paint(&mut app);
+        let controls =
+            |app: &App| kinds.map(|kind| app.agent_hit_rect(ChatHit::Menu(kind)).unwrap());
+        let before = controls(&app);
+        app.agent.chat.apply(Event::Context(Box::new(summary())));
+        shoot_if_asked(&mut app, name);
+        let row = controls(&app);
+        assert_eq!(row, before, "{name}");
+        assert!(row[0].right() < row[1].x && row[1].right() < row[2].x);
+        assert!(row[2].right() <= app.agent.view.area.right() - 12.0 + 0.1);
+        if let Some(usage) = app.agent_hit_rect(BUTTON) {
+            assert!(usage.right() < row[0].x, "{name}");
+        }
+        gaps.push(row[1].x - row[0].right());
+    }
+    assert!(gaps[0] < gaps[2], "{gaps:?}");
+}
+
+#[test]
 fn claude_panel_expands_scrolls_and_blocks_compaction_while_busy() {
     let mut app = app_for(Backend::Claude);
     app.agent.chat.apply(Event::Context(Box::new(claude())));

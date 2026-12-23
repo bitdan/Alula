@@ -420,8 +420,8 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let most = (area.h * 0.4 / AREA_LINE).floor().clamp(2.0, INPUT_ROWS);
     let rows = (wrap_info.lines() as f32).clamp(2.0, most);
     let box_h = chips_h + rows * AREA_LINE + 16.0 + TOOLBAR;
-    let options = Rect::new(col.x + PAD, area.bottom() - 6.0 - OPTIONS, box_w, OPTIONS);
-    let input = Rect::new(col.x + PAD, options.y - 2.0 - box_h, box_w, box_h);
+    let options = Rect::new(col.x + PAD, area.bottom() - 8.0 - OPTIONS, box_w, OPTIONS);
+    let input = Rect::new(col.x + PAD, options.y - 6.0 - box_h, box_w, box_h);
     let shadow = p.shadow.alpha(p.shadow.a * 0.5);
     frame.shadow(input, INPUT_RADIUS, 12.0, 3.0, shadow, None);
     let ring = if focused { p.accent } else { p.popup_border };
@@ -716,7 +716,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
 /// 输入框最底下一行的高度。
 const TOOLBAR: f32 = 32.0;
 /// 输入框下面选项一行的高度。
-const OPTIONS: f32 = 24.0;
+const OPTIONS: f32 = 26.0;
 /// 输入框的圆角。
 const INPUT_RADIUS: f32 = 14.0;
 /// 菜单和卡片的圆角。
@@ -768,14 +768,47 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     hits.push((send, ChatHit::Send));
 }
 
-/// 输入框下面一行，靠右：Agent、模型（含思考强度）、权限模式三个下拉，放不下的截短。
+/// 输入框下面一行按钮的疏密。
+#[derive(Clone, Copy)]
+struct Spacing {
+    /// 按钮两端到内容的距离。
+    pad: f32,
+    /// 文字到箭头的距离。
+    arrow: f32,
+    /// 按钮之间的距离。
+    gap: f32,
+}
+
+impl Spacing {
+    const ROOMY: Self = Self {
+        pad: 8.0,
+        arrow: 6.0,
+        gap: 6.0,
+    };
+    /// 面板窄时先收紧间距，再截短文字。
+    const TIGHT: Self = Self {
+        pad: 5.0,
+        arrow: 3.0,
+        gap: 2.0,
+    };
+
+    /// 下拉按钮除文字和图标外占多宽。
+    fn dropdown(self) -> f32 {
+        self.pad * 2.0 + self.arrow + OPTION_ARROW
+    }
+}
+
+/// 下拉按钮箭头的宽度。
+const OPTION_ARROW: f32 = 7.0;
+
+/// 输入框下面一行：左边是工作位置或上下文用量，右边是 Agent、模型（含思考强度）、权限模式
+/// 三个下拉，放不下的截短。
 fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, ChatHit)>) {
     let p = &*app.palette;
     let chat = &app.agent.chat;
     let size = app.fonts.ui_small;
     let small = Font::ui(size);
-    let h = BUTTON_H;
-    let y = bar.y + (bar.h - h) / 2.0;
+    let (y, h) = (bar.y, bar.h);
     let base = (y + h / 2.0 + size * 0.36).round();
     let mode = chat
         .session_mode_label()
@@ -785,36 +818,50 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         (MenuKind::Model, chat.model_button()),
         (MenuKind::Mode, mode),
     ];
-    // 先量好宽度：总宽放不下时每个最多分到一样宽。
-    let share = ((bar.w - 4.0 - AGENT_ICON) / 3.0 - 20.0).max(24.0);
+    let place = app.agent_task_place_shown().then(|| {
+        if app.agent.view.new_worktree {
+            t!("agent-task-place-worktree")
+        } else {
+            t!("agent-task-place-here")
+        }
+    });
+    // 先按宽松的间距量一遍，整行放不下就收紧。左边始终给用量留位置，免得它出现时右边的按钮挪动。
+    let roomy = Spacing::ROOMY;
+    let mut need = AGENT_ICON;
+    for (_, label) in buttons.iter().filter(|(kind, _)| chat.offers(*kind)) {
+        need += frame.measure(small, label).min(OPTION_TEXT) + roomy.dropdown() + roomy.gap;
+    }
+    need += match place {
+        Some(label) => frame.measure(small, label) + roomy.dropdown(),
+        None => frame.measure(small, "100%") + roomy.pad * 2.0,
+    };
+    let space = if need <= bar.w { roomy } else { Spacing::TIGHT };
+    // 总宽放不下时每个最多分到一样宽。
+    let share = ((bar.w - 2.0 * space.gap - AGENT_ICON) / 3.0 - space.dropdown()).max(24.0);
     let labels: Vec<(MenuKind, String, f32)> = buttons
         .into_iter()
         .filter(|(kind, _)| chat.offers(*kind))
         .map(|(kind, label)| {
-            let label = ellipsize(frame, small, &label, share.min(180.0));
+            let label = ellipsize(frame, small, &label, share.min(OPTION_TEXT));
             let icon = if kind == MenuKind::Agent {
                 AGENT_ICON
             } else {
                 0.0
             };
-            let w = frame.measure(small, &label) + 20.0 + icon;
+            let w = frame.measure(small, &label) + space.dropdown() + icon;
             (kind, label, w)
         })
         .collect();
-    let total: f32 = labels.iter().map(|(_, _, w)| w + 2.0).sum();
+    let gaps = labels.len().saturating_sub(1) as f32 * space.gap;
+    let total = labels.iter().map(|(_, _, w)| w).sum::<f32>() + gaps;
     let mut x = (bar.right() - total).max(bar.x);
     // 左边：在当前目录还是新工作树里做（见 `tasks::new`），只在会话还没开始时有。
     let mut left = bar.x;
-    if app.agent_task_place_shown() {
+    if let Some(label) = place {
         let worktree = app.agent.view.new_worktree;
-        let label = if worktree {
-            t!("agent-task-place-worktree")
-        } else {
-            t!("agent-task-place-here")
-        };
-        let room = (x - bar.x - 24.0).max(0.0);
+        let room = (x - bar.x - space.dropdown() - space.gap).max(0.0);
         let label = ellipsize(frame, small, label, room);
-        let w = frame.measure(small, &label) + 20.0;
+        let w = frame.measure(small, &label) + space.dropdown();
         if w <= x - bar.x {
             let rect = Rect::new(bar.x, y, w, h);
             let open = (app.agent.view.menu.as_ref()).is_some_and(|m| m.kind == MenuKind::Place);
@@ -824,19 +871,20 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
                 hover_fill(app, frame, rect);
             }
             let ink = if worktree { p.accent } else { p.text_muted };
-            frame.text(small, (rect.x + 6.0, base), &label, ink, bar);
-            let arrow = (rect.right() - 8.0, y + h / 2.0);
+            frame.text(small, (rect.x + space.pad, base), &label, ink, bar);
+            let arrow = (rect.right() - space.pad - OPTION_ARROW / 2.0, y + h / 2.0);
             let direction = if open {
                 crate::icons::Direction::Up
             } else {
                 crate::icons::Direction::Down
             };
-            crate::icons::chevron(frame, arrow, 7.0, direction, p.text_dim, bar);
+            crate::icons::chevron(frame, arrow, OPTION_ARROW, direction, p.text_dim, bar);
             hits.push((rect, ChatHit::Menu(MenuKind::Place)));
-            left = rect.right() + 2.0;
+            left = rect.right() + space.gap;
         }
     }
-    context::button(app, frame, Rect::new(left, y, x - left, h), hits);
+    let room = Rect::new(left, y, x - space.gap - left, h);
+    context::button(app, frame, room, space.pad, hits);
     for (kind, label, w) in labels {
         let rect = Rect::new(x, y, w, h);
         let open = app.agent.view.menu.as_ref().is_some_and(|m| m.kind == kind);
@@ -850,25 +898,27 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         } else {
             p.text_muted
         };
-        let mut left = x + 6.0;
+        let mut left = x + space.pad;
         if kind == MenuKind::Agent {
             let center = (left + 6.5, y + h / 2.0);
             crate::icons::agent(frame, chat.backend, center, 13.0, p.text, bar);
             left += AGENT_ICON;
         }
         frame.text(small, (left, base), &label, ink, bar);
-        let arrow = (rect.right() - 8.0, y + h / 2.0);
+        let arrow = (rect.right() - space.pad - OPTION_ARROW / 2.0, y + h / 2.0);
         let direction = if open {
             crate::icons::Direction::Up
         } else {
             crate::icons::Direction::Down
         };
-        crate::icons::chevron(frame, arrow, 7.0, direction, p.text_dim, bar);
+        crate::icons::chevron(frame, arrow, OPTION_ARROW, direction, p.text_dim, bar);
         hits.push((rect, ChatHit::Menu(kind)));
-        x = rect.right() + 2.0;
+        x = rect.right() + space.gap;
     }
 }
 
+/// 输入框下面每个下拉的文字最多多宽。
+const OPTION_TEXT: f32 = 180.0;
 /// 输入框下面 Agent 名字前的图标连同间隔占多宽。
 const AGENT_ICON: f32 = 18.0;
 
