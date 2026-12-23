@@ -58,12 +58,7 @@ fn claude(dir: &Path, script: Script<'_>) -> PathBuf {
     }
     body += &wait(60);
     let file = dir.join(if windows { "claude.cmd" } else { "claude" });
-    std::fs::write(&file, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    winc_backend::testing::write_script(&file, &body);
     file
 }
 

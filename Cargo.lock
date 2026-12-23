@@ -3647,6 +3647,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "tungstenite",
+ "winc-backend",
  "winc-config",
  "winc-core",
  "winc-version",

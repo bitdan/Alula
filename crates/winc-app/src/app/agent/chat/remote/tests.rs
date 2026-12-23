@@ -38,12 +38,7 @@ fn fake(dir: &Path, lines: &[String]) -> PathBuf {
     };
     let body: String = lines.iter().map(echo).collect();
     let file = dir.join(name);
-    std::fs::write(&file, format!("{head}{body}{wait}")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    winc_backend::testing::write_script(&file, &format!("{head}{body}{wait}"));
     file
 }
 

@@ -22,12 +22,7 @@ fn recording_claude(dir: &Path) -> PathBuf {
         )
     };
     let file = dir.join(name);
-    std::fs::write(&file, script).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    winc_backend::testing::write_script(&file, script);
     file
 }
 
