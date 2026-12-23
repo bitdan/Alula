@@ -331,8 +331,11 @@ impl Session {
             self.name = crate::app::agent::chat::saved_name(backend, id);
         }
         self.flow.resume = resume.map(str::to_owned);
+        // 上次启动已经读回来的历史还在对话里，不再接一遍。
+        let blank =
+            (self.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error));
         self.flow.restore_history = (self.pending_fork().is_some() && self.no_talk())
-            || (resume.is_some() && self.session.is_none());
+            || (resume.is_some() && self.session.is_none() && blank);
         let settings = self.settings();
         let program = program.as_deref();
         let started = if self.side {

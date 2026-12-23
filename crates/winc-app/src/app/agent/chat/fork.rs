@@ -46,7 +46,14 @@ impl Session {
         {
             return self.record_id();
         }
-        if self.side || (self.entries.is_empty() && self.flow.fork_source.is_none()) {
+        if self.side {
+            return None;
+        }
+        // 续上的历史会话：Claude 要到第一个问题才报编号，没问就停了也得续回它。
+        if self.flow.resume.is_some() {
+            return self.known_session();
+        }
+        if self.entries.is_empty() && self.flow.fork_source.is_none() {
             return None;
         }
         self.session.as_deref()
@@ -213,5 +220,7 @@ impl App {
     }
 }
 
+#[cfg(test)]
+mod restart;
 #[cfg(test)]
 mod tests;
