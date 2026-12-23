@@ -290,7 +290,11 @@ impl Session {
         self.faults.retries = 0;
         // 自己输入命令也一样。
         self.faults.compacting = question.shown.trim() == "/compact";
-        self.faults.last = Some(question.clone());
+        // 重试时再发的是另一条。
+        self.faults.last = Some(Submission {
+            sent: None,
+            ..question.clone()
+        });
     }
 
     /// 发出了压缩请求。
@@ -561,6 +565,7 @@ impl Session {
             Stage::Turn if continues => {
                 let text = t!("agent-limit-continue-prompt").to_owned();
                 self.flow.waiting.push_front(Submission {
+                    sent: None,
                     shown: text.clone(),
                     input: vec![Input::Text(text)],
                 });

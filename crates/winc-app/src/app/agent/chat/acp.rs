@@ -45,7 +45,7 @@ fn label(kind: MenuKind, choices: &[Choice], value: Option<&str>) -> Option<Stri
 
 /// 选项的名字和说明。「全自动」是应用自己加的，用和 Claude 一样的文案；认识的模式和思考强度
 /// 用界面语言，其余照服务端的。
-fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
+pub(super) fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
     if choice.value == FULL_AUTO {
         return mode_text(FULL_AUTO);
     }
@@ -95,7 +95,11 @@ impl Session {
                     _ => None,
                 })
                 .unwrap_or_default();
-            self.flow.waiting.push_front(Submission { shown, input });
+            self.flow.waiting.push_front(Submission {
+                shown,
+                input,
+                sent: None,
+            });
         }
         self.protocol_failure(t!("agent-acp-auth"));
         self.login_required = true;

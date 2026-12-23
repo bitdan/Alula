@@ -105,6 +105,8 @@ pub(crate) struct Entry {
     pub turn: Option<String>,
     /// 从这一段起连着的几个工具块折成的一行点开了，见 `fold`。
     pub unfolded: bool,
+    /// 手机上发来的提问：手机给的编号，它据此认出自己发的，见 `crate::app::agent::phone`。
+    pub sent: Option<String>,
 }
 
 /// 对话里一段的种类。
@@ -631,6 +633,7 @@ impl App {
             shown,
             input,
             steer,
+            sent: None,
         };
         match self.run_agent_op(Op::Send(message)) {
             // 没写进进程的已经在对话里，进程退出时另有说明。

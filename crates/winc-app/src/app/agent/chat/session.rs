@@ -310,6 +310,7 @@ impl Session {
             tokens: None,
             turn: None,
             unfolded: false,
+            sent: None,
         });
     }
 

@@ -23,8 +23,12 @@ impl Session {
         let last = (self.entries[since..].iter())
             .rposition(|e| e.kind == EntryKind::Agent && !e.text.trim().is_empty());
         if let Some(i) = last {
-            self.entries[since + i].took = Some(started.elapsed());
-            self.entries[since + i].tokens = tokens;
+            self.next_revision += 1;
+            let entry = &mut self.entries[since + i];
+            entry.took = Some(started.elapsed());
+            entry.tokens = tokens;
+            // 手机上的副本靠它知道这一段变了。
+            entry.revision = self.next_revision;
         }
     }
 

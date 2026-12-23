@@ -13,6 +13,8 @@ use crate::app::{App, Focus};
 pub(super) struct Submission {
     pub(super) shown: String,
     pub(super) input: Vec<Input>,
+    /// 见 [`super::Entry::sent`]。
+    pub(super) sent: Option<String>,
 }
 
 #[derive(Debug)]
@@ -83,7 +85,11 @@ impl Flow {
     }
 
     pub(in crate::app::agent) fn enqueue(&mut self, shown: String, input: Vec<Input>) {
-        self.waiting.push_back(Submission { shown, input });
+        self.waiting.push_back(Submission {
+            shown,
+            input,
+            sent: None,
+        });
     }
 
     /// 保留其他原因造成的暂停。
@@ -93,12 +99,20 @@ impl Flow {
         }
     }
 
-    /// 只有用户主动发问才能放行恢复的报告。
     pub(super) fn question(&mut self, shown: String, input: Vec<Input>) {
+        self.asked(Submission {
+            shown,
+            input,
+            sent: None,
+        });
+    }
+
+    /// 只有用户主动发问才能放行恢复的报告。
+    pub(super) fn asked(&mut self, submission: Submission) {
         if self.delivery == Delivery::Restored {
             self.deliver();
         }
-        self.enqueue(shown, input);
+        self.waiting.push_back(submission);
     }
 
     pub(super) fn automatic(&self) -> bool {
@@ -342,7 +356,7 @@ impl Session {
         if let Some(text) = &report {
             self.push_report_or_user(text.clone());
         } else {
-            self.push(EntryKind::User, submission.shown);
+            self.push_asked(submission.shown, submission.sent);
             self.flow.asking = Some(self.entries.len() - 1);
         }
         let note = self.lead_note(&submission.input);
@@ -363,6 +377,14 @@ impl Session {
         true
     }
 
+    /// 在对话末尾加一条提问，`sent` 见 [`super::Entry::sent`]。
+    pub(super) fn push_asked(&mut self, shown: String, sent: Option<String>) {
+        self.push(EntryKind::User, shown);
+        if let Some(entry) = self.entries.last_mut() {
+            entry.sent = sent;
+        }
+    }
+
     pub(super) fn rejected(&mut self, input: Vec<Input>, error: &str) {
         self.flow.in_turn = self.chat.as_ref().is_some_and(winc_agent::chat::Chat::busy);
         let shown = input
@@ -372,7 +394,12 @@ impl Session {
                 Input::Image(_) | Input::Skill { .. } => None,
             })
             .unwrap_or_default();
-        self.flow.waiting.push_front(Submission { shown, input });
+        // 这条提问已经在对话里带着编号了。
+        self.flow.waiting.push_front(Submission {
+            shown,
+            input,
+            sent: None,
+        });
         self.flow.pause();
         self.push(
             EntryKind::Error,

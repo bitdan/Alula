@@ -13,8 +13,9 @@ use winc_agent::chat::{Backend, Capability, Decision, Input, Settings};
 use winc_config::Json;
 use winc_i18n::t;
 
+use super::flow::Submission;
 use super::question::Reply;
-use super::{Asking, EntryKind, Restore, Session};
+use super::{Asking, Restore, Session};
 use crate::app::App;
 use crate::app::agent::hub::AgentHub;
 use crate::app::agent::tasks::{Wake, wake_session};
@@ -37,6 +38,8 @@ pub(crate) enum Op {
     Proposal { revision: u64, reply: PlanReply },
     /// 回答 Agent 的问题。
     Answer { card: Card, reply: Reply },
+    /// 一次答完一组问题里剩下的；有一个答案不对就一个也不答。
+    AnswerAll { card: Card, answers: Vec<Written> },
     /// 换权限模式；`None` 是按 Agent 自己的配置（只有 Codex 有）。
     Mode(Option<String>),
 }
@@ -46,7 +49,7 @@ impl Op {
     fn on_card(&self) -> bool {
         matches!(
             self,
-            Op::Approve { .. } | Op::Revise { .. } | Op::Answer { .. }
+            Op::Approve { .. } | Op::Revise { .. } | Op::Answer { .. } | Op::AnswerAll { .. }
         )
     }
 }
@@ -62,6 +65,17 @@ pub(crate) struct Message {
     pub input: Vec<Input>,
     /// 追加到正在回答的这一轮；Agent 不支持时照常排队。
     pub steer: bool,
+    /// 见 [`super::Entry::sent`]。
+    pub sent: Option<String>,
+}
+
+/// 对一个问题的完整回答，见 [`Op::AnswerAll`]。
+#[derive(Debug)]
+pub(crate) struct Written {
+    /// 选了哪几项。
+    pub options: Vec<usize>,
+    /// 自己写的，没写时为空。
+    pub text: String,
 }
 
 impl Message {
@@ -72,6 +86,7 @@ impl Message {
             shown: text.to_owned(),
             input: vec![Input::Text(text.to_owned())],
             steer: false,
+            sent: None,
         }
     }
 }
@@ -249,6 +264,10 @@ impl Session {
                 self.check_question(&card)?;
                 self.reply_question(reply)
             }
+            Op::AnswerAll { card, answers } => {
+                self.check_question(&card)?;
+                self.reply_all(answers)
+            }
             Op::Mode(mode) => self.choose_mode(mode, launcher),
         }
     }
@@ -381,11 +400,15 @@ impl Session {
             if !(self.chat.as_ref()).is_some_and(|chat| chat.steer(&message.input)) {
                 return Err(Refused::NotSteerable);
             }
-            self.push(EntryKind::User, message.shown);
+            self.push_asked(message.shown, message.sent);
             return Ok(Done::Steered);
         }
         self.ensure_open(launcher)?;
-        self.flow.question(message.shown, message.input);
+        self.flow.asked(Submission {
+            shown: message.shown,
+            input: message.input,
+            sent: message.sent,
+        });
         self.send_waiting();
         match (self.flow.waiting.is_empty(), self.flow.automatic()) {
             (true, _) if self.flow.unsent => Err(Refused::Lost),

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use winc_agent::chat::{ApprovalKind, Chat, Event, Past};
 
-use super::super::{Attachment, saved};
+use super::super::{Attachment, EntryKind, saved};
 use super::*;
 use crate::app::agent::hub::tests::{opened, says};
 use crate::app::snapshot::blank_app;

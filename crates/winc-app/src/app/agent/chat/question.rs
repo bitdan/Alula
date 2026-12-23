@@ -15,7 +15,7 @@ use winc_agent::chat::{Capability, Question, QuestionItem};
 use winc_config::Json;
 use winc_i18n::t;
 
-use super::remote::{Done, Op, Refused, applied};
+use super::remote::{Done, Op, Refused, Written, applied};
 use super::{EntryKind, Session, Tool};
 use crate::app::App;
 
@@ -159,6 +159,23 @@ impl Session {
         }
     }
 
+    /// 一次答完剩下的问题：先全部核对，再一起交回。
+    pub(super) fn reply_all(&mut self, answers: Vec<Written>) -> Result<Done, Refused> {
+        let asking = self.questions.front().ok_or(Refused::Handled)?;
+        let left = asking.question.items.get(asking.step..).unwrap_or(&[]);
+        if left.is_empty() || left.len() != answers.len() {
+            return Err(Refused::Invalid);
+        }
+        let labels: Option<Vec<_>> = (left.iter().zip(answers))
+            .map(|(item, answer)| written_labels(item, answer))
+            .collect();
+        let mut done = Err(Refused::Invalid);
+        for labels in labels.ok_or(Refused::Invalid)? {
+            done = Ok(self.answer_step(labels)?);
+        }
+        done
+    }
+
     /// 答了现在这个问题，到下一个；都答完了就交回。
     fn answer_step(&mut self, answer: Vec<String>) -> Result<Done, Refused> {
         self.cards_changed();
@@ -211,6 +228,23 @@ impl Session {
         self.push(EntryKind::Note, t!("agent-chat-question-skipped"));
         true
     }
+}
+
+/// 对 `item` 的回答写成要交回的文字；选项不存在、单选给了两个、不能自己写或没有答时为 `None`。
+fn written_labels(item: &QuestionItem, answer: Written) -> Option<Vec<String>> {
+    let mut picked = answer.options;
+    picked.sort_unstable();
+    picked.dedup();
+    let mut labels: Vec<String> = (picked.iter())
+        .map(|&i| item.options.get(i).map(|o| o.label.clone()))
+        .collect::<Option<_>>()?;
+    if !answer.text.trim().is_empty() {
+        if !item.other && !item.options.is_empty() {
+            return None;
+        }
+        labels.push(answer.text);
+    }
+    (labels.len() == 1 || item.multi && !labels.is_empty()).then_some(labels)
 }
 
 impl App {
