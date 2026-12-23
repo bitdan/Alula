@@ -50,7 +50,7 @@ pub(super) fn adapters() -> Vec<Adapter> {
             None => {
                 let running = libc::IFF_UP as u32 | libc::IFF_RUNNING as u32;
                 found.push(Adapter {
-                    up: entry.ifa_flags as u32 & running == running,
+                    up: entry.ifa_flags & running == running,
                     gateway: has_gateway(&name),
                     name: name.into_owned(),
                     ips: Vec::new(),
