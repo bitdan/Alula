@@ -28,6 +28,23 @@ pnpm start:fast
 
 使用 Expo SDK 58。商店里的 Expo Go 只支持一个 SDK 版本，升级 SDK 前先确认商店版本。
 
+## 开发版和正式版
+
+- **开发版（Alula Dev）**：日常在模拟器里调试用。装一次，之后改界面和 TypeScript 代码保存就更新，不用重新打包，后台连接和通知也能试。包名是 `io.github.bitdan.alula.dev`，和正式版并存，配对各算各的。
+- **正式版（Alula）**：只在发版时打。
+
+设置 `APP_VARIANT=dev` 后运行 `expo prebuild`，再打 `assembleDebug`，得到的就是开发版。它从电脑的 8081 端口读代码，模拟器要先把端口转进去：
+
+```powershell
+adb -s 127.0.0.1:16384 reverse tcp:8081 tcp:8081
+```
+
+```powershell
+pnpm start --localhost
+```
+
+只有改了 `modules`、`app.json`、`app.config.ts` 或带原生代码的依赖，才要重新打开发版。
+
 ## 没有桌面端时：假电脑端
 
 ```powershell
