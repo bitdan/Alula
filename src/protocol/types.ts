@@ -4,6 +4,22 @@ export type SessionState = 'asking' | 'failed' | 'preparing' | 'running' | 'done
 
 export type PermissionMode = { id: string; name: string; fullAuto: boolean };
 
+export type Effort = { id: string; name: string };
+
+export type Model = { id: string; name: string; detail: string; efforts: readonly Effort[] };
+
+/** No models at all means that the agent has not said yet. */
+export type ModelOptions = { models: readonly Model[]; model: string | null; effort: string | null };
+
+export type Project = { path: string; name: string };
+
+export type AgentOptions = ModelOptions & { id: string; isMissing: boolean; modes: readonly PermissionMode[]; mode: string };
+
+export type StartOptions = { projects: readonly Project[]; agents: readonly AgentOptions[]; agent: string };
+
+/** What is left out is as usual on the computer. */
+export type NewChat = { project: string; agent: string; text: string; model?: string; effort?: string; mode?: string };
+
 export type QueuedMessage = { text: string; sent: string | null; cut: number | null };
 
 export type Decision = 'allow' | 'allow_remember' | 'deny' | 'cancel';
@@ -46,6 +62,11 @@ export type Session = {
   mode: string;
   fullAuto: boolean;
   modes: readonly PermissionMode[];
+  /** Names to show, empty when not known yet. Null from a computer too old to change it from here. */
+  model: string | null;
+  effort: string;
+  /** Agents that can take over with the history, as a new session. */
+  carry: readonly string[];
   canSteer: boolean;
   queue: readonly QueuedMessage[];
   held: boolean;

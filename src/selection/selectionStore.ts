@@ -6,6 +6,17 @@ let selected = '';
 const listeners = new Set<Listener>();
 let clearTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** What the app itself copied. The system reports that like any other copy, but nobody selected it. */
+let ownCopy = '';
+
+export function noteOwnCopy(text: string): void {
+  ownCopy = text;
+}
+
+export function isOwnCopy(text: string): boolean {
+  return ownCopy !== '' && text === ownCopy;
+}
+
 function set(text: string): void {
   clearTimeout(clearTimer);
   if (text === selected) return;

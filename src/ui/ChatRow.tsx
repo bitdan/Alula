@@ -1,12 +1,9 @@
-import * as Clipboard from 'expo-clipboard';
-import { memo, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useStrings } from '../i18n/strings';
 import { CodeBlock, MarkdownView, StreamingMarkdown } from '../markdown/MarkdownView';
-import { parseMarkdown, segmentsToText, type Run } from '../markdown/parse';
 import type { Entry, ToolDetail } from '../protocol/types';
-import { SelectableText } from '../selection/SelectableText';
 import type { OutgoingMessage } from '../sync/outbox';
 import { Button } from './Button';
 import { Diff } from './Diff';
@@ -15,8 +12,8 @@ import { formatCount } from './model';
 import { MONOSPACE, useTheme } from './theme';
 
 export type EntryActions = {
-  onQuote: (text: string) => void;
-  onSelectAll: (text: string) => void;
+  /** A long press on a question or an answer. */
+  onMenu: (entry: Entry) => void;
   onShowAll: (entry: Entry) => Promise<void>;
 };
 
@@ -27,7 +24,7 @@ export const EntryRow = memo(function EntryRow({ sessionKey, entry, isLive, ...a
   const theme = useTheme();
   return (
     <>
-      {entry.kind === 'user' && <Bubble text={entry.text} />}
+      {entry.kind === 'user' && <Bubble text={entry.text} onLongPress={() => actions.onMenu(entry)} />}
       {(entry.kind === 'agent' || entry.kind === 'plan') && <AnswerEntry sessionKey={sessionKey} entry={entry} isLive={isLive} {...actions} />}
       {entry.kind === 'tool' && entry.tool && <ToolEntry sessionKey={sessionKey} entry={entry} tool={entry.tool} onShowAll={actions.onShowAll} />}
       {(entry.kind === 'note' || entry.kind === 'error') && entry.text !== '' && (
@@ -41,32 +38,28 @@ export const EntryRow = memo(function EntryRow({ sessionKey, entry, isLive, ...a
   );
 });
 
-function Bubble({ text }: { text: string }) {
+function Bubble({ text, onLongPress }: { text: string; onLongPress?: () => void }) {
   const theme = useTheme();
-  const runs = useMemo<Run[]>(() => [{ text }], [text]);
   return (
-    <View style={[styles.bubble, { backgroundColor: theme.bubble }]}>
-      <SelectableText runs={runs} />
-    </View>
+    <Pressable
+      disabled={!onLongPress}
+      onLongPress={onLongPress}
+      style={({ pressed }) => [styles.bubble, { backgroundColor: theme.bubble, opacity: pressed ? 0.7 : 1 }]}
+    >
+      <Text style={[styles.message, { color: theme.text }]}>{text}</Text>
+    </Pressable>
   );
 }
 
-function AnswerEntry({ entry, isLive, onQuote, onSelectAll }: EntryRowProps) {
+function AnswerEntry({ entry, isLive, onMenu }: EntryRowProps) {
   const strings = useStrings();
   const theme = useTheme();
   if (isLive) return <StreamingMarkdown text={entry.text} />;
-  const plainText = () => segmentsToText(parseMarkdown(entry.text));
-  const copy = () => void Clipboard.setStringAsync(entry.text).catch(() => Alert.alert(strings.copyFailed));
   return (
-    <View>
+    <Pressable accessibilityHint={strings.menuHint} onLongPress={() => onMenu(entry)} style={({ pressed }) => pressed && styles.pressed}>
       {entry.kind === 'plan' && <Text style={[styles.planTitle, { color: theme.muted }]}>{strings.cards.plan}</Text>}
-      <MarkdownView source={entry.text} selectable />
-      <View style={styles.actions}>
-        <Button label={strings.copy} onPress={copy} />
-        <Button label={strings.quote} onPress={() => onQuote(plainText())} />
-        <Button label={strings.selectText} onPress={() => onSelectAll(plainText())} />
-      </View>
-    </View>
+      <MarkdownView source={entry.text} selectable={false} />
+    </Pressable>
   );
 }
 
@@ -168,10 +161,12 @@ export function OutgoingRow({ message, canSend, onRetry, onDiscard }: OutgoingRo
 
 const styles = StyleSheet.create({
   bubble: { alignSelf: 'flex-end', maxWidth: '88%', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  message: { fontSize: 16, lineHeight: 25 },
+  pressed: { opacity: 0.7 },
   outgoing: { alignItems: 'flex-end', gap: 4 },
   note: { fontSize: 14, lineHeight: 20 },
   planTitle: { fontSize: 13, fontWeight: '600', marginBottom: 4 },
-  actions: { flexDirection: 'row', marginLeft: -10, marginTop: 4 },
+  actions: { flexDirection: 'row' },
   small: { fontSize: 12 },
   summary: { marginTop: 4 },
   cut: { flexDirection: 'row', alignItems: 'center', gap: 4 },

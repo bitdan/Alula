@@ -12,8 +12,8 @@ type ButtonProps = {
 
 export function Button({ label, onPress, kind = 'plain', disabled = false, accessibilityLabel }: ButtonProps) {
   const theme = useTheme();
-  const background = kind === 'filled' ? theme.accent : kind === 'danger' ? theme.danger : 'transparent';
-  const color = { plain: theme.muted, outline: theme.text, filled: theme.onAccent, danger: theme.background }[kind];
+  const background = kind === 'filled' ? theme.primary : kind === 'danger' ? theme.danger : 'transparent';
+  const color = { plain: theme.muted, outline: theme.text, filled: theme.onPrimary, danger: theme.background }[kind];
   return (
     <Pressable
       accessibilityRole="button"
@@ -33,6 +33,6 @@ export function Button({ label, onPress, kind = 'plain', disabled = false, acces
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 36, paddingHorizontal: 10, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  label: { fontSize: 14 },
+  button: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 14, fontWeight: '500' },
 });

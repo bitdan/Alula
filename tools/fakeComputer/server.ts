@@ -7,9 +7,10 @@ import { FakeComputer } from './fakeComputer';
 
 /**
  * A fake computer on a real port, to try the app without Alula. Keys are new on every start.
+ * `FAKE_PORT` takes another port than the one Alula itself uses.
  * `--strict-origin` refuses connections with an Origin header, as the protocol asks for.
  */
-const PORT = 27866;
+const PORT = Number(process.env.FAKE_PORT ?? 27866);
 const isStrict = process.argv.includes('--strict-origin');
 const fake = new FakeComputer((length) => Uint8Array.from(randomBytes(length)));
 startDemo(fake);

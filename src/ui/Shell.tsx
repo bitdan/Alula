@@ -4,12 +4,16 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useStrings } from '../i18n/strings';
+import { askToNotify } from '../platform/notifications';
 import { paired } from '../platform/paired';
 import type { PairedComputer } from '../sync/pairedComputers';
+import { AppSettings } from './AppSettings';
 import { ChatPane } from './ChatPane';
 import { layoutFor } from './layout';
-import { Sidebar } from './Sidebar';
+import { NewChat, type NewChatStart } from './NewChat';
+import { SessionList } from './SessionList';
 import { useTheme } from './theme';
+import { usePaired } from './useComputer';
 
 type ShellProps = {
   computers: readonly PairedComputer[];
@@ -32,6 +36,8 @@ export function Shell({ computers, selected, sessionKey, opened, isForeground, o
   const { width } = useWindowDimensions();
   const { twoPane, sidebarWidth } = layoutFor(width);
   const [isListOpen, setIsListOpen] = useState(sessionKey === null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [newChat, setNewChat] = useState<NewChatStart | null>(null);
   const [lastOpened, setLastOpened] = useState(opened);
   if (lastOpened !== opened) {
     setLastOpened(opened);
@@ -39,6 +45,11 @@ export function Shell({ computers, selected, sessionKey, opened, isForeground, o
   }
   const listCovers = !twoPane && (isListOpen || sessionKey === null);
   const chatOnly = !twoPane && !listCovers;
+
+  const { staysConnected } = usePaired().settings;
+  useEffect(() => {
+    if (staysConnected) void askToNotify();
+  }, [staysConnected]);
 
   useEffect(() => {
     if (!chatOnly) return;
@@ -55,24 +66,27 @@ export function Shell({ computers, selected, sessionKey, opened, isForeground, o
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top }]}>
-      <View
+    <View style={[styles.root, { backgroundColor: listCovers ? theme.grouped : theme.background, paddingTop: insets.top }]}>
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={-insets.bottom}
+        enabled={twoPane || listCovers}
         style={[
-          { backgroundColor: theme.sidebar, borderColor: theme.border, paddingLeft: insets.left, paddingBottom: insets.bottom },
+          { backgroundColor: theme.grouped, borderColor: theme.border, paddingLeft: insets.left, paddingBottom: insets.bottom },
           twoPane && [styles.sidebar, { width: sidebarWidth + insets.left }],
           listCovers && [styles.cover, { top: insets.top, paddingRight: insets.right }],
           chatOnly && styles.hidden,
         ]}
       >
-        <Sidebar
-          computers={computers}
+        <SessionList
           selected={selected}
           selectedKey={twoPane ? sessionKey : null}
           showStatus={!twoPane || sessionKey === null}
           onSelect={select}
-          onAddComputer={onAddComputer}
+          onSettings={() => setIsSettingsOpen(true)}
+          onNewChat={() => setNewChat({})}
         />
-      </View>
+      </KeyboardAvoidingView>
       <KeyboardAvoidingView
         behavior="padding"
         keyboardVerticalOffset={-insets.bottom}
@@ -92,10 +106,16 @@ export function Shell({ computers, selected, sessionKey, opened, isForeground, o
               sessionKey={sessionKey}
               isVisible={isForeground && !listCovers}
               onShowList={twoPane ? undefined : () => setIsListOpen(true)}
+              onOpen={select}
+              onNewChat={setNewChat}
             />
           )}
         </View>
       </KeyboardAvoidingView>
+      {isSettingsOpen && (
+        <AppSettings computers={computers} selected={selected} onAddComputer={onAddComputer} onClose={() => setIsSettingsOpen(false)} />
+      )}
+      {newChat && <NewChat computer={selected.computer} start={newChat} onClose={() => setNewChat(null)} onOpen={select} />}
     </View>
   );
 }

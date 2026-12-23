@@ -6,6 +6,7 @@ import { background } from '../platform/background';
 import { askToNotify } from '../platform/notifications';
 import { paired } from '../platform/paired';
 import { Button } from './Button';
+import { Group } from './Group';
 import { useTheme } from './theme';
 import { usePaired } from './useComputer';
 
@@ -31,13 +32,12 @@ export function NotificationSettings() {
   if (!background) return null;
   return (
     <View style={styles.container}>
-      <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
-        {strings.notifications}
-      </Text>
-      <Row label={strings.staysConnected} value={staysConnected} onChange={(value) => paired.changeSettings({ staysConnected: value })} />
+      <Group title={strings.notifications}>
+        <Row label={strings.staysConnected} value={staysConnected} onChange={(value) => paired.changeSettings({ staysConnected: value })} />
+        {staysConnected && <Row label={strings.notifiesDone} value={notifiesDone} onChange={(value) => paired.changeSettings({ notifiesDone: value })} />}
+      </Group>
       {staysConnected && (
         <>
-          <Row label={strings.notifiesDone} value={notifiesDone} onChange={(value) => paired.changeSettings({ notifiesDone: value })} />
           <Text style={[styles.hint, { color: theme.muted }]}>{strings.staysConnectedHint}</Text>
           {!allowed.canNotify && <Text style={[styles.hint, { color: theme.danger }]}>{strings.notificationsBlocked}</Text>}
           {!allowed.isUnrestricted && <Button kind="outline" label={strings.allowBackground} onPress={() => background?.askUnrestricted()} />}
@@ -58,9 +58,8 @@ function Row({ label, value, onChange }: { label: string; value: boolean; onChan
 }
 
 const styles = StyleSheet.create({
-  container: { marginTop: 16, gap: 4 },
-  title: { fontSize: 18, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 10 },
-  label: { flex: 1, fontSize: 15 },
-  hint: { fontSize: 13, lineHeight: 19, paddingHorizontal: 10, paddingBottom: 6 },
+  container: { gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingHorizontal: 14 },
+  label: { flex: 1, fontSize: 16 },
+  hint: { fontSize: 13, lineHeight: 19, paddingHorizontal: 14 },
 });

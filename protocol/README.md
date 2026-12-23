@@ -75,12 +75,12 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 - 配过对的设备再发 `pair`，不看 `secret`，直接回它现在的权限。App 没收到配对的答复时，可以重连再发一次。
 - 最多配对 32 台。超过或电脑没能存下设备时回 `failed`，这时 `s` 还能用。
 
-设备的权限在**电脑上**决定，默认 `operate`：
+设备的权限在**电脑上**决定，默认 `full_auto`，配对时可以改小：
 
 | 权限 | 能做什么 |
 |---|---|
 | `read` | 看会话 |
-| `operate` | 再加上发消息、停止、答复卡片、切换到不是全自动的权限模式 |
+| `operate` | 再加上新建对话、发消息、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
 | `full_auto` | 再加上切换到全自动 |
 
 撤销设备时，电脑立刻断开它，并把由它开启、还在全自动的会话切回各自的默认模式。已经选着那个全自动模式、它又
@@ -146,6 +146,11 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | `queue.next` | 改 | `operate` | `session` | |
 | `card.answer` | 改 | `operate` | `session` `card` `answer` | |
 | `mode.set` | 改 | 见第 3 节 | `session` `mode` | `mode` |
+| `session.options` | | `read` | `session` | 见「选项」 |
+| `model.set` | 改 | `operate` | `session` `model`? `effort`? | |
+| `start.options` | | `operate` | | 见「选项」 |
+| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? | `session` |
+| `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.seen` | 改 | `read` | `session` | |
 | `session.mute` | 改 | `read` | `session` `muted` | |
 
@@ -177,6 +182,52 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
   改成排队。
 - 不影响电脑上输入框里的草稿和附件。
 - 电脑上需要先确认一件事（例如没同意过的准备命令）时回 `needs_computer`。
+
+### 选项
+
+`session.options` 说这段会话能换成哪些模型：
+
+```json
+{"models": [{"id": "opus", "name": "Opus", "detail": "适合复杂的工作",
+             "efforts": [{"id": "high", "name": "高"}]}],
+ "model": "opus", "effort": "high"}
+```
+
+- `model`、`effort` 是现在选的，不知道时没有。`efforts` 是这个模型能选的思考强度，不能选时是空的。
+- `models` 可能是空的：Agent 启动以后才给出列表。App 说明正在加载，过一会儿再问。
+
+`start.options` 说新建对话时能选什么：
+
+```json
+{"projects": [{"path": "F:\\project\\Winc", "name": "Winc"}],
+ "agents": [{"id": "claude", "missing": false, "models": [], "model": "opus", "effort": "high",
+             "modes": [{"id": "default", "name": "默认", "full_auto": false}], "mode": "default"}],
+ "agent": "claude"}
+```
+
+- `projects` 是电脑上开着的和以前用过的文件夹，最近用过的在前，最多 50 个。`agent` 是平时用的那家，各家的 `model`、
+  `effort` 和 `mode` 也是平时用的。
+- `missing` 为真时电脑上没装这家 Agent，不能选。
+- `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。
+
+### `model.set`
+
+`model` 和 `effort` 至少有一个，没有的不变。只改这段会话，不改电脑上平时用的。新模型不支持原来的思考强度时换回它的
+默认。Codex 从下一轮起生效。没有的模型或强度回 `bad_request`。
+
+### `session.start`
+
+新建对话并发出第一条消息，回新会话的编号；它已经在之前的 `sessions` 事件里。
+
+- `project` 只能是 `start.options` 给过的，别的回 `not_found`。
+- 没有的 `model`、`effort`、`mode` 用平时的。结果是全自动时要有 `full_auto` 权限，否则回 `forbidden`，什么都不建。
+- 由它产生的条目带着 `sent`，是这个请求的 `id`，和 `message.send` 一样。
+- 启动不了时回 `failed`，不留下空的会话。
+
+### `session.carry`
+
+带着历史换到另一家 Agent：另开一段，原来的不变，回新会话的编号。`agent` 只能是会话的 `carry` 里有的，否则回
+`not_possible`。权限不会比原来的宽。
 
 ### `queue.next`
 
@@ -228,6 +279,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
  "since": 1798012800000, "touched": 1798012860000,
  "mode": "default", "full_auto": false,
  "modes": [{"id": "default", "name": "默认", "full_auto": false}],
+ "model": "Opus", "effort": "高", "carry": ["codex"],
  "can": ["steer"], "queue": [{"text": "跑一下测试", "sent": "0d5c…"}], "held": false, "cards": [], "muted": false}
 ```
 
@@ -239,6 +291,8 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
   `record` 相同的新的。App 要当成同一段，草稿、待发消息和打开着的对话都接着用。
 - `state`：`asking`、`failed`、`preparing`、`running`、`done`（答完还没看）、`idle`。不认识的按 `idle`。
 - `agent`：`claude`、`codex`、`antigravity`。不认识的照原文显示。
+- `model`、`effort` 是显示用的名字，不知道时是空的；电脑版本旧时没有 `model`，App 不显示换模型和新建对话。
+- `carry`：现在能带着历史换到哪几家 Agent（`session.carry`）；正在回答时是空的。
 - `since`：这一轮的开始时间，只在运行中有。`branch`：只有工作树任务有。
 - `can`：这家 Agent 会的，现在只有 `steer`（途中追加）。`queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
   每条 `text` 最多 4 KiB，截断时 `cut` 是原来的字节数。`title` 最多 4 KiB，截断时以「…」结尾。
@@ -380,7 +434,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 这几条电脑无法检查：
 
-- 切换到全自动前，用指纹、面容或锁屏密码验证一次。
+- 切换到全自动的选项要和别的分得开，不能误触。配对过就能切换，不再验证指纹或锁屏密码。
 - 批准前，命令能完整展开看到；`diff` 被截断时说明只显示了一部分。
 - 对话、草稿和待发消息的本地缓存要加密或放在系统保护的位置，解除配对时一起删掉。
 - 经过第三方的推送以后另行约定，v1 没有。

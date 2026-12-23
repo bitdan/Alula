@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { decodeEntry, decodeMessage } from '../src/protocol/decode';
 import type { LocalSession } from '../src/sync/computer';
-import { buildRows, composeMessage, isAnswered, nameOfMode, sortSessions, splitIntoChunks, toggleOption, writeAnswer } from '../src/ui/model';
+import { buildRows, composeMessage, groupSessions, isAnswered, matches, nameOfMode, splitIntoChunks, timeAgo, toggleOption, writeAnswer } from '../src/ui/model';
 
 function session(fields: object): LocalSession {
   const decoded = decodeMessage({ t: 'event', event: 'sessions', data: { changed: [fields] } });
@@ -15,10 +15,27 @@ describe('lists', () => {
   it('puts what waits for the user first', () => {
     const sessions = [
       session({ id: 'old', touched: 1, state: 'idle' }),
-      session({ id: 'new', touched: 9, state: 'running' }),
+      session({ id: 'new', touched: 9, state: 'failed' }),
+      session({ id: 'runs', touched: 5, state: 'running' }),
       session({ id: 'asks', touched: 0, state: 'asking' }),
     ];
-    expect(sortSessions(sessions).map(({ id }) => id)).toEqual(['asks', 'new', 'old']);
+    const groups = groupSessions(sessions).map(({ kind, sessions: found }) => [kind, found.map(({ id }) => id)]);
+    expect(groups).toEqual([['waiting', ['asks']], ['working', ['runs']], ['recent', ['new', 'old']]]);
+  });
+
+  it('finds every word, in any place', () => {
+    expect(matches('', 'x')).toBe(true);
+    expect(matches(' winc  FIX ', 'Fix login', 'Winc')).toBe(true);
+    expect(matches('fix other', 'Fix login', 'Winc')).toBe(false);
+  });
+
+  it('says how long ago something happened', () => {
+    const strings = { now: 'now', minutes: (count: number) => `${count}m`, hours: (count: number) => `${count}h`, days: (count: number) => `${count}d` };
+    const now = new Date(2026, 11, 23, 12).getTime();
+    const ago = (minutes: number) => timeAgo(now - minutes * 60_000, now, strings);
+    expect([-5, 0.5, 59, 60, 1439, 1440, 10079].map(ago)).toEqual(['now', 'now', '59m', '1h', '23h', '1d', '6d']);
+    expect(ago(10080)).toBe('2026-12-16');
+    expect(timeAgo(0, now, strings)).toBe('');
   });
 
   it('streams only the last answer of a working session, and ends with the cards', () => {

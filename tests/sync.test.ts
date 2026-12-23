@@ -563,3 +563,68 @@ describe('in the background', () => {
     expect(network.opened.length - tried).toBeLessThanOrEqual(2);
   });
 });
+
+describe('starting and changing sessions', () => {
+  it('starts one session even when the answer got lost, and can open it', async () => {
+    const { computer, state } = await connected();
+    const options = await settled(computer.getStartOptions());
+    expect(options).toMatchObject({ agent: 'claude', projects: [{ name: 'Winc' }, { name: 'alula-mobile' }] });
+    expect(options?.agents.map(({ id, isMissing }) => [id, isMissing])).toEqual([['claude', false], ['codex', false], ['antigravity', true]]);
+    fake.loseAnswerTo.add('session.start');
+    const project = options?.projects[1]?.path ?? '';
+    const started = await settled(computer.startSession({ project, agent: 'codex', text: '新的问题', model: 'Haiku' }), 2000);
+    if (started?.result !== 'ok') throw new Error(started?.result);
+    expect(fake.sessions).toHaveLength(2);
+    const session = state().sessions.find(({ key }) => key === started.key);
+    expect(session).toMatchObject({ agent: 'codex', folder: 'alula-mobile', model: 'Haiku', effort: '' });
+    void computer.openSession(started.key);
+    await pass();
+    expect(state().conversations.get(started.key)?.conversation?.entries[0]?.text).toBe('新的问题');
+  });
+
+  it('says why a session was not started', async () => {
+    const { computer } = await connected();
+    const chat = { project: 'F:\\project\\Winc', agent: 'claude', text: 'x' };
+    expect(await settled(computer.startSession({ ...chat, project: 'C:\\' }))).toEqual({ result: 'not_found' });
+    expect(await settled(computer.startSession({ ...chat, mode: 'bypassPermissions' }))).toEqual({ result: 'forbidden' });
+    network.hosts.clear();
+    fake.cutConnections();
+    await pass();
+    expect(await settled(computer.startSession(chat))).toEqual({ result: 'offline' });
+    expect(fake.sessions).toHaveLength(1);
+  });
+
+  it('changes the model and goes on with another agent', async () => {
+    const { computer, state, KEY } = await connected();
+    expect(await settled(computer.getModelOptions(KEY))).toMatchObject({ model: 'Opus', effort: 'medium' });
+    expect(await settled(computer.setModel(KEY, { effort: 'high' }))).toBe('ok');
+    expect(state().sessions[0]).toMatchObject({ model: 'Opus', effort: '高' });
+    expect(await settled(computer.setModel(KEY, { model: 'Haiku' }))).toBe('ok');
+    expect(state().sessions[0]).toMatchObject({ model: 'Haiku', effort: '' });
+    expect(await settled(computer.setModel(KEY, { effort: 'high' }))).toBe('bad_request');
+    const carried = await settled(computer.carrySession(KEY, 'codex'));
+    if (carried?.result !== 'ok') throw new Error(carried?.result);
+    expect(state().sessions.find(({ key }) => key === carried.key)?.agent).toBe('codex');
+    expect(state().sessions).toHaveLength(2);
+  });
+
+  it('knows an older computer, and sessions saved before there were models', async () => {
+    const { computer, storage, session, state, KEY } = await connected();
+    Object.assign(session, { model: undefined, effort: undefined, carry: undefined });
+    fake.setSession(session, {});
+    await pass(2000);
+    expect(state().sessions[0]).toMatchObject({ model: null, carry: [] });
+    computer.stop();
+    const again = createApp(network, fake, storage);
+    await again.computer.restore();
+    expect(again.computer.getState().sessions[0]).toMatchObject({ key: KEY, model: null, effort: '', carry: [] });
+  });
+});
+
+/** The result, once the fake network had time to deliver it. */
+async function settled<T>(promise: Promise<T>, ms = 50): Promise<T | undefined> {
+  let result: T | undefined;
+  void promise.then((value) => (result = value));
+  await pass(ms);
+  return result;
+}

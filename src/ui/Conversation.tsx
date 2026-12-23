@@ -1,16 +1,21 @@
 import { LegendList, type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import * as Clipboard from 'expo-clipboard';
+import { Copy, TextQuote, TextSelect } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useStrings } from '../i18n/strings';
+import { parseMarkdown, segmentsToText } from '../markdown/parse';
 import type { Entry } from '../protocol/types';
 import { SelectableText } from '../selection/SelectableText';
-import { clearSelection, useSelectedText } from '../selection/selectionStore';
+import { clearSelection, noteOwnCopy, useSelectedText } from '../selection/selectionStore';
 import { useSelectionSource } from '../selection/useSelectionSource';
 import type { Computer, LocalSession } from '../sync/computer';
+import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { CardView } from './Cards';
 import { EntryRow, OutgoingRow } from './ChatRow';
+import { Group, GroupRow } from './Group';
 import { anchors } from './kept';
 import { buildRows, splitIntoChunks, type Row } from './model';
 import { Sheet } from './Sheet';
@@ -68,6 +73,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
     return anchor && index >= 0 ? { index, viewOffset: -anchor.offset } : null;
   });
   const [sheet, setSheet] = useState<{ title: string; text: string } | null>(null);
+  const [menu, setMenu] = useState<Entry | null>(null);
   const selectedText = useSelectedText();
   useSelectionSource();
 
@@ -115,8 +121,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
             sessionKey={sessionKey}
             entry={item.entry}
             isLive={item.isLive}
-            onQuote={quote}
-            onSelectAll={(text) => setSheet({ title: strings.selectText, text })}
+            onMenu={setMenu}
             onShowAll={showAll}
           />
         )}
@@ -132,8 +137,13 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
         {item.type === 'card' && <CardView key={item.id} computer={computer} sessionKey={sessionKey} card={item.card} />}
       </View>
     ),
-    [computer, isOnline, quote, sessionKey, showAll, strings],
+    [computer, isOnline, sessionKey, showAll],
   );
+  const copy = (entry: Entry) => {
+    setMenu(null);
+    noteOwnCopy(entry.text);
+    Clipboard.setStringAsync(entry.text).catch(() => Alert.alert(strings.copyFailed));
+  };
   const loadOlder = () => void computer.loadOlder(sessionKey);
   const pill = [styles.pill, { backgroundColor: theme.background, borderColor: theme.border }];
   const hasCards = (session?.cards.length ?? 0) > 0;
@@ -184,6 +194,31 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
           </View>
         )}
       </View>
+      {menu && (
+        <BottomSheet title={strings.message} onClose={() => setMenu(null)} closeLabel={strings.close}>
+          <ScrollView contentContainerStyle={styles.menu}>
+            <Group>
+              <GroupRow icon={Copy} label={strings.copy} onPress={() => copy(menu)} />
+              <GroupRow
+                icon={TextQuote}
+                label={strings.quote}
+                onPress={() => {
+                  setMenu(null);
+                  quote(plainTextOf(menu));
+                }}
+              />
+              <GroupRow
+                icon={TextSelect}
+                label={strings.selectText}
+                onPress={() => {
+                  setMenu(null);
+                  setSheet({ title: strings.selectText, text: plainTextOf(menu) });
+                }}
+              />
+            </Group>
+          </ScrollView>
+        </BottomSheet>
+      )}
       {sheet && (
         <Sheet
           title={sheet.title}
@@ -202,6 +237,11 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
   );
 }
 
+/** What the user wrote is not Markdown to be read, but text. */
+function plainTextOf(entry: Entry): string {
+  return entry.kind === 'user' ? entry.text : segmentsToText(parseMarkdown(entry.text));
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { paddingVertical: 12 },
@@ -217,4 +257,5 @@ const styles = StyleSheet.create({
     boxShadow: '0 2px 10px rgba(0, 0, 0, 0.18)',
   },
   sheetContent: { padding: 16 },
+  menu: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20 },
 });

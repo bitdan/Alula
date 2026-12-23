@@ -32,12 +32,6 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
-      ],
-      [
-        "expo-local-authentication",
-        {
-          "faceIDPermission": "Confirms it is you before switching to full auto. 切换到全自动前确认是你本人。"
-        }
       ]
     ],
     "android": {

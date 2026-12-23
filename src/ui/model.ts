@@ -27,10 +27,41 @@ export function buildRows(
   ];
 }
 
-/** Whatever waits for the user comes first; the rest by when something last happened. */
-export function sortSessions(sessions: readonly LocalSession[]): LocalSession[] {
-  const waits = (session: LocalSession) => (session.state === 'asking' || session.cards.length > 0 ? 1 : 0);
-  return [...sessions].sort((left, right) => waits(right) - waits(left) || right.touched - left.touched);
+/** The agents Alula works with. */
+export const AGENTS = ['claude', 'codex', 'antigravity'];
+
+export type SessionGroup = { kind: 'waiting' | 'working' | 'recent'; sessions: LocalSession[] };
+
+/** Whatever waits for the user comes first. Within a group by when something last happened. */
+export function groupSessions(sessions: readonly LocalSession[]): SessionGroup[] {
+  const groups: Record<SessionGroup['kind'], LocalSession[]> = { waiting: [], working: [], recent: [] };
+  for (const session of [...sessions].sort((left, right) => right.touched - left.touched)) groups[groupOf(session)].push(session);
+  return (['waiting', 'working', 'recent'] as const).map((kind) => ({ kind, sessions: groups[kind] })).filter((group) => group.sessions.length > 0);
+}
+
+function groupOf(session: LocalSession): SessionGroup['kind'] {
+  if (session.state === 'asking' || session.cards.length > 0) return 'waiting';
+  return session.state === 'running' || session.state === 'preparing' ? 'working' : 'recent';
+}
+
+/** Every word has to be somewhere in the texts. */
+export function matches(query: string, ...texts: readonly string[]): boolean {
+  const all = texts.join('\n').toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => all.includes(word));
+}
+
+export type TimeStrings = { now: string; minutes: (count: number) => string; hours: (count: number) => string; days: (count: number) => string };
+
+/** Empty when nobody knows. */
+export function timeAgo(time: number, now: number, strings: TimeStrings): string {
+  if (time <= 0) return '';
+  const minutes = Math.floor((now - time) / 60_000);
+  if (minutes < 1) return strings.now;
+  if (minutes < 60) return strings.minutes(minutes);
+  if (minutes < 24 * 60) return strings.hours(Math.floor(minutes / 60));
+  if (minutes < 7 * 24 * 60) return strings.days(Math.floor(minutes / (24 * 60)));
+  const date = new Date(time);
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
 /**

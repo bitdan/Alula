@@ -33,6 +33,9 @@ export type FakeSession = {
   /** Set only to differ from what follows from `mode`. */
   modes?: typeof MODES;
   full_auto?: boolean;
+  model: string;
+  effort: string;
+  carry: string[];
   can: string[];
   queue: { text: string; sent?: string }[];
   held: boolean;
@@ -62,7 +65,28 @@ const MODES = [
   { id: 'default', name: '默认', full_auto: false },
   { id: 'bypassPermissions', name: '全自动', full_auto: true },
 ];
-const CHANGING = ['pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute'];
+const EFFORTS = [
+  { id: 'low', name: '低' },
+  { id: 'medium', name: '中' },
+  { id: 'high', name: '高' },
+];
+/** Names double as ids here. */
+const MODELS = [
+  { id: 'Opus', name: 'Opus', detail: '适合复杂的工作和日常任务', efforts: EFFORTS },
+  { id: 'Sonnet', name: 'Sonnet', detail: '简单任务更省', efforts: EFFORTS },
+  { id: 'Haiku', name: 'Haiku', detail: '回答最快', efforts: [] },
+];
+const PROJECTS = [
+  { path: 'F:\\project\\Winc', name: 'Winc' },
+  { path: 'F:\\project\\alula-mobile', name: 'alula-mobile' },
+];
+const usual = { models: MODELS, model: 'Opus', effort: 'medium', modes: MODES, mode: 'default', missing: false };
+const AGENTS = [
+  { ...usual, id: 'claude' },
+  { ...usual, id: 'codex' },
+  { id: 'antigravity', missing: true, models: [], modes: [], mode: '' },
+];
+const CHANGING = ['model.set', 'session.start', 'session.carry', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute'];
 const PAGE = 50;
 
 const done = (data: object = {}): Outcome => ({ ok: true, data });
@@ -167,6 +191,9 @@ export class FakeComputer {
       state: 'idle',
       touched: Date.now(),
       mode: 'default',
+      model: 'Opus',
+      effort: '中',
+      carry: ['codex'],
       can: ['steer'],
       queue: [],
       held: false,
@@ -343,8 +370,12 @@ export class FakeComputer {
       this.pings.push(args);
       return done();
     }
+    if (request.op === 'start.options' || request.op === 'session.start') {
+      if (device.access === 'read') return refuse('forbidden');
+      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude' });
+    }
     const session = this.sessions.find((candidate) => candidate.id === args.session);
-    const operating = ['message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
+    const operating = ['model.set', 'session.carry', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');
     if (!session) return refuse('not_found');
     switch (request.op) {
@@ -404,6 +435,26 @@ export class FakeComputer {
         this.setSession(session, { full_auto: undefined, mode: mode.id, held: session.queue.length > 0 });
         return done({ mode: mode.id });
       }
+      case 'session.options': {
+        const effort = EFFORTS.find((candidate) => candidate.name === session.effort)?.id;
+        return done({ models: MODELS, model: session.model, effort });
+      }
+      case 'model.set': {
+        const model = MODELS.find((candidate) => candidate.id === (args.model ?? session.model));
+        const effort = model?.efforts.find((candidate) => candidate.id === args.effort || (!args.effort && candidate.name === session.effort));
+        if (!model || (args.effort && !effort)) return refuse('bad_request');
+        this.setSession(session, { model: model.id, effort: effort?.name ?? '' });
+        return done();
+      }
+      case 'session.carry': {
+        const agent = String(args.agent);
+        if (!session.carry.includes(agent)) return refuse('not_possible');
+        const { title, folder } = session;
+        const id = this.nextId('s');
+        const next = this.addSession({ id, record: `${agent}:${id}`, title, folder, agent, carry: ['claude'] });
+        for (const { kind, text } of session.entries.filter((entry) => entry.text)) this.addEntry(next, { kind, text });
+        return done({ session: next.id });
+      }
       case 'session.seen':
         if (session.state === 'done') this.setSession(session, { state: 'idle' });
         return done();
@@ -415,6 +466,28 @@ export class FakeComputer {
       default:
         return refuse('unknown_op');
     }
+  }
+
+  private startSession(device: Device, sent: string, args: Record<string, unknown>): Outcome {
+    const project = PROJECTS.find((candidate) => candidate.path === args.project);
+    if (!project) return refuse('not_found');
+    const mode = MODES.find((candidate) => candidate.id === (args.mode ?? 'default'));
+    if (!mode || !AGENTS.some((agent) => agent.id === args.agent)) return refuse('bad_request');
+    if (mode.full_auto && device.access !== 'full_auto') return refuse('forbidden');
+    const effort = EFFORTS.find((candidate) => candidate.id === args.effort)?.name ?? '';
+    const id = this.nextId('s');
+    const session = this.addSession({
+      id,
+      record: `${String(args.agent)}:${id}`,
+      title: String(args.text),
+      agent: String(args.agent),
+      folder: project.name,
+      mode: mode.id,
+      model: String(args.model ?? 'Opus'),
+      effort,
+    });
+    this.startTurn(session, String(args.text), sent);
+    return done({ session: session.id });
   }
 
   private receiveMessage(session: FakeSession, sent: string, text: string, isNow: boolean): Outcome {

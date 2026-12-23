@@ -1,9 +1,9 @@
 import type { ConnectionTools, Channel } from '../connection/channel';
 import { ConnectionLostError, Link, type LinkStatus, type Reply } from '../connection/link';
-import { decodeEntries, decodeEntry } from '../protocol/decode';
+import { decodeEntries, decodeEntry, decodeModelOptions, decodeStartOptions } from '../protocol/decode';
 import { MessageTooLongError } from '../protocol/framing';
 import type { KeyPair } from '../protocol/noise';
-import type { Access, CardAnswer, ComputerMessage, Entry, ErrorCode, Hello, Session } from '../protocol/types';
+import type { Access, CardAnswer, ComputerMessage, Entry, ErrorCode, Hello, ModelOptions, NewChat, Session, StartOptions } from '../protocol/types';
 import type { Vault } from '../storage/vault';
 import { applyOlder, applyOpened, applyUpdate, trimConversation, type Conversation } from './conversation';
 import { afterReconnect, changeMessage, withoutConfirmed, type OutgoingMessage } from './outbox';
@@ -43,6 +43,9 @@ export type ComputerState = {
 /** `offline`: nothing was sent. `lost`: sent, but nobody knows whether it was carried out. */
 export type ActionResult = 'ok' | 'offline' | 'lost' | ErrorCode;
 
+/** `key` is the new session, listed and ready to be opened. */
+export type StartResult = { result: 'ok'; key: string } | { result: Exclude<ActionResult, 'ok'> };
+
 export type ComputerOptions = {
   addresses: readonly string[];
   computerKey: Uint8Array;
@@ -58,11 +61,12 @@ export type ComputerOptions = {
 type PendingAction = {
   id: string;
   op: string;
-  sessionKey: string;
+  /** Null for what does not belong to a session. */
+  sessionKey: string | null;
   args: object;
   epoch: string;
   startedAt: number;
-  finish: (result: ActionResult) => void;
+  finish: (result: ActionResult, data: unknown) => void;
 };
 
 type CachedConversation = { conversation: Conversation };
@@ -71,6 +75,10 @@ const CACHED_ENTRIES = 50;
 const SAVE_DELAY_MS = 1500;
 /** Resending an old "stop" could stop a later answer, so an action is given up after this long. */
 const ACTION_RESENT_WITHIN_MS = 30000;
+/** A new session may be listed a moment after the answer that names it. */
+const LISTED_WITHIN_MS = 5000;
+
+const ADDED_LATER = { model: null, effort: '', carry: [] } satisfies Partial<LocalSession>;
 
 const NO_CONVERSATION: ConversationView = { conversation: null, state: 'cached', isLoadingOlder: false };
 
@@ -122,7 +130,8 @@ export class Computer {
     if (saved) {
       const { epoch, access, name, sessions } = saved as { epoch: string } & Pick<ComputerState, 'access' | 'name' | 'sessions'>;
       this.epoch = epoch;
-      this.update({ access, name, sessions });
+      // Saved by an earlier version, a session may lack what was added since.
+      this.update({ access, name, sessions: sessions.map((session) => ({ ...ADDED_LATER, ...session })) });
     }
     if (outbox) this.update({ outbox: (outbox as OutgoingMessage[]).filter((message) => message.state !== 'delivered') });
     if (drafts) this.drafts = new Map(Object.entries(drafts as Record<string, Draft>));
@@ -244,6 +253,24 @@ export class Computer {
   setMode = (key: string, mode: string): Promise<ActionResult> => this.act('mode.set', key, { mode });
   setMuted = (key: string, muted: boolean): Promise<ActionResult> => this.act('session.mute', key, { muted });
   markSeen = (key: string): Promise<ActionResult> => this.act('session.seen', key);
+
+  setModel = (key: string, change: { model?: string; effort?: string }): Promise<ActionResult> => this.act('model.set', key, change);
+
+  /** Null when the computer did not say. */
+  async getModelOptions(key: string): Promise<ModelOptions | null> {
+    const session = this.session(key);
+    const reply = session && (await this.ask('session.options', { session: session.id }));
+    return reply?.ok ? decodeModelOptions(reply.data) : null;
+  }
+
+  async getStartOptions(): Promise<StartOptions | null> {
+    const reply = await this.ask('start.options', {});
+    return reply?.ok ? decodeStartOptions(reply.data) : null;
+  }
+
+  startSession = (chat: NewChat): Promise<StartResult> => this.actForSession('session.start', null, chat);
+  /** Goes on with another agent, in a new session that has the history. */
+  carrySession = (key: string, agent: string): Promise<StartResult> => this.actForSession('session.carry', key, { agent });
 
   async answerCard(key: string, card: string, answer: CardAnswer): Promise<ActionResult> {
     if (this.state.answeredCards.has(card)) return 'ok';
@@ -503,8 +530,34 @@ export class Computer {
   }
 
   private act(op: string, sessionKey: string, args: object = {}): Promise<ActionResult> {
-    if (!this.isOnline()) return Promise.resolve('offline');
-    return new Promise((finish) => {
+    return this.perform(op, sessionKey, args).then(({ result }) => result);
+  }
+
+  private async actForSession(op: string, sessionKey: string | null, args: object): Promise<StartResult> {
+    const { result, data } = await this.perform(op, sessionKey, args);
+    if (result !== 'ok') return { result };
+    const key = await this.whenListed((data as { session?: unknown } | null)?.session);
+    return key === null ? { result: 'lost' } : { result, key };
+  }
+
+  private whenListed(id: unknown): Promise<string | null> {
+    const find = () => this.state.sessions.find((session) => session.id === id && !session.isGone)?.key ?? null;
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        stop();
+        resolve(find());
+      };
+      const stop = this.subscribe(() => find() !== null && finish());
+      const timer = setTimeout(finish, LISTED_WITHIN_MS);
+      if (find() !== null) finish();
+    });
+  }
+
+  private perform(op: string, sessionKey: string | null, args: object): Promise<{ result: ActionResult; data: unknown }> {
+    if (!this.isOnline()) return Promise.resolve({ result: 'offline', data: null });
+    return new Promise((resolve) => {
+      const finish = (result: ActionResult, data: unknown) => resolve({ result, data });
       const id = this.options.tools.createId();
       const action: PendingAction = { id, op, sessionKey, args, epoch: this.epoch, startedAt: Date.now(), finish };
       this.actions.set(id, action);
@@ -513,13 +566,14 @@ export class Computer {
   }
 
   private sendAction(action: PendingAction): void {
-    const session = this.session(action.sessionKey);
-    if (!session) {
+    const session = action.sessionKey === null ? null : this.session(action.sessionKey);
+    if (session === undefined) {
       this.finishAction(action, 'not_found');
       return;
     }
-    this.link.request(action.op, { session: session.id, ...action.args }, action.id).then(
-      (reply) => this.finishAction(action, reply.ok ? 'ok' : reply.error.code),
+    const args = session ? { session: session.id, ...action.args } : action.args;
+    this.link.request(action.op, args, action.id).then(
+      (reply) => (reply.ok ? this.finishAction(action, 'ok', reply.data) : this.finishAction(action, reply.error.code)),
       (error: unknown) => {
         if (!(error instanceof ConnectionLostError)) this.finishAction(action, 'bad_request');
         else setTimeout(() => this.finishAction(action, 'lost'), ACTION_RESENT_WITHIN_MS);
@@ -535,8 +589,8 @@ export class Computer {
     }
   }
 
-  private finishAction(action: PendingAction, result: ActionResult): void {
-    if (this.actions.delete(action.id)) action.finish(result);
+  private finishAction(action: PendingAction, result: ActionResult, data: unknown = null): void {
+    if (this.actions.delete(action.id)) action.finish(result, data);
   }
 
   private finishActions(result: ActionResult): void {

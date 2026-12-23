@@ -1,13 +1,16 @@
+import { Bell, BellOff, ChevronLeft, Ellipsis, MessageSquarePlus, ShieldAlert } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Composer } from '../composer/Composer';
 import { useStrings } from '../i18n/strings';
 import type { Computer } from '../sync/computer';
-import { Button } from './Button';
+import { BottomSheet } from './BottomSheet';
 import { Conversation } from './Conversation';
-import { nameOfMode } from './model';
-import { ModeSheet } from './ModeSheet';
+import { Group, GroupRow } from './Group';
+import { IconButton } from './IconButton';
+import type { NewChatStart } from './NewChat';
+import { SessionSettings } from './SessionSettings';
 import { StatusBanner } from './StatusBanner';
 import { useTheme } from './theme';
 import { UnsentDraft } from './UnsentDraft';
@@ -20,16 +23,19 @@ type ChatPaneProps = {
   isVisible: boolean;
   /** Absent when the list is next to it. */
   onShowList: (() => void) | undefined;
+  onOpen: (sessionKey: string) => void;
+  onNewChat: (start: NewChatStart) => void;
 };
 
 /** Mount with a key made of the computer and the session: everything in here belongs to one of each. */
-export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPaneProps) {
+export function ChatPane({ computer, sessionKey, isVisible, onShowList, onOpen, onNewChat }: ChatPaneProps) {
   const theme = useTheme();
   const strings = useStrings();
   const session = useComputer(computer, (state) => state.sessions.find((candidate) => candidate.key === sessionKey));
   const isOnline = useComputer(computer, (state) => state.status === 'online');
+  const access = useComputer(computer, (state) => state.access);
   const [quotes, setQuotes] = useState(() => computer.getDraft(sessionKey).quotes);
-  const [isModeOpen, setIsModeOpen] = useState(false);
+  const [sheet, setSheet] = useState<'menu' | 'settings' | null>(null);
 
   useEffect(() => {
     void computer.openSession(sessionKey);
@@ -52,41 +58,82 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
     (text: string) => changeQuotes([...computer.getDraft(sessionKey).quotes, text.trim()]),
     [changeQuotes, computer, sessionKey],
   );
+  const closeSheet = () => setSheet(null);
   const toggleMuted = async () => {
+    closeSheet();
     const result = await computer.setMuted(sessionKey, !session?.muted);
     if (result !== 'ok') Alert.alert(strings.errors[result]);
   };
   const live = session?.isGone ? undefined : session;
-  const modeLabel = session && (nameOfMode(session) ?? (session.fullAuto ? strings.fullAuto : strings.mode));
+  const place = session ? [strings.agents[session.agent] ?? session.agent, session.folder, session.branch].filter(Boolean).join(' · ') : '';
 
   return (
     <View style={styles.container}>
       <View style={[styles.header, { borderColor: theme.border }]}>
-        {onShowList && <Button label={`‹ ${strings.sessions}`} onPress={onShowList} />}
-        <Text numberOfLines={1} style={[styles.title, { color: theme.text }]}>
-          {session?.title}
-        </Text>
-        {live && <Button label={live.muted ? strings.unmute : strings.mute} disabled={!isOnline} onPress={() => void toggleMuted()} />}
-        {live && (
-          <Button
-            kind={live.fullAuto ? 'danger' : 'outline'}
-            label={modeLabel ?? ''}
-            accessibilityLabel={`${strings.mode}: ${modeLabel}`}
-            onPress={() => setIsModeOpen(true)}
-          />
-        )}
+        <View style={styles.side}>{onShowList && <IconButton icon={ChevronLeft} label={strings.sessions} onPress={onShowList} />}</View>
+        <View style={styles.heading}>
+          <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: theme.text }]}>
+            {session?.title}
+          </Text>
+          <View style={styles.place}>
+            {live?.fullAuto && <ShieldAlert accessibilityLabel={strings.fullAuto} color={theme.warning} size={13} />}
+            <Text numberOfLines={1} style={[styles.small, { color: theme.muted }]}>
+              {place}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.side}>{live && <IconButton icon={Ellipsis} label={strings.more} onPress={() => setSheet('menu')} />}</View>
       </View>
       <StatusBanner computer={computer} />
       <Conversation computer={computer} sessionKey={sessionKey} session={session} onQuote={addQuote} />
-      {live && <Composer computer={computer} session={live} quotes={quotes} onQuotesChange={changeQuotes} />}
+      {live && <Composer computer={computer} session={live} quotes={quotes} onQuotesChange={changeQuotes} onSettings={() => setSheet('settings')} />}
       {session?.isGone && <UnsentDraft computer={computer} sessionKey={sessionKey} />}
-      {live && isModeOpen && <ModeSheet computer={computer} session={live} onClose={() => setIsModeOpen(false)} />}
+      {live && sheet === 'settings' && (
+        <SessionSettings
+          computer={computer}
+          session={live}
+          onClose={closeSheet}
+          onOpen={onOpen}
+          onNewChat={(agent) => onNewChat({ folder: live.folder, agent })}
+        />
+      )}
+      {live && sheet === 'menu' && (
+        <BottomSheet title={live.title} onClose={closeSheet} closeLabel={strings.close}>
+          <ScrollView contentContainerStyle={styles.menu}>
+            <Group>
+              {live.model !== null && access !== 'read' && (
+                <GroupRow
+                  icon={MessageSquarePlus}
+                  label={strings.newChatHere(live.folder)}
+                  disabled={!isOnline}
+                  onPress={() => {
+                    closeSheet();
+                    onNewChat({ folder: live.folder, agent: live.agent });
+                  }}
+                />
+              )}
+              <GroupRow
+                icon={live.muted ? Bell : BellOff}
+                label={live.muted ? strings.unmute : strings.mute}
+                note={strings.muteHint}
+                disabled={!isOnline}
+                onPress={() => void toggleMuted()}
+              />
+            </Group>
+          </ScrollView>
+        </BottomSheet>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  title: { flex: 1, fontSize: 16, fontWeight: '600', paddingHorizontal: 6 },
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  side: { width: 44, alignItems: 'center' },
+  heading: { flex: 1, alignItems: 'center', gap: 1, paddingHorizontal: 4 },
+  title: { fontSize: 16, fontWeight: '600' },
+  place: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
+  small: { fontSize: 12, flexShrink: 1 },
+  menu: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20 },
 });

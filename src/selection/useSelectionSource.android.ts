@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect } from 'react';
 import { AppState, TextInput } from 'react-native';
 
-import { reportSelection } from './selectionStore';
+import { isOwnCopy, reportSelection } from './selectionStore';
 
 /**
  * React Native reports no selection for Android text, and adding an entry to the system's
@@ -16,7 +16,7 @@ export function useSelectionSource(): void {
       if (AppState.currentState !== 'active') return;
       // Copying from the message box is ordinary editing, not something to quote.
       if (TextInput.State.currentlyFocusedInput()) return;
-      Clipboard.getStringAsync().then(reportSelection, () => undefined);
+      Clipboard.getStringAsync().then((text) => !isOwnCopy(text) && reportSelection(text), () => undefined);
     });
     return () => subscription.remove();
   }, []);

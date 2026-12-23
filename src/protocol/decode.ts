@@ -10,9 +10,12 @@ import type {
   EntryKind,
   ErrorCode,
   Hello,
+  ModelOptions,
+  PermissionMode,
   RemoteError,
   Session,
   SessionState,
+  StartOptions,
   ToolDetail,
 } from './types';
 
@@ -168,10 +171,10 @@ function decodeSession(value: unknown): Session {
     touched: count(session.touched),
     mode: text(session.mode),
     fullAuto: session.full_auto === true,
-    modes: list(session.modes).map((item) => {
-      const mode = fields(item);
-      return { id: text(mode.id), name: text(mode.name), fullAuto: mode.full_auto === true };
-    }),
+    modes: list(session.modes).map(decodeMode),
+    model: textOrNull(session.model),
+    effort: text(session.effort),
+    carry: list(session.carry).map(text),
     canSteer: list(session.can).includes('steer'),
     queue: list(session.queue).map((item) => {
       const queued = fields(item);
@@ -180,6 +183,42 @@ function decodeSession(value: unknown): Session {
     held: session.held === true,
     cards: list(session.cards).map(decodeCard),
     muted: session.muted === true,
+  };
+}
+
+function decodeMode(value: unknown): PermissionMode {
+  const mode = fields(value);
+  return { id: text(mode.id), name: text(mode.name), fullAuto: mode.full_auto === true };
+}
+
+export function decodeModelOptions(value: unknown): ModelOptions {
+  const data = fields(value);
+  return {
+    models: list(data.models).map((item) => {
+      const model = fields(item);
+      const efforts = list(model.efforts).map((effort) => ({ id: text(fields(effort).id), name: text(fields(effort).name) }));
+      return { id: text(model.id), name: text(model.name), detail: text(model.detail), efforts };
+    }),
+    model: textOrNull(data.model),
+    effort: textOrNull(data.effort),
+  };
+}
+
+export function decodeStartOptions(value: unknown): StartOptions {
+  const data = fields(value);
+  return {
+    projects: list(data.projects).map((item) => ({ path: text(fields(item).path), name: text(fields(item).name) })),
+    agents: list(data.agents).map((item) => {
+      const agent = fields(item);
+      return {
+        ...decodeModelOptions(agent),
+        id: text(agent.id),
+        isMissing: agent.missing === true,
+        modes: list(agent.modes).map(decodeMode),
+        mode: text(agent.mode),
+      };
+    }),
+    agent: text(data.agent),
   };
 }
 
