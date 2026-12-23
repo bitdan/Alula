@@ -9,6 +9,7 @@ import { Button } from './Button';
 import { Group, GroupRow } from './Group';
 import { NotificationSettings } from './NotificationSettings';
 import { useTheme } from './theme';
+import { UpdateSettings } from './UpdateSettings';
 import { useComputer } from './useComputer';
 
 type AppSettingsProps = { computers: readonly PairedComputer[]; selected: PairedComputer; onAddComputer: () => void; onClose: () => void };
@@ -32,6 +33,7 @@ export function AppSettings({ computers, selected, onAddComputer, onClose }: App
           />
         </Group>
         <NotificationSettings />
+        <UpdateSettings />
       </ScrollView>
     </BottomSheet>
   );

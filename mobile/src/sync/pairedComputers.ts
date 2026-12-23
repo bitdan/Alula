@@ -37,6 +37,8 @@ export type PairedOptions = {
   openVault: (id: string | null) => Promise<Vault>;
   deleteVaultKey: (id: string) => Promise<void>;
   appVersion: string;
+  /** Gets back what `saveAll` was given, before the computers are shown. */
+  restoreInputs?: (inputs: Record<string, unknown>) => void;
   onRevoked: (name: string) => void;
 };
 
@@ -66,6 +68,11 @@ export class PairedComputers {
     const saved = (await this.vault.get('computers')) as (Partial<Omit<PairedState, 'computers' | 'isReady'>> & { computers: SavedComputer[] }) | null;
     const computers = await Promise.all((saved?.computers ?? []).map((computer) => this.create(computer)));
     await Promise.all(computers.map(({ computer }) => computer.restore()));
+    const inputs = await this.vault.get('inputs');
+    if (inputs) {
+      this.options.restoreInputs?.(inputs as Record<string, unknown>);
+      void this.vault.remove('inputs').catch(() => undefined);
+    }
     this.update({ isReady: true, computers, selectedId: saved?.selectedId ?? null, lastSessions: saved?.lastSessions ?? {}, settings: { ...DEFAULT_SETTINGS, ...saved?.settings } });
     for (const { computer } of computers) computer.start();
   }
@@ -115,6 +122,15 @@ export class PairedComputers {
     const lastSessions = { ...this.state.lastSessions, [id]: sessionKey };
     this.update({ selectedId: id, lastSessions, opened: this.state.opened + 1 });
     void this.save();
+  }
+
+  /** Before the app is ended by an update: what waits to be saved, and what was typed into cards. */
+  async saveAll(inputs: Record<string, unknown>): Promise<void> {
+    await Promise.all([
+      this.save(),
+      this.vault?.set('inputs', inputs).catch(() => undefined),
+      ...this.state.computers.map(({ computer }) => computer.saveAll()),
+    ]);
   }
 
   changeSettings(change: Partial<Settings>): void {

@@ -7,6 +7,7 @@ import { fromBase64Url } from '../protocol/bytes';
 import { keyPairFrom } from '../protocol/noise';
 import { Vault } from '../storage/vault';
 import { PairedComputers } from '../sync/pairedComputers';
+import { restoreInputs } from '../ui/kept';
 import { createBlobStore } from './blobs';
 import { deleteSecret, loadSecret } from './secrets';
 import { tools } from './tools';
@@ -25,5 +26,6 @@ export const paired = new PairedComputers({
   openVault: async (id) => new Vault(createBlobStore(nameFor(id)), await loadSecret(vaultKeyName(id)), tools.randomBytes),
   deleteVaultKey: (id) => deleteSecret(vaultKeyName(id)),
   appVersion: app.expo.version,
+  restoreInputs,
   onRevoked: (name) => Alert.alert(currentStrings().revoked(name)),
 });

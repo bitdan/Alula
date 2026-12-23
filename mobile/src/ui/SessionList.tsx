@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useStrings } from '../i18n/strings';
+import { updater } from '../platform/updates';
 import type { LocalSession } from '../sync/computer';
 import type { PairedComputer } from '../sync/pairedComputers';
 import { Group } from './Group';
@@ -13,6 +14,7 @@ import type { NewChatStart } from './NewChat';
 import { SearchBox } from './SearchBox';
 import { StatusBanner } from './StatusBanner';
 import { useTheme } from './theme';
+import { UpdateCard } from './UpdateCard';
 import { useComputer } from './useComputer';
 
 type SessionListProps = {
@@ -67,6 +69,7 @@ export function SessionList({ selected, selectedKey, showStatus, onSelect, onSet
       </View>
       {showStatus && <StatusBanner computer={computer} />}
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
+        {updater && <UpdateCard updater={updater} isBrief />}
         {found.length === 0 && (query !== '' || isOnline) && (
           <Text style={[styles.empty, { color: theme.muted }]}>{query === '' ? strings.noSessions : strings.nothingFound}</Text>
         )}

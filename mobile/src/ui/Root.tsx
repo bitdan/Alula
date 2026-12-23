@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStrings } from '../i18n/strings';
 import { openFromNotification, startNotifications } from '../platform/notifications';
 import { paired } from '../platform/paired';
+import { startUpdates } from '../platform/updates';
 import { Button } from './Button';
 import { PairScreen } from './PairScreen';
 import { Sheet } from './Sheet';
@@ -22,6 +23,7 @@ export function Root() {
   const isForeground = useForeground();
   useNetwork();
   useEffect(startNotifications, []);
+  useEffect(startUpdates, []);
 
   useEffect(() => {
     if (!isReady && !loadFailed) paired.load().then(openFromNotification, () => setLoadFailed(true));
