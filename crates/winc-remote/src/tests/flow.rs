@@ -637,3 +637,37 @@ fn models_and_agents_are_changed_only_with_enough_access() {
         assert_eq!(client.err(op, gone), "not_found", "{op}");
     }
 }
+
+/// 连接线程可能赶在通知以前自己发现设备没了：不管谁先，都要告诉 App 是撤销了。
+#[test]
+fn a_revoked_device_is_always_told_why() {
+    let desk = with_talk(1);
+    for round in 0..150 {
+        let (_, mut client) = desk.join(Access::Operate);
+        // 一半时候它正忙着读请求，一半时候忙着看变化。
+        if round % 2 == 0 {
+            for at in 0..20 {
+                client.send(&format!("p{at}"), "ping", "{}");
+            }
+        }
+        desk.run(|server, fake| {
+            fake.talk("s1").say("变化");
+            fake.publish(server);
+            let id = server.devices()[0].id.clone();
+            server.revoke(&id).unwrap();
+        });
+        let told = loop {
+            match client.next() {
+                Ok(message) if text(&message, "event") == "bye" => {
+                    break text(message.get("data").unwrap(), "reason") == "revoked";
+                }
+                Ok(message) if message.get("error").is_some() => {
+                    break code(&message) == "not_paired";
+                }
+                Ok(_) => {}
+                Err(Closed) => break false,
+            }
+        };
+        assert!(told, "第 {round} 次没说原因");
+    }
+}

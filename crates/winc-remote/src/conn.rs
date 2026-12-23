@@ -95,6 +95,8 @@ struct Conn<'a> {
     next_event: Instant,
     /// 正在断开：最晚等到什么时候，有没有发过关闭帧。
     closing: Option<(Instant, bool)>,
+    /// `out` 的最后一条在告诉对方已经撤销。
+    told: bool,
 }
 
 /// 处理一个连接，直到它断开。
@@ -214,6 +216,7 @@ fn connect<'a>(
         blocked: false,
         next_event: started,
         closing: None,
+        told: false,
     })
 }
 
@@ -328,6 +331,7 @@ impl Conn<'_> {
         {
             let data = Object::new().text("reason", reason.name()).done();
             self.push(event("bye", &data));
+            self.told = reason == Reason::Revoked;
         }
     }
 
@@ -351,10 +355,13 @@ impl Conn<'_> {
         match note {
             Note::Bye(Reason::Revoked) => {
                 // 还没送的内容不能再给它。送了一半的收不回来，也就没法再说 `bye`。
+                // 这里可能已经先发现撤销了：排好的那句原因留着，已经送走的话这时是空的。
+                let why = self.out.pop_back().filter(|_| self.told);
                 self.out.clear();
                 if self.sent > 0 {
                     return Err(Ended);
                 }
+                self.out.extend(why);
                 self.finish(Some(Reason::Revoked));
             }
             Note::Bye(reason) => {
@@ -489,6 +496,7 @@ impl Conn<'_> {
         if !self.paired && !matches!(op, Ok(Op::Pair { .. })) {
             let why = Failure::new(Code::NotPaired, "unknown device");
             self.push(failure(&id, &why));
+            self.told = true;
             return self.finish(None);
         }
         let op = match op {
