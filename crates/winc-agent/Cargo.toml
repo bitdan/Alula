@@ -29,6 +29,10 @@ windows-sys = { workspace = true, features = [
   "Win32_System_Threading",
 ] }
 
+[dev-dependencies]
+# 写假程序的脚本（testing::write_script）。
+winc-backend = { workspace = true, features = ["test-support"] }
+
 # 其他 crate 的测试共用的辅助函数（carry::use_homes_for_test）。
 [features]
 test-support = []

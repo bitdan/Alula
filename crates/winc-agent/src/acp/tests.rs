@@ -385,12 +385,7 @@ fn custom_launcher_receives_acp_and_unexpected_exit_is_reported() {
             "#!/bin/sh\n[ \"$*\" = acp ] || exit 1\nread -r a\necho '{INITIALIZED}'\nread -r b\necho '{result}'\nread -r c\nexit 3\n"
         )
     };
-    std::fs::write(&script, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    winc_backend::testing::write_script(&script, &body);
     let chat = Chat::start(
         Backend::Antigravity,
         &dir,

@@ -248,12 +248,7 @@ mod tests {
                     started.display()
                 )
             };
-            std::fs::write(&script, body).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            winc_backend::testing::write_script(&script, &body);
             let result = delete(backend, "s", Some(&script));
             (result, std::fs::remove_file(&started).is_ok())
         };
@@ -357,12 +352,7 @@ mod tests {
             body.push_str("read -r extra\nexit 1\n");
             body
         };
-        std::fs::write(&script, body).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        winc_backend::testing::write_script(&script, &body);
         let items = conversation("s", dir, Some(&script)).unwrap();
         assert!(matches!(
             &items[..],
@@ -388,7 +378,7 @@ mod tests {
                 lines[4]
             )
         };
-        std::fs::write(&script, empty).unwrap();
+        winc_backend::testing::write_script(&script, &empty);
         let error = conversation("s", dir, Some(&script)).unwrap_err();
         assert_eq!(error.to_string(), EMPTY);
         // 没登录：报需要权限，不 panic。
@@ -397,7 +387,7 @@ mod tests {
         } else {
             "#!/bin/sh\nread -r req\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}'\n"
         };
-        std::fs::write(&script, login).unwrap();
+        winc_backend::testing::write_script(&script, login);
         assert_eq!(
             conversation("s", dir, Some(&script)).unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
