@@ -12,8 +12,17 @@ pub struct AgentConfig {
     pub claude_path: Option<String>,
     /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。
     pub codex_path: Option<String>,
+    /// 手机远程的开关（见 `winc-remote`），默认关。
+    pub phone: Option<bool>,
+    /// 手机远程监听的端口，没写时用约定的默认端口。
+    pub phone_port: Option<u16>,
     /// 用户指定的 Antigravity 程序或启动脚本；未设置时在 `PATH` 中查找 `agy`。
     pub antigravity_path: Option<String>,
+}
+
+impl AgentConfig {
+    /// 手机远程能用的端口：1024 以下的在有的系统上要管理员权限。
+    pub const PHONE_PORT_RANGE: std::ops::RangeInclusive<f32> = 1024.0..=65535.0;
 }
 
 /// 程序路径的 [`Field`]：键名和 [`AgentConfig`] 中对应的字段。
@@ -54,6 +63,27 @@ pub(super) const AGENT: &[Field] = &[
             .map(|n| n.round() as u16);
         },
         write: |config| config.agent.archive_days.map(|n| Json::Number(n.into())),
+    },
+    Field {
+        key: "phoneRemote",
+        hint: Hint::Bool,
+        read: |config, value, name, problems| config.agent.phone = read_bool(value, name, problems),
+        write: |config| config.agent.phone.map(Json::Bool),
+    },
+    Field {
+        key: "phonePort",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            config.agent.phone_port = read_number(
+                value,
+                name,
+                AgentConfig::PHONE_PORT_RANGE,
+                t!("settings-agent-phone-port"),
+                problems,
+            )
+            .map(|n| n.round() as u16);
+        },
+        write: |config| config.agent.phone_port.map(|n| Json::Number(n.into())),
     },
     path_field!("claudePath", claude_path),
     path_field!("codexPath", codex_path),
