@@ -135,6 +135,7 @@ pub(super) fn session(id: &str) -> Session {
         title: format!("会话 {id}"),
         agent: "claude".to_owned(),
         folder: "Winc".to_owned(),
+        project: None,
         branch: None,
         state: State::Idle,
         since: None,
@@ -207,6 +208,10 @@ impl Fake {
                     self.publish(server);
                     Reply::Started("new".to_owned())
                 }
+                Call::Folders { path } => Reply::Folders(Folders {
+                    path,
+                    ..Folders::default()
+                }),
                 _ => Reply::StartOptions(StartOptions {
                     agent: "claude".to_owned(),
                     ..StartOptions::default()

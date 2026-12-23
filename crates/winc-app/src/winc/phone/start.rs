@@ -10,6 +10,7 @@ use crate::app::agent::chat::phone::start::{projects, start_options, started};
 use crate::app::agent::chat::phone::{mode_in, phone_id, refused_out};
 use crate::app::agent::chat::remote::{Message, Op, Refused};
 use crate::app::agent::hub::NoticeKind;
+use crate::app::agent::phone::folders::browsable;
 
 impl Winc {
     /// 各窗口开着的文件夹。
@@ -37,13 +38,13 @@ impl Winc {
         device: &str,
         full_auto: impl Fn() -> bool,
     ) -> Result<Reply, Failure> {
-        // 只能是给过它的：不能让设备在任意目录里启动 Agent。
-        let project = (projects(self.phone_folders()).into_iter())
-            .map(|project| project.path)
-            .find(|path| *path == start.project)
-            .map(PathBuf::from)
-            .filter(|dir| winc_backend::fs::is_dir(dir))
-            .ok_or_else(|| Failure::new(Code::NotFound, "no such project"))?;
+        // 列出过的项目，或者手机上能选到的文件夹。
+        let project = PathBuf::from(&start.project);
+        let offered = browsable(&project)
+            || (projects(self.phone_folders()).iter()).any(|p| p.path == start.project);
+        if !offered || !winc_backend::fs::is_dir(&project) {
+            return Err(Failure::new(Code::NotFound, "no such project"));
+        }
         let session = started(&start.agent, project)
             .ok_or_else(|| Failure::new(Code::BadRequest, "unknown agent"))?;
         let unasked = session.starts_unasked(start.mode.as_deref());

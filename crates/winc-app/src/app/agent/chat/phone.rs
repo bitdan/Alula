@@ -112,6 +112,8 @@ impl Session {
             title: (self.title()).unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
             agent: self.backend.key().to_owned(),
             folder: winc_editor::display_name(place).into_owned(),
+            // 先按目录，查到仓库以后再换（见 `crate::app::agent::phone::homes`）。
+            project: Some(start::project(place)),
             branch: self.task.as_ref().map(|task| task.branch.clone()),
             state: match self.task_state() {
                 TaskState::Asking => remote::State::Asking,

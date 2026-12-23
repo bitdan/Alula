@@ -621,11 +621,14 @@ fn models_and_agents_are_changed_only_with_enough_access() {
         ("session.carry", carry),
         ("session.start", start),
         ("start.options", "{}"),
+        ("folder.list", "{}"),
     ] {
         assert_eq!(viewer.err(op, args), "forbidden", "{op}");
     }
     let (_, mut client) = desk.join(Access::Operate);
     client.ok("model.set", set);
+    let listed = client.ok("folder.list", r#"{"path":"p"}"#);
+    assert_eq!(text(&listed, "path"), "p");
     let options = client.ok("session.options", r#"{"session":"s1"}"#);
     assert_eq!(text(&options, "model"), "haiku");
     assert_eq!(text(&client.ok("session.carry", carry), "session"), "codex");

@@ -2,6 +2,7 @@
 
 use crate::limits::{CARD_DIFF, CARDS, LINE, QUEUE_ITEMS, QUEUE_TEXT};
 use crate::message::{Answer, Code, Decision, Failure};
+use crate::options::Project;
 use crate::write::{Object, clip, clip_line};
 
 /// 会话在做什么。
@@ -68,6 +69,8 @@ pub struct Session {
     pub agent: String,
     /// 文件夹的名字。
     pub folder: String,
+    /// 属于哪个项目，用来分组；同一个仓库里的都一样。
+    pub project: Option<Project>,
     /// 工作树任务的分支。
     pub branch: Option<String>,
     /// 在做什么。
@@ -478,6 +481,7 @@ impl Published {
             .text("title", &clip_line(&session.title, LINE))
             .text("agent", &session.agent)
             .text("folder", &session.folder)
+            .maybe_raw("project", session.project.as_ref().map(Project::json))
             .maybe_text("branch", session.branch.as_deref())
             .text("state", session.state.name())
             .maybe_number("since", session.since)

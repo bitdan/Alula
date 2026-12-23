@@ -50,12 +50,14 @@ pub(crate) fn projects(open: Vec<PathBuf>) -> Vec<remote::Project> {
             found.push(dir);
         }
     }
-    (found.iter())
-        .map(|dir| remote::Project {
-            path: saved::dir_key(dir),
-            name: winc_editor::display_name(dir).into_owned(),
-        })
-        .collect()
+    found.iter().map(|dir| project(dir)).collect()
+}
+
+pub(super) fn project(dir: &Path) -> remote::Project {
+    remote::Project {
+        path: saved::dir_key(dir),
+        name: winc_editor::display_name(dir).into_owned(),
+    }
 }
 
 /// 目录还在不在。网络上的不看：连不上时要等很久，会卡住界面；真的新建时才看。

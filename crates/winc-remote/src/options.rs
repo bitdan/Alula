@@ -45,6 +45,19 @@ pub struct Project {
     pub name: String,
 }
 
+/// 一个目录里的子目录，用来逐层选项目。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Folders {
+    /// 列的是哪个目录；最上面一层（主目录和各个盘）为 `None`。
+    pub path: Option<String>,
+    /// 上一层目录；再往上就是最上面一层时为 `None`。
+    pub parent: Option<String>,
+    /// 子目录，已经排好。
+    pub folders: Vec<Project>,
+    /// 太多，没有列全。
+    pub more: bool,
+}
+
 /// 能新建对话的一家 Agent。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agent {
@@ -74,7 +87,7 @@ pub struct StartOptions {
 /// 要新建的对话，见 [`crate::Call::Start`]。
 #[derive(Clone, PartialEq, Eq)]
 pub struct Start {
-    /// [`Project::path`]。设备送来的，要核对是给过它的。
+    /// [`Project::path`]。设备送来的，没核对过。
     pub project: String,
     /// [`Agent::id`]。
     pub agent: String,
@@ -115,6 +128,26 @@ impl Model {
     }
 }
 
+impl Project {
+    pub(crate) fn json(&self) -> String {
+        Object::new()
+            .text("path", &self.path)
+            .text("name", &self.name)
+            .done()
+    }
+}
+
+impl Folders {
+    pub(crate) fn json(&self) -> String {
+        Object::new()
+            .maybe_text("path", self.path.as_deref())
+            .maybe_text("parent", self.parent.as_deref())
+            .list("folders", self.folders.iter().map(Project::json))
+            .flag("more", self.more)
+            .done()
+    }
+}
+
 impl ModelOptions {
     fn write(&self, out: Object) -> Object {
         out.list("models", self.models.iter().map(Model::json))
@@ -129,12 +162,6 @@ impl ModelOptions {
 
 impl StartOptions {
     pub(crate) fn json(&self) -> String {
-        let projects = self.projects.iter().map(|project| {
-            Object::new()
-                .text("path", &project.path)
-                .text("name", &project.name)
-                .done()
-        });
         let agents = self.agents.iter().map(|agent| {
             let out = Object::new()
                 .text("id", &agent.id)
@@ -145,7 +172,7 @@ impl StartOptions {
                 .done()
         });
         Object::new()
-            .list("projects", projects)
+            .list("projects", self.projects.iter().map(Project::json))
             .list("agents", agents)
             .text("agent", &self.agent)
             .done()
