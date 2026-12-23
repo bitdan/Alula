@@ -26,7 +26,7 @@ export function ModeSheet({ computer, session, onClose }: ModeSheetProps) {
     }
     const result = await computer.setMode(session.key, mode.id);
     if (result === 'ok') onClose();
-    else Alert.alert(strings.errors[result]);
+    else Alert.alert(result === 'failed' ? strings.modeNotChanged : strings.errors[result]);
   };
   const choose = (mode: PermissionMode) => {
     if (mode.id === session.mode) {
@@ -42,6 +42,7 @@ export function ModeSheet({ computer, session, onClose }: ModeSheetProps) {
   return (
     <Sheet title={strings.mode} onClose={onClose}>
       <ScrollView contentContainerStyle={styles.content}>
+        {session.modes.length === 0 && <Text style={[styles.name, { color: theme.muted }]}>{strings.noModes}</Text>}
         {session.modes.map((mode) => {
           const isCurrent = mode.id === session.mode;
           const isLocked = access === 'read' || (mode.fullAuto && access !== 'full_auto');

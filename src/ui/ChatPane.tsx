@@ -6,6 +6,7 @@ import { useStrings } from '../i18n/strings';
 import type { Computer } from '../sync/computer';
 import { Button } from './Button';
 import { Conversation } from './Conversation';
+import { nameOfMode } from './model';
 import { ModeSheet } from './ModeSheet';
 import { StatusBanner } from './StatusBanner';
 import { useTheme } from './theme';
@@ -54,7 +55,7 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
     const result = await computer.setMuted(sessionKey, !session?.muted);
     if (result !== 'ok') Alert.alert(strings.errors[result]);
   };
-  const modeName = session?.modes.find((mode) => mode.id === session.mode)?.name ?? session?.mode;
+  const modeLabel = session && (nameOfMode(session) ?? (session.fullAuto ? strings.fullAuto : strings.mode));
 
   return (
     <View style={styles.container}>
@@ -64,11 +65,11 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
           {session?.title}
         </Text>
         {session && <Button label={session.muted ? strings.unmute : strings.mute} disabled={!isOnline} onPress={() => void toggleMuted()} />}
-        {session && modeName && (
+        {session && (
           <Button
             kind={session.fullAuto ? 'danger' : 'outline'}
-            label={modeName}
-            accessibilityLabel={`${strings.mode}: ${modeName}`}
+            label={modeLabel ?? ''}
+            accessibilityLabel={`${strings.mode}: ${modeLabel}`}
             onPress={() => setIsModeOpen(true)}
           />
         )}

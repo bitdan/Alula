@@ -20,16 +20,17 @@ export type EntryActions = {
   onShowAll: (entry: Entry) => Promise<void>;
 };
 
-type EntryRowProps = EntryActions & { entry: Entry; isLive: boolean };
+/** Entry ids are only unique within one session. */
+type EntryRowProps = EntryActions & { sessionKey: string; entry: Entry; isLive: boolean };
 
-export const EntryRow = memo(function EntryRow({ entry, isLive, ...actions }: EntryRowProps) {
+export const EntryRow = memo(function EntryRow({ sessionKey, entry, isLive, ...actions }: EntryRowProps) {
   const theme = useTheme();
   return (
     <>
       {entry.kind === 'user' && <Bubble text={entry.text} />}
-      {(entry.kind === 'agent' || entry.kind === 'plan') && <AnswerEntry entry={entry} isLive={isLive} {...actions} />}
-      {entry.kind === 'tool' && entry.tool && <ToolEntry entry={entry} tool={entry.tool} onShowAll={actions.onShowAll} />}
-      {(entry.kind === 'note' || entry.kind === 'error') && (
+      {(entry.kind === 'agent' || entry.kind === 'plan') && <AnswerEntry sessionKey={sessionKey} entry={entry} isLive={isLive} {...actions} />}
+      {entry.kind === 'tool' && entry.tool && <ToolEntry sessionKey={sessionKey} entry={entry} tool={entry.tool} onShowAll={actions.onShowAll} />}
+      {(entry.kind === 'note' || entry.kind === 'error') && entry.text !== '' && (
         <Text selectable style={[styles.note, { color: entry.kind === 'error' ? theme.danger : theme.muted }]}>
           {entry.text}
         </Text>
@@ -69,10 +70,12 @@ function AnswerEntry({ entry, isLive, onQuote, onSelectAll }: EntryRowProps) {
   );
 }
 
-function ToolEntry({ entry, tool, onShowAll }: { entry: Entry; tool: ToolDetail; onShowAll: EntryActions['onShowAll'] }) {
+type ToolEntryProps = Pick<EntryRowProps, 'sessionKey' | 'entry' | 'onShowAll'> & { tool: ToolDetail };
+
+function ToolEntry({ sessionKey, entry, tool, onShowAll }: ToolEntryProps) {
   const theme = useTheme();
   const strings = useStrings();
-  const [isExpanded, setIsExpanded] = useKept(`tool/${entry.id}/${entry.at}`, false);
+  const [isExpanded, setIsExpanded] = useKept(`tool/${sessionKey}/${entry.id}`, false);
   const stateColor = { running: theme.muted, ok: theme.ok, failed: theme.danger }[tool.state];
   const title = tool.title || (tool.format === 'thinking' ? strings.thinking : '');
   return (

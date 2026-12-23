@@ -10,6 +10,8 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **断线、休眠、重启、退出、关闭、撤销**：连接的各种情况
 - **只读、操作、全自动**：这台设备的权限
 - **回退**：退回到前三条
+- **剩下的**：先出一组提问，5 秒后电脑上答了第一个，卡片换成剩下的
+- **存不下**：之后切到全自动都会失败
 
 别的都会得到一段普通回答。`;
 
@@ -28,7 +30,7 @@ const CARDS: Record<string, Omit<FakeCard, 'id'>> = {
   权限: { kind: 'permissions', reason: '需要下载依赖', permissions: [{ kind: 'network' }, { kind: 'write', path: 'C:/temp' }], decisions: ['allow', 'deny'] },
   工具: { kind: 'tool', name: 'WebFetch', detail: '{"url": "https://example.com"}', decisions: ['allow', 'deny'] },
   委托: { kind: 'delegation', title: '交给 Codex', text: '把测试补全，不改接口。', folder: 'Winc', worktree: true, mode: '默认', decisions: ['allow', 'deny'] },
-  计划: { kind: 'plan', text: '## 计划\n\n1. 先改 `link.ts` 的间隔\n2. 补测试\n3. 跑一遍全部检查', decisions: ['allow', 'deny'] },
+  计划: { kind: 'plan', text: '## 计划\n\n1. 先改 `link.ts` 的间隔\n2. 补测试\n3. 跑一遍全部检查', decisions: ['allow', 'allow_remember', 'deny'], remember: 'session' },
   提问: {
     kind: 'question',
     questions: [
@@ -60,6 +62,9 @@ export function startDemo(fake: FakeComputer): void {
   const auto = fake.addSession({ id: 'auto', record: 'claude:auto', title: 'Full auto: bump dependencies', mode: 'bypassPermissions', state: 'done' });
   fake.addEntry(auto, { kind: 'user', text: '升级依赖' });
   fake.addEntry(auto, { kind: 'error', text: 'API Error: overloaded' });
+  const unsure = fake.addSession({ id: 'unsure', record: 'agy:1', title: '还没启动的 Agent：权限模式未知', agent: 'antigravity', mode: '', modes: [], full_auto: true, can: [], touched: 0 });
+  fake.addEntry(unsure, { kind: 'note', text: '' });
+  fake.addEntry(unsure, { kind: 'user', text: '上面有一条空的分隔，不应该看到' });
   const help = fake.addSession({ id: 'help', record: 'claude:help', title: '试试这里：怎么用这个假电脑端' });
   fake.addEntry(help, { kind: 'agent', text: HELP });
 
@@ -96,6 +101,13 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     },
     操作: () => fake.setAccess('operate'),
     全自动: () => fake.setAccess('full_auto'),
+    存不下: () => (fake.failsFullAuto = true),
+    剩下的: () => {
+      const card = cardOf(fake, '提问');
+      fake.setSession(session, { state: 'asking', cards: [card] });
+      const rest = { ...card, id: fake.nextId('c'), questions: (card.questions as unknown[]).slice(1) };
+      setTimeout(() => session.cards.includes(card) && fake.setSession(session, { cards: [rest] }), 5000);
+    },
     回退: () => fake.rewind(session, 3),
   };
   const action = actions[text];

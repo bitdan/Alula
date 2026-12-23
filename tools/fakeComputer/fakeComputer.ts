@@ -30,6 +30,9 @@ export type FakeSession = {
   since?: number;
   touched: number;
   mode: string;
+  /** Set only to differ from what follows from `mode`. */
+  modes?: typeof MODES;
+  full_auto?: boolean;
   can: string[];
   queue: { text: string; sent?: string }[];
   held: boolean;
@@ -65,6 +68,23 @@ const PAGE = 50;
 const done = (data: object = {}): Outcome => ({ ok: true, data });
 const refuse = (code: string, extra: object = {}): Outcome => ({ ok: false, error: { code, message: code, ...extra } });
 
+type FakeQuestion = { options: unknown[]; multi: boolean; other: boolean };
+
+function areValid(answers: { options: number[]; text: string }[], card: FakeCard): boolean {
+  const questions = card.questions as FakeQuestion[];
+  return (
+    answers.length === questions.length &&
+    questions.every(({ options, multi, other }, index) => {
+      const answer = answers[index];
+      if (!answer) return false;
+      const given = answer.options.length + (answer.text ? 1 : 0);
+      const isInRange = answer.options.every((option) => option >= 0 && option < options.length);
+      const mayWrite = other || options.length === 0;
+      return isInRange && new Set(answer.options).size === answer.options.length && (mayWrite || !answer.text) && given > 0 && (multi || given === 1);
+    })
+  );
+}
+
 export class FakeComputer {
   readonly keys: KeyPair;
   secret: string;
@@ -79,6 +99,8 @@ export class FakeComputer {
   /** Requests whose answer gets lost together with the connection. */
   readonly loseAnswerTo = new Set<string>();
   minProtocol = 1;
+  /** Cannot store who switched to full auto. */
+  failsFullAuto = false;
   onMessage: (session: FakeSession, text: string) => void = () => undefined;
   onAnswer: (session: FakeSession, card: FakeCard, answer: Record<string, unknown>) => void = () => undefined;
   private counter = 0;
@@ -343,6 +365,13 @@ export class FakeComputer {
         if (card.kind === 'computer') return refuse('needs_computer');
         const answer = args.answer as Record<string, unknown>;
         if (answer.decision !== undefined && !card.decisions?.includes(String(answer.decision))) return refuse('bad_request');
+        if (Array.isArray(answer.answers) && !areValid(answer.answers, card)) return refuse('bad_request');
+        // Only Claude ends a plan that is refused without a comment.
+        const staysOpen = card.kind === 'plan' && answer.decision === 'deny' && !answer.feedback && session.agent !== 'claude';
+        if (staysOpen) {
+          this.setSession(session, { mode: 'plan' });
+          return done();
+        }
         this.setSession(session, { cards: session.cards.filter((candidate) => candidate !== card), state: 'running' });
         this.onAnswer(session, card, answer);
         return done();
@@ -351,7 +380,8 @@ export class FakeComputer {
         const mode = MODES.find((candidate) => candidate.id === args.mode);
         if (!mode) return refuse('bad_request');
         if (mode.full_auto && device.access !== 'full_auto') return refuse('forbidden');
-        this.setSession(session, { mode: mode.id, held: session.queue.length > 0 });
+        if (mode.full_auto && this.failsFullAuto) return refuse('failed');
+        this.setSession(session, { full_auto: undefined, mode: mode.id, held: session.queue.length > 0 });
         return done({ mode: mode.id });
       }
       case 'session.seen':
@@ -443,7 +473,7 @@ export class FakeComputer {
   private describe(session: FakeSession, connection: Connection): object {
     const { gen: _gen, rev: _rev, entries: _entries, full: _full, ...shown } = session;
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
-    return { ...shown, full_auto, modes: MODES, muted: connection.device?.muted.has(session.id) ?? false };
+    return { modes: MODES, ...shown, full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
   }
 
   private broadcast(message: object): void {

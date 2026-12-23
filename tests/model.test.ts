@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { decodeEntry, decodeMessage } from '../src/protocol/decode';
 import type { LocalSession } from '../src/sync/computer';
-import { buildRows, composeMessage, isAnswered, sortSessions, splitIntoChunks, toggleOption, writeAnswer } from '../src/ui/model';
+import { buildRows, composeMessage, isAnswered, nameOfMode, sortSessions, splitIntoChunks, toggleOption, writeAnswer } from '../src/ui/model';
 
 function session(fields: object): LocalSession {
   const decoded = decodeMessage({ t: 'event', event: 'sessions', data: { changed: [fields] } });
@@ -27,6 +27,31 @@ describe('lists', () => {
     expect(rows.map((row) => row.type === 'entry' && row.isLive)).toEqual([false, true, false]);
     expect(rows.at(-1)).toMatchObject({ type: 'card', card: { kind: 'computer' } });
     expect(buildRows(entries, [], session({ id: 's', state: 'done' })).some((row) => row.type === 'entry' && row.isLive)).toBe(false);
+  });
+});
+
+describe('what the computer leaves open', () => {
+  const modes = [
+    { id: 'default', name: '默认', full_auto: false },
+    { id: 'bypass', name: '绕过', full_auto: true },
+  ];
+
+  it('names a mode only when it is known and agrees with full_auto', () => {
+    expect(nameOfMode(session({ id: 's', mode: 'default', modes }))).toBe('默认');
+    expect(nameOfMode(session({ id: 's', mode: 'bypass', modes, full_auto: true }))).toBe('绕过');
+    expect(nameOfMode(session({ id: 's', mode: 'default', modes, full_auto: true }))).toBeNull();
+    for (const mode of ['', 'new']) expect(nameOfMode(session({ id: 's', mode, modes }))).toBeNull();
+    expect(nameOfMode(session({ id: 's' }))).toBeNull();
+  });
+
+  it('hides empty notes unless they say what the turn took', () => {
+    const entries = [
+      decodeEntry({ id: 'a', at: 0, kind: 'note', text: '' }),
+      decodeEntry({ id: 'b', at: 1, kind: 'note', text: '已停止' }),
+      decodeEntry({ id: 'c', at: 2, kind: 'note', text: '', took: 3000 }),
+      decodeEntry({ id: 'd', at: 3, kind: 'user', text: '' }),
+    ];
+    expect(buildRows(entries, [], undefined).map(({ id }) => id)).toEqual(['b', 'c', 'd']);
   });
 });
 

@@ -13,11 +13,13 @@ export function buildRows(
   outgoing: readonly OutgoingMessage[],
   session: Pick<LocalSession, 'state' | 'cards'> | undefined,
 ): Row[] {
+  // An empty note only separates. It may still carry what the turn took.
+  const isShown = (entry: Entry) => entry.kind !== 'note' || entry.text !== '' || entry.took !== null || entry.tokens !== null;
   const isWorking = session?.state === 'running' || session?.state === 'asking';
   const last = entries.at(-1);
   const isLive = (entry: Entry) => isWorking && entry === last && entry.kind === 'agent' && entry.took === null;
   return [
-    ...entries.map((entry): Row => ({ type: 'entry', id: entry.id, entry, isLive: isLive(entry) })),
+    ...entries.filter(isShown).map((entry): Row => ({ type: 'entry', id: entry.id, entry, isLive: isLive(entry) })),
     ...outgoing.map((message): Row => ({ type: 'outgoing', id: `outgoing/${message.id}`, message })),
     ...(session?.cards ?? []).map((card): Row => ({ type: 'card', id: `card/${card.id}`, card })),
   ];
@@ -27,6 +29,15 @@ export function buildRows(
 export function sortSessions(sessions: readonly LocalSession[]): LocalSession[] {
   const waits = (session: LocalSession) => (session.state === 'asking' || session.cards.length > 0 ? 1 : 0);
   return [...sessions].sort((left, right) => waits(right) - waits(left) || right.touched - left.touched);
+}
+
+/**
+ * Null when the computer does not say, or says something that contradicts `fullAuto`: it also
+ * reports full auto when it is not sure, and that must not be hidden behind a harmless name.
+ */
+export function nameOfMode(session: Pick<LocalSession, 'mode' | 'modes' | 'fullAuto'>): string | null {
+  const mode = session.modes.find((candidate) => candidate.id === session.mode);
+  return mode && mode.fullAuto === session.fullAuto ? mode.name : null;
 }
 
 /** Quotes become Markdown quotes, the way they are typed on the computer. */

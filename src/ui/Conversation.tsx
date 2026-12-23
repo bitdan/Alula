@@ -108,6 +108,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
       <View style={styles.row}>
         {item.type === 'entry' && (
           <EntryRow
+            sessionKey={sessionKey}
             entry={item.entry}
             isLive={item.isLive}
             onQuote={quote}
@@ -122,7 +123,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
             onDiscard={(id) => computer.discardMessage(id)}
           />
         )}
-        {item.type === 'card' && <CardView computer={computer} sessionKey={sessionKey} card={item.card} />}
+        {item.type === 'card' && <CardView key={item.id} computer={computer} sessionKey={sessionKey} card={item.card} />}
       </View>
     ),
     [computer, quote, sessionKey, showAll, strings],

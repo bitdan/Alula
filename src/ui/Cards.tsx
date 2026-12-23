@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, TextInput, View, type TextInputInst
 import { useStrings, type Strings } from '../i18n/strings';
 import { MarkdownView } from '../markdown/MarkdownView';
 import type { Card, CardAnswer, Decision } from '../protocol/types';
-import type { Computer } from '../sync/computer';
+import { isPlainRefusal, type Computer } from '../sync/computer';
 import { Button } from './Button';
 import { Diff } from './Diff';
 import { useKept } from './kept';
@@ -21,9 +21,13 @@ export function CardView({ computer, sessionKey, card }: CardProps) {
   const isAnsweredAlready = useComputer(computer, (state) => state.answeredCards.has(card.id));
   const canOperate = useComputer(computer, (state) => state.access !== 'read' && state.status === 'online');
 
+  const cardKey = `${sessionKey}/${JSON.stringify(card)}`;
+  const [isSentBack, setIsSentBack] = useKept(`sentBack/${cardKey}`, false);
+
   const answer = async (value: CardAnswer) => {
     const result = await computer.answerCard(sessionKey, card.id, value);
     if (result !== 'ok') Alert.alert(strings.errors[result]);
+    else if (isPlainRefusal(value)) setIsSentBack(true);
   };
   const disabled = isAnsweredAlready || !canOperate;
 
@@ -33,8 +37,13 @@ export function CardView({ computer, sessionKey, card }: CardProps) {
         {strings.cards[card.kind]}
       </Text>
       <CardBody card={card} />
-      {card.kind === 'question' && <Questions card={card} disabled={disabled} onAnswer={answer} />}
-      {card.kind === 'plan' && <PlanButtons card={card} disabled={disabled} onAnswer={answer} />}
+      {card.kind === 'question' && <Questions card={card} cardKey={cardKey} disabled={disabled} onAnswer={answer} />}
+      {card.kind === 'plan' && isSentBack && !isAnsweredAlready && (
+        <Text accessibilityLiveRegion="polite" style={[styles.note, { color: theme.accent }]}>
+          {strings.planStillWaiting}
+        </Text>
+      )}
+      {card.kind === 'plan' && <PlanButtons card={card} cardKey={cardKey} disabled={disabled} onAnswer={answer} />}
       {'decisions' in card && card.kind !== 'plan' && (
         <View style={styles.buttons}>
           {card.decisions.map((decision) => (
@@ -135,15 +144,22 @@ function CardBody({ card }: { card: Card }) {
 
 type AnswerProps<Kind extends Card['kind']> = {
   card: Extract<Card, { kind: Kind }>;
+  /** Made of the card's content too: a computer that restarted may use the same id for another card. */
+  cardKey: string;
   disabled: boolean;
   onAnswer: (answer: CardAnswer) => Promise<void>;
 };
 
-function PlanButtons({ card, disabled, onAnswer }: AnswerProps<'plan'>) {
+function PlanButtons({ card, cardKey, disabled, onAnswer }: AnswerProps<'plan'>) {
   const theme = useTheme();
   const strings = useStrings();
-  const [feedback, setFeedback] = useKept(`feedback/${card.id}`, '');
-  const labels = { allow: strings.approvePlan, deny: strings.rejectPlan, cancel: strings.cancelTurn };
+  const [feedback, setFeedback] = useKept(`feedback/${cardKey}`, '');
+  const labels = {
+    allow: strings.approvePlan,
+    allow_remember: strings.approvePlanAndEdits,
+    deny: strings.rejectPlan,
+    cancel: strings.cancelTurn,
+  };
   return (
     <>
       {card.decisions.includes('deny') && (
@@ -162,7 +178,7 @@ function PlanButtons({ card, disabled, onAnswer }: AnswerProps<'plan'>) {
           <Button
             key={decision}
             kind={decision === 'allow' ? 'filled' : 'outline'}
-            label={decision === 'allow_remember' ? labelFor(decision, card.remember, strings) : labels[decision]}
+            label={labels[decision]}
             disabled={disabled}
             onPress={() =>
               void onAnswer(decision === 'deny' && feedback.trim() ? { decision, feedback: feedback.trim() } : { decision })
@@ -176,11 +192,11 @@ function PlanButtons({ card, disabled, onAnswer }: AnswerProps<'plan'>) {
 
 const NO_ANSWER: QuestionAnswer = { options: [], text: '' };
 
-function Questions({ card, disabled, onAnswer }: AnswerProps<'question'>) {
+function Questions({ card, cardKey, disabled, onAnswer }: AnswerProps<'question'>) {
   const theme = useTheme();
   const strings = useStrings();
   const [answers, setAnswers] = useKept<readonly QuestionAnswer[]>(
-    `answers/${card.id}`,
+    `answers/${cardKey}`,
     card.questions.map(() => NO_ANSWER),
   );
   const change = (index: number, answer: QuestionAnswer) => setAnswers(answers.map((old, other) => (other === index ? answer : old)));

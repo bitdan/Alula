@@ -240,12 +240,15 @@ export class Computer {
     if (this.state.answeredCards.has(card)) return 'ok';
     this.update({ answeredCards: new Set(this.state.answeredCards).add(card) });
     const result = await this.act('card.answer', key, { card, answer });
+    const isDone = result === 'ok' || result === 'already_handled';
+    // Some agents keep a plan open when it is refused without a comment, so it stays answerable.
+    const mayStay = isPlainRefusal(answer) && this.session(key)?.cards.some((open) => open.id === card && open.kind === 'plan');
     // Someone answered it on the computer first. That is as good as done.
-    if (result === 'ok' || result === 'already_handled') return 'ok';
+    if (isDone && !mayStay) return 'ok';
     const answeredCards = new Set(this.state.answeredCards);
     answeredCards.delete(card);
     this.update({ answeredCards });
-    return result;
+    return isDone ? 'ok' : result;
   }
 
   // --- Internals
@@ -521,6 +524,10 @@ export class Computer {
     const { conversation } = this.view(key);
     return conversation ? ({ conversation: trimConversation(conversation, CACHED_ENTRIES) } satisfies CachedConversation) : undefined;
   }
+}
+
+export function isPlainRefusal(answer: CardAnswer): boolean {
+  return 'decision' in answer && answer.decision === 'deny' && !answer.feedback;
 }
 
 const CONVERSATION_PREFIX = 'conversation/';

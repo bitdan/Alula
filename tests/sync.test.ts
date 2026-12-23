@@ -355,6 +355,45 @@ describe('sessions and actions', () => {
     expect(fake.executed.filter((request) => request.op === 'card.answer')).toHaveLength(1);
   });
 
+  const plan = { id: 'p1', kind: 'plan', text: '计划', decisions: ['allow', 'allow_remember', 'deny'], remember: 'session' };
+
+  it('keeps a plan answerable that stays open after a refusal without a comment', async () => {
+    const { computer, state, session, KEY } = await connected();
+    fake.setSession(session, { agent: 'codex', cards: [plan], state: 'asking' });
+    await pass();
+    const refused = computer.answerCard(KEY, 'p1', { decision: 'deny' });
+    await pass();
+    expect(await refused).toBe('ok');
+    expect(state().sessions[0]).toMatchObject({ mode: 'plan', cards: [{ id: 'p1' }] });
+    expect(state().answeredCards.has('p1')).toBe(false);
+    const commented = computer.answerCard(KEY, 'p1', { decision: 'deny', feedback: '先写测试' });
+    await pass();
+    expect(await commented).toBe('ok');
+    expect(state().sessions[0]?.cards).toEqual([]);
+  });
+
+  it('keeps the mode the computer reports when switching to full auto fails', async () => {
+    const { computer, state, KEY } = await connected();
+    fake.setAccess('full_auto');
+    fake.failsFullAuto = true;
+    await pass();
+    const result = computer.setMode(KEY, 'bypassPermissions');
+    await pass();
+    expect(await result).toBe('failed');
+    expect(state().sessions[0]).toMatchObject({ mode: 'default', fullAuto: false });
+  });
+
+  it('goes on showing full auto after the access was lowered', async () => {
+    const { computer, state, KEY } = await connected();
+    fake.setAccess('full_auto');
+    await pass();
+    void computer.setMode(KEY, 'bypassPermissions');
+    await pass();
+    fake.setAccess('operate');
+    await pass();
+    expect(state()).toMatchObject({ access: 'operate', sessions: [{ fullAuto: true }] });
+  });
+
   it('pauses the queue after a stop and releases one message at a time', async () => {
     const { computer, state, session, KEY } = await connected();
     for (const text of ['一', '二', '三']) computer.sendMessage(KEY, text);
