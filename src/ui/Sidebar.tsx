@@ -14,11 +14,13 @@ type SidebarProps = {
   computers: readonly PairedComputer[];
   selected: PairedComputer;
   selectedKey: string | null;
+  /** False while the conversation next to it already says so. */
+  showStatus: boolean;
   onSelect: (sessionKey: string) => void;
   onAddComputer: () => void;
 };
 
-export function Sidebar({ computers, selected, selectedKey, onSelect, onAddComputer }: SidebarProps) {
+export function Sidebar({ computers, selected, selectedKey, showStatus, onSelect, onAddComputer }: SidebarProps) {
   const theme = useTheme();
   const strings = useStrings();
   const sessions = useComputer(selected.computer, (state) => state.sessions);
@@ -43,7 +45,7 @@ export function Sidebar({ computers, selected, selectedKey, onSelect, onAddCompu
       {computers.map((item) => (
         <ComputerRow key={item.id} item={item} isSelected={item === selected} onRemove={remove} />
       ))}
-      <StatusBanner computer={selected.computer} />
+      {showStatus && <StatusBanner computer={selected.computer} />}
       <Text accessibilityRole="header" style={[styles.title, styles.sessions, { color: theme.text }]}>
         {strings.sessions}
       </Text>

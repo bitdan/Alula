@@ -61,6 +61,7 @@ export function Shell({ computers, selected, sessionKey, isForeground, onAddComp
           computers={computers}
           selected={selected}
           selectedKey={twoPane ? sessionKey : null}
+          showStatus={!twoPane || sessionKey === null}
           onSelect={select}
           onAddComputer={onAddComputer}
         />
