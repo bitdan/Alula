@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 
 use winc_config::Json;
 
-mod client;
+use crate::test_support as client;
+
 mod desk;
 mod examples;
 mod flow;

@@ -359,7 +359,10 @@ fn full_auto_turned_on_by_someone_else_is_left_alone() {
     let desk = with_talk(1);
     let (_, mut client) = desk.join(Access::FullAuto);
     // 电脑上本来就开着的，设备又切了一次：不算它开的。
-    desk.change(|fake| fake.session("s1").full_auto = true);
+    desk.change(|fake| {
+        let session = fake.session("s1");
+        (session.full_auto, session.mode) = (true, "auto".to_owned());
+    });
     client.ok("mode.set", FULL);
     // 设备开了以后，电脑上改回去又自己打开。
     client.ok("mode.set", r#"{"session":"s2","mode":"auto"}"#);
@@ -370,6 +373,23 @@ fn full_auto_turned_on_by_someone_else_is_left_alone() {
         server.revoke(&id).full_auto
     });
     assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn full_auto_picked_while_the_mode_was_unknown_is_taken_back() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.join(Access::FullAuto);
+    // 电脑还不知道现在的模式，按全自动标着；设备选的才算数。
+    desk.change(|fake| {
+        let session = fake.session("s1");
+        (session.full_auto, session.mode) = (true, String::new());
+    });
+    client.ok("mode.set", FULL);
+    let left = desk.run(|server, _| {
+        let id = server.devices()[0].id.clone();
+        server.revoke(&id).full_auto
+    });
+    assert_eq!(left, ["s1"]);
 }
 
 #[test]
@@ -538,6 +558,10 @@ fn answers_must_fit_the_card() {
             r#"{"answers":[{"options":[],"text":"丙"},{"options":[0]}]}"#,
         ),
         ("ask", r#"{"answers":[{"options":[0]},{"options":[]}]}"#),
+        (
+            "ask",
+            r#"{"answers":[{"options":[0]},{"options":[0],"text":"丙"}]}"#,
+        ),
     ] {
         assert_eq!(code(&check(card, answer)), "bad_request", "{card} {answer}");
     }

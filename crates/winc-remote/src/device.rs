@@ -79,8 +79,8 @@ pub struct Device {
 ///   以前配过对的设备就都连不上了，应当由用户决定重置。
 ///
 /// 凭据管理器（`CredWriteW`）也行，但一条最多 2560 字节，装不下设备列表。DPAPI 挡不住以同一个用户
-/// 运行的程序，这类程序本来就能控制 Alula。macOS 用钥匙串，Linux 用 Secret Service，没有时退回
-/// 权限为 `0600` 的文件。
+/// 运行的程序，这类程序本来就能控制 Alula。macOS 用钥匙串，Linux 用权限为 `0600` 的文件。`winc-app` 的
+/// `app/agent/phone/store.rs` 就是这样做的。
 pub trait Storage: Send + Sync {
     /// 读出私钥；从来没存过时返回 `None`。
     ///

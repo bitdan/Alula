@@ -33,5 +33,9 @@ zeroize = "1"
 # 公钥和一次性密码的 base64url（tungstenite 也用它）。
 data-encoding = "2"
 
+[features]
+# 测试用的加密客户端，给 winc-app 的测试用。
+test-support = []
+
 [lints]
 workspace = true

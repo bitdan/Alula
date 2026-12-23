@@ -1139,8 +1139,8 @@ impl Hub {
                     true => Access::FullAuto,
                     false => Access::Operate,
                 };
-                // 本来就是全自动的，不算它开的。
-                let already = full_auto && now.is_some_and(|s| s.full_auto);
+                // 已经选着这个模式的，不算它开的。只看 `full_auto` 不够：拿不准时也标成全自动。
+                let already = full_auto && now.is_some_and(|s| s.full_auto && s.mode == mode);
                 let raises = (!already).then_some(full_auto);
                 (Call::SetMode { session, mode }, need, raises)
             }

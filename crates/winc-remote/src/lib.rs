@@ -24,6 +24,8 @@ mod noise;
 mod pairing;
 mod server;
 mod session;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 mod write;
 
 pub use device::{Access, Device, Storage};
@@ -37,6 +39,8 @@ pub use session::{
     Card, CardFile, CardKind, Change, Mode, Permission, Question, QuestionOption, Queued, Remember,
     Session, State,
 };
+/// [`Storage::load_key`] 返回的私钥用它清零。
+pub use zeroize::Zeroizing;
 
 /// 支持的协议版本。
 pub const PROTOCOL: u32 = 1;

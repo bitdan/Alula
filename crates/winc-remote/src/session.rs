@@ -385,7 +385,7 @@ impl Question {
         let valid = (picked.iter()).all(|&at| at < self.options.len() && seen.insert(at));
         let wrote = !choice.text.trim().is_empty();
         valid
-            && (self.multi || picked.len() <= 1)
+            && (self.multi || picked.len() + usize::from(wrote) <= 1)
             && (!wrote || self.other || self.options.is_empty())
             && (wrote || !picked.is_empty())
     }
