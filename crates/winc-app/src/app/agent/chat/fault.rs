@@ -85,6 +85,8 @@ pub(in crate::app::agent) struct Faults {
     retries: u32,
     /// 这次启动以后收到过事件。
     alive: bool,
+    /// 这次启动以后读到过历史，或 Agent 答复过握手：要续的会话还在。
+    resumed: bool,
     /// 最近发出的问题。
     last: Option<Submission>,
     /// 正在进行的这一轮是压缩。
@@ -104,6 +106,10 @@ impl Session {
     pub(super) fn note_fault(&mut self, event: &Event) -> Option<Noted> {
         let cause = self.faults.cause.take();
         let alive = std::mem::replace(&mut self.faults.alive, true);
+        self.faults.resumed |= matches!(
+            event,
+            Event::History(_) | Event::Models(_) | Event::Commands(_)
+        );
         if !matches!(
             event,
             Event::Cause(_) | Event::Retrying(_) | Event::Quota(_) | Event::Context(_)
@@ -281,6 +287,7 @@ impl Session {
     pub(in crate::app::agent) fn fault_launched(&mut self) {
         self.close_fault();
         self.faults.alive = false;
+        self.faults.resumed = false;
         self.faults.retries = 0;
     }
 
@@ -525,7 +532,7 @@ impl Session {
                     t!("agent-fault-tip-open", agent = agent)
                 }
                 f if f.compacting => t!("agent-chat-compact-detail").into(),
-                _ if self.fault_restarts() && self.restart_id().is_none() => {
+                _ if self.fault_restarts() && !self.keeps_question() => {
                     t!("agent-fault-tip-unsure", agent = agent)
                 }
                 _ => t!("agent-fault-tip-continue").into(),
@@ -551,11 +558,21 @@ impl Session {
         self.chat.is_none() || sign_in
     }
 
+    /// 这次启动要续的会话还在，不是一启动就续不上。建立会话时就停下的（Codex、Antigravity）不算。
+    pub(super) fn resumed_once(&self) -> bool {
+        self.faults.resumed && !self.flow.failed
+    }
+
+    /// 重新启动后续上的会话里有上一个问题：没报过编号时，问题不一定进了要续的那段。
+    fn keeps_question(&self) -> bool {
+        self.session.is_some() && self.restart_id().is_some()
+    }
+
     /// 重试时先发哪一句，在重新启动之前决定：能接着原来的会话时是「继续」，返回真；否则把问题放回
     /// 待发，返回假。
-    fn prepare_retry(&mut self) -> bool {
+    pub(super) fn prepare_retry(&mut self) -> bool {
         let restarts = self.fault_restarts();
-        let continues = !restarts || self.restart_id().is_some();
+        let continues = !restarts || self.keeps_question();
         let Some(fault) = &mut self.faults.shown else {
             return false;
         };
