@@ -2,6 +2,8 @@
 //!
 //! 这里只在会话和约定之间翻译，不碰服务和窗口；服务由 `crate::winc::phone` 管。
 
+pub(crate) mod start;
+
 use std::borrow::Cow;
 use std::time::Instant;
 
@@ -73,6 +75,15 @@ impl Session {
         configured.into_iter().chain(modes).collect()
     }
 
+    /// 现在的权限模式在约定里的编号；不知道时为空。
+    fn phone_mode(&self) -> String {
+        match self.mode() {
+            Some(mode) => mode,
+            None if self.backend.supports(Capability::ConfiguredMode) => CONFIGURED.to_owned(),
+            None => String::new(),
+        }
+    }
+
     /// 哪台设备把它切到了全自动；已经不是全自动时为 `None`。
     pub(crate) fn raiser(&self) -> Option<&str> {
         self.raised_by.as_deref().filter(|_| self.runs_unasked())
@@ -94,6 +105,7 @@ impl Session {
     pub(crate) fn phone_view(&self, millis: &dyn Fn(Instant) -> u64) -> remote::Session {
         let place = (self.task.as_ref()).map_or(&self.dir, |task| &task.repo);
         let waiting = self.flow.waiting.iter();
+        let (model, effort) = self.phone_model();
         remote::Session {
             id: phone_id(self.id),
             record: (self.record_id()).map(|id| format!("{}:{id}", self.backend.key())),
@@ -111,13 +123,12 @@ impl Session {
             },
             since: (self.worker_started().or_else(|| self.turn_started())).map(millis),
             touched: self.touched.map_or(0, millis),
-            mode: match self.mode() {
-                Some(mode) => mode,
-                None if self.backend.supports(Capability::ConfiguredMode) => CONFIGURED.to_owned(),
-                None => String::new(),
-            },
+            mode: self.phone_mode(),
             full_auto: self.runs_unasked(),
             modes: self.phone_modes(),
+            model,
+            effort,
+            carry: self.phone_carry(),
             steer: self.can_steer(),
             queue: waiting
                 .map(|next| remote::Queued {

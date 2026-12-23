@@ -142,6 +142,9 @@ pub(super) fn session(id: &str) -> Session {
         mode: "default".to_owned(),
         full_auto: false,
         modes: vec![mode("default", false), mode("auto", true)],
+        model: "Opus".to_owned(),
+        effort: String::new(),
+        carry: vec!["codex".to_owned()],
         steer: true,
         queue: Vec::new(),
         held: false,
@@ -193,7 +196,24 @@ impl Fake {
 
     pub(super) fn handle(&mut self, server: &Server, request: Request) {
         let Request { key, call, .. } = request;
-        let id = call.session().to_owned();
+        let Some(id) = call.session().map(str::to_owned) else {
+            self.done.push(format!("{call:?}"));
+            let reply = match call {
+                Call::Start { start, sent } => {
+                    self.sessions.push(session("new"));
+                    let mut asked = entry(EntryKind::User, start.text);
+                    asked.sent = Some(sent.into());
+                    self.talk("new").push(asked);
+                    self.publish(server);
+                    Reply::Started("new".to_owned())
+                }
+                _ => Reply::StartOptions(StartOptions {
+                    agent: "claude".to_owned(),
+                    ..StartOptions::default()
+                }),
+            };
+            return server.reply(key, Ok(reply));
+        };
         if !self.sessions.iter().any(|s| s.id == id) {
             return server.reply(key, Err(Failure::new(Code::NotFound, "gone")));
         }
@@ -250,6 +270,15 @@ impl Fake {
                 session.mode.clone_from(&mode);
                 Ok(Reply::Mode(mode))
             }
+            Call::Options { .. } => Ok(Reply::Options(ModelOptions {
+                model: Some(self.session(&id).model.clone()),
+                ..ModelOptions::default()
+            })),
+            Call::SetModel { model, .. } => {
+                self.session(&id).model = model.unwrap_or_default();
+                Ok(Reply::Done)
+            }
+            Call::Carry { agent, .. } => Ok(Reply::Started(agent)),
             _ => Ok(Reply::Done),
         };
         server.reply(key, reply);

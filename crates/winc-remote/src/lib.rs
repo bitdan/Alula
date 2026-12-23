@@ -21,6 +21,7 @@ mod limits;
 mod message;
 mod mirror;
 mod noise;
+mod options;
 mod pairing;
 mod server;
 mod session;
@@ -33,6 +34,7 @@ pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
 pub use limits::DEFAULT_PORT;
 pub use message::{Answer, Choice, Code, Decision, Failure};
 pub use mirror::{Conversation, Entry, EntryKind, Format, Tool, ToolState};
+pub use options::{Agent, Effort, Model, ModelOptions, Project, Start, StartOptions};
 pub use pairing::PairingLink;
 pub use server::{Options, Server};
 pub use session::{

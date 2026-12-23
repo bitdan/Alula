@@ -82,6 +82,12 @@ pub struct Session {
     pub full_auto: bool,
     /// 能切换到的权限模式。
     pub modes: Vec<Mode>,
+    /// 现在的模型，显示用的名字；还不知道时为空。
+    pub model: String,
+    /// 现在的思考强度，显示用的名字；不能选或不知道时为空。
+    pub effort: String,
+    /// 现在能带着历史换到哪几家 Agent 继续。
+    pub carry: Vec<String>,
     /// 能在途中追加。
     pub steer: bool,
     /// 排队的消息。
@@ -466,13 +472,6 @@ pub(crate) struct Published {
 impl Published {
     /// `too_large_text` 是放不下的卡片上显示的说明。
     pub(crate) fn new(session: Session, version: u64, too_large_text: &str) -> Self {
-        let modes = session.modes.iter().map(|mode| {
-            Object::new()
-                .text("id", &mode.id)
-                .text("name", &mode.name)
-                .flag("full_auto", mode.full_auto)
-                .done()
-        });
         let head = Object::new()
             .text("id", &session.id)
             .maybe_text("record", session.record.as_deref())
@@ -485,7 +484,10 @@ impl Published {
             .number("touched", session.touched)
             .text("mode", &session.mode)
             .flag("full_auto", session.full_auto)
-            .list("modes", modes)
+            .list("modes", session.modes.iter().map(Mode::json))
+            .text("model", &session.model)
+            .text("effort", &session.effort)
+            .texts("carry", session.carry.iter().map(String::as_str))
             .texts("can", session.steer.then_some("steer"))
             .unfinished();
         let queue = (session.queue.iter().take(QUEUE_ITEMS))

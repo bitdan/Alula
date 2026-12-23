@@ -17,6 +17,7 @@ use crate::limits::*;
 use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
 use crate::mirror::{Batch, Conversation, Cursor, Mirror};
 use crate::noise::{Identity, PublicKey, random};
+use crate::options::{ModelOptions, Start, StartOptions};
 use crate::pairing::{Pairing, PairingLink};
 use crate::session::{Published, Session};
 use crate::write::Object;
@@ -93,6 +94,38 @@ pub enum Call {
         /// [`crate::Mode::id`]。
         mode: String,
     },
+    /// 能换成哪些模型。答复 [`Reply::Options`]。
+    Options {
+        /// 会话编号。
+        session: String,
+    },
+    /// 换模型或思考强度，至少有一个。
+    SetModel {
+        /// 会话编号。
+        session: String,
+        /// [`crate::Model::id`]，没核对过。
+        model: Option<String>,
+        /// [`crate::Effort::id`]，没核对过。
+        effort: Option<String>,
+    },
+    /// 新建对话时能选什么。答复 [`Reply::StartOptions`]。
+    StartOptions,
+    /// 新建对话并发出第一条消息。答复 [`Reply::Started`]。
+    ///
+    /// 里面的都没核对过，**权限也是**：结果是全自动时要看设备有没有 [`Access::FullAuto`]。
+    Start {
+        /// 要什么样的对话。
+        start: Start,
+        /// 原样填进由第一条消息产生的条目的 `sent`。
+        sent: String,
+    },
+    /// 带着历史换到另一家 Agent，另开一段。答复 [`Reply::Started`]。
+    Carry {
+        /// 会话编号。
+        session: String,
+        /// 换到哪家，已经核对过在 [`Session::carry`] 里。
+        agent: String,
+    },
     /// 用户在设备上看过这段会话了。
     Seen {
         /// 会话编号。
@@ -110,6 +143,11 @@ impl std::fmt::Debug for Call {
             Call::SendNext { .. } => "SendNext",
             Call::Answer { .. } => "Answer",
             Call::SetMode { .. } => "SetMode",
+            Call::Options { .. } => "Options",
+            Call::SetModel { .. } => "SetModel",
+            Call::StartOptions => "StartOptions",
+            Call::Start { .. } => "Start",
+            Call::Carry { .. } => "Carry",
             Call::Seen { .. } => "Seen",
         };
         f.debug_struct(name)
@@ -119,8 +157,8 @@ impl std::fmt::Debug for Call {
 }
 
 impl Call {
-    /// 是哪段会话的。
-    pub fn session(&self) -> &str {
+    /// 是哪段会话的；新建对话的不属于哪一段。
+    pub fn session(&self) -> Option<&str> {
         match self {
             Call::Load { session }
             | Call::Send { session, .. }
@@ -128,7 +166,11 @@ impl Call {
             | Call::SendNext { session }
             | Call::Answer { session, .. }
             | Call::SetMode { session, .. }
-            | Call::Seen { session } => session,
+            | Call::Options { session }
+            | Call::SetModel { session, .. }
+            | Call::Carry { session, .. }
+            | Call::Seen { session } => Some(session),
+            Call::StartOptions | Call::Start { .. } => None,
         }
     }
 }
@@ -155,6 +197,12 @@ pub enum Reply {
     Sent(Sent),
     /// 现在的权限模式。
     Mode(String),
+    /// 能换成哪些模型。
+    Options(ModelOptions),
+    /// 新建对话时能选什么。
+    StartOptions(StartOptions),
+    /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
+    Started(String),
 }
 
 impl Reply {
@@ -167,6 +215,9 @@ impl Reply {
             Reply::Sent(Sent::Held) => out.text("as", "held"),
             Reply::Sent(Sent::Steered) => out.text("as", "steered"),
             Reply::Mode(mode) => out.text("mode", mode),
+            Reply::Options(options) => return options.json(),
+            Reply::StartOptions(options) => return options.json(),
+            Reply::Started(session) => out.text("session", session),
         }
         .done()
     }
@@ -330,6 +381,8 @@ struct Pending {
 enum Want {
     /// 改变状态的请求：答复给记录里等着的连接。
     Recorded,
+    /// 只是问一下，不记结果。
+    Once(u64),
     /// 打开会话。
     Open(u64),
     /// 取全文：`gen` 和条目编号。
@@ -415,7 +468,7 @@ impl State {
         let reply = failure(&pending.id, why);
         match pending.want {
             Want::Open(conn) => self.send(conn, Note::Loaded(pending.id, Err(why.clone()))),
-            Want::Entry(conn, ..) => self.send(conn, Note::Reply(reply)),
+            Want::Once(conn) | Want::Entry(conn, ..) => self.send(conn, Note::Reply(reply)),
             Want::Recorded => {
                 self.finish(&pending.device, &pending.id, reply);
                 if let Some(history) = self.history.get_mut(&pending.device) {
@@ -479,6 +532,11 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn not_paired() -> Failure {
     Failure::new(Code::NotPaired, "unknown device")
+}
+
+fn needs(access: Access) -> Failure {
+    let what = format!("{} access required", access.name());
+    Failure::new(Code::Forbidden, what)
 }
 
 fn no_session() -> Failure {
@@ -823,7 +881,7 @@ impl Hub {
         let Some(pending) = state.pending.remove(&key.0) else {
             return;
         };
-        let session = pending.call.session().to_owned();
+        let session = pending.call.session().unwrap_or_default().to_owned();
         if !state.sessions.contains_key(&session) {
             return state.abandon(pending, &no_session());
         }
@@ -845,7 +903,7 @@ impl Hub {
                 };
                 state.send(*conn, Note::Reply(reply));
             }
-            Want::Recorded => {
+            Want::Recorded | Want::Once(_) => {
                 let why = Failure::new(Code::Failed, "wrong kind of reply");
                 state.abandon(pending, &why);
             }
@@ -859,6 +917,10 @@ impl Hub {
         let Some(pending) = state.pending.remove(&key.0) else {
             return;
         };
+        if let (Want::Once(conn), Ok(reply)) = (&pending.want, &result) {
+            let reply = success(&pending.id, &reply.json());
+            return state.send(*conn, Note::Reply(reply));
+        }
         let Want::Recorded = pending.want else {
             // 打开会话只能用 `show` 答复；这里是会话不在了之类。
             let why = result
@@ -997,6 +1059,18 @@ impl Hub {
                 state.watch(&session, conn);
                 (Call::Load { session }, Want::Open(conn), Access::Read)
             }
+            Op::Options { session } => {
+                if !state.sessions.contains_key(&session) {
+                    return refuse(&no_session());
+                }
+                (Call::Options { session }, Want::Once(conn), Access::Read)
+            }
+            Op::StartOptions => {
+                if access < Access::Operate {
+                    return refuse(&needs(Access::Operate));
+                }
+                (Call::StartOptions, Want::Once(conn), Access::Operate)
+            }
             Op::Entry {
                 session,
                 chain,
@@ -1085,6 +1159,23 @@ impl Hub {
                 };
                 (Call::SetMode { session, mode }, need)
             }
+            Op::SetModel {
+                session,
+                model,
+                effort,
+            } => {
+                let call = Call::SetModel {
+                    session,
+                    model,
+                    effort,
+                };
+                (call, Access::Operate)
+            }
+            Op::Start(start) => {
+                let sent = id.to_owned();
+                (Call::Start { start, sent }, Access::Operate)
+            }
+            Op::Carry { session, agent } => (Call::Carry { session, agent }, Access::Operate),
             Op::Mute { session, muted } => {
                 let published = state.sessions.get(&session).ok_or_else(no_session)?;
                 let name = published.mute_key().to_owned();
@@ -1103,18 +1194,23 @@ impl Hub {
         };
         // 先看权限：权限不够的设备试不出别的。
         if access < need {
-            let what = format!("{} access required", need.name());
-            return Err(Failure::new(Code::Forbidden, what));
+            return Err(needs(need));
         }
-        let published = (state.sessions.get(call.session())).ok_or_else(no_session)?;
-        match &call {
-            Call::Answer { card, answer, .. } => published.accepts(card, answer)?,
-            Call::SetMode { mode, .. }
-                if !published.session.modes.iter().any(|m| m.id == *mode) =>
-            {
-                return Err(Failure::new(Code::BadRequest, "unknown mode"));
+        if let Some(session) = call.session() {
+            let published = state.sessions.get(session).ok_or_else(no_session)?;
+            match &call {
+                Call::Answer { card, answer, .. } => published.accepts(card, answer)?,
+                Call::SetMode { mode, .. }
+                    if !published.session.modes.iter().any(|m| m.id == *mode) =>
+                {
+                    return Err(Failure::new(Code::BadRequest, "unknown mode"));
+                }
+                Call::Carry { agent, .. } if !published.session.carry.contains(agent) => {
+                    let what = "cannot continue with that agent now";
+                    return Err(Failure::new(Code::NotPossible, what));
+                }
+                _ => {}
             }
-            _ => {}
         }
         let history = state.history.entry(*key).or_default();
         history.start(id, conn, Instant::now());

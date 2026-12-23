@@ -150,12 +150,11 @@ fn read_session(json: &Json) -> Session {
         touched: number(json, "touched").unwrap(),
         mode: owned(json, "mode"),
         full_auto: flag(json, "full_auto"),
-        modes: (items(json, "modes").iter())
-            .map(|mode| Mode {
-                id: owned(mode, "id"),
-                name: owned(mode, "name"),
-                full_auto: flag(mode, "full_auto"),
-            })
+        modes: read_modes(json),
+        model: owned(json, "model"),
+        effort: owned(json, "effort"),
+        carry: (items(json, "carry").iter())
+            .filter_map(|agent| agent.as_str().map(str::to_owned))
             .collect(),
         steer: items(json, "can")
             .iter()
@@ -168,6 +167,56 @@ fn read_session(json: &Json) -> Session {
             .collect(),
         held: flag(json, "held"),
         cards: items(json, "cards").iter().map(read_card).collect(),
+    }
+}
+
+fn read_modes(json: &Json) -> Vec<Mode> {
+    (items(json, "modes").iter())
+        .map(|mode| Mode {
+            id: owned(mode, "id"),
+            name: owned(mode, "name"),
+            full_auto: flag(mode, "full_auto"),
+        })
+        .collect()
+}
+
+fn read_options(json: &Json) -> ModelOptions {
+    let effort = |json: &Json| Effort {
+        id: owned(json, "id"),
+        name: owned(json, "name"),
+    };
+    ModelOptions {
+        models: (items(json, "models").iter())
+            .map(|model| Model {
+                id: owned(model, "id"),
+                name: owned(model, "name"),
+                detail: owned(model, "detail"),
+                efforts: items(model, "efforts").iter().map(effort).collect(),
+            })
+            .collect(),
+        model: maybe(json, "model"),
+        effort: maybe(json, "effort"),
+    }
+}
+
+fn read_start(json: &Json) -> StartOptions {
+    StartOptions {
+        projects: (items(json, "projects").iter())
+            .map(|project| Project {
+                path: owned(project, "path"),
+                name: owned(project, "name"),
+            })
+            .collect(),
+        agents: (items(json, "agents").iter())
+            .map(|agent| Agent {
+                id: owned(agent, "id"),
+                missing: flag(agent, "missing"),
+                options: read_options(agent),
+                modes: read_modes(agent),
+                mode: owned(agent, "mode"),
+            })
+            .collect(),
+        agent: owned(json, "agent"),
     }
 }
 
@@ -257,6 +306,9 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"session.open"}"#,
         r#"{"t":"req","id":"1","op":"message.send","args":{"session":"s","text":" ","when":"now"}}"#,
         r#"{"t":"req","id":"1","op":"message.send","args":{"session":"s","text":"x","when":"soon"}}"#,
+        r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s","model":1}}"#,
+        r#"{"t":"req","id":"1","op":"session.start","args":{"project":"p","agent":"claude","text":" "}}"#,
     ] {
         assert!(matches!(request(bad), Some(Err(Code::BadRequest))), "{bad}");
     }
@@ -304,6 +356,13 @@ fn what_the_computer_writes_looks_like_the_examples() {
                 assert_eq!(written, without_cut(one));
                 sessions += 1;
             }
+        }
+        // 新建和换模型的选项。
+        if data.get("models").is_some() {
+            assert_eq!(json(&read_options(data).json()), *data);
+        }
+        if data.get("agents").is_some() {
+            assert_eq!(json(&read_start(data).json()), *data);
         }
         // 条目。
         let single = data.get("entry").into_iter();

@@ -1025,3 +1025,115 @@ fn a_device_hears_when_the_user_leaves_the_computer() {
     focus(&mut desk, false);
     assert_eq!(hears(&mut desk), Some(false));
 }
+
+fn model(id: &str, efforts: &[&str]) -> winc_agent::chat::ModelInfo {
+    winc_agent::chat::ModelInfo {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        description: String::new(),
+        efforts: efforts.iter().map(|e| (*e).to_owned()).collect(),
+        default_effort: efforts.first().map(|e| (*e).to_owned()),
+        is_default: id == "big",
+    }
+}
+
+/// 手机上换模型只改这一段，不改电脑上平时用的。
+#[test]
+fn a_phone_changes_the_model_of_one_session() {
+    for parked in [false, true] {
+        let records = Records::new();
+        let mut desk = Desk::new(parked, &[]);
+        desk.recorded();
+        desk.look(|s| s.models = vec![model("big", &["low", "high"]), model("small", &[])]);
+        let id = desk.session();
+        let (_, mut client, _) = desk.pair(Access::Operate);
+        let set = |rest: &str| format!(r#"{{"session":"{id}",{rest}}}"#);
+        desk.while_phone(|| {
+            let only = format!(r#"{{"session":"{id}"}}"#);
+            let options = client.ok("session.options", &only);
+            assert_eq!(list(&options, "models").len(), 2);
+            assert_eq!(text(&options, "model"), "big");
+            assert_eq!(text(&options, "effort"), "low");
+            client.ok("model.set", &set(r#""effort":"high""#));
+            let options = client.ok("session.options", &only);
+            assert_eq!(text(&options, "effort"), "high");
+            // 没有的模型，和这个模型没有的强度。
+            for bad in [
+                r#""model":"none""#,
+                r#""effort":"max""#,
+                r#""model":"small","effort":"high""#,
+            ] {
+                assert_eq!(client.err("model.set", &set(bad)), "bad_request", "{bad}");
+            }
+            client.ok("model.set", &set(r#""model":"small""#));
+            until(&mut client, &id, |s| {
+                text(s, "model").eq_ignore_ascii_case("small") && text(s, "effort").is_empty()
+            });
+        });
+        let settings = records.only().settings.unwrap();
+        assert_eq!(settings.model.as_deref(), Some("small"));
+        assert_eq!(saved::Saved::load().settings.len(), 0, "平时用的不变");
+        desk.draft_is_untouched();
+    }
+}
+
+/// 新建对话只能在列出的文件夹里，权限要够，没启动成时什么都不留下。
+#[test]
+fn a_phone_starts_sessions_only_where_and_how_it_may() {
+    let records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let folder = desk._dir.path().to_path_buf();
+    let mut other = records.only();
+    let elsewhere = tempfile::tempdir().unwrap();
+    other.session = "other".to_owned();
+    other.dir = elsewhere.path().to_string_lossy().into_owned();
+    let mut gone = other.clone();
+    gone.session = "gone".to_owned();
+    gone.dir += "-没有这个目录";
+    for record in [other, gone] {
+        saved::add_for_test(record);
+    }
+    let (_, mut client, _) = desk.pair(Access::Operate);
+    let quoted = |path: &Path| winc_config::Json::String(path.to_string_lossy().into()).compact();
+    let start = |project: &Path, rest: &str| {
+        let project = quoted(project);
+        format!(r#"{{"project":{project},"text":"新的问题",{rest}}}"#)
+    };
+    desk.while_phone(|| {
+        let options = client.ok("start.options", "{}");
+        let paths: Vec<&str> = (list(&options, "projects").iter())
+            .map(|p| text(p, "path"))
+            .collect();
+        let expected = [&folder, elsewhere.path()].map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(paths, expected, "开着的在前，没有了的不列");
+        let agents: Vec<&str> = (list(&options, "agents").iter())
+            .map(|a| text(a, "id"))
+            .collect();
+        assert_eq!(agents, ["claude", "codex", "antigravity"]);
+
+        let outside = tempfile::tempdir().unwrap();
+        let claude = r#""agent":"claude","mode":"default""#;
+        let refused = client.err("session.start", &start(outside.path(), claude));
+        assert_eq!(refused, "not_found");
+        for (rest, code) in [
+            (r#""agent":"other","mode":"default""#, "bad_request"),
+            (
+                r#""agent":"claude","mode":"bypassPermissions""#,
+                "forbidden",
+            ),
+            (r#""agent":"claude","mode":"没有的""#, "forbidden"),
+            (
+                r#""agent":"claude","mode":"default","model":"没有的""#,
+                "bad_request",
+            ),
+            // 测试里没有事件循环，启动不了。
+            (claude, "not_possible"),
+        ] {
+            let args = start(&folder, rest);
+            assert_eq!(client.err("session.start", &args), code, "{rest}");
+        }
+    });
+    assert_eq!(desk.hub(|hub| hub.parked().count()), 0, "什么都不留下");
+    desk.draft_is_untouched();
+}

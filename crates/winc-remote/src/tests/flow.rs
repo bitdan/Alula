@@ -580,3 +580,60 @@ fn devices_hear_whether_someone_is_at_the_computer() {
     desk.run(|server, _| server.set_present(true));
     assert_eq!(present(&client.event("present")), Some(true));
 }
+
+#[test]
+fn a_new_session_is_started_once_and_can_be_opened_right_away() {
+    let desk = Desk::new();
+    let (_, mut client) = desk.join(Access::Operate);
+    let options = client.ok("start.options", "{}");
+    assert_eq!(text(&options, "agent"), "claude");
+    let args = r#"{"project":"p","agent":"claude","text":"新的问题"}"#;
+    let id = client.id();
+    // 没收到答复时会用原来的编号重发：只建一段。
+    for _ in 0..2 {
+        client.send(&id, "session.start", args);
+        let reply = client.answer(&id).unwrap();
+        assert_eq!(text(reply.get("data").unwrap(), "session"), "new");
+    }
+    let open = client.ok("session.open", r#"{"session":"new"}"#);
+    assert_eq!(text(&items(&open, "entries")[0], "sent"), id);
+    let done = desk.done();
+    let started = done
+        .iter()
+        .filter(|call| call.starts_with("Start {"))
+        .count();
+    assert_eq!(started, 1, "{done:?}");
+    assert!(!done.concat().contains("新的问题"), "日志里没有内容");
+}
+
+#[test]
+fn models_and_agents_are_changed_only_with_enough_access() {
+    let desk = Desk::new();
+    desk.change(|app| app.sessions = vec![session("s1")]);
+    let (_, mut viewer) = desk.join(Access::Read);
+    let set = r#"{"session":"s1","model":"haiku"}"#;
+    let carry = r#"{"session":"s1","agent":"codex"}"#;
+    let start = r#"{"project":"p","agent":"claude","text":"x"}"#;
+    let options = viewer.ok("session.options", r#"{"session":"s1"}"#);
+    assert_eq!(text(&options, "model"), "Opus");
+    for (op, args) in [
+        ("model.set", set),
+        ("session.carry", carry),
+        ("session.start", start),
+        ("start.options", "{}"),
+    ] {
+        assert_eq!(viewer.err(op, args), "forbidden", "{op}");
+    }
+    let (_, mut client) = desk.join(Access::Operate);
+    client.ok("model.set", set);
+    let options = client.ok("session.options", r#"{"session":"s1"}"#);
+    assert_eq!(text(&options, "model"), "haiku");
+    assert_eq!(text(&client.ok("session.carry", carry), "session"), "codex");
+    // 会话说不能换过去的，不交给界面线程。
+    let other = r#"{"session":"s1","agent":"antigravity"}"#;
+    assert_eq!(client.err("session.carry", other), "not_possible");
+    for op in ["session.options", "session.carry", "model.set"] {
+        let gone = r#"{"session":"s9","agent":"codex","model":"x"}"#;
+        assert_eq!(client.err(op, gone), "not_found", "{op}");
+    }
+}

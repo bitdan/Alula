@@ -2,6 +2,7 @@ use winc_agent::chat::{Event, ToolAction, ToolOutcome, TurnUsage};
 use winc_remote::Conversation;
 
 use super::*;
+use crate::app::agent::chat::saved;
 
 fn session(backend: Backend) -> Session {
     Session {
@@ -190,4 +191,26 @@ fn whatever_the_phone_shows_changes_the_stamp() {
     let last = talk.entry(talk.len() - 1);
     assert!(last.took.is_some());
     assert_eq!(last.tokens, Some((10, 2)));
+}
+
+/// 换了 Agent 的新会话等启动时再续：先填上编号的话，Agent 在历史之前说的话会把历史挤掉。
+#[test]
+fn a_carried_session_takes_its_history_when_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("agent-chat.json")));
+    let mut from = session(Backend::Claude);
+    from.dir = dir.path().to_path_buf();
+    let carried = winc_agent::carry::Carried {
+        id: "new".into(),
+        path: dir.path().join("new.jsonl"),
+        command: "codex resume new".into(),
+    };
+    let next = from.carried_as(Backend::Codex, &carried, None);
+    assert_eq!(
+        (next.session.as_deref(), next.record_id()),
+        (None, Some("new"))
+    );
+    assert!(next.after_history.is_some());
+    assert_eq!(saved::load_saved()[0].session, "new", "没启动成也留着");
+    saved::use_file_for_test(None);
 }

@@ -42,6 +42,11 @@ pub(crate) enum Op {
     AnswerAll { card: Card, answers: Vec<Written> },
     /// 换权限模式；`None` 是按 Agent 自己的配置（只有 Codex 有）。
     Mode(Option<String>),
+    /// 换模型或思考强度，没有的不变；新模型不支持原来的强度时换回它的默认。
+    Model {
+        model: Option<String>,
+        effort: Option<String>,
+    },
     /// 设备（手机远程）换到全自动的模式：先记下是哪台设备开的，记不下就不换。
     Raise {
         mode: Option<String>,
@@ -276,6 +281,7 @@ impl Session {
                 self.reply_all(answers)
             }
             Op::Mode(mode) => self.choose_mode(mode, None, launcher),
+            Op::Model { model, effort } => self.choose_model(model, effort, launcher),
             Op::Raise { mode, device } => self.choose_mode(mode, Some(device), launcher),
         }
     }
@@ -438,6 +444,48 @@ impl Session {
             name: command.name.clone(),
             path: command.skill.clone()?,
         })
+    }
+
+    /// 换模型和思考强度。
+    fn choose_model(
+        &mut self,
+        model: Option<String>,
+        effort: Option<String>,
+        launcher: &Launcher,
+    ) -> Result<Done, Refused> {
+        if self.dynamic_options() {
+            let has = |choices: &[winc_agent::chat::Choice], value: &Option<String>| {
+                (value.as_ref()).is_none_or(|value| choices.iter().any(|c| c.value == *value))
+            };
+            let chat = self.chat.as_ref().ok_or(Refused::Unavailable)?;
+            if !has(&self.options.models, &model) || !has(&self.options.efforts, &effort) {
+                return Err(Refused::Invalid);
+            }
+            chat.configure(&Settings {
+                model,
+                effort,
+                ..Settings::default()
+            });
+            return Ok(Done::Applied);
+        }
+        let picked = match &model {
+            Some(id) => self.models.iter().find(|m| m.id == *id),
+            None => self.model_info(),
+        };
+        let efforts = picked.ok_or(Refused::Invalid)?.efforts.clone();
+        if (effort.as_ref()).is_some_and(|effort| !efforts.contains(effort)) {
+            return Err(Refused::Invalid);
+        }
+        let settings = self.settings.entry(self.backend).or_default();
+        if model.is_some() {
+            settings.model = model;
+        }
+        settings.effort = effort.or_else(|| settings.effort.take().filter(|e| efforts.contains(e)));
+        if let Some(chat) = &self.chat {
+            chat.configure(&self.settings());
+        }
+        self.save_choices(launcher.usual);
+        Ok(Done::Applied)
     }
 
     /// 换权限模式，`device` 是把它换到全自动的设备。

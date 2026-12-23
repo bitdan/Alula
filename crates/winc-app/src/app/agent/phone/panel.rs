@@ -102,7 +102,8 @@ impl App {
 
     /// 打开卡片；`pair` 时马上显示二维码。
     pub(crate) fn open_phone_panel(&mut self, pair: bool) {
-        let access = Access::default();
+        // 扫码配上的是自己的设备，和坐在电脑前一样什么都能做；要限制时在配对前改。
+        let access = Access::FullAuto;
         self.overlays.phone = Some(Panel {
             access,
             ..Panel::default()

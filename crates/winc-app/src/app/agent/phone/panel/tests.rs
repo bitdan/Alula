@@ -95,27 +95,23 @@ fn the_card_fits_wide_and_narrow_windows_in_both_themes() {
 }
 
 #[test]
-fn full_auto_is_never_the_default_and_a_new_code_follows_the_choice() {
+fn a_new_device_may_do_everything_and_a_new_code_follows_the_choice() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = blank_app(false);
     staged(&mut app, dir.path(), true);
     app.open_phone_panel(true);
     let actions = |app: &App| app.link.shared.agents.borrow_mut().take_actions();
     let pair = |access| TaskAction::Phone(PhoneAction::Pair(access));
-    assert_eq!(actions(&app), [pair(Access::Operate)]);
-    app.press_phone(PhoneHit::PairAccess(Access::FullAuto));
-    assert_eq!(
-        actions(&app),
-        [pair(Access::FullAuto)],
-        "旧的二维码不能再用"
-    );
-    app.press_phone(PhoneHit::PairAccess(Access::FullAuto));
+    assert_eq!(actions(&app), [pair(Access::FullAuto)]);
+    app.press_phone(PhoneHit::PairAccess(Access::Operate));
+    assert_eq!(actions(&app), [pair(Access::Operate)], "旧的二维码不能再用");
+    app.press_phone(PhoneHit::PairAccess(Access::Operate));
     assert_eq!(actions(&app), []);
     app.phone_panel_key(&Key::Named(NamedKey::Escape));
     assert_eq!(actions(&app), [TaskAction::Phone(PhoneAction::StopPairing)]);
     // 再打开时又是默认的。
     app.open_phone_panel(true);
-    assert_eq!(actions(&app), [pair(Access::Operate)]);
+    assert_eq!(actions(&app), [pair(Access::FullAuto)]);
 }
 
 #[test]

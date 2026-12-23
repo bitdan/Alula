@@ -4,6 +4,7 @@ use winc_config::Json;
 
 use crate::device::decode;
 use crate::limits::{ID_LEN, SECRET_LEN};
+use crate::options::Start;
 use crate::write::Object;
 
 /// 错误码。
@@ -228,6 +229,20 @@ pub(crate) enum Op {
         session: String,
         mode: String,
     },
+    Options {
+        session: String,
+    },
+    SetModel {
+        session: String,
+        model: Option<String>,
+        effort: Option<String>,
+    },
+    StartOptions,
+    Start(Start),
+    Carry {
+        session: String,
+        agent: String,
+    },
     Seen {
         session: String,
     },
@@ -277,6 +292,14 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             .ok_or_else(|| bad(&format!("missing {key}")))
     };
     let session = || text("session");
+    let maybe = |key: &str| match args.get(key) {
+        None | Some(Json::Null) => Ok(None),
+        Some(_) => text(key).map(Some),
+    };
+    let words = || match text("text")? {
+        text if text.trim().is_empty() => Err(bad("empty text")),
+        text => Ok(text),
+    };
     Ok(match op {
         "pair" => Op::Pair {
             secret: decode(&text("secret")?),
@@ -312,10 +335,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         },
         "message.send" => Op::Send {
             session: session()?,
-            text: match text("text")? {
-                text if text.trim().is_empty() => return Err(bad("empty text")),
-                text => text,
-            },
+            text: words()?,
             now: match text("when")?.as_str() {
                 "queue" => false,
                 "now" => true,
@@ -336,6 +356,30 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "mode.set" => Op::SetMode {
             session: session()?,
             mode: text("mode")?,
+        },
+        "session.options" => Op::Options {
+            session: session()?,
+        },
+        "model.set" => match (maybe("model")?, maybe("effort")?) {
+            (None, None) => return Err(bad("missing model")),
+            (model, effort) => Op::SetModel {
+                session: session()?,
+                model,
+                effort,
+            },
+        },
+        "start.options" => Op::StartOptions,
+        "session.start" => Op::Start(Start {
+            project: text("project")?,
+            agent: text("agent")?,
+            model: maybe("model")?,
+            effort: maybe("effort")?,
+            mode: maybe("mode")?,
+            text: words()?,
+        }),
+        "session.carry" => Op::Carry {
+            session: session()?,
+            agent: text("agent")?,
         },
         "session.seen" => Op::Seen {
             session: session()?,

@@ -3,6 +3,8 @@
 //!
 //! 服务的线程不碰会话：它只发一个事件叫醒界面线程（[`AgentEvent::Phone`]），请求在这里取、在这里答。
 
+mod start;
+
 use std::io::{self, ErrorKind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -329,7 +331,7 @@ impl Winc {
 
     /// `call` 是对一段只有记录的会话的：先停放起来；要看它时启动 Agent，由它送来以前的对话。
     fn open_record(&mut self, call: &Call) {
-        let Some(id) = session_id(call.session()) else {
+        let Some(id) = call.session().and_then(session_id) else {
             return;
         };
         let open: Vec<_> = (self.windows.iter())
@@ -373,8 +375,16 @@ impl Winc {
         device: &str,
         full_auto: impl Fn() -> bool,
     ) -> Result<Reply, Failure> {
-        let id = call.session().to_owned();
+        let id = call.session().unwrap_or_default().to_owned();
         let (op, mode) = match call {
+            Call::StartOptions => return Ok(self.phone_start_options()),
+            Call::Start { start, sent } => return self.phone_start(start, sent, device, full_auto),
+            Call::Carry { agent, .. } => return self.phone_carry(&id, &agent),
+            Call::Options { .. } => {
+                let options = self.with_phone_session(&id, |s| s.phone_options())?;
+                return Ok(Reply::Options(options));
+            }
+            Call::SetModel { model, effort, .. } => (Op::Model { model, effort }, None),
             Call::Load { .. } => return Err(Failure::new(Code::Failed, "not an operation")),
             Call::Seen { .. } => {
                 self.with_phone_session(&id, Session::seen_on_phone)?;
