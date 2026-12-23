@@ -70,6 +70,12 @@ pub enum Call {
         /// 会话编号。
         session: String,
     },
+    /// 放行停着的队列（[`Session::held`]）。没有停着的消息时答复 [`Code::NotPossible`]：以处理时
+    /// 的样子为准，可能刚在电脑上或别的设备上放行过。
+    Resume {
+        /// 会话编号。
+        session: String,
+    },
     /// 答复卡片。处理前要再看一眼卡片还在不在：可能刚在电脑上或别的设备上答过，那时答复
     /// [`Code::AlreadyHandled`]。
     Answer {
@@ -101,6 +107,7 @@ impl std::fmt::Debug for Call {
             Call::Load { .. } => "Load",
             Call::Send { .. } => "Send",
             Call::Stop { .. } => "Stop",
+            Call::Resume { .. } => "Resume",
             Call::Answer { .. } => "Answer",
             Call::SetMode { .. } => "SetMode",
             Call::Seen { .. } => "Seen",
@@ -118,6 +125,7 @@ impl Call {
             Call::Load { session }
             | Call::Send { session, .. }
             | Call::Stop { session }
+            | Call::Resume { session }
             | Call::Answer { session, .. }
             | Call::SetMode { session, .. }
             | Call::Seen { session } => session,
@@ -132,6 +140,8 @@ pub enum Sent {
     Sent,
     /// 排队了。
     Queued,
+    /// 排进了队伍，但队伍停着，要放行才会发。
+    Held,
     /// 追加到这一轮了。
     Steered,
 }
@@ -154,6 +164,7 @@ impl Reply {
             Reply::Done => out,
             Reply::Sent(Sent::Sent) => out.text("as", "sent"),
             Reply::Sent(Sent::Queued) => out.text("as", "queued"),
+            Reply::Sent(Sent::Held) => out.text("as", "held"),
             Reply::Sent(Sent::Steered) => out.text("as", "steered"),
             Reply::Mode(mode) => out.text("mode", mode),
         }
@@ -1106,6 +1117,7 @@ impl Hub {
                 (call, Access::Operate, None)
             }
             Op::Stop { session } => (Call::Stop { session }, Access::Operate, None),
+            Op::Resume { session } => (Call::Resume { session }, Access::Operate, None),
             Op::Seen { session } => (Call::Seen { session }, Access::Read, None),
             Op::Answer {
                 session,

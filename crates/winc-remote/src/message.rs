@@ -213,6 +213,9 @@ pub(crate) enum Op {
     Stop {
         session: String,
     },
+    Resume {
+        session: String,
+    },
     Answer {
         session: String,
         card: String,
@@ -315,6 +318,9 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             },
         },
         "turn.stop" => Op::Stop {
+            session: session()?,
+        },
+        "queue.resume" => Op::Resume {
             session: session()?,
         },
         "card.answer" => Op::Answer {

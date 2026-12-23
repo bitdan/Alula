@@ -172,6 +172,45 @@ fn the_same_id_runs_once() {
 }
 
 #[test]
+fn a_held_queue_waits_until_it_is_resumed_once() {
+    let desk = with_talk(0);
+    desk.change(|fake| {
+        let one = fake.session("s1");
+        one.held = true;
+        one.queue = vec![Queued {
+            text: "先排的".to_owned(),
+            sent: None,
+        }];
+    });
+    let (_, mut client) = desk.pair(Access::Operate);
+    let hello = client.hello();
+    let held = |one: &Json| one.get("held").and_then(Json::as_bool);
+    assert_eq!(held(&items(&hello, "sessions")[0]), Some(true));
+    assert_eq!(held(&items(&hello, "sessions")[1]), Some(false));
+
+    let sent = client.ok("message.send", SEND);
+    assert_eq!(text(&sent, "as"), "held");
+    let changed = client.event("sessions");
+    assert_eq!(items(&items(&changed, "changed")[0], "queue").len(), 2);
+
+    // 同一个编号重发，只放行一次，答复也一样。
+    const RESUME: &str = r#"{"session":"s1"}"#;
+    client.send("go", "queue.resume", RESUME);
+    let first = client.answer("go").unwrap();
+    assert_eq!(first.get("ok"), Some(&Json::Bool(true)));
+    client.send("go", "queue.resume", RESUME);
+    assert_eq!(client.answer("go").unwrap(), first);
+    let changed = client.event("sessions");
+    let one = &items(&changed, "changed")[0];
+    assert_eq!(held(one), Some(false));
+    assert!(items(one, "queue").is_empty());
+    assert_eq!(desk.run(|_, fake| fake.talk("s1").len()), 2);
+
+    // 新的请求：已经没有停着的了。
+    assert_eq!(client.err("queue.resume", RESUME), "not_possible");
+}
+
+#[test]
 fn two_devices_answer_one_card() {
     let desk = with_talk(1);
     desk.change(|fake| fake.session("s1").cards = vec![command_card("c1", "cargo test")]);
@@ -289,6 +328,7 @@ fn access_decides_what_a_device_can_do() {
     for (op, args) in [
         ("message.send", SEND),
         ("turn.stop", r#"{"session":"s1"}"#),
+        ("queue.resume", r#"{"session":"s1"}"#),
         ("card.answer", ALLOW),
         ("mode.set", r#"{"session":"s1","mode":"default"}"#),
         ("mode.set", FULL),

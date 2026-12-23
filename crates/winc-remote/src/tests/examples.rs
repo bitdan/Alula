@@ -166,6 +166,7 @@ fn read_session(json: &Json) -> Session {
                 sent: maybe(queued, "sent"),
             })
             .collect(),
+        held: flag(json, "held"),
         cards: items(json, "cards").iter().map(read_card).collect(),
     }
 }

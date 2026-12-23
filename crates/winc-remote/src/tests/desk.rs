@@ -144,6 +144,7 @@ pub(super) fn session(id: &str) -> Session {
         modes: vec![mode("default", false), mode("auto", true)],
         steer: true,
         queue: Vec::new(),
+        held: false,
         cards: Vec::new(),
     }
 }
@@ -201,6 +202,27 @@ impl Fake {
         }
         self.done.push(format!("{call:?}"));
         let reply = match call {
+            Call::Send {
+                text, now, sent, ..
+            } if self.session(&id).held && !now => {
+                let sent = Some(sent);
+                self.session(&id).queue.push(Queued { text, sent });
+                Ok(Reply::Sent(Sent::Held))
+            }
+            Call::Resume { .. } => {
+                let session = self.session(&id);
+                match std::mem::take(&mut session.held) {
+                    true => {
+                        for queued in std::mem::take(&mut session.queue) {
+                            let mut asked = entry(EntryKind::User, queued.text);
+                            asked.sent = queued.sent.map(Into::into);
+                            self.talk(&id).push(asked);
+                        }
+                        Ok(Reply::Done)
+                    }
+                    false => Err(Failure::new(Code::NotPossible, "queue is not held")),
+                }
+            }
             Call::Send {
                 text, now, sent, ..
             } => {

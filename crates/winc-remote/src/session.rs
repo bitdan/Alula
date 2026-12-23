@@ -86,6 +86,8 @@ pub struct Session {
     pub steer: bool,
     /// 排队的消息。
     pub queue: Vec<Queued>,
+    /// `queue` 里的消息停着，要用户放行（见 [`crate::Call::Resume`]）才会发；没有排队的消息时为假。
+    pub held: bool,
     /// 等着答复的卡片。
     pub cards: Vec<Card>,
 }
@@ -529,6 +531,7 @@ impl Published {
         let most = if whole { usize::MAX } else { 0 };
         Object::resume(self.head.clone())
             .list("queue", self.queue.iter().take(most))
+            .flag("held", self.session.held)
             .list("cards", self.cards.iter().take(most))
             .flag("muted", muted)
             .done()
