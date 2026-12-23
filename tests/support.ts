@@ -19,6 +19,10 @@ export class FakeNetwork {
     randomBytes: random,
     createId: randomUUID,
     openSocket: (url, events) => this.open(url, events),
+    after: (delay, run) => {
+      const timer = setTimeout(run, delay);
+      return () => clearTimeout(timer);
+    },
   };
 
   private open(url: string, events: SocketEvents) {

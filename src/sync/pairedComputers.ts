@@ -17,7 +17,18 @@ export type PairedState = {
   selectedId: string | null;
   /** The session last looked at, by computer. */
   lastSessions: Readonly<Record<string, string>>;
+  /** Counts the sessions opened from a notification, which must come to the front. */
+  opened: number;
+  settings: Settings;
 };
+
+export type Settings = {
+  /** Stay connected in the background, to notify. */
+  staysConnected: boolean;
+  notifiesDone: boolean;
+};
+
+const DEFAULT_SETTINGS: Settings = { staysConnected: true, notifiesDone: true };
 
 export type PairedOptions = {
   tools: ConnectionTools;
@@ -31,11 +42,12 @@ export type PairedOptions = {
 
 /** The computers this device is paired with. Lives as long as the app. */
 export class PairedComputers {
-  private state: PairedState = { isReady: false, computers: [], selectedId: null, lastSessions: {} };
+  private state: PairedState = { isReady: false, computers: [], selectedId: null, lastSessions: {}, opened: 0, settings: DEFAULT_SETTINGS };
   private readonly listeners = new Set<() => void>();
   private vault: Vault | null = null;
   private device: KeyPair | null = null;
   private isForeground = true;
+  private isKeptAlive = false;
   private hasNetwork = true;
 
   constructor(private readonly options: PairedOptions) {}
@@ -51,10 +63,10 @@ export class PairedComputers {
   async load(): Promise<void> {
     this.device = await this.options.loadDevice();
     this.vault = await this.options.openVault(null);
-    const saved = (await this.vault.get('computers')) as (Omit<PairedState, 'computers' | 'isReady'> & { computers: SavedComputer[] }) | null;
+    const saved = (await this.vault.get('computers')) as (Partial<Omit<PairedState, 'computers' | 'isReady'>> & { computers: SavedComputer[] }) | null;
     const computers = await Promise.all((saved?.computers ?? []).map((computer) => this.create(computer)));
     await Promise.all(computers.map(({ computer }) => computer.restore()));
-    this.update({ isReady: true, computers, selectedId: saved?.selectedId ?? null, lastSessions: saved?.lastSessions ?? {} });
+    this.update({ isReady: true, computers, selectedId: saved?.selectedId ?? null, lastSessions: saved?.lastSessions ?? {}, settings: { ...DEFAULT_SETTINGS, ...saved?.settings } });
     for (const { computer } of computers) computer.start();
   }
 
@@ -97,9 +109,23 @@ export class PairedComputers {
     void this.save();
   }
 
-  setForeground(isForeground: boolean): void {
+  /** From a notification. The session may be gone by now; its computer is shown all the same. */
+  openSession(id: string, sessionKey: string): void {
+    if (!this.state.computers.some((candidate) => candidate.id === id)) return;
+    const lastSessions = { ...this.state.lastSessions, [id]: sessionKey };
+    this.update({ selectedId: id, lastSessions, opened: this.state.opened + 1 });
+    void this.save();
+  }
+
+  changeSettings(change: Partial<Settings>): void {
+    this.update({ settings: { ...this.state.settings, ...change } });
+    void this.save();
+  }
+
+  setForeground(isForeground: boolean, keepAlive = false): void {
     this.isForeground = isForeground;
-    for (const { computer } of this.state.computers) computer.setForeground(isForeground);
+    this.isKeptAlive = keepAlive;
+    for (const { computer } of this.state.computers) computer.setForeground(isForeground, keepAlive);
   }
 
   setNetwork(hasNetwork: boolean): void {
@@ -124,15 +150,15 @@ export class PairedComputers {
         void this.forget(saved.id);
       },
     });
-    computer.setForeground(this.isForeground);
+    computer.setForeground(this.isForeground, this.isKeptAlive);
     computer.setNetwork(this.hasNetwork);
     return { ...saved, computer };
   }
 
   private async save(): Promise<void> {
-    const { computers, selectedId, lastSessions } = this.state;
+    const { computers, selectedId, lastSessions, settings } = this.state;
     const saved = computers.map(({ id, addresses, computer }): SavedComputer => ({ id, addresses, name: computer.getState().name }));
-    await this.vault?.set('computers', { computers: saved, selectedId, lastSessions }).catch(() => undefined);
+    await this.vault?.set('computers', { computers: saved, selectedId, lastSessions, settings }).catch(() => undefined);
   }
 
   private update(change: Partial<PairedState>): void {

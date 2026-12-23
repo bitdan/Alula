@@ -31,6 +31,8 @@ export type ComputerState = {
   status: LinkStatus;
   name: string;
   access: Access;
+  /** Someone is using Alula on the computer, so this device need not call for attention. */
+  isPresent: boolean;
   sessions: readonly LocalSession[];
   conversations: ReadonlyMap<string, ConversationView>;
   outbox: readonly OutgoingMessage[];
@@ -89,6 +91,7 @@ export class Computer {
       status: 'connecting',
       name: options.name,
       access: 'read',
+      isPresent: false,
       sessions: [],
       conversations: new Map(),
       outbox: [],
@@ -146,7 +149,7 @@ export class Computer {
   }
 
   retryNow = (): void => this.link.retryNow();
-  setForeground = (isForeground: boolean): void => this.link.setForeground(isForeground);
+  setForeground = (isForeground: boolean, keepAlive = false): void => this.link.setForeground(isForeground, keepAlive);
   setNetwork = (hasNetwork: boolean): void => this.link.setNetwork(hasNetwork);
 
   // --- Conversations
@@ -302,6 +305,7 @@ export class Computer {
     this.update({
       status: 'online',
       access: hello.access,
+      isPresent: hello.present,
       name: hello.computer.name || this.state.name,
       sessions: [...sessions, ...this.withUnsent(left)],
       conversations,
@@ -330,6 +334,9 @@ export class Computer {
         else if (this.view(key).state === 'current') void this.requestOpen(key);
         break;
       }
+      case 'present':
+        this.update({ isPresent: message.present });
+        break;
       case 'access':
         this.update({ access: message.access });
         this.saveSoon('computer');

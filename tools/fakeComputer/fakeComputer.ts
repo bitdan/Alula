@@ -90,12 +90,14 @@ export class FakeComputer {
   secret: string;
   isSecretUsed = false;
   isPaused = false;
+  isPresent = false;
   epoch = 'epoch-1';
   sessions: FakeSession[] = [];
   readonly devices = new Map<string, Device>();
   readonly connections = new Set<Connection>();
   /** Every state-changing request that was really carried out, for counting. */
   readonly executed: Request[] = [];
+  readonly pings: Record<string, unknown>[] = [];
   /** Requests whose answer gets lost together with the connection. */
   readonly loseAnswerTo = new Set<string>();
   minProtocol = 1;
@@ -224,6 +226,11 @@ export class FakeComputer {
     this.broadcast({ t: 'event', event: 'access', data: { access } });
   }
 
+  setPresent(present: boolean): void {
+    this.isPresent = present;
+    this.broadcast({ t: 'event', event: 'present', data: { present } });
+  }
+
   revoke({ sayGoodbye = true } = {}): void {
     this.devices.clear();
     this.goodbye(sayGoodbye ? 'revoked' : null);
@@ -326,12 +333,16 @@ export class FakeComputer {
       epoch: this.epoch,
       access: connection.device?.access,
       computer: { name: 'FAKE-PC', version: '0.0.0', platform: 'windows' },
+      present: this.isPresent,
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
 
   private carryOut(connection: Connection, device: Device, request: Request, args: Record<string, unknown>): Outcome {
-    if (request.op === 'ping') return done();
+    if (request.op === 'ping') {
+      this.pings.push(args);
+      return done();
+    }
     const session = this.sessions.find((candidate) => candidate.id === args.session);
     const operating = ['message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');

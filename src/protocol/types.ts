@@ -101,6 +101,8 @@ export type Hello = {
   epoch: string;
   access: Access;
   computer: { name: string; version: string; platform: string };
+  /** Someone is using Alula on the computer. */
+  present: boolean;
   sessions: readonly Session[];
 };
 
@@ -127,6 +129,7 @@ export type ComputerMessage =
   | { type: 'sessions'; changed: readonly Session[]; removed: readonly string[] }
   | { type: 'entries'; session: string; update: EntriesUpdate }
   | { type: 'access'; access: Access }
+  | { type: 'present'; present: boolean }
   | { type: 'bye'; reason: ByeReason | null }
   | { type: 'unknown' };
 

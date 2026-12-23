@@ -4,6 +4,7 @@ import { AppState, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useStrings } from '../i18n/strings';
+import { openFromNotification, startNotifications } from '../platform/notifications';
 import { paired } from '../platform/paired';
 import { Button } from './Button';
 import { PairScreen } from './PairScreen';
@@ -15,14 +16,15 @@ import { usePaired } from './useComputer';
 export function Root() {
   const theme = useTheme();
   const strings = useStrings();
-  const { isReady, computers, selectedId, lastSessions } = usePaired();
+  const { isReady, computers, selectedId, lastSessions, opened } = usePaired();
   const [loadFailed, setLoadFailed] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const isForeground = useForeground();
   useNetwork();
+  useEffect(startNotifications, []);
 
   useEffect(() => {
-    if (!isReady && !loadFailed) paired.load().catch(() => setLoadFailed(true));
+    if (!isReady && !loadFailed) paired.load().then(openFromNotification, () => setLoadFailed(true));
   }, [isReady, loadFailed]);
 
   const selected = computers.find((item) => item.id === selectedId) ?? computers[0];
@@ -33,6 +35,7 @@ export function Root() {
           computers={computers}
           selected={selected}
           sessionKey={lastSessions[selected.id] ?? null}
+          opened={opened}
           isForeground={isForeground}
           onAddComputer={() => setIsAdding(true)}
         />
@@ -60,13 +63,11 @@ export function Root() {
 function useForeground(): boolean {
   const [isForeground, setIsForeground] = useState(AppState.currentState !== 'background');
   useEffect(() => {
-    // "inactive" is only passing on iOS: a notification shade, or the Face ID prompt.
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'inactive') setIsForeground(state === 'active');
     });
     return () => subscription.remove();
   }, []);
-  useEffect(() => paired.setForeground(isForeground), [isForeground]);
   return isForeground;
 }
 

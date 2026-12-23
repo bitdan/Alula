@@ -6,6 +6,7 @@ import type { LocalSession } from '../sync/computer';
 import type { PairedComputer } from '../sync/pairedComputers';
 import { Button } from './Button';
 import { sortSessions } from './model';
+import { NotificationSettings } from './NotificationSettings';
 import { StatusBanner } from './StatusBanner';
 import { useTheme } from './theme';
 import { useComputer } from './useComputer';
@@ -53,6 +54,7 @@ export function Sidebar({ computers, selected, selectedKey, showStatus, onSelect
       {sortSessions(sessions).map((session) => (
         <SessionRow key={session.key} session={session} isSelected={session.key === selectedKey} onPress={() => onSelect(session.key)} />
       ))}
+      <NotificationSettings />
     </ScrollView>
   );
 }

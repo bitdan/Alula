@@ -43,7 +43,12 @@ const RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
 const FAILURES_UNTIL_UNREACHABLE = 3;
 const PING_INTERVAL_MS = 15000;
 const PING_TIMEOUT_MS = 5000;
-const FOREGROUND_PING_TIMEOUT_MS = 2000;
+/** Relayed connections were seen to take 1.5 s for an answer. */
+const FOREGROUND_PING_TIMEOUT_MS = 5000;
+/** In the background the device sleeps most of the time, and being woken costs battery. */
+const BACKGROUND_PING_INTERVAL_MS = 300000;
+const BACKGROUND_PING_TIMEOUT_MS = 30000;
+const BACKGROUND_RETRY_DELAYS_MS = [...RETRY_DELAYS_MS, 30000, 60000, 300000];
 /** A connection that broke sooner than this counts as a failure, so it cannot cause a tight loop. */
 const STABLE_AFTER_MS = 5000;
 
@@ -53,13 +58,15 @@ export class Link {
   private channel: Channel | null = null;
   private attempt: { cancel: () => void } | null = null;
   private waiting = new Map<string, { resolve: (reply: Reply) => void; reject: (error: Error) => void }>();
-  private retryTimer: ReturnType<typeof setTimeout> | undefined;
-  private pingTimer: ReturnType<typeof setTimeout> | undefined;
-  private pingDeadline: { timer: ReturnType<typeof setTimeout>; timeout: number } | null = null;
+  private stopRetryTimer: (() => void) | undefined;
+  private stopPingTimer: (() => void) | undefined;
+  private pingDeadline: { stop: () => void; timeout: number } | null = null;
   private failures = 0;
   private onlineSince = 0;
   private isStarted = false;
   private isForeground = true;
+  /** Stays connected in the background. */
+  private isKeptAlive = false;
   private hasNetwork = true;
 
   constructor(private readonly options: LinkOptions) {}
@@ -84,12 +91,17 @@ export class Link {
     this.connect();
   }
 
-  setForeground(isForeground: boolean): void {
-    if (this.isForeground === isForeground) return;
+  /** `keepAlive`: the system lets the app go on in the background, so the connection is kept up. */
+  setForeground(isForeground: boolean, keepAlive = false): void {
+    const isKeptAlive = !isForeground && keepAlive;
+    if (this.isForeground === isForeground && this.isKeptAlive === isKeptAlive) return;
     this.isForeground = isForeground;
-    clearTimeout(this.pingTimer);
+    this.isKeptAlive = isKeptAlive;
+    this.stopPingTimer?.();
     if (!isForeground) {
       this.clearPingDeadline();
+      // Tells the computer at once: it would soon give up on a device that has gone quiet.
+      if (isKeptAlive && this.status === 'online') this.ping(BACKGROUND_PING_TIMEOUT_MS);
       return;
     }
     if (this.status === 'online') this.ping(FOREGROUND_PING_TIMEOUT_MS);
@@ -124,7 +136,7 @@ export class Link {
   }
 
   private connect(): void {
-    clearTimeout(this.retryTimer);
+    this.stopRetryTimer?.();
     const { addresses, computerKey, device, tools } = this.options;
     const attempt = raceChannels(addresses, computerKey, device, tools);
     this.attempt = attempt;
@@ -161,7 +173,8 @@ export class Link {
           return;
         }
         this.onlineSince = Date.now();
-        this.schedulePing();
+        if (this.isKeptAlive) this.ping(BACKGROUND_PING_TIMEOUT_MS);
+        else this.schedulePing();
         this.options.onOnline(decodeHello(reply.data));
         this.setStatus('online');
       },
@@ -215,21 +228,22 @@ export class Link {
 
   private failed(): void {
     if (!this.isStarted) return;
-    const delay = RETRY_DELAYS_MS[Math.min(this.failures, RETRY_DELAYS_MS.length - 1)];
+    const delays = this.isKeptAlive ? BACKGROUND_RETRY_DELAYS_MS : RETRY_DELAYS_MS;
+    const delay = delays[Math.min(this.failures, delays.length - 1)] ?? 0;
     this.failures += 1;
     if (this.status !== 'quit' && this.status !== 'disabled') {
       if (!this.hasNetwork) this.setStatus('no_network');
       else if (this.failures >= FAILURES_UNTIL_UNREACHABLE) this.setStatus('unreachable');
       else if (this.status === 'online') this.setStatus('reconnecting');
     }
-    clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => this.connect(), delay);
+    this.stopRetryTimer?.();
+    this.stopRetryTimer = this.options.tools.after(delay, () => this.connect());
   }
 
   /** Drops whatever is open or being opened, without deciding what happens next. */
   private disconnect(): void {
-    clearTimeout(this.retryTimer);
-    clearTimeout(this.pingTimer);
+    this.stopRetryTimer?.();
+    this.stopPingTimer?.();
     this.clearPingDeadline();
     const { attempt, channel, waiting } = this;
     this.attempt = null;
@@ -242,14 +256,16 @@ export class Link {
   }
 
   private schedulePing(): void {
-    clearTimeout(this.pingTimer);
-    if (this.isForeground) this.pingTimer = setTimeout(() => this.ping(PING_TIMEOUT_MS), PING_INTERVAL_MS);
+    this.stopPingTimer?.();
+    const { after } = this.options.tools;
+    if (this.isForeground) this.stopPingTimer = after(PING_INTERVAL_MS, () => this.ping(PING_TIMEOUT_MS));
+    else if (this.isKeptAlive) this.stopPingTimer = after(BACKGROUND_PING_INTERVAL_MS, () => this.ping(BACKGROUND_PING_TIMEOUT_MS));
   }
 
   private ping(timeout: number): void {
-    clearTimeout(this.pingTimer);
+    this.stopPingTimer?.();
     this.startPingDeadline(timeout);
-    this.request('ping', {}).then(
+    this.request('ping', this.isKeptAlive ? { background: true } : {}).then(
       () => {
         this.clearPingDeadline();
         this.schedulePing();
@@ -260,7 +276,7 @@ export class Link {
 
   private startPingDeadline(timeout: number): void {
     this.clearPingDeadline();
-    this.pingDeadline = { timeout, timer: setTimeout(() => this.channel?.close(), timeout) };
+    this.pingDeadline = { timeout, stop: this.options.tools.after(timeout, () => this.channel?.close()) };
   }
 
   /** Any data proves the connection alive: the answer may be queued behind a very long message. */
@@ -269,7 +285,7 @@ export class Link {
   }
 
   private clearPingDeadline(): void {
-    if (this.pingDeadline) clearTimeout(this.pingDeadline.timer);
+    this.pingDeadline?.stop();
     this.pingDeadline = null;
   }
 

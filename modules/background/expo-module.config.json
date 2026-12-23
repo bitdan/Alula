@@ -1,0 +1,4 @@
+{
+  "platforms": ["android"],
+  "android": { "modules": ["io.github.bitdan.alula.background.BackgroundModule"] }
+}

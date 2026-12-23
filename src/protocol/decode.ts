@@ -73,6 +73,8 @@ export function decodeMessage(value: unknown): ComputerMessage {
       return { type: 'entries', session: text(data.session), update: decodeEntries(data) };
     case 'access':
       return { type: 'access', access: decodeAccess(data.access) };
+    case 'present':
+      return { type: 'present', present: data.present === true };
     case 'bye':
       return { type: 'bye', reason: BYE_REASONS.find((reason) => reason === data.reason) ?? null };
     default:
@@ -93,6 +95,7 @@ export function decodeHello(value: unknown): Hello {
     epoch: text(data.epoch),
     access: decodeAccess(data.access),
     computer: { name: text(computer.name), version: text(computer.version), platform: text(computer.platform) },
+    present: data.present === true,
     sessions: list(data.sessions).map(decodeSession),
   };
 }

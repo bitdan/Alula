@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useEffect } from 'react';
-import { TextInput } from 'react-native';
+import { AppState, TextInput } from 'react-native';
 
 import { reportSelection } from './selectionStore';
 
@@ -12,6 +12,8 @@ import { reportSelection } from './selectionStore';
 export function useSelectionSource(): void {
   useEffect(() => {
     const subscription = Clipboard.addClipboardListener(() => {
+      // Copied in another app, while this one stays connected in the background.
+      if (AppState.currentState !== 'active') return;
       // Copying from the message box is ordinary editing, not something to quote.
       if (TextInput.State.currentlyFocusedInput()) return;
       Clipboard.getStringAsync().then(reportSelection, () => undefined);

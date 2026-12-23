@@ -109,7 +109,7 @@ describe('staying connected', () => {
     await pass(60000);
     expect(state().status).toBe('online');
     computer.setForeground(true);
-    await pass(2100);
+    await pass(5000);
     expect(state().status).toBe('reconnecting');
     network.isSilent = false;
     computer.setForeground(false);
@@ -520,5 +520,46 @@ describe('sessions and actions', () => {
     computer.setDraft(KEY, { text: '不该留下' });
     await pass(3000);
     expect(storage.blobs.files.size).toBe(0);
+  });
+});
+
+describe('in the background', () => {
+  it('tells the computer and checks the connection rarely', async () => {
+    const { computer } = await connected();
+    computer.setForeground(false, true);
+    await pass();
+    expect(fake.pings.at(-1)).toEqual({ background: true });
+    const before = fake.pings.length;
+    await pass(290_000);
+    expect(fake.pings.length).toBe(before);
+    await pass(20_000);
+    expect(fake.pings.length).toBe(before + 1);
+    computer.setForeground(true);
+    await pass();
+    expect(fake.pings.at(-1)).toEqual({});
+  });
+
+  it('comes back after a break, says so again and hears who is at the computer', async () => {
+    const { computer, state } = await connected();
+    computer.setForeground(false, true);
+    await pass(10_000);
+    fake.cutConnections();
+    await pass(3000);
+    expect(state().status).toBe('online');
+    expect(fake.pings.at(-1)).toEqual({ background: true });
+    fake.setPresent(true);
+    await pass();
+    expect(state().isPresent).toBe(true);
+  });
+
+  it('tries less and less often while the computer is away', async () => {
+    const { computer } = await connected();
+    computer.setForeground(false, true);
+    network.hosts.clear();
+    fake.cutConnections();
+    await pass(600_000);
+    const tried = network.opened.length;
+    await pass(600_000);
+    expect(network.opened.length - tried).toBeLessThanOrEqual(2);
   });
 });

@@ -4,7 +4,7 @@
 
 代码、Agent 和账号都留在你的电脑上，这里只是遥控器，不是编辑器。
 
-**现状**：第一期做完，在安卓模拟器上和真实的 Alula 联调过：配对、看会话、发消息、答审批和断线重连。还没在真手机和 iPad 上试。推送、看差异页、新建会话、终端和发图片还没做。
+**现状**：第一期做完，在安卓模拟器上和真实的 Alula 联调过：配对、看会话、发消息、答审批和断线重连。还没在真手机和 iPad 上试。安卓的后台连接和通知在模拟器上试过。推送、看差异页、新建会话、终端和发图片还没做。
 
 ## 启动
 
@@ -65,15 +65,17 @@ pnpm test
 | `src/connection` | 同时试多个地址、心跳、重连、配对 |
 | `src/sync` | 会话和对话的增量、待发消息、草稿、多台电脑 |
 | `src/storage` | 加密的本地缓存 |
-| `src/platform` | 用到系统能力的地方：安全存储、文件、网络、解锁 |
+| `src/notify` | 什么时候提醒、什么时候撤回，通知上写什么 |
+| `src/platform` | 用到系统能力的地方：安全存储、文件、网络、解锁、后台连接 |
 | `src/i18n` | 中文和英文 |
 | `src/markdown` | 解析 Markdown，流式时只重算末尾 |
 | `src/selection` | 长按选字和引用，安卓、iOS 各一份 |
 | `src/composer` | 输入框和回车规则 |
 | `src/ui` | 布局、配对、列表、对话和卡片 |
+| `modules/background` | 安卓模块：在后台保持连接、计时、弹出和撤回通知 |
 | `tools/fakeComputer` | 假电脑端，测试也用它 |
 
-`src/protocol`、`src/connection`、`src/sync` 和 `src/storage` 不依赖 React Native，在 Node 里就能测。
+`src/protocol`、`src/connection`、`src/sync`、`src/notify` 和 `src/storage` 不依赖 React Native，在 Node 里就能测。
 
 ## 数据放在哪
 
@@ -83,6 +85,7 @@ pnpm test
 
 ## Expo Go 里做不到的
 
+- **后台连接和通知**：用到自己的安卓模块，要自己打包。Expo Go 里不显示这一栏设置。
 这几项要写原生模块，并改用自己打包的开发版（安卓可以免费云端打包，iPad 真机要苹果开发者账号）：
 
 - **iPad 外接键盘的 `Shift+Enter` 和 `Esc`**：React Native 在 iOS 上不告诉 App 按了哪个修饰键。现在回车能发送，换行用输入框下面的切换，停止用按钮。
@@ -94,7 +97,8 @@ pnpm test
 
 连接用的是局域网里的 `ws://`，内容由 Noise 加密。Expo Go 允许这样连，正式包默认不允许：
 
-- **安卓**：用 `expo-build-properties` 打开 `usesCleartextTraffic`。
+- **安卓**：已在 `modules/background` 的清单里放行，正式包在模拟器上能连。
+- **在 Windows 上打包**：`node_modules/.pnpm` 里的路径超过 260 个字符，C++ 会编译失败。把仓库放在很短的路径下，用 `pnpm install --config.node-linker=hoisted` 装依赖，并把 CMake 的 `CMAKE_OBJECT_PATH_MAX` 设成 240。
 - **iOS**：在 `NSAppTransportSecurity` 里允许明文连接，包括 Tailscale 地址。
 
 ## 目标

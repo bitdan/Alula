@@ -15,6 +15,8 @@ type ShellProps = {
   computers: readonly PairedComputer[];
   selected: PairedComputer;
   sessionKey: string | null;
+  /** Goes up when a session was opened from a notification. */
+  opened: number;
   isForeground: boolean;
   onAddComputer: () => void;
 };
@@ -23,13 +25,18 @@ type ShellProps = {
  * Both panes stay mounted in the same place of the tree at every width. In one-pane mode the list
  * covers the conversation instead of replacing it, so rotating or resizing loses nothing.
  */
-export function Shell({ computers, selected, sessionKey, isForeground, onAddComputer }: ShellProps) {
+export function Shell({ computers, selected, sessionKey, opened, isForeground, onAddComputer }: ShellProps) {
   const theme = useTheme();
   const strings = useStrings();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { twoPane, sidebarWidth } = layoutFor(width);
   const [isListOpen, setIsListOpen] = useState(sessionKey === null);
+  const [lastOpened, setLastOpened] = useState(opened);
+  if (lastOpened !== opened) {
+    setLastOpened(opened);
+    setIsListOpen(false);
+  }
   const listCovers = !twoPane && (isListOpen || sessionKey === null);
   const chatOnly = !twoPane && !listCovers;
 

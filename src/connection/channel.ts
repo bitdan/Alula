@@ -15,6 +15,8 @@ export type ConnectionTools = {
   /** Must come from the system's secure random source. */
   randomBytes: (length: number) => Uint8Array;
   createId: () => string;
+  /** Runs once after `delay` and returns how to call it off. Must also work while the app is in the background. */
+  after: (delay: number, run: () => void) => () => void;
 };
 
 /** Covers opening the socket and the handshake. The computer gives up after 10 seconds. */
@@ -79,14 +81,14 @@ function openChannel(address: string, computerKey: Uint8Array, device: KeyPair, 
     let channel: Channel | null = null;
     let finish: ((answer: Uint8Array) => Transport) | null = null;
     const fail = (reason: string) => {
-      clearTimeout(timer);
+      stopTimer();
       if (channel) channel.close();
       else {
         socket.close();
         reject(new Error(`${address}: ${reason}`));
       }
     };
-    const timer = setTimeout(() => fail('timed out'), HANDSHAKE_TIMEOUT_MS);
+    const stopTimer = tools.after(HANDSHAKE_TIMEOUT_MS, () => fail('timed out'));
     const socket = tools.openSocket(`ws://${address}/v1`, {
       onOpen: () => {
         const handshake = initiate(device, keyPairFrom(tools.randomBytes(32)), computerKey);
@@ -105,7 +107,7 @@ function openChannel(address: string, computerKey: Uint8Array, device: KeyPair, 
           fail('handshake failed');
           return;
         }
-        clearTimeout(timer);
+        stopTimer();
         resolve(channel);
       },
       onClose: () => fail('closed'),

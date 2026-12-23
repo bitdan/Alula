@@ -1,6 +1,7 @@
 import { getRandomBytes, randomUUID } from 'expo-crypto';
 
 import type { ConnectionTools, OpenSocket } from '../connection/channel';
+import { after } from './timers';
 
 const openSocket: OpenSocket = (url, events) => {
   const socket = new WebSocket(url);
@@ -17,4 +18,4 @@ const openSocket: OpenSocket = (url, events) => {
   };
 };
 
-export const tools: ConnectionTools = { openSocket, randomBytes: getRandomBytes, createId: randomUUID };
+export const tools: ConnectionTools = { openSocket, randomBytes: getRandomBytes, createId: randomUUID, after };
