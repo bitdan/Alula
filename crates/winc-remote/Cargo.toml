@@ -1,0 +1,17 @@
+[package]
+name = "winc-remote"
+description = "远程控制：手机和平板查看 Agent 会话、答审批、继续提问。无 GUI 依赖。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+winc-config.workspace = true
+
+[lints]
+workspace = true

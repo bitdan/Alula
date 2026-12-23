@@ -3663,6 +3663,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "winc-remote"
+version = "0.0.0"
+dependencies = [
+ "winc-config",
+]
+
+[[package]]
 name = "winc-search"
 version = "0.0.0"
 dependencies = [
