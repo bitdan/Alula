@@ -199,6 +199,13 @@ impl Session {
         self.show_fault(cause, Stage::Open, raw.unwrap_or_default(), entry, None);
     }
 
+    /// 打开时就知道没登录：不等第一个问题出错。已经有卡片时不顶掉它，那张说得更具体。
+    pub(super) fn signed_out_fault(&mut self) {
+        if self.faults.shown.is_none() {
+            self.show_fault(Some(Cause::SignIn), Stage::Open, String::new(), None, None);
+        }
+    }
+
     fn show_fault(
         &mut self,
         cause: Option<Cause>,
@@ -326,6 +333,14 @@ impl Session {
             Some(Cause::NotInstalled) => (
                 t!("agent-fault-missing", agent = agent),
                 t!("agent-fault-missing-do").into(),
+            ),
+            // 会话建好了，只是没登录。
+            Some(Cause::SignIn) if fault.stage == Stage::Open && fault.raw.is_empty() => (
+                t!("agent-fault-signed-out", agent = agent),
+                t!(
+                    "agent-fault-signed-out-do",
+                    command = super::acp::login_command(self.backend, None)
+                ),
             ),
             Some(Cause::SignIn) => (
                 t!("agent-fault-sign-in", agent = agent),

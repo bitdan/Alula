@@ -632,7 +632,7 @@ const FORKABLE: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,
 /// 开始分叉并完成握手，返回等待 session/fork 答复的会话。
 fn forking() -> Session {
     let mut session = Session::default();
-    let lines = session.fork(Path::new("."), "source");
+    let lines = session.fork(Path::new("."), "source", None);
     assert!(lines[0].contains("initialize"));
     let out = session.handle(FORKABLE);
     assert_eq!(out.send.len(), 1);
@@ -707,7 +707,7 @@ fn fork_without_the_capability_is_incompatible_and_never_resumes() {
         r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}"#,
     ] {
         let mut s = Session::default();
-        s.fork(Path::new("."), "source");
+        s.fork(Path::new("."), "source", None);
         let out = s.handle(caps);
         assert_eq!(out.events, [Event::IncompatibleSession]);
         assert!(out.send.is_empty(), "不回退成续原会话");

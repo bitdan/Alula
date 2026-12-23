@@ -110,7 +110,7 @@ impl App {
     }
 
     /// 归档并结束会话进程，当前窗口改看新会话。
-    pub(super) fn archive_task(&mut self, row: &TaskRow) {
+    pub(in crate::app::agent) fn archive_task(&mut self, row: &TaskRow) {
         if !self.can_archive(row) {
             return;
         }
@@ -126,10 +126,11 @@ impl App {
         if session.side || session.active() || session.task_state() == TaskState::Preparing {
             return;
         }
-        let Some(id) = session.record_id() else {
+        let Some(id) = session.record_id().map(str::to_owned) else {
             return;
         };
-        if !saved::edit(session.backend, id, |r| r.archived = true) {
+        let backend = session.backend;
+        if !saved::edit(backend, &id, |r| r.archived = true) {
             return;
         }
         let mut old = if current {
@@ -139,9 +140,12 @@ impl App {
             drop(hub);
             self.swap_agent_session(next)
         } else {
-            hub.take_id(row.id).unwrap()
+            let old = hub.take_id(row.id).unwrap();
+            drop(hub);
+            old
         };
         old.stop();
+        self.sync_archive(backend, &id, true);
     }
 }
 

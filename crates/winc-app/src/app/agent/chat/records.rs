@@ -134,6 +134,9 @@ pub enum SessionCommand {
     Archive(bool),
     Rename,
     Delete,
+    /// 对话里的提问用的，见 `rewind`：从它之前分叉、回退到它之前。
+    ForkHere,
+    Revert,
 }
 
 impl SessionCommand {
@@ -143,6 +146,8 @@ impl SessionCommand {
             SessionCommand::Reveal => crate::system::reveal_label(),
             SessionCommand::Terminal => t!("settings-page-terminal"),
             SessionCommand::Fork => t!("agent-session-fork"),
+            SessionCommand::ForkHere => t!("agent-chat-fork-here"),
+            SessionCommand::Revert => t!("agent-chat-revert"),
             SessionCommand::CopyId => t!("agent-session-copy-id"),
             SessionCommand::Pin(true) => t!("agent-session-pin"),
             SessionCommand::Pin(false) => t!("agent-session-unpin"),
@@ -496,6 +501,8 @@ impl App {
         match command {
             SessionCommand::Open | SessionCommand::OpenWindow => self.open_saved_session(&record),
             SessionCommand::Fork => self.fork_record(&record),
+            // 只在对话的菜单里。
+            SessionCommand::ForkHere | SessionCommand::Revert => {}
             SessionCommand::CopyId => self.copy_session_id(record.session),
             SessionCommand::Reveal | SessionCommand::Terminal => {
                 self.session_directory_action(command, Path::new(&record.dir))
@@ -508,6 +515,7 @@ impl App {
             }
             SessionCommand::Archive(on) => {
                 saved::edit(target.backend, &target.session, |r| r.set_archived(on));
+                self.sync_archive(target.backend, &target.session, on);
             }
             SessionCommand::Rename => {
                 let mut field = crate::app::TextField::default();
@@ -529,7 +537,19 @@ impl App {
     /// 只有记录的会话改名为 `name`；空的是改回第一个问题。
     pub(in crate::app) fn rename_agent_record(&mut self, backend: Backend, id: &str, name: &str) {
         let name = super::session::clean_name(name);
+        // 空的名字 Agent 不收，给它原来的标题。
+        let title = name.clone().or_else(|| {
+            let target = SessionTarget {
+                backend,
+                session: id.to_owned(),
+            };
+            super::session::clean_name(&self.saved_session(&target)?.title)
+        });
         saved::rename(backend, id, name);
+        if let Some(title) = title {
+            let mut hub = self.link.shared.agents.borrow_mut();
+            hub.sync(backend, id, winc_agent::sessions::Change::Rename(title));
+        }
         self.request_redraw();
     }
 }

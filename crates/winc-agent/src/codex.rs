@@ -34,12 +34,15 @@ use std::path::Path;
 
 use winc_config::Json;
 
+mod account;
 mod activity;
 mod approvals;
 mod elicitation;
 mod hints;
 mod history;
 mod limits;
+mod manage;
+mod revert;
 mod turns;
 
 #[cfg(test)]
@@ -63,9 +66,19 @@ enum Pending {
     TurnStart(Vec<Input>),
     Review,
     Compact,
+    /// 回退到这一轮之前。
+    Revert(String),
     Steer(Vec<Input>),
     Models,
     Skills,
+    Account,
+    /// 取消归档后重发的请求，和原来的错误。
+    Unarchive(manage::Reopen, String),
+    Name(String),
+    /// 改了没开着的会话。
+    Change {
+        unarchive: bool,
+    },
     Sessions,
     Delete,
     Other,
@@ -119,6 +132,21 @@ impl ConfigPolicy {
 /// [`Session::skills_request`] 用的请求编号。
 const SKILLS_ID: u64 = 0;
 
+/// 握手后怎么建立会话。
+#[derive(Clone, Copy)]
+enum Opening<'a> {
+    New {
+        /// 不写进文件。
+        ephemeral: bool,
+    },
+    Resume(&'a str),
+    Fork {
+        source: &'a str,
+        /// 只要这一轮之前的。
+        before: Option<&'a str>,
+    },
+}
+
 /// Codex 的协议状态。
 #[derive(Debug, Default)]
 pub(crate) struct Session {
@@ -140,6 +168,8 @@ pub(crate) struct Session {
     /// 启动时的实际审批策略、沙箱。turn/start 设置会延续到后续轮次。
     baseline: Option<ConfigPolicy>,
     overridden: bool,
+    /// 会话分页保存，能回退，见 [`revert`]。
+    paginated: bool,
     /// 会话建立前的提问，建立后依次发出。
     queued: Vec<Vec<Input>>,
     /// 选了的设置，每轮带上。
@@ -155,6 +185,12 @@ pub(crate) struct Session {
     asked_async: Vec<String>,
     /// 会话用的模型（`thread/start` 的回复）：协作模式要带上模型名。
     model: Option<String>,
+    /// 正在续上或分叉的会话，见 [`manage`]。
+    reopen: Option<manage::Reopen>,
+    /// 分叉完要归档回去的原会话。
+    rearchive: Option<String>,
+    /// 改名发出去了、还没收到通知的名字。
+    naming: Vec<String>,
     /// 这一轮用掉的 token。
     tokens: crate::chat::CodexTurn,
 }
@@ -206,33 +242,29 @@ impl Session {
 
     /// 启动时发出的消息：握手，接着建立会话。
     pub(crate) fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String> {
-        self.open(cwd, resume, false, false)
+        self.open(
+            cwd,
+            resume.map_or(Opening::New { ephemeral: false }, Opening::Resume),
+        )
     }
 
-    /// 握手并建立会话；`ephemeral` 是新会话不写进文件。
-    fn open(
-        &mut self,
-        cwd: &Path,
-        resume: Option<&str>,
-        ephemeral: bool,
-        fork: bool,
-    ) -> Vec<String> {
+    /// 握手并建立会话。
+    fn open(&mut self, cwd: &Path, how: Opening<'_>) -> Vec<String> {
         let mut out = self.handshake();
         let cwd_text = cwd.display().to_string();
         let cwd = ("cwd", Json::String(cwd_text.clone()));
-        let thread = match resume {
-            Some(id) => {
-                self.paged = true;
-                let exclude = ("excludeTurns", Json::Bool(true));
-                let params =
-                    Json::object([("threadId", Json::String(id.to_owned())), cwd, exclude]);
-                if fork {
-                    self.request("thread/fork", params, Pending::Fork(id.to_owned()))
-                } else {
-                    self.request("thread/resume", params, Pending::ThreadStart)
-                }
+        let thread = match how {
+            Opening::Resume(id) => {
+                let params = Json::object([("threadId", Json::String(id.to_owned())), cwd]);
+                self.open_thread(id, params, false)
             }
-            None => {
+            Opening::Fork { source, before } => {
+                let before = before.map(|turn| ("beforeTurnId", Json::String(turn.to_owned())));
+                let source_id = ("threadId", Json::String(source.to_owned()));
+                let params = Json::object([source_id, cwd].into_iter().chain(before));
+                self.open_thread(source, params, true)
+            }
+            Opening::New { ephemeral } => {
                 let ephemeral = ephemeral.then_some(("ephemeral", Json::Bool(true)));
                 let params = Json::object([cwd].into_iter().chain(ephemeral));
                 self.request("thread/start", params, Pending::ThreadStart)
@@ -247,6 +279,9 @@ impl Session {
             ),
             self.skills_request(&cwd_text),
         ]);
+        if !matches!(how, Opening::New { ephemeral: true }) {
+            out.push(self.account_request());
+        }
         out
     }
 
@@ -349,7 +384,7 @@ impl Session {
 
     /// 是否正在回答。
     pub(crate) fn busy(&self) -> bool {
-        self.pending.values().any(|p| matches!(p, Pending::Compact))
+        (self.pending.values()).any(|p| matches!(p, Pending::Compact | Pending::Revert(_)))
             || self.turn.is_some()
             || self.starting()
             || !self.queued.is_empty()
@@ -397,9 +432,30 @@ impl Session {
             return;
         };
         if let Some(error) = message.get("error") {
+            // 旧版本没有这个请求：不知道登录没有，不打扰。
+            if matches!(kind, Pending::Account) {
+                return;
+            }
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
             let cause = crate::failure::codex(error);
+            if matches!(kind, Pending::ThreadStart | Pending::Fork(_))
+                && self.unarchive_to_open(text, out)
+            {
+                return;
+            }
+            if matches!(kind, Pending::Fork(_)) {
+                self.archive_again(out);
+            }
             let event = match kind {
+                Pending::Revert(_) => Event::RevertFailed(text.to_owned()),
+                Pending::Unarchive(_, original) => Event::OpenFailed(original),
+                Pending::Name(name) => {
+                    self.rename_failed(&name);
+                    Event::RenameFailed(text.to_owned())
+                }
+                Pending::Change { unarchive: true } if manage::was_not_archived(text) => {
+                    Event::SessionChanged
+                }
                 Pending::Initialize
                 | Pending::SideConfig(_)
                 | Pending::ThreadStart
@@ -431,7 +487,11 @@ impl Session {
                     out.events.push(Event::Commands(skills));
                 }
             }
+            Pending::Account if account::signed_out(result) => out.events.push(Event::SignedOut),
             Pending::Delete => out.events.push(Event::SessionDeleted),
+            Pending::Revert(turn) => out.events.push(Event::Reverted(turn)),
+            Pending::Unarchive(reopen, _) => self.unarchived(reopen, out),
+            Pending::Change { .. } => out.events.push(Event::SessionChanged),
             Pending::Models => {
                 let models = result.get("data").and_then(Json::as_array).unwrap_or(&[]);
                 let models: Vec<ModelInfo> = models
@@ -483,6 +543,7 @@ impl Session {
                     .push(self.request("thread/start", params, Pending::ThreadStart));
             }
             Pending::ThreadStart | Pending::Fork(_) => {
+                self.archive_again(out);
                 if let Pending::Fork(source) = &kind
                     && result
                         .get("thread")
@@ -527,6 +588,14 @@ impl Session {
                 if let Some(thread) = &self.thread {
                     out.events.push(Event::Session(thread.clone()));
                 }
+                let thread = result.get("thread");
+                self.paginated = revert::paginated(thread) && !self.read_only;
+                if self.paginated {
+                    out.events.push(Event::CanRevert);
+                }
+                if let Some(name) = manage::name(thread.and_then(|t| t.get("name"))) {
+                    out.events.push(Event::SessionTitle(name));
+                }
                 if let Some(effort) = result.get("reasoningEffort").and_then(Json::as_str) {
                     out.events.push(Event::Effort(effort.to_owned()));
                 }
@@ -558,6 +627,7 @@ impl Session {
             Pending::TurnStart(input) => {
                 let turn = result.get("turn").and_then(|t| t.get("id"));
                 if let Some(turn) = turn.and_then(Json::as_str) {
+                    out.events.push(Event::TurnId(turn.to_owned()));
                     self.started(turn, out);
                 } else if self.turn.is_none() {
                     self.interrupt_on_start = false;
@@ -598,6 +668,8 @@ impl Session {
             | Pending::AllTurns
             | Pending::Steer(_)
             | Pending::Compact
+            | Pending::Account
+            | Pending::Name(_)
             | Pending::Other => {}
         }
     }
@@ -620,6 +692,7 @@ impl Session {
             | "deprecationNotice"
             | "model/rerouted"
             | "mcpServer/startupStatus/updated" => self.hint(method, params, out),
+            "thread/name/updated" => self.name_updated(params, out),
             "thread/compacted" => self.compacted(params, out),
             "account/rateLimits/updated" => self.rate_limits(params, out),
             "thread/tokenUsage/updated" if self.thread.is_some() && text("threadId").is_some() => {
@@ -986,8 +1059,8 @@ impl Protocol for Session {
         Session::opening(self, cwd, resume)
     }
 
-    fn fork(&mut self, cwd: &Path, source: &str) -> Vec<String> {
-        self.open(cwd, Some(source), false, true)
+    fn fork(&mut self, cwd: &Path, source: &str, before: Option<&str>) -> Vec<String> {
+        self.open(cwd, Opening::Fork { source, before })
     }
 
     fn opening_read_only(&mut self, cwd: &Path) -> Vec<String> {
@@ -1004,7 +1077,7 @@ impl Protocol for Session {
     }
 
     fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {
-        self.open(cwd, None, true, false)
+        self.open(cwd, Opening::New { ephemeral: true })
     }
 
     fn listing(&mut self, cwd: &Path) -> Vec<String> {
@@ -1017,6 +1090,20 @@ impl Protocol for Session {
         let mut out = self.handshake();
         out.push(self.delete_thread(id));
         out
+    }
+
+    fn changing(&mut self, id: &str, change: &crate::sessions::Change) -> Vec<String> {
+        let mut out = self.handshake();
+        out.push(self.change_thread(id, change));
+        out
+    }
+
+    fn revert(&mut self, turn: &str) -> Option<String> {
+        self.revert_before(turn)
+    }
+
+    fn rename(&mut self, name: &str) -> Option<String> {
+        self.rename_thread(name)
     }
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {
@@ -1109,3 +1196,7 @@ impl Protocol for Session {
 #[cfg(test)]
 #[path = "codex/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "codex/live_tests.rs"]
+mod live_tests;

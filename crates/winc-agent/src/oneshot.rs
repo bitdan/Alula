@@ -407,7 +407,7 @@ mod tests {
             drop(chat);
             let source = ids.last().unwrap().clone();
 
-            let fork = Chat::fork(backend, &dir, &set, &source, None, || {}).unwrap();
+            let fork = Chat::fork(backend, &dir, &set, &source, None, None, || {}).unwrap();
             let (ids, history, text) = talk(&fork, "Reply with only the code word.");
             drop(fork);
             println!("  source {source}, fork {ids:?}, history {history:?}, {text:?}");
@@ -428,7 +428,7 @@ mod tests {
                         }
                     }
                 };
-                let fork = Chat::fork(backend, &dir, &set, &source, None, || {}).unwrap();
+                let fork = Chat::fork(backend, &dir, &set, &source, None, None, || {}).unwrap();
                 let Event::Session(id) = wait(&fork, &|e| matches!(e, Event::Session(_))) else {
                     unreachable!()
                 };

@@ -5,6 +5,7 @@ use super::*;
 use crate::app::agent::AgentHover;
 use crate::app::agent::chat::Strip;
 use crate::app::snapshot::{blank_app, shoot_if_asked};
+use winc_agent::chat::Past;
 
 const CLAUDE_LOGIN: &str = "Not logged in · Please run /login";
 const CODEX_QUOTA: &str = "Quota exceeded. Check your plan and billing details.";
@@ -397,4 +398,89 @@ fn retrying_a_failed_compaction_never_sends_a_question() {
         fail(&mut chat, Some(Cause::Busy), "529 Overloaded");
         assert!(chat.fault().unwrap().compacting);
     }
+}
+
+#[test]
+fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
+    let mut app = blank_app(true);
+    app.agent.chat.backend = Backend::Codex;
+    app.agent.chat.saved_loaded = true;
+    app.show_agent_chat_tab();
+    let chat = &mut app.agent.chat;
+    chat.apply(Event::Ready {
+        model: "gpt".into(),
+    });
+    chat.apply(Event::Session("s1".into()));
+    chat.apply(Event::SignedOut);
+    chat.apply(Event::Models(Vec::new()));
+    let fault = chat.fault().unwrap();
+    let (title, advice) = chat.fault_text(fault);
+    assert_eq!(title, t!("agent-fault-signed-out", agent = "Codex"));
+    assert!(advice.contains("codex login"), "{advice}");
+    let shown = buttons(chat);
+    assert_eq!(
+        shown[..2],
+        [ChatHit::Login, ChatHit::Fault(FaultHit::Retry)]
+    );
+    assert!(chat.entries.is_empty(), "对话里不留记录");
+    // 重试是重新启动、再看一次，不会替用户发「继续」。
+    assert!(chat.fault_restarts() && !chat.prepare_retry());
+    assert!(chat.flow.waiting_for_test().is_empty());
+    for (width, size) in [(480.0, "wide"), (280.0, "narrow")] {
+        app.terminal.width = width;
+        app.relayout();
+        shoot_if_asked(&mut app, &format!("agent-fault-signed-out-{size}"));
+        assert!(app.agent_hit_rect(ChatHit::Login).is_some());
+    }
+    // 照样能提问：真的失败了再按那次的错误说。
+    ask(&mut app.agent.chat, "改一下登录");
+    assert!(app.agent.chat.fault().is_none());
+}
+
+/// 历史分页读，没登录的答复先到：卡片留着，历史照样接上。
+#[test]
+fn the_login_card_stays_when_the_history_arrives_after_it() {
+    for resumed in [false, true] {
+        let mut chat = Session {
+            backend: Backend::Codex,
+            ..Session::default()
+        };
+        chat.flow.opening = true;
+        if resumed {
+            chat.flow.resume = Some("s1".into());
+            chat.flow.restore_history = true;
+        }
+        chat.apply(Event::SignedOut);
+        assert!(chat.flow.opening, "还在打开");
+        for event in [
+            Event::Ready {
+                model: "gpt".into(),
+            },
+            Event::Session("s1".into()),
+            Event::CanRevert,
+            Event::History(vec![
+                Past::Turn("a".into()),
+                Past::User("改登录".into()),
+                Past::Assistant("改好了".into()),
+            ]),
+        ] {
+            chat.apply(event);
+        }
+        let fault = chat.fault().unwrap();
+        assert_eq!(fault.cause, Some(Cause::SignIn));
+        assert!(chat.fault_text(fault).1.contains("codex login"));
+        assert_eq!(chat.entries[0].text, "改登录");
+        assert_eq!(chat.entries[0].turn.as_deref(), Some("a"));
+        assert_eq!(chat.entries[1].text, "改好了");
+        assert!(!chat.flow.opening && !chat.flow.failed);
+        assert_eq!(chat.session.as_deref(), Some("s1"));
+    }
+}
+
+#[test]
+fn being_signed_out_does_not_hide_a_more_specific_error() {
+    let mut chat = asked(Backend::Codex);
+    fail(&mut chat, Some(Cause::Quota), CODEX_QUOTA);
+    chat.apply(Event::SignedOut);
+    assert_eq!(chat.fault().unwrap().cause, Some(Cause::Quota));
 }

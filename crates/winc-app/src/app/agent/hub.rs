@@ -33,6 +33,8 @@ pub(crate) struct AgentHub {
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
     /// 正在后台永久删除的会话，见 `tasks::delete`：删完以前不能打开。
     pub(super) deleting: Vec<(Backend, String)>,
+    /// 等着同步给 Agent 的名字和归档，见 `sync`。
+    pub(super) syncs: super::sync::Queue,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub(super) archive_check: Option<(std::time::Instant, u16)>,
     pub(super) parked: Vec<Session>,
@@ -180,6 +182,7 @@ impl Session {
         removed: &mut Vec<(Backend, String)>,
     ) -> Option<(NoticeKind, String)> {
         let before = self.task_state();
+        let mut warning = None;
         if let super::tasks::Prepared::Failed(prompt) = self.poll_prep()
             && self.draft.is_none()
         {
@@ -197,6 +200,8 @@ impl Session {
                         super::chat::forget(backend, &id);
                         removed.push((backend, id));
                     }
+                    Effect::PutBack(question) => self.put_back(&question),
+                    Effect::Warn(message) => warning = Some((NoticeKind::Warning, message)),
                     _ => {}
                 }
             }
@@ -205,7 +210,7 @@ impl Session {
             }
         }
         self.send_waiting();
-        self.news_since(before)
+        self.news_since(before).or(warning)
     }
 
     /// 闲着又没有窗口在看（`watched`）满 [`IDLE`] 时结束进程；还没满时返回到点的时刻。

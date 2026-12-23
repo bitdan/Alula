@@ -355,7 +355,7 @@ impl Protocol for Session {
         self.opening(cwd, None)
     }
 
-    fn fork(&mut self, cwd: &Path, source: &str) -> Vec<String> {
+    fn fork(&mut self, cwd: &Path, source: &str, _before: Option<&str>) -> Vec<String> {
         self.fork = Some(source.to_owned());
         self.opening(cwd, None)
     }

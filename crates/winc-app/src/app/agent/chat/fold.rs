@@ -154,6 +154,7 @@ mod tests {
             })),
             took: None,
             tokens: None,
+            turn: None,
             unfolded: false,
         }
     }
@@ -166,6 +167,7 @@ mod tests {
             tool: None,
             took: None,
             tokens: None,
+            turn: None,
             unfolded: false,
         }
     }

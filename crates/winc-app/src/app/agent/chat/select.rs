@@ -266,14 +266,16 @@ impl App {
         close.then_some(near.entry)
     }
 
-    /// 对话的右键菜单：引用、复制。没有选中的字时作用于整段。
+    /// 对话的右键菜单：引用、复制，提问上还能从它重来（见 `rewind`）。没有选中的字时作用于整段。
     pub(in crate::app) fn agent_chat_menu(&self, entry: Option<usize>) -> Vec<MenuEntry> {
         let some = self.agent_selected_text().is_some()
             || entry.and_then(|i| self.agent_entry_text(i)).is_some();
-        vec![
+        let mut menu = vec![
             MenuEntry::Item(MenuCommand::QuoteToAgent, some),
             MenuEntry::Item(MenuCommand::Copy, some),
-        ]
+        ];
+        menu.extend(self.rewind_menu(entry));
+        menu
     }
 
     /// 执行对话右键菜单里的一项。
@@ -282,6 +284,11 @@ impl App {
         command: MenuCommand,
         entry: Option<usize>,
     ) {
+        if let MenuCommand::AgentSession(command) = command {
+            self.run_rewind(command, entry);
+            self.request_redraw();
+            return;
+        }
         let Some(text) = self
             .agent_selected_text()
             .or_else(|| entry.and_then(|i| self.agent_entry_text(i)))

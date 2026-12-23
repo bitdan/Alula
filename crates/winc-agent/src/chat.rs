@@ -518,6 +518,14 @@ pub enum Event {
     Sessions(Vec<SessionInfo>),
     /// 会话已永久删除，见 [`crate::sessions::delete`]。
     SessionDeleted,
+    /// 刚发出的那个提问开始的一轮的编号，[`Chat::revert`] 和 [`Chat::fork`] 用它。
+    TurnId(String),
+    /// 这个会话能回退，见 [`Chat::revert`]；在 [`Event::Ready`] 之后来。
+    CanRevert,
+    /// 回退好了：这一轮和它以后的对话没有了。
+    Reverted(String),
+    /// 回退没成，附原因；对话没有变。
+    RevertFailed(String),
     /// 续上的会话里已有的消息，见 [`Chat::start`] 的 `resume`。
     History(Vec<Past>),
     /// 权限模式变了：用户刚选的，或 Agent 自己改的（批准计划后离开规划模式）。
@@ -531,6 +539,12 @@ pub enum Event {
     SessionOptions(Box<SessionOptions>),
     /// 需要在外部完成身份验证。若提问被拒绝，保留输入供重试。
     AuthenticationRequired(Option<Vec<Input>>),
+    /// 还没登录，提问多半会失败；会话照样建立了。区别于 [`Event::AuthenticationRequired`]。
+    SignedOut,
+    /// 没开着的会话改好了名字或归档，见 [`crate::sessions::change`]。
+    SessionChanged,
+    /// [`Chat::rename`] 没成，附原因。
+    RenameFailed(String),
     /// 服务端提供的会话标题。
     SessionTitle(String),
     /// 握手版本不兼容或不支持加载指定会话。
@@ -586,6 +600,8 @@ pub struct SessionInfo {
 /// 续上的会话里已有的一条消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Past {
+    /// 紧跟着的提问开始了一轮，这是它的编号；Agent 没有编号时没有。
+    Turn(String),
     /// 用户的提问。
     User(String),
     /// Agent 的回答。
@@ -633,8 +649,8 @@ pub(crate) trait Protocol: Send {
     }
     fn clear_tool_calls(&mut self) {}
 
-    /// Claude 通过启动参数分叉，Codex 则要换一个请求。
-    fn fork(&mut self, cwd: &Path, source: &str) -> Vec<String> {
+    /// Claude 通过启动参数分叉，Codex 则要换一个请求。`before` 见 [`Chat::fork`]。
+    fn fork(&mut self, cwd: &Path, source: &str, _before: Option<&str>) -> Vec<String> {
         self.opening(cwd, Some(source))
     }
     /// 代替 [`Protocol::opening`]：建立一个不留记录的会话；做不到的 Agent 照常建立。
@@ -653,6 +669,18 @@ pub(crate) trait Protocol: Send {
     /// 代替 [`Protocol::opening`]：只握手，永久删除会话 `id`；没有正式办法的返回空。
     fn deleting(&mut self, _id: &str) -> Vec<String> {
         Vec::new()
+    }
+    /// 代替 [`Protocol::opening`]：只握手，给会话 `id` 改名或归档；没有正式办法的返回空。
+    fn changing(&mut self, _id: &str, _change: &crate::sessions::Change) -> Vec<String> {
+        Vec::new()
+    }
+    /// 去掉 `turn` 和它以后的对话；正在回答、会话不支持时为 `None`。
+    fn revert(&mut self, _turn: &str) -> Option<String> {
+        None
+    }
+    /// 给正在用的会话改名；会话还没建立或没有正式办法时为 `None`。
+    fn rename(&mut self, _name: &str) -> Option<String> {
+        None
     }
     /// 提问。
     fn ask(&mut self, input: Vec<Input>) -> Vec<String>;
@@ -818,21 +846,26 @@ impl Chat {
         Self::spawn(backend, cwd, settings, resume, &args, program, open, wake)
     }
 
-    /// 读取原会话的历史，在新的会话编号下继续。
+    /// 读取原会话的历史，在新的会话编号下继续。`before` 是只要这一轮（见 [`Event::TurnId`]）
+    /// 之前的历史，要支持 [`Capability::ForkAtQuestion`]。
     ///
     /// # Errors
     ///
-    /// 无法启动程序时返回错误；Agent 不支持分叉时报 [`Event::IncompatibleSession`]。
+    /// 无法启动程序、不支持 `before` 时返回错误；Agent 不支持分叉时报 [`Event::IncompatibleSession`]。
     pub fn fork(
         backend: Backend,
         cwd: &Path,
         settings: &Settings,
         source: &str,
+        before: Option<&str>,
         program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        if before.is_some() && !backend.supports(Capability::ForkAtQuestion) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         let args = chat_args(backend, Some(source), true);
-        let open = |protocol: &mut dyn Protocol| protocol.fork(cwd, source);
+        let open = |protocol: &mut dyn Protocol| protocol.fork(cwd, source, before);
         Self::spawn(
             backend,
             cwd,
@@ -1007,6 +1040,24 @@ impl Chat {
         if let Some(line) = line {
             self.shared.send(vec![line]);
         }
+    }
+
+    /// 去掉 `turn`（见 [`Event::TurnId`]）和它以后的对话，不还原文件。返回是否发出了，结果见
+    /// [`Event::Reverted`] 和 [`Event::RevertFailed`]；做完以前算正在回答。
+    pub fn revert(&self, turn: &str) -> bool {
+        let Some(line) = self.shared.protocol().revert(turn) else {
+            return false;
+        };
+        self.shared.send(vec![line])
+    }
+
+    /// 告诉 Agent 会话改名为 `name`（不能是空的），返回是否发出了；没成时来
+    /// [`Event::RenameFailed`]。
+    pub fn rename(&self, name: &str) -> bool {
+        let Some(line) = self.shared.protocol().rename(name) else {
+            return false;
+        };
+        self.shared.send(vec![line])
     }
 
     /// 压缩上下文，返回是否发出了；正在回答时不发。

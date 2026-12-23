@@ -10,7 +10,7 @@ use winc_agent::chat::{Backend, Capability, Choice, FULL_AUTO, Input, SessionOpt
 use winc_i18n::t;
 
 /// 登录 `backend` 的命令。设置里指定了程序时用它；路径里有空格时各种终端的写法不一样，只写程序名。
-fn login_command(backend: Backend, program: Option<&std::path::Path>) -> String {
+pub(super) fn login_command(backend: Backend, program: Option<&std::path::Path>) -> String {
     let (name, login) = match backend {
         Backend::Claude => ("claude", "auth login"),
         Backend::Codex => ("codex", "login"),
