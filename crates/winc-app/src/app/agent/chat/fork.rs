@@ -21,6 +21,8 @@ pub(crate) struct Source {
     settings: Option<Settings>,
     /// 权限模式只属于原会话（换 Agent 时收紧的），分叉沿用，但不当成用户给这个 Agent 选的。
     own_mode: bool,
+    /// 原会话的全自动是哪台设备开的，分叉跟着算它开的。
+    raised_by: Option<String>,
     task: Option<TaskInfo>,
     /// 从这条提问处分叉，只带走它之前的历史。
     before: Option<Before>,
@@ -130,6 +132,7 @@ impl App {
             title: row.title.clone(),
             settings: Some(*row.settings.clone()),
             own_mode: self.has_own_mode(row.id),
+            raised_by: self.agent_raiser(row.id),
             task,
             before,
         });
@@ -141,6 +144,12 @@ impl App {
         (hub.parked().chain([&self.agent.chat])).any(|s| s.id == id && s.own_mode.is_some())
     }
 
+    fn agent_raiser(&self, id: u64) -> Option<String> {
+        let hub = self.link.shared.agents.borrow();
+        let session = (hub.parked().chain([&self.agent.chat])).find(|s| s.id == id)?;
+        session.raiser().map(str::to_owned)
+    }
+
     pub(super) fn fork_record(&mut self, r: &Record) {
         let title = r.name.as_ref().unwrap_or(&r.title);
         self.route_fork(Source {
@@ -150,6 +159,7 @@ impl App {
             title: title.clone(),
             settings: r.settings.as_deref().cloned(),
             own_mode: r.own_mode,
+            raised_by: r.raised_by.clone(),
             task: r.task.clone(),
             before: None,
         });
@@ -200,8 +210,9 @@ impl App {
         }
         if let Some(mut settings) = source.settings {
             if source.own_mode {
+                next.raised_by = source.raised_by;
                 let usual = (next.settings.get(&next.backend)).and_then(|s| s.mode.clone());
-                next.own_mode = std::mem::replace(&mut settings.mode, usual);
+                next.own_mode = Some(std::mem::replace(&mut settings.mode, usual));
             }
             next.settings.insert(next.backend, settings);
         }

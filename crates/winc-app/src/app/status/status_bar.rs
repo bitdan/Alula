@@ -17,6 +17,8 @@ use crate::app::workspace::watch::DiskBack;
 /// 状态栏右侧可点击的项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusItem {
+    /// 手机远程开着，连着几台设备：点击打开「手机远程」卡片。
+    Agent,
     /// 光标位置（十六进制视图中是偏移）：点击打开转到行（偏移）的输入条。
     Position,
     /// 缩进：空格还是制表符，以及缩进宽度。
@@ -57,6 +59,9 @@ impl App {
     /// 分支名弹出的是提交视图里同一个分支选择器（往上展开），不另做一套菜单：切换、新建、同步都
     /// 在一处。
     pub(in crate::app) fn open_status_menu(&mut self, item: StatusItem) {
+        if item == StatusItem::Agent {
+            return self.open_phone_panel(false);
+        }
         if item == StatusItem::Debug {
             return self.show_debug_tab();
         }
@@ -91,7 +96,7 @@ impl App {
         let target = match (item, self.editor.active().map(|d| d.id)) {
             // 这个菜单不依赖当前文档。
             (StatusItem::Worktree, _) => MenuTarget::StatusPlaces(self.location_places()),
-            (_, None) => return,
+            (StatusItem::Agent, _) | (_, None) => return,
             (StatusItem::Indent, Some(id)) => MenuTarget::Indent(id),
             (StatusItem::LineEnding, Some(id)) => MenuTarget::LineEnding(id),
             (StatusItem::Encoding, Some(id)) => MenuTarget::Encoding(id),

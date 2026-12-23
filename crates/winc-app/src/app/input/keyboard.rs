@@ -154,6 +154,9 @@ impl App {
         if self.popup_key(event) {
             return;
         }
+        if self.phone_panel_key(&event.logical_key) {
+            return;
+        }
         // 就地重命名时回车确认、`Esc` 取消，先于 Vim 层和键位表。
         if self.lsp_rename_key(&event.logical_key) {
             return;

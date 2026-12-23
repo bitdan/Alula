@@ -1,0 +1,18 @@
+[
+  {"name": "配对", "from": "app", "message": {"t": "req", "id": "req-pair", "op": "pair", "args": {"secret": "AAECAwQFBgcICQoLDA0ODw", "name": "我的平板", "platform": "ios"}}},
+  {"name": "配对成功", "from": "computer", "message": {"t": "res", "id": "req-pair", "ok": true, "data": {"access": "operate"}}},
+  {"name": "配对失败", "from": "computer", "message": {"t": "res", "id": "req-pair", "ok": false, "error": {"code": "pair_failed", "message": "pairing secret rejected"}}},
+  {"name": "打招呼", "from": "app", "message": {"t": "req", "id": "req-hello", "op": "hello", "args": {"protocol": 1, "app": "0.1.0"}}},
+  {"name": "打招呼的答复", "from": "computer", "message": {"t": "res", "id": "req-hello", "ok": true, "data": {"protocol": 1, "epoch": "b1f0", "access": "operate", "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"}, "present": true, "sessions": [{"id": "s7", "record": "claude:3f0c2a9e-0000-4000-8000-000000000001", "title": "修登录超时", "agent": "claude", "folder": "Winc", "branch": "fix/login", "state": "running", "since": 1798012800000, "touched": 1798012860000, "mode": "default", "full_auto": false, "modes": [{"id": "plan", "name": "规划", "full_auto": false}, {"id": "default", "name": "默认", "full_auto": false}, {"id": "bypassPermissions", "name": "全自动", "full_auto": true}], "model": "Opus", "effort": "高", "carry": ["codex"], "can": ["steer"], "queue": [{"text": "跑一下测试", "sent": "req-queued"}], "held": false, "cards": [], "muted": false}]}}},
+  {"name": "没有共同的版本", "from": "computer", "message": {"t": "res", "id": "req-hello", "ok": false, "error": {"code": "unsupported_version", "message": "no common protocol version", "min": 2, "max": 3}}},
+  {"name": "没配对或已撤销", "from": "computer", "message": {"t": "res", "id": "req-hello", "ok": false, "error": {"code": "not_paired", "message": "unknown device"}}},
+  {"name": "保持连接", "from": "app", "message": {"t": "req", "id": "req-ping", "op": "ping", "args": {}}},
+  {"name": "保持连接的答复", "from": "computer", "message": {"t": "res", "id": "req-ping", "ok": true, "data": {}}},
+  {"name": "在后台保持连接", "from": "app", "message": {"t": "req", "id": "req-ping-2", "op": "ping", "args": {"background": true}}},
+  {"name": "离开电脑了", "from": "computer", "message": {"t": "event", "event": "present", "data": {"present": false}}},
+  {"name": "权限改了", "from": "computer", "message": {"t": "event", "event": "access", "data": {"access": "full_auto"}}},
+  {"name": "断开：quit", "from": "computer", "message": {"t": "event", "event": "bye", "data": {"reason": "quit"}}},
+  {"name": "断开：disabled", "from": "computer", "message": {"t": "event", "event": "bye", "data": {"reason": "disabled"}}},
+  {"name": "断开：revoked", "from": "computer", "message": {"t": "event", "event": "bye", "data": {"reason": "revoked"}}},
+  {"name": "断开：replaced", "from": "computer", "message": {"t": "event", "event": "bye", "data": {"reason": "replaced"}}}
+]

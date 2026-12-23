@@ -10,7 +10,7 @@ impl Setting {
     pub fn key(self) -> Option<&'static str> {
         use Setting as S;
         Some(match self {
-            S::Agent(agent) => agent.key(),
+            S::Agent(agent) => return agent.key(),
             S::Theme => "theme",
             S::LightTheme => "lightTheme",
             S::DarkTheme => "darkTheme",

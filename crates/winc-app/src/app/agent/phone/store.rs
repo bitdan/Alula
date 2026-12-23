@@ -1,0 +1,181 @@
+//! 手机远程的私钥和设备列表存在哪里（[`winc_remote::Storage`]）。
+//!
+//! - Windows：用 DPAPI 加密后写进状态文件旁边单独的文件（`%LOCALAPPDATA%`，不随账户漫游）。便携版在
+//!   便携数据目录里，拿到别的电脑上解不开，由用户决定重置。
+//! - macOS：钥匙串。
+//! - 其他：状态文件旁边、权限为 `0600` 的文件，**内容没有加密**，和 SSH 的私钥一样只靠文件权限保护。
+//!   没有用 Secret Service：很多桌面没有它，或者登录后还没解锁，那时手机就连不上了。
+//!
+//! 存过但读不出来时返回错误，不当成没有：那样会悄悄换一把私钥，配过对的设备都连不上了。
+
+#![allow(
+    clippy::disallowed_methods,
+    reason = "只读写本机的状态目录，不会是远端的路径"
+)]
+
+use std::io;
+use std::path::PathBuf;
+
+use winc_remote::{Storage, Zeroizing};
+
+#[cfg(windows)]
+#[path = "store/windows.rs"]
+mod imp;
+#[cfg(all(target_os = "macos", not(test)))]
+#[path = "store/macos.rs"]
+mod imp;
+#[cfg(any(all(unix, not(target_os = "macos")), all(target_os = "macos", test)))]
+#[path = "store/unix.rs"]
+mod imp;
+
+/// 私钥的名字。
+const KEY: &str = "phone-key";
+/// 设备列表的名字。
+const DEVICES: &str = "phone-devices";
+
+/// 存在目录 `dir` 里；macOS 上存在钥匙串里，用不到它。
+#[derive(Debug, Clone)]
+pub(crate) struct Store {
+    dir: PathBuf,
+}
+
+/// 内容坏了或者解不开，要用户决定重置。
+fn damaged(why: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, why)
+}
+
+impl Store {
+    /// 当前用户的；找不到用户目录时为 `None`。
+    #[cfg_attr(test, allow(dead_code, reason = "测试不碰用户的目录"))]
+    pub(crate) fn user() -> Option<Self> {
+        let state = winc_config::state_path()?;
+        Some(Self::at(state.parent()?.to_path_buf()))
+    }
+
+    pub(crate) fn at(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    /// 删掉私钥和设备列表：下次启动时另生成私钥，配过对的设备都要重新配对。
+    ///
+    /// # Errors
+    ///
+    /// 删不掉时返回错误。
+    pub(crate) fn reset(&self) -> io::Result<()> {
+        // 先删设备列表：中途失败时不会留下「有设备、没有私钥」。
+        imp::remove(&self.dir, DEVICES)?;
+        imp::remove(&self.dir, KEY)
+    }
+}
+
+impl Storage for Store {
+    fn load_key(&self) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        let key = imp::load(&self.dir, KEY)?;
+        if key.is_none() && imp::load(&self.dir, DEVICES)?.is_some() {
+            return Err(damaged("the key is missing but devices are paired"));
+        }
+        Ok(key)
+    }
+
+    fn save_key(&self, key: &[u8]) -> io::Result<()> {
+        imp::save(&self.dir, KEY, key)
+    }
+
+    fn load_devices(&self) -> io::Result<Option<String>> {
+        let Some(devices) = imp::load(&self.dir, DEVICES)? else {
+            return Ok(None);
+        };
+        let text = std::str::from_utf8(&devices).map_err(|_| damaged("not text"))?;
+        Ok(Some(text.to_owned()))
+    }
+
+    fn save_devices(&self, devices: &str) -> io::Result<()> {
+        imp::save(&self.dir, DEVICES, devices.as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn files(dir: &std::path::Path) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = (std::fs::read_dir(dir).unwrap())
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn the_key_and_devices_come_back_and_can_be_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        // 目录还不存在也行。
+        let store = Store::at(dir.path().join("state"));
+        assert_eq!(store.load_key().unwrap(), None);
+        assert_eq!(store.load_devices().unwrap(), None);
+        store.save_key(b"secret key").unwrap();
+        for devices in ["{\"devices\":[]}", "{\"devices\":[\"客厅的平板\"]}"] {
+            store.save_devices(devices).unwrap();
+            assert_eq!(store.load_devices().unwrap().as_deref(), Some(devices));
+        }
+        let key = store.load_key().unwrap().unwrap();
+        assert_eq!(&key[..], b"secret key");
+        // 没有留下临时文件。
+        assert_eq!(files(&store.dir).len(), 2);
+
+        store.reset().unwrap();
+        assert!(files(&store.dir).is_empty());
+        assert_eq!(store.load_key().unwrap(), None);
+        store.reset().unwrap();
+    }
+
+    #[test]
+    fn a_missing_key_with_paired_devices_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        store.save_devices("{}").unwrap();
+        let error = store.load_key().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_files_are_encrypted_and_damage_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        store.save_key(b"secret key").unwrap();
+        store.save_devices("the living room tablet").unwrap();
+        let [devices, key] = files(dir.path()).try_into().unwrap();
+        for (file, plain) in [(&key, "secret key"), (&devices, "living room")] {
+            let stored = std::fs::read(file).unwrap();
+            assert!(!stored.windows(plain.len()).any(|w| w == plain.as_bytes()));
+        }
+
+        // 改了一个字节、截断、清空、换成另一个文件的内容，都是错误，不是「没有」。
+        let good = std::fs::read(&key).unwrap();
+        let mut flipped = good.clone();
+        *flipped.last_mut().unwrap() ^= 1;
+        let other = std::fs::read(&devices).unwrap();
+        for bad in [flipped, good[..good.len() / 2].to_vec(), Vec::new(), other] {
+            std::fs::write(&key, bad).unwrap();
+            let error = store.load_key().unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        }
+        std::fs::write(&key, good).unwrap();
+        assert!(store.load_key().unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_files_are_only_for_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        store.save_key(b"secret key").unwrap();
+        store.save_key(b"another key").unwrap();
+        for file in files(dir.path()) {
+            let mode = std::fs::metadata(file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+}

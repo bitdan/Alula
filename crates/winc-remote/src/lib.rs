@@ -1,0 +1,51 @@
+//! 远程控制：手机和平板（bitdan/alula-mobile）查看 Agent 会话、答审批、继续提问。
+//!
+//! 通信约定在 `protocol/README.md`，示例消息在 `protocol/examples/`，两个仓库的测试共用。
+//!
+//! 调用方（界面线程）只和 [`Server`] 打交道：
+//!
+//! 1. 实现 [`Storage`]，用 [`Server::start`] 启动。
+//! 2. 会话列表变了时调用 [`Server::set_sessions`]，对话变了时调用 [`Server::update`]，都只要说
+//!    「现在是什么样」；差别、截断和合并发送由这里算。
+//! 3. 被唤醒时用 [`Server::try_recv`] 取完请求，在自己的线程上处理，再用 [`Server::reply`] 或
+//!    [`Server::show`] 答复。连接的线程不碰会话。
+//! 4. 设备管理用 [`Server::begin_pairing`]、[`Server::devices`]、[`Server::set_access`] 和
+//!    [`Server::revoke`]。
+//!
+//! 和 `winc-agent` 一样不用异步运行时：一个线程接受连接，每个连接一个线程。
+
+mod conn;
+mod device;
+mod hub;
+mod limits;
+mod message;
+mod mirror;
+mod noise;
+mod options;
+mod pairing;
+mod server;
+mod session;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+mod write;
+
+pub use device::{Access, Device, Storage};
+pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
+pub use limits::DEFAULT_PORT;
+pub use message::{Answer, Choice, Code, Decision, Failure};
+pub use mirror::{Conversation, Entry, EntryKind, Format, Tool, ToolState};
+pub use options::{Agent, Effort, Model, ModelOptions, Project, Start, StartOptions};
+pub use pairing::PairingLink;
+pub use server::{Options, Server};
+pub use session::{
+    Card, CardFile, CardKind, Change, Mode, Permission, Question, QuestionOption, Queued, Remember,
+    Session, State,
+};
+/// [`Storage::load_key`] 返回的私钥用它清零。
+pub use zeroize::Zeroizing;
+
+/// 支持的协议版本。
+pub const PROTOCOL: u32 = 1;
+
+#[cfg(test)]
+mod tests;

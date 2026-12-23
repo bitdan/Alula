@@ -27,6 +27,50 @@ impl App {
         (path.clone(), auto)
     }
 
+    /// Agent 设置里的开关 `setting` 是否开着。
+    pub(super) fn agent_switch_on(&self, setting: AgentSetting) -> bool {
+        match setting {
+            AgentSetting::Phone => self.config.agent.phone == Some(true),
+            _ => self.config.agent_enabled == Some(true),
+        }
+    }
+
+    /// 切换 Agent 设置里的开关 `setting`。手机远程的服务由 `crate::winc::phone` 按配置启动和停止。
+    pub(super) fn set_agent_switch(&mut self, setting: AgentSetting, on: bool) {
+        match setting {
+            AgentSetting::Phone => self.config.agent.phone = Some(on),
+            _ => self.config.agent_enabled = Some(on),
+        }
+    }
+
+    /// 打开或关掉手机远程。
+    pub(in crate::app) fn settings_set_phone(&mut self, on: bool) {
+        self.settings_set_switch(Setting::Agent(AgentSetting::Phone), on);
+    }
+
+    /// 手机远程的端口。
+    pub(super) fn phone_port(&self) -> u16 {
+        (self.config.agent.phone_port).unwrap_or(winc_remote::DEFAULT_PORT)
+    }
+
+    /// 端口加减 1；加减回默认的端口时不写进配置文件。
+    pub(super) fn step_phone_port(&mut self, up: bool) {
+        let range = winc_config::AgentConfig::PHONE_PORT_RANGE;
+        let next = super::stepper::step(f32::from(self.phone_port()), up, range) as u16;
+        self.config.agent.phone_port = (next != winc_remote::DEFAULT_PORT).then_some(next);
+    }
+
+    /// 点了 Agent 设置项 `setting` 的按钮或菜单，它在 `control`。
+    pub(super) fn press_agent_setting(&mut self, setting: AgentSetting, control: Rect) {
+        match setting {
+            AgentSetting::PhonePair | AgentSetting::PhoneDevices => {
+                self.settings.selected = Setting::Agent(setting);
+                self.open_phone_panel(setting == AgentSetting::PhonePair);
+            }
+            _ => self.open_archive_menu(Setting::Agent(setting), control),
+        }
+    }
+
     /// 在自动归档一行的控件 `control` 下方弹出天数菜单，右边与控件对齐。
     pub(super) fn open_archive_menu(&mut self, setting: Setting, control: Rect) {
         self.settings.selected = setting;

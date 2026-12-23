@@ -12,6 +12,7 @@ use super::{Recipient, Winc};
 use crate::app::UserEvent;
 use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::Session;
+use crate::app::agent::chat::remote::{Done, Op, Refused};
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction};
 
@@ -25,6 +26,7 @@ impl Winc {
         event: AgentEvent,
     ) {
         match event {
+            AgentEvent::Phone => self.phone_event(),
             AgentEvent::Session(id) => self.agent_session(id),
             AgentEvent::SessionDeleted(backend, id, result) => {
                 self.agent_session_deleted(backend, &id, result);
@@ -64,6 +66,57 @@ impl Winc {
         {
             app.tell_agent_news(id, news);
         }
+    }
+
+    /// 对会话 `id` 做 `op`，不管它在哪个窗口里还是停放着。
+    ///
+    /// # Errors
+    ///
+    /// 没做时返回原因。
+    pub(crate) fn agent_op(&mut self, id: u64, op: Op) -> Result<Done, Refused> {
+        let denied = self.agent_start_denied(id);
+        let window = (self.windows.iter()).position(|slot| slot.app.agent.chat.id == id);
+        let launcher = (self.windows.first())
+            .map(|slot| slot.app.parked_agent_launcher(denied.clone()))
+            .unwrap_or_default();
+        let started = match window {
+            Some(at) => (self.windows[at].app).open_agent_by_id(&op, denied.clone())?,
+            None => (self.shared.agents.borrow_mut()).open_parked(id, &op, &launcher)?,
+        };
+        if started {
+            // Claude 的历史随启动送到：先放回对话里，新消息才排在它后面。
+            self.agent_session(id);
+        }
+        match window {
+            Some(at) => self.windows[at].app.run_agent_op_by_id(op, denied),
+            None => (self.shared.agents.borrow_mut()).run_op(id, op, &launcher),
+        }
+    }
+
+    /// 停放着的会话 `id` 没有进程时启动它，把以前的对话读回来。
+    ///
+    /// # Errors
+    ///
+    /// 启动不了时返回原因。
+    pub(super) fn warm_agent_session(&mut self, id: u64) -> Result<(), Refused> {
+        let denied = self.agent_start_denied(id);
+        let launcher = (self.windows.first())
+            .map(|slot| slot.app.parked_agent_launcher(denied))
+            .unwrap_or_default();
+        (self.shared.agents.borrow_mut()).warm_parked(id, &launcher)?;
+        self.agent_session(id);
+        Ok(())
+    }
+
+    /// 现在不能为会话 `id` 启动进程的原因。
+    fn agent_start_denied(&self, id: u64) -> Option<Refused> {
+        if self.shared.agents.borrow().is_removing(id) {
+            return Some(Refused::Unavailable);
+        }
+        let enabled = self.quitting.is_none()
+            && !self.left_screen
+            && self.windows.iter().any(|slot| slot.app.agent_wanted());
+        (!enabled).then_some(Refused::Off)
     }
 
     /// 后台永久删除会话有了结果：成功时去掉记录，失败时说明原因，列表不变。
@@ -224,6 +277,7 @@ impl Winc {
         if let Some(count) = left {
             self.tell(NoticeKind::Info, t!("agent-chat-left", count = count));
         }
+        self.settle_phone();
     }
 
     /// 把用户改过的名字告诉 Agent，开始做排着的下一项同步（见 `crate::app::agent` 的 `sync`）。
@@ -255,6 +309,7 @@ impl Winc {
     /// 做窗口在总览里点的事（见 `crate::app::agent::tasks`）。
     fn task_action(&mut self, action: TaskAction) {
         match action {
+            TaskAction::Phone(action) => self.phone_action(action),
             TaskAction::Show { id, dir } => {
                 let slot = (self.windows.iter_mut()).find(|slot| slot.app.shows_agent_dir(&dir));
                 match slot {
@@ -269,33 +324,18 @@ impl Winc {
                         .push_action(TaskAction::Show { id, dir }),
                 }
             }
-            TaskAction::Answer {
-                id,
-                cards,
-                decision,
-            } => {
+            TaskAction::Answer { id, card, decision } => {
+                // 已经答过、换成了别的请求时不答，列表会跟着刷新。
+                let _ = self.agent_op(id, Op::Approve { card, decision });
+            }
+            TaskAction::Stop { id } => {
+                let _ = self.agent_op(id, Op::Stop);
+            }
+            TaskAction::Release { id } => {
                 let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
                 match slot {
-                    Some(slot) => {
-                        slot.app.agent.chat.answer_card(cards, decision);
-                        slot.app.request_redraw();
-                    }
+                    Some(slot) => slot.app.stop_agent_session(),
                     None => {
-                        self.shared.agents.borrow_mut().answer(id, cards, decision);
-                    }
-                }
-            }
-            TaskAction::Stop { id } | TaskAction::Release { id } => {
-                let release = matches!(action, TaskAction::Release { .. });
-                let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
-                match (slot, release) {
-                    (Some(slot), false) => slot.app.agent.chat.interrupt_turn(),
-                    (Some(slot), true) => slot.app.stop_agent_session(),
-                    (None, false) => {
-                        let mut hub = self.shared.agents.borrow_mut();
-                        hub.with_parked(id, |s| s.interrupt_turn());
-                    }
-                    (None, true) => {
                         let mut hub = self.shared.agents.borrow_mut();
                         hub.with_parked(id, Session::release);
                     }
@@ -372,7 +412,7 @@ impl Winc {
     }
 
     /// 在最近用过的编辑窗口里提示；都关着（macOS）时不提示。
-    fn tell(&mut self, kind: NoticeKind, text: String) {
+    pub(super) fn tell(&mut self, kind: NoticeKind, text: String) {
         if let Some(app) = (self.recent_editor_key(true)).and_then(|key| self.by_key(key)) {
             app.notify(kind, text);
         }
@@ -386,11 +426,14 @@ impl Winc {
             hub.stop_all();
         }
         let windows = (self.windows.iter_mut()).filter_map(|slot| slot.app.rest_agent(now));
-        windows.chain(hub.rest(now)).min()
+        let wake = windows.chain(hub.rest(now)).min();
+        drop(hub);
+        wake.into_iter().chain(self.phone_tick(now)).min()
     }
 
     /// 退出：结束全部会话的进程。
     pub(super) fn stop_agents(&mut self) {
+        self.quit_phone();
         self.shared.agents.borrow_mut().set_quitting(true);
         self.shared.agents.borrow_mut().stop_all();
         for slot in &mut self.windows {

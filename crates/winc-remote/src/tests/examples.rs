@@ -1,0 +1,495 @@
+//! 示例要能被真正的代码读懂、写出来的也和示例一样；固定密钥的 Noise 数据在这里生成。
+
+use std::borrow::Cow;
+
+use data_encoding::HEXLOWER;
+use winc_config::Json;
+
+use super::client::text;
+use super::replica::{items, number};
+use super::{examples, field};
+use crate::message::{Incoming, event, failure, parse, success};
+use crate::mirror::Mirror;
+use crate::noise::{Channel, Identity, PATTERN, PROLOGUE, builder, respond_with};
+use crate::session::Published;
+use crate::write::Object;
+use crate::*;
+
+const NOISE: &str = include_str!("../../protocol/examples/noise.json");
+
+fn owned(json: &Json, key: &str) -> String {
+    text(json, key).to_owned()
+}
+
+fn maybe(json: &Json, key: &str) -> Option<String> {
+    json.get(key).and_then(Json::as_str).map(str::to_owned)
+}
+
+fn flag(json: &Json, key: &str) -> bool {
+    json.get(key).and_then(Json::as_bool).unwrap_or_default()
+}
+
+/// 名字对应的值；不认识时返回 `None`。
+fn named<T: Copy, const N: usize>(
+    json: &Json,
+    key: &str,
+    all: [T; N],
+    name: impl Fn(T) -> &'static str,
+) -> Option<T> {
+    all.into_iter().find(|&one| name(one) == text(json, key))
+}
+
+/// 照 App 的规则读一张卡片；不认识的种类按「请到电脑上处理」。
+fn read_card(json: &Json) -> Card {
+    let string = |key| owned(json, key);
+    let what = match text(json, "kind") {
+        "command" => CardKind::Command {
+            command: string("command"),
+            folder: string("folder"),
+            reason: string("reason"),
+        },
+        "files" => CardKind::Files {
+            reason: string("reason"),
+            files: (items(json, "files").iter())
+                .map(|file| CardFile {
+                    path: owned(file, "path"),
+                    change: match text(file, "change") {
+                        "add" => Change::Add,
+                        "delete" => Change::Delete,
+                        _ => Change::Update,
+                    },
+                    diff: owned(file, "diff"),
+                })
+                .collect(),
+        },
+        "permissions" => CardKind::Permissions {
+            reason: string("reason"),
+            permissions: (items(json, "permissions").iter())
+                .map(|one| match text(one, "kind") {
+                    "read" => Permission::Read(owned(one, "path")),
+                    "write" => Permission::Write(owned(one, "path")),
+                    _ => Permission::Network,
+                })
+                .collect(),
+        },
+        "tool" => CardKind::Tool {
+            name: string("name"),
+            detail: string("detail"),
+        },
+        "delegation" => CardKind::Delegation {
+            title: string("title"),
+            text: string("text"),
+            folder: string("folder"),
+            worktree: flag(json, "worktree"),
+            mode: string("mode"),
+        },
+        "plan" => CardKind::Plan {
+            text: string("text"),
+        },
+        "question" => CardKind::Question {
+            questions: (items(json, "questions").iter())
+                .map(|one| Question {
+                    header: owned(one, "header"),
+                    question: owned(one, "question"),
+                    options: (items(one, "options").iter())
+                        .map(|option| QuestionOption {
+                            label: owned(option, "label"),
+                            description: owned(option, "description"),
+                        })
+                        .collect(),
+                    multi: flag(one, "multi"),
+                    other: flag(one, "other"),
+                })
+                .collect(),
+        },
+        _ => CardKind::Computer {
+            text: string("text"),
+        },
+    };
+    Card {
+        id: string("id"),
+        what,
+        decisions: (items(json, "decisions").iter())
+            .filter_map(|name| {
+                [
+                    Decision::Allow,
+                    Decision::AllowAndRemember,
+                    Decision::Deny,
+                    Decision::Cancel,
+                ]
+                .into_iter()
+                .find(|d| Some(d.name()) == name.as_str())
+            })
+            .collect(),
+        remember: match text(json, "remember") {
+            "session" => Some(Remember::Session),
+            "always" => Some(Remember::Always),
+            _ => None,
+        },
+    }
+}
+
+fn read_session(json: &Json) -> Session {
+    let states = [
+        State::Asking,
+        State::Failed,
+        State::Preparing,
+        State::Running,
+        State::Done,
+        State::Idle,
+    ];
+    Session {
+        id: owned(json, "id"),
+        record: maybe(json, "record"),
+        title: owned(json, "title"),
+        agent: owned(json, "agent"),
+        folder: owned(json, "folder"),
+        branch: maybe(json, "branch"),
+        state: named(json, "state", states, State::name).unwrap_or(State::Idle),
+        since: number(json, "since"),
+        touched: number(json, "touched").unwrap(),
+        mode: owned(json, "mode"),
+        full_auto: flag(json, "full_auto"),
+        modes: read_modes(json),
+        model: owned(json, "model"),
+        effort: owned(json, "effort"),
+        carry: (items(json, "carry").iter())
+            .filter_map(|agent| agent.as_str().map(str::to_owned))
+            .collect(),
+        steer: items(json, "can")
+            .iter()
+            .any(|c| c.as_str() == Some("steer")),
+        queue: (items(json, "queue").iter())
+            .map(|queued| Queued {
+                text: owned(queued, "text"),
+                sent: maybe(queued, "sent"),
+            })
+            .collect(),
+        held: flag(json, "held"),
+        cards: items(json, "cards").iter().map(read_card).collect(),
+    }
+}
+
+fn read_modes(json: &Json) -> Vec<Mode> {
+    (items(json, "modes").iter())
+        .map(|mode| Mode {
+            id: owned(mode, "id"),
+            name: owned(mode, "name"),
+            full_auto: flag(mode, "full_auto"),
+        })
+        .collect()
+}
+
+fn read_options(json: &Json) -> ModelOptions {
+    let effort = |json: &Json| Effort {
+        id: owned(json, "id"),
+        name: owned(json, "name"),
+    };
+    ModelOptions {
+        models: (items(json, "models").iter())
+            .map(|model| Model {
+                id: owned(model, "id"),
+                name: owned(model, "name"),
+                detail: owned(model, "detail"),
+                efforts: items(model, "efforts").iter().map(effort).collect(),
+            })
+            .collect(),
+        model: maybe(json, "model"),
+        effort: maybe(json, "effort"),
+    }
+}
+
+fn read_start(json: &Json) -> StartOptions {
+    StartOptions {
+        projects: (items(json, "projects").iter())
+            .map(|project| Project {
+                path: owned(project, "path"),
+                name: owned(project, "name"),
+            })
+            .collect(),
+        agents: (items(json, "agents").iter())
+            .map(|agent| Agent {
+                id: owned(agent, "id"),
+                missing: flag(agent, "missing"),
+                options: read_options(agent),
+                modes: read_modes(agent),
+                mode: owned(agent, "mode"),
+            })
+            .collect(),
+        agent: owned(json, "agent"),
+    }
+}
+
+/// 照 App 的规则读一个条目；不认识的种类按说明文字。
+fn read_entry(json: &Json) -> Entry<'static> {
+    let kinds = [
+        EntryKind::User,
+        EntryKind::Agent,
+        EntryKind::Plan,
+        EntryKind::Note,
+        EntryKind::Tool,
+        EntryKind::Error,
+    ];
+    let states = [ToolState::Running, ToolState::Ok, ToolState::Failed];
+    let formats = [Format::Output, Format::Diff, Format::Thinking];
+    Entry {
+        kind: named(json, "kind", kinds, EntryKind::name).unwrap_or(EntryKind::Note),
+        text: owned(json, "text").into(),
+        sent: maybe(json, "sent").map(Cow::Owned),
+        tool: json.get("tool").map(|tool| Tool {
+            title: owned(tool, "title").into(),
+            result: owned(tool, "result").into(),
+            state: named(tool, "state", states, ToolState::name).unwrap(),
+            detail: owned(tool, "detail").into(),
+            format: named(tool, "format", formats, Format::name).unwrap(),
+        }),
+        took: number(json, "took"),
+        tokens: (json.get("tokens"))
+            .map(|t| (number(t, "input").unwrap(), number(t, "output").unwrap())),
+    }
+}
+
+/// 去掉示例里手写的 `cut`：读回来的内容本来就短，写的时候不会再截断。
+fn without_cut(json: &Json) -> Json {
+    match json {
+        Json::Object(map) => Json::Object(
+            (map.iter().filter(|(key, _)| *key != "cut"))
+                .map(|(key, value)| (key.clone(), without_cut(value)))
+                .collect(),
+        ),
+        Json::Array(items) => Json::Array(items.iter().map(without_cut).collect()),
+        other => other.clone(),
+    }
+}
+
+/// 示例里特意放的、以后的版本才有的。
+fn from_the_future(json: &Json) -> bool {
+    format!("{json:?}").contains("hologram")
+}
+
+#[test]
+fn requests_in_the_examples_are_understood() {
+    for example in examples() {
+        let message = field(&example, "message");
+        if text(message, "t") != "req" {
+            let ignored = parse(message.compact().as_bytes());
+            assert!(matches!(ignored, Incoming::Ignored), "电脑不收答复和事件");
+            continue;
+        }
+        let Incoming::Request(id, op) = parse(message.compact().as_bytes()) else {
+            panic!("读不懂：{example:?}");
+        };
+        assert_eq!(id, text(message, "id"));
+        match op {
+            Ok(_) => assert_ne!(text(message, "op"), "future.op"),
+            Err(why) => {
+                assert_eq!(text(message, "op"), "future.op", "{why:?}");
+                assert_eq!(why.code, Code::UnknownOp);
+            }
+        }
+    }
+}
+
+#[test]
+fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
+    let request = |json: &str| match parse(json.as_bytes()) {
+        Incoming::Request(_, op) => Some(op.map_err(|why| why.code)),
+        _ => None,
+    };
+    let known = r#"{"t":"req","id":"1","op":"ping","new":[1],"args":{"later":{}}}"#;
+    assert!(matches!(request(known), Some(Ok(_))));
+    for bad in [
+        r#"{"t":"req","id":"1"}"#,
+        r#"{"t":"req","id":"1","op":"hello","args":{"protocol":1.5}}"#,
+        r#"{"t":"req","id":"1","op":"hello","args":{"protocol":-1}}"#,
+        r#"{"t":"req","id":"1","op":"hello","args":[]}"#,
+        r#"{"t":"req","id":"1","op":"session.open"}"#,
+        r#"{"t":"req","id":"1","op":"message.send","args":{"session":"s","text":" ","when":"now"}}"#,
+        r#"{"t":"req","id":"1","op":"message.send","args":{"session":"s","text":"x","when":"soon"}}"#,
+        r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s","model":1}}"#,
+        r#"{"t":"req","id":"1","op":"session.start","args":{"project":"p","agent":"claude","text":" "}}"#,
+    ] {
+        assert!(matches!(request(bad), Some(Err(Code::BadRequest))), "{bad}");
+    }
+    for ignored in ["{}", "[]", "1", r#"{"t":"req","id":"","op":"ping"}"#] {
+        assert!(
+            matches!(parse(ignored.as_bytes()), Incoming::Ignored),
+            "{ignored}"
+        );
+    }
+    let long = format!(r#"{{"t":"req","id":"{}","op":"ping"}}"#, "x".repeat(200));
+    assert!(matches!(parse(long.as_bytes()), Incoming::Ignored));
+    for garbage in [&b"\xff"[..], b"", b"{", b"{} {}"] {
+        assert!(matches!(parse(garbage), Incoming::Garbage));
+    }
+}
+
+#[test]
+fn what_the_computer_writes_looks_like_the_examples() {
+    let json = |text: &str| Json::parse(text).unwrap();
+    let (mut sessions, mut entries, mut errors) = (0, 0, 0);
+    for example in examples() {
+        let message = field(&example, "message");
+        let data = message.get("data").unwrap_or(&Json::Null);
+        let id = text(message, "id");
+        // 外层。
+        let written = match (text(message, "t"), message.get("error")) {
+            ("event", _) => event(text(message, "event"), &data.compact()),
+            ("res", None) => success(id, &data.compact()),
+            ("res", Some(error)) => {
+                errors += 1;
+                let name = text(error, "code");
+                let code = Code::ALL.into_iter().find(|c| c.name() == name).unwrap();
+                failure(id, &Failure::new(code, text(error, "message")))
+            }
+            _ => continue,
+        };
+        if text(message.get("error").unwrap_or(&Json::Null), "code") != "unsupported_version" {
+            assert_eq!(json(&written), *message);
+        }
+        // 会话和卡片。
+        for one in items(data, "sessions").iter().chain(items(data, "changed")) {
+            let published = Published::new(read_session(one), 1, "");
+            let written = json(&published.json(flag(one, "muted"), true));
+            if !from_the_future(one) {
+                assert_eq!(written, without_cut(one));
+                sessions += 1;
+            }
+        }
+        // 新建和换模型的选项。
+        if data.get("models").is_some() {
+            assert_eq!(json(&read_options(data).json()), *data);
+        }
+        if data.get("agents").is_some() {
+            assert_eq!(json(&read_start(data).json()), *data);
+        }
+        // 条目。
+        let single = data.get("entry").into_iter();
+        for one in items(data, "entries").iter().chain(single) {
+            struct One<'a>(Entry<'a>, usize);
+            impl Conversation for One<'_> {
+                fn len(&self) -> usize {
+                    self.1 + 1
+                }
+                fn stamp(&self, at: usize) -> u64 {
+                    at as u64 + 1
+                }
+                fn entry(&self, _: usize) -> Entry<'_> {
+                    self.0.clone()
+                }
+            }
+            let at = number(one, "at").unwrap() as usize;
+            let entry = read_entry(one);
+            let mut mirror = Mirror::new(String::new());
+            mirror.sync(&One(entry.clone(), at), String::new);
+            let Json::Object(mut written) = json(&mirror.full(at, &entry)) else {
+                panic!("应该是对象");
+            };
+            // 这里的 `rev` 是临时的。
+            written.insert("rev".to_owned(), one.get("rev").unwrap().clone());
+            if !from_the_future(one) {
+                assert_eq!(Json::Object(written), without_cut(one));
+                entries += 1;
+            }
+        }
+    }
+    assert!(sessions > 5 && entries > 5 && errors > 5, "示例没读到");
+}
+
+/// 用固定的密钥握手，再各发一条，写成示例。
+fn noise_example() -> String {
+    let key = |from: u8| -> [u8; 32] { std::array::from_fn(|n| from + n as u8) };
+    let hex = |bytes: &[u8]| HEXLOWER.encode(bytes);
+    let app = Identity::from_private(&key(0)).unwrap();
+    let computer = Identity::from_private(&key(32)).unwrap();
+    let (app_once, computer_once) = (key(64), key(96));
+
+    let mut initiator = (builder().unwrap().local_private_key(app.private()))
+        .and_then(|b| b.remote_public_key(&computer.public))
+        .and_then(|b| {
+            b.fixed_ephemeral_key_for_testing_only(&app_once)
+                .build_initiator()
+        })
+        .unwrap();
+    let responder = (builder().unwrap().local_private_key(computer.private()))
+        .and_then(|b| {
+            b.fixed_ephemeral_key_for_testing_only(&computer_once)
+                .build_responder()
+        })
+        .unwrap();
+    let mut first = vec![0; 1024];
+    let len = initiator.write_message(&[], &mut first).unwrap();
+    first.truncate(len);
+    let (second, mut theirs, remote) = respond_with(responder, &first).unwrap();
+    assert_eq!(remote, app.public);
+    initiator.read_message(&second, &mut [0; 1024]).unwrap();
+    let hash = hex(initiator.get_handshake_hash());
+    let mut mine = Channel::new(initiator).unwrap();
+
+    // 第三段从汉字的中间开始：要拼完再按 UTF-8 解。
+    let hello = r#"{"t":"req","id":"1","op":"hello","args":{"protocol":1,"app":"0.1.0"}}"#;
+    let ping = r#"{"t":"req","id":"2","op":"ping","args":{"note":"分段"}}"#;
+    let pong = r#"{"t":"res","id":"2","ok":true,"data":{}}"#;
+    let event = r#"{"t":"event","event":"access","data":{"access":"operate"}}"#;
+    let mut messages = Vec::new();
+    for (from, json, most) in [
+        ("app", hello, 1000),
+        ("app", ping, 25),
+        ("computer", pong, 1000),
+        ("computer", event, 20),
+    ] {
+        let (sender, receiver) = match from {
+            "app" => (&mut mine, &mut theirs),
+            _ => (&mut theirs, &mut mine),
+        };
+        let (mut segments, mut next, mut whole) = (Vec::new(), Some(0), None);
+        while let Some(at) = next {
+            let (sealed, more) = sender.seal_some(json.as_bytes(), at, most).unwrap();
+            assert_eq!(whole, None);
+            whole = receiver.open(&sealed, 4096).unwrap();
+            segments.push(hex(&sealed));
+            next = more;
+        }
+        assert_eq!(whole.as_deref(), Some(json.as_bytes()));
+        let message = Object::new()
+            .text("from", from)
+            .text("json", json)
+            .texts("segments", segments.iter().map(String::as_str));
+        messages.push(message.done());
+    }
+
+    let side = |who: &Identity, once: &[u8]| {
+        Object::new()
+            .text("private", &hex(who.private()))
+            .text("public", &hex(&who.public))
+            .text("ephemeral_private", &hex(once))
+            .done()
+    };
+    let example = Object::new()
+        .text("pattern", PATTERN)
+        .text("prologue", std::str::from_utf8(PROLOGUE).unwrap())
+        .raw("app", &side(&app, &app_once))
+        .raw("computer", &side(&computer, &computer_once))
+        .texts(
+            "handshake",
+            [hex(&first), hex(&second)].iter().map(|s| &**s),
+        )
+        .text("handshake_hash", &hash)
+        .list("messages", messages)
+        .done();
+    Json::parse(&example).unwrap().write(0) + "\n"
+}
+
+/// 改了格式以后，设 `WINC_WRITE_EXAMPLES=1` 运行这个测试，重新生成示例。
+#[test]
+fn noise_example_is_current() {
+    let now = noise_example();
+    if std::env::var_os("WINC_WRITE_EXAMPLES").is_some() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/protocol/examples/noise.json");
+        std::fs::write(path, now).unwrap();
+        return;
+    }
+    // Windows 上检出时可能换成 CRLF。
+    assert_eq!(NOISE.replace("\r\n", "\n"), now);
+}

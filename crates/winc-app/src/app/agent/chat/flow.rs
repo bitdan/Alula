@@ -1,8 +1,9 @@
 //! 计划正文、继续补充与排队发送。
 
-use winc_agent::chat::{Backend, Input, Settings};
+use winc_agent::chat::Input;
 use winc_i18n::t;
 
+use super::remote::{Launcher, Op, PlanReply, Refused};
 use super::{EntryKind, Session};
 use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
@@ -12,6 +13,8 @@ use crate::app::{App, Focus};
 pub(super) struct Submission {
     pub(super) shown: String,
     pub(super) input: Vec<Input>,
+    /// 见 [`super::Entry::sent`]。
+    pub(super) sent: Option<String>,
 }
 
 #[derive(Debug)]
@@ -56,6 +59,8 @@ pub(crate) struct Flow {
     /// 勾了「重置后自动继续」：到点的 Unix 秒。
     pub(super) continue_at: Option<u64>,
     pub failed: bool,
+    /// 最近发出的一条没能写进进程。
+    pub(super) unsent: bool,
     /// 第几轮，每开始一轮加一。
     turn: u64,
     proposal: Option<Proposal>,
@@ -80,7 +85,11 @@ impl Flow {
     }
 
     pub(in crate::app::agent) fn enqueue(&mut self, shown: String, input: Vec<Input>) {
-        self.waiting.push_back(Submission { shown, input });
+        self.waiting.push_back(Submission {
+            shown,
+            input,
+            sent: None,
+        });
     }
 
     /// 保留其他原因造成的暂停。
@@ -90,12 +99,20 @@ impl Flow {
         }
     }
 
-    /// 只有用户主动发问才能放行恢复的报告。
     pub(super) fn question(&mut self, shown: String, input: Vec<Input>) {
+        self.asked(Submission {
+            shown,
+            input,
+            sent: None,
+        });
+    }
+
+    /// 只有用户主动发问才能放行恢复的报告。
+    pub(super) fn asked(&mut self, submission: Submission) {
         if self.delivery == Delivery::Restored {
             self.deliver();
         }
-        self.enqueue(shown, input);
+        self.waiting.push_back(submission);
     }
 
     pub(super) fn automatic(&self) -> bool {
@@ -135,10 +152,17 @@ impl Flow {
     }
 
     pub(crate) fn can_resume(&self) -> bool {
-        matches!(self.delivery, Delivery::Paused | Delivery::Restored)
-            && !self.opening
-            && !self.failed
-            && !self.waiting.is_empty()
+        self.held() && !self.opening && !self.failed
+    }
+
+    /// 有消息排着，但停住了，要用户放行。
+    pub(super) fn held(&self) -> bool {
+        matches!(self.delivery, Delivery::Paused | Delivery::Restored) && !self.waiting.is_empty()
+    }
+
+    /// 排在最前面的已经放行，还没发出去。
+    pub(super) fn released(&self) -> bool {
+        self.delivery == Delivery::SendOne && !self.waiting.is_empty()
     }
 
     pub(super) fn send_one(&mut self) {
@@ -209,6 +233,7 @@ impl Session {
         self.session = None;
         self.context = None;
         self.own_mode = None;
+        self.raised_by = None;
         self.configured = None;
         self.after_history = None;
     }
@@ -277,6 +302,25 @@ impl Session {
             })
     }
 
+    /// Codex 的计划那一段现在的 `revision`。
+    pub(super) fn proposal_revision(&self) -> Option<u64> {
+        let proposal = self.flow.proposal.as_ref()?;
+        self.entries.get(proposal.entry).map(|e| e.revision)
+    }
+
+    /// 上次没打开成，再打开一次，续的还是那段会话。
+    pub(super) fn retry_open(&mut self, launcher: &Launcher) -> Result<(), Refused> {
+        let resume = self.flow.resume.clone();
+        // 不把原会话的指令自动交给另一个会话，保留队列供用户确认。
+        self.flow.pause();
+        let retry_login = self.login_required;
+        launcher.start(self, resume.as_deref())?;
+        if retry_login {
+            self.flow.deliver();
+        }
+        Ok(())
+    }
+
     /// 发出排队的下一条，返回是否发了。正在回答、有审批或问题没答时不发。
     pub(in crate::app::agent) fn send_waiting(&mut self) -> bool {
         if self.links.blocked
@@ -313,12 +357,13 @@ impl Session {
         if let Some(text) = &report {
             self.push_report_or_user(text.clone());
         } else {
-            self.push(EntryKind::User, submission.shown);
+            self.push_asked(submission.shown, submission.sent);
             self.flow.asking = Some(self.entries.len() - 1);
         }
         let note = self.lead_note(&submission.input);
         let sent = send(self, submission.input, note);
         self.links.note_failed = !sent && note.is_some();
+        self.flow.unsent = !sent;
         if !sent {
             // 消息已经出队。普通会话照旧等 Exited，执行者另设兜底期限。
             self.wait_worker_exit();
@@ -333,6 +378,14 @@ impl Session {
         true
     }
 
+    /// 在对话末尾加一条提问，`sent` 见 [`super::Entry::sent`]。
+    pub(super) fn push_asked(&mut self, shown: String, sent: Option<String>) {
+        self.push(EntryKind::User, shown);
+        if let Some(entry) = self.entries.last_mut() {
+            entry.sent = sent;
+        }
+    }
+
     pub(super) fn rejected(&mut self, input: Vec<Input>, error: &str) {
         self.flow.in_turn = self.chat.as_ref().is_some_and(winc_agent::chat::Chat::busy);
         let shown = input
@@ -342,7 +395,12 @@ impl Session {
                 Input::Image(_) | Input::Skill { .. } => None,
             })
             .unwrap_or_default();
-        self.flow.waiting.push_front(Submission { shown, input });
+        // 这条提问已经在对话里带着编号了。
+        self.flow.waiting.push_front(Submission {
+            shown,
+            input,
+            sent: None,
+        });
         self.flow.pause();
         self.push(
             EntryKind::Error,
@@ -363,64 +421,30 @@ impl App {
         if !self.agent.chat.flow.failed {
             return;
         }
-        let resume = if new {
+        if new {
             let waiting = std::mem::take(&mut self.agent.chat.flow.waiting);
             self.new_agent_chat();
             self.agent.chat.flow.waiting = waiting;
-            None
-        } else {
-            self.agent.chat.flow.resume.clone()
-        };
-        // 不把原会话的指令自动交给另一个会话，保留队列供用户确认。
-        self.agent.chat.flow.pause();
-        let retry_login = self.agent.chat.login_required && !new;
-        if self.start_agent_chat(resume.as_deref()) && retry_login {
-            self.agent.chat.flow.deliver();
         }
+        self.reopen_agent_chat();
     }
 
     pub(super) fn act_on_proposal(&mut self, execute: bool) {
-        if !self.agent.chat.can_use_proposal() {
+        let Some(revision) = self.agent.chat.proposal_card() else {
             return;
-        }
-        let chat = &mut self.agent.chat;
-        chat.own_mode = None;
-        if chat.dynamic_options() {
-            // 权限只在这次连接里有效，不记进设置。不在「计划」里写的计划，执行时权限照旧。
-            let mode = match (execute, chat.mode().as_deref()) {
-                (true, Some("plan")) => Some("default"),
-                (true, _) => None,
-                (false, _) => Some("plan"),
-            };
-            if let Some((session, mode)) = chat.chat.as_ref().zip(mode) {
-                session.configure(&Settings {
-                    mode: Some(mode.into()),
-                    ..Settings::default()
-                });
-            }
+        };
+        let reply = if execute {
+            PlanReply::Execute
         } else {
-            let mode = if execute { "auto" } else { "plan" };
-            chat.settings.entry(Backend::Codex).or_default().mode = Some(mode.into());
-            if let Some(session) = &chat.chat {
-                session.configure(&chat.settings());
-            }
-        }
-        self.save_agent_choices();
+            PlanReply::Revise(None)
+        };
+        let done = self.run_agent_op(Op::Proposal { revision, reply });
         self.set_focus(Focus::Agent(AgentFocus::Input));
         if !execute {
             self.flash(t!("agent-chat-revise-hint"));
-            return;
+        } else if done.is_ok() {
+            self.agent.view.follow = true;
         }
-        if self.agent.chat.chat.is_none() && !self.start_agent_chat(None) {
-            return;
-        }
-        // 执行只携带确认指令，保留用户的草稿和未发送的附件。
-        let text = t!("agent-chat-execute-prompt").to_owned();
-        self.agent
-            .chat
-            .flow
-            .enqueue(text.clone(), vec![Input::Text(text)]);
-        self.flush_agent_queue();
     }
 }
 

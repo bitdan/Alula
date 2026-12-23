@@ -35,3 +35,29 @@ fn archive_days_accept_custom_intervals_and_reject_out_of_range() {
         );
     }
 }
+
+#[test]
+fn a_project_cannot_open_the_computer_to_phones() {
+    let path = Path::new("config.json");
+    let json = r#"{"agent":{"phoneRemote":true,"phonePort":30000}}"#;
+    let (user, problems) = Config::parse_at(path, json, false);
+    assert!(problems.is_empty());
+    let user = Config::parse(&user.unwrap().to_json()).0;
+    assert_eq!(
+        (user.agent.phone, user.agent.phone_port),
+        (Some(true), Some(30000))
+    );
+    let (project, problems) = Config::parse_at(path, json, true);
+    assert!(!problems.is_empty());
+    let project = project.unwrap();
+    assert_eq!(
+        (project.agent.phone, project.agent.phone_port),
+        (None, None)
+    );
+    for port in [0, 80, 65536] {
+        let json = format!(r#"{{"agent":{{"phonePort":{port}}}}}"#);
+        let (config, problems) = Config::parse(&json);
+        assert!(!problems.is_empty());
+        assert_eq!(config.agent.phone_port, None);
+    }
+}

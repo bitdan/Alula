@@ -156,6 +156,7 @@ mod tests {
             tokens: None,
             turn: None,
             unfolded: false,
+            sent: None,
         }
     }
 
@@ -169,6 +170,7 @@ mod tests {
             tokens: None,
             turn: None,
             unfolded: false,
+            sent: None,
         }
     }
 

@@ -23,6 +23,14 @@ pub enum AgentSetting {
     Module,
     /// 会话闲置多少天后自动归档（`agent.autoArchiveDays`）。
     Archive,
+    /// 手机远程的开关（`agent.phoneRemote`）。
+    Phone,
+    /// 手机远程的端口（`agent.phonePort`）。
+    PhonePort,
+    /// 「连接新设备」按钮。
+    PhonePair,
+    /// 「管理」已配对的设备的按钮。
+    PhoneDevices,
     /// Claude 的命令行程序（`agent.claudePath`）。
     ClaudePath,
     /// Codex 的命令行程序（`agent.codexPath`）。
@@ -33,14 +41,17 @@ pub enum AgentSetting {
 
 impl AgentSetting {
     /// 见 [`Setting::key`]。
-    pub(super) fn key(self) -> &'static str {
-        match self {
+    pub(super) fn key(self) -> Option<&'static str> {
+        Some(match self {
             Self::Module => "agent.enabled",
             Self::Archive => "agent.autoArchiveDays",
+            Self::Phone => "agent.phoneRemote",
+            Self::PhonePort => "agent.phonePort",
+            Self::PhonePair | Self::PhoneDevices => return None,
             Self::ClaudePath => "agent.claudePath",
             Self::CodexPath => "agent.codexPath",
             Self::AntigravityPath => "agent.antigravityPath",
-        }
+        })
     }
 
     /// 见 [`Setting::label`]。
@@ -48,6 +59,10 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module"),
             Self::Archive => t!("settings-agent-archive"),
+            Self::Phone => t!("settings-agent-phone"),
+            Self::PhonePort => t!("settings-agent-phone-port"),
+            Self::PhonePair => t!("settings-agent-phone-pair"),
+            Self::PhoneDevices => t!("settings-agent-phone-devices"),
             Self::ClaudePath => t!("settings-agent-claude"),
             Self::CodexPath => t!("settings-agent-codex"),
             Self::AntigravityPath => t!("settings-agent-antigravity"),
@@ -59,6 +74,10 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module-desc"),
             Self::Archive => t!("settings-agent-archive-desc"),
+            Self::Phone => t!("settings-agent-phone-desc"),
+            Self::PhonePort => t!("settings-agent-phone-port-desc"),
+            Self::PhonePair => t!("settings-agent-phone-pair-desc"),
+            Self::PhoneDevices => t!("settings-agent-phone-devices-desc"),
             Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => {
                 t!("settings-agent-path-desc")
             }
@@ -68,9 +87,20 @@ impl AgentSetting {
     /// 见 [`Setting::control`]。
     pub(super) fn control(self) -> SettingControl {
         match self {
-            Self::Module => SettingControl::Switch,
+            Self::Module | Self::Phone => SettingControl::Switch,
+            Self::PhonePort => SettingControl::Stepper,
+            Self::PhonePair | Self::PhoneDevices => SettingControl::Button,
             Self::Archive => SettingControl::Choice,
             Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => SettingControl::Command,
+        }
+    }
+
+    /// 按钮上的字；不是按钮的为空。
+    pub fn button(self) -> &'static str {
+        match self {
+            Self::PhonePair => t!("settings-agent-phone-pair-button"),
+            Self::PhoneDevices => t!("settings-agent-phone-devices-button"),
+            _ => "",
         }
     }
 
@@ -99,6 +129,12 @@ impl Setting {
         let id = match self {
             Self::Agent(AgentSetting::Module) => "settings-agent-module",
             Self::Agent(AgentSetting::Archive) => "settings-agent-archive",
+            Self::Agent(
+                AgentSetting::Phone
+                | AgentSetting::PhonePort
+                | AgentSetting::PhonePair
+                | AgentSetting::PhoneDevices,
+            ) => "settings-group-agent-phone",
             Self::Agent(_) => "settings-group-agent-programs",
             Self::GitGenerateCommitMessage => "settings-git-generate-commit-message",
             Self::AiCommitPrompt => "settings-ai-commit-prompt",
@@ -129,6 +165,15 @@ pub(super) fn sections() -> Vec<Section> {
         group(
             t!("settings-group-agent-sessions"),
             vec![Setting::Agent(AgentSetting::Archive)],
+        ),
+        group(
+            t!("settings-group-agent-phone"),
+            vec![
+                Setting::Agent(AgentSetting::Phone),
+                Setting::Agent(AgentSetting::PhonePort),
+                Setting::Agent(AgentSetting::PhonePair),
+                Setting::Agent(AgentSetting::PhoneDevices),
+            ],
         ),
         group(
             t!("settings-group-agent-programs"),

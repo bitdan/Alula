@@ -102,8 +102,8 @@ impl Session {
         let mut settings = (self.settings.get(&self.backend))
             .cloned()
             .unwrap_or_default();
-        if self.own_mode.is_some() {
-            settings.mode.clone_from(&self.own_mode);
+        if let Some(own) = &self.own_mode {
+            settings.mode.clone_from(own);
         }
         if self.links.worker.is_some() {
             settings.mode = Some("auto".into());
@@ -121,11 +121,14 @@ impl Session {
     /// Agent 的权限模式变了（例如批准计划后离开规划模式）：选过的跟着变，返回选项是否变了。
     pub(super) fn mode_changed(&mut self, mode: String) -> bool {
         self.agent_mode = Some(mode.clone());
+        if !super::phone::is_full_auto(self.backend, &mode) {
+            self.raised_by = None;
+        }
         if self.links.worker.is_some() {
             return false;
         }
         let chosen = match &mut self.own_mode {
-            Some(_) => &mut self.own_mode,
+            Some(own) => own,
             None => &mut self.settings_mut().mode,
         };
         let changed = chosen.as_ref().is_some_and(|m| *m != mode);
@@ -504,9 +507,6 @@ impl App {
                 return;
             }
             MenuKind::Mode => {
-                if chat.links.worker.is_some() {
-                    return;
-                }
                 let configured = chat.backend.supports(Capability::ConfiguredMode);
                 let modes = chat.backend.modes();
                 // Codex 的第一项是「按配置」。
@@ -515,15 +515,9 @@ impl App {
                     (true, i) => modes.get(i - 1).map(|m| (*m).to_owned()),
                     (false, i) => modes.get(i).map(|m| (*m).to_owned()),
                 };
-                if mode.is_none() && !configured {
-                    return;
-                }
-                // 改了授权范围后，已排队的消息要让用户重新确认发送。
-                if chat.settings().mode != mode {
-                    chat.flow.pause();
-                }
-                chat.own_mode = None;
-                chat.settings_mut().mode = mode;
+                // 执行者的权限是固定的，菜单上点了也没有反应。
+                let _ = self.run_agent_op(super::remote::Op::Mode(mode));
+                return;
             }
             MenuKind::Model => {
                 let Some(model) = chat.models.get(index).cloned() else {

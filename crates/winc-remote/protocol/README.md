@@ -1,0 +1,440 @@
+# Alula 远程协议 v1
+
+手机、平板（App）和电脑上的 Alula 之间的通信约定。电脑端是 `winc-remote`，App 在
+[bitdan/alula-mobile](https://github.com/bitdan/alula-mobile)。
+
+`examples/` 是示例消息，每条写着名字、由谁发出（`app` 或 `computer`）和内容，两个仓库的测试都要用。
+`examples/noise.json` 不一样，是用固定密钥算出来的握手和分段，见第 2 节。改格式时先改这里，再改两边的代码。
+
+## 原则
+
+- 会话只有一份，在电脑上。App 显示的是副本，断线后以电脑为准。
+- App 和电脑可以同时用同一段会话，没有「谁在控制」的切换。
+- 不直接暴露到公网。连接方式（局域网、Tailscale，以后的中继）不影响消息格式。
+- 看不懂的字段忽略；看不懂的种类按本文说的方式降级，不能报错断开。
+
+## 1. 连接
+
+- WebSocket，路径 `/v1`，默认端口 27866，可以在设置里改。端口被占用时启动失败并说明，不自动换：
+  配过对的设备记着端口。
+- 电脑只接受来自这些地址的连接，其他的在握手前关闭：回环、`10/8`、`172.16/12`、`192.168/16`、
+  `169.254/16`、`100.64/10`（Tailscale）、`fc00::/7`、`fe80::/10`。IPv4 映射的 IPv6 地址按 IPv4 判断。
+- 网页不能连：升级请求带 `Origin` 时，只有它正好是 `http://` 加上 `Host`、而且 `Host` 是「IP:端口」才接受，其他
+  一律拒绝。安卓上的 React Native 会自动带这样的 `Origin`，App 去不掉。所以 App 要用 IP 连，不能用主机名。
+- App 记着电脑的几个地址，同时去连，谁先完成加密握手就用谁，关掉其余的。
+- 所有 WebSocket 消息都是二进制消息。收到文本消息就断开。
+- 还没打招呼的连接，每个来源地址最多 8 个、一共最多 32 个，再多的直接关闭。
+
+## 2. 加密
+
+`Noise_IK_25519_ChaChaPoly_SHA256`，App 是发起方，电脑是响应方。
+
+- 序言（prologue）是 ASCII 的 `alula-remote/1`。
+- 电脑的静态公钥来自二维码；App 的静态密钥第一次启动时生成。**设备的身份就是它的静态公钥**，
+  没有另外的令牌。
+- 两边的私钥都要存在系统的安全存储里，不能进日志、备份和普通配置文件。
+- 两条握手消息各占一个 WebSocket 消息，载荷都为空，不为空就断开。从连上到电脑收到第一条传输消息，
+  超过 10 秒就断开。
+- 第一条握手消息可以被重放，所以电脑**收到第一条能解密的传输消息以前，不做任何事**：不回会话内容，
+  不算设备上线，不顶掉同一设备的旧连接。
+- 握手后，每个 WebSocket 消息是一条 Noise 传输消息，最长 65535 字节（含 16 字节校验）。解密失败就断开。
+
+### 分段
+
+解密后的第一个字节是标志，后面是内容：
+
+| 标志 | 含义 |
+|---|---|
+| `0` | 一条 JSON 的最后一段，或唯一一段 |
+| `1` | 后面还有 |
+
+各段按顺序拼起来是一条 UTF-8 的 JSON。一段可能在一个字的中间断开，要拼完再解码。同一方向上不同消息的
+分段不交错。拼好后的上限：App 发出的 1 MiB，电脑发出的 4 MiB。没配对的连接只能发 4 KiB。
+
+这些情况直接断开：超过上限、标志不认识、标志是 `1` 而内容为空、拼好后不是 JSON。
+
+`examples/noise.json` 里有两边的私钥、临时私钥、两条握手消息、握手哈希，和加密好的几条消息，字节都写成
+十六进制。照着它的密钥重算一遍，结果应该完全一样。里面的私钥是公开的，只能用在测试里。
+
+## 3. 配对
+
+二维码的内容，也可以复制后粘贴到 App：
+
+```text
+alula://pair?v=1&k=<公钥>&s=<一次性密码>&a=<地址>,<地址>
+```
+
+- `k`：电脑的 32 字节静态公钥。`s`：16 字节随机数。都是不带填充的 base64url。
+- `a`：`主机:端口`，按推荐顺序，IPv6 加方括号，最多 8 个。按 URL 规则转义，App 先还原再按逗号分开。
+- `s` 五分钟后过期，只能成功用一次；一共输错 5 次作废，不管是谁输的。关掉二维码窗口也作废。
+
+App 扫到后先显示要连的地址，用户确认后才连接。握手后发 `pair`，成功后接着发 `hello`，不用重连。
+没配对的公钥除了 `pair` 什么都不能发，否则回 `not_paired` 并断开。没配对的连接最多留 60 秒，输错 5 次
+也断开。
+
+- 配过对的设备再发 `pair`，不看 `secret`，直接回它现在的权限。App 没收到配对的答复时，可以重连再发一次。
+- 最多配对 32 台。超过或电脑没能存下设备时回 `failed`，这时 `s` 还能用。
+
+设备的权限在**电脑上**决定，默认 `full_auto`，配对时可以改小：
+
+| 权限 | 能做什么 |
+|---|---|
+| `read` | 看会话 |
+| `operate` | 再加上新建对话、发消息、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
+| `full_auto` | 再加上切换到全自动 |
+
+撤销设备时，电脑立刻断开它，并把由它开启、还在全自动的会话切回各自的默认模式。已经选着那个全自动模式、它又
+选了一次的不算它开启的；后来在电脑上或由别的设备换过模式的也不算。哪台设备开的和会话的权限模式存在一起，重启、
+关掉再打开远程控制以后撤销，以及会话没有打开、只在历史记录里时，也一样切回。
+
+- 切换到全自动时先存下是谁开的，存不下就不切换，回 `failed`。
+- **降低设备的权限不会切回它以前开的全自动**，只是以后不能再开；要切回就撤销设备，或者逐段换模式。电脑上会
+  说明还有几段。
+- 撤销时会话的权限存不下，电脑先不撤销，把设备改成 `read`，由用户再撤销一次。
+
+## 4. 消息
+
+```json
+{"t": "req", "id": "…", "op": "message.send", "args": {}}
+{"t": "res", "id": "…", "ok": true, "data": {}}
+{"t": "res", "id": "…", "ok": false, "error": {"code": "forbidden", "message": "…"}}
+{"t": "event", "event": "entries", "data": {}}
+```
+
+- 请求只由 App 发出，事件只由电脑发出。
+- 时间都是 Unix 毫秒。编号都是不透明的字符串，App 不解析。
+- `error.message` 给开发者看，界面按 `code` 显示自己的文字。
+- 电脑忽略 `t` 不是 `req` 的消息，和没有 `id` 或 `id` 超过 128 字节的请求。
+
+### 不丢、不重
+
+`id` 是 App 生成的 UUID。**重发时用原来的 `id`**。电脑按设备记着会改变状态的请求的结果（至少最近
+200 条，且至少 24 小时内的，但一共不超过 10000 条），再收到同一个 `id` 时直接回上次的结果，不再执行；还在
+执行时等它做完再回。这份记录只在内存里。
+
+- 交给会话以前就拒绝的（权限不够、参数不对、会话不在了、卡片已经没了）没有执行，不记。
+- 收到过答复的请求已经结束，出错的也一样。用户点「重试」是新的请求，用新的 `id`。
+
+`hello` 返回的 `epoch` 在每次启动远程服务时改变：重启 Alula，或关掉远程控制再打开。App 对发出去但没收到
+答复的请求：
+
+- `epoch` 没变：用原来的 `id` 重发。
+- `epoch` 变了：不知道执行过没有，**不自动重发**，显示「可能没送达」，由用户决定重发还是删掉。
+
+从来没发出去过的可以直接发。
+
+### 先后
+
+电脑按收到的顺序处理同一设备的请求，但不等上一个做完，所以答复的先后不一定和请求一样，按 `id` 对应。请求
+改变了会话时，先回答复还是先发事件不作保证。同一设备等着答复的请求最多 32 个，再多的电脑先不读。
+
+## 5. 请求
+
+标「改」的会改变状态，适用上面的去重。
+
+| `op` | 改 | 权限 | `args` | `data` |
+|---|---|---|---|---|
+| `pair` | 改 | 未配对 | `secret` `name` `platform` | `access` |
+| `hello` | | `read` | `protocol` `app` | 见下 |
+| `ping` | | `read` | `background`? | |
+| `session.open` | | `read` | `session` `gen`? `rev`? | 见「对话的同步」 |
+| `session.close` | | `read` | `session` | |
+| `session.before` | | `read` | `session` `gen` `before` | `entries` `more` |
+| `entry.get` | | `read` | `session` `gen` `entry` | `entry` |
+| `message.send` | 改 | `operate` | `session` `text` `when` | `as` |
+| `turn.stop` | 改 | `operate` | `session` | |
+| `queue.next` | 改 | `operate` | `session` | |
+| `card.answer` | 改 | `operate` | `session` `card` `answer` | |
+| `mode.set` | 改 | 见第 3 节 | `session` `mode` | `mode` |
+| `session.options` | | `read` | `session` | 见「选项」 |
+| `model.set` | 改 | `operate` | `session` `model`? `effort`? | |
+| `start.options` | | `operate` | | 见「选项」 |
+| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? | `session` |
+| `session.carry` | 改 | `operate` | `session` `agent` | `session` |
+| `session.seen` | 改 | `read` | `session` | |
+| `session.mute` | 改 | `read` | `session` `muted` | |
+
+- `platform`：`android`、`ios`（含 iPad）。
+- 没有的 `op` 回 `unknown_op`，连接保持。
+- `session.mute` 只对这台设备生效。
+
+### `hello`
+
+配过对的连接第一条必须是它，在它之前发别的（除了 `pair`）回 `bad_request`。`protocol` 是 App 支持的最高版本，电脑回两边都支持的最高版本；没有共同
+版本时回 `unsupported_version`，带上 `min`、`max`，App 据此说明该更新哪一边。回 `not_paired` 说明这台设备
+已经撤销，和收到 `bye` 的 `revoked` 一样处理。
+
+```json
+{"protocol": 1, "epoch": "…", "access": "operate",
+ "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"},
+ "present": false, "sessions": []}
+```
+
+- `present`：有人正在用电脑上的 Alula，见第 11 节。没有时按假。
+- `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段。`computer.platform`：`windows`、`macos`、`linux`。
+- 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
+
+### `message.send`
+
+- `when` 是 `queue`：空闲时马上发，正在回答时排队。是 `now`：正在回答时追加到这一轮。
+- `as` 是实际的结果：`sent`、`queued`、`held`（排进了队伍，但队伍停着，见第 7 节的 `held`）或 `steered`。
+  不认识的按 `queued` 处理。这家 Agent 不能追加时回 `not_possible`，不悄悄
+  改成排队。
+- 不影响电脑上输入框里的草稿和附件。
+- 电脑上需要先确认一件事（例如没同意过的准备命令）时回 `needs_computer`。
+
+### 选项
+
+`session.options` 说这段会话能换成哪些模型：
+
+```json
+{"models": [{"id": "opus", "name": "Opus", "detail": "适合复杂的工作",
+             "efforts": [{"id": "high", "name": "高"}]}],
+ "model": "opus", "effort": "high"}
+```
+
+- `model`、`effort` 是现在选的，不知道时没有。`efforts` 是这个模型能选的思考强度，不能选时是空的。
+- `models` 可能是空的：Agent 启动以后才给出列表。App 说明正在加载，过一会儿再问。
+
+`start.options` 说新建对话时能选什么：
+
+```json
+{"projects": [{"path": "F:\\project\\Winc", "name": "Winc"}],
+ "agents": [{"id": "claude", "missing": false, "models": [], "model": "opus", "effort": "high",
+             "modes": [{"id": "default", "name": "默认", "full_auto": false}], "mode": "default"}],
+ "agent": "claude"}
+```
+
+- `projects` 是电脑上开着的和以前用过的文件夹，最近用过的在前，最多 50 个。`agent` 是平时用的那家，各家的 `model`、
+  `effort` 和 `mode` 也是平时用的。
+- `missing` 为真时电脑上没装这家 Agent，不能选。
+- `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。
+
+### `model.set`
+
+`model` 和 `effort` 至少有一个，没有的不变。只改这段会话，不改电脑上平时用的。新模型不支持原来的思考强度时换回它的
+默认。Codex 从下一轮起生效。没有的模型或强度回 `bad_request`。
+
+### `session.start`
+
+新建对话并发出第一条消息，回新会话的编号；它已经在之前的 `sessions` 事件里。
+
+- `project` 只能是 `start.options` 给过的，别的回 `not_found`。
+- 没有的 `model`、`effort`、`mode` 用平时的。结果是全自动时要有 `full_auto` 权限，否则回 `forbidden`，什么都不建。
+- 由它产生的条目带着 `sent`，是这个请求的 `id`，和 `message.send` 一样。
+- 启动不了时回 `failed`，不留下空的会话。
+
+### `session.carry`
+
+带着历史换到另一家 Agent：另开一段，原来的不变，回新会话的编号。`agent` 只能是会话的 `carry` 里有的，否则回
+`not_possible`。权限不会比原来的宽。
+
+### `queue.next`
+
+放行停着的队列里最前面的一条，后面的仍停着，要再放行，和电脑上的「发送下一条」相同。没有停着的消息、正在回答或
+等着答复卡片时回 `not_possible`；App 按会话现在的样子显示，不当成出错。
+
+### `card.answer`
+
+`answer` 是下面之一，要和卡片的种类对得上：
+
+```json
+{"decision": "allow"}
+{"decision": "deny", "feedback": "先别动数据库"}
+{"answers": [{"options": [0, 2], "text": ""}]}
+{"skip": true}
+```
+
+- `decision` 只能是卡片的 `decisions` 里列出的。`feedback` 只用于计划的 `deny`。
+- `answers` 和卡片的 `questions` 一一对应，`options` 是选项的序号，从 0 起，不能重复。
+  `text` 只有 `other` 为真或没有选项时能写。每个问题都要有选项或文字，都不想答时用 `skip`。`multi` 为假时只能有
+  一个答案：选一项，或者写文字，不能两样都有。
+- 一组问题全部有效才提交，有一个不对就一个也不提交。电脑上已经答了前几个时，`questions` 只有剩下的；电脑上
+  又答了一个，卡片就换了编号。
+- 拒绝计划时没写意见：Claude 停下这份计划；另外两家只是换回规划模式，计划还等着，卡片不变。
+- 和卡片对不上的回 `bad_request`，`kind` 是 `computer` 的回 `needs_computer`。
+- 卡片已经处理过、换成了别的，回 `already_handled`。App 撤掉卡片，不当成出错。
+
+## 6. 事件
+
+| `event` | `data` | 什么时候 |
+|---|---|---|
+| `sessions` | `changed`：会话；`removed`：编号 | 列表里有变化 |
+| `entries` | 见「对话的同步」 | 打开着的会话有变化 |
+| `access` | `access` | 电脑上改了这台设备的权限 |
+| `present` | `present` | 有人开始用，或离开了电脑上的 Alula |
+| `bye` | `reason`：`quit`、`disabled`、`revoked`、`replaced` | 电脑主动断开之前 |
+
+- `replaced`：同一设备有了新连接，旧的让位。
+- 收到 `revoked` 时，App 删掉这台电脑的全部本地内容。撤销时可能正送到一条消息的中间，那就没有 `bye`，
+  重连后由 `hello` 的 `not_paired` 知道。
+- `sessions` 事件里的会话是完整的，整个换掉原来的。
+- 没收到 `bye` 就断开，说明是网络问题或电脑休眠了，App 不能说成「Alula 已退出」。
+
+## 7. 会话
+
+```json
+{"id": "s7", "record": "claude:3f0c…", "title": "修登录超时", "agent": "claude",
+ "folder": "Winc", "branch": "fix/login", "state": "asking",
+ "since": 1798012800000, "touched": 1798012860000,
+ "mode": "default", "full_auto": false,
+ "modes": [{"id": "default", "name": "默认", "full_auto": false}],
+ "model": "Opus", "effort": "高", "carry": ["codex"],
+ "can": ["steer"], "queue": [{"text": "跑一下测试", "sent": "0d5c…"}], "held": false, "cards": [], "muted": false}
+```
+
+- `id` 只在一个 `epoch` 里有效。`record` 跨启动不变，会话还没有记录时没有这一项。`epoch` 变了以后，
+  App 用 `record` 把本地缓存和新的 `id` 对上，对不上的缓存删掉，但还有草稿或没发出的消息时要留着，标明已经不在电脑上。
+- 历史记录里的会话也有 `id`，请求和别的一样发。第一次 `session.open` 时电脑启动它的 Agent 把对话读回来，读到以前
+  `entries` 可能是空的，之后由事件送来。它的目录不在了时回 `not_found`。
+- 在电脑上打开历史记录里的会话时，它会换一个 `id`：同一个 `sessions` 事件里，`removed` 是旧的，`changed` 里有
+  `record` 相同的新的。App 要当成同一段，草稿、待发消息和打开着的对话都接着用。
+- `state`：`asking`、`failed`、`preparing`、`running`、`done`（答完还没看）、`idle`。不认识的按 `idle`。
+- `agent`：`claude`、`codex`、`antigravity`。不认识的照原文显示。
+- `model`、`effort` 是显示用的名字，不知道时是空的；电脑版本旧时没有 `model`，App 不显示换模型和新建对话。
+- `carry`：现在能带着历史换到哪几家 Agent（`session.carry`）；正在回答时是空的。
+- `since`：这一轮的开始时间，只在运行中有。`branch`：只有工作树任务有。
+- `can`：这家 Agent 会的，现在只有 `steer`（途中追加）。`queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
+  每条 `text` 最多 4 KiB，截断时 `cut` 是原来的字节数。`title` 最多 4 KiB，截断时以「…」结尾。
+- `held` 为真时，`queue` 里的消息停着：停止回答、换权限模式或一轮失败以后，电脑等用户确认才继续发。App 要说明
+  「已暂停」，并给出「发送下一条」的按钮（`queue.next`），不能一直显示「排队中」。没有排队的消息时总是假。
+- `muted` 按 `record` 记，重启后还在；还没有 `record` 的先按 `id` 记。
+- `full_auto` 为真时，App 必须在列表和对话里都标出来。电脑拿不准时也标为真，例如 Agent 还没启动、没说过现在
+  的模式。
+- `mode` 可能不在 `modes` 里，也可能是空的（还不知道），这时不要勾选任何一项。`modes` 可能是空的：执行者的
+  模式是固定的，Antigravity 要启动以后才有。
+- `touched` 在有动静时不会每次都更新，可能晚 10 秒左右；还没有过动静的是 0。
+- 打开的会话和没打开的，`cards` 都会随 `sessions` 事件送到，所以列表里能直接答。
+
+### 卡片
+
+```json
+{"id": "c12", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "",
+ "decisions": ["allow", "allow_remember", "deny"], "remember": "always"}
+```
+
+| `kind` | 其他字段 |
+|---|---|
+| `command` | `command` `folder` `reason` |
+| `files` | `reason` `files`：`path` `change`（`add`、`update`、`delete`）`diff` `cut` |
+| `permissions` | `reason` `permissions`：`kind`（`network`、`read`、`write`）`path` |
+| `tool` | `name` `detail` |
+| `delegation` | `title` `text` `folder` `worktree` `mode` |
+| `plan` | `text` |
+| `question` | `questions`：`header` `question` `options`（`label` `description`）`multi` `other` |
+
+- `decisions` 是 `allow`、`allow_remember`、`deny`、`cancel` 的子集，按显示顺序。`question` 没有。
+- `remember`：`session`（这次会话）或 `always`（以后都允许），按钮上要写清是哪一种。`plan` 的 `allow_remember`
+  是批准计划，并且这次会话里改文件不再问。
+- **除了 `files` 的 `diff`，卡片的内容从不截断。** `diff` 每个文件最多 16 KiB，截断时 `cut` 是原来的字节数。
+  一段会话的卡片加起来最多 1 MiB，放不下的以 `kind` 为 `computer` 送出，只有 `text`，不能在 App 上答。
+- 不认识的 `kind`：显示「请到电脑上处理」，不给按钮。
+
+## 8. 对话的同步
+
+一段对话是一串条目。电脑给每段会话一个递增的 `rev`，条目新增或改动时记下当时的 `rev`。
+
+```json
+{"id": "e41", "at": 41, "rev": 108, "kind": "agent", "text": "找到原因了……"}
+{"id": "e42", "at": 42, "rev": 109, "kind": "tool", "text": "",
+ "tool": {"title": "$ cargo test", "result": "退出码 0", "state": "ok", "detail": "…", "format": "output"}}
+```
+
+- `kind`：`user`、`agent`、`plan`、`note`、`tool`、`error`。不认识的按 `note` 显示 `text`。`text` 为空的 `note` 只是
+  分隔，不显示。
+- `tool.state`：`running`、`ok`、`failed`。`tool.format`：`output`、`diff`、`thinking`。
+- `took`（毫秒）和 `tokens`（`input`、`output`）只在一轮的最后一条上有。
+- `text` 最多 64 KiB，`tool.detail` 最多 16 KiB，按字符边界截断。截断时 `cut` 是原来的字节数：`text` 的写在
+  条目上，`detail` 的写在 `tool` 里。`tool.title` 和 `tool.result` 各最多 4 KiB，截断时以「…」结尾。
+- 全文用 `entry.get` 取，写成 JSON 后超过 2 MiB 时仍会截断。App 把全文另外放，不要换掉手里的条目：
+  `append` 接在截断后的后面。
+- 从 App 发出的提问带 `sent`，是那次 `message.send` 的 `id`。App 先显示自己发的，收到带同样 `sent` 的条目
+  或排队项时换成它，不会显示两遍。
+- `at` 是条目在这一串里的位置，从 0 起，不会变，条目按它排列。App 手里只有末尾的一段：收到 `at` 比手里最早
+  的还小、又没有的条目时忽略，往前翻时自然会取到，不能接到末尾。
+- 收到的条目 `rev` 比手里的小时忽略。
+
+`gen` 标识这一串条目，不同的 `epoch` 也不会重复。回退、换成另一段历史等不只是「末尾新增或原地改动」的变化，
+都会换新的 `gen`；换了以后，`id` 和 `at` 从头算，和原来的没有关系。
+
+### 打开
+
+`session.open` 带上本地缓存的 `gen` 和 `rev`，电脑回：
+
+```json
+{"gen": "g3", "rev": 109, "reset": false, "more": true, "entries": []}
+```
+
+- `gen` 对得上：`reset` 为假，`entries` 是 `rev` 比 App 新的条目，按对话中的顺序。没有 `more`，手里的不变。
+- 对不上、没带，或落后太多（超过 50 条或约 1 MiB）：`reset` 为真，`entries` 是最后的一些，App 丢掉这段会话原来
+  的条目。
+- `more` 表示前面还有，用 `session.before` 往前取。
+- 每次最多 50 条，加起来约 1 MiB，所以可能不到 50 条；只要前面还有，至少有一条。
+- `session.before` 和 `entry.get` 要先打开过这段会话。`gen` 对不上或条目不在了时回 `not_found`，App 重新打开。
+
+同时可以打开多段。打开后有变化就收到 `entries` 事件，直到 `session.close` 或断开。已经打开的可以再打开一次，
+从新的 `gen` 和 `rev` 算起。
+
+### `entries` 事件
+
+```json
+{"session": "s7", "gen": "g3", "rev": 111, "reset": false,
+ "entries": [], "append": [{"id": "e41", "base": 110, "rev": 111, "text": "再补一个测试。"}]}
+```
+
+- `append` 用在只是后面多了内容的条目，例如流式回答、思考过程和正在运行的命令：App 手里这一条的 `rev` 等于
+  `base` 时，把 `text` 接在 `text` 后面，把 `detail`（只有工具有）接在 `tool.detail` 后面，再换成新的 `rev`。
+- `append` 里的 `cut` 和 `detail_cut` 是 `text` 和 `detail` 新的 `cut`，没有就是没截断。到上限以后只有它们变，
+  `text` 和 `detail` 是空的。
+- `base` 对不上时，用手里的 `gen` 和 `rev` 重新 `session.open`。手里没有这一条时忽略。
+- `reset` 为真时和打开时一样：丢掉原来的，换成 `entries`，并且有 `more`。电脑上回退了，或 App 收得太慢、落后
+  太多时会这样。
+- `gen` 和手里的不一样而 `reset` 为假时，也重新打开。
+
+电脑至少隔 80 毫秒才发一次，中间的变化合并。App 收得慢时不排队：等上一次写完，再按那时的状态算差别。
+
+## 9. 保持连接
+
+- App 在前台每 15 秒发一次 `ping`，5 秒没回就当断开，立刻重连。
+- App 回到前台时马上 `ping`，2 秒没回就重连，不等退避。
+- 等的时候收到了别的数据就重新计时：网慢时，答复可能排在一条很长的消息后面。
+- 重连间隔 0.5、1、2、4、8 秒，之后一直 8 秒；网络变化、回到前台和用户点重试时从头开始。
+- 电脑 45 秒没收到任何消息就断开；正在送一条很长的消息、对方还在收时不算。
+- App 进后台不用主动断开，系统会断。安卓上要在后台一直连着时，进后台马上发一次 `background` 为真的 `ping`，之后
+  每 5 分钟一次：电脑收到后改成 15 分钟没收到消息才断开，直到收到不带它的 `ping`。回到前台的第一次 `ping` 不带它。
+
+## 10. 错误码
+
+| `code` | 含义 |
+|---|---|
+| `bad_request` | 参数不对 |
+| `unknown_op` | 没有这个请求，通常是版本低 |
+| `unsupported_version` | 没有共同的协议版本 |
+| `not_paired` | 设备没配对或已撤销 |
+| `pair_failed` | 一次性密码不对、过期、作废或用过；不说明是哪一种 |
+| `forbidden` | 设备的权限不够 |
+| `not_found` | 会话、条目或这个 `gen` 不在了 |
+| `already_handled` | 卡片已经处理过 |
+| `not_possible` | 现在做不了，例如这家 Agent 不能追加 |
+| `needs_computer` | 要在电脑上先确认 |
+| `failed` | 做了但没成功，例如 Agent 启动不了 |
+
+不认识的错误码按 `failed` 处理。
+
+## 11. 通知
+
+通知由 App 根据收到的会话自己决定，不经过第三方推送，所以只在连着时有。
+
+- 等用户处理（`asking`）、出错（`failed`）、答完（`done`）时提醒。静音的、正在 App 里看着的不提醒。
+- `present` 为真时不提醒。变成假以后，还在等用户处理或出错的补一次，答完的不补。
+- 不再是那个状态了（在别处处理了、看过了），就撤回通知。
+- `present` 在 Alula 的窗口有焦点、而且最近 2 分钟有过键盘或鼠标操作时为真。
+
+## 12. App 必须自己保证的
+
+这几条电脑无法检查：
+
+- 切换到全自动的选项要和别的分得开，不能误触。配对过就能切换，不再验证指纹或锁屏密码。
+- 批准前，命令能完整展开看到；`diff` 被截断时说明只显示了一部分。
+- 对话、草稿和待发消息的本地缓存要加密或放在系统保护的位置，解除配对时一起删掉。
+- 经过第三方的推送以后另行约定，v1 没有。

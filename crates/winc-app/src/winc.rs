@@ -6,6 +6,7 @@
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
 mod agents;
+mod phone;
 mod plugin_runs;
 mod plugin_watch;
 mod quit;
@@ -1476,6 +1477,7 @@ impl ApplicationHandler<Envelope> for Winc {
         let Some(key) = self.key_of(id) else {
             return;
         };
+        self.note_presence(&event);
         // 右键菜单可以在没有焦点的窗口上弹出，菜单项选中的结果交给当前窗口：按下鼠标的窗口
         // 也算当前窗口，菜单的结果才回到弹出它的那个窗口。
         if matches!(

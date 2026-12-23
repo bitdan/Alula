@@ -6,7 +6,7 @@ impl App {
     /// 开关 `setting` 当前是否开启。
     pub(crate) fn switch_on(&self, setting: Setting) -> bool {
         match setting {
-            Setting::Agent(_) => self.config.agent_enabled == Some(true),
+            Setting::Agent(agent) => self.agent_switch_on(agent),
             Setting::TrimTrailingWhitespace => {
                 self.config.files_trim_trailing_whitespace == Some(true)
             }
@@ -161,7 +161,7 @@ impl App {
         }
         self.vim_forget_option(setting);
         match setting {
-            Setting::Agent(_) => self.config.agent_enabled = Some(on),
+            Setting::Agent(agent) => self.set_agent_switch(agent, on),
             Setting::TrimTrailingWhitespace => {
                 self.config.files_trim_trailing_whitespace = Some(on)
             }

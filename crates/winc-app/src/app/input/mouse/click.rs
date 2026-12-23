@@ -215,6 +215,9 @@ impl App {
             return;
         }
 
+        if self.click_phone_panel(button == MouseButton::Left, x, y) {
+            return;
+        }
         let control_click = cfg!(target_os = "macos")
             && button == MouseButton::Left
             && self.pointer.modifiers.control_key();

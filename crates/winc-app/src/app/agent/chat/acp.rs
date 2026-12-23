@@ -3,6 +3,7 @@ use super::{
     EntryKind, MenuKind, Session,
     flow::Submission,
     options::{MenuItem, effort_label, mode_text},
+    remote::{Done, Refused},
     wording,
 };
 use crate::app::App;
@@ -44,7 +45,7 @@ fn label(kind: MenuKind, choices: &[Choice], value: Option<&str>) -> Option<Stri
 
 /// 选项的名字和说明。「全自动」是应用自己加的，用和 Claude 一样的文案；认识的模式和思考强度
 /// 用界面语言，其余照服务端的。
-fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
+pub(super) fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
     if choice.value == FULL_AUTO {
         return mode_text(FULL_AUTO);
     }
@@ -94,7 +95,11 @@ impl Session {
                     _ => None,
                 })
                 .unwrap_or_default();
-            self.flow.waiting.push_front(Submission { shown, input });
+            self.flow.waiting.push_front(Submission {
+                shown,
+                input,
+                sent: None,
+            });
         }
         self.protocol_failure(t!("agent-acp-auth"));
         self.login_required = true;
@@ -201,17 +206,38 @@ impl Session {
         let value = Some(choice.value.clone());
         let mut settings = Settings::default();
         match kind {
-            MenuKind::Mode => settings.mode = value,
+            MenuKind::Mode => {
+                let _ = self.choose_session_mode(value.as_deref());
+                return true;
+            }
             MenuKind::Model => settings.model = value,
             MenuKind::Effort => settings.effort = value,
             _ => return false,
         }
-        let changed = (self.chat.as_ref()).is_some_and(|chat| chat.configure(&settings));
-        // 改了授权范围后，已排队的消息要让用户重新确认发送。
-        if changed && kind == MenuKind::Mode {
-            self.flow.pause();
+        if let Some(chat) = &self.chat {
+            chat.configure(&settings);
         }
         true
+    }
+
+    /// 换成 Agent 在这次连接里给的权限模式 `mode`。
+    pub(super) fn choose_session_mode(&mut self, mode: Option<&str>) -> Result<Done, Refused> {
+        let mode = mode.ok_or(Refused::Invalid)?;
+        let Some(chat) = &self.chat else {
+            return Err(Refused::Unavailable);
+        };
+        if !self.options.modes.iter().any(|choice| choice.value == mode) {
+            return Err(Refused::Invalid);
+        }
+        let settings = Settings {
+            mode: Some(mode.to_owned()),
+            ..Settings::default()
+        };
+        // 改了授权范围后，已排队的消息要让用户重新确认发送。
+        if chat.configure(&settings) {
+            self.flow.pause();
+        }
+        Ok(Done::Applied)
     }
 }
 

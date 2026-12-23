@@ -1,0 +1,181 @@
+//! 手机远程：手机和平板查看、操作这台电脑上的 Agent 会话。
+//!
+//! 服务和约定在 `winc-remote`。整个进程只有一个服务，不跟某个窗口走：状态（[`Phone`]）在
+//! [`super::hub::AgentHub`] 上，启动、送状态和处理请求在 `crate::winc::phone`，会话和约定之间的翻译在
+//! [`super::chat::phone`]。窗口里的设置项、「手机远程」卡片（[`panel`]）和状态栏只读 [`Phone`]，要做的事
+//! 用 [`PhoneAction`] 交给应用一层。
+
+pub(crate) mod address;
+pub(crate) mod panel;
+pub(crate) mod shelf;
+pub(crate) mod store;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use winc_remote::{Access, Device, PairingLink, Server};
+
+use address::NoAddress;
+
+/// 服务没能启动的原因。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Problem {
+    /// 端口被占用。
+    PortInUse,
+    /// 系统不让用这个端口。
+    PortDenied,
+    /// 存着的私钥或设备列表坏了，或者解不开。
+    Damaged,
+    /// 别的，附上系统给的原因。
+    Other(String),
+}
+
+/// 服务现在怎样。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum Status {
+    #[default]
+    Off,
+    On,
+    Failed(Problem),
+}
+
+/// 「连接新设备」进行到哪里。
+#[derive(Debug, Clone, Default)]
+pub(crate) enum Pairing {
+    #[default]
+    Idle,
+    /// 二维码亮着。
+    Waiting(Box<Offer>),
+    /// 配上了，设备的名字。
+    Paired(String),
+    /// 过期，或者输错太多次。
+    Expired,
+    /// 没有手机能连的地址。
+    NoAddress(NoAddress),
+    /// 没能生成一次性密码。
+    Failed,
+}
+
+/// 一次配对给出的东西。链接里有一次性密码，`Debug` 不显示。
+#[derive(Clone)]
+pub(crate) struct Offer {
+    pub link: PairingLink,
+    pub code: qrcodegen::QrCode,
+    pub addresses: Vec<String>,
+    pub until: Instant,
+    /// 开始时已经有几台设备：多了就是配上了。
+    pub known: usize,
+}
+
+impl std::fmt::Debug for Offer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Offer(..)")
+    }
+}
+
+/// 窗口里点了、交给应用一层做的事。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PhoneAction {
+    /// 显示二维码，配上以后给这个权限；已经亮着时换一个。
+    Pair(Access),
+    /// 卡片打开了：数一数各台设备开的全自动。
+    Look,
+    /// 不配了，一次性密码作废。
+    StopPairing,
+    /// 改设备的权限。
+    Access(String, Access),
+    /// 撤销设备。
+    Revoke(String),
+    /// 再启动一次。
+    Retry,
+    /// 删掉存着的私钥和设备列表，再启动。
+    Reset,
+}
+
+/// 上次送给服务的一段会话。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub touched: u64,
+    /// 见 [`super::chat::Session::talk_stamp`]。
+    pub talk: (usize, u64),
+}
+
+/// 手机远程的状态，各窗口共用。
+#[derive(Debug)]
+pub(crate) struct Phone {
+    pub status: Status,
+    pub devices: Vec<Device>,
+    /// 各台设备开到全自动的会话有几段；卡片开着时才数。
+    pub raised: HashMap<String, usize>,
+    pub pairing: Pairing,
+    /// 运行中的服务。
+    pub server: Option<Arc<Server>>,
+    /// 按哪个端口启动的，失败的也记着：同样的条件下不反复重试。
+    pub tried: Option<u16>,
+    /// 旧的服务还在后台停止，停好以前新的占不到端口。
+    pub stopping: Option<Arc<AtomicBool>>,
+    /// 已经叫过界面线程、它还没来取。
+    pub woken: Arc<AtomicBool>,
+    /// 上次送状态的时刻，和攒着没送的最晚什么时候送。
+    pub published: Option<Instant>,
+    pub due: Option<Instant>,
+    pub shown: HashMap<u64, Shown>,
+    /// 最近一次在 Alula 的窗口里操作键盘或鼠标。
+    pub touched: Option<Instant>,
+    /// 告诉过设备有人在用这台电脑上的 Alula。
+    pub present: bool,
+    /// 没有打开、只有记录的会话。
+    pub shelf: shelf::Shelf,
+    /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
+    pub base: (Instant, u64),
+    /// 测试用：开着，只听回环地址，存在这个目录里。
+    #[cfg(test)]
+    pub test: Option<std::path::PathBuf>,
+}
+
+impl Default for Phone {
+    fn default() -> Self {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let millis = now.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+        Self {
+            status: Status::default(),
+            devices: Vec::new(),
+            raised: HashMap::new(),
+            pairing: Pairing::default(),
+            server: None,
+            tried: None,
+            stopping: None,
+            woken: Arc::default(),
+            published: None,
+            due: None,
+            shown: HashMap::new(),
+            touched: None,
+            present: false,
+            shelf: shelf::Shelf::default(),
+            base: (Instant::now(), millis),
+            #[cfg(test)]
+            test: None,
+        }
+    }
+}
+
+impl Phone {
+    /// `at` 是哪个 Unix 毫秒。
+    pub(crate) fn millis(base: (Instant, u64), at: Instant) -> u64 {
+        let millis = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(0);
+        match at.checked_duration_since(base.0) {
+            Some(after) => base.1.saturating_add(millis(after)),
+            None => (base.1).saturating_sub(millis(base.0.saturating_duration_since(at))),
+        }
+    }
+
+    /// 连着几台设备。
+    pub(crate) fn online(&self) -> usize {
+        self.devices.iter().filter(|d| d.online).count()
+    }
+}
+
+#[cfg(test)]
+mod tests;

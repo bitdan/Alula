@@ -101,8 +101,12 @@ pub(crate) struct Session {
     /// Agent 说的现在的权限模式。
     pub agent_mode: Option<String>,
     /// 只用于这段会话的权限模式，优先于 `settings` 里的，也不记成用户给这个 Agent 选的：换 Agent
-    /// 继续时收紧的，见 `handoff`。
-    pub(super) own_mode: Option<String>,
+    /// 继续时收紧的（见 `handoff`）、按编号换的（见 `remote`）。`Some(None)` 是这段会话按 Agent
+    /// 自己的配置。
+    pub(super) own_mode: Option<Option<String>>,
+    /// 哪台设备（手机远程，`winc_remote::Device::id`）把它切到了全自动：撤销那台设备时要切回来。
+    /// 只在仍是全自动时算数，见 [`Session::raiser`]。
+    pub(in crate::app::agent) raised_by: Option<String>,
     /// 没选权限模式时，Agent 按自己的配置有多宽。
     pub(super) configured: Option<Access>,
     /// 这个会话能回退，见 `rewind`。
@@ -166,6 +170,7 @@ impl Default for Session {
             context: None,
             agent_mode: None,
             own_mode: None,
+            raised_by: None,
             configured: None,
             can_revert: false,
             after_history: None,
@@ -309,6 +314,7 @@ impl Session {
             tokens: None,
             turn: None,
             unfolded: false,
+            sent: None,
         });
     }
 
@@ -737,17 +743,17 @@ impl Session {
         self.flow.started
     }
 
-    /// 答复最前面的审批。
-    pub(crate) fn approve(&mut self, decision: Decision) {
+    /// 答复最前面的审批，返回是否交给了 Agent。
+    pub(crate) fn approve(&mut self, decision: Decision) -> bool {
         if !self
             .approvals
             .front()
             .is_some_and(|a| a.decisions.contains(&decision))
         {
-            return;
+            return false;
         }
         let Some(approval) = self.approvals.pop_front() else {
-            return;
+            return false;
         };
         self.cards_changed();
         if matches!(
@@ -755,18 +761,18 @@ impl Session {
             winc_agent::chat::ApprovalKind::Delegation { .. }
         ) {
             self.confirm_call(&approval.id, decision);
-            return;
+            return true;
         }
         if !self
             .chat
             .as_ref()
             .is_some_and(|s| s.approve(&approval.id, decision))
         {
-            return;
+            return false;
         }
         if approval.what == winc_agent::chat::ApprovalKind::Plan {
             self.push(EntryKind::Note, super::plan::approved_text(decision));
-            return;
+            return true;
         }
         let result = match (decision, approval.remember) {
             (Decision::Deny, _) => t!("agent-chat-declined"),
@@ -778,6 +784,7 @@ impl Session {
         let what = approval_text(&approval.what);
         // 允许改的文件改完以后另有工具块，这里只记一句。
         self.push(EntryKind::Note, format!("{what} · {result}"));
+        true
     }
 }
 

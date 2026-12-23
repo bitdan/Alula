@@ -1,0 +1,41 @@
+[package]
+name = "winc-remote"
+description = "远程控制：手机和平板查看 Agent 会话、答审批、继续提问。无 GUI 依赖。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+# JSON 用 winc-config 自带的最小实现，不引入 serde。
+winc-config.workspace = true
+# 同步的 WebSocket：每个连接一个线程，与 winc-agent 相同。
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+# 等「socket 能读写」或「别的线程叫醒」，不是异步运行时。标准库做不到同时等这两件事，
+# 只能隔几十毫秒醒一次；Windows 上写超时以后连接也不能再用。本来就在依赖树里（notify）。
+mio = { version = "1", default-features = false, features = ["os-poll", "net"] }
+# Noise 协议，只开约定用到的三种算法和系统随机源。不开 `std`：用不到，还会把 ring、p256 等
+# 没有编译的包写进 Cargo.lock。
+snow = { version = "0.10.3", default-features = false, features = [
+  "use-chacha20poly1305",
+  "use-curve25519",
+  "use-getrandom",
+  "use-sha2",
+] }
+# 一次性密码和每次启动的编号：系统随机源（snow 也用它）。
+getrandom = "0.4"
+# 按固定时间比较一次性密码（snow 也用它）。
+subtle = "2"
+# 私钥和一次性密码用完后清零。
+zeroize = "1"
+# 公钥和一次性密码的 base64url（tungstenite 也用它）。
+data-encoding = "2"
+
+[features]
+# 测试用的加密客户端，给 winc-app 的测试用。
+test-support = []
+
+[lints]
+workspace = true

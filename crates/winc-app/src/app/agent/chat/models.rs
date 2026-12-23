@@ -109,7 +109,7 @@ fn from_json(json: &Json) -> Option<ModelInfo> {
 
 impl Session {
     /// 换成 `backend` 时：先用上次记下的列表，等 Agent 给出最新的。
-    pub(super) fn load_cached_models(&mut self) {
+    pub(in crate::app::agent) fn load_cached_models(&mut self) {
         self.models = cached(self.backend);
         self.models_fresh = false;
     }

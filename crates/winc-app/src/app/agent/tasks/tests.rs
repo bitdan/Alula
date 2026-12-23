@@ -295,7 +295,11 @@ fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
     let mut asking = live_row(95, "F:/code/site", "装依赖", TaskState::Asking);
     asking.card = Some(TaskCard {
         text: "npm install".into(),
-        cards: 1,
+        request: crate::app::agent::chat::remote::Card {
+            cards: 1,
+            id: winc_config::Json::Null,
+            step: 0,
+        },
     });
     let rows = [
         asking,

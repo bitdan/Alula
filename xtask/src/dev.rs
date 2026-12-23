@@ -78,6 +78,7 @@ const LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
     ("winc-agent", &["winc-config", "winc-version"]),
+    ("winc-remote", &["winc-config"]),
     // 产品名取自 `winc-version`。
     ("winc-i18n", &["winc-version"]),
     (

@@ -38,7 +38,7 @@ thread_local! {
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
 /// 记录改过几次：没变时不用重新读。
-pub(super) fn version() -> u64 {
+pub(in crate::app::agent) fn version() -> u64 {
     CHANGES.load(Ordering::Relaxed)
 }
 
@@ -96,6 +96,9 @@ pub(crate) struct Record {
     /// `settings` 里的权限模式只属于这段会话（换 Agent 时收紧的），续上时仍用它，见
     /// [`Session::restore_mode`]。
     pub own_mode: bool,
+    /// `settings` 里的全自动是哪台设备开的，见 [`Session::raiser`]。和模式存在同一条里，一起写下，不会
+    /// 只剩一半。
+    pub raised_by: Option<String>,
     /// 上次打开或取消标记的时间（Unix 秒），只用于计算闲置天数。
     pub last_active: u64,
     /// 收藏的会话单列，不自动归档或淘汰。
@@ -162,6 +165,7 @@ impl Saved {
                         r.settings.as_deref().map_or(Json::Null, options),
                     ),
                     ("ownMode", Json::Bool(r.own_mode)),
+                    ("raisedBy", opt(&r.raised_by)),
                     ("task", task),
                     ("leads", Json::Bool(r.leads)),
                     ("leadAnnounced", Json::Bool(r.announced)),
@@ -246,6 +250,7 @@ impl Saved {
                     .filter(|v| **v != Json::Null)
                     .map(|v| Box::new(options(v))),
                 own_mode: r.get("ownMode").and_then(Json::as_bool).unwrap_or_default(),
+                raised_by: text(r, "raisedBy"),
                 title: text(r, "title").unwrap_or_default(),
                 name: text(r, "name").filter(|n| !n.trim().is_empty()),
                 updated: r.get("updated").and_then(Json::as_number).unwrap_or(0.0) as u64,
@@ -304,13 +309,20 @@ impl Saved {
 
     /// 写下来；写不进去、或文件是更新的版本写的就算了。
     pub(in crate::app::agent) fn store(&self) {
-        let Some(path) = file().filter(|_| !self.newer) else {
-            return;
+        let _ = self.try_store();
+    }
+
+    /// 同 [`Self::store`]，写不进去时说明。
+    fn try_store(&self) -> std::io::Result<()> {
+        let Some(path) = file() else {
+            return Ok(());
         };
-        if winc_config::files::write_atomic(&path, &self.to_json().compact()).is_err() {
-            return;
+        if self.newer {
+            return Err(std::io::Error::other("written by a newer version"));
         }
+        winc_config::files::write_atomic(&path, &self.to_json().compact())?;
         CHANGES.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
 
     /// 目录 `dir` 的会话，最近用过的在前。
@@ -460,6 +472,7 @@ pub(crate) fn remember(session: &Session, replaces: Option<&str>) {
         updated: now(),
         settings: Some(Box::new(session.fork_settings())),
         own_mode: session.own_mode.is_some(),
+        raised_by: session.kept_raiser(),
         last_active: 0,
         pinned: false,
         archived: false,
@@ -592,7 +605,7 @@ pub(crate) fn forget(backend: Backend, id: &str) {
 }
 
 /// `backend` 的会话 `id` 改名（`None` 是去掉名字），次序和时刻不变。
-pub(super) fn rename(backend: Backend, id: &str, name: Option<String>) {
+pub(in crate::app::agent) fn rename(backend: Backend, id: &str, name: Option<String>) {
     let mut saved = Saved::load();
     let record = (saved.sessions.iter_mut()).find(|r| r.backend == backend && r.session == id);
     if let Some(record) = record {
@@ -609,6 +622,59 @@ pub(in crate::app::agent) fn saved_name(backend: Backend, id: &str) -> Option<St
         .and_then(|r| r.name)
 }
 
+/// `record` 在文件里现在的样子；没有这条时是它自己。
+pub(super) fn current(record: &Record) -> Record {
+    (Saved::load().sessions.into_iter())
+        .find(|r| r.backend == record.backend && r.session == record.session)
+        .unwrap_or_else(|| record.clone())
+}
+
+/// 测试用：添一条记录。
+#[cfg(test)]
+pub(in crate::app::agent) fn add_for_test(record: Record) {
+    let mut saved = Saved::load();
+    saved.sessions.push(record);
+    saved.store();
+}
+
+/// 测试用：全部记录。
+#[cfg(test)]
+pub(crate) fn load_saved() -> Vec<Record> {
+    Saved::load().sessions
+}
+
+/// 记录里由设备开到全自动的会话：Agent、会话编号、设备。
+pub(crate) fn raised() -> Vec<(Backend, String, String)> {
+    (Saved::load().sessions.into_iter())
+        .filter_map(|r| Some((r.backend, r.session, r.raised_by?)))
+        .collect()
+}
+
+/// 把记录里由设备 `device`（`None` 是任何一台）开到全自动的会话切回去，没打开的、归档的也算。
+///
+/// # Errors
+///
+/// 写不进去时返回错误，记录没有变。
+pub(crate) fn take_back(device: Option<&str>) -> std::io::Result<()> {
+    let mut saved = Saved::load();
+    let usual = saved.settings.clone();
+    let mut changed = false;
+    for record in &mut saved.sessions {
+        let by = record.raised_by.as_deref();
+        if by.is_none() || device.is_some() && by != device {
+            continue;
+        }
+        let usual = usual.iter().find(|(b, _)| *b == record.backend);
+        let usual = usual.and_then(|(_, settings)| settings.mode.clone());
+        record.settings.get_or_insert_default().mode =
+            super::phone::safe_mode(record.backend, usual, false);
+        record.own_mode = true;
+        record.raised_by = None;
+        changed = true;
+    }
+    if changed { saved.try_store() } else { Ok(()) }
+}
+
 /// 现在的 Unix 秒。
 pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
@@ -621,11 +687,39 @@ impl Session {
     pub(super) fn restore_mode(&mut self, record: &Record) {
         self.own_mode = (record.settings.as_ref())
             .filter(|_| record.own_mode)
-            .and_then(|s| s.mode.clone());
+            .map(|s| s.mode.clone());
+        self.raised_by = (record.raised_by.clone()).filter(|_| record.own_mode);
+    }
+
+    /// 要记进记录里的 [`Session::raiser`]：只有这段会话自己的模式会记下来。
+    fn kept_raiser(&self) -> Option<String> {
+        let raiser = self.raiser().filter(|_| self.own_mode.is_some());
+        raiser.map(str::to_owned)
+    }
+
+    /// 设备 `device` 要把它切到全自动的 `mode`：先写进它的记录。还没有记录时不用写，以后和模式一起记。
+    ///
+    /// # Errors
+    ///
+    /// 写不进去时返回错误。
+    pub(super) fn save_raise(&self, mode: Option<&str>, device: &str) -> std::io::Result<()> {
+        let mut saved = Saved::load();
+        let record = self.record_id().and_then(|id| {
+            (saved.sessions.iter_mut()).find(|r| r.backend == self.backend && r.session == id)
+        });
+        let Some(record) = record else {
+            return Ok(());
+        };
+        let mut settings = self.fork_settings();
+        settings.mode = mode.map(str::to_owned);
+        record.settings = Some(Box::new(settings));
+        record.own_mode = true;
+        record.raised_by = Some(device.to_owned());
+        saved.try_store()
     }
 
     /// 用记下来的选择：Agent 和各 Agent 的设置。
-    pub(super) fn apply_saved(&mut self, saved: &Saved) {
+    pub(in crate::app::agent) fn apply_saved(&mut self, saved: &Saved) {
         if let Some(backend) = saved.backend {
             self.backend = backend;
         }
@@ -646,6 +740,29 @@ impl Session {
             ..saved
         }
     }
+
+    /// 写下现在的选择；`usual` 时也记成平时用的，否则只改这段会话的记录。
+    pub(super) fn save_choices(&self, usual: bool) {
+        if self.side || usual && !self.saved_loaded {
+            return;
+        }
+        let mut saved = Saved::load();
+        if usual {
+            saved = self.to_saved(saved);
+        }
+        // 只改过模型、还没再提问时，分叉也要沿用最后一次选择。
+        if let Some(id) = self.record_id()
+            && let Some(record) = saved
+                .sessions
+                .iter_mut()
+                .find(|r| r.backend == self.backend && r.session == id)
+        {
+            record.settings = Some(Box::new(self.fork_settings()));
+            record.own_mode = self.own_mode.is_some();
+            record.raised_by = self.kept_raiser();
+        }
+        saved.store();
+    }
 }
 
 impl App {
@@ -662,22 +779,7 @@ impl App {
 
     /// 选择变了：写下来。
     pub(super) fn save_agent_choices(&self) {
-        let chat = &self.agent.chat;
-        if !chat.saved_loaded || chat.side {
-            return;
-        }
-        let mut saved = chat.to_saved(Saved::load());
-        // 只改过模型、还没再提问时，分叉也要沿用最后一次选择。
-        if let Some(id) = chat.record_id()
-            && let Some(record) = saved
-                .sessions
-                .iter_mut()
-                .find(|r| r.backend == chat.backend && r.session == id)
-        {
-            record.settings = Some(Box::new(chat.fork_settings()));
-            record.own_mode = chat.own_mode.is_some();
-        }
-        saved.store();
+        self.agent.chat.save_choices(true);
     }
 
     /// 这个目录最近的一段会话，Agent 是现在选的那个、又没有正开着时。
@@ -724,6 +826,7 @@ mod tests {
             updated: 7,
             settings: None,
             own_mode: false,
+            raised_by: None,
             last_active: 0,
             pinned: false,
             archived: false,

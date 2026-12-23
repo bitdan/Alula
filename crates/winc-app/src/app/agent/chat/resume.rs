@@ -65,6 +65,7 @@ impl Session {
         if !self.busy() {
             let text = t!("agent-limit-continue-prompt").to_owned();
             self.flow.waiting.push_front(Submission {
+                sent: None,
                 shown: text.clone(),
                 input: vec![Input::Text(text)],
             });

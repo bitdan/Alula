@@ -412,3 +412,36 @@ fn program_fields_trim_clear_and_reset_without_starting_an_agent() {
         assert_eq!(app.agent_program(backend), None);
     }
 }
+
+#[test]
+fn the_panel_takes_over_what_a_phone_opened_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(opened(dir.path()));
+    let app = winc.app(key);
+    app.sync_agent_folder();
+    let own = app.agent.chat.id;
+    let park = |app: &App, backend: Backend| {
+        let mut session = app.agent.chat.fresh();
+        session.backend = backend;
+        session.dir = dir.path().to_path_buf();
+        session.restore = Restore::Id("opened".to_owned());
+        let id = session.id;
+        app.link.shared.agents.borrow_mut().hold(session);
+        id
+    };
+    // 别的 Agent 的不接，写到一半的不换掉。
+    park(app, Backend::Codex);
+    app.agent.chat.backend = Backend::Claude;
+    app.take_opened_by_phone();
+    assert_eq!(app.agent.chat.id, own);
+    let phone = park(app, Backend::Claude);
+    app.agent.view.input.set_text("写到一半");
+    app.take_opened_by_phone();
+    assert_eq!(app.agent.chat.id, own);
+
+    app.agent.view.input.set_text("");
+    app.take_opened_by_phone();
+    assert_eq!(app.agent.chat.id, phone);
+    assert_eq!(app.link.shared.agents.borrow().parked().count(), 1);
+}

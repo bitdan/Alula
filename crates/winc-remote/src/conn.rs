@@ -1,0 +1,577 @@
+//! 一个连接的线程：握手、收请求、送答复和事件。
+//!
+//! socket 是非阻塞的，没事做时停在 [`Poll`] 上，等 socket 能读写，或 [`Line`] 叫醒。要送的一次只准备
+//! 一条，写完再看现在差什么，所以慢的连接不占内存，也不影响别的线程。
+
+use std::collections::{HashMap, VecDeque};
+use std::io::ErrorKind;
+use std::net::{Shutdown, SocketAddr};
+use std::sync::Arc;
+use std::time::Instant;
+
+use mio::net::TcpStream;
+use mio::{Events, Interest, Poll, Token};
+use tungstenite::handshake::HandshakeError;
+use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tungstenite::http::StatusCode;
+use tungstenite::protocol::WebSocketConfig;
+use tungstenite::{Bytes, Error, Message, WebSocket};
+
+use crate::hub::{Handled, Hub, Line, Note, Reason, View};
+use crate::limits::*;
+use crate::message::{
+    Code, Failure, Incoming, Op, Since, event, failure, parse, success, unsupported,
+};
+use crate::mirror::Batch;
+use crate::noise::{Channel, PublicKey};
+use crate::write::Object;
+
+/// socket 的标记。
+const SOCKET: Token = Token(0);
+/// 叫醒的标记，建 [`Line`] 时用。
+pub(crate) const WAKE: Token = Token(1);
+
+/// 连接结束了：断开、超时或对方不守约定。都不用告诉谁。
+struct Ended;
+
+type Step<T = ()> = Result<T, Ended>;
+
+/// 要不要等。
+#[derive(PartialEq, Eq)]
+enum Next {
+    /// 还有能做的。
+    Go,
+    /// 没有了，等 socket 或叫醒。
+    Wait,
+}
+
+/// 握手到了哪一步。
+enum Stage {
+    /// 等第一条握手消息。
+    Handshake,
+    /// 握手完了，但对方可能只是重放了以前的消息：什么都不做，等第一条能解密的。
+    Unproven(Channel, PublicKey),
+    /// 对方有那把私钥。
+    Proven(Channel, PublicKey),
+}
+
+/// 等着副本交来的 `session.open`。
+struct Opening {
+    session: String,
+    since: Option<Since>,
+    /// 等的时候没有被关上。
+    listen: bool,
+}
+
+struct Conn<'a> {
+    hub: &'a Hub,
+    line: &'a Line,
+    id: u64,
+    poll: Poll,
+    events: Events,
+    ws: WebSocket<TcpStream>,
+    stage: Stage,
+    paired: bool,
+    greeted: bool,
+    /// App 在后台：多等一会儿再断开。
+    background: bool,
+    /// 配对输错的次数。
+    wrong: u32,
+    view: View,
+    opening: HashMap<String, Opening>,
+    /// 还没答复的请求个数。
+    in_flight: usize,
+    /// 要送的 JSON，和第一条已经送了多少字节。
+    out: VecDeque<String>,
+    sent: usize,
+    /// 已经取来、还没写成 JSON 的变化。
+    batches: VecDeque<(String, Batch)>,
+    started: Instant,
+    /// 最近一次收到消息，或写不动以后又写动了。只是写进了系统缓冲区不算：对方断网了也写得进去。
+    alive: Instant,
+    /// 上次写的时候对方收得慢，没写完。
+    blocked: bool,
+    /// 最早什么时候能再送事件。
+    next_event: Instant,
+    /// 正在断开：最晚等到什么时候，有没有发过关闭帧。
+    closing: Option<(Instant, bool)>,
+    /// `out` 的最后一条在告诉对方已经撤销。
+    told: bool,
+}
+
+/// 处理一个连接，直到它断开。
+pub(crate) fn run(hub: &Hub, stream: TcpStream, line: &Arc<Line>, poll: Poll, id: u64) {
+    /// 不管怎么结束都要注销。
+    struct Leave<'a>(&'a Hub, u64);
+    impl Drop for Leave<'_> {
+        fn drop(&mut self) {
+            self.0.leave(self.1);
+        }
+    }
+    let _leave = Leave(hub, id);
+    let _ = connect(hub, stream, line, poll, id).and_then(|mut conn| {
+        let ended = conn.run();
+        let _ = conn.ws.get_ref().shutdown(Shutdown::Both);
+        ended
+    });
+}
+
+/// 升级请求的 `Origin` 能不能接受：没有，或者就是所连的地址。
+///
+/// 浏览器一定会带 `Origin`，网页改不掉。React Native 在安卓上也会自动带上，内容是所连的地址，App 去不掉，
+/// 所以和 `Host` 相同的要放行。同时要求 `Host` 是 IP：网页可以让自己的域名解析到这台电脑，那时两个头
+/// 也相同；而用 IP 打开的网页只能是这个服务自己的，它不提供网页。
+fn origin_allowed(request: &Request) -> bool {
+    let only = |name| {
+        let mut values = request.headers().get_all(name).iter();
+        values.next().filter(|_| values.next().is_none())
+    };
+    if !request.headers().contains_key("origin") {
+        return true;
+    }
+    let (Some(origin), Some(host)) = (only("origin"), only("host")) else {
+        return false;
+    };
+    let (Ok(origin), Ok(host)) = (origin.to_str(), host.to_str()) else {
+        return false;
+    };
+    origin.strip_prefix("http://") == Some(host) && host.parse::<SocketAddr>().is_ok()
+}
+
+/// 升级请求能不能接受。
+fn check(request: &Request, response: Response) -> Result<Response, ErrorResponse> {
+    let refuse = |status| {
+        let mut refused = ErrorResponse::new(None);
+        *refused.status_mut() = status;
+        Err(refused)
+    };
+    if !origin_allowed(request) {
+        return refuse(StatusCode::FORBIDDEN);
+    }
+    if request.uri().path() != PATH {
+        return refuse(StatusCode::NOT_FOUND);
+    }
+    Ok(response)
+}
+
+fn wait(poll: &mut Poll, events: &mut Events, until: Instant) -> Step {
+    let left = until.saturating_duration_since(Instant::now());
+    match poll.poll(events, Some(left)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::Interrupted => Ok(()),
+        Err(_) => Err(Ended),
+    }
+}
+
+/// WebSocket 的升级。
+fn connect<'a>(
+    hub: &'a Hub,
+    mut stream: TcpStream,
+    line: &'a Line,
+    mut poll: Poll,
+    id: u64,
+) -> Step<Conn<'a>> {
+    let started = Instant::now();
+    let _ = stream.set_nodelay(true);
+    let interest = Interest::READABLE | Interest::WRITABLE;
+    (poll.registry().register(&mut stream, SOCKET, interest)).map_err(|_| Ended)?;
+    let mut events = Events::with_capacity(8);
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(NOISE_MESSAGE))
+        .max_frame_size(Some(NOISE_MESSAGE));
+    let mut attempt = tungstenite::accept_hdr_with_config(stream, check, Some(config));
+    let ws = loop {
+        match attempt {
+            Ok(ws) => break ws,
+            Err(HandshakeError::Failure(_)) => return Err(Ended),
+            Err(HandshakeError::Interrupted(half)) => {
+                if hub.stopping().is_some() || started.elapsed() >= hub.timing.handshake {
+                    return Err(Ended);
+                }
+                wait(&mut poll, &mut events, started + hub.timing.handshake)?;
+                attempt = half.handshake();
+            }
+        }
+    };
+    Ok(Conn {
+        hub,
+        line,
+        id,
+        poll,
+        events,
+        ws,
+        stage: Stage::Handshake,
+        paired: false,
+        greeted: false,
+        background: false,
+        wrong: 0,
+        view: View::default(),
+        opening: HashMap::new(),
+        in_flight: 0,
+        out: VecDeque::new(),
+        sent: 0,
+        batches: VecDeque::new(),
+        started,
+        alive: started,
+        blocked: false,
+        next_event: started,
+        closing: None,
+        told: false,
+    })
+}
+
+impl Conn<'_> {
+    fn run(&mut self) -> Step {
+        loop {
+            for note in self.line.notes() {
+                self.note(note)?;
+            }
+            let next = match self.pump()? {
+                // 上一条没写完：不读新的，也不看有什么变化。
+                Next::Wait => Next::Wait,
+                Next::Go if self.closing.is_some() => self.close()?,
+                Next::Go => self.work()?,
+            };
+            if next == Next::Wait {
+                let until = self.deadline()?;
+                wait(&mut self.poll, &mut self.events, until)?;
+            }
+        }
+    }
+
+    /// 最晚什么时候要醒来；已经超时的返回 [`Ended`]。
+    fn deadline(&self) -> Step<Instant> {
+        let now = Instant::now();
+        let timing = &self.hub.timing;
+        let idle = match self.background {
+            true => timing.background,
+            false => timing.idle,
+        };
+        let mut limit = self.alive + idle;
+        if !matches!(self.stage, Stage::Proven(..)) {
+            limit = limit.min(self.started + timing.handshake);
+        } else if !self.paired {
+            limit = limit.min(self.started + timing.unpaired);
+        }
+        if let Some((until, _)) = self.closing {
+            limit = limit.min(until);
+        }
+        if now >= limit {
+            return Err(Ended);
+        }
+        if self.greeted && self.line.is_marked() && self.out.is_empty() {
+            limit = limit.min(self.next_event);
+        }
+        Ok(limit)
+    }
+
+    // ---- 送出 ----
+
+    /// 尽量送出排好的。都送完了返回 [`Next::Go`]。
+    fn pump(&mut self) -> Step<Next> {
+        loop {
+            match self.ws.flush() {
+                Ok(()) => {}
+                Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => {
+                    self.blocked = true;
+                    return Ok(Next::Wait);
+                }
+                Err(_) => return Err(Ended),
+            }
+            if std::mem::take(&mut self.blocked) {
+                self.alive = Instant::now();
+            }
+            let Some(json) = self.out.front() else {
+                return Ok(Next::Go);
+            };
+            let (Stage::Unproven(channel, _) | Stage::Proven(channel, _)) = &mut self.stage else {
+                return Err(Ended);
+            };
+            let (sealed, next) = (channel.seal(json.as_bytes(), self.sent)).map_err(|_| Ended)?;
+            match next {
+                Some(at) => self.sent = at,
+                None => {
+                    self.sent = 0;
+                    self.out.pop_front();
+                }
+            }
+            self.write(sealed)?;
+        }
+    }
+
+    /// 交给 WebSocket。上一条已经写完，缓冲区放得下，不会真的去写。
+    fn write(&mut self, bytes: Vec<u8>) -> Step {
+        match self.ws.write(Message::Binary(Bytes::from(bytes))) {
+            Ok(()) => Ok(()),
+            Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => Ok(()),
+            Err(_) => Err(Ended),
+        }
+    }
+
+    fn push(&mut self, json: String) {
+        debug_assert!(
+            json.len() <= COMPUTER_MESSAGE,
+            "一条消息太长：{}",
+            json.len()
+        );
+        self.out.push_back(json);
+    }
+
+    // ---- 断开 ----
+
+    /// 说完已经排好的和 `bye`（没有原因时不说）就断开。
+    fn finish(&mut self, bye: Option<Reason>) {
+        if self.closing.is_some() {
+            return;
+        }
+        self.closing = Some((Instant::now() + self.hub.timing.close, false));
+        self.batches.clear();
+        if let Some(reason) = bye
+            && matches!(self.stage, Stage::Proven(..))
+        {
+            let data = Object::new().text("reason", reason.name()).done();
+            self.push(event("bye", &data));
+            self.told = reason == Reason::Revoked;
+        }
+    }
+
+    /// 等对方也关上：马上关的话，没读完的数据会让对方收不到最后几条。
+    fn close(&mut self) -> Step<Next> {
+        if let Some((_, said @ false)) = &mut self.closing {
+            *said = true;
+            let _ = self.ws.close(None);
+            return Ok(Next::Go);
+        }
+        match self.ws.read() {
+            Ok(_) => Ok(Next::Go),
+            Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => Ok(Next::Wait),
+            Err(_) => Err(Ended),
+        }
+    }
+
+    // ---- 收到别的线程的 ----
+
+    fn note(&mut self, note: Note) -> Step {
+        match note {
+            Note::Bye(Reason::Revoked) => {
+                // 还没送的内容不能再给它。送了一半的收不回来，也就没法再说 `bye`。
+                // 这里可能已经先发现撤销了：排好的那句原因留着，已经送走的话这时是空的。
+                let why = self.out.pop_back().filter(|_| self.told);
+                self.out.clear();
+                if self.sent > 0 {
+                    return Err(Ended);
+                }
+                self.out.extend(why);
+                self.finish(Some(Reason::Revoked));
+            }
+            Note::Bye(reason) => {
+                // 送了一半的先送完，其余的不送了。
+                self.out.truncate(usize::from(self.sent > 0));
+                self.finish(Some(reason));
+            }
+            _ if self.closing.is_some() => {}
+            Note::Reply(json) => {
+                self.in_flight = self.in_flight.saturating_sub(1);
+                self.push(json);
+            }
+            Note::Event(json) if self.greeted => self.push(json),
+            Note::Event(_) => {}
+            Note::Loaded(id, result) => {
+                self.in_flight = self.in_flight.saturating_sub(1);
+                let Some(opening) = self.opening.remove(&id) else {
+                    return Ok(());
+                };
+                let reply = match result {
+                    Ok(()) => {
+                        let Stage::Proven(_, key) = &self.stage else {
+                            return Err(Ended);
+                        };
+                        let what = (opening.session, opening.since, opening.listen);
+                        (self.hub).open(self.id, key, &id, what, &mut self.view)
+                    }
+                    Err(why) => {
+                        self.hub.open_failed(self.id, &opening.session);
+                        Some(failure(&id, &why))
+                    }
+                };
+                match reply {
+                    Some(reply) => self.push(reply),
+                    // 已经撤销，`bye` 就在路上。
+                    None => self.finish(Some(Reason::Revoked)),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // ---- 收到 App 的 ----
+
+    /// 排好的都送完了：送变化，或读下一条。
+    fn work(&mut self) -> Step<Next> {
+        if let Some((session, batch)) = self.batches.pop_front() {
+            // 等的时候关上了的不送。
+            if self.view.open.contains_key(&session) {
+                self.push(event("entries", &batch.event(&session)));
+            }
+            return Ok(Next::Go);
+        }
+        let now = Instant::now();
+        if self.greeted && self.line.is_marked() && now >= self.next_event {
+            let Stage::Proven(_, key) = &self.stage else {
+                return Err(Ended);
+            };
+            match (self.hub).changes(self.id, key, self.line, &mut self.view) {
+                Some(changes) => {
+                    self.batches = changes.entries.into();
+                    if let Some(data) = changes.sessions {
+                        self.push(event("sessions", &data));
+                    }
+                    if !self.out.is_empty() || !self.batches.is_empty() {
+                        self.next_event = now + self.hub.timing.interval;
+                    }
+                }
+                None => self.finish(Some(Reason::Revoked)),
+            }
+            return Ok(Next::Go);
+        }
+        if self.in_flight >= MAX_IN_FLIGHT {
+            return Ok(Next::Wait);
+        }
+        match self.ws.read() {
+            Ok(Message::Binary(bytes)) => {
+                self.alive = now;
+                self.receive(&bytes)?;
+            }
+            Ok(Message::Ping(_) | Message::Pong(_)) => self.alive = now,
+            // 对方要关：把回应送出去就行。
+            Ok(Message::Close(_)) => self.closing = Some((now + self.hub.timing.close, true)),
+            // 只用二进制消息。
+            Ok(Message::Text(_) | Message::Frame(_)) => return Err(Ended),
+            Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => return Ok(Next::Wait),
+            Err(_) => return Err(Ended),
+        }
+        Ok(Next::Go)
+    }
+
+    fn receive(&mut self, bytes: &[u8]) -> Step {
+        let limit = match self.paired {
+            true => APP_MESSAGE,
+            false => UNPAIRED_MESSAGE,
+        };
+        let (message, key) = match &mut self.stage {
+            Stage::Handshake => {
+                let (reply, channel, key) =
+                    (self.hub.identity.respond(bytes)).map_err(|_| Ended)?;
+                self.stage = Stage::Unproven(channel, key);
+                return self.write(reply);
+            }
+            Stage::Unproven(channel, key) => {
+                // 上限按配没配过对算，解密以前也要先查：只是查，没有告诉对方什么。
+                let limit = match self.hub.is_paired(key) {
+                    true => APP_MESSAGE,
+                    false => UNPAIRED_MESSAGE,
+                };
+                let message = channel.open(bytes, limit).map_err(|_| Ended)?;
+                let key = *key;
+                let stage = std::mem::replace(&mut self.stage, Stage::Handshake);
+                if let Stage::Unproven(channel, key) = stage {
+                    self.stage = Stage::Proven(channel, key);
+                }
+                self.paired = self.hub.identify(self.id, key);
+                (message, key)
+            }
+            Stage::Proven(channel, key) => (channel.open(bytes, limit).map_err(|_| Ended)?, *key),
+        };
+        match message.as_deref().map(parse) {
+            Some(Incoming::Request(id, op)) => self.request(&key, id, op),
+            Some(Incoming::Garbage) => return Err(Ended),
+            Some(Incoming::Ignored) | None => {}
+        }
+        Ok(())
+    }
+
+    fn request(&mut self, key: &PublicKey, id: String, op: Result<Op, Failure>) {
+        // 撤销以后，这个连接上什么都不能再做。
+        self.paired = self.hub.is_paired(key);
+        if !self.paired && !matches!(op, Ok(Op::Pair { .. })) {
+            let why = Failure::new(Code::NotPaired, "unknown device");
+            self.push(failure(&id, &why));
+            self.told = true;
+            return self.finish(None);
+        }
+        let op = match op {
+            Ok(op) => op,
+            Err(why) => return self.push(failure(&id, &why)),
+        };
+        match op {
+            Op::Pair {
+                secret,
+                name,
+                platform,
+            } => match self.hub.pair(key, secret.as_ref(), &name, &platform) {
+                Ok(access) => {
+                    self.paired = true;
+                    let data = Object::new().text("access", access.name()).done();
+                    self.push(success(&id, &data));
+                }
+                Err(why) => {
+                    self.push(failure(&id, &why));
+                    self.wrong += 1;
+                    if self.wrong >= PAIRING_TRIES {
+                        self.finish(None);
+                    }
+                }
+            },
+            Op::Hello { protocol } if protocol < u64::from(crate::PROTOCOL) => {
+                self.push(unsupported(&id));
+            }
+            Op::Hello { .. } => match self.hub.hello(self.id, key, &mut self.view) {
+                Some(data) => {
+                    self.greeted = true;
+                    self.push(success(&id, &data));
+                }
+                None => self.finish(Some(Reason::Revoked)),
+            },
+            _ if !self.greeted => {
+                let why = Failure::new(Code::BadRequest, "say hello first");
+                self.push(failure(&id, &why));
+            }
+            op => self.command(key, id, op),
+        }
+    }
+
+    fn command(&mut self, key: &PublicKey, id: String, op: Op) {
+        match &op {
+            Op::Open { session, since } => {
+                if self.opening.contains_key(&id) {
+                    // 同一个编号还没答复：不用再开一次。
+                    return;
+                }
+                let opening = Opening {
+                    session: session.clone(),
+                    since: since.clone(),
+                    listen: true,
+                };
+                self.opening.insert(id.clone(), opening);
+            }
+            Op::Ping { background } => self.background = *background,
+            Op::Close { session } => {
+                for opening in self.opening.values_mut() {
+                    opening.listen &= opening.session != *session;
+                }
+            }
+            _ => {}
+        }
+        let opens = matches!(op, Op::Open { .. });
+        match (self.hub).handle(self.id, key, &id, op, &mut self.view) {
+            Some(Handled::Reply(json)) => {
+                if opens {
+                    self.opening.remove(&id);
+                }
+                self.push(json);
+            }
+            Some(Handled::Wait) => self.in_flight += 1,
+            None => self.finish(Some(Reason::Revoked)),
+        }
+    }
+}

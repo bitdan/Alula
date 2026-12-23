@@ -16,6 +16,7 @@ mod event;
 pub(crate) mod hub;
 mod mount;
 pub(in crate::app) mod oneshot;
+pub(crate) mod phone;
 pub(crate) mod quota;
 pub(crate) mod review;
 mod sync;
