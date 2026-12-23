@@ -4,46 +4,80 @@
 
 代码、Agent 和账号都留在你的电脑上，这里只是遥控器，不是编辑器。
 
-**现状**：第一期做完，在安卓模拟器上和真实的 Alula 联调过：配对、看会话、发消息、答审批和断线重连。还没在真手机和 iPad 上试。安卓的后台连接和通知在模拟器上试过。新建对话、换模型、换 Agent 和改权限也在模拟器上和真实的 Alula 试过。推送、看差异页、终端和发图片还没做。
+**现状**：安卓上能用，在模拟器上和真实的 Alula 联调过：配对、看会话、新建对话、换模型和 Agent、改权限、发消息、答审批、断线重连、后台通知。真手机只试过配对和连接，iPad 还没试。推送、看差异页、终端和发图片还没做。
 
-## 启动
+## 用哪个
 
-需要 Node 24 和 pnpm。手机或 iPad 装 [Expo Go](https://expo.dev/go)，和电脑连同一个 Wi-Fi。
+| 场景 | 用什么 | 要装 Expo Go 吗 |
+| --- | --- | --- |
+| 安卓上平时用 | 正式版（Alula）：直接装 APK | 不用 |
+| 安卓上开发调试 | 开发版（Alula Dev）：直接装 APK，保存代码就更新 | 不用 |
+| iPad 上试用 | Expo Go | 要 |
+
+Expo 是写和打包这个 App 的框架，只在开发的电脑上用。Expo Go 是另一回事：装在设备上的一个 App，不打包就能打开这里的代码，现在只给 iPad 用。
+
+两个安卓版的包名不同，可以同时装，配对各算各的。还没有可以下载的 APK，要自己打包。
+
+## 安卓：打包和安装
+
+需要 Node 24、pnpm、JDK 和 Android SDK。
+
+在 Windows 上，`node_modules/.pnpm` 里的路径超过 260 个字符，C++ 会编译失败。先把仓库放在很短的路径下（如 `F:\a`），用下面的命令装依赖，并把 CMake 的 `CMAKE_OBJECT_PATH_MAX` 设成 240：
 
 ```powershell
-pnpm install
+pnpm install --config.node-linker=hoisted
+```
+
+### 开发版
+
+装一次就行。之后改界面和 TypeScript 代码，保存就更新；只有改了 `modules`、`app.json`、`app.config.ts` 或带原生代码的依赖，才要重新打包。
+
+```powershell
+$env:APP_VARIANT = 'dev'
 ```
 
 ```powershell
-pnpm start:fast
+pnpm expo prebuild -p android --no-install
 ```
 
-- **安卓**：打开 Expo Go，点 Scan QR code 扫终端里的二维码。不用登录。
-- **iPad**：Expo Go 要求电脑和 iPad 登录同一个免费的 Expo 账号，不需要苹果开发者账号。先在电脑运行 `pnpm expo login`，在 Expo Go 右上角登录，再用系统相机扫码。
-- 扫码后连不上：检查 Windows 防火墙是否允许 Node.js 访问专用网络。
+```powershell
+Push-Location android; .\gradlew.bat :app:assembleDebug; Pop-Location
+```
 
-`start:fast` 用压缩后的正式代码，判断卡不卡以它为准；`pnpm start` 是开发模式，改代码会自动刷新，但明显更慢。
-
-安卓的 Expo Go 会一直用 `start:fast` 第一次下载的包，改了代码也不换。要看改动用 `pnpm start`；要用新代码判断卡不卡，先在系统设置里清掉 Expo Go 的数据（配对也会清掉）。
-
-使用 Expo SDK 58。商店里的 Expo Go 只支持一个 SDK 版本，升级 SDK 前先确认商店版本。
-
-## 开发版和正式版
-
-- **开发版（Alula Dev）**：日常在模拟器里调试用。装一次，之后改界面和 TypeScript 代码保存就更新，不用重新打包，后台连接和通知也能试。包名是 `io.github.bitdan.alula.dev`，和正式版并存，配对各算各的。
-- **正式版（Alula）**：只在发版时打。
-
-设置 `APP_VARIANT=dev` 后运行 `expo prebuild`，再打 `assembleDebug`，得到的就是开发版。它从电脑的 8081 端口读代码，模拟器要先把端口转进去：
+APK 在 `android/app/build/outputs/apk/debug`，用 `adb install -r` 装上。它从电脑的 8081 端口读代码，每次调试先把端口转进去，再启动开发服务，然后打开 Alula Dev：
 
 ```powershell
-adb -s 127.0.0.1:16384 reverse tcp:8081 tcp:8081
+adb reverse tcp:8081 tcp:8081
 ```
 
 ```powershell
 pnpm start --localhost
 ```
 
-只有改了 `modules`、`app.json`、`app.config.ts` 或带原生代码的依赖，才要重新打开发版。
+### 正式版
+
+只在发版时打。它不需要电脑上的开发服务，流畅度以它为准，开发版明显更慢。新开一个终端（不设 `APP_VARIANT`），重新运行上面的 `expo prebuild`，再运行：
+
+```powershell
+Push-Location android; .\gradlew.bat :app:assembleRelease; Pop-Location
+```
+
+APK 在 `android/app/build/outputs/apk/release`。现在用的是模板自带的调试签名，只适合自己用；公开发布前要换成自己的签名密钥。换签名后不能覆盖安装，要先卸载旧的，再重新配对。
+
+## iPad：用 Expo Go 试
+
+把 App 直接装到 iPad 需要苹果签名，长期用一般要付费的苹果开发者账号，所以现在先用 [Expo Go](https://expo.dev/go)：
+
+1. 电脑和 iPad 连同一个 Wi-Fi，登录同一个免费的 Expo 账号：电脑上运行 `pnpm expo login`，iPad 上在 Expo Go 右上角登录。
+2. 在电脑上运行下面的命令，再用 iPad 的系统相机扫终端里的二维码。
+
+```powershell
+pnpm start:fast
+```
+
+`start:fast` 用压缩后的代码，比较流畅；要边改边看就用 `pnpm start`。扫码后连不上，检查 Windows 防火墙是否允许 Node.js 访问专用网络。
+
+项目使用 Expo SDK 58。商店里的 Expo Go 只支持一个 SDK 版本，升级 SDK 前先确认商店版本。
 
 ## 没有桌面端时：假电脑端
 
@@ -102,23 +136,13 @@ pnpm test
 - 会话列表、每段会话最近 50 条、草稿和没发出的消息：加密后存在 App 自己的目录。
 - 解除配对，或电脑移除了这台设备：密钥和缓存一起删除。
 
-## Expo Go 里做不到的
+## 现在的限制
 
-- **后台连接和通知**：用到自己的安卓模块，要自己打包。Expo Go 里不显示这一栏设置。
-这几项要写原生模块，并改用自己打包的开发版（安卓可以免费云端打包，iPad 真机要苹果开发者账号）：
-
+- **iPad 没有后台连接和通知**：现在只有安卓做了。
 - **iPad 外接键盘的 `Shift+Enter` 和 `Esc`**：React Native 在 iOS 上不告诉 App 按了哪个修饰键。现在回车能发送，换行用输入框下面的切换，停止用按钮。
-- **安卓外接键盘的 `Esc`**：按键事件在 React Native 里默认关闭，Expo Go 不能打开。
-- **安卓选中文字直接出「引用」**：系统不把选区告诉 App。现在先点系统的「复制」，再点弹出的「引用这段文字」。
-- **跨代码块选字**：代码要能横向滚动，是单独的一块。现在长按回答，用「选择文字」打开整段再选。
-
-## 自己打包前要做的
-
-连接用的是局域网里的 `ws://`，内容由 Noise 加密。Expo Go 允许这样连，正式包默认不允许：
-
-- **安卓**：已在 `modules/background` 的清单里放行，正式包在模拟器上能连。
-- **在 Windows 上打包**：`node_modules/.pnpm` 里的路径超过 260 个字符，C++ 会编译失败。把仓库放在很短的路径下，用 `pnpm install --config.node-linker=hoisted` 装依赖，并把 CMake 的 `CMAKE_OBJECT_PATH_MAX` 设成 240。
-- **iOS**：在 `NSAppTransportSecurity` 里允许明文连接，包括 Tailscale 地址。
+- **安卓外接键盘的 `Esc`**：按键事件在 React Native 里默认关闭，还没有打开。
+- **安卓选中文字后引用**：系统不把选区告诉 App。长按回答打开「选择文字」，选中后先点系统的「复制」，再点「引用」。
+- **以后打 iPad 的包**：连接用的是局域网里的 `ws://`，内容由 Noise 加密，iOS 默认不允许。要在 `NSAppTransportSecurity` 里放行，包括 Tailscale 地址。安卓已经放行。
 
 ## 目标
 
