@@ -675,14 +675,19 @@ impl Session {
                 self.links.stopped = true;
                 self.flow.failed = self.flow.opening;
                 // 还没建立会话就退出了（例如要续上的会话已经不在）：忘掉记下的会话，免得每次打开
-                // 面板都续不上。
-                if self.links.worker.is_none()
+                // 面板都续不上。续上以后才意外退出的留着，下次接着续。
+                if !self.resumed_once()
+                    && self.links.worker.is_none()
                     && !self.links.note_failed
                     && self.session.is_none()
                     && let Some(id) = self.flow.resume.clone()
                 {
                     if self.links.leads {
                         self.links = Default::default();
+                        self.flow.resume = None;
+                    }
+                    // 没有「重试」可点的（Claude），下一个问题另起一段。
+                    if !self.flow.failed {
                         self.flow.resume = None;
                     }
                     effects.push(Effect::Forget(self.backend, id));
