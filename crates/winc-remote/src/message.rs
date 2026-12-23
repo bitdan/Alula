@@ -213,7 +213,7 @@ pub(crate) enum Op {
     Stop {
         session: String,
     },
-    Resume {
+    SendNext {
         session: String,
     },
     Answer {
@@ -320,7 +320,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "turn.stop" => Op::Stop {
             session: session()?,
         },
-        "queue.resume" => Op::Resume {
+        "queue.next" => Op::SendNext {
             session: session()?,
         },
         "card.answer" => Op::Answer {

@@ -172,7 +172,7 @@ fn the_same_id_runs_once() {
 }
 
 #[test]
-fn a_held_queue_waits_until_it_is_resumed_once() {
+fn a_held_message_waits_until_it_is_released_once() {
     let desk = with_talk(0);
     desk.change(|fake| {
         let one = fake.session("s1");
@@ -194,20 +194,28 @@ fn a_held_queue_waits_until_it_is_resumed_once() {
     assert_eq!(items(&items(&changed, "changed")[0], "queue").len(), 2);
 
     // 同一个编号重发，只放行一次，答复也一样。
-    const RESUME: &str = r#"{"session":"s1"}"#;
-    client.send("go", "queue.resume", RESUME);
+    const NEXT: &str = r#"{"session":"s1"}"#;
+    client.send("go", "queue.next", NEXT);
     let first = client.answer("go").unwrap();
     assert_eq!(first.get("ok"), Some(&Json::Bool(true)));
-    client.send("go", "queue.resume", RESUME);
+    client.send("go", "queue.next", NEXT);
     assert_eq!(client.answer("go").unwrap(), first);
+    let changed = client.event("sessions");
+    let one = &items(&changed, "changed")[0];
+    assert_eq!(held(one), Some(true));
+    assert_eq!(items(one, "queue").len(), 1);
+    assert_eq!(desk.run(|_, fake| fake.talk("s1").len()), 1);
+
+    // 新的请求放行下一条，也就是最后一条。
+    client.ok("queue.next", NEXT);
     let changed = client.event("sessions");
     let one = &items(&changed, "changed")[0];
     assert_eq!(held(one), Some(false));
     assert!(items(one, "queue").is_empty());
     assert_eq!(desk.run(|_, fake| fake.talk("s1").len()), 2);
 
-    // 新的请求：已经没有停着的了。
-    assert_eq!(client.err("queue.resume", RESUME), "not_possible");
+    // 再来一次：已经没有停着的了。
+    assert_eq!(client.err("queue.next", NEXT), "not_possible");
 }
 
 #[test]
@@ -328,7 +336,7 @@ fn access_decides_what_a_device_can_do() {
     for (op, args) in [
         ("message.send", SEND),
         ("turn.stop", r#"{"session":"s1"}"#),
-        ("queue.resume", r#"{"session":"s1"}"#),
+        ("queue.next", r#"{"session":"s1"}"#),
         ("card.answer", ALLOW),
         ("mode.set", r#"{"session":"s1","mode":"default"}"#),
         ("mode.set", FULL),

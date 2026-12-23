@@ -70,9 +70,9 @@ pub enum Call {
         /// 会话编号。
         session: String,
     },
-    /// 放行停着的队列（[`Session::held`]）。没有停着的消息时答复 [`Code::NotPossible`]：以处理时
+    /// 放行停着的队列（[`Session::held`]）里最前面的一条，后面的仍停着。没有停着的消息时答复 [`Code::NotPossible`]：以处理时
     /// 的样子为准，可能刚在电脑上或别的设备上放行过。
-    Resume {
+    SendNext {
         /// 会话编号。
         session: String,
     },
@@ -107,7 +107,7 @@ impl std::fmt::Debug for Call {
             Call::Load { .. } => "Load",
             Call::Send { .. } => "Send",
             Call::Stop { .. } => "Stop",
-            Call::Resume { .. } => "Resume",
+            Call::SendNext { .. } => "SendNext",
             Call::Answer { .. } => "Answer",
             Call::SetMode { .. } => "SetMode",
             Call::Seen { .. } => "Seen",
@@ -125,7 +125,7 @@ impl Call {
             Call::Load { session }
             | Call::Send { session, .. }
             | Call::Stop { session }
-            | Call::Resume { session }
+            | Call::SendNext { session }
             | Call::Answer { session, .. }
             | Call::SetMode { session, .. }
             | Call::Seen { session } => session,
@@ -1117,7 +1117,7 @@ impl Hub {
                 (call, Access::Operate, None)
             }
             Op::Stop { session } => (Call::Stop { session }, Access::Operate, None),
-            Op::Resume { session } => (Call::Resume { session }, Access::Operate, None),
+            Op::SendNext { session } => (Call::SendNext { session }, Access::Operate, None),
             Op::Seen { session } => (Call::Seen { session }, Access::Read, None),
             Op::Answer {
                 session,

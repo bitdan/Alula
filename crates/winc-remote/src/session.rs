@@ -86,7 +86,7 @@ pub struct Session {
     pub steer: bool,
     /// 排队的消息。
     pub queue: Vec<Queued>,
-    /// `queue` 里的消息停着，要用户放行（见 [`crate::Call::Resume`]）才会发；没有排队的消息时为假。
+    /// `queue` 里的消息停着，要用户一条一条放行（见 [`crate::Call::SendNext`]）才会发；没有排队的消息时为假。
     pub held: bool,
     /// 等着答复的卡片。
     pub cards: Vec<Card>,

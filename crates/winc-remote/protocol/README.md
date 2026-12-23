@@ -136,7 +136,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | `entry.get` | | `read` | `session` `gen` `entry` | `entry` |
 | `message.send` | 改 | `operate` | `session` `text` `when` | `as` |
 | `turn.stop` | 改 | `operate` | `session` | |
-| `queue.resume` | 改 | `operate` | `session` | |
+| `queue.next` | 改 | `operate` | `session` | |
 | `card.answer` | 改 | `operate` | `session` `card` `answer` | |
 | `mode.set` | 改 | 见第 3 节 | `session` `mode` | `mode` |
 | `session.seen` | 改 | `read` | `session` | |
@@ -170,10 +170,10 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 - 不影响电脑上输入框里的草稿和附件。
 - 电脑上需要先确认一件事（例如没同意过的准备命令）时回 `needs_computer`。
 
-### `queue.resume`
+### `queue.next`
 
-放行停着的队列，之后照常按顺序发。没有停着的消息时回 `not_possible`，例如刚在电脑上放行过；App 按会话现在的
-`held` 显示，不当成出错。
+放行停着的队列里最前面的一条，后面的仍停着，要再放行，和电脑上的「发送下一条」相同。没有停着的消息、正在回答或
+等着答复卡片时回 `not_possible`；App 按会话现在的样子显示，不当成出错。
 
 ### `card.answer`
 
@@ -226,7 +226,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 - `can`：这家 Agent 会的，现在只有 `steer`（途中追加）。`queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
   每条 `text` 最多 4 KiB，截断时 `cut` 是原来的字节数。`title` 最多 4 KiB，截断时以「…」结尾。
 - `held` 为真时，`queue` 里的消息停着：停止回答、换权限模式或一轮失败以后，电脑等用户确认才继续发。App 要说明
-  「已暂停」，并给出放行的按钮（`queue.resume`），不能一直显示「排队中」。没有排队的消息时总是假。
+  「已暂停」，并给出「发送下一条」的按钮（`queue.next`），不能一直显示「排队中」。没有排队的消息时总是假。
 - `muted` 按 `record` 记，重启后还在；还没有 `record` 的先按 `id` 记。
 - `full_auto` 为真时，App 必须在列表和对话里都标出来。
 - 打开的会话和没打开的，`cards` 都会随 `sessions` 事件送到，所以列表里能直接答。

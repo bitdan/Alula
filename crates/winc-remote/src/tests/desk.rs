@@ -209,15 +209,15 @@ impl Fake {
                 self.session(&id).queue.push(Queued { text, sent });
                 Ok(Reply::Sent(Sent::Held))
             }
-            Call::Resume { .. } => {
+            Call::SendNext { .. } => {
                 let session = self.session(&id);
-                match std::mem::take(&mut session.held) {
+                match session.held {
                     true => {
-                        for queued in std::mem::take(&mut session.queue) {
-                            let mut asked = entry(EntryKind::User, queued.text);
-                            asked.sent = queued.sent.map(Into::into);
-                            self.talk(&id).push(asked);
-                        }
+                        let queued = session.queue.remove(0);
+                        session.held = !session.queue.is_empty();
+                        let mut asked = entry(EntryKind::User, queued.text);
+                        asked.sent = queued.sent.map(Into::into);
+                        self.talk(&id).push(asked);
                         Ok(Reply::Done)
                     }
                     false => Err(Failure::new(Code::NotPossible, "queue is not held")),
