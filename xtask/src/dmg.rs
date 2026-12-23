@@ -65,7 +65,7 @@ pub fn app(target: Option<&str>, prebuilt: bool) -> Result<(PathBuf, String), St
         |t| root().join("target").join(t).join("release"),
     );
     let bundle = built.join("bundle");
-    let version = winc_version::VERSION;
+    let version = winc_version::product::BUILD_VERSION;
     let app = bundle.join(APP_FILE);
     let _ = std::fs::remove_dir_all(&bundle);
     let contents = app.join("Contents");

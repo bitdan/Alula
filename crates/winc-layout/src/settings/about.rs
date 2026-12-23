@@ -119,5 +119,5 @@ pub fn version_label() -> String {
         "aarch64" => "arm64",
         other => other,
     };
-    format!("{} ({arch})", winc_version::VERSION)
+    format!("{} ({arch})", winc_version::product::BUILD_VERSION)
 }

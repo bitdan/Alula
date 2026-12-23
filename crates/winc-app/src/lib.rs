@@ -125,7 +125,7 @@ pub fn run() {
             println!(
                 "{} {}",
                 winc_version::product::COMMAND,
-                winc_version::VERSION
+                winc_version::product::BUILD_VERSION
             );
             return;
         }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Alula 的 Linux 包：一个 tar.gz 和一个 deb，供 `.github/workflows/alula-build.yml` 使用。
 #
-# 不签名，不带远端服务进程（SSH 远程暂不可用），不检查更新。程序放在 /usr/lib/alula，
+# 不签名；发现新版本时只提醒，由用户到下载页取得。程序放在 /usr/lib/alula，
 # /usr/bin/alula 是指向它的链接：Winc 的 deb 也带 /usr/bin/winc-pty，两个包要能同时安装。
 # 主程序按自身的真实位置查找 winc-pty，经过链接启动时同样找得到。
 #
