@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule, type NativeModule } from 'expo';
 
-type Events = { onTimer: (event: { id: number }) => void; onOpen: (event: { tag: string }) => void };
+type Events = { onTimer: (event: { id: number }) => void; onOpen: (event: { tag: string }) => void; onRemoved: () => void };
 
 /** See modules/background. */
 declare class BackgroundModule extends NativeModule<Events> {

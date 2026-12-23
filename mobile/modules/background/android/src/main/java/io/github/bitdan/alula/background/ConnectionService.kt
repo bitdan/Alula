@@ -26,8 +26,11 @@ class ConnectionService : Service() {
     return START_NOT_STICKY
   }
 
-  /** The app was swiped away, and its connection went with it. */
-  override fun onTaskRemoved(rootIntent: Intent?) = stop(ANY)
+  /** The app was swiped away. Its process may live on for a while, so it has to be told to stop trying. */
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    onRemoved?.invoke()
+    stop(ANY)
+  }
 
   override fun onDestroy() {
     isRunning = false
@@ -46,6 +49,9 @@ class ConnectionService : Service() {
   companion object {
     private const val ACTION_STOP = "stop"
     private const val ANY = -1
+
+    @Volatile
+    var onRemoved: (() -> Unit)? = null
 
     @Volatile
     private var isRunning = false

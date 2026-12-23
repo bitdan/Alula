@@ -30,6 +30,11 @@ export function startNotifications(): void {
   const { connectionChannel, attentionChannel, doneChannel } = currentStrings();
   background?.setChannels(connectionChannel, attentionChannel, doneChannel);
   background?.addListener('onOpen', ({ tag }) => open(tag));
+  background?.addListener('onRemoved', () => {
+    isRunning = false;
+    paired.setForeground(false, false);
+    keepAwake();
+  });
   paired.subscribe(follow);
   follow();
   // "inactive" is only passing on iOS: a notification shade, or the Face ID prompt.

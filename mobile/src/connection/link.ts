@@ -68,6 +68,8 @@ export class Link {
   /** Stays connected in the background. */
   private isKeptAlive = false;
   private hasNetwork = true;
+  /** Would be connecting or waiting to, if the app were not asleep. */
+  private isPaused = false;
 
   constructor(private readonly options: LinkOptions) {}
 
@@ -91,7 +93,10 @@ export class Link {
     this.connect();
   }
 
-  /** `keepAlive`: the system lets the app go on in the background, so the connection is kept up. */
+  /**
+   * `keepAlive`: the system lets the app go on in the background, so the connection is kept up.
+   * Without it nothing is tried again until the app is back: nobody would see the result.
+   */
   setForeground(isForeground: boolean, keepAlive = false): void {
     const isKeptAlive = !isForeground && keepAlive;
     if (this.isForeground === isForeground && this.isKeptAlive === isKeptAlive) return;
@@ -101,7 +106,9 @@ export class Link {
     if (!isForeground) {
       this.clearPingDeadline();
       // Tells the computer at once: it would soon give up on a device that has gone quiet.
-      if (isKeptAlive && this.status === 'online') this.ping(BACKGROUND_PING_TIMEOUT_MS);
+      if (!isKeptAlive) this.pauseRetrying();
+      else if (this.status === 'online') this.ping(BACKGROUND_PING_TIMEOUT_MS);
+      else if (this.isPaused && this.isRetrying()) this.connect();
       return;
     }
     if (this.status === 'online') this.ping(FOREGROUND_PING_TIMEOUT_MS);
@@ -112,7 +119,7 @@ export class Link {
     this.hasNetwork = hasNetwork;
     if (!this.isStarted) return;
     if (this.status === 'online') this.ping(FOREGROUND_PING_TIMEOUT_MS);
-    else if (hasNetwork) this.retryNow();
+    else if (hasNetwork && !this.isAsleep()) this.retryNow();
     else if (this.isRetrying()) this.setStatus('no_network');
   }
 
@@ -131,12 +138,25 @@ export class Link {
     });
   }
 
+  /** In the background, and not allowed to go on there. */
+  private isAsleep(): boolean {
+    return !this.isForeground && !this.isKeptAlive;
+  }
+
+  private pauseRetrying(): void {
+    if (!this.isStarted || this.status === 'online' || !this.isRetrying()) return;
+    this.disconnect();
+    this.isPaused = true;
+  }
+
   private isRetrying(): boolean {
     return !['online', 'replaced', 'revoked', 'update_app', 'update_computer'].includes(this.status);
   }
 
   private connect(): void {
     this.stopRetryTimer?.();
+    this.isPaused = this.isAsleep();
+    if (this.isPaused) return;
     const { addresses, computerKey, device, tools } = this.options;
     const attempt = raceChannels(addresses, computerKey, device, tools);
     this.attempt = attempt;
@@ -237,7 +257,8 @@ export class Link {
       else if (this.status === 'online') this.setStatus('reconnecting');
     }
     this.stopRetryTimer?.();
-    this.stopRetryTimer = this.options.tools.after(delay, () => this.connect());
+    this.isPaused = this.isAsleep();
+    if (!this.isPaused) this.stopRetryTimer = this.options.tools.after(delay, () => this.connect());
   }
 
   /** Drops whatever is open or being opened, without deciding what happens next. */
