@@ -22,6 +22,10 @@ use winc_editor::git::SnapshotBranch;
 pub enum AgentEvent {
     /// Agent（Claude Code）发来了要界面处理的请求（见 [`super`]）。
     Request,
+    /// 手机远程的服务有请求要处理，或者设备、配对的状态变了，由 `winc` 处理，见 [`super::phone`]。
+    Phone,
+    /// 确认框中确认了撤销设备、重置手机远程。
+    PhoneConfirmed(super::phone::PhoneAction),
     /// 编号为参数的会话来了事件，由 `winc` 交给看着它的窗口，或者停放它的 `AgentHub`。
     Session(u64),
     /// 退出前的确认结果（还有 Agent 没做完）：用户确认时为真。
@@ -69,6 +73,9 @@ impl App {
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::Request => self.poll_agent(),
+            // 由 `Winc` 处理，不会送到窗口。
+            AgentEvent::Phone => {}
+            AgentEvent::PhoneConfirmed(action) => self.ask_phone(action),
             AgentEvent::Session(_) => self.poll_agent_chat(),
             AgentEvent::Quit(ok) => self.agent_quit_confirmed(ok),
             AgentEvent::ReviewDiscard(ok) => self.review_discard_answered(ok),

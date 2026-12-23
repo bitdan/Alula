@@ -31,6 +31,7 @@ mod models;
 mod options;
 mod panel;
 mod paste;
+pub(crate) mod phone;
 mod plan;
 mod question;
 pub(crate) mod records;

@@ -129,6 +129,10 @@ impl App {
                 self.config.ai_timeout.unwrap_or(Config::AI_TIMEOUT) as f32,
                 Config::AI_TIMEOUT_RANGE,
             ),
+            Setting::Agent(_) => (
+                f32::from(self.phone_port()),
+                winc_config::AgentConfig::PHONE_PORT_RANGE,
+            ),
             _ => return (String::new(), true, true),
         };
 
@@ -143,6 +147,7 @@ impl App {
     /// 把字号、行高、制表符长度这类数值设置调大（`up` 为 `true`）或调小一档，并写回配置。
     pub(in crate::app) fn settings_adjust(&mut self, setting: Setting, up: bool) {
         match setting {
+            Setting::Agent(_) => self.step_phone_port(up),
             Setting::EditorSize => {
                 let current = self.config.editor_size.unwrap_or(CODE_FONT);
                 self.config.editor_size = Some(step(current, up, Config::EDITOR_SIZE_RANGE));

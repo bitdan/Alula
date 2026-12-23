@@ -89,19 +89,20 @@ impl Session {
         only_notes && (self.entries.is_empty() || self.draft.is_none())
     }
 
-    /// 总览里的一行；还没有对话、也没在做什么的不列，追问也不列。
+    /// 列在总览里、也给手机看；还没有对话、也没在做什么的不列，追问也不列。
+    pub(crate) fn listed(&self) -> bool {
+        let blank = self.no_talk()
+            && !self.active()
+            && self.prep.is_none()
+            && self.record_id().is_none()
+            && self.links.worker.is_none()
+            && self.pending_fork().is_none();
+        !self.side && !blank
+    }
+
+    /// 总览里的一行。
     fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
-        if self.side
-            || self.no_talk()
-                && !self.active()
-                && self.prep.is_none()
-                && self.record_id().is_none()
-                && self.links.worker.is_none()
-                && self.pending_fork().is_none()
-        {
-            return None;
-        }
-        Some(self.row(window))
+        self.listed().then(|| self.row(window))
     }
 
     /// 列成一行；追问只在它自己的窗口里这样列。
@@ -247,6 +248,8 @@ impl Overview {
 /// 窗口里点了会话列表上的东西，交给会话的主人去做。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TaskAction {
+    /// 手机远程的事。
+    Phone(super::phone::PhoneAction),
     /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
     Show { id: u64, dir: PathBuf },
     /// 答复会话 `id` 卡片上的审批。

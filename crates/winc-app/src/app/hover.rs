@@ -181,7 +181,10 @@ impl Hover {
                         | terminal::HeaderHit::Run(_),
                 )
                 | Hover::Status(
-                    StatusItem::Position | StatusItem::Debug | StatusItem::Lsp
+                    StatusItem::Agent
+                        | StatusItem::Position
+                        | StatusItem::Debug
+                        | StatusItem::Lsp
                 )
                 | Hover::StatusMessage
                 | Hover::Start(StartAction::Recent(_) | StartAction::RecentFile(_))

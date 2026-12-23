@@ -497,6 +497,60 @@ agent-comments-item =
     ```
     Comment: { $note }
 
+## Phone remote
+agent-phone-title = Phone Remote
+agent-phone-running = On, port { $port }, { $count ->
+    [one] { $count } device online
+   *[other] { $count } devices online
+}
+agent-phone-off = Phone remote is off. Turn it on to let paired phones and tablets view and control the Agent sessions on this computer.
+agent-phone-stopping = Stopping…
+agent-phone-turn-on = Turn On
+agent-phone-retry = Try Again
+agent-phone-change-port = Change Port
+agent-phone-port-in-use = Phone remote did not start because port { $port } is in use. Choose another port, or check whether another Winc already has phone remote turned on.
+agent-phone-port-denied = Phone remote did not start because the system does not allow port { $port }. Choose another port.
+agent-phone-damaged = Phone remote did not start because the saved key or device list can’t be read. The file may be damaged, or you may have switched to another user account. After a reset, every device must be paired again.
+agent-phone-failed = Phone remote did not start: { $error }
+agent-phone-reset = Reset…
+agent-phone-reset-confirm = Reset phone remote?
+agent-phone-reset-detail = This deletes this computer’s key and all paired devices, and can’t be undone. Every phone and tablet must scan the code again.
+agent-phone-reset-failed = Couldn’t reset phone remote: { $error }
+agent-phone-pair-hint = Scan the QR code with the app on your phone. It works once and expires after 5 minutes.
+agent-phone-scan = Scan with the app on your phone. The phone must be on the same local network, or both must be on Tailscale.
+agent-phone-left = { $time } left
+agent-phone-copy = Copy Link
+agent-phone-copied = Copied
+agent-phone-paired = Connected to “{ $name }”
+agent-phone-pair-another = Connect Another
+agent-phone-pair-again = New Code
+agent-phone-expired = This code no longer works.
+agent-phone-pair-failed = Couldn’t create a code. Try again.
+agent-phone-no-network = There is no network connection, so a phone can’t find this computer.
+agent-phone-only-virtual = Only virtual network adapters were found, and phones can’t reach those. Connect to Wi-Fi, Ethernet or Tailscale first.
+agent-phone-only-public = Only public addresses were found. For safety, phone remote accepts only local network and Tailscale connections.
+agent-phone-new-access = After pairing, this device can:
+agent-phone-access-read = View only
+agent-phone-access-operate = Operate
+agent-phone-access-full = Allow full auto
+agent-phone-access-read-detail = View sessions only.
+agent-phone-access-operate-detail = Send messages, stop and answer approvals, but not switch to full auto.
+agent-phone-access-full-detail = Also switch sessions to full auto, after which the Agent does everything without asking. Only for your own devices.
+agent-phone-no-devices = No devices have been paired yet.
+agent-phone-online = Online
+agent-phone-offline = Offline
+agent-phone-revoke = Revoke
+agent-phone-revoke-confirm = Revoke “{ $name }”?
+agent-phone-revoke-detail = It disconnects right away and must scan a code to connect again. Sessions it switched to full auto go back to their usual access.
+agent-phone-revoke-unsaved = The device was disconnected, but the change couldn’t be saved, so it can connect again after a restart: { $error }
+agent-phone-access-unsaved = The new access is in effect, but it couldn’t be saved and will change back after a restart: { $error }
+agent-phone-on-computer = Please handle this on the computer.
+agent-phone-status-on = Phone remote
+agent-phone-status-online = Phone remote: { $count }
+agent-phone-status-failed = Phone remote not started
+agent-phone-tip-on = Phone remote is on; no devices are connected
+agent-phone-tip-online = Phone remote: { $names } connected
+
 ## Changes of the current turn
 agent-turn-title = Agent Changes This Turn
 agent-turn-open = Turn Diff

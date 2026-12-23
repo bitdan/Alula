@@ -470,6 +470,57 @@ agent-comments-item =
     ```
     意见：{ $note }
 
+## 手机远程
+agent-phone-title = 手机远程
+agent-phone-running = 已开启，端口 { $port }，{ $count } 台设备在线
+agent-phone-off = 手机远程没有开启。开启以后，配对过的手机和平板可以查看和操作这台电脑上的 Agent 会话。
+agent-phone-stopping = 正在停止…
+agent-phone-turn-on = 开启
+agent-phone-retry = 重试
+agent-phone-change-port = 换一个端口
+agent-phone-port-in-use = 端口 { $port } 被别的程序占用，手机远程没有启动。可以换一个端口；也可能是另一个 Winc 正开着手机远程。
+agent-phone-port-denied = 系统不允许使用端口 { $port }，手机远程没有启动。请换一个端口。
+agent-phone-damaged = 存着的密钥或设备列表读不出来，手机远程没有启动。可能是文件损坏，或者换了系统用户。重置以后，配对过的设备都要重新配对。
+agent-phone-failed = 手机远程没有启动：{ $error }
+agent-phone-reset = 重置…
+agent-phone-reset-confirm = 要重置手机远程吗？
+agent-phone-reset-detail = 会删除这台电脑的密钥和全部已配对的设备，不能撤销。所有手机和平板都要重新扫码配对。
+agent-phone-reset-failed = 没能重置手机远程：{ $error }
+agent-phone-pair-hint = 用手机上的 App 扫描二维码。二维码 5 分钟内有效，只能用一次。
+agent-phone-scan = 用手机上的 App 扫描。手机要和电脑在同一个局域网里，或者都连着 Tailscale。
+agent-phone-left = 剩余 { $time }
+agent-phone-copy = 复制链接
+agent-phone-copied = 已复制
+agent-phone-paired = 已连接「{ $name }」
+agent-phone-pair-another = 再连一台
+agent-phone-pair-again = 重新生成
+agent-phone-expired = 二维码已失效。
+agent-phone-pair-failed = 没能生成二维码，请再试一次。
+agent-phone-no-network = 没有连上网络，手机找不到这台电脑。
+agent-phone-only-virtual = 只找到虚拟网卡的地址，手机连不上。请先连上 Wi-Fi、网线或 Tailscale。
+agent-phone-only-public = 只找到公网地址。为了安全，手机远程只接受局域网和 Tailscale 的连接。
+agent-phone-new-access = 配对以后，这台设备可以：
+agent-phone-access-read = 只看
+agent-phone-access-operate = 可操作
+agent-phone-access-full = 可开全自动
+agent-phone-access-read-detail = 只能查看会话。
+agent-phone-access-operate-detail = 可以发消息、停止、答复审批，但不能切换到全自动。
+agent-phone-access-full-detail = 还可以把会话切换到全自动，之后 Agent 做任何事都不再询问。只给自己的设备。
+agent-phone-no-devices = 还没有配对过设备。
+agent-phone-online = 在线
+agent-phone-offline = 离线
+agent-phone-revoke = 撤销
+agent-phone-revoke-confirm = 要撤销「{ $name }」吗？
+agent-phone-revoke-detail = 它会马上断开，要重新扫码才能再连。由它切换到全自动的会话会切回平时的权限。
+agent-phone-revoke-unsaved = 设备已断开，但没能存下来，下次启动以后它又能连接：{ $error }
+agent-phone-access-unsaved = 权限已生效，但没能存下来，下次启动会变回原来的：{ $error }
+agent-phone-on-computer = 请到电脑上处理。
+agent-phone-status-on = 手机远程
+agent-phone-status-online = 手机远程：{ $count } 台
+agent-phone-status-failed = 手机远程未启动
+agent-phone-tip-on = 手机远程开着，没有设备连接
+agent-phone-tip-online = 手机远程：{ $names } 正连着
+
 ## 本轮改动
 agent-turn-title = Agent 本轮的改动
 agent-turn-open = 本轮差异

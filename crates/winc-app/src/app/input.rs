@@ -87,6 +87,8 @@ pub(crate) struct Overlays {
     /// 在应用内的面板中选目录期间收起的对话框（新建工作树、克隆的「位置」，见
     /// `App::browse_local_folders`）：面板关闭时放回。
     pub(crate) parked_dialog: Option<git::form::FormDialog>,
+    /// 「手机远程」卡片，未打开时为 `None`。
+    pub(crate) phone: Option<agent::phone::panel::Panel>,
     /// 插件运行时输入模态对话框，未打开时为 `None`。
     pub(crate) plugin_input: Option<plugins::inputs::PluginInputDialog>,
     /// 在面板中浏览目录期间暂存的插件输入对话框，面板关闭时放回。
@@ -116,7 +118,7 @@ pub(crate) struct Overlays {
 impl Overlays {
     /// 是否打开了任一模态表单对话框。
     pub(in crate::app) fn has_dialog(&self) -> bool {
-        self.form_dialog.is_some() || self.plugin_input.is_some()
+        self.phone.is_some() || self.form_dialog.is_some() || self.plugin_input.is_some()
     }
 
     /// 是否有尚未关闭的 macOS 系统菜单。

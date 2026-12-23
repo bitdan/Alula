@@ -1,0 +1,209 @@
+//! 卡片、设置页和状态栏的样子：宽窄、深浅各画一遍，顺带查能点的地方。
+
+use std::sync::Arc;
+
+use winc_remote::{Device, Options, Server};
+
+use super::*;
+use crate::app::agent::phone::Offer;
+use crate::app::agent::phone::store::Store;
+use crate::app::snapshot::{blank_app, shoot_if_asked, shoot_sized};
+use crate::winc::Winc;
+
+fn device(name: &str, access: Access, online: bool) -> Device {
+    Device {
+        id: name.to_owned(),
+        name: name.to_owned(),
+        platform: "android".to_owned(),
+        access,
+        paired: 0,
+        online,
+    }
+}
+
+/// 开着的服务、两台设备；`pairing` 时亮着二维码。
+fn staged(app: &mut App, dir: &std::path::Path, pairing: bool) {
+    let options = Options {
+        port: 0,
+        loopback: true,
+        name: "PC".to_owned(),
+        version: "0".to_owned(),
+        too_large_text: String::new(),
+    };
+    let store = Arc::new(Store::at(dir.to_path_buf()));
+    let server = Server::start(options, store, || {}).unwrap();
+    let addresses: Vec<String> = ["192.168.1.20:27866", "100.101.2.3:27866"]
+        .map(str::to_owned)
+        .to_vec();
+    let link = server.begin_pairing(&addresses, Access::Operate).unwrap();
+    let ecc = qrcodegen::QrCodeEcc::Medium;
+    let offer = Offer {
+        code: qrcodegen::QrCode::encode_text(link.as_str(), ecc).unwrap(),
+        link,
+        addresses,
+        until: std::time::Instant::now() + server.pairing().unwrap(),
+        known: 2,
+    };
+    let mut hub = app.link.shared.agents.borrow_mut();
+    let phone = &mut hub.phone;
+    phone.status = Status::On;
+    phone.server = Some(Arc::new(server));
+    phone.devices = vec![
+        device("Pixel 9", Access::Operate, true),
+        device(
+            "客厅里那台名字特别特别长的旧平板电脑",
+            Access::FullAuto,
+            false,
+        ),
+    ];
+    if pairing {
+        phone.pairing = Pairing::Waiting(Box::new(offer));
+    }
+}
+
+fn hits(app: &App) -> Vec<(Rect, PhoneHit)> {
+    app.overlays.phone.as_ref().unwrap().hits.clone()
+}
+
+#[test]
+fn the_card_fits_wide_and_narrow_windows_in_both_themes() {
+    let dir = tempfile::tempdir().unwrap();
+    for (dark, size, name) in [
+        (false, (900.0, 760.0), "phone"),
+        (true, (900.0, 760.0), "phone-dark"),
+        (false, (380.0, 700.0), "phone-narrow"),
+        (true, (380.0, 420.0), "phone-short-dark"),
+    ] {
+        let mut app = blank_app(dark);
+        staged(&mut app, dir.path(), true);
+        app.open_phone_panel(false);
+        shoot_sized(&mut app, size, name);
+        let panel = app.overlays.phone.as_ref().unwrap();
+        let card = panel.card;
+        assert!(card.x >= 0.0 && card.right() <= size.0, "{name}: {card:?}");
+        assert!(card.y >= 0.0 && card.bottom() <= size.1, "{name}: {card:?}");
+        for (rect, hit) in &panel.hits {
+            assert!(rect.x >= card.x && rect.right() <= card.right(), "{hit:?}");
+        }
+        // 滚到底以后，最后一台设备的撤销按钮看得见。
+        app.wheel_phone_panel(10_000.0);
+        shoot_sized(&mut app, size, &format!("{name}-end"));
+        let last = (hits(&app).into_iter()).find(|(_, hit)| *hit == PhoneHit::Revoke(1));
+        assert!(last.unwrap().0.h > 0.0, "{name}");
+    }
+}
+
+#[test]
+fn full_auto_is_never_the_default_and_a_new_code_follows_the_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    staged(&mut app, dir.path(), true);
+    app.open_phone_panel(true);
+    let actions = |app: &App| app.link.shared.agents.borrow_mut().take_actions();
+    let pair = |access| TaskAction::Phone(PhoneAction::Pair(access));
+    assert_eq!(actions(&app), [pair(Access::Operate)]);
+    app.press_phone(PhoneHit::PairAccess(Access::FullAuto));
+    assert_eq!(
+        actions(&app),
+        [pair(Access::FullAuto)],
+        "旧的二维码不能再用"
+    );
+    app.press_phone(PhoneHit::PairAccess(Access::FullAuto));
+    assert_eq!(actions(&app), []);
+    app.phone_panel_key(&Key::Named(NamedKey::Escape));
+    assert_eq!(actions(&app), [TaskAction::Phone(PhoneAction::StopPairing)]);
+    // 再打开时又是默认的。
+    app.open_phone_panel(true);
+    assert_eq!(actions(&app), [pair(Access::Operate)]);
+}
+
+#[test]
+fn revoking_asks_first_and_access_changes_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    staged(&mut app, dir.path(), false);
+    app.open_phone_panel(false);
+    let actions = |app: &App| app.link.shared.agents.borrow_mut().take_actions();
+    app.press_phone(PhoneHit::Revoke(0));
+    assert_eq!(actions(&app), [], "还没确认");
+    shoot_if_asked(&mut app, "phone-revoke");
+    app.press_alert_for_test(t!("agent-phone-revoke"));
+    let revoke = PhoneAction::Revoke("Pixel 9".to_owned());
+    assert_eq!(actions(&app), [TaskAction::Phone(revoke)]);
+
+    app.press_phone(PhoneHit::DeviceAccess(0, Access::Operate));
+    assert_eq!(actions(&app), [], "本来就是");
+    app.press_phone(PhoneHit::DeviceAccess(0, Access::Read));
+    let change = PhoneAction::Access("Pixel 9".to_owned(), Access::Read);
+    assert_eq!(actions(&app), [TaskAction::Phone(change)]);
+}
+
+#[test]
+fn settings_and_the_status_bar_lead_to_the_card() {
+    let dir = tempfile::tempdir().unwrap();
+    for (dark, name) in [(false, "phone-settings"), (true, "phone-settings-dark")] {
+        let mut app = blank_app(dark);
+        app.config.agent_enabled = Some(true);
+        shoot_if_asked(&mut app, "phone-status-off");
+        let on_bar = |app: &App| {
+            (app.hits.status.iter())
+                .find(|(_, item)| *item == StatusItem::Agent)
+                .map(|(rect, _)| *rect)
+        };
+        assert_eq!(on_bar(&app), None, "默认关着，不占地方");
+        staged(&mut app, dir.path(), false);
+        shoot_if_asked(
+            &mut app,
+            if dark {
+                "phone-status-dark"
+            } else {
+                "phone-status"
+            },
+        );
+        assert!(on_bar(&app).is_some());
+        app.open_status_menu(StatusItem::Agent);
+        assert!(app.phone_panel_open());
+        app.phone_panel_key(&Key::Named(NamedKey::Escape));
+
+        app.open_settings();
+        app.settings_show_page(winc_layout::SettingsPage::Agent);
+        let phone = Setting::Agent(AgentSetting::Phone);
+        assert!(!app.switch_on(phone), "默认关");
+        app.settings_toggle(phone);
+        assert_eq!(app.config.agent.phone, Some(true));
+        assert_eq!(app.config.agent_enabled, Some(true), "没碰别的开关");
+        let port = Setting::Agent(AgentSetting::PhonePort);
+        assert_eq!(app.setting_value(port).0, "27866");
+        app.settings_adjust(port, true);
+        assert_eq!(app.config.agent.phone_port, Some(27867));
+        app.settings_adjust(port, false);
+        assert_eq!(app.config.agent.phone_port, None, "回到默认的不写");
+        shoot_if_asked(&mut app, name);
+        for setting in [AgentSetting::PhonePair, AgentSetting::PhoneDevices] {
+            app.settings_open_menu(Setting::Agent(setting));
+            assert!(app.phone_panel_open(), "{setting:?}");
+            app.phone_panel_key(&Key::Named(NamedKey::Escape));
+        }
+    }
+}
+
+/// 二维码盖在设置页上面也点得到，点卡片外面就关掉，下面的设置不动。
+#[test]
+fn the_card_is_modal() {
+    let mut winc = Winc::new(None, None);
+    let key = winc.add_detached(blank_app(false));
+    let app = winc.app(key);
+    app.open_settings();
+    app.open_phone_panel(false);
+    shoot_if_asked(app, "phone-off");
+    let card = app.overlays.phone.as_ref().unwrap().card;
+    let on = (hits(app).into_iter()).find(|(_, hit)| *hit == PhoneHit::TurnOn);
+    let (rect, _) = on.expect("关着时能直接开启");
+    app.pointer.mouse = (rect.x + 4.0, rect.y + 4.0);
+    app.on_mouse_down(winit::event::MouseButton::Left);
+    assert_eq!(app.config.agent.phone, Some(true));
+    app.pointer.mouse = (card.x - 30.0, card.y + 30.0);
+    app.on_mouse_down(winit::event::MouseButton::Left);
+    assert!(!app.phone_panel_open());
+    assert!(app.settings.open, "只关掉卡片");
+}

@@ -30,6 +30,8 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 #[derive(Debug, Default)]
 pub(crate) struct AgentHub {
     pub(crate) integrations: Vec<Integration>,
+    /// 手机远程的状态，见 [`super::phone`]。
+    pub(crate) phone: super::phone::Phone,
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
     /// 正在后台永久删除的会话，见 `tasks::delete`：删完以前不能打开。
     pub(super) deleting: Vec<(Backend, String)>,

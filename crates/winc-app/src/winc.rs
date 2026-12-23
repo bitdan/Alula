@@ -6,6 +6,7 @@
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
 mod agents;
+mod phone;
 mod plugin_runs;
 mod plugin_watch;
 mod quit;

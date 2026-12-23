@@ -7,7 +7,7 @@ use super::{COMMAND_LIMIT, Session, Tool, short_command, tools::clip_lines};
 
 #[derive(Debug)]
 pub(super) struct LiveCommand {
-    index: usize,
+    pub(super) index: usize,
     // 展示时会去掉行尾的空白、截短行数，不能直接往展示的文本上追加。
     output: String,
     chars: usize,

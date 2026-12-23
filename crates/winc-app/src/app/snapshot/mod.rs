@@ -400,6 +400,12 @@ pub(super) fn shoot_if_asked(app: &mut App, name: &str) {
     }
 }
 
+/// 同 [`shoot_if_asked`]，窗口的逻辑尺寸换成 `size`。
+pub(super) fn shoot_sized(app: &mut App, size: (f32, f32), name: &str) {
+    app.frame.renderer = Some(offscreen(app, size, SCALE));
+    shoot_if_asked(app, name);
+}
+
 /// 创建全局搜索测试用的目录：在 [`sample_folder`] 的基础上，`src/main.rs`、`src/config.rs`、
 /// `Cargo.toml` 都含有 `config`（`Config` 在不区分大小写时匹配）。
 fn search_folder(name: &str) -> PathBuf {

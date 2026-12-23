@@ -26,6 +26,7 @@ impl Winc {
         event: AgentEvent,
     ) {
         match event {
+            AgentEvent::Phone => self.phone_event(),
             AgentEvent::Session(id) => self.agent_session(id),
             AgentEvent::SessionDeleted(backend, id, result) => {
                 self.agent_session_deleted(backend, &id, result);
@@ -261,6 +262,7 @@ impl Winc {
         if let Some(count) = left {
             self.tell(NoticeKind::Info, t!("agent-chat-left", count = count));
         }
+        self.settle_phone();
     }
 
     /// 把用户改过的名字告诉 Agent，开始做排着的下一项同步（见 `crate::app::agent` 的 `sync`）。
@@ -292,6 +294,7 @@ impl Winc {
     /// 做窗口在总览里点的事（见 `crate::app::agent::tasks`）。
     fn task_action(&mut self, action: TaskAction) {
         match action {
+            TaskAction::Phone(action) => self.phone_action(action),
             TaskAction::Show { id, dir } => {
                 let slot = (self.windows.iter_mut()).find(|slot| slot.app.shows_agent_dir(&dir));
                 match slot {
@@ -394,7 +397,7 @@ impl Winc {
     }
 
     /// 在最近用过的编辑窗口里提示；都关着（macOS）时不提示。
-    fn tell(&mut self, kind: NoticeKind, text: String) {
+    pub(super) fn tell(&mut self, kind: NoticeKind, text: String) {
         if let Some(app) = (self.recent_editor_key(true)).and_then(|key| self.by_key(key)) {
             app.notify(kind, text);
         }
@@ -408,11 +411,14 @@ impl Winc {
             hub.stop_all();
         }
         let windows = (self.windows.iter_mut()).filter_map(|slot| slot.app.rest_agent(now));
-        windows.chain(hub.rest(now)).min()
+        let wake = windows.chain(hub.rest(now)).min();
+        drop(hub);
+        wake.into_iter().chain(self.phone_tick(now)).min()
     }
 
     /// 退出：结束全部会话的进程。
     pub(super) fn stop_agents(&mut self) {
+        self.quit_phone();
         self.shared.agents.borrow_mut().set_quitting(true);
         self.shared.agents.borrow_mut().stop_all();
         for slot in &mut self.windows {
