@@ -65,7 +65,7 @@ fn entry(seconds: u64, thread: &str, location: &str, message: &str) -> String {
     let _ = writeln!(
         text,
         "time: {seconds}\nversion: {}\nsystem: {} {}\nthread: {thread}\nlocation: {location}",
-        winc_version::VERSION,
+        winc_version::product::BUILD_VERSION,
         std::env::consts::OS,
         std::env::consts::ARCH,
     );

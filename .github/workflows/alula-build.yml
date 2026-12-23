@@ -8,9 +8,14 @@
 # 手动触发不勾选时，产物只在本次运行的 Artifacts 里。版本号换了序号从 1 重新数。标签加 `alula-`
 # 前缀，不与仓库中上游的 `v*` 标签冲突，也不触发上游的 release.yml。
 #
-# 上游的发布流程（release*.yml）只在 DEEIX-AI/Winc 上运行，还需要更新签名密钥和代码签名证书，
-# 这里都不用：包不签名（Windows 会提示未知发布者，macOS 是临时签名，首次打开要在「隐私与安全性」
-# 里放行），不检查更新。
+# 上游的发布流程（release*.yml）只在 DEEIX-AI/Winc 上运行，还需要代码签名证书，这里不用：包没有
+# 代码签名（Windows 会提示未知发布者，macOS 是临时签名，首次打开要在「隐私与安全性」里放行）。
+#
+# 应用内更新：仓库配置了 Secret `WINC_UPDATE_PRIVATE_KEY`（base64 的 32 字节 Ed25519 种子）时启用，
+# 没有配置时照常构建，只是不检查更新。prepare 由它推出公钥，编进各平台的程序；release 用它给各个包
+# 签名，生成更新清单 `appcast-*.xml`；其他任务拿不到私钥。程序从标为 Latest 的 Release 读取清单，
+# 所以这里的 Release 必须标为 Latest，手机 App 的（`mobile-*`）不能。只有发布的构建检查更新。
+# 换了密钥，已安装的版本不再认新的更新，要手动下载安装一次。
 #
 # SSH 远程所需的服务程序不放进安装包，作为单独的文件附在同一个 Release 里，应用连接主机时从那里
 # 下载并核对 SHA-256。所以旧版本的 Release 不能删，否则那个版本连不上新的主机。
@@ -46,8 +51,13 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      update_key: ${{ steps.key.outputs.public }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
       - name: Choose the release tag
         id: tag
         env:
@@ -74,6 +84,18 @@ jobs:
           fi
           echo "发布标签：${tag:-（不发布）}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # 只输出公钥。没有配置私钥时为空，不启用更新；格式不对时停下。
+      - name: Derive the update public key
+        id: key
+        if: steps.tag.outputs.tag != ''
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+        run: |
+          public="$(node release/common/alula-updates.mjs public-key)"
+          if [[ -z "$public" ]]; then
+            echo "::warning::没有配置 WINC_UPDATE_PRIVATE_KEY，这次发布不启用应用内更新"
+          fi
+          echo "public=$public" >> "$GITHUB_OUTPUT"
 
   # SSH 远程要传到主机上的服务程序。Linux 的静态链接，在哪里都能构建；macOS 的要 Apple 的 SDK，
   # Windows 的要 MSVC，所以分两个任务，见 xtask/src/server.rs。
@@ -156,7 +178,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.arch }}
-      # 打包脚本读的版本信息；没有更新签名密钥，不写更新通道。
+      # 打包脚本读的版本信息。
       - name: Configure build
         run: |
           node --input-type=module -e '
@@ -165,29 +187,33 @@ jobs:
             const v = version();
             writeFileSync(process.argv[1], JSON.stringify({ version: v, msiVersion: msiVersion(v) }));
           ' "$RUNNER_TEMP/build-config.json"
-      # 记下远端服务程序的大小、SHA-256 和下载地址，应用连接 SSH 主机时据此下载。没有更新公钥，
-      # 有了地址也不会检查更新。只试构建、不发布时没有下载地址，不记。
+      # 记下远端服务程序的大小、SHA-256 和下载地址，应用连接 SSH 主机时据此下载；
+      # 再记下带序号的版本，有公钥时加上更新清单的地址。只试构建、不发布时没有下载地址，不记，
+      # 也不检查更新。
       - uses: actions/download-artifact@v7
         if: needs.prepare.outputs.tag != ''
         with:
           pattern: remote-servers*
           path: ${{ runner.temp }}/remote-servers
           merge-multiple: true
-      - name: Record remote servers
+      - name: Record remote servers and updates
         if: needs.prepare.outputs.tag != ''
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+          UPDATE_KEY: ${{ needs.prepare.outputs.update_key }}
         run: |
           node release/common/servers.mjs manifest --dir "$RUNNER_TEMP/remote-servers"
-          echo "WINC_UPDATE_CHANNELS=alula=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" >> "$GITHUB_ENV"
+          node release/common/alula-updates.mjs config --tag "$TAG" --public-key "$UPDATE_KEY"
       - name: Compile
         run: |
           cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
           cargo xtask icons "target/$TARGET/release/bundle/icons"
-      - name: Check the recorded servers
+      - name: Check the recorded servers and updates
         if: needs.prepare.outputs.tag != ''
         run: |
-          LC_ALL=C grep -aqF "$WINC_UPDATE_CHANNELS" "target/$TARGET/release/alula.exe"
+          for value in "$WINC_SERVER_CHANNELS" "$WINC_BUILD_VERSION" "${WINC_UPDATE_CHANNELS:-}" "${WINC_UPDATE_PUBLIC_KEY:-}"; do
+            LC_ALL=C grep -aqF -- "$value" "target/$TARGET/release/alula.exe"
+          done
           LC_ALL=C grep -aqE 'Linux-x86_64:[0-9]+:[0-9a-f]{64}' "target/$TARGET/release/alula.exe"
       - name: Compile WSL file watcher
         env:
@@ -243,27 +269,32 @@ jobs:
         with:
           node-version: "26.12.1"
           package-manager-cache: false
-      # 记下远端服务程序的大小、SHA-256 和下载地址，应用连接 SSH 主机时据此下载。没有更新公钥，
-      # 有了地址也不会检查更新。只试构建、不发布时没有下载地址，不记。
+      # 记下远端服务程序的大小、SHA-256 和下载地址，应用连接 SSH 主机时据此下载；
+      # 再记下带序号的版本，有公钥时加上更新清单的地址。只试构建、不发布时没有下载地址，不记，
+      # 也不检查更新。
       - uses: actions/download-artifact@v7
         if: needs.prepare.outputs.tag != ''
         with:
           pattern: remote-servers*
           path: ${{ runner.temp }}/remote-servers
           merge-multiple: true
-      - name: Record remote servers
+      - name: Record remote servers and updates
         if: needs.prepare.outputs.tag != ''
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+          UPDATE_KEY: ${{ needs.prepare.outputs.update_key }}
         run: |
           node release/common/servers.mjs manifest --dir "$RUNNER_TEMP/remote-servers"
-          echo "WINC_UPDATE_CHANNELS=alula=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" >> "$GITHUB_ENV"
+          node release/common/alula-updates.mjs config --tag "$TAG" --public-key "$UPDATE_KEY"
       - name: Compile
         run: cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
-      - name: Check the recorded servers
+      - name: Check the recorded servers and updates
         if: needs.prepare.outputs.tag != ''
         run: |
-          LC_ALL=C grep -aqF "$WINC_UPDATE_CHANNELS" "target/$TARGET/release/alula"
+          # 更新的地址和公钥不在程序里，在 Info.plist 里，打包后再核对。
+          for value in "$WINC_SERVER_CHANNELS" "$WINC_BUILD_VERSION"; do
+            LC_ALL=C grep -aqF -- "$value" "target/$TARGET/release/alula"
+          done
           LC_ALL=C grep -aqE 'Linux-x86_64:[0-9]+:[0-9a-f]{64}' "target/$TARGET/release/alula"
       # rust-cache 恢复的 target/sparkle 里，Sparkle.framework 的符号链接已损坏，codesign 判定格式
       # 无效；删掉解压出的目录，由 xtask 从校验过的压缩包重新解压。
@@ -283,6 +314,13 @@ jobs:
             test "$(lipo -archs "$binary")" = "$BINARY_ARCH"
           done
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = io.github.bitdan.alula
+          # Sparkle 比较的是这里的版本，更新的地址和公钥也从这里读。
+          test "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")" = "${WINC_BUILD_VERSION:-$(cat VERSION)}"
+          if [[ -n "${WINC_UPDATE_PUBLIC_KEY:-}" ]]; then
+            test "$(plutil -extract SUPublicEDKey raw -o - "$app/Contents/Info.plist")" = "$WINC_UPDATE_PUBLIC_KEY"
+            test "$(plutil -extract SUFeedURL raw -o - "$app/Contents/Info.plist")" = \
+              "${WINC_UPDATE_CHANNELS#*=}/appcast-macos-$BINARY_ARCH.xml"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: alula-macos-${{ matrix.arch }}
@@ -318,30 +356,34 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.arch }}
-      # 记下远端服务程序的大小、SHA-256 和下载地址，应用连接 SSH 主机时据此下载。没有更新公钥，
-      # 有了地址也不会检查更新。只试构建、不发布时没有下载地址，不记。
+      # 记下远端服务程序的大小、SHA-256 和下载地址，应用连接 SSH 主机时据此下载；
+      # 再记下带序号的版本，有公钥时加上更新清单的地址。只试构建、不发布时没有下载地址，不记，
+      # 也不检查更新。
       - uses: actions/download-artifact@v7
         if: needs.prepare.outputs.tag != ''
         with:
           pattern: remote-servers*
           path: ${{ runner.temp }}/remote-servers
           merge-multiple: true
-      - name: Record remote servers
+      - name: Record remote servers and updates
         if: needs.prepare.outputs.tag != ''
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+          UPDATE_KEY: ${{ needs.prepare.outputs.update_key }}
         run: |
           node release/common/servers.mjs manifest --dir "$RUNNER_TEMP/remote-servers"
-          echo "WINC_UPDATE_CHANNELS=alula=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" >> "$GITHUB_ENV"
+          node release/common/alula-updates.mjs config --tag "$TAG" --public-key "$UPDATE_KEY"
       # 在最老的受支持 glibc 的镜像里编译，见 release/linux/baseline.sh。
       - name: Compile
         run: |
           bash release/linux/baseline.sh cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
           bash release/linux/baseline.sh cargo xtask icons "target/$TARGET/release/bundle/icons"
-      - name: Check the recorded servers
+      - name: Check the recorded servers and updates
         if: needs.prepare.outputs.tag != ''
         run: |
-          LC_ALL=C grep -aqF "$WINC_UPDATE_CHANNELS" "target/$TARGET/release/alula"
+          for value in "$WINC_SERVER_CHANNELS" "$WINC_BUILD_VERSION" "${WINC_UPDATE_CHANNELS:-}" "${WINC_UPDATE_PUBLIC_KEY:-}"; do
+            LC_ALL=C grep -aqF -- "$value" "target/$TARGET/release/alula"
+          done
           LC_ALL=C grep -aqE 'Linux-x86_64:[0-9]+:[0-9a-f]{64}' "target/$TARGET/release/alula"
       - name: Verify glibc baseline
         run: bash release/linux/verify-baseline.sh "target/$TARGET/release/alula" "target/$TARGET/release/winc-pty"
@@ -352,7 +394,7 @@ jobs:
           sudo apt-get install -y ./target/"$TARGET"/release/bundle/alula/*.deb
           test "$(readlink -f /usr/bin/alula)" = /usr/lib/alula/alula
           test -x /usr/lib/alula/winc-pty
-          alula --version
+          test "$(alula --version)" = "alula ${WINC_BUILD_VERSION:-$(cat VERSION)}"
       - uses: actions/upload-artifact@v7
         with:
           name: alula-linux-${{ matrix.arch }}
@@ -392,12 +434,22 @@ jobs:
           merge-multiple: true
       - name: Stage remote servers
         run: node release/common/servers.mjs stage --dir "$RUNNER_TEMP/remote-servers" --out dist
-      - name: Checksums
+      # Windows 的产物带着 msi、nsis、portable 子目录，把文件都移到同一层；各包名含平台，不会重名。
+      - name: Flatten
         working-directory: dist
-        # Windows 的产物带着 msi、nsis、portable 子目录，先把文件都移到同一层；各包名含平台，不会重名。
         run: |
           find . -mindepth 2 -type f -exec mv -n -t . {} +
           find . -mindepth 1 -type d -empty -delete
+      - name: Sign updates
+        if: needs.prepare.outputs.update_key != ''
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          UPDATE_KEY: ${{ needs.prepare.outputs.update_key }}
+        run: node release/common/alula-updates.mjs feeds --tag "$TAG" --public-key "$UPDATE_KEY" --dir dist
+      - name: Checksums
+        working-directory: dist
+        run: |
           ls -la
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
@@ -405,9 +457,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           tag: ${{ needs.prepare.outputs.tag }}
+          update_key: ${{ needs.prepare.outputs.update_key }}
         run: |
           version="$(cat VERSION)"
           number="${tag##*-}"
+          if [[ -n "$update_key" ]]; then
+            updates="Windows 安装版和 macOS 版可以在应用内更新；Windows 便携版和 Linux 版会提醒有新版本，从本页下载。
+          已安装的版本若在「关于」页写着不支持应用内更新，要手动安装这一版。\`appcast-*.xml\` 是应用读取的更新清单，不用下载。"
+          else
+            updates="这个版本不检查更新，新版本请回到本页下载。"
+          fi
           target=()
           if [[ "$GITHUB_REF" != "refs/tags/$tag" ]]; then
             # 手动发布：标签此时才建。构建期间被另一次发布占用时停下，不能换序号，它已编进程序。
@@ -422,13 +481,16 @@ jobs:
           Alula $version 第 $number 次构建，基于上游 Winc $version，提交 $GITHUB_SHA。
 
           安装包没有代码签名：Windows 会提示「未知发布者」，在 SmartScreen 里选「更多信息 → 仍要运行」；
-          macOS 首次打开会被拦下，到「系统设置 → 隐私与安全性」里点「仍要打开」。没有自动更新，
-          新版本请回到本页下载。校验和见 \`SHA256SUMS\`。
+          macOS 首次打开会被拦下，到「系统设置 → 隐私与安全性」里点「仍要打开」。校验和见
+          \`SHA256SUMS\`。
+
+          $updates
 
           \`winc-server-*\` 是 SSH 远程用的服务程序，Alula 连接主机时会自动下载，不用手动安装。
           NOTES
           gh release create "$tag" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             "${target[@]}" \
+            --latest \
             --title "Alula ${tag#alula-v}" \
             --notes-file "$RUNNER_TEMP/notes.md"

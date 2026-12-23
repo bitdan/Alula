@@ -44,3 +44,14 @@ fn manual_import_verifies_checksum_and_stores_in_cache() {
     );
     assert_eq!(read(&stored, &listed).as_deref(), Some(&b"winc-binary"[..]));
 }
+
+/// 服务程序有自己的地址时用它，没有或为空时与更新清单共用。
+#[test]
+fn servers_have_their_own_channel_when_given() {
+    let (tag, latest) = ("alula=https://x/download/v1", "alula=https://x/latest");
+    assert_eq!(pick_channels(Some(tag), Some(latest)), tag);
+    assert_eq!(pick_channels(Some(tag), None), tag);
+    assert_eq!(pick_channels(None, Some(latest)), latest);
+    assert_eq!(pick_channels(Some(" "), Some(latest)), latest);
+    assert_eq!(pick_channels(None, None), "");
+}

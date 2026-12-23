@@ -15,7 +15,7 @@ cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
 # Only what the build reads is passed on; signing keys stay outside.
 passed=()
-for name in CARGO_INCREMENTAL RUSTUP_TOOLCHAIN TARGET WINC_UPDATE_CHANNELS WINC_UPDATE_PUBLIC_KEY \
+for name in WINC_BUILD_VERSION WINC_SERVER_CHANNELS CARGO_INCREMENTAL RUSTUP_TOOLCHAIN TARGET WINC_UPDATE_CHANNELS WINC_UPDATE_PUBLIC_KEY \
   WINC_REMOTE_SERVERS; do
   [[ -n "${!name+set}" ]] && passed+=(--env "$name")
 done

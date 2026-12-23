@@ -13,6 +13,21 @@ pub const COMMAND: &str = "alula";
 /// 用户目录中存放配置、状态和缓存的目录名。
 pub const DIR: &str = COMMAND;
 
+/// 带构建序号的版本，如 `0.3.1030.2`；用于检查更新和界面显示。
+///
+/// 发布时由 `WINC_BUILD_VERSION` 传入（`release/common/alula-updates.mjs`）：同一上游版本会发布
+/// 多次，标签 `alula-v0.3.1030-2` 对应 `0.3.1030.2`。写成 `-2` 会被当作预发布版。没有传入时为
+/// [`VERSION`](crate::VERSION)；插件兼容、服务程序的文件名和更新日志仍用后者。
+pub const BUILD_VERSION: &str = build_version(option_env!("WINC_BUILD_VERSION"));
+
+/// 传入的版本为空时也退回 [`VERSION`](crate::VERSION)。
+const fn build_version(given: Option<&'static str>) -> &'static str {
+    match given {
+        Some(version) if !version.is_empty() => version,
+        _ => crate::VERSION,
+    }
+}
+
 /// 源代码仓库。
 pub const REPOSITORY: &str = "https://github.com/bitdan/Alula";
 
@@ -24,3 +39,16 @@ pub const UPSTREAM_DIR: &str = "winc";
 
 /// 上游的源代码仓库。
 pub const UPSTREAM_REPOSITORY: &str = "https://github.com/DEEIX-AI/Winc";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 没有传入或传入空值时退回产品版本号，传入时原样采用。
+    #[test]
+    fn build_version_falls_back_to_the_product_version() {
+        assert_eq!(build_version(None), crate::VERSION);
+        assert_eq!(build_version(Some("")), crate::VERSION);
+        assert_eq!(build_version(Some("0.3.1030.2")), "0.3.1030.2");
+    }
+}

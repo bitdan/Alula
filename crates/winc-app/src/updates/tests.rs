@@ -106,6 +106,17 @@ fn the_newest_item_for_this_architecture_wins() {
     assert_eq!(newest("not xml", "x86_64"), None);
 }
 
+/// 同一上游版本的多次构建按第四段区分先后；没有序号的旧版本比它们都旧。
+#[test]
+fn builds_of_one_version_are_ordered_by_number() {
+    assert!(newer("0.3.1030.2", "0.3.1030.1"));
+    assert!(newer("0.3.1030.10", "0.3.1030.9"));
+    assert!(newer("0.3.1030.1", "0.3.1030"));
+    assert!(newer("0.3.1031.1", "0.3.1030.7"));
+    assert!(!newer("0.3.1030.2", "0.3.1030.2"));
+    assert!(!newer("0.3.1030.1", "0.3.1030.2"));
+}
+
 /// 下载签名正确的文件替换原来的 AppImage，保留可执行；签名或大小不对时原文件不动，也不留下
 /// 下载到一半的文件。
 #[cfg(unix)]

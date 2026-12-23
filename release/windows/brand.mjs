@@ -74,6 +74,10 @@ const files = [
     to: "installer.wxs",
     rules: [
       ['UpgradeCode="00FDC6A5-D527-59AE-B4A5-E051B25222F3"', 'UpgradeCode="26B66537-1937-5717-84ED-B8671A809CDD"', 1],
+      // MSI 只比较版本号的前三段，同一版本的第 1、2 次构建在它看来相同。`AllowDowngrades` 允许任何
+      // 版本互相替换，包括相同的版本；少了它，两次构建会各装一份。它与 `AllowSameVersionUpgrades`
+      // 不能同时写，WiX 会报错。
+      ['<MajorUpgrade AllowDowngrades="yes"', '<MajorUpgrade AllowDowngrades="yes"', 1],
       ['Manufacturer="DEEIX"', 'Manufacturer="Alula"', 1],
       ['<Directory Id="INSTALLFOLDER" Name="winc">', '<Directory Id="INSTALLFOLDER" Name="alula">', 1],
       ["Software\\DEEIX\\winc\\MSI", "Software\\Alula\\MSI", 2],

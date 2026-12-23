@@ -45,8 +45,9 @@ pub(crate) fn url(locale: Locale) -> String {
 
 /// 返回语言 `locale` 的下载页地址：不由应用自己更新的安装从这里取得新版本。
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-pub(crate) fn downloads(locale: Locale) -> &'static str {
-    page(locale)
+pub(crate) fn downloads(_locale: Locale) -> &'static str {
+    // 仓库里还有手机 App 的发布，只有电脑端的标为最新。
+    "https://github.com/bitdan/Alula/releases/latest"
 }
 
 /// 返回语言 `locale` 的、在浏览器中查看完整更新日志的页面地址。

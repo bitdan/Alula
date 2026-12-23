@@ -80,6 +80,9 @@ jobs:
       - name: Windows installer branding
         run: node release/windows/brand.mjs release/out
 
+      - name: Update feeds
+        run: node --test release/common/alula-updates.test.mjs
+
       # 版本和组件见 rust-toolchain.toml。
       - name: Install Rust
         run: rustup toolchain install

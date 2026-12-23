@@ -18,7 +18,7 @@ function Wait-Unlocked([string]$directory, [string[]]$paths, [int]$timeoutSecond
     $prefix = [IO.Path]::GetFullPath($directory).TrimEnd([char]92) + [char]92
     # Wait for sibling processes (winc-pty.exe, OpenConsole.exe) in the install folder, works even un-elevated for MSI.
     while ([DateTime]::UtcNow -lt $deadline) {
-        $alive = @(Get-Process -Name winc,winc-pty,OpenConsole -ErrorAction SilentlyContinue | Where-Object {
+        $alive = @(Get-Process -Name alula,winc-pty,OpenConsole -ErrorAction SilentlyContinue | Where-Object {
             $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
         })
         if ($alive.Count -eq 0) { break }

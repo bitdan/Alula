@@ -212,7 +212,7 @@ fn fetch(
     let content = match download(listed, on_progress) {
         Ok(content) => content,
         Err(reason) => {
-            let channels = option_env!("WINC_UPDATE_CHANNELS").unwrap_or_default();
+            let channels = server_channels();
             let url = server_url(channels, &listed.system);
             if let Some(slot) = on_failure {
                 *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(FailedDownload {
@@ -349,7 +349,7 @@ fn read(path: &Path, listed: &Listed) -> Option<Vec<u8>> {
 ///
 /// 这个构建没有更新通道、下载失败或内容不对时返回给用户看的原因。
 fn download(listed: &Listed, on_progress: Option<&Progress>) -> Result<Vec<u8>, String> {
-    let channels = option_env!("WINC_UPDATE_CHANNELS").unwrap_or_default();
+    let channels = server_channels();
     let url =
         server_url(channels, &listed.system).ok_or_else(|| t!("workspace-remote-no-server"))?;
     let result = match on_progress {
@@ -366,6 +366,25 @@ fn download(listed: &Listed, on_progress: Option<&Progress>) -> Result<Vec<u8>, 
         return Err(describe_failure(&crate::web::Failure::Invalid));
     }
     Ok(content)
+}
+
+/// 服务进程的下载通道，写法见 `updates::feeds`。
+///
+/// 更新清单取自最新的发布，服务进程须取自本版的发布，所以发布时另给 `WINC_SERVER_CHANNELS`；没有
+/// 给出时与更新清单共用 `WINC_UPDATE_CHANNELS`。
+fn server_channels() -> &'static str {
+    pick_channels(
+        option_env!("WINC_SERVER_CHANNELS"),
+        option_env!("WINC_UPDATE_CHANNELS"),
+    )
+}
+
+/// 取 `servers`，为空时取 `updates`。
+fn pick_channels<'a>(servers: Option<&'a str>, updates: Option<&'a str>) -> &'a str {
+    servers
+        .filter(|channels| !channels.trim().is_empty())
+        .or(updates)
+        .unwrap_or_default()
 }
 
 /// 返回系统 `system` 的服务进程在更新通道中的地址：通道（`channels` 中的第一个，写法见

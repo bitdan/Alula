@@ -232,7 +232,7 @@ pub fn check() {
         // `Err` 是各通道都失败的原因；`Ok(None)` 表示没有更新的版本。
         let newer = race(&updater.feeds, &updater.key).map(|xml| {
             newest(&xml, std::env::consts::ARCH)
-                .filter(|item| newer(&item.version, winc_version::VERSION))
+                .filter(|item| newer(&item.version, winc_version::product::BUILD_VERSION))
         });
         work(|w| {
             w.busy = false;

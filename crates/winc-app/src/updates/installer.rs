@@ -90,6 +90,11 @@ pub fn locate() -> Option<PathBuf> {
         .filter(|exe| kind_at(exe).is_some())
 }
 
+/// 存放更新包和安装错误日志的临时目录；下载和读取错误须用同一个，否则安装失败不会提示。
+fn update_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("{}-update", winc_version::product::COMMAND))
+}
+
 /// 下载并核对安装包，下载期间把已下载的百分比交给 `progress`；失败时删除整个临时目录。
 ///
 /// # Errors
@@ -101,8 +106,7 @@ pub fn prepare(
     progress: &dyn Fn(u8),
 ) -> Result<PathBuf, String> {
     let kind = kind_at(exe).ok_or_else(|| t!("settings-updates-error-location").to_owned())?;
-    let dir = std::env::temp_dir().join(format!("{}-update", winc_version::product::COMMAND));
-    prepare_in(&dir, item, key, kind, progress)
+    prepare_in(&update_dir(), item, key, kind, progress)
 }
 
 /// [`prepare`]，显式指定输出目录和安装类型，供隔离测试使用。
@@ -138,8 +142,7 @@ fn prepare_in(
 ///
 /// 避免安装失败后静默重启旧版又立刻进入下一轮更新死循环。
 pub fn take_last_error() -> Option<String> {
-    let dir = std::env::temp_dir().join("winc-update");
-    take_last_error_in(&dir)
+    take_last_error_in(&update_dir())
 }
 
 fn take_last_error_in(dir: &Path) -> Option<String> {
@@ -189,6 +192,9 @@ pub fn after_exit(setup: &Path, relaunch: bool) -> bool {
         Command::new(system_powershell())
             .args(["-NoProfile", "-NonInteractive", "-Command"])
             .arg(include_str!("installer/update.ps1"))
+            // 从 PowerShell 7 里启动的应用带着它的模块路径，Windows PowerShell 照此加载会缺命令
+            // （如 `Get-FileHash`）；去掉后它用自己的默认值。
+            .env_remove("PSModulePath")
             .env("WINC_UPDATE_PARENT", std::process::id().to_string())
             .env("WINC_UPDATE_SETUP", setup)
             .env("WINC_UPDATE_SHA256", digest)
