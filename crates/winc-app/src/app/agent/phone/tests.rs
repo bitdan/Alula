@@ -7,6 +7,8 @@ use winc_agent::chat::{Backend, Chat, Settings};
 use winc_config::Json;
 use winc_remote::test_support::{Client, Phone as Handset, code, text};
 
+use winit::event::WindowEvent;
+
 use super::panel::PhoneHit;
 use super::*;
 use crate::app::App;
@@ -993,4 +995,33 @@ fn sessions_from_the_history_are_listed_and_opened() {
             .as_deref(),
         Some("plan")
     );
+}
+
+/// 窗口有焦点、刚操作过才算人在；过了两分钟，或者切走了，就算不在。
+#[test]
+fn a_device_hears_when_the_user_leaves_the_computer() {
+    let mut desk = Desk::new(false, &[]);
+    let (_, mut client, hello) = desk.pair(Access::Read);
+    let present = |json: &Json| json.get("present").and_then(Json::as_bool);
+    assert_eq!(present(&hello), Some(false));
+    let mut hears = |desk: &mut Desk| {
+        let client = &mut client;
+        present(&desk.while_phone(move || client.event("present")))
+    };
+    let input = |desk: &mut Desk| desk.winc.note_presence(&WindowEvent::Focused(true));
+    let focus = |desk: &mut Desk, on: bool| {
+        for key in [desk.first, desk.second] {
+            desk.winc.app(key).window.focused = on;
+        }
+    };
+    focus(&mut desk, true);
+    input(&mut desk);
+    assert_eq!(hears(&mut desk), Some(true));
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(121));
+    desk.hub(|hub| hub.phone.touched = long_ago);
+    assert_eq!(hears(&mut desk), Some(false));
+    input(&mut desk);
+    assert_eq!(hears(&mut desk), Some(true));
+    focus(&mut desk, false);
+    assert_eq!(hears(&mut desk), Some(false));
 }

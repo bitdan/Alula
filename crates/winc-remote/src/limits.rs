@@ -13,6 +13,8 @@ pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const UNPAIRED_TIMEOUT: Duration = Duration::from_secs(60);
 /// 这么久没收到任何消息就断开。
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+/// App 说自己在后台时，这么久没收到任何消息才断开：手机睡着时发不了心跳。
+pub(crate) const BACKGROUND_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// 说完 `bye` 以后最多再等这么久，对方不关就直接断开。
 pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 /// 两次事件至少隔这么久，中间的变化合并。

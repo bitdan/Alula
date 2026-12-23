@@ -168,6 +168,11 @@ impl Server {
         self.hub.revoke(device)
     }
 
+    /// 有没有人正在用电脑上的 Alula：在的时候设备不用提醒。没变时不会送出。
+    pub fn set_present(&self, present: bool) {
+        self.hub.set_present(present);
+    }
+
     /// 会话列表现在的样子：全部会话都要给，不在里面的就是没了。先后没有含义。没变的不会送出。
     pub fn set_sessions(&self, sessions: Vec<Session>) {
         self.hub.set_sessions(sessions);

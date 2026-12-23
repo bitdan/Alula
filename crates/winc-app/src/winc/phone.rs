@@ -12,6 +12,7 @@ use winc_i18n::t;
 use winc_remote::{
     Access, Call, Code, DEFAULT_PORT, Failure, Options, PairingLink, Reason, Reply, Request, Server,
 };
+use winit::event::WindowEvent;
 
 use super::{Envelope, Recipient, Winc};
 use crate::app::UserEvent;
@@ -28,6 +29,9 @@ use crate::app::agent::phone::{Offer, Pairing, Phone, PhoneAction, Problem, Show
 /// 两次送状态至少隔这么久，中间的变化合并：流式回答每来几个字就有一个事件，不值得每次都把会话和
 /// 条目比较一遍。约定里服务本来也隔 80 毫秒才发一次。
 const PUBLISH: Duration = Duration::from_millis(80);
+
+/// 这么久没有操作就当作人不在电脑前。
+const AWAY: Duration = Duration::from_secs(2 * 60);
 
 /// 只是「最近一次有动静」变了时，隔这么多毫秒才更新一次，免得回答时一直重发整个会话。
 const TOUCHED: u64 = 10_000;
@@ -219,6 +223,10 @@ impl Winc {
             return;
         }
         (hub.phone.published, hub.phone.due) = (Some(at), None);
+        // 先说人在不在：会话同时变了时，设备按新的决定要不要提醒。
+        let focused = (self.windows.iter()).any(|slot| slot.app.window.focused);
+        hub.phone.present = focused && (hub.phone.touched).is_some_and(|last| at < last + AWAY);
+        server.set_present(hub.phone.present);
         let base = hub.phone.base;
         let open = (self.windows.iter()).map(|slot| &slot.app.agent.chat);
         let live = (open.chain(hub.parked()).filter_map(Session::record_key))
@@ -260,12 +268,32 @@ impl Winc {
 
     /// 每次等待事件之前：到点了就把攒着的变化送出去，返回下一次要来的时刻。
     pub(super) fn phone_tick(&mut self, now: Instant) -> Option<Instant> {
-        let due = self.shared.agents.borrow().phone.due?;
+        let next = |phone: &Phone| {
+            let away = phone.touched.filter(|_| phone.present);
+            phone.due.into_iter().chain(away.map(|at| at + AWAY)).min()
+        };
+        let due = next(&self.shared.agents.borrow().phone)?;
         if now < due {
             return Some(due);
         }
         self.publish_phone(true);
-        None
+        next(&self.shared.agents.borrow().phone)
+    }
+
+    /// 记下最近一次操作键盘或鼠标的时刻，用来判断人在不在电脑前。
+    pub(crate) fn note_presence(&mut self, event: &WindowEvent) {
+        if matches!(
+            event,
+            WindowEvent::Focused(true)
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Ime(_)
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::CursorMoved { .. }
+                | WindowEvent::Touch(_)
+        ) {
+            self.shared.agents.borrow_mut().phone.touched = Some(Instant::now());
+        }
     }
 
     // ---- 手机发来的 ----

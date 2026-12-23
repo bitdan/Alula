@@ -513,3 +513,14 @@ fn keys_come_from_the_private_key() {
     assert_eq!((known.private(), known.public), (&private[..], public));
     assert_ne!(known.public, Identity::generate().unwrap().public);
 }
+
+#[test]
+fn devices_in_the_background_may_be_silent_for_longer() {
+    let desk = timing(|t| t.idle = ROOMY);
+    let (_, mut client) = desk.join(Access::Read);
+    client.ok("ping", r#"{"background":true}"#);
+    std::thread::sleep(ROOMY * 2);
+    // 还连着。不带 `background` 的又按平时的算。
+    client.ok("ping", "{}");
+    assert_eq!(client.bye(), "");
+}

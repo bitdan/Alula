@@ -251,6 +251,7 @@ pub(crate) struct Timing {
     pub(crate) handshake: Duration,
     pub(crate) unpaired: Duration,
     pub(crate) idle: Duration,
+    pub(crate) background: Duration,
     pub(crate) close: Duration,
     pub(crate) interval: Duration,
 }
@@ -261,6 +262,7 @@ impl Default for Timing {
             handshake: HANDSHAKE_TIMEOUT,
             unpaired: UNPAIRED_TIMEOUT,
             idle: IDLE_TIMEOUT,
+            background: BACKGROUND_TIMEOUT,
             close: CLOSE_TIMEOUT,
             interval: EVENT_INTERVAL,
         }
@@ -342,6 +344,8 @@ struct Queued {
 
 #[derive(Default)]
 struct State {
+    /// 有人正在用电脑上的 Alula。
+    present: bool,
     sessions: BTreeMap<String, Published>,
     version: u64,
     mirrors: HashMap<String, Mirror>,
@@ -741,6 +745,17 @@ impl Hub {
 
     // ---- 调用方送来的 ----
 
+    pub(crate) fn set_present(&self, present: bool) {
+        let mut state = self.state();
+        if std::mem::replace(&mut state.present, present) == present {
+            return;
+        }
+        let data = Object::new().flag("present", present).done();
+        for peer in state.peers.values().filter(|p| p.greeted) {
+            peer.line.send(Note::Event(event("present", &data)));
+        }
+    }
+
     pub(crate) fn set_sessions(&self, sessions: Vec<Session>) {
         let mut state = self.state();
         let state = &mut *state;
@@ -929,6 +944,7 @@ impl Hub {
                 .text("epoch", &self.epoch)
                 .text("access", access.name())
                 .raw("computer", &self.computer)
+                .flag("present", state.present)
                 .list("sessions", sessions)
                 .done()
         };
@@ -951,7 +967,7 @@ impl Hub {
         let refuse = |why: &Failure| Some(Handled::Reply(failure(id, why)));
         let call = match op {
             // 这几样在连接线程里处理。
-            Op::Pair { .. } | Op::Hello { .. } | Op::Ping => return done("{}"),
+            Op::Pair { .. } | Op::Hello { .. } | Op::Ping { .. } => return done("{}"),
             Op::Close { session } => {
                 if view.open.remove(&session).is_some() {
                     state.unwatch(&session, conn);

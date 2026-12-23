@@ -73,6 +73,8 @@ struct Conn<'a> {
     stage: Stage,
     paired: bool,
     greeted: bool,
+    /// App 在后台：多等一会儿再断开。
+    background: bool,
     /// 配对输错的次数。
     wrong: u32,
     view: View,
@@ -199,6 +201,7 @@ fn connect<'a>(
         stage: Stage::Handshake,
         paired: false,
         greeted: false,
+        background: false,
         wrong: 0,
         view: View::default(),
         opening: HashMap::new(),
@@ -237,7 +240,11 @@ impl Conn<'_> {
     fn deadline(&self) -> Step<Instant> {
         let now = Instant::now();
         let timing = &self.hub.timing;
-        let mut limit = self.alive + timing.idle;
+        let idle = match self.background {
+            true => timing.background,
+            false => timing.idle,
+        };
+        let mut limit = self.alive + idle;
         if !matches!(self.stage, Stage::Proven(..)) {
             limit = limit.min(self.started + timing.handshake);
         } else if !self.paired {
@@ -539,6 +546,7 @@ impl Conn<'_> {
                 };
                 self.opening.insert(id.clone(), opening);
             }
+            Op::Ping { background } => self.background = *background,
             Op::Close { session } => {
                 for opening in self.opening.values_mut() {
                     opening.listen &= opening.session != *session;

@@ -122,6 +122,10 @@ pub(crate) struct Phone {
     pub published: Option<Instant>,
     pub due: Option<Instant>,
     pub shown: HashMap<u64, Shown>,
+    /// 最近一次在 Alula 的窗口里操作键盘或鼠标。
+    pub touched: Option<Instant>,
+    /// 告诉过设备有人在用这台电脑上的 Alula。
+    pub present: bool,
     /// 没有打开、只有记录的会话。
     pub shelf: shelf::Shelf,
     /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
@@ -147,6 +151,8 @@ impl Default for Phone {
             published: None,
             due: None,
             shown: HashMap::new(),
+            touched: None,
+            present: false,
             shelf: shelf::Shelf::default(),
             base: (Instant::now(), millis),
             #[cfg(test)]

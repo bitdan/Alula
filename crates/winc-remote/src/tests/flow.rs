@@ -565,3 +565,18 @@ fn closing_while_opening_stops_the_updates() {
     client.ok("ping", "{}");
     assert!(client.events.is_empty());
 }
+
+#[test]
+fn devices_hear_whether_someone_is_at_the_computer() {
+    let desk = with_talk(0);
+    desk.run(|server, _| server.set_present(true));
+    let (_, mut client) = desk.pair(Access::Read);
+    let present = |json: &Json| json.get("present").and_then(Json::as_bool);
+    assert_eq!(present(&client.hello()), Some(true));
+    // 没变的不说。
+    desk.run(|server, _| server.set_present(true));
+    desk.run(|server, _| server.set_present(false));
+    assert_eq!(present(&client.event("present")), Some(false));
+    desk.run(|server, _| server.set_present(true));
+    assert_eq!(present(&client.event("present")), Some(true));
+}

@@ -187,7 +187,10 @@ pub(crate) enum Op {
     Hello {
         protocol: u64,
     },
-    Ping,
+    Ping {
+        /// App 在后台。
+        background: bool,
+    },
     Open {
         session: String,
         since: Option<Since>,
@@ -283,7 +286,9 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "hello" => Op::Hello {
             protocol: whole(args.get("protocol")).ok_or_else(|| bad("missing protocol"))?,
         },
-        "ping" => Op::Ping,
+        "ping" => Op::Ping {
+            background: matches!(args.get("background"), Some(Json::Bool(true))),
+        },
         "session.open" => Op::Open {
             session: session()?,
             // 只有一半等于没有。
