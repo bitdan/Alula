@@ -9,9 +9,11 @@ import type {
   EntryAppend,
   EntryKind,
   ErrorCode,
+  Folders,
   Hello,
   ModelOptions,
   PermissionMode,
+  Project,
   RemoteError,
   Session,
   SessionState,
@@ -165,6 +167,7 @@ function decodeSession(value: unknown): Session {
     title: text(session.title),
     agent: text(session.agent),
     folder: text(session.folder),
+    project: session.project ? decodeProject(session.project) : null,
     branch: textOrNull(session.branch),
     state: oneOf(session.state, STATES, 'idle'),
     since: numberOrNull(session.since),
@@ -184,6 +187,16 @@ function decodeSession(value: unknown): Session {
     cards: list(session.cards).map(decodeCard),
     muted: session.muted === true,
   };
+}
+
+function decodeProject(value: unknown): Project {
+  const project = fields(value);
+  return { path: text(project.path), name: text(project.name) };
+}
+
+export function decodeFolders(value: unknown): Folders {
+  const data = fields(value);
+  return { path: textOrNull(data.path), parent: textOrNull(data.parent), folders: list(data.folders).map(decodeProject), more: data.more === true };
 }
 
 function decodeMode(value: unknown): PermissionMode {
@@ -207,7 +220,7 @@ export function decodeModelOptions(value: unknown): ModelOptions {
 export function decodeStartOptions(value: unknown): StartOptions {
   const data = fields(value);
   return {
-    projects: list(data.projects).map((item) => ({ path: text(fields(item).path), name: text(fields(item).name) })),
+    projects: list(data.projects).map(decodeProject),
     agents: list(data.agents).map((item) => {
       const agent = fields(item);
       return {

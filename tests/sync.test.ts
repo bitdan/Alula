@@ -582,6 +582,25 @@ describe('starting and changing sessions', () => {
     expect(state().conversations.get(started.key)?.conversation?.entries[0]?.text).toBe('新的问题');
   });
 
+  it('goes through the folders and starts in one that was never used', async () => {
+    const { computer, state } = await connected();
+    const open = async (path: string | null) => {
+      const answer = await settled(computer.getFolders(path));
+      if (!answer || typeof answer === 'string') throw new Error(answer);
+      return answer;
+    };
+    const top = await open(null);
+    expect(top).toMatchObject({ path: null, parent: null, folders: [{ name: 'me' }, { name: 'F:' }] });
+    const drive = await open(top.folders[1]?.path ?? '');
+    const inside = await open(drive.folders[0]?.path ?? '');
+    expect(inside.parent).toBe(drive.path);
+    const unused = inside.folders.find(({ name }) => name === 'unused');
+    const started = await settled(computer.startSession({ project: unused?.path ?? '', agent: 'claude', text: 'x' }), 2000);
+    if (started?.result !== 'ok') throw new Error(started?.result);
+    expect(state().sessions.find(({ key }) => key === started.key)?.project).toEqual(unused);
+    expect(await settled(computer.getFolders('Z:\\'))).toBe('not_found');
+  });
+
   it('says why a session was not started', async () => {
     const { computer } = await connected();
     const chat = { project: 'F:\\project\\Winc', agent: 'claude', text: 'x' };

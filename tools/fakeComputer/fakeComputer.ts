@@ -25,6 +25,7 @@ export type FakeSession = {
   title: string;
   agent: string;
   folder: string;
+  project?: { path: string; name: string };
   branch?: string;
   state: string;
   since?: number;
@@ -80,6 +81,15 @@ const PROJECTS = [
   { path: 'F:\\project\\Winc', name: 'Winc' },
   { path: 'F:\\project\\alula-mobile', name: 'alula-mobile' },
 ];
+/** What is in each folder; the empty one is the top. */
+const FOLDERS: Record<string, string[]> = {
+  '': ['C:\\Users\\me', 'F:\\'],
+  'C:\\Users\\me': [],
+  'F:\\': ['F:\\project'],
+  'F:\\project': ['F:\\project\\alula-mobile', 'F:\\project\\unused', 'F:\\project\\Winc'],
+  'F:\\project\\unused': [],
+};
+const projectAt = (path: string) => ({ path, name: path.split('\\').filter(Boolean).at(-1) ?? path });
 const usual = { models: MODELS, model: 'Opus', effort: 'medium', modes: MODES, mode: 'default', missing: false };
 const AGENTS = [
   { ...usual, id: 'claude' },
@@ -188,6 +198,7 @@ export class FakeComputer {
       title: session.id,
       agent: 'claude',
       folder: 'Winc',
+      project: PROJECTS[0],
       state: 'idle',
       touched: Date.now(),
       mode: 'default',
@@ -374,6 +385,14 @@ export class FakeComputer {
       if (device.access === 'read') return refuse('forbidden');
       return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude' });
     }
+    if (request.op === 'folder.list') {
+      if (device.access === 'read') return refuse('forbidden');
+      const path = typeof args.path === 'string' ? args.path : undefined;
+      const folders = FOLDERS[path ?? ''];
+      if (!folders) return refuse('not_found');
+      const parent = Object.keys(FOLDERS).find((candidate) => candidate !== '' && FOLDERS[candidate]?.includes(path ?? ''));
+      return done({ path, parent, folders: folders.map(projectAt), more: false });
+    }
     const session = this.sessions.find((candidate) => candidate.id === args.session);
     const operating = ['model.set', 'session.carry', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');
@@ -449,9 +468,9 @@ export class FakeComputer {
       case 'session.carry': {
         const agent = String(args.agent);
         if (!session.carry.includes(agent)) return refuse('not_possible');
-        const { title, folder } = session;
+        const { title, folder, project } = session;
         const id = this.nextId('s');
-        const next = this.addSession({ id, record: `${agent}:${id}`, title, folder, agent, carry: ['claude'] });
+        const next = this.addSession({ id, record: `${agent}:${id}`, title, folder, project, agent, carry: ['claude'] });
         for (const { kind, text } of session.entries.filter((entry) => entry.text)) this.addEntry(next, { kind, text });
         return done({ session: next.id });
       }
@@ -469,7 +488,8 @@ export class FakeComputer {
   }
 
   private startSession(device: Device, sent: string, args: Record<string, unknown>): Outcome {
-    const project = PROJECTS.find((candidate) => candidate.path === args.project);
+    const isKnown = Object.values(FOLDERS).some((folders) => folders.includes(String(args.project)));
+    const project = isKnown ? projectAt(String(args.project)) : undefined;
     if (!project) return refuse('not_found');
     const mode = MODES.find((candidate) => candidate.id === (args.mode ?? 'default'));
     if (!mode || !AGENTS.some((agent) => agent.id === args.agent)) return refuse('bad_request');
@@ -482,6 +502,7 @@ export class FakeComputer {
       title: String(args.text),
       agent: String(args.agent),
       folder: project.name,
+      project,
       mode: mode.id,
       model: String(args.model ?? 'Opus'),
       effort,

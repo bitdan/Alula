@@ -84,7 +84,7 @@ export function Shell({ computers, selected, sessionKey, opened, isForeground, o
           showStatus={!twoPane || sessionKey === null}
           onSelect={select}
           onSettings={() => setIsSettingsOpen(true)}
-          onNewChat={() => setNewChat({})}
+          onNewChat={setNewChat}
         />
       </KeyboardAvoidingView>
       <KeyboardAvoidingView

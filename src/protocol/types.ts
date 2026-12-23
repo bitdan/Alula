@@ -13,6 +13,9 @@ export type ModelOptions = { models: readonly Model[]; model: string | null; eff
 
 export type Project = { path: string; name: string };
 
+/** Folders in a folder. The top, with the home folder and the drives, has no `path`. */
+export type Folders = { path: string | null; parent: string | null; folders: readonly Project[]; more: boolean };
+
 export type AgentOptions = ModelOptions & { id: string; isMissing: boolean; modes: readonly PermissionMode[]; mode: string };
 
 export type StartOptions = { projects: readonly Project[]; agents: readonly AgentOptions[]; agent: string };
@@ -55,6 +58,8 @@ export type Session = {
   title: string;
   agent: string;
   folder: string;
+  /** The repository or folder it belongs to. Null from a computer too old to say. */
+  project: Project | null;
   branch: string | null;
   state: SessionState;
   since: number | null;

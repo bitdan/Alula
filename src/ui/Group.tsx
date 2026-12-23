@@ -5,25 +5,28 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from './theme';
 
 /** Rows on one rounded card, with a line between them. */
-export function Group({ title, children }: { title?: string; children: ReactNode }) {
+export function Group({ title, header, children }: { title?: string; header?: ReactNode; children: ReactNode }) {
   const theme = useTheme();
   const rows = Children.toArray(children);
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && !header) return null;
   return (
     <View>
+      {header}
       {title !== undefined && (
         <Text accessibilityRole="header" style={[styles.groupTitle, { color: theme.muted }]}>
           {title}
         </Text>
       )}
-      <View style={[styles.group, { backgroundColor: theme.surface }]}>
-        {rows.map((row, index) => (
-          <Fragment key={index}>
-            {index > 0 && <View style={[styles.line, { backgroundColor: theme.border }]} />}
-            {row}
-          </Fragment>
-        ))}
-      </View>
+      {rows.length > 0 && (
+        <View style={[styles.group, { backgroundColor: theme.surface }]}>
+          {rows.map((row, index) => (
+            <Fragment key={index}>
+              {index > 0 && <View style={[styles.line, { backgroundColor: theme.border }]} />}
+              {row}
+            </Fragment>
+          ))}
+        </View>
+      )}
     </View>
   );
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { decodeEntry, decodeMessage } from '../src/protocol/decode';
 import type { LocalSession } from '../src/sync/computer';
-import { buildRows, composeMessage, groupSessions, isAnswered, matches, nameOfMode, splitIntoChunks, timeAgo, toggleOption, writeAnswer } from '../src/ui/model';
+import { buildRows, composeMessage, folderName, groupSessions, isAnswered, matches, nameOfMode, splitIntoChunks, timeAgo, toggleOption, writeAnswer } from '../src/ui/model';
 
 function session(fields: object): LocalSession {
   const decoded = decodeMessage({ t: 'event', event: 'sessions', data: { changed: [fields] } });
@@ -19,8 +19,28 @@ describe('lists', () => {
       session({ id: 'runs', touched: 5, state: 'running' }),
       session({ id: 'asks', touched: 0, state: 'asking' }),
     ];
-    const groups = groupSessions(sessions).map(({ kind, sessions: found }) => [kind, found.map(({ id }) => id)]);
-    expect(groups).toEqual([['waiting', ['asks']], ['working', ['runs']], ['recent', ['new', 'old']]]);
+    const { waiting, projects } = groupSessions(sessions);
+    expect(waiting.map(({ id }) => id)).toEqual(['asks']);
+    expect(projects.map(({ sessions: found }) => found.map(({ id }) => id))).toEqual([['new', 'runs', 'old']]);
+  });
+
+  it('lists the sessions of each project together', () => {
+    const project = { path: 'F:\\Winc', name: 'Winc' };
+    const { projects } = groupSessions([
+      session({ id: 'root', touched: 1, folder: 'Winc', project }),
+      session({ id: 'other', touched: 5, folder: 'Winc', project: { path: 'D:\\Winc', name: 'Winc' } }),
+      session({ id: 'inside', touched: 9, folder: 'crates', project }),
+      session({ id: 'older', touched: 0, folder: 'site' }),
+    ]);
+    expect(projects.map(({ name, project: at, sessions }) => [name, at?.path, sessions.map(({ id }) => id)])).toEqual([
+      ['Winc', 'F:\\Winc', ['inside', 'root']],
+      ['Winc', 'D:\\Winc', ['other']],
+      ['site', undefined, ['older']],
+    ]);
+  });
+
+  it('names a folder by the end of its path', () => {
+    expect(['F:\\project\\Winc', 'F:\\', '/home/me/site', '/'].map(folderName)).toEqual(['Winc', 'F:', 'site', '/']);
   });
 
   it('finds every word, in any place', () => {

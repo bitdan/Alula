@@ -1,12 +1,14 @@
+import { FolderOpen } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useStrings } from '../i18n/strings';
-import type { Access, AgentOptions, StartOptions } from '../protocol/types';
+import type { Access, AgentOptions, Project, StartOptions } from '../protocol/types';
 import type { Computer } from '../sync/computer';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { EffortChoices, mayUse, ModeChoices, ModelChoices } from './choices';
+import { FolderPicker } from './FolderPicker';
 import { Group, GroupRow } from './Group';
 import { matches } from './model';
 import { SearchBox } from './SearchBox';
@@ -14,12 +16,17 @@ import { useTheme } from './theme';
 import { useComputer } from './useComputer';
 
 /** Where to start from: the session it was opened from, or nothing. */
-export type NewChatStart = { folder?: string; agent?: string };
+export type NewChatStart = {
+  project?: Project;
+  /** The name alone, from a computer too old to say which project it is. */
+  folder?: string;
+  agent?: string;
+};
 
 type NewChatProps = { computer: Computer; start: NewChatStart; onClose: () => void; onOpen: (key: string) => void };
 
-type Page = 'main' | 'project' | 'agent' | 'model' | 'effort' | 'mode';
-type Choice = { project: string; agent: string; model: string | null; effort: string | null; mode: string };
+type Page = 'main' | 'project' | 'folder' | 'agent' | 'model' | 'effort' | 'mode';
+type Choice = { project: Project | null; agent: string; model: string | null; effort: string | null; mode: string };
 
 export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
   const theme = useTheme();
@@ -50,7 +57,8 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
   }, [computer, isFailed, isOnline, options, start]);
 
   const agent = options?.agents.find((candidate) => candidate.id === choice?.agent);
-  const project = options?.projects.find((candidate) => candidate.path === choice?.project);
+  const project = choice?.project;
+  const projects = options && project && !options.projects.some(({ path }) => path === project.path) ? [project, ...options.projects] : (options?.projects ?? []);
   const model = agent?.models.find((candidate) => candidate.id === choice?.model);
   const effort = model?.efforts.find((candidate) => candidate.id === choice?.effort);
   const mode = agent?.modes.find((candidate) => candidate.id === choice?.mode);
@@ -60,10 +68,10 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
   };
 
   const send = async () => {
-    if (!choice) return;
+    if (!choice?.project) return;
     setIsStarting(true);
     const started = await computer.startSession({
-      project: choice.project,
+      project: choice.project.path,
       agent: choice.agent,
       text: text.current.trim(),
       ...(choice.model !== null && { model: choice.model }),
@@ -79,10 +87,10 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
     onOpen(started.key);
   };
 
-  const titles = { main: strings.newChat, project: strings.project, agent: strings.agent, model: strings.model, effort: strings.effort, mode: strings.mode };
+  const titles = { main: strings.newChat, project: strings.project, folder: strings.chooseFolder, agent: strings.agent, model: strings.model, effort: strings.effort, mode: strings.mode };
   const hint = !isOnline ? strings.errors.offline : isFailed ? strings.noStartOptions : options ? '' : strings.loadingShort;
   return (
-    <BottomSheet title={titles[page]} onBack={page === 'main' ? undefined : () => setPage('main')} onClose={onClose} closeLabel={strings.cancel}>
+    <BottomSheet title={titles[page]} onBack={page === 'main' ? undefined : () => setPage(page === 'folder' ? 'project' : 'main')} onClose={onClose} closeLabel={strings.cancel}>
       {/* Stays mounted under the other pages, so what was typed is still there. */}
       <ScrollView keyboardShouldPersistTaps="handled" style={page !== 'main' && styles.hidden} contentContainerStyle={styles.content}>
         <TextInput
@@ -105,7 +113,7 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
         )}
         {choice && agent && (
           <Group>
-            <GroupRow label={strings.project} value={project?.name ?? ''} onPress={() => setPage('project')} />
+            <GroupRow label={strings.project} value={project?.name ?? strings.chooseFolder} onPress={() => setPage('project')} />
             <GroupRow label={strings.agent} value={strings.agents[agent.id] ?? agent.id} onPress={() => setPage('agent')} />
             {agent.models.length > 0 && <GroupRow label={strings.model} value={model?.name ?? strings.usual} onPress={() => setPage('model')} />}
             {model && model.efforts.length > 0 && <GroupRow label={strings.effort} value={effort?.name ?? strings.usual} onPress={() => setPage('effort')} />}
@@ -119,27 +127,31 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
           onPress={() => void send()}
         />
       </ScrollView>
-      {page !== 'main' && options && choice && agent && (
+      {page === 'folder' && <FolderPicker computer={computer} onChoose={(chosen) => choose({ project: chosen })} />}
+      {page !== 'main' && page !== 'folder' && options && choice && agent && (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           {page === 'project' && (
             <>
-              {options.projects.length > 8 && (
+              <Group>
+                <GroupRow icon={FolderOpen} label={strings.otherFolder} onPress={() => setPage('folder')} />
+              </Group>
+              {projects.length > 8 && (
                 <View style={styles.search}>
                   <SearchBox onChange={setQuery} />
                 </View>
               )}
               <Group>
-                {options.projects
-                  .filter(({ name, path }) => options.projects.length <= 8 || matches(query, name, path))
+                {projects
+                  .filter(({ name, path }) => projects.length <= 8 || matches(query, name, path))
                   .map(({ name, path }) => (
                     <GroupRow
                       key={path}
                       label={name}
                       note={path}
-                      isChosen={path === choice.project}
+                      isChosen={path === project?.path}
                       onPress={() => {
                         setQuery('');
-                        choose({ project: path });
+                        choose({ project: { path, name } });
                       }}
                     />
                   ))}
@@ -191,10 +203,10 @@ function usualOf(agent: AgentOptions, access: Access): Omit<Choice, 'project'> {
 }
 
 function firstChoice(options: StartOptions, start: NewChatStart, access: Access): Choice | null {
-  const project = options.projects.find(({ name }) => name === start.folder) ?? options.projects[0];
+  const project = start.project ?? options.projects.find(({ name }) => name === start.folder) ?? options.projects[0] ?? null;
   const installed = options.agents.filter((agent) => !agent.isMissing);
   const agent = [start.agent, options.agent].map((id) => installed.find((candidate) => candidate.id === id)).find(Boolean) ?? installed[0];
-  return project && agent ? { project: project.path, ...usualOf(agent, access) } : null;
+  return agent ? { project, ...usualOf(agent, access) } : null;
 }
 
 const styles = StyleSheet.create({

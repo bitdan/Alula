@@ -1,9 +1,9 @@
 import type { ConnectionTools, Channel } from '../connection/channel';
 import { ConnectionLostError, Link, type LinkStatus, type Reply } from '../connection/link';
-import { decodeEntries, decodeEntry, decodeModelOptions, decodeStartOptions } from '../protocol/decode';
+import { decodeEntries, decodeEntry, decodeFolders, decodeModelOptions, decodeStartOptions } from '../protocol/decode';
 import { MessageTooLongError } from '../protocol/framing';
 import type { KeyPair } from '../protocol/noise';
-import type { Access, CardAnswer, ComputerMessage, Entry, ErrorCode, Hello, ModelOptions, NewChat, Session, StartOptions } from '../protocol/types';
+import type { Access, CardAnswer, ComputerMessage, Entry, ErrorCode, Folders, Hello, ModelOptions, NewChat, Session, StartOptions } from '../protocol/types';
 import type { Vault } from '../storage/vault';
 import { applyOlder, applyOpened, applyUpdate, trimConversation, type Conversation } from './conversation';
 import { afterReconnect, changeMessage, withoutConfirmed, type OutgoingMessage } from './outbox';
@@ -78,7 +78,7 @@ const ACTION_RESENT_WITHIN_MS = 30000;
 /** A new session may be listed a moment after the answer that names it. */
 const LISTED_WITHIN_MS = 5000;
 
-const ADDED_LATER = { model: null, effort: '', carry: [] } satisfies Partial<LocalSession>;
+const ADDED_LATER = { project: null, model: null, effort: '', carry: [] } satisfies Partial<LocalSession>;
 
 const NO_CONVERSATION: ConversationView = { conversation: null, state: 'cached', isLoadingOlder: false };
 
@@ -266,6 +266,13 @@ export class Computer {
   async getStartOptions(): Promise<StartOptions | null> {
     const reply = await this.ask('start.options', {});
     return reply?.ok ? decodeStartOptions(reply.data) : null;
+  }
+
+  /** Without a path, the top: the home folder and the drives. */
+  async getFolders(path: string | null): Promise<Folders | Exclude<ActionResult, 'ok'>> {
+    const reply = await this.ask('folder.list', path === null ? {} : { path });
+    if (!reply) return this.isOnline() ? 'lost' : 'offline';
+    return reply.ok ? decodeFolders(reply.data) : reply.error.code;
   }
 
   startSession = (chat: NewChat): Promise<StartResult> => this.actForSession('session.start', null, chat);

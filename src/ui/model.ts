@@ -1,4 +1,4 @@
-import type { Card, Entry } from '../protocol/types';
+import type { Card, Entry, Project } from '../protocol/types';
 import type { LocalSession } from '../sync/computer';
 import type { OutgoingMessage } from '../sync/outbox';
 
@@ -30,18 +30,35 @@ export function buildRows(
 /** The agents Alula works with. */
 export const AGENTS = ['claude', 'codex', 'antigravity'];
 
-export type SessionGroup = { kind: 'waiting' | 'working' | 'recent'; sessions: LocalSession[] };
+/** `project` is null when the computer is too old to say which folder it is. */
+export type ProjectGroup = { key: string; name: string; project: Project | null; sessions: LocalSession[] };
 
-/** Whatever waits for the user comes first. Within a group by when something last happened. */
-export function groupSessions(sessions: readonly LocalSession[]): SessionGroup[] {
-  const groups: Record<SessionGroup['kind'], LocalSession[]> = { waiting: [], working: [], recent: [] };
-  for (const session of [...sessions].sort((left, right) => right.touched - left.touched)) groups[groupOf(session)].push(session);
-  return (['waiting', 'working', 'recent'] as const).map((kind) => ({ kind, sessions: groups[kind] })).filter((group) => group.sessions.length > 0);
+/** What waits for the user is listed apart and only there. The projects used last come first, and so do the sessions in them. */
+export function groupSessions(sessions: readonly LocalSession[]): { waiting: LocalSession[]; projects: ProjectGroup[] } {
+  const waiting: LocalSession[] = [];
+  const projects = new Map<string, ProjectGroup>();
+  for (const session of [...sessions].sort((left, right) => right.touched - left.touched)) {
+    if (session.state === 'asking' || session.cards.length > 0) {
+      waiting.push(session);
+      continue;
+    }
+    const { project, folder } = session;
+    const key = project?.path ?? folder;
+    const group = projects.get(key) ?? { key, name: project?.name ?? folder, project, sessions: [] };
+    group.sessions.push(session);
+    projects.set(key, group);
+  }
+  return { waiting, projects: [...projects.values()] };
 }
 
-function groupOf(session: LocalSession): SessionGroup['kind'] {
-  if (session.state === 'asking' || session.cards.length > 0) return 'waiting';
-  return session.state === 'running' || session.state === 'preparing' ? 'working' : 'recent';
+/** Listed even when its project is folded: something happens in it, or the user has not seen what did. */
+export function isActive(session: LocalSession): boolean {
+  return session.state !== 'idle';
+}
+
+/** The last part of a path on any system; a drive is its own name. */
+export function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
 /** Every word has to be somewhere in the texts. */
