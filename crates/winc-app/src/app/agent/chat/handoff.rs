@@ -84,7 +84,7 @@ impl Session {
         let mode = carried_mode(to, last.as_deref(), before);
         let label = mode_label(mode.as_deref());
         if mode != last {
-            self.own_mode = mode;
+            self.own_mode = mode.map(Some);
             return Some(t!(
                 "agent-chat-carry-mode-kept",
                 mode = label,

@@ -12,6 +12,7 @@ use super::{Recipient, Winc};
 use crate::app::UserEvent;
 use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::Session;
+use crate::app::agent::chat::remote::{Done, Op, Refused};
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction};
 
@@ -64,6 +65,42 @@ impl Winc {
         {
             app.tell_agent_news(id, news);
         }
+    }
+
+    /// 对会话 `id` 做 `op`，不管它在哪个窗口里还是停放着。
+    ///
+    /// # Errors
+    ///
+    /// 没做时返回原因。
+    pub(crate) fn agent_op(&mut self, id: u64, op: Op) -> Result<Done, Refused> {
+        let denied = self.agent_start_denied(id);
+        let window = (self.windows.iter()).position(|slot| slot.app.agent.chat.id == id);
+        let launcher = (self.windows.first())
+            .map(|slot| slot.app.parked_agent_launcher(denied.clone()))
+            .unwrap_or_default();
+        let started = match window {
+            Some(at) => (self.windows[at].app).open_agent_by_id(&op, denied.clone())?,
+            None => (self.shared.agents.borrow_mut()).open_parked(id, &op, &launcher)?,
+        };
+        if started {
+            // Claude 的历史随启动送到：先放回对话里，新消息才排在它后面。
+            self.agent_session(id);
+        }
+        match window {
+            Some(at) => self.windows[at].app.run_agent_op_by_id(op, denied),
+            None => (self.shared.agents.borrow_mut()).run_op(id, op, &launcher),
+        }
+    }
+
+    /// 现在不能为会话 `id` 启动进程的原因。
+    fn agent_start_denied(&self, id: u64) -> Option<Refused> {
+        if self.shared.agents.borrow().is_removing(id) {
+            return Some(Refused::Unavailable);
+        }
+        let enabled = self.quitting.is_none()
+            && !self.left_screen
+            && self.windows.iter().any(|slot| slot.app.agent_wanted());
+        (!enabled).then_some(Refused::Off)
     }
 
     /// 后台永久删除会话有了结果：成功时去掉记录，失败时说明原因，列表不变。
@@ -269,33 +306,18 @@ impl Winc {
                         .push_action(TaskAction::Show { id, dir }),
                 }
             }
-            TaskAction::Answer {
-                id,
-                cards,
-                decision,
-            } => {
+            TaskAction::Answer { id, card, decision } => {
+                // 已经答过、换成了别的请求时不答，列表会跟着刷新。
+                let _ = self.agent_op(id, Op::Approve { card, decision });
+            }
+            TaskAction::Stop { id } => {
+                let _ = self.agent_op(id, Op::Stop);
+            }
+            TaskAction::Release { id } => {
                 let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
                 match slot {
-                    Some(slot) => {
-                        slot.app.agent.chat.answer_card(cards, decision);
-                        slot.app.request_redraw();
-                    }
+                    Some(slot) => slot.app.stop_agent_session(),
                     None => {
-                        self.shared.agents.borrow_mut().answer(id, cards, decision);
-                    }
-                }
-            }
-            TaskAction::Stop { id } | TaskAction::Release { id } => {
-                let release = matches!(action, TaskAction::Release { .. });
-                let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
-                match (slot, release) {
-                    (Some(slot), false) => slot.app.agent.chat.interrupt_turn(),
-                    (Some(slot), true) => slot.app.stop_agent_session(),
-                    (None, false) => {
-                        let mut hub = self.shared.agents.borrow_mut();
-                        hub.with_parked(id, |s| s.interrupt_turn());
-                    }
-                    (None, true) => {
                         let mut hub = self.shared.agents.borrow_mut();
                         hub.with_parked(id, Session::release);
                     }

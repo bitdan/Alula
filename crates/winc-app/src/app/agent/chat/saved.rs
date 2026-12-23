@@ -621,7 +621,7 @@ impl Session {
     pub(super) fn restore_mode(&mut self, record: &Record) {
         self.own_mode = (record.settings.as_ref())
             .filter(|_| record.own_mode)
-            .and_then(|s| s.mode.clone());
+            .map(|s| s.mode.clone());
     }
 
     /// 用记下来的选择：Agent 和各 Agent 的设置。
@@ -646,6 +646,28 @@ impl Session {
             ..saved
         }
     }
+
+    /// 写下现在的选择；`usual` 时也记成平时用的，否则只改这段会话的记录。
+    pub(super) fn save_choices(&self, usual: bool) {
+        if self.side || usual && !self.saved_loaded {
+            return;
+        }
+        let mut saved = Saved::load();
+        if usual {
+            saved = self.to_saved(saved);
+        }
+        // 只改过模型、还没再提问时，分叉也要沿用最后一次选择。
+        if let Some(id) = self.record_id()
+            && let Some(record) = saved
+                .sessions
+                .iter_mut()
+                .find(|r| r.backend == self.backend && r.session == id)
+        {
+            record.settings = Some(Box::new(self.fork_settings()));
+            record.own_mode = self.own_mode.is_some();
+        }
+        saved.store();
+    }
 }
 
 impl App {
@@ -662,22 +684,7 @@ impl App {
 
     /// 选择变了：写下来。
     pub(super) fn save_agent_choices(&self) {
-        let chat = &self.agent.chat;
-        if !chat.saved_loaded || chat.side {
-            return;
-        }
-        let mut saved = chat.to_saved(Saved::load());
-        // 只改过模型、还没再提问时，分叉也要沿用最后一次选择。
-        if let Some(id) = chat.record_id()
-            && let Some(record) = saved
-                .sessions
-                .iter_mut()
-                .find(|r| r.backend == chat.backend && r.session == id)
-        {
-            record.settings = Some(Box::new(chat.fork_settings()));
-            record.own_mode = chat.own_mode.is_some();
-        }
-        saved.store();
+        self.agent.chat.save_choices(true);
     }
 
     /// 这个目录最近的一段会话，Agent 是现在选的那个、又没有正开着时。

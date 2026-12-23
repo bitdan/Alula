@@ -194,7 +194,7 @@ impl App {
         if let Some(mut settings) = source.settings {
             if source.own_mode {
                 let usual = (next.settings.get(&next.backend)).and_then(|s| s.mode.clone());
-                next.own_mode = std::mem::replace(&mut settings.mode, usual);
+                next.own_mode = Some(std::mem::replace(&mut settings.mode, usual));
             }
             next.settings.insert(next.backend, settings);
         }

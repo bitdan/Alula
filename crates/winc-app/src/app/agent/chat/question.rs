@@ -15,6 +15,7 @@ use winc_agent::chat::{Capability, Question, QuestionItem};
 use winc_config::Json;
 use winc_i18n::t;
 
+use super::remote::{Done, Op, Refused, applied};
 use super::{EntryKind, Session, Tool};
 use crate::app::App;
 
@@ -122,77 +123,53 @@ impl Session {
     }
 }
 
-impl App {
-    /// 点了卡片上第 `i` 个答案：单选就答了这个问题，多选勾上或去掉。
-    pub(super) fn choose_agent_option(&mut self, i: usize) {
-        let Some(asking) = self.agent.chat.questions.front_mut() else {
-            return;
-        };
-        let Some(item) = asking.item() else {
-            return;
-        };
-        let Some(label) = item.options.get(i).map(|o| o.label.clone()) else {
-            return;
-        };
-        if item.multi {
-            match asking.picked.iter().position(|&p| p == i) {
-                Some(at) => {
-                    asking.picked.remove(at);
-                }
-                None => asking.picked.push(i),
+/// 对现在这个问题的答复。
+#[derive(Debug)]
+pub(crate) enum Reply {
+    /// 选了哪几项（单选只有一项）。
+    Pick(Vec<usize>),
+    /// 自己写的。
+    Write(String),
+    /// 不回答这一组问题。
+    Skip,
+}
+
+impl Session {
+    /// 答复最前面的问题：到下一个，都答完了就交回。
+    pub(super) fn reply_question(&mut self, reply: Reply) -> Result<Done, Refused> {
+        let item = self.questions.front().and_then(Asking::item);
+        let item = item.ok_or(Refused::Handled)?;
+        match reply {
+            Reply::Pick(mut picked) => {
+                picked.sort_unstable();
+                picked.dedup();
+                let labels: Option<Vec<String>> = (picked.iter())
+                    .map(|&i| item.options.get(i).map(|o| o.label.clone()))
+                    .collect();
+                let labels = labels
+                    .filter(|l| !l.is_empty() && (item.multi || l.len() == 1))
+                    .ok_or(Refused::Invalid)?;
+                self.answer_step(labels)
             }
-            return;
+            Reply::Write(text) if item.other && !text.trim().is_empty() => {
+                self.answer_step(vec![text])
+            }
+            Reply::Write(_) => Err(Refused::Invalid),
+            Reply::Skip => applied(self.skip_question()),
         }
-        self.answer_agent_step(vec![label]);
-    }
-
-    /// 多选的问题点「确定」：勾了的就是答案。
-    pub(super) fn confirm_agent_options(&mut self) {
-        let Some(asking) = self.agent.chat.questions.front() else {
-            return;
-        };
-        let Some(item) = asking.item() else {
-            return;
-        };
-        let mut picked = asking.picked.clone();
-        picked.sort_unstable();
-        let labels: Vec<String> = (picked.iter())
-            .filter_map(|&i| item.options.get(i).map(|o| o.label.clone()))
-            .collect();
-        if !labels.is_empty() {
-            self.answer_agent_step(labels);
-        }
-    }
-
-    /// 输入框里按了 `Enter`：有能自己写答案的问题时，写的就是答案，返回是否用掉了。
-    pub(super) fn answer_agent_question_text(&mut self, text: &str) -> bool {
-        let writable = (self.agent.chat.questions.front())
-            .and_then(Asking::item)
-            .is_some_and(|item| item.other);
-        if !writable {
-            return false;
-        }
-        self.answer_agent_step(vec![text.to_owned()]);
-        true
     }
 
     /// 答了现在这个问题，到下一个；都答完了就交回。
-    fn answer_agent_step(&mut self, answer: Vec<String>) {
-        let chat = &mut self.agent.chat;
-        chat.cards_changed();
-        let Some(asking) = chat.questions.front_mut() else {
-            return;
-        };
+    fn answer_step(&mut self, answer: Vec<String>) -> Result<Done, Refused> {
+        self.cards_changed();
+        let asking = self.questions.front_mut().ok_or(Refused::Handled)?;
         asking.answers.push(answer);
         asking.step += 1;
         asking.picked.clear();
         if asking.step < asking.question.items.len() {
-            self.request_redraw();
-            return;
+            return Ok(Done::NextQuestion);
         }
-        let Some(asking) = chat.questions.pop_front() else {
-            return;
-        };
+        let asking = self.questions.pop_front().ok_or(Refused::Handled)?;
         let said: Vec<String> = (asking.question.items.iter().zip(&asking.answers))
             .map(|(item, answer)| {
                 let what = if item.header.is_empty() {
@@ -203,37 +180,85 @@ impl App {
                 format!("{what}：{}", answer.join("、"))
             })
             .collect();
-        if !chat
+        if !self
             .chat
             .as_ref()
-            .is_some_and(|session| session.answer(&asking.question.id, Some(asking.answers)))
+            .is_some_and(|chat| chat.answer(&asking.question.id, Some(asking.answers)))
         {
-            return;
+            return Err(Refused::Gone);
         }
-        chat.push(
+        self.push(
             EntryKind::Note,
             t!("agent-chat-answered", answers = said.join("；")),
         );
-        self.request_redraw();
+        Ok(Done::Applied)
     }
 
-    /// 「跳过」：不回答这一组问题。
-    pub(super) fn skip_agent_question(&mut self) {
-        let chat = &mut self.agent.chat;
-        let Some(asking) = chat.questions.pop_front() else {
-            return;
+    /// 不回答这一组问题，返回是否告诉了 Agent。
+    fn skip_question(&mut self) -> bool {
+        let Some(asking) = self.questions.pop_front() else {
+            return false;
         };
-        chat.cards_changed();
+        self.cards_changed();
         if asking.question.id != Json::Null
-            && !chat
+            && !self
                 .chat
                 .as_ref()
-                .is_some_and(|session| session.answer(&asking.question.id, None))
+                .is_some_and(|chat| chat.answer(&asking.question.id, None))
         {
+            return false;
+        }
+        self.push(EntryKind::Note, t!("agent-chat-question-skipped"));
+        true
+    }
+}
+
+impl App {
+    /// 点了卡片上第 `i` 个答案：单选就答了这个问题，多选勾上或去掉。
+    pub(super) fn choose_agent_option(&mut self, i: usize) {
+        let Some(asking) = self.agent.chat.questions.front_mut() else {
+            return;
+        };
+        if asking.item().is_some_and(|item| item.multi) {
+            if asking.item().is_none_or(|item| i >= item.options.len()) {
+                return;
+            }
+            match asking.picked.iter().position(|&p| p == i) {
+                Some(at) => {
+                    asking.picked.remove(at);
+                }
+                None => asking.picked.push(i),
+            }
             return;
         }
-        chat.push(EntryKind::Note, t!("agent-chat-question-skipped"));
-        self.request_redraw();
+        self.answer_agent_question(Reply::Pick(vec![i]));
+    }
+
+    /// 多选的问题点「确定」：勾了的就是答案。
+    pub(super) fn confirm_agent_options(&mut self) {
+        if let Some(asking) = self.agent.chat.questions.front() {
+            let picked = asking.picked.clone();
+            self.answer_agent_question(Reply::Pick(picked));
+        }
+    }
+
+    /// 输入框里按了 `Enter`：有能自己写答案的问题时，写的就是答案，返回是否用掉了。
+    pub(super) fn answer_agent_question_text(&mut self, text: &str) -> bool {
+        let writable = (self.agent.chat.questions.front())
+            .and_then(Asking::item)
+            .is_some_and(|item| item.other);
+        if writable {
+            self.answer_agent_question(Reply::Write(text.to_owned()));
+        }
+        writable
+    }
+
+    /// 答复卡片上的问题。
+    pub(super) fn answer_agent_question(&mut self, reply: Reply) {
+        if let Some(card) = self.agent.chat.question_card() {
+            // 没答成时卡片已经换掉，或者什么都没选，不用另外提示。
+            let _ = self.run_agent_op(Op::Answer { card, reply });
+        }
     }
 }
 

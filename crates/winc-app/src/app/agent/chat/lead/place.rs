@@ -26,20 +26,21 @@ impl Plan {
     }
 }
 
-impl App {
-    pub(in crate::app::agent) fn configure_lead(&mut self) {
-        let s = &mut self.agent.chat;
-        if s.links.leads && local(&s.dir) {
-            s.links.parent = git::project_root(&s.dir).map(|repo| {
-                git::worktree_parent(
-                    &git::worktree_anchor(&repo),
-                    self.config.git_worktree_root.as_deref(),
-                    self.git.home.as_deref(),
-                )
-            });
+impl Session {
+    /// 指挥会话启动前算出新工作树放在哪；`folder` 是设置里的目录，`home` 是用户目录。
+    pub(in crate::app::agent) fn configure_lead(
+        &mut self,
+        folder: Option<&str>,
+        home: Option<&Path>,
+    ) {
+        if self.links.leads && local(&self.dir) {
+            self.links.parent = git::project_root(&self.dir)
+                .map(|repo| git::worktree_parent(&git::worktree_anchor(&repo), folder, home));
         }
     }
+}
 
+impl App {
     pub(super) fn tree_plan(&self, s: &Session) -> Result<Plan, String> {
         if !local(&s.dir) {
             return Err("Remote and WSL folders cannot use worktrees. Use here.".into());

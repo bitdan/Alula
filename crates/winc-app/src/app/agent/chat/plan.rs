@@ -7,6 +7,7 @@
 use winc_agent::chat::{ApprovalKind, Decision, RateLimit};
 use winc_i18n::t;
 
+use super::remote::Op;
 use super::{EntryKind, Session};
 use crate::app::agent::AgentFocus;
 use crate::app::{App, Focus};
@@ -18,7 +19,7 @@ impl Session {
     }
 
     /// 对等待批准的计划说了修改意见，返回是否交给了 Agent。
-    fn revise_plan(&mut self, text: &str) -> bool {
+    pub(super) fn revise_plan(&mut self, text: &str) -> bool {
         if !self.plan_waiting() {
             return false;
         }
@@ -100,15 +101,24 @@ impl App {
             self.flash(t!("agent-chat-revise-hint"));
             return;
         }
-        self.agent.chat.approve(decision);
+        if let Some(card) = self.agent.chat.approval_card() {
+            // 没答成时卡片已经换掉，不用另外提示。
+            let _ = self.run_agent_op(Op::Approve { card, decision });
+        }
     }
 
     /// 输入框里按了 `Enter`：计划在等批准时，写的是修改意见。返回是否用掉了。
     pub(super) fn revise_agent_plan(&mut self, text: &str) -> bool {
-        let revised = self.agent.chat.revise_plan(text);
+        if !self.agent.chat.plan_waiting() {
+            return false;
+        }
+        let Some(card) = self.agent.chat.approval_card() else {
+            return false;
+        };
+        let text = text.to_owned();
+        let revised = self.run_agent_op(Op::Revise { card, text }).is_ok();
         if revised {
             self.agent.view.follow = true;
-            self.request_redraw();
         }
         revised
     }
