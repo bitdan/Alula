@@ -7,13 +7,12 @@
   "scripts": {
     "start": "expo start",
     "start:fast": "expo start --no-dev --minify",
-    "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
-    "test": "vitest run"
+    "test": "vitest run",
+    "fake": "tsx tools/fakeComputer/server.ts"
   },
   "dependencies": {
-    "@expo/metro-runtime": "~58.0.19",
     "@legendapp/list": "^3.10.0",
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.2",
@@ -31,12 +30,10 @@
     "expo-status-bar": "~58.0.6",
     "marked": "^18.4.4",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-keyboard-controller": "1.22.7",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
-    "react-native-web": "^0.21.4",
     "react-native-worklets": "0.13.3"
   },
   "devDependencies": {

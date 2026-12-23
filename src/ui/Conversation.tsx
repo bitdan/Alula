@@ -1,29 +1,67 @@
 import { LegendList, type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type RefObject } from 'react';
+import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 
-import type { ChatItem } from '../data/types';
+import { useStrings } from '../i18n/strings';
+import type { Entry } from '../protocol/types';
 import { SelectableText } from '../selection/SelectableText';
 import { clearSelection, useSelectedText } from '../selection/selectionStore';
 import { useSelectionSource } from '../selection/useSelectionSource';
-import { chatStore, useSession } from '../store/useChatStore';
+import type { Computer, LocalSession } from '../sync/computer';
 import { Button } from './Button';
-import { ChatRow } from './ChatRow';
+import { CardView } from './Cards';
+import { EntryRow, OutgoingRow } from './ChatRow';
+import { anchors } from './kept';
+import { buildRows, splitIntoChunks, type Row } from './model';
+import { Sheet } from './Sheet';
 import { useTheme } from './theme';
+import { useComputer } from './useComputer';
 
-/** Mount with `key={sessionId}`: a session's list starts where the reader left it. */
-export function Conversation({ sessionId, list }: { sessionId: string; list: RefObject<LegendListRef | null> }) {
+type ConversationProps = {
+  computer: Computer;
+  sessionKey: string;
+  session: LocalSession | undefined;
+  list: RefObject<LegendListRef | null>;
+  onQuote: (text: string) => void;
+};
+
+/** Shows a placeholder until there is something to show, so the list can start in the right place. */
+export function Conversation(props: ConversationProps) {
+  const { computer, sessionKey } = props;
   const theme = useTheme();
-  const session = useSession(sessionId);
-  const [isFollowing, setIsFollowing] = useState(() => chatStore.getAnchor(sessionId) === null);
+  const strings = useStrings();
+  const view = useComputer(computer, (state) => state.conversations.get(sessionKey));
+  const isOnline = useComputer(computer, (state) => state.status === 'online');
+  if (view?.conversation) {
+    return <EntryList {...props} entries={view.conversation.entries} more={view.conversation.more} isLoadingOlder={view.isLoadingOlder} />;
+  }
+  return (
+    <View style={styles.placeholder}>
+      <Text style={[styles.placeholderText, { color: theme.muted }]}>
+        {view?.state === 'missing' ? strings.missing : isOnline ? strings.loading : strings.noCopy}
+      </Text>
+    </View>
+  );
+}
+
+type EntryListProps = ConversationProps & { entries: readonly Entry[]; more: boolean; isLoadingOlder: boolean };
+
+function EntryList({ computer, sessionKey, session, list, onQuote, entries, more, isLoadingOlder }: EntryListProps) {
+  const theme = useTheme();
+  const strings = useStrings();
+  const outbox = useComputer(computer, (state) => state.outbox);
+  const rows = useMemo(
+    () => buildRows(entries, outbox.filter((message) => message.sessionKey === sessionKey), session),
+    [entries, outbox, session, sessionKey],
+  );
+  const [isFollowing, setIsFollowing] = useState(() => !anchors.has(sessionKey));
   const [initialPosition] = useState(() => {
-    const anchor = chatStore.getAnchor(sessionId);
-    const index = anchor ? session.items.findIndex((item) => item.id === anchor.key) : -1;
+    const anchor = anchors.get(sessionKey);
+    const index = anchor ? rows.findIndex((row) => row.id === anchor.key) : -1;
     // The list reports how far the item is scrolled past the top, and takes the distance below it.
     return anchor && index >= 0 ? { index, viewOffset: -anchor.offset } : null;
   });
-  const [textToSelect, setTextToSelect] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<{ title: string; text: string } | null>(null);
   const selectedText = useSelectedText();
   useSelectionSource();
 
@@ -35,31 +73,73 @@ export function Conversation({ sessionId, list }: { sessionId: string; list: Ref
     const current = list.current;
     return () => {
       const anchor = current?.anchorVisibleContent({ hold: false });
-      if (current && anchor) chatStore.setAnchor(sessionId, current.getState().isFollowingEnd ? null : anchor);
+      if (!current || !anchor) return;
+      if (current.getState().isFollowingEnd) anchors.delete(sessionKey);
+      else anchors.set(sessionKey, anchor);
     };
-  }, [list, sessionId]);
+  }, [list, sessionKey]);
 
   const quote = useCallback(
     (text: string) => {
-      chatStore.addQuote(sessionId, text);
+      onQuote(text);
       clearSelection();
-      setTextToSelect(null);
+      setSheet(null);
     },
-    [sessionId],
+    [onQuote],
+  );
+  const showAll = useCallback(
+    async (entry: Entry) => {
+      const full = await computer.fetchEntry(sessionKey, entry.id);
+      if (full) setSheet({ title: full.tool?.title || strings.showAll, text: full.tool?.detail || full.text });
+      else Alert.alert(strings.loadFailed);
+    },
+    [computer, sessionKey, strings],
   );
   const renderItem = useCallback(
-    ({ item }: LegendListRenderItemProps<ChatItem>) => <ChatRow item={item} onQuote={quote} onSelectAll={setTextToSelect} />,
-    [quote],
+    ({ item }: LegendListRenderItemProps<Row>) => (
+      <View style={styles.row}>
+        {item.type === 'entry' && (
+          <EntryRow
+            entry={item.entry}
+            isLive={item.isLive}
+            onQuote={quote}
+            onSelectAll={(text) => setSheet({ title: strings.selectText, text })}
+            onShowAll={showAll}
+          />
+        )}
+        {item.type === 'outgoing' && (
+          <OutgoingRow
+            message={item.message}
+            onRetry={(id) => computer.retryMessage(id)}
+            onDiscard={(id) => computer.discardMessage(id)}
+          />
+        )}
+        {item.type === 'card' && <CardView computer={computer} sessionKey={sessionKey} card={item.card} />}
+      </View>
+    ),
+    [computer, quote, sessionKey, showAll, strings],
   );
+  const loadOlder = () => void computer.loadOlder(sessionKey);
+  const pill = [styles.pill, { backgroundColor: theme.background, borderColor: theme.border }];
+  const hasCards = (session?.cards.length ?? 0) > 0;
 
   return (
     <View testID="conversation" style={styles.container}>
       <LegendList
         ref={list}
-        data={session.items}
-        keyExtractor={(item) => item.id}
-        getItemType={(item) => item.kind}
+        data={rows}
+        keyExtractor={(row) => row.id}
+        getItemType={(row) => (row.type === 'entry' ? row.entry.kind : row.type)}
         renderItem={renderItem}
+        ListHeaderComponent={
+          more ? (
+            <View style={styles.older}>
+              <Button label={isLoadingOlder ? strings.loadingOlder : strings.older} disabled={isLoadingOlder} onPress={loadOlder} />
+            </View>
+          ) : null
+        }
+        onStartReached={loadOlder}
+        onStartReachedThreshold={1}
         estimatedItemSize={160}
         drawDistance={600}
         initialScrollAtEnd={initialPosition === null}
@@ -69,53 +149,57 @@ export function Conversation({ sessionId, list }: { sessionId: string; list: Ref
         maintainScrollAtEndThreshold={0.05}
         maintainVisibleContentPosition
         recycleItems={false}
-        {...nativeListProps}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       />
       <View pointerEvents="box-none" style={styles.floating}>
-        {selectedText !== '' && textToSelect === null && (
-          <View style={[styles.pill, { backgroundColor: theme.background, borderColor: theme.border }]}>
-            <Button label="引用这段文字" onPress={() => quote(selectedText)} />
-            <Button label="✕" accessibilityLabel="不引用" onPress={clearSelection} />
+        {selectedText !== '' && sheet === null && (
+          <View style={pill}>
+            <Button label={strings.quoteSelection} onPress={() => quote(selectedText)} />
+            <Button label="✕" accessibilityLabel={strings.cancel} onPress={clearSelection} />
           </View>
         )}
         {!isFollowing && (
-          <View style={[styles.pill, { backgroundColor: theme.background, borderColor: theme.border }]}>
-            <Button label="↓ 回到最新" onPress={() => void list.current?.scrollToEnd({ animated: false })} />
+          <View style={[pill, hasCards && { borderColor: theme.accent }]}>
+            <Button
+              label={`↓ ${hasCards ? strings.waitingForYou : strings.latest}`}
+              onPress={() => void list.current?.scrollToEnd({ animated: false })}
+            />
           </View>
         )}
       </View>
-      <Modal animationType="slide" visible={textToSelect !== null} onRequestClose={() => setTextToSelect(null)}>
-        <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-          <View style={[styles.sheetHeader, { borderColor: theme.border }]}>
-            <Text style={[styles.sheetTitle, { color: theme.text }]}>选择文字</Text>
-            {selectedText !== '' && <Button label="引用选中" onPress={() => quote(selectedText)} />}
-            <Button label="关闭" onPress={() => setTextToSelect(null)} />
-          </View>
-          <ScrollView contentContainerStyle={styles.sheetContent}>
-            <SelectableText runs={[{ text: textToSelect ?? '' }]} />
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
+      {sheet && (
+        <Sheet
+          title={sheet.title}
+          actions={selectedText !== '' && <Button label={strings.quote} onPress={() => quote(selectedText)} />}
+          onClose={() => setSheet(null)}
+        >
+          <FlatList
+            data={splitIntoChunks(sheet.text)}
+            keyExtractor={(_, index) => String(index)}
+            renderItem={({ item }) => <SelectableText runs={[{ text: item }]} />}
+            contentContainerStyle={styles.sheetContent}
+          />
+        </Sheet>
+      )}
     </View>
   );
 }
 
-// The list renders plain DOM on the web, where these would end up as unknown attributes.
-const nativeListProps =
-  Platform.OS === 'web' ? {} : ({ keyboardDismissMode: 'interactive', keyboardShouldPersistTaps: 'handled' } as const);
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { paddingVertical: 12 },
+  row: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 8 },
+  older: { alignItems: 'center', padding: 8 },
+  placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  placeholderText: { fontSize: 15, textAlign: 'center' },
   floating: { position: 'absolute', left: 0, right: 0, bottom: 12, alignItems: 'center', gap: 8 },
   pill: {
     flexDirection: 'row',
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderRadius: 18,
     boxShadow: '0 2px 10px rgba(0, 0, 0, 0.18)',
   },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, padding: 12 },
-  sheetTitle: { flex: 1, fontSize: 17, fontWeight: '600' },
   sheetContent: { padding: 16 },
 });

@@ -158,7 +158,7 @@ describe('staying connected', () => {
 
 describe('conversation', () => {
   it('streams, pages back and follows a rewind', async () => {
-    const { computer, session, texts, view, KEY } = await connected();
+    const { session, texts, view, KEY } = await connected();
     const reply = fake.addEntry(session, { kind: 'agent', text: '找到' });
     await pass();
     fake.changeEntry(session, reply, { text: '找到原因' });
@@ -205,7 +205,7 @@ describe('conversation', () => {
   it('shows the cached copy offline after the app was closed', async () => {
     const { computer, session, storage, KEY } = await connected();
     fake.addEntry(session, { kind: 'agent', text: '机密内容' });
-    computer.setDraft(KEY, '写到一半');
+    computer.setDraft(KEY, { text: '写到一半' });
     await pass(2000);
     computer.stop();
     await pass();
@@ -217,7 +217,7 @@ describe('conversation', () => {
     await reopened.openSession(KEY);
     expect(reopened.getState().sessions[0]).toMatchObject({ key: KEY, title: 's1' });
     expect(reopened.getState().conversations.get(KEY)?.conversation?.entries.map((entry) => entry.text)).toEqual(['问题', '机密内容']);
-    expect(reopened.getDraft(KEY)).toBe('写到一半');
+    expect(reopened.getDraft(KEY).text).toBe('写到一半');
   });
 
   const entry = (id: number, rev: number, text = ''): Entry => ({
@@ -415,7 +415,7 @@ describe('sessions and actions', () => {
 
   it.each([true, false])('deletes everything when revoked (goodbye said: %s)', async (sayGoodbye) => {
     const { computer, state, storage, revokedTimes, KEY } = await connected();
-    computer.setDraft(KEY, '草稿');
+    computer.setDraft(KEY, { text: '草稿' });
     await pass(2000);
     expect(storage.blobs.files.size).toBeGreaterThan(0);
     fake.revoke({ sayGoodbye });
@@ -423,7 +423,7 @@ describe('sessions and actions', () => {
     expect(revokedTimes()).toBe(1);
     expect(state()).toMatchObject({ status: 'revoked', sessions: [], outbox: [] });
     expect(state().conversations.size).toBe(0);
-    computer.setDraft(KEY, '不该留下');
+    computer.setDraft(KEY, { text: '不该留下' });
     await pass(3000);
     expect(storage.blobs.files.size).toBe(0);
   });

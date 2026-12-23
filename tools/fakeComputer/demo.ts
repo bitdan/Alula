@@ -1,0 +1,131 @@
+import type { FakeCard, FakeComputer, FakeSession } from './fakeComputer';
+import { createRandom } from './random';
+import { makeReply } from './replies';
+
+const TICK_MS = 100;
+const HELP = `这是假电脑端。发这些字可以看不同的情况：
+
+- **命令、文件、权限、工具、委托、计划、提问、电脑**：对应的卡片
+- **长回答**：一段很长的流式回答
+- **断线、休眠、重启、退出、关闭、撤销**：连接的各种情况
+- **只读、操作、全自动**：这台设备的权限
+- **回退**：退回到前三条
+
+别的都会得到一段普通回答。`;
+
+const CARDS: Record<string, Omit<FakeCard, 'id'>> = {
+  命令: { kind: 'command', command: 'cargo test -p winc-remote -- --nocapture', folder: 'F:/project/Winc', reason: '跑一遍连接层的测试', decisions: ['allow', 'allow_remember', 'deny'], remember: 'always' },
+  文件: {
+    kind: 'files',
+    reason: '修正重连间隔',
+    files: [
+      { path: 'src/connection/link.ts', change: 'update', diff: `@@ -10,4 +10,4 @@\n const a = 1;\n-const delay = 100;\n+const delay = 500;\n${Array.from({ length: 30 }, (_, index) => ` line ${index}`).join('\n')}\n` },
+      { path: 'src/big.ts', change: 'add', diff: '@@ -0,0 +1,2 @@\n+export {};\n+// …\n', cut: 90210 },
+    ],
+    decisions: ['allow', 'allow_remember', 'deny', 'cancel'],
+    remember: 'session',
+  },
+  权限: { kind: 'permissions', reason: '需要下载依赖', permissions: [{ kind: 'network' }, { kind: 'write', path: 'C:/temp' }], decisions: ['allow', 'deny'] },
+  工具: { kind: 'tool', name: 'WebFetch', detail: '{"url": "https://example.com"}', decisions: ['allow', 'deny'] },
+  委托: { kind: 'delegation', title: '交给 Codex', text: '把测试补全，不改接口。', folder: 'Winc', worktree: true, mode: '默认', decisions: ['allow', 'deny'] },
+  计划: { kind: 'plan', text: '## 计划\n\n1. 先改 `link.ts` 的间隔\n2. 补测试\n3. 跑一遍全部检查', decisions: ['allow', 'deny'] },
+  提问: {
+    kind: 'question',
+    questions: [
+      { header: '范围', question: '先做哪几个平台？', options: [{ label: '安卓', description: '手机优先' }, { label: 'iPad', description: '两栏布局' }, { label: '网页', description: '' }], multi: true, other: true },
+      { header: '存储', question: '缓存用什么？', options: [{ label: '文件', description: '每段会话一个' }, { label: '数据库', description: '' }], multi: false, other: true },
+    ],
+  },
+  电脑: { kind: 'computer', text: '内容太长，请到电脑上处理' },
+};
+
+/** Sessions and answers to look at while trying the app. */
+export function startDemo(fake: FakeComputer): void {
+  const random = createRandom(7);
+  const long = fake.addSession({ id: 'long', record: 'claude:long', title: '重构同步层，消息不丢不重', branch: 'feat/sync', touched: Date.now() - 60_000 });
+  for (let index = 0; index < 150; index += 1) {
+    fake.addEntry(long, { kind: 'user', text: `第 ${index + 1} 个问题：断线以后怎么补齐？` });
+    const detail = Array.from({ length: 12 }, (_, line) => `test case_${index}_${line} ... ok`).join('\n');
+    const isCut = index === 149;
+    const tool = fake.addEntry(long, {
+      kind: 'tool',
+      tool: { title: '$ cargo test', result: '12 passed', state: 'ok', detail, format: 'output', ...(isCut ? { cut: 200_000 } : {}) },
+    });
+    if (isCut) long.full.set(tool.id, Array.from({ length: 6000 }, (_, line) => `line ${line}: running the whole suite again`).join('\n'));
+    fake.addEntry(long, { kind: 'agent', text: makeReply(random, 1 + (index % 3)), took: 42_000, tokens: { input: 18_200, output: 640 } });
+  }
+  const asking = fake.addSession({ id: 'asking', record: 'codex:1', title: '清理旧的日志文件', agent: 'codex', can: [], touched: Date.now() - 3_600_000 });
+  fake.addEntry(asking, { kind: 'user', text: '把三十天前的日志删掉' });
+  fake.setSession(asking, { state: 'asking', cards: [cardOf(fake, '命令')], touched: Date.now() - 3_600_000 });
+  const auto = fake.addSession({ id: 'auto', record: 'claude:auto', title: 'Full auto: bump dependencies', mode: 'bypassPermissions', state: 'done' });
+  fake.addEntry(auto, { kind: 'user', text: '升级依赖' });
+  fake.addEntry(auto, { kind: 'error', text: 'API Error: overloaded' });
+  const help = fake.addSession({ id: 'help', record: 'claude:help', title: '试试这里：怎么用这个假电脑端' });
+  fake.addEntry(help, { kind: 'agent', text: HELP });
+
+  fake.onMessage = (session, text) => react(fake, session, text.trim(), random);
+  fake.onAnswer = (session, card, answer) => {
+    fake.addEntry(session, { kind: 'note', text: `${card.kind}: ${JSON.stringify(answer)}` });
+    stream(fake, session, '好的，继续。');
+  };
+}
+
+function cardOf(fake: FakeComputer, name: string): FakeCard {
+  const card = CARDS[name];
+  if (!card) throw new Error(`No card ${name}`);
+  return { ...card, id: fake.nextId('c') } as FakeCard;
+}
+
+function react(fake: FakeComputer, session: FakeSession, text: string, random: () => number): void {
+  const later = (action: () => void) => void setTimeout(action, 500);
+  const finish = () => fake.setSession(session, { state: 'done', since: undefined });
+  if (CARDS[text]) {
+    later(() => fake.setSession(session, { state: 'asking', cards: [cardOf(fake, text)] }));
+    return;
+  }
+  const actions: Record<string, () => void> = {
+    断线: () => fake.cutConnections(),
+    重启: () => fake.restart(),
+    退出: () => fake.pause(20_000, 'quit'),
+    关闭: () => fake.pause(20_000, 'disabled'),
+    休眠: () => fake.pause(60_000, null),
+    撤销: () => fake.revoke(),
+    只读: () => {
+      fake.setAccess('read');
+      setTimeout(() => fake.setAccess('operate'), 15_000);
+    },
+    操作: () => fake.setAccess('operate'),
+    全自动: () => fake.setAccess('full_auto'),
+    回退: () => fake.rewind(session, 3),
+  };
+  const action = actions[text];
+  if (action) {
+    finish();
+    later(action);
+    return;
+  }
+  stream(fake, session, makeReply(random, text === '长回答' ? 40 : 2));
+}
+
+/** Grows an answer the way an agent does, until it is done or the turn was stopped. */
+function stream(fake: FakeComputer, session: FakeSession, answer: string): void {
+  const entry = fake.addEntry(session, { kind: 'agent', text: '' });
+  const startedAt = Date.now();
+  const timer = setInterval(() => {
+    const current = fake.sessions.find((candidate) => candidate.record === session.record);
+    if (!current || current.state !== 'running' || !current.entries.includes(entry)) {
+      clearInterval(timer);
+      return;
+    }
+    const text = answer.slice(0, entry.text.length + 24);
+    if (text.length < answer.length) {
+      fake.changeEntry(current, entry, { text });
+      return;
+    }
+    clearInterval(timer);
+    fake.changeEntry(current, entry, { text, took: Date.now() - startedAt, tokens: { input: 18_200, output: 640 } });
+    const [next, ...queue] = current.queue;
+    fake.setSession(current, { state: 'done', since: undefined, queue: current.held ? current.queue : queue });
+    if (next && !current.held) fake.startTurn(current, next.text, next.sent);
+  }, TICK_MS);
+}

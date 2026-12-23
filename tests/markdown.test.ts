@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { makeReply } from '../src/data/fixtures';
-import { createRandom } from '../src/data/random';
+import { makeReply } from '../tools/fakeComputer/replies';
+import { createRandom } from '../tools/fakeComputer/random';
 import { parseMarkdown, segmentsToText } from '../src/markdown/parse';
 import { StreamingSplitter } from '../src/markdown/streaming';
 
@@ -64,5 +64,12 @@ describe('StreamingSplitter', () => {
     expect(new StreamingSplitter().update('```\na\n\nbbbbb\n').parts).toEqual([]);
     expect(new StreamingSplitter().update('- a\n\n- bbbbb').parts).toEqual([]);
     expect(new StreamingSplitter().update('para\n\nnext paragraph').parts).toEqual(['para\n\n']);
+  });
+
+  it('starts over when the text was replaced', () => {
+    const splitter = new StreamingSplitter();
+    splitter.update('one\n\ntwo\n\nthree more');
+    const { parts, tail } = splitter.update('else');
+    expect([...parts, tail].join('')).toBe('else');
   });
 });

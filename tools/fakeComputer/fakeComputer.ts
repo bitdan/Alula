@@ -69,6 +69,7 @@ export class FakeComputer {
   readonly keys: KeyPair;
   secret: string;
   isSecretUsed = false;
+  isPaused = false;
   epoch = 'epoch-1';
   sessions: FakeSession[] = [];
   readonly devices = new Map<string, Device>();
@@ -214,6 +215,13 @@ export class FakeComputer {
   goodbye(reason: string | null): void {
     if (reason) this.broadcast({ t: 'event', event: 'bye', data: { reason } });
     this.cutConnections();
+  }
+
+  /** Says goodbye, or just goes quiet, and refuses connections for a while. */
+  pause(duration: number, reason: string | null): void {
+    this.isPaused = true;
+    this.goodbye(reason);
+    setTimeout(() => (this.isPaused = false), duration);
   }
 
   cutConnections(): void {

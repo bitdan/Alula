@@ -2,6 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { memo, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useStrings } from '../i18n/strings';
 import { SelectableText } from '../selection/SelectableText';
 import { StyledRuns } from '../selection/StyledRuns';
 import { Button } from '../ui/Button';
@@ -52,6 +53,7 @@ type CodeBlockProps = { language: string; text: string; selectable: boolean };
 
 export function CodeBlock({ language, text, selectable }: CodeBlockProps) {
   const theme = useTheme();
+  const strings = useStrings();
   const [copied, setCopied] = useState(false);
   const runs = useMemo<Run[]>(() => [{ text }], [text]);
   const copy = () => {
@@ -64,7 +66,7 @@ export function CodeBlock({ language, text, selectable }: CodeBlockProps) {
     <View style={[styles.code, { backgroundColor: theme.codeBackground, borderColor: theme.border }]}>
       <View style={styles.codeHeader}>
         <Text style={[styles.language, { color: theme.muted }]}>{language || 'text'}</Text>
-        <Button label={copied ? '已复制' : '复制'} accessibilityLabel="复制代码" onPress={copy} />
+        <Button label={copied ? strings.copied : strings.copy} onPress={copy} />
       </View>
       <ScrollView horizontal contentContainerStyle={styles.codeContent}>
         {selectable ? (

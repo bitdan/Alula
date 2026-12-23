@@ -11,8 +11,11 @@ export class StreamingSplitter {
   private closed = 0;
   private scanned = 0;
   private fence: string | null = null;
+  private text = '';
 
   update(text: string): { parts: readonly string[]; tail: string } {
+    if (!text.startsWith(this.text)) this.reset();
+    this.text = text;
     let lineEnd = text.indexOf('\n', this.scanned);
     let boundary = this.closed;
     while (lineEnd !== -1) {
@@ -37,6 +40,14 @@ export class StreamingSplitter {
       this.closed = boundary;
     }
     return { parts: this.parts, tail: text.slice(this.closed) };
+  }
+
+  /** The text was replaced instead of continued. */
+  private reset(): void {
+    this.parts = [];
+    this.closed = 0;
+    this.scanned = 0;
+    this.fence = null;
   }
 
   private append(block: string): void {

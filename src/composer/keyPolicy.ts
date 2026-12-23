@@ -18,14 +18,3 @@ export function detectKeyboardMode(height: number): KeyboardMode {
 export function submitBehaviorFor(mode: KeyboardMode): 'submit' | 'newline' {
   return mode === 'hardware' ? 'submit' : 'newline';
 }
-
-export type WebKey = { key: string; shiftKey: boolean; isComposing: boolean; keyCode: number };
-
-/** Browsers report every key with its modifiers, so the web version needs no guessing. */
-export function webKeyAction(event: WebKey, touchOnly: boolean): 'send' | 'stop' | null {
-  // 229 is what Safari and older Chrome send for the key that ends a composition.
-  if (event.isComposing || event.keyCode === 229) return null;
-  if (event.key === 'Escape') return 'stop';
-  if (event.key === 'Enter' && !event.shiftKey && !touchOnly) return 'send';
-  return null;
-}

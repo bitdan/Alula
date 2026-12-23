@@ -1,88 +1,127 @@
 import { useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextStyle } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 
-import type { Session } from '../data/types';
-import { chatStore } from '../store/useChatStore';
+import { useStrings } from '../i18n/strings';
+import type { ActionResult, Computer, LocalSession } from '../sync/computer';
 import { Button } from '../ui/Button';
+import { composeMessage } from '../ui/model';
 import { useTheme } from '../ui/theme';
-import { submitBehaviorFor, webKeyAction, type WebKey } from './keyPolicy';
+import { useComputer } from '../ui/useComputer';
+import { submitBehaviorFor } from './keyPolicy';
 import { useKeyboardMode } from './useKeyboardMode';
+
+type ComposerProps = {
+  computer: Computer;
+  session: LocalSession;
+  quotes: readonly string[];
+  onQuotesChange: (quotes: readonly string[]) => void;
+  onSent: () => void;
+};
 
 /**
  * The text box is uncontrolled: JavaScript reads what is typed but never writes it back, so a slow
  * frame or an input method can never move the cursor. The only write is emptying it after sending.
- * Quotes are cards above the box for the same reason. Mount with `key={session.id}`.
+ * Quotes are cards above the box for the same reason. Mount with `key={session.key}`.
  */
-export function Composer({ session, onSent }: { session: Session; onSent: () => void }) {
+export function Composer({ computer, session, quotes, onQuotesChange, onSent }: ComposerProps) {
   const theme = useTheme();
+  const strings = useStrings();
   const input = useRef<TextInputInstance>(null);
-  const [initialDraft] = useState(() => chatStore.getDraft(session.id));
+  const [initialDraft] = useState(() => computer.getDraft(session.key).text);
   const [hasText, setHasText] = useState(initialDraft.trim() !== '');
-  const [focused, setFocused] = useState(false);
-  const keyboard = useKeyboardMode(focused);
-  const isRunning = session.status === 'running';
-  const canSend = hasText || session.quotes.length > 0;
+  const [isFocused, setIsFocused] = useState(false);
+  const keyboard = useKeyboardMode(isFocused);
+  const isReadOnly = useComputer(computer, (state) => state.access === 'read');
+  const isOnline = useComputer(computer, (state) => state.status === 'online');
+  const isBusy = ['running', 'asking', 'preparing'].includes(session.state);
+  const canSend = hasText || quotes.length > 0;
 
-  const changeDraft = (text: string) => {
-    chatStore.setDraft(session.id, text);
-    setHasText(text.trim() !== '');
-  };
-  const send = () => {
-    if (!chatStore.send(session.id, chatStore.getDraft(session.id))) return;
+  const send = (when: 'queue' | 'now') => {
+    const text = composeMessage(quotes, computer.getDraft(session.key).text);
+    if (!text) return;
+    computer.sendMessage(session.key, text, when);
+    computer.setDraft(session.key, { text: '' });
+    onQuotesChange([]);
     input.current?.clear();
     setHasText(false);
-    // A queued message is not in the conversation yet, so there is nothing to go and see.
-    if (!isRunning) onSent();
+    onSent();
+  };
+  const report = async (action: Promise<ActionResult>) => {
+    const result = await action;
+    if (result !== 'ok') Alert.alert(strings.errors[result]);
   };
 
+  if (isReadOnly) return <Text style={[styles.readOnly, { color: theme.muted, borderColor: theme.border }]}>{strings.readOnly}</Text>;
   return (
     <View style={[styles.container, { borderColor: theme.border, backgroundColor: theme.background }]}>
       {session.queue.length > 0 && (
-        <Text style={[styles.hint, { color: theme.muted }]}>排队 {session.queue.length} 条，这次回答结束后发出</Text>
+        <View style={styles.queue}>
+          <View style={styles.queueText}>
+            <Text style={[styles.hint, { color: session.held ? theme.danger : theme.muted }]}>
+              {session.held ? strings.held(session.queue.length) : strings.queued(session.queue.length)}
+            </Text>
+            <Text numberOfLines={1} style={[styles.hint, { color: theme.muted }]}>
+              {session.queue[0]?.text}
+            </Text>
+          </View>
+          {session.held && (
+            <Button
+              kind="outline"
+              label={strings.sendNext}
+              disabled={!isOnline}
+              onPress={() => void report(computer.sendNextQueued(session.key))}
+            />
+          )}
+        </View>
       )}
-      {session.quotes.map((quote, index) => (
+      {quotes.map((quote, index) => (
         <View key={index} style={[styles.quote, { borderColor: theme.accent, backgroundColor: theme.card }]}>
           <Text numberOfLines={2} style={[styles.quoteText, { color: theme.muted }]}>
             {quote}
           </Text>
-          <Button label="✕" accessibilityLabel="移除引用" onPress={() => chatStore.removeQuote(session.id, index)} />
+          <Button
+            label="✕"
+            accessibilityLabel={strings.removeQuote}
+            onPress={() => onQuotesChange(quotes.filter((_, other) => other !== index))}
+          />
         </View>
       ))}
-      <View style={[styles.box, { borderColor: focused ? theme.accent : theme.border, backgroundColor: theme.card }]}>
+      <View style={[styles.box, { borderColor: isFocused ? theme.accent : theme.border, backgroundColor: theme.card }]}>
         <TextInput
           ref={input}
-          accessibilityLabel="消息"
+          accessibilityLabel={strings.messageLabel}
           defaultValue={initialDraft}
           multiline
-          placeholder="继续提问…"
+          placeholder={strings.placeholder}
           placeholderTextColor={theme.muted}
           selectionColor={theme.accent}
           submitBehavior={submitBehaviorFor(keyboard.mode)}
-          onBlur={() => setFocused(false)}
-          onChangeText={changeDraft}
-          onFocus={() => setFocused(true)}
-          onSubmitEditing={Platform.OS === 'web' ? undefined : send}
-          onKeyPress={
-            Platform.OS === 'web'
-              ? (event) => {
-                  const action = webKeyAction(event.nativeEvent as unknown as WebKey, matchMedia('(hover: none)').matches);
-                  if (!action) return;
-                  event.preventDefault();
-                  if (action === 'send') send();
-                  else chatStore.stop(session.id);
-                }
-              : undefined
-          }
-          style={[styles.input, webInputStyle, { color: theme.text }]}
+          onBlur={() => setIsFocused(false)}
+          onChangeText={(text) => {
+            computer.setDraft(session.key, { text });
+            setHasText(text.trim() !== '');
+          }}
+          onFocus={() => setIsFocused(true)}
+          onSubmitEditing={() => send('queue')}
+          style={[styles.input, { color: theme.text }]}
         />
-        {isRunning && <Button kind="danger" label="停止" onPress={() => chatStore.stop(session.id)} />}
-        {(!isRunning || canSend) && <Button kind="filled" label={isRunning ? '排队' : '发送'} disabled={!canSend} onPress={send} />}
+        {isBusy && (
+          <Button
+            kind="danger"
+            label={strings.stop}
+            disabled={!isOnline}
+            onPress={() => void report(computer.stopTurn(session.key))}
+          />
+        )}
+        {isBusy && canSend && session.canSteer && <Button kind="outline" label={strings.steer} onPress={() => send('now')} />}
+        {(!isBusy || canSend) && (
+          <Button kind="filled" label={isBusy ? strings.enqueue : strings.send} disabled={!canSend} onPress={() => send('queue')} />
+        )}
       </View>
-      {Platform.OS !== 'web' && focused && (
-        <Pressable accessibilityRole="button" onPress={keyboard.cycle}>
+      {isFocused && keyboard.isExternal && (
+        <Pressable accessibilityRole="button" onPress={keyboard.toggle}>
           <Text style={[styles.hint, { color: theme.muted }]}>
-            {keyboard.mode === 'hardware' ? '外接键盘：回车发送' : '屏幕键盘：回车换行'}
-            {keyboard.isManual ? '（手动）' : '（自动）'} · 点这里切换
+            {keyboard.mode === 'hardware' ? strings.returnSends : strings.returnBreaks} · {strings.switchReturn}
           </Text>
         </Pressable>
       )}
@@ -90,14 +129,14 @@ export function Composer({ session, onSent }: { session: Session; onSent: () => 
   );
 }
 
-// react-native-web renders a <textarea>, which only grows with its text through this CSS property.
-const webInputStyle = (Platform.OS === 'web' ? { fieldSizing: 'content', outlineStyle: 'none' } : null) as TextStyle | null;
-
 const styles = StyleSheet.create({
   container: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
+  readOnly: { borderTopWidth: StyleSheet.hairlineWidth, padding: 14, fontSize: 14, textAlign: 'center' },
+  queue: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  queueText: { flex: 1 },
   box: { flexDirection: 'row', alignItems: 'flex-end', borderWidth: 1, borderRadius: 14, padding: 6, gap: 4 },
-  input: { flex: 1, minHeight: 32, maxHeight: 180, paddingHorizontal: 8, paddingVertical: 5, fontSize: 16, lineHeight: 22 },
-  hint: { fontSize: 12, paddingHorizontal: 4 },
+  input: { flex: 1, minHeight: 36, maxHeight: 180, paddingHorizontal: 8, paddingVertical: 7, fontSize: 16, lineHeight: 22 },
+  hint: { fontSize: 12, lineHeight: 17, paddingHorizontal: 4 },
   quote: { flexDirection: 'row', alignItems: 'center', borderLeftWidth: 3, borderRadius: 6, paddingLeft: 10 },
   quoteText: { flex: 1, fontSize: 13, lineHeight: 18, paddingVertical: 4 },
 });

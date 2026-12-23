@@ -18,6 +18,11 @@ export type ConversationView = {
   isLoadingOlder: boolean;
 };
 
+/** What was typed but not sent. Quotes are kept apart from the text, so adding one never moves the cursor. */
+export type Draft = { text: string; quotes: readonly string[] };
+
+const EMPTY_DRAFT: Draft = { text: '', quotes: [] };
+
 export type ComputerState = {
   status: LinkStatus;
   name: string;
@@ -70,7 +75,7 @@ export class Computer {
   private readonly listeners = new Set<() => void>();
   private epoch = '';
   private openSessions = new Set<string>();
-  private drafts = new Map<string, string>();
+  private drafts = new Map<string, Draft>();
   private actions = new Map<string, PendingAction>();
   private saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private isFlushing = false;
@@ -113,7 +118,7 @@ export class Computer {
       this.update({ access, name, sessions });
     }
     if (outbox) this.update({ outbox: (outbox as OutgoingMessage[]).filter((message) => message.state !== 'delivered') });
-    if (drafts) this.drafts = new Map(Object.entries(drafts as Record<string, string>));
+    if (drafts) this.drafts = new Map(Object.entries(drafts as Record<string, Draft>));
   }
 
   start(channel?: Channel): void {
@@ -185,10 +190,11 @@ export class Computer {
 
   // --- Messages
 
-  getDraft = (key: string): string => this.drafts.get(key) ?? '';
+  getDraft = (key: string): Draft => this.drafts.get(key) ?? EMPTY_DRAFT;
 
-  setDraft(key: string, text: string): void {
-    if (text) this.drafts.set(key, text);
+  setDraft(key: string, change: Partial<Draft>): void {
+    const draft = { ...this.getDraft(key), ...change };
+    if (draft.text || draft.quotes.length > 0) this.drafts.set(key, draft);
     else this.drafts.delete(key);
     this.saveSoon('drafts');
   }

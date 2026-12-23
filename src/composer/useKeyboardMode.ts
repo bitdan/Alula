@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, Platform } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { detectKeyboardMode, type KeyboardMode } from './keyPolicy';
 
 /** The on-screen keyboard needs this long to appear; until then its Return key must stay a new line. */
 const SETTLE_MS = 700;
 
-export type KeyboardModeState = { mode: KeyboardMode; isManual: boolean; cycle: () => void };
+/** `isExternal` stays true after switching by hand, so the way back stays visible. */
+export type KeyboardModeState = { mode: KeyboardMode; isExternal: boolean; toggle: () => void };
 
 /**
  * React Native cannot say which keyboard a key came from. A focused field without a full on-screen
- * keyboard is taken to mean an external one. A small floating keyboard fools this, so the reader
+ * keyboard is taken to mean an external one. A small floating keyboard fools this, so the user
  * can also set the mode by hand.
  */
 export function useKeyboardMode(focused: boolean): KeyboardModeState {
@@ -18,8 +19,7 @@ export function useKeyboardMode(focused: boolean): KeyboardModeState {
   const [manual, setManual] = useState<KeyboardMode | null>(null);
 
   useEffect(() => {
-    // Browsers report modifier keys, see webKeyAction.
-    if (!focused || Platform.OS === 'web') return;
+    if (!focused) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = () => {
       clearTimeout(timer);
@@ -40,6 +40,7 @@ export function useKeyboardMode(focused: boolean): KeyboardModeState {
     };
   }, [focused]);
 
-  const cycle = () => setManual((current) => (current === null ? 'hardware' : current === 'hardware' ? 'soft' : null));
-  return { mode: manual ?? detected, isManual: manual !== null, cycle };
+  const isExternal = detected === 'hardware';
+  const mode = isExternal ? (manual ?? detected) : detected;
+  return { mode, isExternal, toggle: () => setManual(mode === 'hardware' ? 'soft' : 'hardware') };
 }
