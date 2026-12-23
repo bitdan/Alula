@@ -5,13 +5,14 @@ import type { OutgoingMessage } from '../sync/outbox';
 export type Row =
   | { type: 'entry'; id: string; entry: Entry; isLive: boolean }
   | { type: 'outgoing'; id: string; message: OutgoingMessage }
-  | { type: 'card'; id: string; card: Card };
+  | { type: 'card'; id: string; card: Card }
+  | { type: 'working'; id: string; since: number | null };
 
 /** The conversation, then what this device is still sending, then what waits for the user. */
 export function buildRows(
   entries: readonly Entry[],
   outgoing: readonly OutgoingMessage[],
-  session: Pick<LocalSession, 'state' | 'cards'> | undefined,
+  session: Pick<LocalSession, 'state' | 'cards' | 'since'> | undefined,
 ): Row[] {
   // An empty note only separates. It may still carry what the turn took.
   const isShown = (entry: Entry) => entry.kind !== 'note' || entry.text !== '' || entry.took !== null || entry.tokens !== null;
@@ -22,6 +23,7 @@ export function buildRows(
     ...entries.filter(isShown).map((entry): Row => ({ type: 'entry', id: entry.id, entry, isLive: isLive(entry) })),
     ...outgoing.map((message): Row => ({ type: 'outgoing', id: `outgoing/${message.id}`, message })),
     ...(session?.cards ?? []).map((card): Row => ({ type: 'card', id: `card/${card.id}`, card })),
+    ...(session?.state === 'running' && session.cards.length === 0 ? [{ type: 'working', id: 'working', since: session.since } satisfies Row] : []),
   ];
 }
 

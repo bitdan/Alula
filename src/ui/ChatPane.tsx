@@ -10,6 +10,7 @@ import { nameOfMode } from './model';
 import { ModeSheet } from './ModeSheet';
 import { StatusBanner } from './StatusBanner';
 import { useTheme } from './theme';
+import { UnsentDraft } from './UnsentDraft';
 import { useComputer } from './useComputer';
 
 type ChatPaneProps = {
@@ -55,6 +56,7 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
     const result = await computer.setMuted(sessionKey, !session?.muted);
     if (result !== 'ok') Alert.alert(strings.errors[result]);
   };
+  const live = session?.isGone ? undefined : session;
   const modeLabel = session && (nameOfMode(session) ?? (session.fullAuto ? strings.fullAuto : strings.mode));
 
   return (
@@ -64,10 +66,10 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
         <Text numberOfLines={1} style={[styles.title, { color: theme.text }]}>
           {session?.title}
         </Text>
-        {session && <Button label={session.muted ? strings.unmute : strings.mute} disabled={!isOnline} onPress={() => void toggleMuted()} />}
-        {session && (
+        {live && <Button label={live.muted ? strings.unmute : strings.mute} disabled={!isOnline} onPress={() => void toggleMuted()} />}
+        {live && (
           <Button
-            kind={session.fullAuto ? 'danger' : 'outline'}
+            kind={live.fullAuto ? 'danger' : 'outline'}
             label={modeLabel ?? ''}
             accessibilityLabel={`${strings.mode}: ${modeLabel}`}
             onPress={() => setIsModeOpen(true)}
@@ -76,10 +78,9 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
       </View>
       <StatusBanner computer={computer} />
       <Conversation computer={computer} sessionKey={sessionKey} session={session} onQuote={addQuote} />
-      {session && (
-        <Composer computer={computer} session={session} quotes={quotes} onQuotesChange={changeQuotes} />
-      )}
-      {session && isModeOpen && <ModeSheet computer={computer} session={session} onClose={() => setIsModeOpen(false)} />}
+      {live && <Composer computer={computer} session={live} quotes={quotes} onQuotesChange={changeQuotes} />}
+      {session?.isGone && <UnsentDraft computer={computer} sessionKey={sessionKey} />}
+      {live && isModeOpen && <ModeSheet computer={computer} session={live} onClose={() => setIsModeOpen(false)} />}
     </View>
   );
 }

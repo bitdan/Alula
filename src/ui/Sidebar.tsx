@@ -102,10 +102,10 @@ function SessionRow({ session, isSelected, onPress }: { session: LocalSession; i
       </Text>
       <View style={styles.meta}>
         <Text numberOfLines={1} style={[styles.small, styles.fill, { color: theme.muted }]}>
-          {[session.agent, session.folder, session.branch, session.muted ? strings.muted : ''].filter(Boolean).join(' · ')}
+          {[strings.agents[session.agent] ?? session.agent, session.folder, session.branch, session.muted ? strings.muted : ''].filter(Boolean).join(' · ')}
         </Text>
         {session.fullAuto && <Text style={[styles.badge, { color: theme.danger, borderColor: theme.danger }]}>{strings.fullAuto}</Text>}
-        <Text style={[styles.small, session.state === 'asking' && styles.strong, { color: stateColor }]}>{strings.states[session.state]}</Text>
+        <Text style={[styles.small, session.state === 'asking' && styles.strong, { color: stateColor }]}>{session.isGone ? strings.gone : strings.states[session.state]}</Text>
       </View>
     </Pressable>
   );

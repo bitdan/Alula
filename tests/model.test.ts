@@ -26,6 +26,8 @@ describe('lists', () => {
     const rows = buildRows(entries, [], session({ id: 's', state: 'running', cards: [{ id: 'c', kind: 'new' }] }));
     expect(rows.map((row) => row.type === 'entry' && row.isLive)).toEqual([false, true, false]);
     expect(rows.at(-1)).toMatchObject({ type: 'card', card: { kind: 'computer' } });
+    const working = buildRows(entries, [], session({ id: 's', state: 'running', since: 5 }));
+    expect(working.at(-1)).toEqual({ type: 'working', id: 'working', since: 5 });
     expect(buildRows(entries, [], session({ id: 's', state: 'done' })).some((row) => row.type === 'entry' && row.isLive)).toBe(false);
   });
 });

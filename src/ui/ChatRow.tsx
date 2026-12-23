@@ -88,7 +88,7 @@ function ToolEntry({ sessionKey, entry, tool, onShowAll }: ToolEntryProps) {
         style={styles.toolHeader}
       >
         <Text style={{ color: theme.muted }}>{isExpanded ? '▾' : '▸'}</Text>
-        <Text numberOfLines={isExpanded ? undefined : 1} style={[styles.toolTitle, { color: theme.text }]}>
+        <Text ellipsizeMode="middle" numberOfLines={isExpanded ? undefined : 1} style={[styles.toolTitle, { color: theme.text }]}>
           {title}
         </Text>
         <Text numberOfLines={1} style={[styles.toolState, { color: stateColor }]}>
@@ -141,10 +141,10 @@ function TurnSummary({ entry }: { entry: Entry }) {
   return <Text style={[styles.small, styles.summary, { color: theme.muted }]}>{parts.filter(Boolean).join(' · ')}</Text>;
 }
 
-type OutgoingRowProps = { message: OutgoingMessage; onRetry: (id: string) => void; onDiscard: (id: string) => void };
+type OutgoingRowProps = { message: OutgoingMessage; canSend: boolean; onRetry: (id: string) => void; onDiscard: (id: string) => void };
 
 /** A message of this device that the conversation does not show yet. */
-export function OutgoingRow({ message, onRetry, onDiscard }: OutgoingRowProps) {
+export function OutgoingRow({ message, canSend, onRetry, onDiscard }: OutgoingRowProps) {
   const theme = useTheme();
   const strings = useStrings();
   const needsUser = message.state === 'failed' || message.state === 'unsure';
@@ -153,7 +153,7 @@ export function OutgoingRow({ message, onRetry, onDiscard }: OutgoingRowProps) {
     <View style={styles.outgoing}>
       <Bubble text={message.text} />
       <Text accessibilityLiveRegion="polite" style={[styles.small, { color: needsUser ? theme.danger : theme.muted }]}>
-        {strings.messageStates[message.state]}
+        {message.state === 'waiting' && !canSend ? strings.sentOnceOnline : strings.messageStates[message.state]}
         {why && ` · ${why}`}
       </Text>
       {needsUser && (

@@ -185,6 +185,15 @@ export class FakeComputer {
     this.broadcast({ t: 'event', event: 'sessions', data: { changed: [], removed: [id] } });
   }
 
+  /** Opened on the computer out of its history: the same record under a new id, in one event. */
+  renumberSession(session: FakeSession, id: string): void {
+    const removed = [session.id];
+    Object.assign(session, { id, gen: this.nextId('g') });
+    for (const connection of this.connections) {
+      if (connection.hasGreeted) connection.send({ t: 'event', event: 'sessions', data: { changed: [this.describe(session, connection)], removed } });
+    }
+  }
+
   addEntry(session: FakeSession, entry: Partial<FakeEntry> & { kind: string }): FakeEntry {
     const at = (session.entries.at(-1)?.at ?? -1) + 1;
     const complete = { text: '', ...entry, id: `e${at}`, at, rev: ++session.rev };

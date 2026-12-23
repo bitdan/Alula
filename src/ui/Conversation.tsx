@@ -15,6 +15,7 @@ import { anchors } from './kept';
 import { buildRows, splitIntoChunks, type Row } from './model';
 import { Sheet } from './Sheet';
 import { useTheme } from './theme';
+import { WorkingRow } from './WorkingRow';
 import { useComputer } from './useComputer';
 
 type ConversationProps = {
@@ -26,12 +27,14 @@ type ConversationProps = {
 
 /** Shows a placeholder until there is something to show, so the list can start in the right place. */
 export function Conversation(props: ConversationProps) {
-  const { computer, sessionKey } = props;
+  const { computer, sessionKey, session } = props;
   const theme = useTheme();
   const strings = useStrings();
   const view = useComputer(computer, (state) => state.conversations.get(sessionKey));
   const isOnline = useComputer(computer, (state) => state.status === 'online');
-  if (view?.conversation) {
+  // A session out of the history is empty until its agent has read it back.
+  const isReadingBack = isOnline && view?.conversation?.entries.length === 0 && session?.state === 'idle' && session.record !== null;
+  if (view?.conversation && !isReadingBack) {
     return <EntryList {...props} entries={view.conversation.entries} more={view.conversation.more} isLoadingOlder={view.isLoadingOlder} />;
   }
   return (
@@ -50,6 +53,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
   const strings = useStrings();
   const list = useRef<LegendListRef>(null);
   const outbox = useComputer(computer, (state) => state.outbox);
+  const isOnline = useComputer(computer, (state) => state.status === 'online');
   const rows = useMemo(
     () => buildRows(entries, outbox.filter((message) => message.sessionKey === sessionKey), session),
     [entries, outbox, session, sessionKey],
@@ -119,14 +123,16 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
         {item.type === 'outgoing' && (
           <OutgoingRow
             message={item.message}
+            canSend={isOnline}
             onRetry={(id) => computer.retryMessage(id)}
             onDiscard={(id) => computer.discardMessage(id)}
           />
         )}
+        {item.type === 'working' && <WorkingRow since={item.since} />}
         {item.type === 'card' && <CardView key={item.id} computer={computer} sessionKey={sessionKey} card={item.card} />}
       </View>
     ),
-    [computer, quote, sessionKey, showAll, strings],
+    [computer, isOnline, quote, sessionKey, showAll, strings],
   );
   const loadOlder = () => void computer.loadOlder(sessionKey);
   const pill = [styles.pill, { backgroundColor: theme.background, borderColor: theme.border }];

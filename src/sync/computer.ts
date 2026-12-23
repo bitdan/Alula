@@ -9,7 +9,11 @@ import { applyOlder, applyOpened, applyUpdate, trimConversation, type Conversati
 import { afterReconnect, changeMessage, withoutConfirmed, type OutgoingMessage } from './outbox';
 
 /** `key` stays the same when the computer restarts and gives the session a new `id`. */
-export type LocalSession = Session & { key: string };
+export type LocalSession = Session & {
+  key: string;
+  /** No longer on the computer. Listed only while something typed here was not sent. */
+  isGone?: true;
+};
 
 export type ConversationView = {
   conversation: Conversation | null;
@@ -162,6 +166,7 @@ export class Computer {
     const session = this.session(key);
     if (this.isOnline() && session) this.link.request('session.close', { session: session.id }).catch(() => undefined);
     if (this.view(key).state !== 'missing') this.changeView(key, { state: 'cached', isLoadingOlder: false });
+    this.dropEmptyGone();
   }
 
   async loadOlder(key: string): Promise<void> {
@@ -226,6 +231,7 @@ export class Computer {
   discardMessage(id: string): void {
     this.update({ outbox: this.state.outbox.filter((message) => message.id !== id) });
     this.saveNow('outbox');
+    this.dropEmptyGone();
   }
 
   // --- Actions. Not kept while offline: a stop or an approval is meant for now, not for later.
@@ -258,7 +264,7 @@ export class Computer {
   }
 
   private session(key: string): LocalSession | undefined {
-    return this.state.sessions.find((session) => session.key === key);
+    return this.state.sessions.find((session) => session.key === key && !session.isGone);
   }
 
   private view(key: string): ConversationView {
@@ -283,25 +289,26 @@ export class Computer {
     const previous = this.state.sessions;
     const sessions = hello.sessions.map((session): LocalSession => {
       const known = previous.find((candidate) =>
-        isSameRun && candidate.id === session.id ? true : session.record !== null && candidate.record === session.record,
+        isSameRun && !candidate.isGone && candidate.id === session.id ? true : isSameRecord(candidate, session),
       );
       return { ...session, key: known?.key ?? newKey(session, hello.epoch) };
     });
     this.epoch = hello.epoch;
     const conversations = new Map(this.state.conversations);
     conversations.forEach((view, key) => conversations.set(key, { ...view, state: 'cached', isLoadingOlder: false }));
+    const kept = new Set(sessions.map((session) => session.key));
+    const left = previous.filter((session) => !kept.has(session.key));
     // Online first: opening and sending below depend on it.
     this.update({
       status: 'online',
       access: hello.access,
       name: hello.computer.name || this.state.name,
-      sessions,
+      sessions: [...sessions, ...this.withUnsent(left)],
       conversations,
       answeredCards: new Set(),
       outbox: afterReconnect(this.state.outbox, hello.epoch, Date.now()),
     });
-    const kept = new Set(sessions.map((session) => session.key));
-    this.forget(previous.filter((session) => !kept.has(session.key)).map((session) => session.key));
+    this.forget(left);
     this.confirmQueued(sessions);
     this.saveNow('computer');
     this.saveNow('outbox');
@@ -316,7 +323,7 @@ export class Computer {
         this.sessionsChanged(message.changed, message.removed);
         break;
       case 'entries': {
-        const key = this.state.sessions.find((session) => session.id === message.session)?.key;
+        const key = this.state.sessions.find((session) => session.id === message.session && !session.isGone)?.key;
         if (!key || !this.openSessions.has(key)) break;
         const next = applyUpdate(this.view(key).conversation, message.update);
         if (next) this.conversationChanged(key, next, message.update.entries);
@@ -332,11 +339,19 @@ export class Computer {
 
   private sessionsChanged(changed: readonly Session[], removed: readonly string[]): void {
     const incoming = new Map(changed.map((session) => [session.id, session]));
-    const removedKeys: string[] = [];
+    const left: LocalSession[] = [];
+    const renumbered: string[] = [];
     const sessions = this.state.sessions.flatMap((session): LocalSession[] => {
-      if (removed.includes(session.id)) {
-        removedKeys.push(session.key);
-        return [];
+      if (session.isGone || removed.includes(session.id)) {
+        // Opened on the computer, a session out of its history comes back under another id.
+        const same = [...incoming.values()].find((candidate) => isSameRecord(session, candidate));
+        if (!same) {
+          left.push(session);
+          return [];
+        }
+        incoming.delete(same.id);
+        renumbered.push(session.key);
+        return [{ ...same, key: session.key }];
       }
       const next = incoming.get(session.id);
       incoming.delete(session.id);
@@ -345,13 +360,37 @@ export class Computer {
     for (const session of incoming.values()) sessions.push({ ...session, key: newKey(session, this.epoch) });
     const cards = new Set(sessions.flatMap((session) => session.cards.map((card) => card.id)));
     const answeredCards = new Set([...this.state.answeredCards].filter((card) => cards.has(card)));
-    this.update({ sessions, answeredCards });
+    this.update({ sessions: [...sessions, ...this.withUnsent(left)], answeredCards });
     this.confirmQueued(sessions);
-    this.forget(removedKeys);
+    this.forget(left);
+    for (const key of renumbered) if (this.openSessions.has(key)) void this.requestOpen(key);
     this.saveSoon('computer');
   }
 
-  private forget(keys: readonly string[]): void {
+  private hasUnsent(key: string): boolean {
+    return this.drafts.has(key) || this.state.outbox.some((message) => message.sessionKey === key && message.state !== 'delivered');
+  }
+
+  /** What stays listed of sessions that left the computer: the ones with something unsent. */
+  private withUnsent(left: readonly LocalSession[]): LocalSession[] {
+    return left
+      .filter((session) => this.hasUnsent(session.key))
+      .map((session) => ({ ...session, isGone: true, state: 'idle', since: null, cards: [], queue: [], held: false }));
+  }
+
+  private dropEmptyGone(): void {
+    const empty = this.state.sessions.filter(
+      (session) => session.isGone && !this.hasUnsent(session.key) && !this.openSessions.has(session.key),
+    );
+    if (empty.length === 0) return;
+    this.update({ sessions: this.state.sessions.filter((session) => !empty.includes(session)) });
+    this.forget(empty);
+    this.saveSoon('computer');
+  }
+
+  /** Deletes the local copy of sessions that left the computer, except where something is unsent. */
+  private forget(left: readonly LocalSession[]): void {
+    const keys = left.map((session) => session.key).filter((key) => !this.hasUnsent(key));
     if (keys.length === 0) return;
     const conversations = new Map(this.state.conversations);
     for (const key of keys) {
@@ -534,6 +573,10 @@ const CONVERSATION_PREFIX = 'conversation/';
 
 function conversationName(key: string): string {
   return CONVERSATION_PREFIX + key;
+}
+
+function isSameRecord(a: Session, b: Session): boolean {
+  return a.record !== null && a.record === b.record;
 }
 
 function newKey(session: Session, epoch: string): string {

@@ -452,6 +452,61 @@ describe('sessions and actions', () => {
     expect(texts()).toEqual(['问题', '重启后']);
   });
 
+  it('keeps a session whose id changes because it was opened on the computer', async () => {
+    const { computer, state, session, texts, KEY } = await connected();
+    computer.setDraft(KEY, { text: '写到一半' });
+    fake.renumberSession(session, 's9');
+    fake.addEntry(session, { kind: 'agent', text: '续上以后' });
+    await pass();
+    expect(state().sessions.map(({ key, id }) => [key, id])).toEqual([[KEY, 's9']]);
+    expect(computer.getDraft(KEY).text).toBe('写到一半');
+    expect(texts()).toEqual(['问题', '续上以后']);
+    computer.sendMessage(KEY, '接着问');
+    await pass();
+    expect(session.entries.at(-1)?.text).toBe('接着问');
+  });
+
+  it('keeps a session that left the computer while something in it is unsent', async () => {
+    const { computer, state, storage, session, KEY } = await connected();
+    computer.setDraft(KEY, { text: '还没发' });
+    fake.sessions = [];
+    fake.restart();
+    await pass(3000);
+    expect(state().sessions).toMatchObject([{ key: KEY, isGone: true }]);
+    expect(computer.getDraft(KEY).text).toBe('还没发');
+    computer.sendMessage(KEY, '发不出去');
+    await pass(2000);
+    expect(state().outbox).toMatchObject([{ state: 'failed', failure: 'session_gone' }]);
+    computer.closeSession(KEY);
+    computer.stop();
+
+    const { computer: reopened } = createApp(network, fake, storage);
+    await reopened.restore();
+    reopened.start();
+    await pass(1000);
+    expect(reopened.getState().sessions).toMatchObject([{ key: KEY, isGone: true }]);
+    // Back in the list, for example taken out of the archive.
+    fake.addSession({ ...session, id: 's7' });
+    await pass();
+    expect(reopened.getState().sessions).toHaveLength(1);
+    expect(reopened.getState().sessions[0]).toMatchObject({ key: KEY, id: 's7' });
+    expect(reopened.getState().sessions[0]?.isGone).toBeUndefined();
+  });
+
+  it('drops a session that left the computer once nothing in it is unsent', async () => {
+    const { computer, state, storage, KEY } = await connected();
+    computer.setDraft(KEY, { text: '不要了' });
+    await pass(2000);
+    fake.removeSession('s1');
+    await pass();
+    expect(state().sessions).toMatchObject([{ isGone: true }]);
+    computer.setDraft(KEY, { text: '' });
+    computer.closeSession(KEY);
+    await pass(2000);
+    expect(state().sessions).toEqual([]);
+    expect(storage.blobs.files.has(`conversation/${KEY}`)).toBe(false);
+  });
+
   it.each([true, false])('deletes everything when revoked (goodbye said: %s)', async (sayGoodbye) => {
     const { computer, state, storage, revokedTimes, KEY } = await connected();
     computer.setDraft(KEY, { text: '草稿' });

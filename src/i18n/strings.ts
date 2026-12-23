@@ -15,7 +15,7 @@ const zh = {
   delete: '删除',
 
   pairTitle: '连接电脑',
-  pairIntro: '在电脑上打开 Alula 的设置，找到「远程控制」，显示配对二维码。',
+  pairIntro: '在电脑上打开 Alula 的设置，在「Agent → 手机远程」里显示二维码。',
   scan: '扫码',
   paste: '粘贴配对链接',
   pasteHint: 'alula://pair?…',
@@ -49,7 +49,7 @@ const zh = {
     no_network: '这台设备没有网络',
     unreachable: '连不上电脑，可能关机、休眠或不在同一个网络',
     quit: '电脑上的 Alula 已退出',
-    disabled: '电脑上关掉了远程控制',
+    disabled: '电脑上关掉了手机远程',
     replaced: '这台设备在别处连上了，这边已断开',
     revoked: '电脑已经移除这台设备',
     update_app: '需要更新 App 才能连接',
@@ -60,6 +60,12 @@ const zh = {
   noSessions: '电脑上还没有会话',
   chooseSession: '选一段会话',
   states: { asking: '等你处理', failed: '出错', preparing: '准备中', running: '回答中', done: '答完了', idle: '' },
+  gone: '已不在电脑上',
+  goneHint: '这段会话已经不在电脑上了，不能再发送。没发出的内容还在这里。',
+  copyDraft: '复制草稿',
+  deleteDraft: '删除草稿',
+  agents: { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' } as Partial<Record<string, string>>,
+  working: '正在回答…',
   fullAuto: '全自动',
   muted: '已静音',
   mute: '静音',
@@ -91,6 +97,7 @@ const zh = {
     OutgoingMessage['state'],
     string
   >,
+  sentOnceOnline: '连上电脑后发送',
   unsureHint: '发出后电脑重启了，不确定有没有收到。',
   resend: '重发',
 
@@ -181,7 +188,7 @@ const en: Strings = {
   delete: 'Delete',
 
   pairTitle: 'Connect a computer',
-  pairIntro: 'In Alula on your computer, open Settings, go to Remote control and show the pairing code.',
+  pairIntro: 'In Alula on your computer, open Settings and show the code under Agent → Phone Remote.',
   scan: 'Scan code',
   paste: 'Paste pairing link',
   pasteHint: 'alula://pair?…',
@@ -226,6 +233,12 @@ const en: Strings = {
   noSessions: 'No sessions on the computer yet',
   chooseSession: 'Choose a session',
   states: { asking: 'Needs you', failed: 'Failed', preparing: 'Preparing', running: 'Working', done: 'Done', idle: '' },
+  gone: 'No longer on the computer',
+  goneHint: 'This session is no longer on the computer, so nothing more can be sent. What was not sent is still here.',
+  copyDraft: 'Copy draft',
+  deleteDraft: 'Delete draft',
+  agents: { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' },
+  working: 'Working…',
   fullAuto: 'Full auto',
   muted: 'Muted',
   mute: 'Mute',
@@ -254,6 +267,7 @@ const en: Strings = {
   toolStates: { running: 'Running', ok: 'Done', failed: 'Failed' },
 
   messageStates: { waiting: 'Sending…', sent: 'Sending…', delivered: 'Delivered', failed: 'Not sent', unsure: 'May not have arrived' },
+  sentOnceOnline: 'Will be sent once connected',
   unsureHint: 'The computer restarted after this was sent, so it is not clear whether it arrived.',
   resend: 'Send again',
 
