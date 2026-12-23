@@ -68,8 +68,31 @@ fn web_pages_and_other_paths_are_refused() {
     let mut page = upgrade(desk.port, "/v1");
     page.headers_mut().insert("origin", "null".parse().unwrap());
     assert!(dial(desk.port, page).is_none());
+    // 域名解析到这台电脑的网页：两个头相同，但不是 IP。
+    let name = format!("evil.example:{}", desk.port);
+    let mut page = upgrade(desk.port, "/v1");
+    page.headers_mut().insert("host", name.parse().unwrap());
+    let origin = format!("http://{name}").parse().unwrap();
+    page.headers_mut().insert("origin", origin);
+    assert!(dial(desk.port, page).is_none());
     assert!(dial(desk.port, upgrade(desk.port, "/v2")).is_none());
     assert!(dial(desk.port, upgrade(desk.port, "/v1")).is_some());
+}
+
+#[test]
+fn android_apps_send_the_address_they_dial_as_the_origin() {
+    let desk = Desk::new();
+    let own: tungstenite::http::HeaderValue =
+        format!("http://127.0.0.1:{}", desk.port).parse().unwrap();
+    let mut app = upgrade(desk.port, "/v1");
+    app.headers_mut().insert("origin", own.clone());
+    assert!(dial(desk.port, app).is_some());
+    // 多带一个就说不清是谁了。
+    let mut page = upgrade(desk.port, "/v1");
+    page.headers_mut().insert("origin", own);
+    let other = "http://evil.example".parse().unwrap();
+    page.headers_mut().append("origin", other);
+    assert!(dial(desk.port, page).is_none());
 }
 
 #[test]

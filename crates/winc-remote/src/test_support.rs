@@ -37,7 +37,7 @@ pub struct Closed;
 pub(crate) fn upgrade(port: u16, path: &str) -> Request {
     Request::builder()
         .uri(format!("ws://127.0.0.1:{port}{path}"))
-        .header("host", "127.0.0.1")
+        .header("host", format!("127.0.0.1:{port}"))
         .header("connection", "Upgrade")
         .header("upgrade", "websocket")
         .header("sec-websocket-version", "13")

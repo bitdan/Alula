@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
-use std::net::Shutdown;
+use std::net::{Shutdown, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -112,6 +112,28 @@ pub(crate) fn run(hub: &Hub, stream: TcpStream, line: &Arc<Line>, poll: Poll, id
     });
 }
 
+/// 升级请求的 `Origin` 能不能接受：没有，或者就是所连的地址。
+///
+/// 浏览器一定会带 `Origin`，网页改不掉。React Native 在安卓上也会自动带上，内容是所连的地址，App 去不掉，
+/// 所以和 `Host` 相同的要放行。同时要求 `Host` 是 IP：网页可以让自己的域名解析到这台电脑，那时两个头
+/// 也相同；而用 IP 打开的网页只能是这个服务自己的，它不提供网页。
+fn origin_allowed(request: &Request) -> bool {
+    let only = |name| {
+        let mut values = request.headers().get_all(name).iter();
+        values.next().filter(|_| values.next().is_none())
+    };
+    if !request.headers().contains_key("origin") {
+        return true;
+    }
+    let (Some(origin), Some(host)) = (only("origin"), only("host")) else {
+        return false;
+    };
+    let (Ok(origin), Ok(host)) = (origin.to_str(), host.to_str()) else {
+        return false;
+    };
+    origin.strip_prefix("http://") == Some(host) && host.parse::<SocketAddr>().is_ok()
+}
+
 /// 升级请求能不能接受。
 fn check(request: &Request, response: Response) -> Result<Response, ErrorResponse> {
     let refuse = |status| {
@@ -119,8 +141,7 @@ fn check(request: &Request, response: Response) -> Result<Response, ErrorRespons
         *refused.status_mut() = status;
         Err(refused)
     };
-    // 浏览器一定会带 `Origin`，网页改不掉；App 不带。
-    if request.headers().contains_key("origin") {
+    if !origin_allowed(request) {
         return refuse(StatusCode::FORBIDDEN);
     }
     if request.uri().path() != PATH {
