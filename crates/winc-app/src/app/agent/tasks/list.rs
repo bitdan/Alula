@@ -75,6 +75,8 @@ pub(crate) enum Line {
     Archived(usize, bool),
     /// 当前页的名称，点整行返回会话列表。
     Back(&'static str),
+    /// 命令行页顶上的说明，放不下时折行。
+    Hint(&'static str),
     /// 没有会话时的一句话。
     Empty(&'static str),
 }
@@ -137,7 +139,7 @@ impl Line {
     /// 能点的行是哪一行；标题和说明为 `None`。
     pub(crate) fn key(&self) -> Option<LineKey> {
         Some(match self {
-            Line::Asking(_) | Line::Empty(_) => return None,
+            Line::Asking(_) | Line::Hint(_) | Line::Empty(_) => return None,
             Line::Project { key, .. } => LineKey::Project(key.clone()),
             Line::Live(live) => LineKey::Live(live.row.id),
             Line::Terminal { row, .. } => LineKey::Terminal(row.window, row.tab),
@@ -335,6 +337,7 @@ impl App {
             Page::Cli => lines.push(Line::Back(t!("agent-sessions-cli"))),
         }
         if tasks.page == Page::Cli {
+            lines.push(Line::Hint(t!("agent-sessions-cli-hint")));
             for backend in Backend::ALL {
                 let own = records.own_sessions(backend);
                 let mut rows = own.iter().filter(|r| !open(r)).peekable();
@@ -396,7 +399,7 @@ impl App {
         lines
     }
 
-    /// `backend` 自己的记录那一行；`none` 是没有这里没聊过的。
+    /// `backend` 自己的记录那一行；`none` 是没有可接入的。
     fn own_line(&self, backend: Backend, none: bool) -> Line {
         let own = self.agent.tasks.records.own(backend);
         let note = match own {

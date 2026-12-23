@@ -544,6 +544,10 @@ fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
     saved::edit(Backend::Claude, "archive", |r| r.archived = false);
     shoot_if_asked(&mut app, "agent-sessions-archive-empty");
     app.open_cli_sessions();
+    let cwd = app.agent_cwd();
+    for backend in Backend::ALL {
+        app.agent_sessions_listed(backend, &cwd, Ok(Vec::new()));
+    }
     shoot_if_asked(&mut app, "agent-sessions-cli");
     saved::use_file_for_test(None);
 }

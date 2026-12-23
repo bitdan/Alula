@@ -333,7 +333,13 @@ fn draw_footer(
 }
 
 /// 把 `text` 按 `width` 折行：优先在空格处折，没有空格（中文、长路径）时在字符处折。
-fn wrap(frame: &mut Frame<'_>, font: Font, text: &str, width: f32, out: &mut Vec<String>) {
+pub(super) fn wrap(
+    frame: &mut Frame<'_>,
+    font: Font,
+    text: &str,
+    width: f32,
+    out: &mut Vec<String>,
+) {
     for paragraph in text.split('\n') {
         let mut line = String::new();
         let mut w = 0.0;

@@ -269,6 +269,7 @@ fn cli_lists_what_the_agent_kept_itself_without_repeating() {
     super::super::saved::edit(Backend::Codex, "a", |r| r.archived = true);
     app.open_cli_sessions();
     let rows = lines(&mut app);
+    assert!(matches!(rows[..2], [Line::Back(_), Line::Hint(_)]));
     assert_eq!(
         rows.iter()
             .filter(|l| matches!(l, Line::Agent { .. }))
