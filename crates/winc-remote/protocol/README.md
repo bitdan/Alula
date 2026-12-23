@@ -80,7 +80,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | 权限 | 能做什么 |
 |---|---|
 | `read` | 看会话 |
-| `operate` | 再加上新建对话、发消息、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
+| `operate` | 再加上看电脑上有哪些文件夹、在里面新建对话、发消息、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
 | `full_auto` | 再加上切换到全自动 |
 
 撤销设备时，电脑立刻断开它，并把由它开启、还在全自动的会话切回各自的默认模式。已经选着那个全自动模式、它又
@@ -149,6 +149,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | `session.options` | | `read` | `session` | 见「选项」 |
 | `model.set` | 改 | `operate` | `session` `model`? `effort`? | |
 | `start.options` | | `operate` | | 见「选项」 |
+| `folder.list` | | `operate` | `path`? | 见下 |
 | `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.seen` | 改 | `read` | `session` | |
@@ -210,6 +211,19 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 - `missing` 为真时电脑上没装这家 Agent，不能选。
 - `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。
 
+### `folder.list`
+
+选在哪个文件夹里新建对话时，逐层列出子文件夹：
+
+```json
+{"path": "F:\\project", "parent": "F:\\",
+ "folders": [{"path": "F:\\project\\Winc", "name": "Winc"}], "more": false}
+```
+
+- 没有 `path` 时列最上面一层：主目录和各个盘，答复里也没有 `path`。有 `path` 而没有 `parent` 时，上一层就是它。
+- `path` 原样用收到过的，App 不自己拼。只有文件夹，没有文件，不含隐藏的；最多 500 个，没列全时 `more` 为真。
+- 只能看电脑本机盘上的。不在了、读不了或不是本机的回 `not_found`。电脑版本旧时回 `unknown_op`。
+
 ### `model.set`
 
 `model` 和 `effort` 至少有一个，没有的不变。只改这段会话，不改电脑上平时用的。新模型不支持原来的思考强度时换回它的
@@ -219,7 +233,8 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 新建对话并发出第一条消息，回新会话的编号；它已经在之前的 `sessions` 事件里。
 
-- `project` 只能是 `start.options` 给过的，别的回 `not_found`。
+- `project` 是 `start.options` 给过的，或者电脑本机盘上的一个文件夹（`folder.list` 列出的，或会话的 `project.path`），
+  别的回 `not_found`。
 - 没有的 `model`、`effort`、`mode` 用平时的。结果是全自动时要有 `full_auto` 权限，否则回 `forbidden`，什么都不建。
 - 由它产生的条目带着 `sent`，是这个请求的 `id`，和 `message.send` 一样。
 - 启动不了时回 `failed`，不留下空的会话。
@@ -275,7 +290,8 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 ```json
 {"id": "s7", "record": "claude:3f0c…", "title": "修登录超时", "agent": "claude",
- "folder": "Winc", "branch": "fix/login", "state": "asking",
+ "folder": "Winc", "project": {"path": "F:\\project\\Winc", "name": "Winc"},
+ "branch": "fix/login", "state": "asking",
  "since": 1798012800000, "touched": 1798012860000,
  "mode": "default", "full_auto": false,
  "modes": [{"id": "default", "name": "默认", "full_auto": false}],
@@ -289,6 +305,9 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
   `entries` 可能是空的，之后由事件送来。它的目录不在了时回 `not_found`。
 - 在电脑上打开历史记录里的会话时，它会换一个 `id`：同一个 `sessions` 事件里，`removed` 是旧的，`changed` 里有
   `record` 相同的新的。App 要当成同一段，草稿、待发消息和打开着的对话都接着用。
+- `project`：会话属于哪个项目，列表按 `path` 分组，也能用它新建对话。同一个 Git 仓库的子文件夹和工作树都算在主工作树下，
+  不在仓库里的是它自己的文件夹。仓库要查一下才知道，所以可能先是文件夹，随后由 `sessions` 事件改过来。电脑版本旧时没有，
+  App 按 `folder` 分组。
 - `state`：`asking`、`failed`、`preparing`、`running`、`done`（答完还没看）、`idle`。不认识的按 `idle`。
 - `agent`：`claude`、`codex`、`antigravity`。不认识的照原文显示。
 - `model`、`effort` 是显示用的名字，不知道时是空的；电脑版本旧时没有 `model`，App 不显示换模型和新建对话。

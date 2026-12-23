@@ -144,6 +144,7 @@ fn read_session(json: &Json) -> Session {
         title: owned(json, "title"),
         agent: owned(json, "agent"),
         folder: owned(json, "folder"),
+        project: json.get("project").map(read_project),
         branch: maybe(json, "branch"),
         state: named(json, "state", states, State::name).unwrap_or(State::Idle),
         since: number(json, "since"),
@@ -199,14 +200,25 @@ fn read_options(json: &Json) -> ModelOptions {
     }
 }
 
+fn read_project(json: &Json) -> Project {
+    Project {
+        path: owned(json, "path"),
+        name: owned(json, "name"),
+    }
+}
+
+fn read_folders(json: &Json) -> Folders {
+    Folders {
+        path: maybe(json, "path"),
+        parent: maybe(json, "parent"),
+        folders: items(json, "folders").iter().map(read_project).collect(),
+        more: flag(json, "more"),
+    }
+}
+
 fn read_start(json: &Json) -> StartOptions {
     StartOptions {
-        projects: (items(json, "projects").iter())
-            .map(|project| Project {
-                path: owned(project, "path"),
-                name: owned(project, "name"),
-            })
-            .collect(),
+        projects: items(json, "projects").iter().map(read_project).collect(),
         agents: (items(json, "agents").iter())
             .map(|agent| Agent {
                 id: owned(agent, "id"),
@@ -363,6 +375,9 @@ fn what_the_computer_writes_looks_like_the_examples() {
         }
         if data.get("agents").is_some() {
             assert_eq!(json(&read_start(data).json()), *data);
+        }
+        if data.get("folders").is_some() {
+            assert_eq!(json(&read_folders(data).json()), *data);
         }
         // 条目。
         let single = data.get("entry").into_iter();

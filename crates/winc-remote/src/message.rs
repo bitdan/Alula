@@ -238,6 +238,9 @@ pub(crate) enum Op {
         effort: Option<String>,
     },
     StartOptions,
+    Folders {
+        path: Option<String>,
+    },
     Start(Start),
     Carry {
         session: String,
@@ -369,6 +372,9 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             },
         },
         "start.options" => Op::StartOptions,
+        "folder.list" => Op::Folders {
+            path: maybe("path")?,
+        },
         "session.start" => Op::Start(Start {
             project: text("project")?,
             agent: text("agent")?,

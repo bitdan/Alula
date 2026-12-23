@@ -107,6 +107,14 @@ impl Object {
         self
     }
 
+    /// `value` 已经是 JSON。
+    pub(crate) fn maybe_raw(self, key: &str, value: Option<String>) -> Self {
+        match value {
+            Some(value) => self.raw(key, &value),
+            None => self,
+        }
+    }
+
     /// `items` 的每一项已经是 JSON。
     pub(crate) fn list<T: AsRef<str>>(
         mut self,

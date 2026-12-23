@@ -17,7 +17,7 @@ use crate::limits::*;
 use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
 use crate::mirror::{Batch, Conversation, Cursor, Mirror};
 use crate::noise::{Identity, PublicKey, random};
-use crate::options::{ModelOptions, Start, StartOptions};
+use crate::options::{Folders, ModelOptions, Start, StartOptions};
 use crate::pairing::{Pairing, PairingLink};
 use crate::session::{Published, Session};
 use crate::write::Object;
@@ -110,6 +110,11 @@ pub enum Call {
     },
     /// 新建对话时能选什么。答复 [`Reply::StartOptions`]。
     StartOptions,
+    /// 目录里有哪些子目录，用来选在哪里新建对话。答复 [`Reply::Folders`]。
+    Folders {
+        /// 哪个目录，没核对过；`None` 是最上面一层。
+        path: Option<String>,
+    },
     /// 新建对话并发出第一条消息。答复 [`Reply::Started`]。
     ///
     /// 里面的都没核对过，**权限也是**：结果是全自动时要看设备有没有 [`Access::FullAuto`]。
@@ -146,6 +151,7 @@ impl std::fmt::Debug for Call {
             Call::Options { .. } => "Options",
             Call::SetModel { .. } => "SetModel",
             Call::StartOptions => "StartOptions",
+            Call::Folders { .. } => "Folders",
             Call::Start { .. } => "Start",
             Call::Carry { .. } => "Carry",
             Call::Seen { .. } => "Seen",
@@ -170,7 +176,7 @@ impl Call {
             | Call::SetModel { session, .. }
             | Call::Carry { session, .. }
             | Call::Seen { session } => Some(session),
-            Call::StartOptions | Call::Start { .. } => None,
+            Call::StartOptions | Call::Folders { .. } | Call::Start { .. } => None,
         }
     }
 }
@@ -201,6 +207,8 @@ pub enum Reply {
     Options(ModelOptions),
     /// 新建对话时能选什么。
     StartOptions(StartOptions),
+    /// 目录里的子目录。
+    Folders(Folders),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
     Started(String),
 }
@@ -217,6 +225,7 @@ impl Reply {
             Reply::Mode(mode) => out.text("mode", mode),
             Reply::Options(options) => return options.json(),
             Reply::StartOptions(options) => return options.json(),
+            Reply::Folders(folders) => return folders.json(),
             Reply::Started(session) => out.text("session", session),
         }
         .done()
@@ -1070,6 +1079,12 @@ impl Hub {
                     return refuse(&needs(Access::Operate));
                 }
                 (Call::StartOptions, Want::Once(conn), Access::Operate)
+            }
+            Op::Folders { path } => {
+                if access < Access::Operate {
+                    return refuse(&needs(Access::Operate));
+                }
+                (Call::Folders { path }, Want::Once(conn), Access::Operate)
             }
             Op::Entry {
                 session,

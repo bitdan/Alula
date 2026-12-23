@@ -997,6 +997,34 @@ fn sessions_from_the_history_are_listed_and_opened() {
     );
 }
 
+/// 仓库里的子目录算在仓库下，查到以前先按目录。
+#[test]
+fn sessions_belong_to_their_repository() {
+    let records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let repo = tempfile::tempdir().unwrap();
+    for name in [".git", "sub"] {
+        winc_backend::fs::create_dir_all(repo.path().join(name)).unwrap();
+    }
+    winc_backend::fs::write(repo.path().join(".git/HEAD"), "ref: refs/heads/main").unwrap();
+    let mut record = records.only();
+    record.session = "inside".to_owned();
+    record.dir = repo.path().join("sub").to_string_lossy().into_owned();
+    saved::add_for_test(record);
+    let root = repo.path().to_string_lossy().into_owned();
+    let (_, mut client, hello) = desk.pair(Access::Read);
+    let path = |s: &Json| text(s.get("project").unwrap(), "path").to_owned();
+    let found = (list(&hello, "sessions").iter())
+        .find(|s| text(s, "record") == "claude:inside")
+        .unwrap();
+    assert_eq!(text(found, "folder"), "sub");
+    if path(found) != root {
+        let id = text(found, "id").to_owned();
+        desk.while_phone(|| until(&mut client, &id, |s| path(s) == root));
+    }
+}
+
 /// 窗口有焦点、刚操作过才算人在；过了两分钟，或者切走了，就算不在。
 #[test]
 fn a_device_hears_when_the_user_leaves_the_computer() {
@@ -1077,7 +1105,7 @@ fn a_phone_changes_the_model_of_one_session() {
     }
 }
 
-/// 新建对话只能在列出的文件夹里，权限要够，没启动成时什么都不留下。
+/// 新建对话只能在这台电脑的文件夹里，权限要够，没启动成时什么都不留下。
 #[test]
 fn a_phone_starts_sessions_only_where_and_how_it_may() {
     let records = Records::new();
@@ -1114,8 +1142,25 @@ fn a_phone_starts_sessions_only_where_and_how_it_may() {
 
         let outside = tempfile::tempdir().unwrap();
         let claude = r#""agent":"claude","mode":"default""#;
+        for bad in [&outside.path().join("没有"), Path::new("相对的")] {
+            let refused = client.err("session.start", &start(bad, claude));
+            assert_eq!(refused, "not_found");
+        }
+        // 没用过的文件夹也能选；测试里没有事件循环，启动不了。
         let refused = client.err("session.start", &start(outside.path(), claude));
-        assert_eq!(refused, "not_found");
+        assert_eq!(refused, "not_possible");
+
+        winc_backend::fs::create_dir_all(outside.path().join("里面")).unwrap();
+        let args = format!(r#"{{"path":{}}}"#, quoted(outside.path()));
+        let listed = client.ok("folder.list", &args);
+        let names: Vec<&str> = (list(&listed, "folders").iter())
+            .map(|f| text(f, "name"))
+            .collect();
+        assert_eq!(names, ["里面"]);
+        assert_eq!(
+            client.err("folder.list", r#"{"path":"相对的"}"#),
+            "not_found"
+        );
         for (rest, code) in [
             (r#""agent":"other","mode":"default""#, "bad_request"),
             (

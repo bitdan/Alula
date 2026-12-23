@@ -3,6 +3,7 @@
 //!
 //! 服务的线程不碰会话：它只发一个事件叫醒界面线程（[`AgentEvent::Phone`]），请求在这里取、在这里答。
 
+mod browse;
 mod start;
 
 use std::io::{self, ErrorKind};
@@ -15,6 +16,7 @@ use winc_remote::{
     Access, Call, Code, DEFAULT_PORT, Failure, Options, PairingLink, Reason, Reply, Request, Server,
 };
 use winit::event::WindowEvent;
+use winit::event_loop::EventLoopProxy;
 
 use super::{Envelope, Recipient, Winc};
 use crate::app::UserEvent;
@@ -106,21 +108,8 @@ impl Winc {
 
     /// 叫醒界面线程的办法；还没来取时不重复叫。
     fn phone_waker(&self) -> impl Fn() + Send + Sync + use<> {
-        let proxy = std::sync::Mutex::new(self.proxy.clone());
         let woken = Arc::clone(&self.shared.agents.borrow().phone.woken);
-        move || {
-            if woken.swap(true, Ordering::AcqRel) {
-                return;
-            }
-            if let Ok(proxy) = proxy.lock()
-                && let Some(proxy) = proxy.as_ref()
-            {
-                let _ = proxy.send_event(Envelope {
-                    to: Recipient::Active,
-                    event: UserEvent::Agent(AgentEvent::Phone),
-                });
-            }
-        }
+        waker(self.proxy.clone(), woken)
     }
 
     fn start_phone(&mut self, port: u16) {
@@ -236,13 +225,14 @@ impl Winc {
             .collect();
         hub.phone.shelf.refresh(live);
         let mut known = std::mem::take(&mut hub.phone.shown);
+        let mut homes = std::mem::take(&mut hub.phone.homes);
         let sessions: Vec<&Session> = (self.windows.iter())
             .map(|slot| &slot.app.agent.chat)
             .chain(hub.parked())
             .filter(|session| session.listed())
             .collect();
         let mut shown = std::collections::HashMap::with_capacity(sessions.len());
-        let views = (sessions.iter())
+        let mut views: Vec<_> = (sessions.iter())
             .map(|session| {
                 let mut view = session.phone_view(&|at| Phone::millis(base, at));
                 if let Some(old) = known.get(&session.id)
@@ -257,6 +247,11 @@ impl Winc {
             })
             .chain(hub.phone.shelf.views())
             .collect();
+        let new = homes.place(&mut views);
+        if !new.is_empty() {
+            let wake = waker(self.proxy.clone(), Arc::clone(&hub.phone.woken));
+            homes.look_up(new, wake);
+        }
         server.set_sessions(views);
         for session in sessions {
             // 没有新内容的不用比较。
@@ -265,7 +260,7 @@ impl Winc {
                 server.update(&phone_id(session.id), &Talk(session));
             }
         }
-        hub.phone.shown = shown;
+        (hub.phone.shown, hub.phone.homes) = (shown, homes);
     }
 
     /// 每次等待事件之前：到点了就把攒着的变化送出去，返回下一次要来的时刻。
@@ -304,6 +299,7 @@ impl Winc {
     pub(super) fn phone_event(&mut self) {
         (self.shared.agents.borrow().phone.woken).store(false, Ordering::Release);
         if let Some(server) = self.phone_server() {
+            self.answer_browsed(&server);
             while let Some(request) = server.try_recv() {
                 self.phone_request(&server, request);
             }
@@ -360,6 +356,9 @@ impl Winc {
             }
             return;
         }
+        if let Call::Folders { path } = call {
+            return self.phone_browse(key, path);
+        }
         let full_auto = || {
             let devices = server.devices();
             (devices.iter()).any(|d| d.id == device && d.access == Access::FullAuto)
@@ -385,7 +384,9 @@ impl Winc {
                 return Ok(Reply::Options(options));
             }
             Call::SetModel { model, effort, .. } => (Op::Model { model, effort }, None),
-            Call::Load { .. } => return Err(Failure::new(Code::Failed, "not an operation")),
+            Call::Load { .. } | Call::Folders { .. } => {
+                return Err(Failure::new(Code::Failed, "not an operation"));
+            }
             Call::Seen { .. } => {
                 self.with_phone_session(&id, Session::seen_on_phone)?;
                 return Ok(Reply::Done);
@@ -602,6 +603,27 @@ impl Winc {
     fn redraw_phone(&mut self) {
         for slot in &mut self.windows {
             slot.app.request_redraw();
+        }
+    }
+}
+
+/// 叫醒界面线程的办法，见 [`Winc::phone_waker`]。
+fn waker(
+    proxy: Option<EventLoopProxy<Envelope>>,
+    woken: Arc<AtomicBool>,
+) -> impl Fn() + Send + Sync {
+    let proxy = std::sync::Mutex::new(proxy);
+    move || {
+        if woken.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Ok(proxy) = proxy.lock()
+            && let Some(proxy) = proxy.as_ref()
+        {
+            let _ = proxy.send_event(Envelope {
+                to: Recipient::Active,
+                event: UserEvent::Agent(AgentEvent::Phone),
+            });
         }
     }
 }

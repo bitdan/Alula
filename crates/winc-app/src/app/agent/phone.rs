@@ -6,16 +6,18 @@
 //! 用 [`PhoneAction`] 交给应用一层。
 
 pub(crate) mod address;
+pub(crate) mod folders;
+pub(crate) mod homes;
 pub(crate) mod panel;
 pub(crate) mod shelf;
 pub(crate) mod store;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use winc_remote::{Access, Device, PairingLink, Server};
+use winc_remote::{Access, Device, Failure, PairingLink, Reply, RequestKey, Server};
 
 use address::NoAddress;
 
@@ -94,6 +96,9 @@ pub(crate) enum PhoneAction {
     Reset,
 }
 
+/// 要答复的请求，和读到的文件夹。
+pub(crate) type Listed = (RequestKey, Result<Reply, Failure>);
+
 /// 上次送给服务的一段会话。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Shown {
@@ -128,6 +133,10 @@ pub(crate) struct Phone {
     pub present: bool,
     /// 没有打开、只有记录的会话。
     pub shelf: shelf::Shelf,
+    /// 会话的目录属于哪个项目。
+    pub homes: homes::Homes,
+    /// 后台读好、还没答复的文件夹。
+    pub listed: Arc<Mutex<Vec<Listed>>>,
     /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
     pub base: (Instant, u64),
     /// 测试用：开着，只听回环地址，存在这个目录里。
@@ -154,6 +163,8 @@ impl Default for Phone {
             touched: None,
             present: false,
             shelf: shelf::Shelf::default(),
+            homes: homes::Homes::default(),
+            listed: Arc::default(),
             base: (Instant::now(), millis),
             #[cfg(test)]
             test: None,
