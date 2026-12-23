@@ -25,6 +25,8 @@ use crate::app::lifecycle::notice::NoticeKind;
 pub(crate) enum Op {
     /// 发一条消息：空闲时马上发，正在回答时排队，进程没在运行时先启动。
     Send(Message),
+    /// 放行停住的队伍里最前面的一条，和桌面的「发送下一条」相同；后面的仍停着，要再放行。
+    SendNext,
     /// 停下正在回答的这一轮，排着的消息先不发。
     Stop,
     /// 答复审批，包括批准 Claude 的计划。
@@ -40,11 +42,6 @@ pub(crate) enum Op {
 }
 
 impl Op {
-    /// 要先有进程：空的消息和追加不为它们启动。
-    pub(crate) fn needs_process(&self) -> bool {
-        matches!(self, Op::Send(message) if !message.steer && !message.text.trim().is_empty())
-    }
-
     /// 答复的是卡片：答完以后排着的消息可能就能发了。
     fn on_card(&self) -> bool {
         matches!(
@@ -108,7 +105,7 @@ pub(crate) enum Done {
     Steered,
     /// 消息排着队，轮到时自动发出。
     Queued,
-    /// 消息排着队，但队伍停着，要用户在桌面上放行。
+    /// 消息排着队，但队伍停着，要用户放行（[`Op::SendNext`]）。
     Held,
     /// 做完了。
     Applied,
@@ -123,6 +120,12 @@ pub(crate) enum Refused {
     NoSession,
     /// 没有在回答。
     NotBusy,
+    /// 正在回答，答完再来。
+    Busy,
+    /// 这一轮在等用户答复审批或问题，答完再来。
+    Asking,
+    /// 没有停住的消息。
+    NothingHeld,
     /// 已经处理过。
     Handled,
     /// 请求还在，但卡片换过了，要重新看过再答。
@@ -158,8 +161,9 @@ pub(crate) struct Launcher {
     worktrees: (Option<String>, Option<PathBuf>),
     /// 续上会话记录里的那段对话。窗口自己的按钮不用：打开面板时已经续过了。
     pub(super) follow_record: bool,
-    /// 会话在窗口里：选的权限模式也记成这个 Agent 平时用的。
-    in_window: bool,
+    /// 选的权限模式也记成这个 Agent 平时用的。只有窗口自己的菜单和按钮这样，按编号的只改那一段
+    /// 会话。
+    usual: bool,
     /// 现在不许启动的原因。
     pub(super) denied: Option<Refused>,
 }
@@ -223,6 +227,7 @@ impl Session {
     pub(super) fn run(&mut self, op: Op, launcher: &Launcher) -> Result<Done, Refused> {
         match op {
             Op::Send(message) => self.send_message(message, launcher),
+            Op::SendNext => self.release_next(launcher),
             Op::Stop if self.interrupt_turn() => Ok(Done::Applied),
             Op::Stop => Err(Refused::NotBusy),
             Op::Approve { card, decision } => {
@@ -251,11 +256,73 @@ impl Session {
     /// 按编号做 `op`：没有窗口接着处理，答复了卡片以后自己发出排着的消息。
     fn run_by_id(&mut self, op: Op, launcher: &Launcher) -> Result<Done, Refused> {
         let on_card = op.on_card();
+        self.keep_usual_mode(&op);
         let result = self.run(op, launcher);
         if on_card && matches!(result, Ok(_) | Err(Refused::Gone)) {
             self.send_waiting();
         }
         result
+    }
+
+    /// 批准计划、「允许并记住」会让 Agent 自己换权限模式，会话跟着变（见 `mode_changed`）。先把现在
+    /// 的模式记成这段会话自己的，不然平时用的也跟着改了。
+    fn keep_usual_mode(&mut self, op: &Op) {
+        let Op::Approve { card, decision } = op else {
+            return;
+        };
+        let changes = *decision == Decision::AllowAndRemember
+            || *decision == Decision::Allow && self.plan_waiting();
+        if changes && self.own_mode.is_none() && self.approval_card().as_ref() == Some(card) {
+            let mode = self.settings.get(&self.backend);
+            self.own_mode = mode.and_then(|s| s.mode.clone()).map(Some);
+        }
+    }
+
+    /// 排着的消息停住了，要用户放行（[`Op::SendNext`]）。
+    pub(crate) fn queue_held(&self) -> bool {
+        self.flow.held()
+    }
+
+    /// 做 `op` 要先启动进程：空的消息、追加和没有停住的消息时不启动。
+    fn needs_process(&self, op: &Op) -> bool {
+        match op {
+            Op::Send(message) => !message.steer && !message.text.trim().is_empty(),
+            Op::SendNext => self.queue_held() && !self.flow.failed,
+            _ => false,
+        }
+    }
+
+    /// 放行最前面的一条。
+    fn release_next(&mut self, launcher: &Launcher) -> Result<Done, Refused> {
+        if self.flow.released() {
+            return Err(Refused::Handled);
+        }
+        if !self.queue_held() {
+            return Err(Refused::NothingHeld);
+        }
+        if self.busy() {
+            return Err(if self.asking() {
+                Refused::Asking
+            } else {
+                Refused::Busy
+            });
+        }
+        if self.flow.failed {
+            return Err(Refused::Unavailable);
+        }
+        if self.chat.is_none() {
+            launcher.start(self, None)?;
+        }
+        self.flow.send_one();
+        // 还在打开，或者有不属于这一轮的问题没答：放行了，能发时自动发出。
+        if !self.send_waiting() {
+            return Ok(Done::Queued);
+        }
+        if self.flow.unsent {
+            Err(Refused::Lost)
+        } else {
+            Ok(Done::Sent)
+        }
     }
 
     /// 最前面的审批。
@@ -365,18 +432,18 @@ impl Session {
         Ok(Done::Applied)
     }
 
-    /// 记下权限模式并告诉 Agent。没有窗口在看的会话只改它自己，不改这个 Agent 平时用的。
+    /// 记下权限模式并告诉 Agent；改不改这个 Agent 平时用的，见 [`Launcher`] 的 `usual`。
     pub(super) fn set_mode(&mut self, mode: Option<String>, launcher: &Launcher) {
-        if launcher.in_window || mode.is_none() {
+        if launcher.usual {
             self.own_mode = None;
             self.settings.entry(self.backend).or_default().mode = mode;
         } else {
-            self.own_mode = mode;
+            self.own_mode = Some(mode);
         }
         if let Some(chat) = &self.chat {
             chat.configure(&self.settings());
         }
-        self.save_choices(launcher.in_window);
+        self.save_choices(launcher.usual);
     }
 
     /// 能处理的 Codex 计划：它那一段的 `revision`。
@@ -419,7 +486,7 @@ impl Session {
                     ..Settings::default()
                 });
             }
-            self.save_choices(launcher.in_window);
+            self.save_choices(launcher.usual);
         } else {
             let mode = if execute { "auto" } else { "plan" };
             self.set_mode(Some(mode.into()), launcher);
@@ -466,14 +533,20 @@ impl AgentHub {
         session.ok_or(Refused::NoSession)?.run_by_id(op, launcher)
     }
 
-    /// 停放着的会话 `id` 的进程没在运行时启动它，返回是否刚启动。
+    /// 停放着的会话 `id` 要做 `op`，进程没在运行时先启动它，返回是否刚启动。
     ///
     /// # Errors
     ///
     /// 启动不了时返回原因。
-    pub(crate) fn open_parked(&mut self, id: u64, launcher: &Launcher) -> Result<bool, Refused> {
+    pub(crate) fn open_parked(
+        &mut self,
+        id: u64,
+        op: &Op,
+        launcher: &Launcher,
+    ) -> Result<bool, Refused> {
         let session = self.parked_mut().find(|s| s.id == id);
-        session.ok_or(Refused::NoSession)?.ensure_open(launcher)
+        let session = session.ok_or(Refused::NoSession)?;
+        Ok(session.needs_process(op) && session.ensure_open(launcher)?)
     }
 
     /// 会话 `id` 的工作树正在移除。
@@ -495,7 +568,7 @@ impl App {
             cwd: Some(self.agent_cwd()),
             worktrees: (self.config.git_worktree_root.clone(), self.git.home.clone()),
             follow_record: false,
-            in_window: true,
+            usual: true,
             denied: None,
         }
     }
@@ -505,7 +578,7 @@ impl App {
         Launcher {
             cwd: None,
             follow_record: true,
-            in_window: false,
+            usual: false,
             denied,
             ..self.agent_launcher()
         }
@@ -567,12 +640,19 @@ impl App {
         result
     }
 
-    /// 窗口的会话进程没在运行时，按它的记录启动，返回是否刚启动。
+    /// 窗口的会话要做 `op`，进程没在运行时先按它的记录启动，返回是否刚启动。
     ///
     /// # Errors
     ///
     /// 启动不了时返回原因。
-    pub(crate) fn open_agent_by_id(&mut self, denied: Option<Refused>) -> Result<bool, Refused> {
+    pub(crate) fn open_agent_by_id(
+        &mut self,
+        op: &Op,
+        denied: Option<Refused>,
+    ) -> Result<bool, Refused> {
+        if !self.agent.chat.needs_process(op) {
+            return Ok(false);
+        }
         self.load_agent_saved_if_blank();
         let launcher = self.agent_launcher_by_id(denied);
         self.request_redraw();
@@ -582,6 +662,7 @@ impl App {
     fn agent_launcher_by_id(&self, denied: Option<Refused>) -> Launcher {
         Launcher {
             follow_record: true,
+            usual: false,
             denied,
             ..self.agent_launcher()
         }

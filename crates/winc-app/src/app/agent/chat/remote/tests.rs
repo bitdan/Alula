@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use winc_agent::chat::{Chat, Event, Past};
+use winc_agent::chat::{ApprovalKind, Chat, Event, Past};
 
 use super::super::{Attachment, saved};
 use super::*;
@@ -322,40 +322,230 @@ fn questions_take_options_own_words_or_a_skip() {
     }
 }
 
+/// 把记录写进临时目录，用完改回不读不写。
+struct Records;
+
+impl Records {
+    fn in_dir(dir: &Path) -> Self {
+        saved::use_file_for_test(Some(dir.join("agent-chat.json")));
+        Self
+    }
+}
+
+impl Drop for Records {
+    fn drop(&mut self) {
+        saved::use_file_for_test(None);
+    }
+}
+
+fn usual(backend: Backend) -> Option<String> {
+    let saved = saved::Saved::load();
+    let found = saved.settings.into_iter().find(|(b, _)| *b == backend);
+    found.and_then(|(_, settings)| settings.mode)
+}
+
 #[test]
-fn the_permission_mode_changes_wherever_the_session_is() {
+fn a_mode_chosen_by_id_stays_with_that_session() {
     for parked in [false, true] {
         let mut stage = Stage::running(parked, &[]);
-        let file = stage.dir.path().join("agent-chat.json");
-        saved::use_file_for_test(Some(file));
+        let _records = Records::in_dir(stage.dir.path());
         stage.look(|s| {
             s.saved_loaded = true;
             s.session = Some("s1".into());
+            s.settings.entry(Backend::Claude).or_default().mode = Some("default".into());
             saved::remember(s, None);
+            s.save_choices(true);
         });
         assert_eq!(stage.send("问一"), Ok(Done::Sent));
         assert_eq!(stage.send("问二"), Ok(Done::Queued));
         for wrong in [Some("no-such-mode".to_owned()), None] {
             assert_eq!(stage.op(Op::Mode(wrong)), Err(Refused::Invalid));
         }
-        let plan = Op::Mode(Some("plan".into()));
-        assert_eq!(stage.op(plan), Ok(Done::Applied));
-        assert_eq!(stage.look(|s| s.mode()).as_deref(), Some("plan"));
+        let full = || Op::Mode(Some("bypassPermissions".into()));
+        assert_eq!(stage.op(full()), Ok(Done::Applied));
+        let mode = |s: &Session| s.mode();
+        assert_eq!(
+            stage.look(|s| mode(s)).as_deref(),
+            Some("bypassPermissions")
+        );
         // 换了授权范围，排着的要重新确认。
-        assert!(stage.look(|s| s.flow.can_resume()));
+        assert!(stage.look(|s| s.queue_held()));
 
+        // 新开的会话和平时用的都没变；窗口后来存别的选择也不会带上它。
+        let fresh = stage.look(|s| s.fresh());
+        assert_eq!(fresh.mode().as_deref(), Some("default"));
+        assert_eq!(usual(Backend::Claude).as_deref(), Some("default"));
+        stage.look(|s| s.save_choices(true));
+        assert_eq!(usual(Backend::Claude).as_deref(), Some("default"));
+
+        // 重启：读出平时用的，再续上这一段。
         let kept = saved::Saved::load();
-        let record = kept.sessions[0].settings.as_ref().unwrap();
-        assert_eq!(record.mode.as_deref(), Some("plan"));
-        assert_eq!(kept.sessions[0].own_mode, parked);
-        let usual = kept.settings.iter().any(|(_, s)| s.mode.is_some());
-        assert_eq!(usual, !parked, "停放着的不改平时用的");
-        saved::use_file_for_test(None);
+        let mut again = Session::default();
+        again.apply_saved(&kept);
+        assert_eq!(again.mode().as_deref(), Some("default"));
+        again.restore_mode(&kept.sessions[0]);
+        assert_eq!(again.mode().as_deref(), Some("bypassPermissions"));
 
         stage.look(|s| s.side = true);
-        let full = Op::Mode(Some("bypassPermissions".into()));
-        assert_eq!(stage.op(full), Err(Refused::Fixed), "追问始终只读");
+        assert_eq!(stage.op(full()), Err(Refused::Fixed), "追问始终只读");
         stage.look(|s| s.side = false);
+    }
+}
+
+#[test]
+fn following_the_agents_own_configuration_by_id_also_stays_with_the_session() {
+    for parked in [false, true] {
+        let mut stage = Stage::new(parked, |app, _| {
+            app.agent.chat.backend = Backend::Codex;
+            app.agent.chat.push_for_test(EntryKind::User, "以前问的");
+        });
+        let _records = Records::in_dir(stage.dir.path());
+        stage.look(|s| {
+            s.saved_loaded = true;
+            s.session = Some("s1".into());
+            s.settings.entry(Backend::Codex).or_default().mode = Some("read-only".into());
+            saved::remember(s, None);
+            s.save_choices(true);
+        });
+        assert_eq!(stage.op(Op::Mode(None)), Ok(Done::Applied));
+        assert_eq!(stage.look(|s| s.mode()), None);
+        assert_eq!(usual(Backend::Codex).as_deref(), Some("read-only"));
+        let kept = saved::Saved::load();
+        let mut again = Session::default();
+        again.apply_saved(&kept);
+        again.backend = Backend::Codex;
+        assert_eq!(again.mode().as_deref(), Some("read-only"));
+        again.restore_mode(&kept.sessions[0]);
+        assert_eq!(again.mode(), None);
+    }
+}
+
+#[test]
+fn a_mode_picked_in_the_window_menu_becomes_the_usual_one() {
+    let mut stage = Stage::running(false, &[]);
+    let _records = Records::in_dir(stage.dir.path());
+    stage.look(|s| s.saved_loaded = true);
+    // 按编号换过的，也被菜单里选的取代。
+    let edits = Op::Mode(Some("acceptEdits".into()));
+    assert_eq!(stage.op(edits), Ok(Done::Applied));
+    assert_eq!(usual(Backend::Claude), None);
+    let app = stage.winc.app(stage.first);
+    let plan = (Backend::Claude.modes().iter()).position(|m| *m == "plan");
+    app.apply_agent_menu(super::super::MenuKind::Mode, plan.unwrap());
+    assert_eq!(app.agent.chat.mode().as_deref(), Some("plan"));
+    assert!(app.agent.chat.own_mode.is_none());
+    assert_eq!(app.agent.chat.fresh().mode().as_deref(), Some("plan"));
+    assert_eq!(usual(Backend::Claude).as_deref(), Some("plan"));
+}
+
+#[test]
+fn a_plan_handled_by_id_leaves_the_usual_mode_alone() {
+    // Claude 批准以后自己离开规划模式。
+    let mut stage = Stage::running(false, &[PLAN.to_owned()]);
+    stage.look(|s| s.settings.entry(Backend::Claude).or_default().mode = Some("plan".into()));
+    stage.wait(Session::plan_waiting);
+    let approve = Op::Approve {
+        card: stage.approval(),
+        decision: Decision::Allow,
+    };
+    assert_eq!(stage.op(approve), Ok(Done::Applied));
+    stage.look(|s| s.apply(Event::ModeChanged("acceptEdits".into())));
+    assert_eq!(stage.look(|s| s.mode()).as_deref(), Some("acceptEdits"));
+    assert_eq!(
+        stage.look(|s| s.fresh().mode()).as_deref(),
+        Some("plan"),
+        "新开的会话"
+    );
+
+    // Codex 的计划由应用换模式。
+    let mut stage = Stage::new(false, |app, _| {
+        app.agent.chat.backend = Backend::Codex;
+        app.agent.chat.apply(Event::History(vec![Past::Proposal {
+            text: "1. 做".into(),
+            actionable: true,
+        }]));
+    });
+    let revise = Op::Proposal {
+        revision: stage.look(|s| s.proposal_card()).unwrap(),
+        reply: PlanReply::Revise(None),
+    };
+    assert_eq!(stage.op(revise), Ok(Done::Applied));
+    assert_eq!(stage.look(|s| s.mode()).as_deref(), Some("plan"));
+    assert_eq!(stage.look(|s| s.fresh().mode()), None);
+}
+
+#[test]
+fn held_messages_are_released_one_at_a_time_in_order() {
+    let done = || Event::TurnDone {
+        status: "completed".into(),
+        error: None,
+    };
+    for parked in [false, true] {
+        let mut stage = Stage::running(parked, &[]);
+        assert_eq!(stage.op(Op::SendNext), Err(Refused::NothingHeld));
+        stage.look(|s| {
+            for text in ["一", "二"] {
+                s.queue_for_test(text);
+            }
+            s.flow.pause();
+        });
+        assert!(stage.look(|s| s.queue_held()));
+        assert_eq!(stage.op(Op::SendNext), Ok(Done::Sent));
+        assert_eq!(stage.op(Op::SendNext), Err(Refused::Busy), "点了两下");
+        stage.look(|s| {
+            s.approvals.push_back(winc_agent::chat::Approval {
+                id: Json::Number(1.0),
+                what: ApprovalKind::Plan,
+                remember: winc_agent::chat::Remember::No,
+                decisions: vec![Decision::Allow],
+            });
+        });
+        assert_eq!(stage.op(Op::SendNext), Err(Refused::Asking));
+        stage.look(|s| s.approvals.clear());
+        assert!(stage.look(|s| s.queue_held()), "后面的仍停着");
+        // 这一轮答完：换上空闲的进程，第二条还等着放行。
+        let dir = stage.dir.path().to_path_buf();
+        stage.look(|s| {
+            s.apply(done());
+            s.chat = Some(start(&dir, &[]));
+            assert!(!s.send_waiting());
+        });
+        assert_eq!(stage.op(Op::SendNext), Ok(Done::Sent));
+        assert!(!stage.look(|s| s.queue_held()));
+        assert_eq!(stage.op(Op::SendNext), Err(Refused::NothingHeld));
+        let said = stage.look(|s| says(s));
+        let said: Vec<&str> = said.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(said, ["以前问的", "一", "二"]);
+    }
+}
+
+#[test]
+fn releasing_starts_the_agent_and_waits_until_it_can_send() {
+    for parked in [false, true] {
+        let mut stage = Stage::new(parked, |app, _| {
+            app.agent.chat.push_for_test(EntryKind::User, "以前问的");
+            app.agent.chat.queue_for_test("一");
+            app.agent.chat.flow.pause();
+        });
+        // Agent 关着：还停着，没有丢。
+        assert_eq!(stage.op(Op::SendNext), Err(Refused::Off));
+        assert!(stage.look(|s| s.queue_held()));
+        stage.look(|s| s.flow.failed = true);
+        assert_eq!(stage.op(Op::SendNext), Err(Refused::Unavailable));
+        // 进程还在打开：放行了，再点一次不会多放一条。
+        let dir = stage.dir.path().to_path_buf();
+        stage.look(|s| {
+            s.flow.failed = false;
+            s.flow.opening = true;
+            s.chat = Some(start(&dir, &[]));
+        });
+        assert_eq!(stage.op(Op::SendNext), Ok(Done::Queued));
+        assert_eq!(stage.op(Op::SendNext), Err(Refused::Handled));
+        let sent = stage.look(|s| {
+            s.flow.opening = false;
+            s.send_waiting()
+        });
+        assert!(sent && stage.look(|s| s.flow.waiting.is_empty()));
     }
 }
 

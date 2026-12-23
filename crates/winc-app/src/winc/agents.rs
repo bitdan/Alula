@@ -78,15 +78,13 @@ impl Winc {
         let launcher = (self.windows.first())
             .map(|slot| slot.app.parked_agent_launcher(denied.clone()))
             .unwrap_or_default();
-        if op.needs_process() {
-            let started = match window {
-                Some(at) => self.windows[at].app.open_agent_by_id(denied.clone())?,
-                None => (self.shared.agents.borrow_mut()).open_parked(id, &launcher)?,
-            };
-            if started {
-                // Claude 的历史随启动送到：先放回对话里，新消息才排在它后面。
-                self.agent_session(id);
-            }
+        let started = match window {
+            Some(at) => (self.windows[at].app).open_agent_by_id(&op, denied.clone())?,
+            None => (self.shared.agents.borrow_mut()).open_parked(id, &op, &launcher)?,
+        };
+        if started {
+            // Claude 的历史随启动送到：先放回对话里，新消息才排在它后面。
+            self.agent_session(id);
         }
         match window {
             Some(at) => self.windows[at].app.run_agent_op_by_id(op, denied),

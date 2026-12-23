@@ -621,7 +621,7 @@ impl Session {
     pub(super) fn restore_mode(&mut self, record: &Record) {
         self.own_mode = (record.settings.as_ref())
             .filter(|_| record.own_mode)
-            .and_then(|s| s.mode.clone());
+            .map(|s| s.mode.clone());
     }
 
     /// 用记下来的选择：Agent 和各 Agent 的设置。

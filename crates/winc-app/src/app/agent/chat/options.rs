@@ -102,8 +102,8 @@ impl Session {
         let mut settings = (self.settings.get(&self.backend))
             .cloned()
             .unwrap_or_default();
-        if self.own_mode.is_some() {
-            settings.mode.clone_from(&self.own_mode);
+        if let Some(own) = &self.own_mode {
+            settings.mode.clone_from(own);
         }
         if self.links.worker.is_some() {
             settings.mode = Some("auto".into());
@@ -125,7 +125,7 @@ impl Session {
             return false;
         }
         let chosen = match &mut self.own_mode {
-            Some(_) => &mut self.own_mode,
+            Some(own) => own,
             None => &mut self.settings_mut().mode,
         };
         let changed = chosen.as_ref().is_some_and(|m| *m != mode);

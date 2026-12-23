@@ -73,7 +73,7 @@ use winc_agent::chat::{ApprovalKind, Backend, Decision, Event, Input};
 use winc_i18n::t;
 
 use question::Reply;
-use remote::{Message, Op, Refused};
+use remote::{Done, Message, Op, Refused};
 
 use crate::app::agent::AgentFocus;
 use crate::app::lifecycle::notice::NoticeKind;
@@ -471,12 +471,8 @@ impl App {
                 s.flow.remove_next();
             }
             ChatHit::SendNext => {
-                if self.agent.chat.flow.can_resume()
-                    && !self.agent.chat.busy()
-                    && (self.agent.chat.chat.is_some() || self.start_agent_chat(None))
-                {
-                    self.agent.chat.flow.send_one();
-                    self.flush_agent_queue();
+                if self.run_agent_op(Op::SendNext) == Ok(Done::Sent) {
+                    self.agent.view.follow = true;
                 }
             }
             ChatHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),

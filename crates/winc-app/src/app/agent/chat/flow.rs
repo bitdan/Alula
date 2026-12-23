@@ -138,10 +138,17 @@ impl Flow {
     }
 
     pub(crate) fn can_resume(&self) -> bool {
-        matches!(self.delivery, Delivery::Paused | Delivery::Restored)
-            && !self.opening
-            && !self.failed
-            && !self.waiting.is_empty()
+        self.held() && !self.opening && !self.failed
+    }
+
+    /// 有消息排着，但停住了，要用户放行。
+    pub(super) fn held(&self) -> bool {
+        matches!(self.delivery, Delivery::Paused | Delivery::Restored) && !self.waiting.is_empty()
+    }
+
+    /// 排在最前面的已经放行，还没发出去。
+    pub(super) fn released(&self) -> bool {
+        self.delivery == Delivery::SendOne && !self.waiting.is_empty()
     }
 
     pub(super) fn send_one(&mut self) {

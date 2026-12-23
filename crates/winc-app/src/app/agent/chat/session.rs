@@ -101,8 +101,9 @@ pub(crate) struct Session {
     /// Agent 说的现在的权限模式。
     pub agent_mode: Option<String>,
     /// 只用于这段会话的权限模式，优先于 `settings` 里的，也不记成用户给这个 Agent 选的：换 Agent
-    /// 继续时收紧的，见 `handoff`。
-    pub(super) own_mode: Option<String>,
+    /// 继续时收紧的（见 `handoff`）、按编号换的（见 `remote`）。`Some(None)` 是这段会话按 Agent
+    /// 自己的配置。
+    pub(super) own_mode: Option<Option<String>>,
     /// 没选权限模式时，Agent 按自己的配置有多宽。
     pub(super) configured: Option<Access>,
     /// 这个会话能回退，见 `rewind`。
