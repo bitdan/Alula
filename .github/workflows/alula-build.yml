@@ -249,7 +249,7 @@ jobs:
   macos:
     name: macOS ${{ matrix.arch }}
     needs: [prepare, servers]
-    # 两种芯片的包都在 Intel 机器上构建：Apple 芯片的机器（macos-26）常常整夜分配不到。
+    # 两种芯片的包都在 Intel 机器上构建：Apple 芯片的机器（macos-26）紧张时会一直分配不到。
     runs-on: macos-26-intel
     timeout-minutes: 120
     strategy:
