@@ -1,5 +1,4 @@
-import type { LegendListRef } from '@legendapp/list/react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { Composer } from '../composer/Composer';
@@ -29,7 +28,6 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
   const isOnline = useComputer(computer, (state) => state.status === 'online');
   const [quotes, setQuotes] = useState(() => computer.getDraft(sessionKey).quotes);
   const [isModeOpen, setIsModeOpen] = useState(false);
-  const list = useRef<LegendListRef>(null);
 
   useEffect(() => {
     void computer.openSession(sessionKey);
@@ -76,15 +74,9 @@ export function ChatPane({ computer, sessionKey, isVisible, onShowList }: ChatPa
         )}
       </View>
       <StatusBanner computer={computer} />
-      <Conversation computer={computer} sessionKey={sessionKey} session={session} list={list} onQuote={addQuote} />
+      <Conversation computer={computer} sessionKey={sessionKey} session={session} onQuote={addQuote} />
       {session && (
-        <Composer
-          computer={computer}
-          session={session}
-          quotes={quotes}
-          onQuotesChange={changeQuotes}
-          onSent={() => void list.current?.scrollToEnd({ animated: false })}
-        />
+        <Composer computer={computer} session={session} quotes={quotes} onQuotesChange={changeQuotes} />
       )}
       {session && isModeOpen && <ModeSheet computer={computer} session={session} onClose={() => setIsModeOpen(false)} />}
     </View>

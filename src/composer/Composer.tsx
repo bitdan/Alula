@@ -15,7 +15,6 @@ type ComposerProps = {
   session: LocalSession;
   quotes: readonly string[];
   onQuotesChange: (quotes: readonly string[]) => void;
-  onSent: () => void;
 };
 
 /**
@@ -23,7 +22,7 @@ type ComposerProps = {
  * frame or an input method can never move the cursor. The only write is emptying it after sending.
  * Quotes are cards above the box for the same reason. Mount with `key={session.key}`.
  */
-export function Composer({ computer, session, quotes, onQuotesChange, onSent }: ComposerProps) {
+export function Composer({ computer, session, quotes, onQuotesChange }: ComposerProps) {
   const theme = useTheme();
   const strings = useStrings();
   const input = useRef<TextInputInstance>(null);
@@ -44,7 +43,6 @@ export function Composer({ computer, session, quotes, onQuotesChange, onSent }: 
     onQuotesChange([]);
     input.current?.clear();
     setHasText(false);
-    onSent();
   };
   const report = async (action: Promise<ActionResult>) => {
     const result = await action;
@@ -105,18 +103,20 @@ export function Composer({ computer, session, quotes, onQuotesChange, onSent }: 
           onSubmitEditing={() => send('queue')}
           style={[styles.input, { color: theme.text }]}
         />
-        {isBusy && (
-          <Button
-            kind="danger"
-            label={strings.stop}
-            disabled={!isOnline}
-            onPress={() => void report(computer.stopTurn(session.key))}
-          />
-        )}
-        {isBusy && canSend && session.canSteer && <Button kind="outline" label={strings.steer} onPress={() => send('now')} />}
-        {(!isBusy || canSend) && (
-          <Button kind="filled" label={isBusy ? strings.enqueue : strings.send} disabled={!canSend} onPress={() => send('queue')} />
-        )}
+        <View style={styles.buttons}>
+          {isBusy && (
+            <Button
+              kind="danger"
+              label={strings.stop}
+              disabled={!isOnline}
+              onPress={() => void report(computer.stopTurn(session.key))}
+            />
+          )}
+          {isBusy && canSend && session.canSteer && <Button kind="outline" label={strings.steer} onPress={() => send('now')} />}
+          {(!isBusy || canSend) && (
+            <Button kind="filled" label={isBusy ? strings.enqueue : strings.send} disabled={!canSend} onPress={() => send('queue')} />
+          )}
+        </View>
       </View>
       {isFocused && keyboard.isExternal && (
         <Pressable accessibilityRole="button" onPress={keyboard.toggle}>
@@ -134,8 +134,10 @@ const styles = StyleSheet.create({
   readOnly: { borderTopWidth: StyleSheet.hairlineWidth, padding: 14, fontSize: 14, textAlign: 'center' },
   queue: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   queueText: { flex: 1 },
-  box: { flexDirection: 'row', alignItems: 'flex-end', borderWidth: 1, borderRadius: 14, padding: 6, gap: 4 },
-  input: { flex: 1, minHeight: 36, maxHeight: 180, paddingHorizontal: 8, paddingVertical: 7, fontSize: 16, lineHeight: 22 },
+  // The buttons move below the text when there is no room for both.
+  box: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', borderWidth: 1, borderRadius: 14, padding: 6, gap: 4 },
+  buttons: { flexDirection: 'row', gap: 4, marginLeft: 'auto' },
+  input: { flex: 1, minWidth: 180, minHeight: 36, maxHeight: 180, paddingHorizontal: 8, paddingVertical: 7, fontSize: 16, lineHeight: 22 },
   hint: { fontSize: 12, lineHeight: 17, paddingHorizontal: 4 },
   quote: { flexDirection: 'row', alignItems: 'center', borderLeftWidth: 3, borderRadius: 6, paddingLeft: 10 },
   quoteText: { flex: 1, fontSize: 13, lineHeight: 18, paddingVertical: 4 },

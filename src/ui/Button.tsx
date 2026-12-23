@@ -33,6 +33,6 @@ export function Button({ label, onPress, kind = 'plain', disabled = false, acces
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 36, paddingHorizontal: 10, borderRadius: 8, justifyContent: 'center' },
+  button: { minHeight: 36, paddingHorizontal: 10, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   label: { fontSize: 14 },
 });

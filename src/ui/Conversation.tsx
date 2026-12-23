@@ -1,5 +1,5 @@
 import { LegendList, type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { useStrings } from '../i18n/strings';
@@ -21,7 +21,6 @@ type ConversationProps = {
   computer: Computer;
   sessionKey: string;
   session: LocalSession | undefined;
-  list: RefObject<LegendListRef | null>;
   onQuote: (text: string) => void;
 };
 
@@ -46,14 +45,17 @@ export function Conversation(props: ConversationProps) {
 
 type EntryListProps = ConversationProps & { entries: readonly Entry[]; more: boolean; isLoadingOlder: boolean };
 
-function EntryList({ computer, sessionKey, session, list, onQuote, entries, more, isLoadingOlder }: EntryListProps) {
+function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLoadingOlder }: EntryListProps) {
   const theme = useTheme();
   const strings = useStrings();
+  const list = useRef<LegendListRef>(null);
   const outbox = useComputer(computer, (state) => state.outbox);
   const rows = useMemo(
     () => buildRows(entries, outbox.filter((message) => message.sessionKey === sessionKey), session),
     [entries, outbox, session, sessionKey],
   );
+  const newestOutgoing = outbox.findLast((message) => message.sessionKey === sessionKey)?.id;
+  const shownOutgoing = useRef(newestOutgoing);
   const [isFollowing, setIsFollowing] = useState(() => !anchors.has(sessionKey));
   const [initialPosition] = useState(() => {
     const anchor = anchors.get(sessionKey);
@@ -65,8 +67,14 @@ function EntryList({ computer, sessionKey, session, list, onQuote, entries, more
   const selectedText = useSelectedText();
   useSelectionSource();
 
-  useEffect(() => list.current?.getState().listen('isFollowingEnd', setIsFollowing), [list]);
+  useEffect(() => list.current?.getState().listen('isFollowingEnd', setIsFollowing), []);
   useEffect(() => clearSelection, []);
+
+  // Only once the row exists: scrolling when the button is pressed would end above it.
+  useEffect(() => {
+    if (newestOutgoing && newestOutgoing !== shownOutgoing.current) void list.current?.scrollToEnd({ animated: false });
+    shownOutgoing.current = newestOutgoing;
+  }, [newestOutgoing]);
 
   // Read once on leaving, while the list is still attached: this cleanup runs before its own.
   useLayoutEffect(() => {
@@ -77,7 +85,7 @@ function EntryList({ computer, sessionKey, session, list, onQuote, entries, more
       if (current.getState().isFollowingEnd) anchors.delete(sessionKey);
       else anchors.set(sessionKey, anchor);
     };
-  }, [list, sessionKey]);
+  }, [sessionKey]);
 
   const quote = useCallback(
     (text: string) => {
