@@ -193,8 +193,10 @@ export class Updater {
     if (!latest) return this.update({ check: this.isAsked ? 'untrusted' : 'idle' });
     const release = this.newer(latest);
     const { release: known, step } = this.state;
-    if (known && release?.sha256 === known.sha256) {
-      return this.update({ check: 'idle', ...(this.isAsked && { isHidden: false }) });
+    if (release && known?.versionCode === release.versionCode && known.sha256 === release.sha256) {
+      // What is downloaded stays good. Only the notes may have been corrected.
+      this.remember({ manifest });
+      return this.update({ check: 'idle', release, ...(this.isAsked && { isHidden: false }) });
     }
     // The user went on with the known one while this was on its way. The next check sees the new one.
     if (step !== 'offered' && step !== 'ready') return this.update({ check: 'idle' });

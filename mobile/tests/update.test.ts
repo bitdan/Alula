@@ -278,6 +278,15 @@ describe('downloading', () => {
     expect(device.files.size).toBe(0);
   });
 
+  it('survives a check that finds the same release, with other notes', async () => {
+    await updater.startDownload();
+    device.served = manifest({ notes: { zh: '改过', en: 'corrected' } });
+    await updater.checkNow();
+    expect(updater.getState()).toMatchObject({ step: 'ready', release: { notes: { en: 'corrected' } } });
+    await restart().start();
+    expect(updater.getState()).toMatchObject({ step: 'ready', release: { notes: { en: 'corrected' } } });
+  });
+
   it('is deleted once installed, or when something newer is out', async () => {
     await updater.startDownload();
     device.served = manifest({ version: '1.3.0', sha256: 'a'.repeat(64) });

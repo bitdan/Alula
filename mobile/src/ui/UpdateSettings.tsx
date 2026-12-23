@@ -39,9 +39,10 @@ function VersionRow({ version, hint }: { version: string; hint: string }) {
 
 function CheckRow({ updater }: { updater: Updater }) {
   const strings = useStrings();
-  const { check, step } = useUpdate(updater);
+  const { check, step, release } = useUpdate(updater);
   const isBusy = check === 'checking' || (step !== 'offered' && step !== 'ready');
-  return <GroupRow label={strings.update.check} note={strings.update.checks[check]} disabled={isBusy} onPress={() => void updater.checkNow()} />;
+  const note = check === 'idle' && release ? strings.update.available(release.version) : strings.update.checks[check];
+  return <GroupRow label={strings.update.check} note={note} disabled={isBusy} onPress={() => void updater.checkNow()} />;
 }
 
 const styles = StyleSheet.create({
