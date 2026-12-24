@@ -1,15 +1,14 @@
 //! 手机上新建对话时逐层选文件夹：列出一个目录里的子目录。
 //!
 //! 只列本机盘上的：网络上的连不上时要等很久，远端主机的不归这里管。读盘放在后台线程，读好以后叫醒界面
-//! 线程答复（见 `crate::winc::phone::browse`）。
+//! 线程答复。
 
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use alula_remote as remote;
 
-use crate::app::agent::chat::saved::dir_key;
-use crate::app::workspace::picker::home_dir;
+use crate::chat::saved::dir_key;
 
 /// 一次最多列出几个。
 const MOST: usize = 500;
@@ -24,15 +23,15 @@ pub(crate) fn browsable(path: &Path) -> bool {
     path.is_absolute() && !elsewhere && winc_backend::locate(path).is_none()
 }
 
-/// `dir` 里的子目录，按名字排列，不含隐藏的；`None` 是最上面一层：主目录和各个盘。
+/// `dir` 里的子目录，按名字排列，不含隐藏的；`None` 是最上面一层：主目录 `home` 和各个盘。
 ///
 /// # Errors
 ///
 /// 不是本机的目录，或者读不了时返回错误。
-pub(crate) fn list(dir: Option<&Path>) -> io::Result<remote::Folders> {
+pub(crate) fn list(dir: Option<&Path>, home: Option<PathBuf>) -> io::Result<remote::Folders> {
     let Some(dir) = dir else {
         return Ok(remote::Folders {
-            folders: (home_dir().into_iter().chain(roots()))
+            folders: (home.into_iter().chain(roots()))
                 .map(|dir| project(&dir))
                 .collect(),
             ..remote::Folders::default()
@@ -123,7 +122,7 @@ mod tests {
 
     #[test]
     fn folders_are_listed_level_by_level() {
-        let top = list(None).unwrap();
+        let top = list(None, None).unwrap();
         assert_eq!((top.path, top.parent), (None, None));
         assert!(!top.folders.is_empty());
 
@@ -132,11 +131,11 @@ mod tests {
             winc_backend::fs::create_dir_all(dir.path().join(name)).unwrap();
         }
         winc_backend::fs::write(dir.path().join("file"), "").unwrap();
-        let found = list(Some(dir.path())).unwrap();
+        let found = list(Some(dir.path()), None).unwrap();
         let names: Vec<&str> = found.folders.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["A", "b"], "不列文件和隐藏的，不分大小写排");
         assert!(!found.more);
-        let inner = list(Some(Path::new(&found.folders[0].path))).unwrap();
+        let inner = list(Some(Path::new(&found.folders[0].path)), None).unwrap();
         assert_eq!(inner.parent, found.path);
         assert_eq!(inner.folders[0].name, "inner");
     }
@@ -145,10 +144,10 @@ mod tests {
     fn only_full_paths_on_this_computer_are_browsable() {
         for bad in ["", "project", "../x", r"\\server\share", "//server/../x"] {
             assert!(!browsable(Path::new(bad)), "{bad}");
-            assert!(list(Some(Path::new(bad))).is_err(), "{bad}");
+            assert!(list(Some(Path::new(bad)), None).is_err(), "{bad}");
         }
         assert!(browsable(&std::env::temp_dir()));
         assert!(!browsable(&std::env::temp_dir().join("..")));
-        assert!(list(Some(&std::env::temp_dir().join("没有这个目录"))).is_err());
+        assert!(list(Some(&std::env::temp_dir().join("没有这个目录")), None).is_err());
     }
 }

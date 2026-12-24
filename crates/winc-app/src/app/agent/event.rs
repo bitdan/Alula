@@ -8,6 +8,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use alula_agent::chat::{Backend, SessionInfo};
+use alula_host::host::Event;
 
 use super::chat::handoff::PendingCarry;
 use super::chat::lead::{AgentIntegrateTarget, Consent};
@@ -22,15 +23,13 @@ use winc_editor::git::SnapshotBranch;
 pub enum AgentEvent {
     /// Agent（Claude Code）发来了要界面处理的请求（见 [`super`]）。
     Request,
-    /// 手机远程的服务有请求要处理，或者设备、配对的状态变了，由 `winc` 处理，见 [`super::phone`]。
-    Phone,
+    /// 核心送回主线程的（会话来了事件、手机有请求、后台删除和同步的结果），由 `winc` 交给核心。
+    Host(Event),
     /// 在托盘图标上点了「打开」或「退出」，由 `winc` 处理，见 [`super::tray`]。
     #[cfg_attr(any(test, not(windows)), allow(dead_code, reason = "由系统的托盘发出"))]
     Tray(super::tray::TrayAction),
     /// 确认框中确认了撤销设备、重置手机远程。
     PhoneConfirmed(super::phone::PhoneAction),
-    /// 编号为参数的会话来了事件，由 `winc` 交给看着它的窗口，或者停放它的 `AgentHub`。
-    Session(u64),
     /// 退出前的确认结果（还有 Agent 没做完）：用户确认时为真。
     Quit(bool),
     /// 要不要丢掉没发的差异意见：用户确认时为真，见 `agent::review::comments`。
@@ -49,15 +48,10 @@ pub enum AgentEvent {
     RemoveTree(PathBuf, Option<SnapshotBranch>),
     /// 确认框中确认了删除会话；布尔值为真时用 Agent 自己的接口永久删除。
     Delete(Box<DeleteTarget>, bool),
-    /// 后台永久删除会话有了结果：Agent、会话编号、失败的原因。发起的窗口关掉了也要更新列表，
-    /// 由 `winc` 处理。
-    SessionDeleted(Backend, String, Result<(), String>),
     /// 确认框中确认了把会话（本进程里的编号）回退到这一轮之前，见 `agent::chat::rewind`。
     Revert(u64, String),
     /// 确认框中确认了丢弃这段会话里可能由命令改的一个文件，见 `agent::chat::tools::commands`。
     DiscardGuess(u64, PathBuf),
-    /// 会话的名字或归档在后台同步给 Agent 有了结果，由 `winc` 处理，见 [`super::sync`]。
-    SessionSynced(Box<super::sync::Job>, Result<(), String>),
     /// 换 Agent 继续：Antigravity 的对话已在后台读出（或失败）：发起的窗口、请求和结果，
     /// 见 `agent::chat::handoff`。
     CarryRead(
@@ -81,9 +75,9 @@ impl App {
         match event {
             AgentEvent::Request => self.poll_agent(),
             // 由 `Winc` 处理，不会送到窗口。
-            AgentEvent::Phone | AgentEvent::Tray(_) => {}
+            AgentEvent::Tray(_) => {}
             AgentEvent::PhoneConfirmed(action) => self.ask_phone(action),
-            AgentEvent::Session(_) => self.poll_agent_chat(),
+            AgentEvent::Host(Event::Session(_)) => self.poll_agent_chat(),
             AgentEvent::Quit(ok) => self.agent_quit_confirmed(ok),
             AgentEvent::ReviewDiscard(ok) => self.review_discard_answered(ok),
             AgentEvent::Setup(answer) => self.agent_setup_answered(*answer),
@@ -92,8 +86,8 @@ impl App {
             AgentEvent::SessionsListed(backend, dir, list) => {
                 self.agent_sessions_listed(backend, &dir, list);
             }
-            // 由 `Winc` 处理，不会送到窗口。
-            AgentEvent::SessionDeleted(..) | AgentEvent::SessionSynced(..) => {}
+            // 由核心处理，不会送到窗口。
+            AgentEvent::Host(_) => {}
             AgentEvent::Revert(id, turn) => self.revert_agent_chat(id, &turn),
             AgentEvent::DiscardGuess(id, path) => self.discard_guess(id, &path),
             AgentEvent::TreeChecked => self.agent_tree_checked(),

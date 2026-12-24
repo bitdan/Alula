@@ -66,6 +66,10 @@ pub struct AgentHub {
     pub actions: Vec<super::tasks::TaskAction>,
     /// 等着被移除的工作树任务，见 `tasks::menu`。
     pub removing: Vec<super::tasks::Removing>,
+    /// 手机远程的状态，见 [`crate::phone`]。
+    pub phone: super::phone::Phone,
+    /// 用户在电脑上点了、还没做的手机远程的事。
+    pub phone_actions: Vec<super::phone::PhoneAction>,
 }
 
 /// 排队等待执行的并入请求。

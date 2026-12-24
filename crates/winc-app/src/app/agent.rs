@@ -43,7 +43,7 @@ pub(crate) mod quota {
 }
 
 mod settings {
-    pub(crate) use alula_host::{AgentSettings, PHONE_PORT, Waker, program};
+    pub(crate) use alula_host::{AgentSettings, Waker, program};
 
     mod ui;
 
@@ -52,6 +52,7 @@ mod settings {
 }
 
 mod sync {
+    #[cfg(test)]
     pub(crate) use alula_host::sync::*;
 
     mod ui;

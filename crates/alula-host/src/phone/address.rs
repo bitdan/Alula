@@ -6,6 +6,8 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use winc_i18n::t;
+
 #[cfg(windows)]
 #[path = "address/windows.rs"]
 mod imp;
@@ -25,18 +27,30 @@ pub(super) struct Adapter {
     pub up: bool,
     /// 能从它出去：有默认网关。
     pub gateway: bool,
+    /// 它的地址。
     pub ips: Vec<IpAddr>,
 }
 
 /// 为什么没有可用的地址。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoAddress {
+pub enum NoAddress {
     /// 没连上网络。
     Offline,
     /// 只有虚拟网卡的地址。
     OnlyVirtual,
     /// 只有公网地址。
     OnlyPublic,
+}
+
+impl NoAddress {
+    /// 怎么回事，能怎么办。
+    pub fn text(self) -> &'static str {
+        match self {
+            NoAddress::Offline => t!("agent-phone-no-network"),
+            NoAddress::OnlyVirtual => t!("agent-phone-only-virtual"),
+            NoAddress::OnlyPublic => t!("agent-phone-only-public"),
+        }
+    }
 }
 
 /// 名字里有这些的是虚拟网卡。

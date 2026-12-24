@@ -1209,7 +1209,7 @@ impl App {
         match done {
             // 无窗口测试由会话自己收取准备进度。
             #[cfg(test)]
-            UserEvent::Agent(agent::AgentEvent::Session(_)) => {}
+            UserEvent::Agent(agent::AgentEvent::Host(alula_host::host::Event::Session(_))) => {}
             UserEvent::Agent(agent::AgentEvent::TreeChecked) => self.agent_tree_checked(),
             UserEvent::GitStatus => self.poll_git(),
             UserEvent::GitContent => self.poll_git_content(),

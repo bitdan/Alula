@@ -1,8 +1,8 @@
 //! Agent 的核心：会话、排队、审批、记录、任务和指挥，没有界面。
 //!
 //! 界面和手机都是控制端：给会话做的事见 [`chat`]，停放着的会话和它们的汇总见 [`hub`]、[`tasks`]。
-//! 核心不建主循环，由外壳推着走；有事件时用 [`Waker`] 叫醒外壳的主线程，要告诉用户的话交给
-//! 外壳显示。桌面的外壳是 `winc-app` 的 `app/agent`。
+//! 核心不建主循环，由外壳推着走，入口见 [`host`]；有事件时用 [`Waker`] 叫醒外壳的主线程，要告诉
+//! 用户的话交给外壳显示。桌面的外壳是 `winc-app` 的 `winc/agents`。
 //!
 //! 本 crate 不依赖窗口、布局和绘制，由 `xtask` 的 `LAYERS` 检查。
 
@@ -12,8 +12,10 @@
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
 pub mod chat;
+pub mod host;
 pub mod hub;
 pub mod oneshot;
+pub mod phone;
 pub mod quota;
 pub mod review;
 mod settings;
@@ -24,6 +26,6 @@ mod testing;
 pub mod tools;
 pub mod wake;
 
-pub use settings::{AgentSettings, PHONE_PORT, program};
+pub use settings::{AgentSettings, program};
 pub use tools::Tools;
 pub use wake::{Wake, Waker};

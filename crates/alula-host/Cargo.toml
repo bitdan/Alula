@@ -10,6 +10,9 @@ homepage.workspace = true
 
 [dependencies]
 alula-agent.workspace = true
+# 手机远程：加密的服务，和配对的二维码（MIT，没有依赖）。
+alula-remote.workspace = true
+qrcodegen = "1.8"
 winc-backend.workspace = true
 # 设置，和 JSON 的最小实现。
 winc-config.workspace = true
@@ -18,12 +21,43 @@ winc-core.workspace = true
 # Git、工作树、差异和后台线程，没有界面依赖。
 winc-editor.workspace = true
 winc-i18n.workspace = true
+# 先写临时文件再换上去，私钥和设备列表不会只写一半（phone/store）。
+tempfile = "3"
+# 产品名。
+winc-version.workspace = true
+
+# 网卡的地址和这台电脑的名字（phone/address）。
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# 私钥存在钥匙串里（phone/store），版本和 winc-app 相同。
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "2.11", default-features = false }
+
+# 通过桌面门户不让电脑休眠（phone/awake），版本和 winc-app 相同；没有桌面时连不上，不影响别的。
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+# 网卡的地址、加密私钥、不让电脑休眠和列出各个盘。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Power",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 alula-agent = { workspace = true, features = ["test-support"] }
+# 加密的客户端，当手机用。
+alula-remote = { workspace = true, features = ["test-support"] }
 # 写假程序的脚本（testing::write_script）。
 winc-backend = { workspace = true, features = ["test-support"] }
-tempfile = "3"
 
 # 其他 crate 的测试共用的辅助函数。打开后记录只写到测试指定的文件，不碰真的（见 `chat::saved`）。
 [features]

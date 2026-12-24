@@ -1,16 +1,16 @@
 //! 在手机上新建对话、换模型、换 Agent：能选什么，和选了以后是什么样的会话（约定第 5 节）。
 //!
-//! 这里只看会话和记录；停放、启动和核对设备的权限在 `crate::winc::phone::start`。
+//! 这里只看会话和记录；停放、启动和核对设备的权限在 `crate::phone` 的服务里。
 
 use std::path::{Path, PathBuf};
 
 use alula_agent::chat::{Backend, Capability, ModelInfo};
 use alula_remote as remote;
 
-use super::super::options::{MenuKind, effort_label};
-use super::super::{Restore, Session, acp, saved, wording};
-use super::OnPhone;
-use crate::app::agent::hub::DeskHub;
+use super::super::options::{OptionKind, effort_label};
+use super::super::{Session, acp, saved, wording};
+use crate::host::blank;
+use crate::hub::AgentHub;
 
 /// 最多列出几个项目。
 const MOST: usize = 50;
@@ -65,15 +65,6 @@ fn exists(dir: &Path) -> bool {
     network || winc_backend::fs::is_dir(dir)
 }
 
-/// 空白的会话，用平时的 Agent 和设置。
-fn blank() -> Session {
-    let mut session = Session::default();
-    session.apply_saved(&saved::Saved::load());
-    session.saved_loaded = true;
-    session.restore = Restore::Nothing;
-    session
-}
-
 /// 新建对话时能选什么；`missing` 说电脑上找不到这家 Agent 的程序。
 pub(crate) fn start_options(
     open: Vec<PathBuf>,
@@ -110,27 +101,9 @@ pub(crate) fn started(agent: &str, dir: PathBuf) -> Option<Session> {
 }
 
 /// 在手机上能换的模型和 Agent。
-pub(crate) trait PhoneChoices {
+impl Session {
     /// 现在的模型和思考强度，显示用的名字；不知道时是空的。
-    fn phone_model(&self) -> (String, String);
-    /// 现在的思考强度；这个模型不能选时为 `None`。
-    fn phone_effort(&self) -> Option<String>;
-    /// 能换成哪些模型。
-    fn phone_options(&self) -> remote::ModelOptions;
-    /// 能带着历史换到哪几家。来源是 Antigravity 时要在后台启动它才读得出对话，只能在电脑上换。
-    fn phone_carry(&self) -> Vec<String>;
-    /// 新建时按 `mode`（没选时是平时的）开始，是不是什么都不问。
-    fn starts_unasked(&self, mode: Option<&str>) -> bool;
-    /// 写成 `to` 的新会话，返回续上它的一段，还没有启动；这一段不变。
-    ///
-    /// # Errors
-    ///
-    /// 现在不能换时为 `None`；读写会话文件失败时返回原因。
-    fn carried(&self, to: &str) -> Result<Session, Option<String>>;
-}
-
-impl PhoneChoices for Session {
-    fn phone_model(&self) -> (String, String) {
+    pub(crate) fn phone_model(&self) -> (String, String) {
         if !self.dynamic_options() {
             let effort = self.phone_effort().map(|id| effort_label(&id));
             return (self.model_label(), effort.unwrap_or_default());
@@ -138,21 +111,23 @@ impl PhoneChoices for Session {
         let name = |kind, choices: &[alula_agent::chat::Choice], value: &Option<String>| {
             let value = value.as_ref()?;
             let choice = choices.iter().find(|choice| choice.value == *value);
-            Some(choice.map_or_else(|| value.clone(), |choice| acp::choice_text(kind, choice).0))
+            Some(choice.map_or_else(|| value.clone(), |choice| acp::option_text(kind, choice).0))
         };
         let (options, now) = (&self.options, &self.options.current);
         (
-            name(MenuKind::Model, &options.models, &now.model).unwrap_or_default(),
-            name(MenuKind::Effort, &options.efforts, &now.effort).unwrap_or_default(),
+            name(OptionKind::Model, &options.models, &now.model).unwrap_or_default(),
+            name(OptionKind::Effort, &options.efforts, &now.effort).unwrap_or_default(),
         )
     }
 
+    /// 现在的思考强度；这个模型不能选时为 `None`。
     fn phone_effort(&self) -> Option<String> {
         let model = self.model_info()?;
         self.effort().filter(|_| !model.efforts.is_empty())
     }
 
-    fn phone_options(&self) -> remote::ModelOptions {
+    /// 能换成哪些模型。
+    pub(crate) fn phone_options(&self) -> remote::ModelOptions {
         if !self.dynamic_options() {
             return remote::ModelOptions {
                 models: self.models.iter().map(model_out).collect(),
@@ -164,13 +139,13 @@ impl PhoneChoices for Session {
         let efforts: Vec<remote::Effort> = (options.efforts.iter())
             .map(|choice| remote::Effort {
                 id: choice.value.clone(),
-                name: acp::choice_text(MenuKind::Effort, choice).0,
+                name: acp::option_text(OptionKind::Effort, choice).0,
             })
             .collect();
         remote::ModelOptions {
             models: (options.models.iter())
                 .map(|choice| {
-                    let (name, detail) = acp::choice_text(MenuKind::Model, choice);
+                    let (name, detail) = acp::option_text(OptionKind::Model, choice);
                     remote::Model {
                         id: choice.value.clone(),
                         name,
@@ -184,7 +159,8 @@ impl PhoneChoices for Session {
         }
     }
 
-    fn phone_carry(&self) -> Vec<String> {
+    /// 能带着历史换到哪几家。来源是 Antigravity 时要在后台启动它才读得出对话，只能在电脑上换。
+    pub(crate) fn phone_carry(&self) -> Vec<String> {
         if self.side
             || self.links.worker.is_some()
             || self.active()
@@ -200,7 +176,8 @@ impl PhoneChoices for Session {
             .collect()
     }
 
-    fn starts_unasked(&self, mode: Option<&str>) -> bool {
+    /// 新建时按 `mode`（没选时是平时的）开始，是不是什么都不问。
+    pub(crate) fn starts_unasked(&self, mode: Option<&str>) -> bool {
         match mode {
             // 它的全自动只在一次连接里有效，新的连接总是从会问的开始。
             _ if self.dynamic_options() => false,
@@ -209,7 +186,12 @@ impl PhoneChoices for Session {
         }
     }
 
-    fn carried(&self, to: &str) -> Result<Session, Option<String>> {
+    /// 写成 `to` 的新会话，返回续上它的一段，还没有启动；这一段不变。
+    ///
+    /// # Errors
+    ///
+    /// 现在不能换时为 `None`；读写会话文件失败时返回原因。
+    pub(crate) fn carried(&self, to: &str) -> Result<Session, Option<String>> {
         if !self.phone_carry().iter().any(|agent| agent == to) {
             return Err(None);
         }
@@ -222,7 +204,7 @@ impl PhoneChoices for Session {
     }
 }
 
-impl DeskHub {
+impl AgentHub {
     /// 停放设备新建的会话，返回它的编号。
     pub(crate) fn hold_started(&mut self, session: Session) -> u64 {
         let id = session.id;
