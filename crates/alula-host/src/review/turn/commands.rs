@@ -7,7 +7,7 @@
 //! 每一轮用一个后台线程：先记下开始时的样子，等这一轮结束再比较。没有用过工具的一轮不比较；记下
 //! 样子之前就用了工具的（仓库太大），这一轮照旧只有编辑工具的改动。
 
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, mpsc};
 use std::time::{Instant, SystemTime};
 
 use alula_agent::chat::Event;
@@ -18,12 +18,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::Wake;
-
-/// 在后台取得 `git`，没有时为 `None`。
-pub type FindGit = Arc<dyn Fn() -> Option<Git> + Send + Sync>;
-
-/// 各会话共用：停放着的会话没有窗口，也要用窗口的 `git`（设置的路径、对仓库的信任都在里面）。
-pub static GIT: Mutex<Option<FindGit>> = Mutex::new(None);
+use crate::tools::{FindGit, Tools};
 
 /// 差多少行以内算同一个文件改了名：没变的行至少占一半。
 const RENAME_KEEP: usize = 2;
@@ -73,7 +68,7 @@ pub struct Running {
 pub struct CommandWatch {
     /// 唤醒主线程；会话的进程启动时留下。
     wake: Option<Arc<Wake>>,
-    /// 和 `wake` 一起留下的 [`GIT`]。
+    /// 用哪个 `git`；会话启动前按设置留下。
     pub git: Option<FindGit>,
     /// 正在跑的一轮。
     pub running: Option<Running>,
@@ -119,8 +114,12 @@ impl CommandWatch {
     pub fn share(&mut self, wake: Wake) -> Wake {
         let wake = Arc::new(wake);
         self.wake = Some(Arc::clone(&wake));
-        self.git = GIT.lock().unwrap_or_else(PoisonError::into_inner).clone();
         Box::new(move || wake())
+    }
+
+    /// 从下一轮起用 `tools` 的 `git` 比较。
+    pub(crate) fn use_tools(&mut self, tools: &Tools) {
+        self.git = Some(tools.find_git());
     }
 
     /// 换了对话：正在比较的不要了。

@@ -1,7 +1,5 @@
 //! 窗口自己的会话用的设置和叫醒主线程的办法。
 
-use std::path::PathBuf;
-
 use super::{AgentSettings, Waker};
 use crate::app::App;
 use crate::app::agent::tasks::WindowId;
@@ -13,13 +11,21 @@ const _: () = assert!(super::PHONE_PORT == alula_remote::DEFAULT_PORT);
 impl App {
     /// 本窗口的会话用的设置。
     pub(crate) fn agent_settings(&self) -> AgentSettings {
-        AgentSettings::new(&self.config, self.git.home.clone())
+        let mut settings = AgentSettings::new(&self.config, None);
+        settings.tools.shell = self.format.formatter.shell().clone();
+        self.copy_agent_settings(&mut settings);
+        settings
     }
 
-    /// 把 `home` 换成本窗口的仓库所在系统的用户目录；每个事件后都调用，没变时不分配内存。
-    pub(crate) fn copy_git_home(&self, home: &mut Option<PathBuf>) {
-        if *home != self.git.home {
-            home.clone_from(&self.git.home);
+    /// 把 `settings` 里不在配置里、会跟着窗口变的换成本窗口的：仓库所在系统的用户目录，和用户信任过
+    /// 的仓库。每个事件后都调用，没变时不分配内存。
+    pub(crate) fn copy_agent_settings(&self, settings: &mut AgentSettings) {
+        if settings.home != self.git.home {
+            settings.home.clone_from(&self.git.home);
+        }
+        let trusted = self.state.trusted_repos();
+        if settings.tools.trusted != trusted {
+            settings.tools.trusted = trusted.to_vec();
         }
     }
 

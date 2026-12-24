@@ -8,9 +8,10 @@
 //! 模型和思考强度在同一个菜单里：上面列模型，分隔线下一行「思考强度 高 ›」，点它在旁边弹出
 //! 强度的二级菜单。
 
-use alula_agent::chat::{Backend, ModelInfo, Settings};
+use alula_agent::chat::{Backend, Capability, ModelInfo, Settings};
 use winc_i18n::t;
 
+use super::remote::{Done, Launcher, Op, Refused};
 use super::{Session, wording};
 
 /// 会话的哪一种选项。
@@ -85,6 +86,48 @@ impl Session {
     /// 现在这个 Agent 的设置，没有时先建一份。
     pub fn settings_mut(&mut self) -> &mut Settings {
         self.settings.entry(self.backend).or_default()
+    }
+
+    /// 按菜单里的顺序选 `kind` 的第 `index` 项。
+    ///
+    /// # Errors
+    ///
+    /// 没有这一项，或者现在不能换时返回原因。
+    pub fn choose_option(
+        &mut self,
+        kind: OptionKind,
+        index: usize,
+        launcher: &Launcher,
+    ) -> Result<Done, Refused> {
+        if self.pick_option(kind, index) {
+            return Ok(Done::Applied);
+        }
+        let op = match kind {
+            OptionKind::Mode => {
+                let modes = self.modes();
+                let mode = |i: usize| modes.get(i).map(|m| (*m).to_owned());
+                // Codex 的第一项是「按配置」。
+                Op::Mode(match self.backend.supports(Capability::ConfiguredMode) {
+                    true if index == 0 => None,
+                    true => Some(mode(index - 1).ok_or(Refused::Invalid)?),
+                    false => Some(mode(index).ok_or(Refused::Invalid)?),
+                })
+            }
+            // 新模型不支持原来的思考强度时改回它的默认，见 `Op::Model`。
+            OptionKind::Model => Op::Model {
+                model: Some(self.models.get(index).ok_or(Refused::Invalid)?.id.clone()),
+                effort: None,
+            },
+            OptionKind::Effort => {
+                let efforts = self.model_info().map(|m| &m.efforts);
+                let effort = efforts.and_then(|efforts| efforts.get(index));
+                Op::Model {
+                    model: None,
+                    effort: Some(effort.ok_or(Refused::Invalid)?.clone()),
+                }
+            }
+        };
+        self.run(op, launcher)
     }
 
     /// Agent 的权限模式变了（例如批准计划后离开规划模式）：选过的跟着变，返回选项是否变了。

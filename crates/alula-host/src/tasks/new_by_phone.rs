@@ -107,8 +107,21 @@ impl PhoneTree {
         })
     }
 
+    /// 在后台为 `session` 建工作树，建好后在那里启动 Agent，发出设备 `sent` 发来的 `text`。
+    pub fn start(
+        self,
+        session: &mut Session,
+        text: &str,
+        sent: String,
+        settings: &AgentSettings,
+        waker: Option<Waker>,
+    ) {
+        let job = self.begin(session, text, sent, settings, waker.clone());
+        job.spawn(settings, waker);
+    }
+
     /// `session` 变成工作树任务，排上设备 `sent` 发来的 `text`，返回要在后台建的工作树。
-    pub fn begin(
+    fn begin(
         self,
         session: &mut Session,
         text: &str,
@@ -126,8 +139,7 @@ impl PhoneTree {
             branch,
             base: "HEAD".to_owned(),
         });
-        let program = settings.program(session.backend);
-        let mut job = session.prepare_tree(waker, program, text, dir, setup, None);
+        let mut job = session.prepare_tree(waker, settings, text, dir, setup, None);
         job.phone = Some(place);
         session.queue_first(text, sent);
         job

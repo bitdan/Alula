@@ -609,6 +609,7 @@ agent-task-conflicts = { $count } 个文件有冲突，当前目录未改动。�
 agent-task-remove-unmerged = 分支「{ $branch }」里还有未并入的内容，包括建任务时一起保存的、你没提交过的改动。保留分支以后还能找回，删除后无法恢复。
 agent-task-remove-branch = 任务的分支是「{ $branch }」。
 agent-task-remove-branch-kept = 分支「{ $branch }」会保留：{ $reason }
+agent-task-remove-unmerged-kept = 分支「{ $branch }」还没合并，会保留。
 agent-task-remove-keep-branch = 移除，保留分支
 agent-task-remove-with-branch = 连分支一起删除
 agent-task-remove-main = 请关闭此窗口，再从仓库主窗口移除任务。

@@ -4,10 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use alula_agent::carry::Carried;
-use alula_agent::chat::{Access, Backend, Capability, ModelInfo};
+use alula_agent::chat::{Backend, Capability, ModelInfo};
 use alula_remote as remote;
-use winc_i18n::t;
 
 use super::super::options::{MenuKind, effort_label};
 use super::super::{Restore, Session, acp, saved, wording};
@@ -129,7 +127,6 @@ pub(crate) trait PhoneChoices {
     ///
     /// 现在不能换时为 `None`；读写会话文件失败时返回原因。
     fn carried(&self, to: &str) -> Result<Session, Option<String>>;
-    fn carried_as(&self, to: Backend, carried: &Carried, before: Option<Access>) -> Session;
 }
 
 impl PhoneChoices for Session {
@@ -222,32 +219,6 @@ impl PhoneChoices for Session {
         let from = self.known_session().ok_or(None)?;
         let carried = alula_agent::carry::carry(self.backend, from, &self.dir, to).map_err(Some)?;
         Ok(self.carried_as(to, &carried, self.access()))
-    }
-
-    fn carried_as(&self, to: Backend, carried: &Carried, before: Option<Access>) -> Session {
-        let mut next = self.fresh();
-        next.backend = to;
-        next.load_cached_models();
-        next.restore = Restore::Nothing;
-        next.dir.clone_from(&self.dir);
-        next.task.clone_from(&self.task);
-        next.saved_title = self.title();
-        next.session = Some(carried.id.clone());
-        let said = t!(
-            "agent-chat-carried",
-            from = self.backend.name(),
-            to = to.name(),
-            command = carried.command.as_str()
-        );
-        next.after_history = Some(match next.limit_mode(before) {
-            Some(mode) => format!("{mode}\n\n{said}"),
-            None => said,
-        });
-        // 会话文件已经写好，不等第一个问题就记下，和在电脑上换一样。
-        saved::remember(&next, None);
-        // 编号留给启动时去续：先填在会话上的话，历史到之前 Agent 只要说过一句，历史就不接了。
-        next.restore = (next.session.take()).map_or(Restore::Nothing, Restore::Id);
-        next
     }
 }
 

@@ -14,6 +14,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use alula_agent::chat::Backend;
+use winc_i18n::t;
 
 use super::chat::lead::Consent;
 use super::chat::{Effect, Session};
@@ -34,6 +35,9 @@ pub enum NoticeKind {
     /// 操作失败。
     Error,
 }
+
+/// 要告诉用户的一句话。核心只把它送出来，在哪里、怎么显示由外壳决定。
+pub type Notice = (NoticeKind, String);
 
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
@@ -96,6 +100,36 @@ impl AgentHub {
         Some(self.parked.remove(at))
     }
 
+    /// 有等着在目录 `dir` 里做的分叉。
+    pub fn forking_in(&self, dir: &Path) -> bool {
+        self.actions.iter().any(|action| {
+            matches!(action, super::tasks::TaskAction::Fork { source, .. }
+                if winc_editor::same_folder(dir, &source.dir))
+        })
+    }
+
+    /// 窗口打开了目录 `dir`：返回要换成的一段，原来看着的 `now` 由窗口停放起来。停放着的接回来，没有
+    /// 时另起一段。`fresh` 时不接回来（要在这里分叉）；`first` 是窗口第一次选，没有能接回来的就接着
+    /// 用 `now`，返回 `None`。
+    pub fn enter_folder(
+        &mut self,
+        dir: &Path,
+        now: &Session,
+        first: bool,
+        fresh: bool,
+    ) -> Option<Session> {
+        let parked = match fresh {
+            true => None,
+            false => self.take(dir),
+        };
+        if first && parked.is_none() {
+            return None;
+        }
+        let mut next = parked.unwrap_or_else(|| now.fresh());
+        next.dir = dir.to_path_buf();
+        Some(next)
+    }
+
     /// 停放着的会话。
     pub fn parked(&self) -> impl Iterator<Item = &Session> {
         self.parked.iter()
@@ -123,7 +157,7 @@ impl AgentHub {
     }
 
     /// 停放着的会话 `id` 来了事件：处理它们，返回要告诉用户的话；不在这里时为 `None`。
-    pub fn poll(&mut self, id: u64) -> Option<Option<(NoticeKind, String)>> {
+    pub fn poll(&mut self, id: u64) -> Option<Option<Notice>> {
         let session = self.parked.iter_mut().find(|s| s.id == id)?;
         Some(session.poll_parked(&mut self.removed_links))
     }
@@ -147,10 +181,11 @@ impl AgentHub {
         self.quitting = quitting;
     }
 
-    /// 刚关掉的窗口留下了没做完的会话时，返回现在有几段在后台；只返回一次。
-    pub fn take_left(&mut self) -> Option<usize> {
+    /// 刚关掉的窗口留下了没做完的会话时，说现在有几段在后台；只说一次。
+    pub fn take_left(&mut self) -> Option<Notice> {
         let left = std::mem::take(&mut self.left);
-        Some(self.parked_active()).filter(|count| left && *count > 0)
+        let count = Some(self.parked_active()).filter(|count| left && *count > 0)?;
+        Some((NoticeKind::Info, t!("agent-chat-left", count = count)))
     }
 
     /// 结束闲得够久的会话的进程，返回下一次要看的时刻。
@@ -193,10 +228,7 @@ impl Session {
     }
 
     /// 没有窗口时处理 Agent 送来的事件。返回要告诉用户的话：开始等答复了，或者做完了。
-    fn poll_parked(
-        &mut self,
-        removed: &mut Vec<(Backend, String)>,
-    ) -> Option<(NoticeKind, String)> {
+    fn poll_parked(&mut self, removed: &mut Vec<(Backend, String)>) -> Option<Notice> {
         let before = self.task_state();
         let mut warning = None;
         if let super::tasks::Prepared::Failed(prompt) = self.poll_prep()

@@ -18,7 +18,7 @@ use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
 use super::new::Prepared;
-use crate::{Wake, Waker};
+use crate::{AgentSettings, Wake, Waker, tools};
 
 /// 准备命令的工具块的编号。
 const BLOCK: &str = "agent-setup";
@@ -298,6 +298,7 @@ impl Session {
             None => Box::new(|| {}),
         };
         Some(SetupJob {
+            id: self.id,
             setup,
             dir,
             cancel,
@@ -309,6 +310,7 @@ impl Session {
 
 /// 要在后台再运行一次的准备命令。
 pub struct SetupJob {
+    id: u64,
     setup: Setup,
     dir: PathBuf,
     cancel: Cancel,
@@ -317,10 +319,13 @@ pub struct SetupJob {
 }
 
 impl SetupJob {
-    /// 运行它，进展送给会话。
-    pub fn run(self, shell: &Shell) {
-        let send = sending(self.sender, self.wake);
-        run_setup(shell, &self.setup, &self.dir, &self.cancel, send);
+    /// 在后台运行它，进展送给会话；没有 `waker`（测试）时就地做完。
+    pub fn spawn(self, settings: &AgentSettings, waker: Option<Waker>) {
+        let shell = settings.tools.shell.clone();
+        tools::spawn(waker, self.id, move || {
+            let send = sending(self.sender, self.wake);
+            run_setup(&shell, &self.setup, &self.dir, &self.cancel, send);
+        });
     }
 }
 
@@ -336,3 +341,6 @@ pub(super) fn sending(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

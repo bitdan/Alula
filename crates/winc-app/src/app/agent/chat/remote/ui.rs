@@ -2,11 +2,11 @@
 
 use super::{Done, Launcher, Op, Refused};
 use crate::app::App;
+use crate::app::agent::chat::options::OptionKind;
 use crate::app::lifecycle::notice::NoticeKind;
 
 impl App {
-    fn agent_launcher(&self) -> Launcher {
-        self.lend_git();
+    pub(in crate::app::agent::chat) fn agent_launcher(&self) -> Launcher {
         Launcher {
             waker: self.agent_waker(),
             settings: self.agent_settings(),
@@ -33,7 +33,10 @@ impl App {
     }
 
     /// 启动失败时提示；面板开着时卡片已经说了。
-    fn tell_agent_not_started<T>(&mut self, result: &Result<T, Refused>) {
+    pub(in crate::app::agent::chat) fn tell_agent_not_started<T>(
+        &mut self,
+        result: &Result<T, Refused>,
+    ) {
         if let Err(Refused::NotStarted(message)) = result
             && !self.agent_chat_shown()
         {
@@ -52,6 +55,17 @@ impl App {
         self.tell_agent_not_started(&result);
         self.request_redraw();
         result
+    }
+
+    /// 在菜单里选了 `kind` 的第 `index` 项。执行者的权限是固定的，点了没有反应。
+    pub(in crate::app::agent::chat) fn choose_agent_setting(
+        &mut self,
+        kind: OptionKind,
+        index: usize,
+    ) {
+        let launcher = self.agent_launcher();
+        let _ = self.agent.chat.choose_option(kind, index, &launcher);
+        self.request_redraw();
     }
 
     /// 按编号的操作落在这个窗口的会话上。不动输入框、附件和滚动位置。

@@ -14,6 +14,7 @@ use super::{EntryKind, Session};
 use crate::review::turn::Edit;
 
 pub mod commands;
+pub mod discard;
 
 /// 工具块的输出最多显示这么多行。
 const DETAIL_LINES: usize = 200;

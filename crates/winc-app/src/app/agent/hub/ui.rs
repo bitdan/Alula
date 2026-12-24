@@ -8,7 +8,7 @@ use std::time::Instant;
 use winc_i18n::t;
 
 use super::AgentHub;
-use crate::app::agent::{AgentEvent, chat, phone, tasks, tray};
+use crate::app::agent::{AgentEvent, chat, phone, tray};
 use crate::app::{App, CloseRequest, UserEvent};
 
 /// 各窗口共用的 [`AgentHub`]，连同只属于桌面的手机远程和托盘。
@@ -57,7 +57,7 @@ impl App {
         self.choose_agent_folder(true);
     }
 
-    fn choose_agent_folder(&mut self, fork: bool) {
+    fn choose_agent_folder(&mut self, mut fork: bool) {
         let first = !self.agent.place.chosen;
         if !first && self.editor.root() == self.agent.place.root.as_deref() {
             return;
@@ -72,20 +72,15 @@ impl App {
             root: self.editor.root().map(Path::to_path_buf),
         };
         let dir = self.agent_cwd();
-        let fork = fork || self.link.shared.agents.borrow().actions.iter().any(|action| {
-            matches!(action, tasks::TaskAction::Fork { source, .. } if winc_editor::same_folder(&dir, &source.dir))
-        });
-        let parked = if fork {
-            None
-        } else {
-            self.link.shared.agents.borrow_mut().take(&dir)
+        let next = {
+            let mut hub = self.link.shared.agents.borrow_mut();
+            fork = fork || hub.forking_in(&dir);
+            hub.enter_folder(&dir, &self.agent.chat, first, fork)
         };
-        if first && parked.is_none() {
+        let Some(next) = next else {
             self.agent.chat.dir = dir;
             return;
-        }
-        let mut next = parked.unwrap_or_else(|| self.agent.chat.fresh());
-        next.dir = dir;
+        };
         self.show_agent_session(next);
         if !fork && self.agent_chat_shown() {
             self.load_agent_saved();

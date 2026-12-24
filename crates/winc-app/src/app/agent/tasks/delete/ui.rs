@@ -5,51 +5,16 @@ use std::path::PathBuf;
 use alula_agent::chat::Capability;
 use winc_i18n::t;
 
-use super::{DeleteTarget, change_error};
+use super::{DeletePlace, DeleteTarget};
 use crate::app::agent::AgentEvent;
-use crate::app::agent::chat::{Restore, saved};
+use crate::app::agent::chat::Restore;
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, NoticeKind, UserEvent};
 
-/// 能删除的会话在哪里。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
-    /// 本窗口正在看。
-    Current,
-    /// 停放着，附编号。
-    Parked(u64),
-    /// 只有记录。
-    Saved,
-}
-
 impl App {
-    fn delete_place(&self, target: &DeleteTarget) -> Option<Place> {
-        let hub = self.link.shared.agents.borrow();
-        if let Some(id) = &target.session {
-            let record = (self.agent.tasks.records.list.iter())
-                .find(|r| r.backend == target.backend && r.session == *id);
-            if hub.deleting(target.backend, id)
-                || record.is_some_and(|r| !self.can_remove_record(r))
-            {
-                return None;
-            }
-        }
-        let chat = &self.agent.chat;
-        if target.is(chat) {
-            return chat.can_delete().then_some(Place::Current);
-        }
-        if let Some(s) = hub.parked().find(|s| target.is(s)) {
-            return s.can_delete().then_some(Place::Parked(s.id));
-        }
-        // 别的窗口正在看的，到那个窗口里删。
-        let elsewhere = hub.overview().sessions.iter().any(|r| {
-            r.window.is_some()
-                && (Some(r.id) == target.id
-                    || (r.backend == target.backend
-                        && r.session.is_some()
-                        && r.session == target.session))
-        });
-        (!elsewhere && target.session.is_some()).then_some(Place::Saved)
+    fn delete_place(&self, target: &DeleteTarget) -> Option<DeletePlace> {
+        let records = &self.agent.tasks.records.list;
+        (self.link.shared.agents.borrow()).delete_place(target, Some(&self.agent.chat), records)
     }
 
     pub(in crate::app::agent) fn can_delete_session(&self, target: &DeleteTarget) -> bool {
@@ -131,7 +96,7 @@ impl App {
             return;
         };
         let old = match place {
-            Place::Current => {
+            DeletePlace::Current => {
                 let mut next = self.agent.chat.fresh();
                 next.restore = Restore::Nothing;
                 next.dir = self.agent_cwd();
@@ -140,39 +105,27 @@ impl App {
                 self.agent.view.replace_draft(old.draft.take());
                 Some(old)
             }
-            Place::Parked(id) => self.link.shared.agents.borrow_mut().take_id(id),
-            Place::Saved => None,
+            DeletePlace::Parked(id) => self.link.shared.agents.borrow_mut().take_id(id),
+            DeletePlace::Saved => None,
         };
-        if let Some(mut old) = old {
-            old.stop();
-            // 永久删除可能失败，先保证列表里有它。
-            if forever
-                && let Some(id) = old.record_id()
-                && saved::pinned(old.backend, id).is_none()
-            {
-                saved::remember(&old, None);
-            }
-        }
+        let job = (self.link.shared.agents.borrow_mut()).begin_delete(target, old, forever);
         self.request_redraw();
-        let Some(id) = target.session.clone() else {
+        let Some(job) = job else {
+            if target.session.is_some() {
+                self.flash(t!("agent-session-removed"));
+            }
             return;
         };
-        let backend = target.backend;
-        if !forever {
-            (self.link.shared.agents.borrow_mut()).deleted(backend, &id, true);
-            self.flash(t!("agent-session-removed"));
-            return;
-        }
-        (self.link.shared.agents.borrow_mut().deleting).push((backend, id.clone()));
-        let program: Option<PathBuf> = self.agent_program(backend);
+        let program: Option<PathBuf> = self.agent_program(job.backend);
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };
         winc_editor::background::spawn_blocking(move || {
-            let result = alula_agent::sessions::delete(backend, &id, program.as_deref())
-                .map_err(|e| change_error(backend, &e));
+            let result = job.run(program);
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionDeleted(
-                backend, id, result,
+                job.backend,
+                job.session,
+                result,
             )));
         });
     }

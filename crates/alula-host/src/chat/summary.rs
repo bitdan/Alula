@@ -8,13 +8,16 @@
 //! 写好以后原会话停放起来，内容和进程都不动。摘要放在新会话的输入框上，随第一个问题发出；点标签
 //! 可以先改。取消、失败、中途切走时原会话照常用。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use alula_agent::chat::{Backend, Settings};
 use winc_i18n::t;
 
+use super::handoff::PendingCarry;
 use super::{EntryKind, Restore, Session, Tool};
+use crate::AgentSettings;
 use crate::oneshot::{AskError, OneShot};
 
 /// 写摘要最多等这么久：长对话加上思考可能要几分钟，用户随时能取消。
@@ -116,6 +119,102 @@ impl Session {
     }
 }
 
+/// 请 Agent 写摘要，见 [`SummaryJob::run`]。
+#[derive(Debug)]
+pub struct SummaryJob {
+    /// 这次请求，写完交回去核对。
+    pub pending: PendingCarry,
+    from: Backend,
+    program: Option<PathBuf>,
+    writers: Vec<(Backend, OneShot)>,
+    /// 会话放掉它就是不要了。
+    watch: Weak<()>,
+}
+
+impl SummaryJob {
+    /// 读出对话，请 Agent 总结，要放在后台线程上；结果交给 [`Session::summary_done`]。
+    ///
+    /// # Errors
+    ///
+    /// 没写成时返回原因，取消时为 `None`。
+    pub fn run(&self) -> Result<Written, Option<String>> {
+        let PendingCarry { source, cwd, .. } = &self.pending;
+        let items = super::pass::read(self.from, source, cwd, self.program.as_deref());
+        super::pass::summary(items, self.from, &self.writers, || {
+            self.watch.strong_count() == 0
+        })
+    }
+}
+
+/// 摘要有了结果以后。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Summed {
+    /// 取消了或早就不要了，已经说过。
+    Ignored,
+    /// 没写成，原因写进了对话；原会话照常用。
+    Failed,
+    /// 写好了，可以另起一段，见 [`Session::summarized`]。
+    Ready(Written),
+}
+
+impl Session {
+    /// 请 Agent 总结这段会话，准备只带着摘要换到 `to`；正忙着、正在换或没有编号时为 `None`。`cwd` 是
+    /// 窗口打开的目录。
+    pub fn begin_summary(
+        &mut self,
+        to: Backend,
+        cwd: &Path,
+        settings: &AgentSettings,
+    ) -> Option<SummaryJob> {
+        if self.busy() || self.carrying.is_some() {
+            return None;
+        }
+        let id = self.known_session()?.to_owned();
+        let pending = PendingCarry::new(self, cwd, &id, to);
+        let alive = Arc::new(());
+        let job = SummaryJob {
+            from: self.backend,
+            program: settings.program(self.backend),
+            writers: self.summary_writers_with(
+                |by| settings.program(by),
+                self.summary_writer(to),
+                to,
+            ),
+            watch: Arc::downgrade(&alive),
+            pending: pending.clone(),
+        };
+        self.carrying = Some(pending);
+        self.summing = Some(alive);
+        Some(job)
+    }
+
+    /// 摘要写好了，或者没写成（取消时原因为 `None`，取消的时候已经说过）。会话在这期间动过就不用。
+    /// `here`、`cwd` 见 [`Session::take_carry`]。
+    pub fn summary_done(
+        &mut self,
+        here: bool,
+        cwd: &Path,
+        pending: &PendingCarry,
+        written: Result<Written, Option<String>>,
+    ) -> Summed {
+        if matches!(written, Err(None)) {
+            return Summed::Ignored;
+        }
+        let owned = self.carrying.as_ref() == Some(pending);
+        let error = match (self.take_carry(here, cwd, pending), written) {
+            // 取消以后才到的，已经说过了。
+            (Some(_), _) if !owned => return Summed::Ignored,
+            (Some(reason), _) => reason.to_owned(),
+            (None, Ok(written)) => return Summed::Ready(written),
+            (None, Err(error)) => error.unwrap_or_default(),
+        };
+        let to = pending.to.name();
+        let text = t!("agent-chat-summary-failed", error = error, to = to);
+        self.push(EntryKind::Error, text);
+        Summed::Failed
+    }
+}
+
 /// 写好的摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Written {
@@ -123,6 +222,18 @@ pub struct Written {
     pub by: Backend,
     /// 摘要。
     pub text: String,
+}
+
+impl Written {
+    /// 随第一个问题交给新会话的话：摘要从 `from` 的会话来。
+    pub fn context(&self, from: Backend) -> String {
+        t!(
+            "agent-chat-summary-context",
+            from = from.name(),
+            by = self.by.name(),
+            summary = self.text.as_str()
+        )
+    }
 }
 
 /// 请 `writers` 总结 `items`（和 `from` 的对话），要放在后台线程上。

@@ -645,6 +645,7 @@ agent-task-conflicts = Files with conflicts: { $count }. Current folder unchange
 agent-task-remove-unmerged = Branch “{ $branch }” still has work that hasn’t been integrated, including uncommitted changes of yours saved when the task was created. Keep the branch to get it back later; deleting it can’t be undone.
 agent-task-remove-branch = The task’s branch is “{ $branch }”.
 agent-task-remove-branch-kept = Branch “{ $branch }” will be kept: { $reason }
+agent-task-remove-unmerged-kept = Branch “{ $branch }” isn’t merged yet and will be kept.
 agent-task-remove-keep-branch = Remove, Keep Branch
 agent-task-remove-with-branch = Also Delete Branch
 agent-task-remove-main = Close this window, then remove the task from the main repository window.

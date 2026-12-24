@@ -14,6 +14,10 @@ use winc_i18n::t;
 use super::{TaskRow, TaskState};
 use crate::chat::saved;
 
+mod tree;
+
+pub use tree::*;
+
 /// 等工作树被移除最多等多久：用户在确认框里取消了，就不再看。
 const REMOVE_WAIT: Duration = Duration::from_secs(10 * 60);
 
@@ -54,6 +58,30 @@ pub fn removable(
     current: Option<usize>,
     sessions: &[TaskRow],
 ) -> Result<(usize, Vec<TaskRow>), NoRemove> {
+    let i = movable(root, worktrees, current)?;
+    let mut related = vec![row.clone()];
+    related.extend(
+        sessions
+            .iter()
+            .filter(|s| s.id != row.id && same_dir(&s.dir, &row.dir))
+            .cloned(),
+    );
+    if related.iter().any(at_work) {
+        return Err(NoRemove::Busy);
+    }
+    Ok((i, related))
+}
+
+/// 会话还没停下。
+fn at_work(r: &TaskRow) -> bool {
+    matches!(
+        r.state,
+        TaskState::Running | TaskState::Asking | TaskState::Preparing
+    )
+}
+
+/// 工作树 `root` 本身能不能移除，参数和 [`removable`] 一样。返回它是第几个。
+fn movable(root: &Path, worktrees: &[Worktree], current: Option<usize>) -> Result<usize, NoRemove> {
     let worktree = (worktrees.iter()).position(|w| same_dir(&w.path, root));
     let i = worktree.ok_or(NoRemove::Elsewhere)?;
     if worktrees[i].locked {
@@ -62,22 +90,7 @@ pub fn removable(
     if i == 0 || current == Some(i) {
         return Err(NoRemove::Main);
     }
-    let mut related = vec![row.clone()];
-    related.extend(
-        sessions
-            .iter()
-            .filter(|s| s.id != row.id && same_dir(&s.dir, &row.dir))
-            .cloned(),
-    );
-    if related.iter().any(|r| {
-        matches!(
-            r.state,
-            TaskState::Running | TaskState::Asking | TaskState::Preparing
-        )
-    }) {
-        return Err(NoRemove::Busy);
-    }
-    Ok((i, related))
+    Ok(i)
 }
 
 /// 会话不要了：结束进程，删掉记录。

@@ -28,12 +28,14 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// 在 `project` 里照手机要的开始，等到准备有了结果。
 fn begin(app: &mut App, project: &Path) -> (Session, Prepared) {
-    let settings = app.agent_settings();
+    let mut settings = app.agent_settings();
+    // 测试的窗口里找不到 `git`，用本机的环境。
+    settings.tools.shell = Default::default();
     let tree = app.phone_tree(project, &settings).unwrap();
     let mut session = Session::default();
     session.dir = project.to_path_buf();
     let (text, sent) = ("Fix login\n细节", "sent-1".into());
-    app.start_phone_tree(&mut session, tree, text, sent, &settings, None);
+    tree.start(&mut session, text, sent, &settings, None);
     assert!(session.listed(), "手机马上看得到");
     let since = Instant::now();
     loop {
@@ -55,7 +57,6 @@ fn the_worktree_starts_from_the_branch_of_the_chosen_folder() {
     git(&repo, &["init", "-q", "-b", "work"]);
     // 窗口开着别的文件夹。
     let mut app = opened(tmp.path());
-    (app.git.tool).resolve(&Default::default(), None).unwrap();
     app.config.agent.claude_path = Some(fake_claude(tmp.path()).display().to_string());
 
     // 还没有提交，建不了：消息和原因留在对话里，也不会改在主目录里做。

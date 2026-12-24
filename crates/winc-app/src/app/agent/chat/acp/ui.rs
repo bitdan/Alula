@@ -22,11 +22,10 @@ pub(crate) fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
     option_text(kind.option().unwrap_or(OptionKind::Model), choice)
 }
 
-/// 按下拉菜单问会话：能不能打开、有哪些项、选了第几项。
+/// 按下拉菜单问会话：能不能打开、有哪些项。
 pub(crate) trait SessionMenus {
     fn offers(&self, kind: MenuKind) -> bool;
     fn session_menu(&self, kind: MenuKind) -> Option<Vec<MenuItem>>;
-    fn pick_session_option(&mut self, kind: MenuKind, index: usize) -> bool;
 }
 
 impl SessionMenus for Session {
@@ -43,9 +42,5 @@ impl SessionMenus for Session {
             return Some(add::available_items(false));
         }
         self.option_items(kind.option()?)
-    }
-
-    fn pick_session_option(&mut self, kind: MenuKind, index: usize) -> bool {
-        (kind.option()).is_some_and(|option| self.pick_option(option, index))
     }
 }
