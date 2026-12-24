@@ -1,0 +1,221 @@
+//! 手机远程：手机和平板查看、操作这台电脑上的 Agent 会话。
+//!
+//! 服务和约定在 `alula-remote`。整个进程只有一个服务，不跟某个窗口走：状态（[`Phone`]）在
+//! [`AgentHub`](crate::hub::AgentHub) 上，会话和约定之间的翻译在 `chat::phone`。界面只读 [`Phone`]，
+//! 要做的事用 [`PhoneAction`] 交过来。
+
+pub mod address;
+pub mod awake;
+pub mod folders;
+pub mod homes;
+pub mod images;
+pub mod shelf;
+pub mod store;
+
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use alula_remote::{Access, Device, Failure, PairingLink, Reply, RequestKey, Server};
+
+use winc_i18n::t;
+
+use address::NoAddress;
+
+/// 服务没能启动的原因。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// 端口被占用。
+    PortInUse,
+    /// 系统不让用这个端口。
+    PortDenied,
+    /// 存着的私钥或设备列表坏了，或者解不开。
+    Damaged,
+    /// 别的，附上系统给的原因。
+    Other(String),
+}
+
+impl Problem {
+    /// 出了什么事，能怎么办。
+    pub fn text(&self, port: u16) -> String {
+        let port = port.to_string();
+        match self {
+            Problem::PortInUse => t!("agent-phone-port-in-use", port = port),
+            Problem::PortDenied => t!("agent-phone-port-denied", port = port),
+            Problem::Damaged => t!("agent-phone-damaged").to_owned(),
+            Problem::Other(error) => t!("agent-phone-failed", error = error.as_str()),
+        }
+    }
+}
+
+/// 服务现在怎样。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Status {
+    /// 关着。
+    #[default]
+    Off,
+    /// 开着。
+    On,
+    /// 没能启动。
+    Failed(Problem),
+}
+
+/// 「连接新设备」进行到哪里。
+#[derive(Debug, Clone, Default)]
+pub enum Pairing {
+    /// 没有在配对。
+    #[default]
+    Idle,
+    /// 二维码亮着。
+    Waiting(Box<Offer>),
+    /// 配上了，设备的名字。
+    Paired(String),
+    /// 过期，或者输错太多次。
+    Expired,
+    /// 没有手机能连的地址。
+    NoAddress(NoAddress),
+    /// 没能生成一次性密码。
+    Failed,
+}
+
+/// 一次配对给出的东西。链接里有一次性密码，`Debug` 不显示。
+#[derive(Clone)]
+pub struct Offer {
+    /// 手机扫到的链接。
+    pub link: PairingLink,
+    /// 链接画成的二维码。
+    pub code: qrcodegen::QrCode,
+    /// 链接里的地址，写成「主机:端口」。
+    pub addresses: Vec<String>,
+    /// 什么时候过期。
+    pub until: Instant,
+    /// 开始时已经有几台设备：多了就是配上了。
+    pub known: usize,
+}
+
+impl std::fmt::Debug for Offer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Offer(..)")
+    }
+}
+
+/// 窗口里点了、交给应用一层做的事。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PhoneAction {
+    /// 显示二维码，配上以后给这个权限；已经亮着时换一个。
+    Pair(Access),
+    /// 卡片打开了：数一数各台设备开的全自动。
+    Look,
+    /// 不配了，一次性密码作废。
+    StopPairing,
+    /// 改设备的权限。
+    Access(String, Access),
+    /// 撤销设备。
+    Revoke(String),
+    /// 再启动一次。
+    Retry,
+    /// 删掉存着的私钥和设备列表，再启动。
+    Reset,
+}
+
+/// 要答复的请求，和读到的文件夹。
+pub type Listed = (RequestKey, Result<Reply, Failure>);
+
+/// 上次送给服务的一段会话。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown {
+    /// 告诉过它的最近一次有动静的时刻。
+    pub touched: u64,
+    /// 见 `Session::talk_stamp`。
+    pub talk: (usize, u64),
+}
+
+/// 手机远程的状态，各窗口共用。
+#[derive(Debug)]
+pub struct Phone {
+    /// 服务现在怎样。
+    pub status: Status,
+    /// 已配对的设备。
+    pub devices: Vec<Device>,
+    /// 各台设备开到全自动的会话有几段；卡片开着时才数。
+    pub raised: HashMap<String, usize>,
+    /// 「连接新设备」进行到哪里。
+    pub pairing: Pairing,
+    /// 运行中的服务。
+    pub server: Option<Arc<Server>>,
+    /// 按哪个端口启动的，失败的也记着：同样的条件下不反复重试。
+    pub tried: Option<u16>,
+    /// 旧的服务还在后台停止，停好以前新的占不到端口。
+    pub stopping: Option<Arc<AtomicBool>>,
+    /// 已经叫过界面线程、它还没来取。
+    pub woken: Arc<AtomicBool>,
+    /// 上次送状态的时刻。
+    pub published: Option<Instant>,
+    /// 攒着没送的最晚什么时候送。
+    pub due: Option<Instant>,
+    /// 上次送给服务的各段会话。
+    pub shown: HashMap<u64, Shown>,
+    /// 最近一次在 Alula 的窗口里操作键盘或鼠标。
+    pub touched: Option<Instant>,
+    /// 告诉过设备有人在用这台电脑上的 Alula。
+    pub present: bool,
+    /// 有会话没做完时不让电脑休眠；服务停止时随整个状态一起丢弃。
+    pub awake: Option<awake::Awake>,
+    /// 没有打开、只有记录的会话。
+    pub shelf: shelf::Shelf,
+    /// 会话的目录属于哪个项目。
+    pub homes: homes::Homes,
+    /// 后台读好、还没答复的文件夹。
+    pub listed: Arc<Mutex<Vec<Listed>>>,
+    /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
+    pub base: (Instant, u64),
+    /// 测试用：开着，只听回环地址，存在这个目录里。
+    #[cfg(any(test, feature = "test-support"))]
+    pub test: Option<std::path::PathBuf>,
+}
+
+impl Default for Phone {
+    fn default() -> Self {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let millis = now.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+        Self {
+            status: Status::default(),
+            devices: Vec::new(),
+            raised: HashMap::new(),
+            pairing: Pairing::default(),
+            server: None,
+            tried: None,
+            stopping: None,
+            woken: Arc::default(),
+            published: None,
+            due: None,
+            shown: HashMap::new(),
+            touched: None,
+            present: false,
+            awake: None,
+            shelf: shelf::Shelf::default(),
+            homes: homes::Homes::default(),
+            listed: Arc::default(),
+            base: (Instant::now(), millis),
+            #[cfg(any(test, feature = "test-support"))]
+            test: None,
+        }
+    }
+}
+
+impl Phone {
+    /// `at` 是哪个 Unix 毫秒。
+    pub fn millis(base: (Instant, u64), at: Instant) -> u64 {
+        let millis = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(0);
+        match at.checked_duration_since(base.0) {
+            Some(after) => base.1.saturating_add(millis(after)),
+            None => (base.1).saturating_sub(millis(base.0.saturating_duration_since(at))),
+        }
+    }
+
+    /// 连着几台设备。
+    pub fn online(&self) -> usize {
+        self.devices.iter().filter(|d| d.online).count()
+    }
+}

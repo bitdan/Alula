@@ -8,17 +8,13 @@ use std::time::Instant;
 use winc_i18n::t;
 
 use super::AgentHub;
-use crate::app::agent::{AgentEvent, chat, phone, tray};
+use crate::app::agent::{AgentEvent, chat, tray};
 use crate::app::{App, CloseRequest, UserEvent};
 
-/// 各窗口共用的 [`AgentHub`]，连同只属于桌面的手机远程和托盘。
+/// 各窗口共用的 [`AgentHub`]，连同只属于桌面的托盘。
 #[derive(Debug, Default)]
 pub(crate) struct DeskHub {
     hub: AgentHub,
-    /// 手机远程的状态，见 [`phone`]。
-    pub(crate) phone: phone::Phone,
-    /// 窗口里点了、要由应用一层做的手机远程的事。
-    pub(crate) phone_actions: Vec<phone::PhoneAction>,
     /// 托盘图标，见 [`tray`]。
     pub(crate) tray: tray::Tray,
 }

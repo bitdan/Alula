@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use alula_agent::chat::Input;
 use winc_i18n::t;
 
-use crate::app::agent::chat::remote::Message;
+use crate::chat::remote::Message;
 
 /// 图片保留的时间。
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -26,7 +26,7 @@ const MOST: u64 = 1024 * 1024 * 1024;
 const EXTENSION: &str = "jpg";
 
 /// 存放的目录：用户缓存目录下的 `phone`，无法确定时在系统临时目录里。
-pub(super) fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     let base = winc_config::files::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("winc"));
     base.join("phone")
 }
@@ -36,7 +36,7 @@ pub(super) fn folder() -> PathBuf {
 /// # Errors
 ///
 /// 目录建不了或写入失败时返回错误，不留下半个文件。
-pub(super) fn save(dir: &Path, jpeg: &[u8]) -> io::Result<PathBuf> {
+pub fn save(dir: &Path, jpeg: &[u8]) -> io::Result<PathBuf> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     // 照片只给本人看。
@@ -91,12 +91,12 @@ fn clean(dir: &Path, now: SystemTime, most: u64) {
 
 /// 远程服务启动时在后台清理：以后不再发图片，旧的也不会一直留着。
 #[cfg_attr(test, allow(dead_code, reason = "测试不碰用户的目录"))]
-pub(crate) fn clean_later() {
+pub fn clean_later() {
     winc_editor::background::spawn_blocking(|| clean(&folder(), SystemTime::now(), MOST));
 }
 
 /// 手机发来的一条消息；带着图片时，对话里显示的末尾写上几张。
-pub(crate) fn message(text: &str, images: Vec<PathBuf>, now: bool, sent: String) -> Message {
+pub fn message(text: &str, images: Vec<PathBuf>, now: bool, sent: String) -> Message {
     let mut message = Message {
         steer: now,
         sent: Some(sent),

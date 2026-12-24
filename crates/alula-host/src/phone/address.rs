@@ -6,6 +6,8 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use winc_i18n::t;
+
 #[cfg(windows)]
 #[path = "address/windows.rs"]
 mod imp;
@@ -18,25 +20,37 @@ const MOST: usize = 8;
 
 /// 一块网卡。
 #[derive(Debug, Clone, Default)]
-pub(super) struct Adapter {
+pub struct Adapter {
     /// 系统里的名字和说明。
     pub name: String,
     /// 接通了。
     pub up: bool,
     /// 能从它出去：有默认网关。
     pub gateway: bool,
+    /// 它的地址。
     pub ips: Vec<IpAddr>,
 }
 
 /// 为什么没有可用的地址。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoAddress {
+pub enum NoAddress {
     /// 没连上网络。
     Offline,
     /// 只有虚拟网卡的地址。
     OnlyVirtual,
     /// 只有公网地址。
     OnlyPublic,
+}
+
+impl NoAddress {
+    /// 怎么回事，能怎么办。
+    pub fn text(self) -> &'static str {
+        match self {
+            NoAddress::Offline => t!("agent-phone-no-network"),
+            NoAddress::OnlyVirtual => t!("agent-phone-only-virtual"),
+            NoAddress::OnlyPublic => t!("agent-phone-only-public"),
+        }
+    }
 }
 
 /// 名字里有这些的是虚拟网卡。
@@ -135,7 +149,7 @@ fn choose(adapters: &[Adapter]) -> Result<Vec<IpAddr>, NoAddress> {
 /// # Errors
 ///
 /// 一个也没有时返回原因。
-pub(crate) fn find(port: u16) -> Result<Vec<String>, NoAddress> {
+pub fn find(port: u16) -> Result<Vec<String>, NoAddress> {
     let ips = choose(&imp::adapters())?;
     Ok((ips.into_iter())
         .map(|ip| SocketAddr::new(ip, port).to_string())
@@ -143,7 +157,7 @@ pub(crate) fn find(port: u16) -> Result<Vec<String>, NoAddress> {
 }
 
 /// 这台电脑的名字，显示在 App 上。
-pub(crate) fn computer_name() -> String {
+pub fn computer_name() -> String {
     let name = imp::computer_name().unwrap_or_default();
     // macOS 的主机名带着 `.local`。
     let name = name.trim().trim_end_matches(".local");

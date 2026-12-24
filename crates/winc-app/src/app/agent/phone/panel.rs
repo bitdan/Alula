@@ -10,8 +10,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use alula_remote::Access;
 
-use super::address::NoAddress;
-use super::{Pairing, PhoneAction, Problem, Status};
+use super::{Pairing, PhoneAction, Status};
 use crate::app::App;
 use crate::app::agent::AgentEvent;
 use crate::app::{StatusItem, UserEvent};
@@ -68,29 +67,6 @@ pub(crate) fn access_detail(access: Access) -> &'static str {
         Access::Read => t!("agent-phone-access-read-detail"),
         Access::Operate => t!("agent-phone-access-operate-detail"),
         Access::FullAuto => t!("agent-phone-access-full-detail"),
-    }
-}
-
-impl Problem {
-    /// 出了什么事，能怎么办。
-    pub(crate) fn text(&self, port: u16) -> String {
-        let port = port.to_string();
-        match self {
-            Problem::PortInUse => t!("agent-phone-port-in-use", port = port),
-            Problem::PortDenied => t!("agent-phone-port-denied", port = port),
-            Problem::Damaged => t!("agent-phone-damaged").to_owned(),
-            Problem::Other(error) => t!("agent-phone-failed", error = error.as_str()),
-        }
-    }
-}
-
-impl NoAddress {
-    pub(crate) fn text(self) -> &'static str {
-        match self {
-            NoAddress::Offline => t!("agent-phone-no-network"),
-            NoAddress::OnlyVirtual => t!("agent-phone-only-virtual"),
-            NoAddress::OnlyPublic => t!("agent-phone-only-public"),
-        }
     }
 }
 

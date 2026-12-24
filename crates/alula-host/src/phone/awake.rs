@@ -17,17 +17,17 @@ use portal::Request;
 #[cfg(windows)]
 use windows::Request;
 
-use crate::app::agent::chat::Session;
-use crate::app::agent::tasks::TaskState;
+use crate::chat::Session;
+use crate::tasks::TaskState;
 
 /// 向系统提的请求，丢弃时撤回。系统没接受时也留着，免得每个事件都再试一次。
 #[derive(Debug)]
-pub(crate) struct Awake {
+pub struct Awake {
     _request: Option<Request>,
 }
 
 impl Awake {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             _request: Request::new(),
         }
@@ -35,7 +35,7 @@ impl Awake {
 }
 
 /// 会话 `session` 没做完：在回答、在准备工作树，或者等用户答复（用户可能正要在手机上答）。
-pub(crate) fn needs(session: &Session) -> bool {
+pub fn needs(session: &Session) -> bool {
     matches!(
         session.task_state(),
         TaskState::Running | TaskState::Preparing | TaskState::Asking

@@ -7,14 +7,16 @@ use alula_remote::{Code, Failure, Reply, RequestKey, Server};
 
 use super::Winc;
 use crate::app::agent::phone::folders;
+use crate::app::workspace::picker::home_dir;
 
 impl Winc {
     pub(super) fn phone_browse(&self, key: RequestKey, path: Option<String>) {
         // 关掉服务时换成新的一份，晚到的结果就没有人取了。
         let listed = Arc::clone(&self.shared.agents.borrow().phone.listed);
         let wake = self.phone_waker();
+        let home = home_dir();
         winc_editor::background::spawn_blocking(move || {
-            let found = folders::list(path.map(PathBuf::from).as_deref())
+            let found = folders::list(path.map(PathBuf::from).as_deref(), home)
                 .map(Reply::Folders)
                 .map_err(|why| Failure::new(Code::NotFound, why.kind().to_string()));
             let mut listed = listed.lock().unwrap_or_else(PoisonError::into_inner);

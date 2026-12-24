@@ -22,7 +22,6 @@ mod mention;
 mod menu_keys;
 mod panel;
 mod paste;
-pub(crate) mod phone;
 pub(crate) mod refs;
 mod select;
 mod tips;
@@ -45,7 +44,7 @@ mod acp {
     pub(crate) use alula_host::chat::acp::*;
 
     mod ui;
-    pub(crate) use ui::{SessionMenus, choice_text};
+    pub(crate) use ui::SessionMenus;
 
     #[cfg(test)]
     mod tests;

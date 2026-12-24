@@ -14,6 +14,7 @@
 pub mod chat;
 pub mod hub;
 pub mod oneshot;
+pub mod phone;
 pub mod quota;
 pub mod review;
 mod settings;
@@ -24,6 +25,6 @@ mod testing;
 pub mod tools;
 pub mod wake;
 
-pub use settings::{AgentSettings, PHONE_PORT, program};
+pub use settings::{AgentSettings, program};
 pub use tools::Tools;
 pub use wake::{Wake, Waker};

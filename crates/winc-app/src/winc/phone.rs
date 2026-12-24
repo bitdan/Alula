@@ -22,10 +22,6 @@ use super::{Envelope, Recipient, Winc};
 use crate::app::UserEvent;
 use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::Session;
-use crate::app::agent::chat::phone::start::PhoneChoices;
-use crate::app::agent::chat::phone::{
-    OnPhone, Talk, mode_in, phone_id, refused_out, sent_out, session_id,
-};
 use crate::app::agent::chat::remote::Op;
 use crate::app::agent::chat::{raised, take_back};
 use crate::app::agent::hub::NoticeKind;
@@ -34,6 +30,7 @@ use crate::app::agent::phone::awake::{self, Awake};
 use crate::app::agent::phone::images;
 use crate::app::agent::phone::store::Store;
 use crate::app::agent::phone::{Offer, Pairing, Phone, PhoneAction, Problem, Shown, Status};
+use alula_host::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session_id};
 
 /// 两次送状态至少隔这么久，中间的变化合并：流式回答每来几个字就有一个事件，不值得每次都把会话和
 /// 条目比较一遍。约定里服务本来也隔 80 毫秒才发一次。
@@ -112,7 +109,7 @@ impl Winc {
 
     /// 服务开着、有会话没做完时不让电脑休眠，都做完了就撤回。
     fn keep_awake(&self) {
-        let hub = &mut *self.shared.agents.borrow_mut();
+        let hub = &mut **self.shared.agents.borrow_mut();
         let needed = hub.phone.server.is_some()
             && (self.windows.iter())
                 .map(|slot| &slot.app.agent.chat)
@@ -224,7 +221,7 @@ impl Winc {
             return;
         };
         let at = Instant::now();
-        let hub = &mut *self.shared.agents.borrow_mut();
+        let hub = &mut **self.shared.agents.borrow_mut();
         if let Some(next) = (hub.phone.published)
             .map(|last| last + PUBLISH)
             .filter(|next| at < *next && !now)

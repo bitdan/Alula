@@ -1,10 +1,8 @@
 //! 「打开终端登录」，以及各下拉菜单怎么对应到会话给的选项，见 [`super`]。
 
-use alula_agent::chat::Choice;
-
-use super::super::options::{MenuItem, MenuKind, OptionKind};
+use super::super::options::{MenuItem, MenuKind};
 use super::super::{Session, add};
-use super::{login_command, option_text};
+use super::login_command;
 use crate::app::App;
 
 impl App {
@@ -15,11 +13,6 @@ impl App {
         self.terminal.pending_input = Some(command.into_bytes());
         self.new_terminal_tab();
     }
-}
-
-/// 菜单 `kind` 里一个选项的名字和说明，见 [`option_text`]。
-pub(crate) fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
-    option_text(kind.option().unwrap_or(OptionKind::Model), choice)
 }
 
 /// 按下拉菜单问会话：能不能打开、有哪些项。

@@ -1,8 +1,8 @@
 //! 会话在手机上的样子，和手机上的操作对应成什么（约定见 `alula-remote` 的 `protocol/README.md`）。
 //!
-//! 这里只在会话和约定之间翻译，不碰服务和窗口；服务由 `crate::winc::phone` 管。
+//! 这里只在会话和约定之间翻译，不碰服务；服务见 [`crate::phone`]。
 
-pub(crate) mod start;
+pub mod start;
 
 use std::borrow::Cow;
 use std::time::Instant;
@@ -14,64 +14,26 @@ use alula_remote as remote;
 use alula_remote::{Code, Failure};
 use winc_i18n::t;
 
-use super::options::{MenuKind, mode_text};
+use super::options::{OptionKind, mode_text};
 use super::question::Reply;
 use super::remote::{Done, Op, PlanReply, Refused, Written};
 use super::unasked::{is_full_auto, safe_mode};
 use super::{Asking, Entry, EntryKind, Session, Tool, acp};
-use crate::app::agent::tasks::{SetupState, TaskState};
-use start::PhoneChoices;
+use crate::tasks::{SetupState, TaskState};
 
 /// 「按 Agent 自己的配置」（只有 Codex 有）在约定里的编号。
 const CONFIGURED: &str = "config";
 
-/// 会话在手机上的样子，和手机上的操作对应成什么。
-pub(crate) trait OnPhone {
+impl Session {
     /// 切到约定里编号为 `mode` 的模式以后是全自动，或者拿不准。
-    fn phone_mode_unasked(&self, mode: &str) -> bool;
-    /// 能切换到的权限模式。执行者的是固定的。
-    fn phone_modes(&self) -> Vec<remote::Mode>;
-    /// 现在的权限模式在约定里的编号；不知道时为空。
-    fn phone_mode(&self) -> String;
-    /// 它的记录：Agent 和会话编号。
-    fn record_key(&self) -> Option<(Backend, String)>;
-    /// 撤销了把它切到全自动的设备：要切回的模式。
-    fn mode_after_revoke(&self) -> Op;
-    /// 会话现在的样子，不含对话内容。`millis` 把时刻换成 Unix 毫秒。
-    fn phone_view(&self, millis: &dyn Fn(Instant) -> u64) -> remote::Session;
-    fn can_steer(&self) -> bool;
-    /// 对话变了就会变的数：条目的 `revision` 都不会超过它。
-    fn talk_stamp(&self) -> (usize, u64);
-    /// 最前面的审批在约定里的编号。每换一张卡片 `cards` 都变，所以不会重复。
-    fn approval_name(&self) -> String;
-    /// 最前面的一组问题。电脑上答了其中一个，剩下的就是另一张卡片。
-    fn question_name(&self, asking: &Asking) -> String;
-    fn proposal_name(&self, revision: u64) -> String;
-    /// 等着答复的卡片。审批和问题各只给最前面的一张：和电脑上一样，答完才轮到下一张。
-    fn phone_cards(&self) -> Vec<remote::Card>;
-    /// 对话里最近的一份计划；找不到正文时要到电脑上看。
-    fn plan_text(&self) -> remote::CardKind;
-    fn approval_kind(&self, what: &ApprovalKind) -> remote::CardKind;
-    /// 对卡片 `card` 的答复是哪个操作。
-    ///
-    /// # Errors
-    ///
-    /// 卡片已经不在了，或者答复和它对不上时返回原因。
-    fn phone_answer(&self, card: &str, answer: remote::Answer) -> Result<Op, Refused>;
-    /// 做不了的事要先在电脑上处理：准备命令失败了等着选，或者要登录。
-    fn needs_computer(&self) -> bool;
-    /// 用户在手机上看过了。
-    fn seen_on_phone(&mut self);
-}
-
-impl OnPhone for Session {
-    fn phone_mode_unasked(&self, mode: &str) -> bool {
+    pub fn phone_mode_unasked(&self, mode: &str) -> bool {
         match mode {
             CONFIGURED => self.config_unasked(),
             mode => is_full_auto(self.backend, mode),
         }
     }
 
+    /// 能切换到的权限模式。执行者的是固定的。
     fn phone_modes(&self) -> Vec<remote::Mode> {
         if self.side || self.links.worker.is_some() {
             return Vec::new();
@@ -83,7 +45,7 @@ impl OnPhone for Session {
         };
         if self.dynamic_options() {
             return (self.options.modes.iter())
-                .map(|choice| mode(&choice.value, acp::choice_text(MenuKind::Mode, choice).0))
+                .map(|choice| mode(&choice.value, acp::option_text(OptionKind::Mode, choice).0))
                 .collect();
         }
         let configured = (self.backend.supports(Capability::ConfiguredMode))
@@ -92,6 +54,7 @@ impl OnPhone for Session {
         configured.into_iter().chain(modes).collect()
     }
 
+    /// 现在的权限模式在约定里的编号；不知道时为空。
     fn phone_mode(&self) -> String {
         match self.mode() {
             Some(mode) => mode,
@@ -100,17 +63,20 @@ impl OnPhone for Session {
         }
     }
 
-    fn record_key(&self) -> Option<(Backend, String)> {
+    /// 它的记录：Agent 和会话编号。
+    pub fn record_key(&self) -> Option<(Backend, String)> {
         Some((self.backend, self.record_id()?.to_owned()))
     }
 
-    fn mode_after_revoke(&self) -> Op {
+    /// 撤销了把它切到全自动的设备：要切回的模式。
+    pub fn mode_after_revoke(&self) -> Op {
         let usual = self.settings.get(&self.backend);
         let usual = usual.and_then(|settings: &Settings| settings.mode.clone());
         Op::Mode(safe_mode(self.backend, usual, !self.config_unasked()))
     }
 
-    fn phone_view(&self, millis: &dyn Fn(Instant) -> u64) -> remote::Session {
+    /// 会话现在的样子，不含对话内容。`millis` 把时刻换成 Unix 毫秒。
+    pub fn phone_view(&self, millis: &dyn Fn(Instant) -> u64) -> remote::Session {
         let place = (self.task.as_ref()).map_or(&self.dir, |task| &task.repo);
         let waiting = self.flow.waiting.iter();
         let (model, effort) = self.phone_model();
@@ -120,7 +86,7 @@ impl OnPhone for Session {
             title: (self.title()).unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
             agent: self.backend.key().to_owned(),
             folder: winc_editor::display_name(place).into_owned(),
-            // 先按目录，查到仓库以后再换（见 `crate::app::agent::phone::homes`）。
+            // 先按目录，查到仓库以后再换（见 `crate::phone::homes`）。
             project: Some(start::project(place)),
             branch: self.task.as_ref().map(|task| task.branch.clone()),
             state: match self.task_state() {
@@ -151,20 +117,23 @@ impl OnPhone for Session {
         }
     }
 
-    fn can_steer(&self) -> bool {
+    pub fn can_steer(&self) -> bool {
         self.backend.supports(Capability::Steer)
     }
 
-    fn talk_stamp(&self) -> (usize, u64) {
+    /// 对话变了就会变的数：条目的 `revision` 都不会超过它。
+    pub fn talk_stamp(&self) -> (usize, u64) {
         (self.entries.len(), self.next_revision)
     }
 
     // ---- 卡片 ----
 
+    /// 最前面的审批在约定里的编号。每换一张卡片 `cards` 都变，所以不会重复。
     fn approval_name(&self) -> String {
         format!("{}-{}-a", phone_id(self.id), self.cards)
     }
 
+    /// 最前面的一组问题。电脑上答了其中一个，剩下的就是另一张卡片。
     fn question_name(&self, asking: &Asking) -> String {
         format!("{}-{}-q{}", phone_id(self.id), self.cards, asking.step)
     }
@@ -173,6 +142,7 @@ impl OnPhone for Session {
         format!("{}-p{revision}", phone_id(self.id))
     }
 
+    /// 等着答复的卡片。审批和问题各只给最前面的一张：和电脑上一样，答完才轮到下一张。
     fn phone_cards(&self) -> Vec<remote::Card> {
         let mut cards = Vec::new();
         if let Some(approval) = self.approvals.front() {
@@ -225,6 +195,7 @@ impl OnPhone for Session {
         cards
     }
 
+    /// 对话里最近的一份计划；找不到正文时要到电脑上看。
     fn plan_text(&self) -> remote::CardKind {
         let plan = (self.entries.iter().rev()).find(|e| e.kind == EntryKind::Proposal);
         match plan {
@@ -294,7 +265,12 @@ impl OnPhone for Session {
         }
     }
 
-    fn phone_answer(&self, card: &str, answer: remote::Answer) -> Result<Op, Refused> {
+    /// 对卡片 `card` 的答复是哪个操作。
+    ///
+    /// # Errors
+    ///
+    /// 卡片已经不在了，或者答复和它对不上时返回原因。
+    pub fn phone_answer(&self, card: &str, answer: remote::Answer) -> Result<Op, Refused> {
         use remote::Answer;
         if let Some(request) = (self.approval_card()).filter(|_| self.approval_name() == card) {
             return match answer {
@@ -349,27 +325,29 @@ impl OnPhone for Session {
         Ok(Op::Proposal { revision, reply })
     }
 
-    fn needs_computer(&self) -> bool {
+    /// 做不了的事要先在电脑上处理：准备命令失败了等着选，或者要登录。
+    pub fn needs_computer(&self) -> bool {
         self.login_required || self.setup_state() == Some(SetupState::Stuck)
     }
 
-    fn seen_on_phone(&mut self) {
+    /// 用户在手机上看过了。
+    pub fn seen_on_phone(&mut self) {
         self.unseen = None;
     }
 }
 
 /// 会话在约定里的编号。
-pub(crate) fn phone_id(id: u64) -> String {
+pub fn phone_id(id: u64) -> String {
     format!("s{id}")
 }
 
 /// [`phone_id`] 的反面。
-pub(crate) fn session_id(id: &str) -> Option<u64> {
+pub fn session_id(id: &str) -> Option<u64> {
     id.strip_prefix('s')?.parse().ok()
 }
 
 /// 约定里的模式编号是哪个权限模式。
-pub(crate) fn mode_in(id: &str) -> Option<String> {
+pub fn mode_in(id: &str) -> Option<String> {
     (id != CONFIGURED).then(|| id.to_owned())
 }
 
@@ -398,7 +376,7 @@ fn decision_in(decision: remote::Decision) -> Decision {
 }
 
 /// 做成了，怎么答复。只有发消息和放行要说是怎么发的，由调用方决定用不用。
-pub(crate) fn sent_out(done: Done) -> remote::Sent {
+pub fn sent_out(done: Done) -> remote::Sent {
     match done {
         Done::Steered => remote::Sent::Steered,
         Done::Queued => remote::Sent::Queued,
@@ -409,7 +387,7 @@ pub(crate) fn sent_out(done: Done) -> remote::Sent {
 
 /// 没做成，回哪个错误码。`computer` 是 [`Session::needs_computer`]。说明是给开发者看的，不带原因里的
 /// 路径和内容。
-pub(crate) fn refused_out(refused: &Refused, computer: bool) -> Failure {
+pub fn refused_out(refused: &Refused, computer: bool) -> Failure {
     let (code, why) = match refused {
         Refused::NoSession => (Code::NotFound, "no such session"),
         Refused::Handled => (Code::AlreadyHandled, "already handled"),
@@ -433,7 +411,7 @@ pub(crate) fn refused_out(refused: &Refused, computer: bool) -> Failure {
 }
 
 /// 一段对话，借给远程服务看。
-pub(crate) struct Talk<'a>(pub(crate) &'a Session);
+pub struct Talk<'a>(pub &'a Session);
 
 impl remote::Conversation for Talk<'_> {
     fn len(&self) -> usize {

@@ -5,9 +5,6 @@ use crate::app::App;
 use crate::app::agent::tasks::WindowId;
 use crate::winc::WindowProxy;
 
-// 两边各写了一份，不能不一样。
-const _: () = assert!(super::PHONE_PORT == alula_remote::DEFAULT_PORT);
-
 impl App {
     /// 本窗口的会话用的设置。
     pub(crate) fn agent_settings(&self) -> AgentSettings {

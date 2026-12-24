@@ -39,7 +39,7 @@ const DEVICES: &str = "phone-devices";
 
 /// 存在目录 `dir` 里；macOS 上存在钥匙串里，用不到它。
 #[derive(Debug, Clone)]
-pub(crate) struct Store {
+pub struct Store {
     dir: PathBuf,
     images: PathBuf,
 }
@@ -52,7 +52,7 @@ fn damaged(why: &str) -> io::Error {
 impl Store {
     /// 当前用户的；找不到用户目录时为 `None`。
     #[cfg_attr(test, allow(dead_code, reason = "测试不碰用户的目录"))]
-    pub(crate) fn user() -> Option<Self> {
+    pub fn user() -> Option<Self> {
         let state = winc_config::state_path()?;
         Some(Self {
             images: images::folder(),
@@ -60,7 +60,8 @@ impl Store {
         })
     }
 
-    pub(crate) fn at(dir: PathBuf) -> Self {
+    /// 存在目录 `dir` 里。
+    pub fn at(dir: PathBuf) -> Self {
         Self {
             images: dir.join("phone"),
             dir,
@@ -72,7 +73,7 @@ impl Store {
     /// # Errors
     ///
     /// 删不掉时返回错误。
-    pub(crate) fn reset(&self) -> io::Result<()> {
+    pub fn reset(&self) -> io::Result<()> {
         // 先删设备列表：中途失败时不会留下「有设备、没有私钥」。
         imp::remove(&self.dir, DEVICES)?;
         imp::remove(&self.dir, KEY)

@@ -89,11 +89,13 @@ const LAYERS: &[(&str, &[&str])] = &[
         "alula-host",
         &[
             "alula-agent",
+            "alula-remote",
             "winc-backend",
             "winc-config",
             "winc-core",
             "winc-editor",
             "winc-i18n",
+            "winc-version",
         ],
     ),
     ("alula-remote", &["winc-config"]),
