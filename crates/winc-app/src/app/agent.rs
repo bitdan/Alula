@@ -12,6 +12,7 @@
 //! 默认关闭；关闭时不监听端口、不写锁文件，终端的环境也不变。
 
 pub(crate) mod chat;
+pub(crate) mod claim;
 mod event;
 mod mount;
 pub(crate) mod phone;

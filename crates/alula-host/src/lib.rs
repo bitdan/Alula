@@ -12,6 +12,7 @@
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
 pub mod chat;
+pub mod data;
 pub mod host;
 pub mod hub;
 pub mod oneshot;
@@ -26,6 +27,7 @@ mod testing;
 pub mod tools;
 pub mod wake;
 
+pub use data::use_user_data;
 pub use settings::{AgentSettings, program};
 pub use tools::Tools;
 pub use wake::{Wake, Waker};

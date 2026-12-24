@@ -54,7 +54,6 @@ fn damaged(why: &str) -> io::Error {
 
 impl Store {
     /// 当前用户的；找不到用户目录时为 `None`。
-    #[cfg_attr(test, allow(dead_code, reason = "测试不碰用户的目录"))]
     pub fn user() -> Option<Self> {
         let state = winc_config::state_path()?;
         Some(Self {

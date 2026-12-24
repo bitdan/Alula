@@ -233,6 +233,7 @@ pub fn run() {
     if handoff == Some(instance::Handoff::Accepted) {
         std::process::exit(i32::from(failed));
     }
+    app::agent::claim::or_exit(state_path.as_deref());
     // 从终端启动时窗口进程转到后台，命令立即返回。
     if !bench.silent() && shell_command::detach(&args, &tokens) {
         std::process::exit(i32::from(failed));
