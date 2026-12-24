@@ -83,6 +83,9 @@ jobs:
       - name: Update feeds
         run: node --test release/common/alula-updates.test.mjs
 
+      - name: Remote server reuse
+        run: node --test release/common/alula-servers.test.mjs
+
       # 版本和组件见 rust-toolchain.toml。
       - name: Install Rust
         run: rustup toolchain install
