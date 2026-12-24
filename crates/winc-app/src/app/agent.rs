@@ -13,22 +13,56 @@
 
 pub(crate) mod chat;
 mod event;
-pub(crate) mod hub;
 mod mount;
-pub(in crate::app) mod oneshot;
 pub(crate) mod phone;
-pub(crate) mod quota;
 pub(crate) mod review;
-mod settings;
-mod sync;
 pub(crate) mod tasks;
 pub(crate) mod tray;
-mod wake;
 
+pub(crate) mod hub {
+    pub(crate) use alula_host::hub::*;
+
+    mod ui;
+    pub(crate) use ui::{DeskHub, Place};
+
+    #[cfg(test)]
+    pub(super) mod tests;
+}
+
+pub(crate) mod oneshot {
+    pub(crate) use alula_host::oneshot::*;
+
+    mod ui;
+}
+
+pub(crate) mod quota {
+    pub(crate) use alula_host::quota::*;
+
+    #[cfg(test)]
+    mod tests;
+}
+
+mod settings {
+    pub(crate) use alula_host::{AgentSettings, PHONE_PORT, Waker, program};
+
+    mod ui;
+
+    #[cfg(test)]
+    mod tests;
+}
+
+mod sync {
+    pub(crate) use alula_host::sync::*;
+
+    mod ui;
+
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) use alula_host::{AgentSettings, Waker};
 pub(crate) use event::AgentEvent;
 pub(crate) use mount::{AgentFocus, AgentHover, AgentNotice};
-pub(crate) use settings::AgentSettings;
-pub(crate) use wake::{Wake, Waker};
 
 use std::path::{Path, PathBuf};
 

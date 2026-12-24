@@ -1,9 +1,10 @@
 //! 窗口里的「新工作树」：能不能选、发出第一个问题、准备好以后的输入框。
 
+use crate::app::agent::chat::EntryKind;
 use std::path::Path;
 
 use super::super::setup::SetupApprovals;
-use super::{EntryKind, Prepared, TaskInfo, TreeJob, branch_name};
+use super::{Prepared, TaskInfo, TreeJob, branch_name};
 use crate::app::agent::AgentEvent;
 use crate::app::{App, UserEvent};
 

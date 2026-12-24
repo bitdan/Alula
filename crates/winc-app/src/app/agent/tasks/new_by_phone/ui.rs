@@ -1,8 +1,9 @@
 //! 手机上新建任务时借用窗口的部分。
 
+use crate::app::agent::chat::Session;
 use std::path::Path;
 
-use super::{NoTree, PhoneTree, Session};
+use super::{NoTree, PhoneTree};
 use crate::app::App;
 use crate::app::agent::{AgentSettings, Waker};
 

@@ -11,7 +11,7 @@ use winit::event::{KeyEvent, MouseButton};
 
 use super::AgentState;
 use super::chat::ChatHit;
-use crate::app::{App, AuxTab, Drag, Focus, Hover};
+use crate::app::{App, AuxTab, Drag, Focus, Hover, NoticeKind};
 use crate::field::TextField;
 
 /// Agent 的哪个输入框持有焦点。
@@ -52,6 +52,18 @@ pub enum AgentNotice {
     Accept(DocumentId),
     /// 「查看」：显示这段会话（见 `agent::tasks`）。
     Show(u64),
+}
+
+impl From<super::hub::NoticeKind> for NoticeKind {
+    fn from(kind: super::hub::NoticeKind) -> Self {
+        use super::hub::NoticeKind as Kind;
+        match kind {
+            Kind::Info => Self::Info,
+            Kind::Done => Self::Done,
+            Kind::Warning => Self::Warning,
+            Kind::Error => Self::Error,
+        }
+    }
 }
 
 impl AgentNotice {

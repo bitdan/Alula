@@ -1,12 +1,16 @@
 //! 用真实的仓库建手机要的工作树，Agent 是假的。
 
+use crate::app::agent::chat::Session;
+use std::path::Path;
 use std::time::{Duration, Instant};
+use winc_i18n::t;
 
 use super::*;
 use crate::app::App;
 use crate::app::agent::chat::EntryKind;
 use crate::app::agent::hub::tests::{fake_claude, opened};
 use crate::app::agent::tasks::Prepared;
+use winc_editor::git;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")

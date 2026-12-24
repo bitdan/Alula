@@ -1,5 +1,7 @@
 //! 「会话」视图在一个窗口里的显示状态和操作。
 
+use crate::app::agent::chat::remote::Op;
+use crate::app::agent::hub::NoticeKind;
 use std::path::Path;
 use std::time::Instant;
 
@@ -7,8 +9,7 @@ use alula_agent::chat::Decision;
 use winc_i18n::t;
 
 use super::{
-    Line, LineKey, NoticeKind, Op, Page, TaskAction, TaskRow, TaskState, TermRow, elapsed_deadline,
-    remove,
+    Line, LineKey, Page, TaskAction, TaskRow, TaskState, TermRow, elapsed_deadline, remove,
 };
 use crate::app::agent::{AgentFocus, AgentHover, AgentNotice, chat};
 use crate::app::{App, Focus, Hover, NoticeAction};
@@ -314,12 +315,12 @@ impl App {
 
     /// 本窗口的会话在总览里的一行。
     pub(crate) fn agent_task_row(&self) -> Option<TaskRow> {
-        self.agent.chat.task_row(self.link.key)
+        self.agent.chat.task_row(self.agent_window())
     }
 
     /// 本窗口终端里报告状态的 Agent。
     pub(crate) fn agent_terminal_rows(&self) -> Vec<TermRow> {
-        let Some(window) = self.link.key else {
+        let Some(window) = self.agent_window() else {
             return Vec::new();
         };
         let dir = self.agent_cwd();
@@ -354,7 +355,7 @@ impl App {
     /// 点了列表里的会话 `row`：在本窗口里能显示就显示，否则交给开着那个目录的窗口。
     pub(crate) fn open_agent_task(&mut self, row: &TaskRow) {
         let here = match row.window {
-            Some(window) => Some(window) == self.link.key,
+            Some(window) => Some(window) == self.agent_window(),
             None => winc_editor::same_folder(&row.dir, &self.agent_cwd()),
         };
         if here {
@@ -408,7 +409,7 @@ impl App {
 
     /// 点了列表里的终端 `row`：切到那个窗口的那个标签。
     pub(crate) fn open_agent_terminal(&mut self, row: &TermRow) {
-        if Some(row.window) == self.link.key {
+        if Some(row.window) == self.agent_window() {
             self.show_terminal_by_id(row.tab);
             return;
         }
@@ -419,7 +420,7 @@ impl App {
         self.link.shared.agents.borrow_mut().push_action(action);
         self.link
             .shared
-            .request(crate::winc::Request::Focus(row.window, None));
+            .request(crate::winc::Request::Focus(row.window.into(), None));
     }
 
     /// 切到编号为 `id` 的终端标签。
@@ -437,7 +438,11 @@ impl App {
         if watching && self.window.focused {
             return;
         }
-        self.notify_with(kind, text, NoticeAction::Agent(AgentNotice::Show(id)));
+        self.notify_with(
+            kind.into(),
+            text,
+            NoticeAction::Agent(AgentNotice::Show(id)),
+        );
         if !self.window.focused
             && let Some(window) = &self.window.handle
         {

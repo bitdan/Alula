@@ -1,8 +1,10 @@
 //! 在窗口里分叉：交给开着那个目录的窗口，或在本窗口另起一段。
 
+use crate::app::agent::chat::Record;
+use crate::app::agent::chat::rewind::Before;
 use std::time::Instant;
 
-use super::{Before, Record, Source, record_source};
+use super::{Source, record_source};
 use crate::app::App;
 use crate::app::agent::tasks::{TaskAction, TaskRow};
 

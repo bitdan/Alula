@@ -14,7 +14,6 @@ use super::address::NoAddress;
 use super::{Pairing, PhoneAction, Problem, Status};
 use crate::app::App;
 use crate::app::agent::AgentEvent;
-use crate::app::agent::tasks::TaskAction;
 use crate::app::{StatusItem, UserEvent};
 
 /// 卡片上能点的地方。
@@ -132,7 +131,7 @@ impl App {
     /// 交给应用一层去做，处理完这个事件就做。
     pub(in crate::app::agent) fn ask_phone(&mut self, action: PhoneAction) {
         let mut hub = self.link.shared.agents.borrow_mut();
-        hub.push_action(TaskAction::Phone(action));
+        hub.phone_actions.push(action);
     }
 
     /// 在卡片打开时按下鼠标，返回是否处理了：卡片是模态的，点外面就关掉；二维码亮着时不关，

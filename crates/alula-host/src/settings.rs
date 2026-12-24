@@ -1,0 +1,75 @@
+//! 启动 Agent 要用的设置，不含窗口。
+//!
+//! 停放的会话、手机和后台同步用应用一层持有的那一份，配置变了时更新（见 `winc_app::winc::agents`）；
+//! 窗口自己的会话按窗口的配置当场取一份（`App::agent_settings`，见 [`ui`]）。
+
+use std::path::PathBuf;
+
+use alula_agent::chat::Backend;
+use winc_config::{AgentConfig, Config};
+
+/// 手机远程默认的端口，和 `alula_remote::DEFAULT_PORT` 一样。
+pub const PHONE_PORT: u16 = 27866;
+
+/// 启动 Agent 要用的设置。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentSettings {
+    /// Agent 模块开着。
+    pub enabled: bool,
+    /// 指定的各 Agent 的程序。
+    programs: Vec<(Backend, PathBuf)>,
+    /// 手机远程的端口；手机远程关着时为 `None`。
+    phone: Option<u16>,
+    /// 放新工作树的目录，没设置时用默认的位置。
+    pub worktree_root: Option<String>,
+    /// `worktree_root` 里的 `~` 指的用户目录。
+    pub home: Option<PathBuf>,
+}
+
+impl AgentSettings {
+    /// 从配置里取；`home` 不在配置里，另外给。
+    pub fn new(config: &Config, home: Option<PathBuf>) -> Self {
+        let agent = &config.agent;
+        Self {
+            enabled: config.agent_enabled == Some(true),
+            programs: (Backend::ALL.iter())
+                .filter_map(|&backend| Some((backend, program(agent, backend)?)))
+                .collect(),
+            phone: (agent.phone == Some(true)).then(|| agent.phone_port.unwrap_or(PHONE_PORT)),
+            worktree_root: config.git_worktree_root.clone(),
+            home,
+        }
+    }
+
+    /// 指定的 `backend` 的程序；没指定时为 `None`（在 PATH 里找）。
+    pub fn program(&self, backend: Backend) -> Option<PathBuf> {
+        let found = self.programs.iter().find(|(b, _)| *b == backend);
+        found.map(|(_, program)| program.clone())
+    }
+
+    /// 手机远程应该开在哪个端口上；Agent 或手机远程关着时为 `None`。
+    pub fn phone_port(&self) -> Option<u16> {
+        self.phone.filter(|_| self.enabled)
+    }
+
+    /// 测试用：`backend` 用程序 `program`。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_program(backend: Backend, program: PathBuf) -> Self {
+        Self {
+            programs: vec![(backend, program)],
+            ..Self::default()
+        }
+    }
+}
+
+/// 配置里指定的 `backend` 的程序；没写或只有空白时为 `None`。
+pub fn program(config: &AgentConfig, backend: Backend) -> Option<PathBuf> {
+    let program = match backend {
+        Backend::Claude => &config.claude_path,
+        Backend::Codex => &config.codex_path,
+        Backend::Antigravity => &config.antigravity_path,
+    };
+    (program.as_deref().map(str::trim))
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+}

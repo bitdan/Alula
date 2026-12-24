@@ -1,16 +1,18 @@
 //! 删除会话：三家各自的确认、失败时列表不变、正在用的不能删。全用临时目录和假数据。
 
-use super::*;
 use crate::app::App;
 use crate::app::agent::chat::handoff::MoreAction;
 use crate::app::agent::chat::records::{SessionCommand, SessionTarget};
+use crate::app::agent::chat::saved;
 use crate::app::agent::chat::{EntryKind, saved::Saved};
 use crate::app::agent::hub::tests::opened;
 use crate::app::agent::tasks::{Line, TaskInfo};
 use crate::app::input::context_menu::MenuCommand;
 use crate::app::snapshot::shoot_if_asked;
 use crate::winc::{Winc, WindowKey};
+use alula_agent::chat::Backend;
 use alula_agent::chat::Event;
+use winc_i18n::t;
 
 fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {
     let dir = tempfile::tempdir().unwrap();

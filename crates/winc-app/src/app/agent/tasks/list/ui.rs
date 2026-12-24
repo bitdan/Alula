@@ -1,5 +1,7 @@
 //! 按窗口现在的情况排出「会话」视图的各行。
 
+use crate::app::agent::chat::Record;
+use crate::app::agent::tasks::TaskState;
 use std::path::Path;
 
 use alula_agent::chat::Backend;
@@ -55,7 +57,7 @@ impl App {
         // 追问不在总览里，只在自己的窗口里列。
         let chat = &self.agent.chat;
         let side = if chat.side {
-            Some(chat.row(self.link.key))
+            Some(chat.row(self.agent_window()))
         } else {
             (self.agent.review.parked_side(&hub)).map(|s| s.row(None))
         };
@@ -84,7 +86,7 @@ impl App {
                     });
             }
             for row in &overview.terminals {
-                let away = Some(row.window) != self.link.key;
+                let away = Some(row.window) != self.agent_window();
                 (groups.of(&row.dir).terminals).push((row.clone(), away));
             }
         }

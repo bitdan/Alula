@@ -4,30 +4,30 @@ use std::path::Path;
 
 use winc_i18n::t;
 
-use super::super::{AgentIntegrateTarget, Consent, Session, Worker};
-use super::{NoticeKind, Windows, names};
+use super::super::{AgentIntegrateTarget, Consent, Worker};
+use super::{Windows, names};
 use crate::app::agent::AgentEvent;
+use crate::app::agent::chat::Session;
 use crate::app::agent::hub::Integration;
 use crate::app::agent::tasks::TaskCommand;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
-use crate::app::{AlertButton, App, UserEvent};
+use crate::app::{AlertButton, App, NoticeKind, UserEvent};
 
-impl Worker {
-    pub(in crate::app::agent) fn integration_menu(&self, idle: bool) -> Option<MenuEntry> {
-        let (cmd, ready) = if self.cleanup.is_some() {
-            (TaskCommand::Cleanup, true)
-        } else {
-            let tree = self.tree.as_ref()?;
-            (
-                TaskCommand::Integrate,
-                !self.tree_failed && !tree.task.base.is_empty(),
-            )
-        };
-        Some(MenuEntry::Item(
-            MenuCommand::AgentTask(cmd),
-            ready && idle && !self.running,
-        ))
-    }
+/// 执行者 `worker` 的右键菜单里的「并入」或「重试清理」；`idle` 是会话没在做别的。
+pub(crate) fn integration_menu(worker: &Worker, idle: bool) -> Option<MenuEntry> {
+    let (cmd, ready) = if worker.cleanup.is_some() {
+        (TaskCommand::Cleanup, true)
+    } else {
+        let tree = worker.tree.as_ref()?;
+        (
+            TaskCommand::Integrate,
+            !worker.tree_failed && !tree.task.base.is_empty(),
+        )
+    };
+    Some(MenuEntry::Item(
+        MenuCommand::AgentTask(cmd),
+        ready && idle && !worker.running,
+    ))
 }
 
 /// 可并入的会话来源。
@@ -168,8 +168,16 @@ impl App {
     }
 }
 
-impl Windows {
-    pub(crate) fn inspect(&mut self, app: &App) {
+/// 并入时要窗口做的事。
+pub(crate) trait InWindow {
+    /// 记下窗口 `app` 里没保存的文件和占着的目录。
+    fn inspect(&mut self, app: &App);
+    /// 用窗口 `app` 的 Git 在后台做排好的事。
+    fn dispatch(self, app: &mut App);
+}
+
+impl InWindow for Windows {
+    fn inspect(&mut self, app: &App) {
         self.dirty.extend(
             app.editor
                 .documents
@@ -181,7 +189,7 @@ impl Windows {
         self.open.extend(app.terminal_dirs());
     }
 
-    pub(crate) fn dispatch(self, app: &mut App) {
+    fn dispatch(self, app: &mut App) {
         for (id, job) in self.jobs {
             app.spawn_git(UserEvent::Agent(AgentEvent::Session(id)), move |git| {
                 job(git.map_err(|e| crate::app::git::unusable(&e)));

@@ -6,10 +6,14 @@
 
 use super::*;
 use crate::app::App;
+use crate::app::agent::chat::EntryKind;
+use crate::app::agent::chat::options::mode_label;
 use crate::app::agent::chat::saved;
 use crate::app::agent::hub::tests::opened;
 use crate::winc::Winc;
 use alula_agent::carry::Item;
+use alula_agent::chat::Backend;
+use winc_i18n::t;
 
 /// 把 Claude、Codex 的会话目录指到临时目录（测试专用的覆盖，不改环境），不碰用户真实的
 /// ~/.claude、~/.codex；释放时恢复。
@@ -295,33 +299,6 @@ fn switching_agents_never_widens_permissions_and_says_what_applies() {
         assert_eq!(app.agent.chat.fresh().mode().as_deref(), last);
         saved::use_file_for_test(None);
     }
-}
-
-#[test]
-fn a_disconnected_full_auto_no_longer_counts_as_full_auto() {
-    let mut chat = Session {
-        backend: Backend::Antigravity,
-        agent_mode: Some("bypassPermissions".into()),
-        ..Session::default()
-    };
-    assert_eq!(chat.access(), Some(Access::Edits));
-    chat.agent_mode = None;
-    assert_eq!(chat.access(), None);
-}
-
-#[test]
-fn codex_from_config_counts_as_wide_as_it_reported() {
-    let mut chat = Session {
-        backend: Backend::Codex,
-        ..Session::default()
-    };
-    assert_eq!(chat.access(), None);
-    chat.apply(alula_agent::chat::Event::ConfiguredAccess(
-        Access::Workspace,
-    ));
-    assert_eq!(chat.access(), Some(Access::Workspace));
-    chat.settings.entry(Backend::Codex).or_default().mode = Some("read-only".into());
-    assert_eq!(chat.access(), Some(Access::Ask));
 }
 
 #[test]

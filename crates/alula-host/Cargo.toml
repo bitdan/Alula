@@ -1,0 +1,33 @@
+[package]
+name = "alula-host"
+description = "Agent 的核心：会话、排队、审批、记录、任务和指挥。无 GUI 依赖。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+alula-agent.workspace = true
+winc-backend.workspace = true
+# 设置，和 JSON 的最小实现。
+winc-config.workspace = true
+# 逐行比较改动前后的全文。
+winc-core.workspace = true
+# Git、工作树、差异和后台线程，没有界面依赖。
+winc-editor.workspace = true
+winc-i18n.workspace = true
+
+[dev-dependencies]
+alula-agent = { workspace = true, features = ["test-support"] }
+# 写假程序的脚本（testing::write_script）。
+winc-backend = { workspace = true, features = ["test-support"] }
+tempfile = "3"
+
+# 其他 crate 的测试共用的辅助函数。打开后记录只写到测试指定的文件，不碰真的（见 `chat::saved`）。
+[features]
+test-support = ["winc-backend/test-support"]
+
+[lints]
+workspace = true

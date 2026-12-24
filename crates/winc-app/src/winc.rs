@@ -252,7 +252,7 @@ pub struct Shared {
     /// 各窗口共用的语言服务器进程：每个根目录和命令只启动一个进程。
     pub(crate) lsp: Rc<RefCell<crate::app::lsp::Hub>>,
     /// 没有窗口在看的 Agent 会话。
-    pub(crate) agents: RefCell<crate::app::agent::hub::AgentHub>,
+    pub(crate) agents: RefCell<crate::app::agent::hub::DeskHub>,
     /// 各窗口共同使用的语言服务器许可。
     pub(crate) lsp_policy: crate::app::lsp::Policy,
     /// 各窗口共用的保存后命令运行记录。

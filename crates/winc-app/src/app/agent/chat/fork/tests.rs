@@ -5,11 +5,15 @@ use super::super::{
 };
 use super::*;
 use crate::app::App;
+use crate::app::agent::chat::Session;
+use crate::app::agent::tasks::{TaskInfo, TaskState};
 use crate::app::agent::{hub::tests::opened, tasks::TaskCommand};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;
 use crate::winc::Winc;
+use alula_agent::chat::{Backend, Settings};
 use alula_agent::chat::{Event, Past};
+use winc_i18n::t;
 use winit::keyboard::Key;
 
 fn setup() -> (tempfile::TempDir, App) {

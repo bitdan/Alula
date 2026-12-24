@@ -1,5 +1,6 @@
 //! 移除并行任务的工作树：分支查好以后的确认框，和接进窗口「移除工作树」流程的两处。
 
+use crate::app::agent::tasks::TaskRow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
@@ -7,14 +8,13 @@ use winc_editor::format::Cancel;
 use winc_editor::git::{SnapshotBranch, WorktreeCheck};
 use winc_i18n::t;
 
-use super::TaskRow;
 use crate::app::agent::AgentEvent;
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, UserEvent};
 
 /// 移除进行到哪一步。
 #[derive(Debug, Default)]
-pub(in crate::app::agent::tasks) struct Removal {
+pub(crate) struct Removal {
     /// 刚请求移除的工作树和任务记录的分支，等移除前的检查。
     asked: Option<(PathBuf, String)>,
     checking: Option<Checking>,

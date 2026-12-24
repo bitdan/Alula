@@ -1,11 +1,10 @@
 //! 「⋯」菜单各项的动作，和换 Agent 时的切换。
 
+use crate::app::agent::chat::{EntryKind, saved};
 use alula_agent::chat::{Access, Backend, Capability};
 use winc_i18n::t;
 
-use super::{
-    EntryKind, MoreAction, PendingCarry, carry_read_error, carry_write_error, resume_command, saved,
-};
+use super::{MoreAction, PendingCarry, carry_read_error, carry_write_error, resume_command};
 use crate::app::agent::AgentEvent;
 use crate::app::{App, UserEvent};
 
@@ -22,7 +21,7 @@ impl App {
         let chat = &self.agent.chat;
         match action {
             MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
-                self.fork_task(&chat.row(self.link.key))
+                self.fork_task(&chat.row(self.agent_window()))
             }
             MoreAction::Lead => self.toggle_agent_leads(),
             MoreAction::Rename => self.ask_rename_task(chat.id),
@@ -38,7 +37,7 @@ impl App {
                 }
             }
             MoreAction::Delete => {
-                let row = chat.row(self.link.key);
+                let row = chat.row(self.agent_window());
                 self.ask_delete_session((&row).into(), &row.title, row.branch.is_some());
             }
             MoreAction::Pin => {

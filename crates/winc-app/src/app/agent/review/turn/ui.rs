@@ -1,5 +1,6 @@
 //! 编辑区里的标记、在改动之间跳，和「查看本轮改动」的标签。
 
+use crate::app::agent::chat::Session;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -9,7 +10,7 @@ use winc_editor::DocumentId;
 use winc_editor::diff_view::{DiffSide, DiffView};
 use winc_i18n::t;
 
-use super::{Session, TurnFile};
+use super::TurnFile;
 use crate::app::git::combined::{TurnSection, TurnSource};
 use crate::app::{App, Focus};
 
@@ -21,7 +22,7 @@ type Marks = ((u64, u64, u64), Vec<Range<usize>>);
 
 /// 各文档里 Agent 改过的行。
 #[derive(Debug, Default)]
-pub(in crate::app::agent::review) struct TurnMarks {
+pub(crate) struct TurnMarks {
     docs: HashMap<DocumentId, Marks>,
     /// 各文件作为文档路径的写法：换算要访问磁盘，每个文件只算一次。
     paths: HashMap<PathBuf, PathBuf>,

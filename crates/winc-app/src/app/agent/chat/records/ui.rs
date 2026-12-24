@@ -1,5 +1,6 @@
 //! 只有记录的会话在窗口里的菜单、打开、改名和移除，以及在后台读记录。
 
+use crate::app::agent::chat::saved::{self, Record};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -7,10 +8,11 @@ use std::time::Instant;
 use alula_agent::chat::{Backend, SessionInfo};
 use winc_i18n::t;
 
-use super::{Record, SessionTarget, find_projects, saved};
+use super::{SessionTarget, find_projects};
 use crate::app::agent::AgentEvent;
+use crate::app::agent::chat::lead::{AgentIntegrateTarget, integration_menu};
+use crate::app::agent::hub::Integration;
 use crate::app::agent::tasks::{Page, TaskAction};
-use crate::app::agent::{chat::lead::AgentIntegrateTarget, hub::Integration};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::{App, NoticeKind, UserEvent};
 
@@ -60,7 +62,7 @@ impl SessionCommand {
 }
 
 /// 两种会话共用目录操作，实时会话的新窗口还要交接进程。
-pub(in crate::app::agent) fn open_in(window: MenuEntry) -> MenuEntry {
+pub(crate) fn open_in(window: MenuEntry) -> MenuEntry {
     let item = |c| MenuEntry::Item(MenuCommand::AgentSession(c), true);
     MenuEntry::Submenu(
         t!("agent-session-open-in").to_owned(),
@@ -268,7 +270,7 @@ impl App {
         ]);
         if let Some(w) = r.worker.as_deref() {
             let live = hub.overview().sessions.iter().any(|row| row.matches(r));
-            menu.extend(w.integration_menu(!live));
+            menu.extend(integration_menu(w, !live));
             if w.tree_root().is_some() {
                 menu.push(MenuEntry::Item(
                     MenuCommand::AgentTask(crate::app::agent::tasks::TaskCommand::Remove),

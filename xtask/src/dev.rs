@@ -25,7 +25,8 @@ struct Member {
 ///
 /// 依赖只能指向更底层的 crate：`winc-backend`、`winc-emoji` 不依赖任何内部包，`winc-core` 只依赖
 /// `winc-emoji`；`winc-editor` 不依赖窗口与渲染，只有 `winc-app` 同时依赖编辑器与渲染层
-/// （`cpui-render`，不是内部包）。
+/// （`cpui-render`，不是内部包）。`alula-host` 是 Agent 的核心，同样不能依赖窗口、布局和绘制的 crate；
+/// 它的界面在 `winc-app`。
 /// 新增内部依赖时必须在此登记。
 const LAYERS: &[(&str, &[&str])] = &[
     ("winc", &["winc-app"]),
@@ -33,6 +34,8 @@ const LAYERS: &[(&str, &[&str])] = &[
         "winc-app",
         &[
             "alula-agent",
+            "alula-host",
+            "alula-remote",
             "winc-backend",
             "winc-config",
             "winc-core",
@@ -77,7 +80,22 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-syntax",
         ],
     ),
-    ("alula-agent", &["winc-config", "winc-version"]),
+    // `winc-backend` 仅测试依赖。
+    (
+        "alula-agent",
+        &["winc-backend", "winc-config", "winc-core", "winc-version"],
+    ),
+    (
+        "alula-host",
+        &[
+            "alula-agent",
+            "winc-backend",
+            "winc-config",
+            "winc-core",
+            "winc-editor",
+            "winc-i18n",
+        ],
+    ),
     ("alula-remote", &["winc-config"]),
     // 产品名取自 `winc-version`。
     ("winc-i18n", &["winc-version"]),

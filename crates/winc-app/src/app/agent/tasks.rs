@@ -7,427 +7,82 @@
 //!
 //! 会话在获得焦点的窗口里显示过，就算看过：「出错」「已完成」回到「空闲」。
 
-use std::path::PathBuf;
-use std::time::Instant;
+//!
+//! 汇总和规则在 `alula_host::tasks`，这里是窗口的一侧。
 
-use alula_agent::chat::{ApprovalKind, Backend, Decision};
-use winc_i18n::t;
-
-use super::chat::remote::{Card, Op};
-use super::chat::{EntryKind, Record, Session, approval_text};
-use super::hub::AgentHub;
-use super::hub::NoticeKind;
-use crate::winc::WindowKey;
-
-/// 会话的状态，要紧的排在前面。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum TaskState {
-    /// 有审批或问题没答。
-    Asking,
-    /// 上一轮失败、启动失败或意外退出，还没看过。
-    Failed,
-    /// 正在建工作树。
-    Preparing,
-    /// 正在回答。
-    Running,
-    /// 一轮答完，还没看过。
-    Done,
-    /// 其他。
-    Idle,
-}
-
-impl TaskRow {
-    pub(crate) fn state_label(&self) -> &'static str {
-        if self.integrating {
-            t!("agent-task-integrating")
-        } else {
-            self.state.label()
-        }
-    }
-}
-
-impl TaskState {
-    /// 列表里显示的字。
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            TaskState::Asking => t!("agent-tasks-asking"),
-            TaskState::Failed => t!("agent-tasks-failed"),
-            TaskState::Preparing => t!("agent-tasks-preparing"),
-            TaskState::Running => t!("agent-tasks-running"),
-            TaskState::Done => t!("agent-tasks-done"),
-            TaskState::Idle => t!("agent-tasks-idle"),
-        }
-    }
-}
-
-impl Session {
-    /// 在总览里的状态。
-    pub(crate) fn task_state(&self) -> TaskState {
-        if self.integrating() {
-            TaskState::Running
-        } else if self.asking() {
-            TaskState::Asking
-        } else if self.unseen == Some(true) || self.setup_state() == Some(SetupState::Stuck) {
-            TaskState::Failed
-        } else if self.prep.is_some() {
-            TaskState::Preparing
-        } else if self.busy() || self.worker_running() {
-            TaskState::Running
-        } else if self.unseen == Some(false) {
-            TaskState::Done
-        } else {
-            TaskState::Idle
-        }
-    }
-
-    /// 还没有对话：是空的，或者只有启动时的提示和报错。停放时输入框里留着字的算有。
-    pub(in crate::app::agent) fn no_talk(&self) -> bool {
-        let only_notes =
-            (self.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error));
-        only_notes && (self.entries.is_empty() || self.draft.is_none())
-    }
-
-    /// 列在总览里、也给手机看；还没有对话、也没在做什么的不列，追问也不列。
-    pub(crate) fn listed(&self) -> bool {
-        let blank = self.no_talk()
-            && !self.active()
-            && self.prep.is_none()
-            && self.record_id().is_none()
-            && self.links.worker.is_none()
-            && self.pending_fork().is_none();
-        !self.side && !blank
-    }
-
-    /// 总览里的一行。
-    fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
-        self.listed().then(|| self.row(window))
-    }
-
-    /// 列成一行；追问只在它自己的窗口里这样列。
-    pub(super) fn row(&self, window: Option<WindowKey>) -> TaskRow {
-        let card = (self.approvals.front())
-            .filter(|a| {
-                matches!(
-                    a.what,
-                    ApprovalKind::Command { .. } | ApprovalKind::Files { .. }
-                ) && a.decisions.contains(&Decision::Allow)
-                    && a.decisions.contains(&Decision::Deny)
-            })
-            .zip(self.approval_card())
-            .map(|(a, request)| TaskCard {
-                text: approval_text(&a.what),
-                request,
-            });
-        TaskRow {
-            id: self.id,
-            integration_idle: self.integration_idle(),
-            integrating: self.integrating(),
-            worker: self.links.worker.clone(),
-            window,
-            dir: self.dir.clone(),
-            access: self.access(),
-            carrying: self.carrying.is_some(),
-            title: self
-                .title()
-                .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
-            branch: self.task.as_ref().map(|t| t.branch.clone()),
-            base: self.task.as_ref().map(|t| t.base.clone()),
-            repo: self.task.as_ref().map(|t| t.repo.clone()),
-            backend: self.backend,
-            settings: Box::new(self.fork_settings()),
-            session: self.record_id().map(str::to_owned),
-            state: self.task_state(),
-            since: self.worker_started().or_else(|| self.turn_started()),
-            touched: self.touched,
-            card,
-        }
-    }
-}
-
-/// 总览里一段会话。
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct TaskRow {
-    /// 指挥会话和侧栏共用的执行进度。
-    pub(in crate::app::agent) integration_idle: bool,
-    pub integrating: bool,
-    pub(in crate::app::agent) worker: Option<Box<super::chat::lead::Worker>>,
-    /// 会话的编号。
-    pub id: u64,
-    /// 正在看它的窗口；停放着时为 `None`。
-    pub window: Option<WindowKey>,
-    pub dir: PathBuf,
-    pub title: String,
-    /// 工作树任务的分支。
-    pub branch: Option<String>,
-    /// 工作树任务从哪个分支建的；从分离的提交建的是 `HEAD`。
-    pub base: Option<String>,
-    /// 工作树任务的仓库。
-    pub repo: Option<PathBuf>,
-    pub backend: Backend,
-    pub settings: Box<alula_agent::chat::Settings>,
-    /// 现在实际生效的权限有多宽；不知道时为 `None`。
-    pub access: Option<alula_agent::chat::Access>,
-    /// 正在读它的对话，准备换 Agent。
-    pub carrying: bool,
-    /// Agent 的会话编号，正要续上的也算。
-    pub session: Option<String>,
-    pub state: TaskState,
-    /// 这一轮从什么时候开始的（运行中时）。
-    pub since: Option<Instant>,
-    pub touched: Option<Instant>,
-    /// 能在卡片上直接答复的审批（运行命令、改文件）。
-    pub card: Option<TaskCard>,
-}
-
-/// 总览卡片上的审批。
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct TaskCard {
-    /// 要做的事，一句话。
-    pub text: String,
-    /// 卡片上画的是哪个审批。
-    pub request: Card,
-}
-
-/// 终端里报告状态（OSC 7501）的 Agent。
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct TermRow {
-    pub window: WindowKey,
-    /// 终端标签的编号。
-    pub tab: u16,
-    pub dir: PathBuf,
-    pub title: String,
-    pub state: TaskState,
-}
-
-/// 各处的会话，汇总好的。
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Overview {
-    pub sessions: Vec<TaskRow>,
-    pub terminals: Vec<TermRow>,
-}
-
-/// 只有画出了运行中的用时才安排下一次整秒刷新。
-fn elapsed_deadline(now: Instant, start: Option<Instant>) -> Option<Instant> {
-    let start = start?;
-    Some(start + std::time::Duration::from_secs(now.saturating_duration_since(start).as_secs() + 1))
-}
-
-impl Overview {
-    /// 等用户处理的个数（图标上的数字）。
-    pub(crate) fn asking(&self) -> usize {
-        let sessions = self
-            .sessions
-            .iter()
-            .filter(|r| r.state == TaskState::Asking);
-        let terminals = self
-            .terminals
-            .iter()
-            .filter(|r| r.state == TaskState::Asking);
-        sessions.count() + terminals.count()
-    }
-
-    /// 按状态排，状态相同时最近的在前。
-    fn sort(&mut self) {
-        self.sessions
-            .sort_by(|a, b| a.state.cmp(&b.state).then(b.touched.cmp(&a.touched)));
-        self.terminals.sort_by_key(|r| r.state);
-    }
-}
-
-/// 窗口里点了会话列表上的东西，交给会话的主人去做。
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum TaskAction {
-    /// 手机远程的事。
-    Phone(super::phone::PhoneAction),
-    /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
-    Show { id: u64, dir: PathBuf },
-    /// 答复会话 `id` 卡片上的审批。
-    Answer {
-        id: u64,
-        card: Card,
-        decision: Decision,
-    },
-    /// 切到窗口 `window` 的终端标签 `tab`。
-    Terminal { window: WindowKey, tab: u16 },
-    /// 停下会话 `id` 正在回答的这一轮。
-    Stop { id: u64 },
-    /// 结束会话 `id` 的进程，对话留着（移除工作树之前）。
-    Release { id: u64 },
-    /// 在开着工作树 `dir` 的窗口里和分支 `base` 比较，`snapshot` 时 `base` 是基准快照的提交号；
-    /// `since` 是什么时候点的。
-    Compare {
-        dir: PathBuf,
-        base: String,
-        snapshot: bool,
-        since: Instant,
-    },
-    /// 会话 `id` 改名；空的是改回第一个问题。
-    Rename { id: u64, name: String },
-    /// 在开着它的目录的窗口里续上只有记录的会话 `record`；`since` 是什么时候点的。
-    Resume { record: Box<Record>, since: Instant },
-    /// 交给工作目录所在的窗口分叉。
-    Fork {
-        source: Box<super::chat::fork::Source>,
-        since: Instant,
-    },
-}
-
-impl AgentHub {
-    /// 换上新的汇总，返回是否变了。
-    pub(crate) fn set_overview(&mut self, mut overview: Overview) -> bool {
-        overview.sessions.extend(self.parked_rows());
-        overview.sort();
-        if overview == self.overview {
-            return false;
-        }
-        self.overview = overview;
-        true
-    }
-
-    fn parked_rows(&self) -> Vec<TaskRow> {
-        self.parked().filter_map(|s| s.task_row(None)).collect()
-    }
-
-    /// 现在的汇总。
-    pub(crate) fn overview(&self) -> &Overview {
-        &self.overview
-    }
-
-    /// 记下窗口要做的事。
-    pub(crate) fn push_action(&mut self, action: TaskAction) {
-        // 只记最后一次要显示的：前面没来得及显示的不用再显示。
-        if matches!(action, TaskAction::Show { .. }) {
-            self.actions
-                .retain(|a| !matches!(a, TaskAction::Show { .. }));
-        }
-        self.actions.push(action);
-    }
-
-    /// 取走窗口要做的事。
-    pub(crate) fn take_actions(&mut self) -> Vec<TaskAction> {
-        std::mem::take(&mut self.actions)
-    }
-
-    /// 对停放着的会话 `id` 做 `f`。
-    pub(crate) fn with_parked(&mut self, id: u64, f: impl FnOnce(&mut Session)) {
-        if let Some(session) = self.parked_mut().find(|s| s.id == id) {
-            f(session);
-        }
-    }
-}
-
-/// 通知里的标题最多显示多少个字。
-const NEWS_NAME_LIMIT: usize = 40;
-
-impl Session {
-    /// 通知里怎么称呼这段会话：和列表里一样的标题，压成一行、太长时截短；没有标题时是目录名。
-    fn news_name(&self) -> String {
-        let title = self.title().unwrap_or_default();
-        let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
-        if line.is_empty() {
-            return winc_editor::display_name(&self.dir).into_owned();
-        }
-        if line.chars().count() <= NEWS_NAME_LIMIT {
-            return line;
-        }
-        let short: String = line.chars().take(NEWS_NAME_LIMIT - 1).collect();
-        format!("{}…", short.trim_end())
-    }
-
-    /// 状态从 `before` 变成了要用户知道的（等你处理、出错、答完了）时，要说的话。
-    /// 追问不打扰用户。
-    pub(crate) fn news_since(&self, before: TaskState) -> Option<(NoticeKind, String)> {
-        let now = self.task_state();
-        if now == before || self.side {
-            return None;
-        }
-        let agent = self.backend.name();
-        let name = self.news_name();
-        match now {
-            TaskState::Asking => Some((
-                NoticeKind::Warning,
-                t!("agent-chat-parked-asks", agent = agent, name = name),
-            )),
-            TaskState::Failed => Some((
-                NoticeKind::Error,
-                t!("agent-chat-parked-failed", agent = agent, name = name),
-            )),
-            TaskState::Done => Some((
-                NoticeKind::Info,
-                t!("agent-chat-parked-done", agent = agent, name = name),
-            )),
-            TaskState::Running | TaskState::Preparing | TaskState::Idle => None,
-        }
-    }
-
-    /// 结束进程，对话留着。
-    pub(crate) fn release(&mut self) {
-        self.links.stopped = true;
-        if self.chat.is_some() {
-            self.stop();
-        }
-        // 正在运行的准备命令占着工作树；终止后停在「重试 / 跳过」。
-        if let Some(prep) = &self.prep {
-            prep.interrupt();
-        }
-    }
-
-    /// 停下正在回答的这一轮，排着的问题先不发。返回是否有东西停下了。
-    pub(crate) fn interrupt_turn(&mut self) -> bool {
-        self.mark_interrupted();
-        if self.worker_running()
-            && let Some(prep) = &mut self.prep
-        {
-            prep.stopping = true;
-            prep.stop.0.cancel();
-            self.push(EntryKind::Note, t!("agent-chat-interrupted"));
-            self.flow.drop_waiting();
-            self.end_worker("interrupted during preparation");
-            return true;
-        }
-        if self.worker_running() && self.flow.opening {
-            self.stop();
-            self.flow.drop_waiting();
-            return true;
-        }
-        self.cancel_calls();
-        self.flow.pause();
-        if let Some(chat) = &self.chat
-            && chat.busy()
-        {
-            chat.interrupt();
-            self.clear_turn_requests();
-            return true;
-        }
-        false
-    }
-}
-
-mod archive;
-mod delete;
-pub(super) mod list;
 mod menu;
-mod new;
-mod new_by_phone;
-mod remove;
-mod setup;
 mod ui;
 
-pub use delete::DeleteTarget;
-pub(in crate::app::agent) use delete::change_error;
-pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
+mod archive {
+    mod ui;
+
+    #[cfg(test)]
+    mod tests;
+}
+
+mod delete {
+    pub(crate) use alula_host::tasks::delete::*;
+
+    mod ui;
+
+    #[cfg(test)]
+    mod tests;
+}
+
+pub(crate) mod list {
+    pub(crate) use alula_host::tasks::list::*;
+
+    mod ui;
+
+    #[cfg(test)]
+    mod tests;
+}
+
+mod new {
+    pub(crate) use alula_host::tasks::new::*;
+
+    mod ui;
+}
+
+mod new_by_phone {
+    pub(crate) use alula_host::tasks::new_by_phone::*;
+
+    mod ui;
+
+    #[cfg(test)]
+    #[allow(
+        clippy::field_reassign_with_default,
+        reason = "一项一项地摆好会话的状态"
+    )]
+    mod tests;
+}
+
+mod remove {
+    pub(crate) use alula_host::tasks::remove::*;
+
+    mod ui;
+    pub(crate) use ui::Removal;
+
+    #[cfg(test)]
+    mod tests;
+}
+
+mod setup {
+    pub(crate) use alula_host::tasks::setup::*;
+
+    mod ui;
+    pub(crate) use ui::SetupAnswer;
+}
+
+pub(crate) use alula_host::tasks::*;
 pub(crate) use menu::COMPARE_WAIT;
 pub use menu::TaskCommand;
-pub(in crate::app::agent) use new::TreeJob;
-pub(crate) use new::{Prep, Prepared, TaskInfo, branch_name};
-pub(crate) use new_by_phone::{NoTree, PhoneTree};
-pub(crate) use remove::Removing;
-pub(in crate::app) use remove::delete_tree_branch;
-#[cfg(test)]
-pub(in crate::app::agent) use setup::Step;
-pub(in crate::app::agent) use setup::{Setup, SetupApprovals};
-pub(crate) use setup::{SetupAnswer, SetupState};
+pub(crate) use setup::SetupAnswer;
 pub(crate) use ui::{TaskHit, TasksView};
 
 #[cfg(test)]
+#[allow(
+    clippy::field_reassign_with_default,
+    reason = "一项一项地摆好会话的状态"
+)]
 mod tests;

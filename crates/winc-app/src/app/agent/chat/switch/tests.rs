@@ -1,10 +1,11 @@
 //! 同一个目录的几段会话：同时回答互不影响、在会话列表里换来换去、重启后从记录续上。进程那条用
 //! `hub::tests` 里假的 `claude`。
 
+use crate::app::agent::chat::{Restore, Session};
+use alula_agent::chat::Backend;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::*;
 use crate::app::App;
 use crate::app::agent::chat::EntryKind;
 use crate::app::agent::chat::records::{Own, SessionCommand, SessionTarget};

@@ -9,11 +9,10 @@ use alula_agent::chat::{Access, Backend, Capability, ModelInfo};
 use alula_remote as remote;
 use winc_i18n::t;
 
-use super::super::flow::Submission;
 use super::super::options::{MenuKind, effort_label};
-use super::super::remote::Message;
 use super::super::{Restore, Session, acp, saved, wording};
-use crate::app::agent::hub::AgentHub;
+use super::OnPhone;
+use crate::app::agent::hub::DeskHub;
 
 /// 最多列出几个项目。
 const MOST: usize = 50;
@@ -112,47 +111,29 @@ pub(crate) fn started(agent: &str, dir: PathBuf) -> Option<Session> {
     Some(session)
 }
 
-impl Session {
-    /// 排上设备 `sent` 发来的第一条消息：工作树建好后发出去。
-    pub(crate) fn queue_first(&mut self, text: &str, sent: String) {
-        let message = Message::plain(text);
-        let mut input = message.input;
-        input.extend(self.skill_input(text));
-        self.saved_title = text.trim().lines().next().map(str::to_owned);
-        self.flow.asked(Submission {
-            shown: message.shown,
-            input,
-            sent: Some(sent),
-        });
-    }
-
-    /// 工作树没建成：设备发来的消息放进对话。设备那边已经当成发出去了，不放的话就找不回来。返回
-    /// 有没有这样的消息。
-    pub(in crate::app::agent) fn keep_unsent(&mut self) -> bool {
-        let waiting: Vec<Submission> = (self.flow.waiting.iter())
-            .filter(|message| message.sent.is_some())
-            .cloned()
-            .collect();
-        let any = !waiting.is_empty();
-        for message in waiting {
-            self.push_asked(message.shown, message.sent);
-        }
-        any
-    }
-}
-
-impl AgentHub {
-    /// 停放设备新建的会话，返回它的编号。
-    pub(crate) fn hold_started(&mut self, session: Session) -> u64 {
-        let id = session.id;
-        self.hold(session);
-        id
-    }
-}
-
-impl Session {
+/// 在手机上能换的模型和 Agent。
+pub(crate) trait PhoneChoices {
     /// 现在的模型和思考强度，显示用的名字；不知道时是空的。
-    pub(super) fn phone_model(&self) -> (String, String) {
+    fn phone_model(&self) -> (String, String);
+    /// 现在的思考强度；这个模型不能选时为 `None`。
+    fn phone_effort(&self) -> Option<String>;
+    /// 能换成哪些模型。
+    fn phone_options(&self) -> remote::ModelOptions;
+    /// 能带着历史换到哪几家。来源是 Antigravity 时要在后台启动它才读得出对话，只能在电脑上换。
+    fn phone_carry(&self) -> Vec<String>;
+    /// 新建时按 `mode`（没选时是平时的）开始，是不是什么都不问。
+    fn starts_unasked(&self, mode: Option<&str>) -> bool;
+    /// 写成 `to` 的新会话，返回续上它的一段，还没有启动；这一段不变。
+    ///
+    /// # Errors
+    ///
+    /// 现在不能换时为 `None`；读写会话文件失败时返回原因。
+    fn carried(&self, to: &str) -> Result<Session, Option<String>>;
+    fn carried_as(&self, to: Backend, carried: &Carried, before: Option<Access>) -> Session;
+}
+
+impl PhoneChoices for Session {
+    fn phone_model(&self) -> (String, String) {
         if !self.dynamic_options() {
             let effort = self.phone_effort().map(|id| effort_label(&id));
             return (self.model_label(), effort.unwrap_or_default());
@@ -169,14 +150,12 @@ impl Session {
         )
     }
 
-    /// 现在的思考强度；这个模型不能选时为 `None`。
     fn phone_effort(&self) -> Option<String> {
         let model = self.model_info()?;
         self.effort().filter(|_| !model.efforts.is_empty())
     }
 
-    /// 能换成哪些模型。
-    pub(crate) fn phone_options(&self) -> remote::ModelOptions {
+    fn phone_options(&self) -> remote::ModelOptions {
         if !self.dynamic_options() {
             return remote::ModelOptions {
                 models: self.models.iter().map(model_out).collect(),
@@ -208,8 +187,7 @@ impl Session {
         }
     }
 
-    /// 能带着历史换到哪几家。来源是 Antigravity 时要在后台启动它才读得出对话，只能在电脑上换。
-    pub(super) fn phone_carry(&self) -> Vec<String> {
+    fn phone_carry(&self) -> Vec<String> {
         if self.side
             || self.links.worker.is_some()
             || self.active()
@@ -225,8 +203,7 @@ impl Session {
             .collect()
     }
 
-    /// 新建时按 `mode`（没选时是平时的）开始，是不是什么都不问。
-    pub(crate) fn starts_unasked(&self, mode: Option<&str>) -> bool {
+    fn starts_unasked(&self, mode: Option<&str>) -> bool {
         match mode {
             // 它的全自动只在一次连接里有效，新的连接总是从会问的开始。
             _ if self.dynamic_options() => false,
@@ -235,12 +212,7 @@ impl Session {
         }
     }
 
-    /// 写成 `to` 的新会话，返回续上它的一段，还没有启动；这一段不变。
-    ///
-    /// # Errors
-    ///
-    /// 现在不能换时为 `None`；读写会话文件失败时返回原因。
-    pub(crate) fn carried(&self, to: &str) -> Result<Session, Option<String>> {
+    fn carried(&self, to: &str) -> Result<Session, Option<String>> {
         if !self.phone_carry().iter().any(|agent| agent == to) {
             return Err(None);
         }
@@ -252,12 +224,7 @@ impl Session {
         Ok(self.carried_as(to, &carried, self.access()))
     }
 
-    pub(super) fn carried_as(
-        &self,
-        to: Backend,
-        carried: &Carried,
-        before: Option<Access>,
-    ) -> Session {
+    fn carried_as(&self, to: Backend, carried: &Carried, before: Option<Access>) -> Session {
         let mut next = self.fresh();
         next.backend = to;
         next.load_cached_models();
@@ -281,5 +248,14 @@ impl Session {
         // 编号留给启动时去续：先填在会话上的话，历史到之前 Agent 只要说过一句，历史就不接了。
         next.restore = (next.session.take()).map_or(Restore::Nothing, Restore::Id);
         next
+    }
+}
+
+impl DeskHub {
+    /// 停放设备新建的会话，返回它的编号。
+    pub(crate) fn hold_started(&mut self, session: Session) -> u64 {
+        let id = session.id;
+        self.hold(session);
+        id
     }
 }

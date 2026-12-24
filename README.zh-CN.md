@@ -133,6 +133,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 | 位置 | 内容 |
 | --- | --- |
 | `crates/alula-agent` | 与 Claude Code、Codex、Antigravity 通信，会话转换 |
+| `crates/alula-host` | Agent 的核心：会话、审批、记录和工作树任务，不含界面 |
 | `crates/winc-app/src/app/agent` | 聊天面板、会话视图、工作树任务 |
 | `mobile` | 安卓手机和 iPad 上的 App，见 [mobile/README.md](mobile/README.md) |
 | `crates/winc-version/src/product.rs` | 产品名、命令名和各链接 |

@@ -1,10 +1,14 @@
 //! 用真实的仓库移除、比较并行任务。
 
+use crate::app::agent::tasks::TaskRow;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use winc_editor::format::Cancel;
+use winc_editor::git::Git;
+use winc_i18n::t;
 
 use winit::keyboard::{Key, NamedKey};
 
-use super::*;
 use crate::app::App;
 use crate::app::agent::chat::lead::Worker;
 use crate::app::agent::hub::tests::opened;

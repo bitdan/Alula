@@ -1,9 +1,9 @@
 //! 面板换成显示另一段会话：「＋」、点列表里的一段、接过手机打开的。
 
-use super::{Restore, Session};
 use crate::app::App;
 use crate::app::agent::AgentFocus;
 use crate::app::agent::chat::{Record, saved};
+use crate::app::agent::chat::{Restore, Session};
 
 impl App {
     /// 窗口第一次要自动续上最近一段时，手机可能已经在后台打开了这个目录的会话：接过来，不去续更早的。

@@ -1,15 +1,16 @@
-use std::sync::Arc;
-
-use alula_agent::chat::{Input, RateLimit};
-
 use super::super::handoff::{MoreAction, PendingCarry};
 use super::super::{ChatHit, MenuKind};
 use super::*;
 use crate::app::App;
 use crate::app::agent::chat::saved;
+use crate::app::agent::chat::{EntryKind, Session};
 use crate::app::agent::hub::tests::opened;
 use crate::app::snapshot::shoot_if_asked;
 use crate::winc::{Winc, WindowKey};
+use alula_agent::chat::Backend;
+use alula_agent::chat::Input;
+use std::sync::Arc;
+use winc_i18n::t;
 
 const SUMMARY: &str = "## 目标\n修复登录超时，超时时间改成 30 秒。\n\n## 已完成\n- `src/login.rs`：超时从 5 秒改成 30 秒\n- 加了重试，最多 3 次\n\n## 改过的文件\n- src/login.rs\n- src/retry.rs\n\n## 没做完\n- 还没有跑集成测试\n\n## 注意事项\n- 用户要求不要动 `src/session.rs`";
 
@@ -51,48 +52,6 @@ fn untouched(chat: &Session) {
     assert!(chat.carrying.is_none() && chat.summing.is_none());
     assert!(chat.summary_progress().is_none());
     assert!(chat.more_actions().contains(&MoreAction::Fork));
-}
-
-#[test]
-fn antigravity_and_a_spent_quota_leave_the_summary_to_the_target() {
-    let mut chat = Session {
-        backend: Backend::Antigravity,
-        ..Session::default()
-    };
-    assert_eq!(chat.summary_writer(Backend::Codex), Backend::Codex);
-    chat.backend = Backend::Claude;
-    assert_eq!(chat.summary_writer(Backend::Codex), Backend::Claude);
-    let limit = |resets| RateLimit {
-        window: "five_hour".into(),
-        used: Some(1.0),
-        resets: Some(resets),
-        rejected: true,
-    };
-    chat.limit_reached(&limit(saved::now() + 600));
-    assert_eq!(chat.summary_writer(Backend::Codex), Backend::Codex);
-    // 已经重置了。
-    chat.limit_reached(&limit(saved::now() - 1));
-    assert_eq!(chat.summary_writer(Backend::Codex), Backend::Claude);
-}
-
-#[test]
-fn only_an_agent_that_cannot_stay_read_only_is_replaced() {
-    let writers = [(Backend::Codex, 0), (Backend::Claude, 1)];
-    let ask = |first: fn() -> AskError| {
-        write_summary(&writers, move |n| match n {
-            0 => Err(first()),
-            _ => Ok("好".into()),
-        })
-    };
-    let text = "好".to_owned();
-    let by = Backend::Claude;
-    assert_eq!(ask(|| AskError::NotReadOnly), Ok(Written { by, text }));
-    assert_eq!(ask(|| AskError::Cancelled), Err(None));
-    let spent = ask(|| AskError::Failed("额度用完".into()));
-    assert_eq!(spent, Err(Some("额度用完".into())));
-    // 没有别的可换：说清楚为什么。
-    let none = write_summary(&writers[..1], |_| Err(AskError::NotReadOnly));
-    assert!(none.unwrap_err().unwrap().contains("Codex"));
 }
 
 #[test]

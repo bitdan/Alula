@@ -18,10 +18,7 @@ impl App {
 }
 
 /// 菜单 `kind` 里一个选项的名字和说明，见 [`option_text`]。
-pub(in crate::app::agent::chat) fn choice_text(
-    kind: MenuKind,
-    choice: &Choice,
-) -> (String, String) {
+pub(crate) fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
     option_text(kind.option().unwrap_or(OptionKind::Model), choice)
 }
 
