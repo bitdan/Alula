@@ -142,7 +142,7 @@ fn a_failure_says_which_side_changed_and_reopening_undoes_a_late_archive() {
         Change::Archive(true),
         Change::Archive(false),
     ] {
-        let message = hub
+        let (_, message) = hub
             .synced(&job(change), Err("active writer".into()))
             .unwrap();
         assert!(message.contains("Codex") && message.contains("active writer"));

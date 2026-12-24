@@ -4,9 +4,8 @@ use crate::app::agent::chat::EntryKind;
 use std::path::Path;
 
 use super::super::setup::SetupApprovals;
-use super::{Prepared, TaskInfo, TreeJob, branch_name};
-use crate::app::agent::AgentEvent;
-use crate::app::{App, UserEvent};
+use super::{Prepared, TaskInfo, branch_name};
+use crate::app::App;
 
 impl App {
     /// 输入框下面能选「新工作树」：Agent 开着、本机目录在 Git 仓库里、这段会话还什么都没问过
@@ -75,30 +74,19 @@ impl App {
         let Some(dir) = self.new_worktree_dir(&branch) else {
             return false;
         };
-        let program = self.agent_program(self.agent.chat.backend);
+        let settings = self.agent_settings();
         // 只运行同意过的；没同意过的在这之前已经问过了。
         let setup = (!self.agent.view.skip_setup)
             .then(|| self.approved(&repo))
             .flatten();
         let task = TaskInfo { repo, branch, base };
         let chat = &mut self.agent.chat;
-        let job = chat.begin_tree_task(Some(waker), program, prompt, task, dir, setup);
+        let job = chat.begin_tree_task(Some(waker.clone()), &settings, prompt, task, dir, setup);
         chat.flow.enqueue(shown, input);
         self.agent.view.new_worktree = false;
 
-        self.spawn_tree(job);
+        job.spawn(&settings, Some(waker));
         true
-    }
-
-    /// 借本窗口的 `git` 和 shell 在后台建工作树。
-    pub(in crate::app::agent) fn spawn_tree(&mut self, job: TreeJob) {
-        let shell = self.format.formatter.shell().clone();
-        let globs = self.config.git_worktree_copy.clone();
-        let target = self.git_path_arg(&job.dir);
-        self.spawn_git(UserEvent::Agent(AgentEvent::Session(job.id)), move |git| {
-            let git = git.map_err(|e| crate::app::git::unusable(&e));
-            job.run(git, &shell, &target, &globs);
-        });
     }
 
     /// 本窗口的会话准备好了没有；失败时把问题放回输入框（输入框空着时）。

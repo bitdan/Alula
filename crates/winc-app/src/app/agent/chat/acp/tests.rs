@@ -7,6 +7,8 @@ use winc_i18n::t;
 
 #[cfg(windows)]
 use crate::app::App;
+#[cfg(windows)]
+use crate::app::agent::chat::options::OptionKind;
 
 use crate::app::agent::chat::{ChatHit, MenuKind, handoff::MoreAction};
 use crate::app::snapshot::{blank_app, shoot_if_asked};
@@ -299,15 +301,15 @@ fn picking_the_old_mode_again_cancels_a_pending_full_auto() {
         session.apply(event);
         if first_arrived {
             assert_eq!(session.mode().as_deref(), Some("default"), "菜单还没变");
-            assert!(session.pick_session_option(MenuKind::Mode, 0));
+            assert!(session.pick_option(OptionKind::Mode, 0));
         }
         if options {
             modes.push(session.mode().unwrap());
             if modes.len() == 1 {
                 session.queue_for_test("排队的问题");
-                assert!(session.pick_session_option(MenuKind::Mode, 0));
+                assert!(session.pick_option(OptionKind::Mode, 0));
                 assert!(session.flow.automatic(), "没有改变，不用重新确认");
-                assert!(session.pick_session_option(MenuKind::Mode, 3));
+                assert!(session.pick_option(OptionKind::Mode, 3));
                 assert!(!session.flow.automatic());
             }
         }

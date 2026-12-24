@@ -1,6 +1,7 @@
 //! 并入由执行者持有。调用撤回后，已经开始的写入仍要收尾。
 use super::*;
-use crate::hub::NoticeKind;
+use crate::hub::Notice;
+use crate::{Tools, Waker, tools};
 use std::{
     path::Path,
     sync::{Arc, OnceLock, Weak, mpsc},
@@ -34,7 +35,8 @@ pub enum Phase {
     Cleaning(mpsc::Receiver<Result<(), String>>),
 }
 
-fn inside(path: &Path, root: &Path) -> bool {
+/// `path` 是 `root` 或在它里面。
+pub(crate) fn inside(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
         || (!winc_backend::is_remote(path)
             && winc_editor::canonical_path(path).starts_with(winc_editor::canonical_path(root)))
@@ -216,7 +218,7 @@ impl Session {
 /// 要在后台用 `git` 做的事，和它是哪段会话的：做完叫醒那段会话。
 type Work = (u64, Box<dyn FnOnce(Result<git::Git, String>) + Send>);
 
-/// 一次处理里，各窗口占着什么、要在后台做什么、要告诉用户什么。
+/// 一次处理里，各窗口占着什么、要在后台做什么、要告诉用户什么。前两项由外壳填，没有窗口时是空的。
 #[derive(Default)]
 pub struct Windows {
     /// 各窗口里没保存的文件。
@@ -224,9 +226,9 @@ pub struct Windows {
     /// 各窗口和终端正开着的目录。
     pub open: Vec<PathBuf>,
     /// 要用 `Git` 在后台做的事。
-    pub jobs: Vec<Work>,
+    jobs: Vec<Work>,
     /// 要告诉用户的话。
-    pub notices: Vec<(NoticeKind, String)>,
+    pub notices: Vec<Notice>,
     /// 目标目录变了，各窗口要刷新。
     pub refresh: bool,
 }
@@ -295,6 +297,14 @@ impl Windows {
             }),
         ));
         rx
+    }
+
+    /// 在后台做排好的事；没有 `waker`（测试）时就地做完。
+    pub fn dispatch(self, tools: &Tools, waker: Option<&Waker>) {
+        for (id, job) in self.jobs {
+            let tools = tools.clone();
+            tools::spawn(waker.cloned(), id, move || job(tools.git()));
+        }
     }
 
     /// 会话 `s` 刚排上的并入从这里开始。

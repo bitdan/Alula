@@ -1,4 +1,4 @@
-//! 并入的菜单和确认框，和借用窗口的部分。
+//! 并入的菜单和确认框，和各窗口占着什么。
 
 use std::path::Path;
 
@@ -168,12 +168,10 @@ impl App {
     }
 }
 
-/// 并入时要窗口做的事。
+/// 并入时只有窗口知道的事。
 pub(crate) trait InWindow {
     /// 记下窗口 `app` 里没保存的文件和占着的目录。
     fn inspect(&mut self, app: &App);
-    /// 用窗口 `app` 的 Git 在后台做排好的事。
-    fn dispatch(self, app: &mut App);
 }
 
 impl InWindow for Windows {
@@ -187,13 +185,5 @@ impl InWindow for Windows {
         );
         self.open.extend(app.editor.root().map(Path::to_owned));
         self.open.extend(app.terminal_dirs());
-    }
-
-    fn dispatch(self, app: &mut App) {
-        for (id, job) in self.jobs {
-            app.spawn_git(UserEvent::Agent(AgentEvent::Session(id)), move |git| {
-                job(git.map_err(|e| crate::app::git::unusable(&e)));
-            });
-        }
     }
 }

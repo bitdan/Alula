@@ -14,7 +14,7 @@ use alula_agent::sessions::Change;
 use winc_i18n::t;
 
 use super::chat::{Session, clean_name, saved};
-use super::hub::AgentHub;
+use super::hub::{AgentHub, Notice, NoticeKind};
 
 /// 要同步的一项改动。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +101,7 @@ impl Session {
 
 impl AgentHub {
     /// 一项改动在后台做完了。没成时返回要告诉用户的话：这里改了，Agent 自己的记录没改。
-    pub fn synced(&mut self, job: &Job, result: Result<(), String>) -> Option<String> {
+    pub fn synced(&mut self, job: &Job, result: Result<(), String>) -> Option<Notice> {
         self.syncs.running = false;
         // 归档还没做完，用户又把它打开了：Agent 那边也取消归档。
         if result.is_ok()
@@ -112,7 +112,7 @@ impl AgentHub {
         }
         let error = result.err()?;
         let agent = job.backend.name();
-        Some(match &job.change {
+        let text = match &job.change {
             Change::Rename(_) => t!("agent-session-rename-local", agent = agent, error = error),
             Change::Archive(true) => {
                 t!("agent-session-archive-local", agent = agent, error = error)
@@ -124,7 +124,8 @@ impl AgentHub {
                     error = error
                 )
             }
-        })
+        };
+        Some((NoticeKind::Warning, text))
     }
 }
 

@@ -434,7 +434,6 @@ fn live(backend: alula_agent::chat::Backend) {
     app.agent.chat.backend = backend;
     // 正式启动路径会自己接上唤醒和 `git`。
     app.agent.chat.commands_watch = CommandWatch::default();
-    app.lend_git();
     let wake = Box::new(|| {});
     app.agent.chat.launch(wake, None, None).unwrap();
     app.agent.chat.commands_watch.git = {

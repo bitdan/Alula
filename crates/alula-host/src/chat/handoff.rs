@@ -1,11 +1,16 @@
 //! 顶栏「⋯」菜单：指挥、改名、导出、审查、压缩、收藏、删除，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
 //! 新会话（见 `alula_agent::carry`），切过去续上它，历史原样带过去。
 
+use std::path::PathBuf;
+
+use alula_agent::carry::{Carried, Item};
 use alula_agent::chat::{Access, Backend, Capability, carried_mode};
 use winc_i18n::t;
 
 use super::options::{MenuItem, mode_label};
-use super::{Session, saved};
+use super::remote::{Launcher, Refused};
+use super::{EntryKind, Restore, Session, saved};
+use crate::AgentSettings;
 
 /// 「⋯」菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,6 +344,177 @@ impl PendingCarry {
     }
 }
 
+/// 换 Agent 时读原来的对话，见 [`CarryJob::run`]。
+#[derive(Debug, Clone)]
+pub struct CarryJob {
+    /// 这次请求，读完交回去核对。
+    pub pending: PendingCarry,
+    from: Backend,
+    program: Option<PathBuf>,
+}
+
+impl CarryJob {
+    /// 只读本地文件，可以当场做；不是时要启动 Agent 的程序，放在后台。
+    pub fn quick(&self) -> bool {
+        self.from.supports(Capability::CarryTarget)
+    }
+
+    /// 读出对话。
+    ///
+    /// # Errors
+    ///
+    /// 读不出时返回原因。
+    pub fn run(&self) -> Result<Vec<Item>, String> {
+        let PendingCarry { source, cwd, .. } = &self.pending;
+        super::pass::read(self.from, source, cwd, self.program.as_deref())
+    }
+}
+
+/// 把读出的对话写成 `to` 在目录 `cwd` 的新会话。
+///
+/// # Errors
+///
+/// 写不成时返回要提示的原因。
+pub fn write_carried(
+    items: &[Item],
+    cwd: &std::path::Path,
+    to: Backend,
+) -> Result<Carried, String> {
+    alula_agent::carry::write_items(items, cwd, to).map_err(|e| carry_write_error(&e))
+}
+
+impl Session {
+    /// 要把这段会话换到 `to` 继续：返回怎么读它的对话；正忙着、正在换或没有编号时为 `None`。`cwd`
+    /// 是窗口打开的目录。不能当场读的先在对话里说明正在读，读完交给 [`Session::carry_read`]。
+    pub fn begin_carry(
+        &mut self,
+        to: Backend,
+        cwd: &std::path::Path,
+        settings: &AgentSettings,
+    ) -> Option<CarryJob> {
+        if self.busy() || self.carrying.is_some() {
+            return None;
+        }
+        let id = self.known_session()?.to_owned();
+        let job = CarryJob {
+            pending: PendingCarry::new(self, cwd, &id, to),
+            from: self.backend,
+            program: settings.program(self.backend),
+        };
+        if !job.quick() {
+            self.carrying = Some(job.pending.clone());
+            let reading = t!("agent-chat-carry-reading", agent = to.name());
+            self.push(EntryKind::Note, reading);
+        }
+        Some(job)
+    }
+
+    /// 后台读完了：还是同一段会话、同一个目录、闲着、没再问过，才写成新会话的文件。`here`、`cwd`
+    /// 见 [`Session::take_carry`]。
+    ///
+    /// # Errors
+    ///
+    /// 不能再用或者读写不成时返回原因，什么都没写。
+    pub fn carry_read(
+        &mut self,
+        here: bool,
+        cwd: &std::path::Path,
+        pending: &PendingCarry,
+        read: Result<Vec<Item>, String>,
+    ) -> Result<Carried, String> {
+        if let Some(reason) = self.take_carry(here, cwd, pending) {
+            return Err(reason.to_owned());
+        }
+        write_carried(&read?, &pending.cwd, pending.to)
+    }
+
+    /// 换成 `backend`，从头开始；原来说过话时停下原来的进程，在对话里说一声。
+    pub fn switch_to(&mut self, backend: Backend) {
+        self.backend = backend;
+        self.reset_conversation();
+        self.load_cached_models();
+        self.agent_mode = None;
+        self.agent_effort = None;
+        if self.chat.is_some() || !self.entries.is_empty() {
+            self.stop();
+            self.push(
+                EntryKind::Note,
+                t!("agent-chat-switched", agent = backend.name()),
+            );
+        }
+    }
+
+    /// 从头续上写好的 `carried`，会话已经是目标 Agent 的；`from` 是原来的 Agent，`before` 是换之前
+    /// 实际生效的权限，`title` 是原来的标题。
+    ///
+    /// # Errors
+    ///
+    /// 没启动成时返回原因；会话已经换好，以后还能续上。
+    pub fn enter_carried(
+        &mut self,
+        from: Backend,
+        before: Option<Access>,
+        title: Option<String>,
+        carried: &Carried,
+        launcher: &Launcher,
+    ) -> Result<(), Refused> {
+        self.stop();
+        self.reset_conversation();
+        self.entries.clear();
+        let mode_note = self.limit_mode(before);
+        let started = launcher.start(self, Some(&carried.id));
+        self.session = Some(carried.id.clone());
+        // 会话文件已经写好，不等第一个问题就记下：没问就重启，也还用收紧后的权限。
+        self.saved_title = title;
+        saved::remember(self, None);
+        let said = self.carried_note(from, carried);
+        if started.is_ok() {
+            // 历史随后才读回来：等它显示完再说，免得被顶到最上面。
+            self.after_history = Some(joined(mode_note, said));
+        } else {
+            for note in mode_note.into_iter().chain([said]) {
+                self.push(EntryKind::Note, note);
+            }
+        }
+        started
+    }
+
+    /// 另起一段续上写好的 `carried` 的 `to` 会话，还没有启动；这一段不变。
+    pub fn carried_as(&self, to: Backend, carried: &Carried, before: Option<Access>) -> Self {
+        let mut next = self.fresh();
+        next.backend = to;
+        next.load_cached_models();
+        next.restore = Restore::Nothing;
+        next.dir.clone_from(&self.dir);
+        next.task.clone_from(&self.task);
+        next.saved_title = self.title();
+        next.session = Some(carried.id.clone());
+        let mode_note = next.limit_mode(before);
+        next.after_history = Some(joined(mode_note, next.carried_note(self.backend, carried)));
+        // 会话文件已经写好，不等第一个问题就记下，和在电脑上换一样。
+        saved::remember(&next, None);
+        // 编号留给启动时去续：先填在会话上的话，历史到之前 Agent 只要说过一句，历史就不接了。
+        next.restore = (next.session.take()).map_or(Restore::Nothing, Restore::Id);
+        next
+    }
+
+    fn carried_note(&self, from: Backend, carried: &Carried) -> String {
+        t!(
+            "agent-chat-carried",
+            from = from.name(),
+            to = self.backend.name(),
+            command = carried.command.as_str()
+        )
+    }
+}
+
+fn joined(mode_note: Option<String>, said: String) -> String {
+    match mode_note {
+        Some(note) => format!("{note}\n\n{said}"),
+        None => said,
+    }
+}
+
 /// 读 Antigravity 对话失败时要提示的话：能认出原因的用界面文案，其余原样。
 pub fn carry_read_error(error: &std::io::Error) -> String {
     match error.kind() {
@@ -365,6 +541,9 @@ pub fn carry_write_error(error: &str) -> String {
         error.to_owned()
     }
 }
+
+#[cfg(test)]
+mod switch_tests;
 
 #[cfg(test)]
 mod tests {

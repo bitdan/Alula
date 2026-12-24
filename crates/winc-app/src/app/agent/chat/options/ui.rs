@@ -319,83 +319,35 @@ impl App {
     /// 按菜单 `kind` 的第 `index` 项改设置。
     pub(in crate::app::agent::chat) fn apply_agent_menu(&mut self, kind: MenuKind, index: usize) {
         let chat = &mut self.agent.chat;
-        if chat.pick_session_option(kind, index) {
-            self.request_redraw();
-            return;
-        }
         match kind {
             MenuKind::Agent => {
                 if let Some(&backend) = Backend::ALL.get(index) {
                     self.switch_agent(backend);
                 }
-                return;
-            }
-            MenuKind::Mode => {
-                let configured = chat.backend.supports(Capability::ConfiguredMode);
-                let modes = chat.modes();
-                // Codex 的第一项是「按配置」。
-                let mode = match (configured, index) {
-                    (true, 0) => None,
-                    (true, i) => modes.get(i - 1).map(|m| (*m).to_owned()),
-                    (false, i) => modes.get(i).map(|m| (*m).to_owned()),
-                };
-                // 执行者的权限是固定的，菜单上点了也没有反应。
-                let _ = self.run_agent_op(super::super::remote::Op::Mode(mode));
-                return;
-            }
-            MenuKind::Model => {
-                let Some(model) = chat.models.get(index).cloned() else {
-                    return;
-                };
-                let settings = chat.settings_mut();
-                settings.model = Some(model.id.clone());
-                // 新模型不支持原来的思考强度时改回它的默认。
-                if settings
-                    .effort
-                    .as_ref()
-                    .is_some_and(|e| !model.efforts.contains(e))
-                {
-                    settings.effort = None;
-                }
-            }
-            MenuKind::Effort => {
-                let efforts = chat
-                    .model_info()
-                    .map(|m| m.efforts.clone())
-                    .unwrap_or_default();
-                let Some(effort) = efforts.get(index).cloned() else {
-                    return;
-                };
-                chat.settings_mut().effort = Some(effort);
             }
             MenuKind::More => {
                 self.pick_more(index);
-                return;
             }
             MenuKind::Carry => {
                 if let Some(action) = chat.carry_actions().get(index).copied() {
                     self.run_more(action);
                 }
-                return;
             }
             MenuKind::Add => {
                 self.pick_add_item(index);
-                return;
             }
-            MenuKind::Context => return,
+            MenuKind::Context => {}
             MenuKind::Place => {
                 self.agent.view.new_worktree = index == 1;
                 self.set_focus(crate::app::Focus::Agent(AgentFocus::Input));
                 self.request_redraw();
-                return;
+            }
+            MenuKind::Mode | MenuKind::Model | MenuKind::Effort => {
+                if let Some(option) = kind.option() {
+                    self.choose_agent_setting(option, index);
+                }
             }
         }
-        let settings = chat.settings();
-        if let Some(session) = &chat.chat {
-            session.configure(&settings);
-        }
-        self.save_agent_choices();
-        self.request_redraw();
     }
 
     /// 点在聊天面板里但不在菜单上：关掉菜单。返回是否关了。

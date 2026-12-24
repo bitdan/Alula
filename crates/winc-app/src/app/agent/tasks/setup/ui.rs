@@ -149,16 +149,11 @@ impl App {
             return;
         };
         let waker = self.agent_waker();
-        let chat = &mut self.agent.chat;
-        let Some(job) = chat.retry_setup(setup, waker) else {
+        let Some(job) = self.agent.chat.retry_setup(setup, waker.clone()) else {
             return;
         };
-        let id = chat.id;
         self.agent.view.follow = true;
-        let shell = self.format.formatter.shell().clone();
-        self.spawn_blocking_then(UserEvent::Agent(AgentEvent::Session(id)), move || {
-            job.run(&shell);
-        });
+        job.spawn(&self.agent_settings(), waker);
     }
 
     /// 不等准备命令，启动 Agent。

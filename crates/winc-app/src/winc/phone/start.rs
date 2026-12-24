@@ -118,11 +118,10 @@ impl Winc {
             return Err(denied);
         }
         let waker = self.agent_waker();
-        let app = &mut self.windows.first_mut().ok_or(Refused::Off)?.app;
         let session = self.shared.agents.borrow_mut().take_id(id);
         let mut session = session.ok_or(Refused::NoSession)?;
         let settings = &self.agent_settings;
-        app.start_phone_tree(&mut session, tree, text, sent, settings, waker);
+        tree.start(&mut session, text, sent, settings, waker);
         self.shared.agents.borrow_mut().hold_started(session);
         Ok(())
     }

@@ -236,6 +236,7 @@ impl Launcher {
         let settings = &self.settings;
         let program = settings.program(session.backend);
         session.configure_lead(settings.worktree_root.as_deref(), settings.home.as_deref());
+        session.commands_watch.use_tools(&settings.tools);
         let follow = self.follow_record && !session.side && session.pending_fork().is_none();
         let resume = (resume.or_else(|| session.record_id().filter(|_| follow))).map(str::to_owned);
         session

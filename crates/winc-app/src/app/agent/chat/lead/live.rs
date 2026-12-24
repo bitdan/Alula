@@ -106,7 +106,7 @@ impl Run {
         for s in &mut added {
             if s.links.pending.is_some() {
                 let mut app = App::for_test(Default::default(), Default::default());
-                app.start_delegated_tree(s, &app.agent_settings(), None);
+                app.start_delegated_tree(s);
             }
         }
         self.sessions.extend(added);
@@ -114,7 +114,7 @@ impl Run {
             checks.start(s);
         }
         if self.sessions.iter().any(Session::integrating) {
-            checks.dispatch(&mut App::for_test(Default::default(), Default::default()));
+            checks.dispatch(&Default::default(), None);
         }
         for (i, s) in self.sessions.iter_mut().enumerate() {
             s.worker_exit_deadline(Instant::now());

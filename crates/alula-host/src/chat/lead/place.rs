@@ -454,6 +454,20 @@ impl AgentHub {
         }
     }
 
+    /// 接受了的活在后台建工作树，建好后由会话自己接着启动。
+    pub fn start_delegated_trees(
+        &mut self,
+        settings: &AgentSettings,
+        waker: Option<&Waker>,
+        approvals: &mut impl SetupApprovals,
+    ) {
+        for s in &mut self.parked {
+            if let Some(job) = s.start_delegated_tree(settings, waker.cloned(), approvals) {
+                job.spawn(settings, waker.cloned());
+            }
+        }
+    }
+
     /// 没拿到 Codex 编号就退出的工作树也能打开和移除，不自动发问。
     pub fn restore_unopened_trees(&mut self, session: &Session) {
         for record in saved::Saved::load().sessions {

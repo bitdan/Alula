@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use alula_agent::chat::Backend;
 use winc_config::{AgentConfig, Config};
 
+use crate::Tools;
+
 /// 手机远程默认的端口，和 `alula_remote::DEFAULT_PORT` 一样。
 pub const PHONE_PORT: u16 = 27866;
 
@@ -24,10 +26,12 @@ pub struct AgentSettings {
     pub worktree_root: Option<String>,
     /// `worktree_root` 里的 `~` 指的用户目录。
     pub home: Option<PathBuf>,
+    /// 在后台运行 `git` 和准备命令要用的。
+    pub tools: Tools,
 }
 
 impl AgentSettings {
-    /// 从配置里取；`home` 不在配置里，另外给。
+    /// 从配置里取；`home`、shell 的环境和信任过的仓库不在配置里，由外壳另外给。
     pub fn new(config: &Config, home: Option<PathBuf>) -> Self {
         let agent = &config.agent;
         Self {
@@ -38,7 +42,16 @@ impl AgentSettings {
             phone: (agent.phone == Some(true)).then(|| agent.phone_port.unwrap_or(PHONE_PORT)),
             worktree_root: config.git_worktree_root.clone(),
             home,
+            tools: Tools::new(config),
         }
+    }
+
+    /// 配置改成了 `config`：不在配置里的照旧。
+    pub fn reconfigure(&mut self, config: &Config) {
+        let old = std::mem::take(self);
+        *self = Self::new(config, old.home);
+        self.tools.shell = old.tools.shell;
+        self.tools.trusted = old.tools.trusted;
     }
 
     /// 指定的 `backend` 的程序；没指定时为 `None`（在 PATH 里找）。

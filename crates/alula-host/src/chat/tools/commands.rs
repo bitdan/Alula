@@ -100,11 +100,7 @@ impl Session {
 }
 
 /// 删掉的文件连同目录一起没了时，先把目录建回来。
-///
-/// # Errors
-///
-/// 建不了目录时返回错误。
-pub fn restore_parent(path: &Path) -> std::io::Result<()> {
+pub(super) fn restore_parent(path: &Path) -> std::io::Result<()> {
     let parent: Option<PathBuf> = path.parent().map(Path::to_path_buf);
     parent.map_or(Ok(()), |dir| winc_backend::fs::create_dir_all(&dir))
 }
