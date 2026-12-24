@@ -193,6 +193,11 @@
     <string name="not_started">没有启动成功。请在电脑上看看这个 Agent 能不能用。</string>
     <string name="project_gone">电脑上找不到这个项目了。</string>
     <string name="no_worktree">没有开始。新工作树只能在电脑本机的 Git 仓库里建；如果这里就是仓库，请在电脑上看看 Agent 能不能用。</string>
+    <string name="card_setup">在新工作树里运行准备命令？</string>
+    <string name="setup_hint">允许以后才会新建工作树、运行这条命令。以后下面的内容没变就不再问。拒绝的话，这段会话会移除。</string>
+    <string name="worktree_root">工作树根目录</string>
+    <string name="setup_repo">来自仓库：%1$s</string>
+    <string name="setup_env">环境变量</string>
     <string name="setup_unapproved">没有开始。这个项目有准备命令，要先在电脑上同意：在那里选「新工作树」提一个问题，允许它运行。</string>
     <string name="agent_missing">电脑上没有安装</string>
     <string name="quote">引用</string>

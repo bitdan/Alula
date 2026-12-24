@@ -460,6 +460,23 @@
         }
       }
     },
+    "card_setup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run the setup command in the new worktree?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在新工作树里运行准备命令？"
+          }
+        }
+      }
+    },
     "card_tool" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2925,6 +2942,57 @@
         }
       }
     },
+    "setup_env" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Environment variables"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "环境变量"
+          }
+        }
+      }
+    },
+    "setup_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The worktree is made and the command runs only after you allow it. As long as nothing below changes, you will not be asked again. If you refuse, this session is removed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许以后才会新建工作树、运行这条命令。以后下面的内容没变就不再问。拒绝的话，这段会话会移除。"
+          }
+        }
+      }
+    },
+    "setup_repo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repository: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自仓库：%@"
+          }
+        }
+      }
+    },
     "setup_unapproved" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3618,6 +3686,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在回答…"
+          }
+        }
+      }
+    },
+    "worktree_root" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The top of the worktree"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作树根目录"
           }
         }
       }

@@ -29,6 +29,7 @@ export function CardView({ computer, sessionKey, card }: CardProps) {
     if (result !== 'ok') Alert.alert(strings.errors[result]);
     else if (isPlainRefusal(value)) setIsSentBack(true);
   };
+  const isReader = useComputer(computer, (state) => state.access === 'read');
   const disabled = isAnsweredAlready || !canOperate;
 
   return (
@@ -44,7 +45,7 @@ export function CardView({ computer, sessionKey, card }: CardProps) {
         </Text>
       )}
       {card.kind === 'plan' && <PlanButtons card={card} cardKey={cardKey} disabled={disabled} onAnswer={answer} />}
-      {'decisions' in card && card.kind !== 'plan' && (
+      {'decisions' in card && card.kind !== 'plan' && !(card.kind === 'setup' && isReader) && (
         <View style={styles.buttons}>
           {card.decisions.map((decision) => (
             <Button
@@ -131,6 +132,29 @@ function CardBody({ card }: { card: Card }) {
             {card.text}
           </Text>
           <Text style={muted}>{[card.folder, card.worktree ? strings.newWorktree : '', card.mode].filter(Boolean).join(' · ')}</Text>
+        </>
+      );
+    case 'setup':
+      return (
+        <>
+          <Text style={muted}>{strings.setupHint}</Text>
+          <Text selectable style={code}>
+            {card.command}
+          </Text>
+          <Text selectable style={muted}>
+            {strings.folder}: {card.folder === '.' ? strings.worktreeRoot : card.folder}
+          </Text>
+          <Text selectable style={muted}>
+            {strings.setupRepo}: {card.repo}
+          </Text>
+          {card.env.length > 0 && (
+            <>
+              <Text style={muted}>{strings.setupEnv}</Text>
+              <Text selectable style={code}>
+                {card.env.join('\n')}
+              </Text>
+            </>
+          )}
         </>
       );
     case 'plan':

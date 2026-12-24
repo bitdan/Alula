@@ -46,6 +46,8 @@ export type Card =
   | (Decidable & { kind: 'files'; reason: string; files: readonly FileChange[] })
   | (Decidable & { kind: 'permissions'; reason: string; permissions: readonly PermissionRequest[] })
   | (Decidable & { kind: 'tool'; name: string; detail: string })
+  /** The command that prepares a new worktree. `folder` is inside of that, `env` has items like `CI=1`. */
+  | (Decidable & { kind: 'setup'; command: string; folder: string; repo: string; env: readonly string[] })
   | (Decidable & { kind: 'delegation'; title: string; text: string; folder: string; worktree: boolean; mode: string })
   | (Decidable & { kind: 'plan'; text: string })
   | { id: string; kind: 'question'; questions: readonly Question[] }

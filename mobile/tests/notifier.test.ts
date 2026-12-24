@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { decodeHello } from '../src/protocol/decode';
 import type { SessionState } from '../src/protocol/types';
+import type { Strings } from '../src/i18n/strings';
+import { textOf } from '../src/notify/text';
 import { isBusy, Notifier, type Notice } from '../src/notify/notifier';
 import type { LocalSession } from '../src/sync/computer';
 
@@ -96,5 +98,14 @@ describe('notifications', () => {
   it('stays awake only while an agent works', () => {
     expect(isBusy([session('running')])).toBe(true);
     expect(isBusy([session('asking', 'c1'), session('done')])).toBe(false);
+  });
+});
+
+describe('the words of a notification', () => {
+  it('names the setup command without showing it', () => {
+    const strings = { agents: { claude: 'Claude' }, cards: { setup: 'Run setup?' }, notices: { asking: (agent: string) => `${agent} is waiting` } } as unknown as Strings;
+    const card = { id: 'c1', kind: 'setup', command: 'deploy --token abc', folder: '.', repo: 'F:/secret', env: ['KEY=abc'], decisions: [], remember: null } as const;
+    const notice: Notice = { tag: 'pc/a', computerId: 'pc', sessionKey: 'a', kind: 'asking', agent: 'claude', title: '登录', card };
+    expect(textOf(notice, strings)).toEqual({ title: '登录', body: 'Run setup?', summary: 'Claude is waiting' });
   });
 });

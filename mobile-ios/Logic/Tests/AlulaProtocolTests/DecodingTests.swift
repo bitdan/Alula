@@ -160,6 +160,18 @@ struct DecodingTests {
             .delegation(title: "补测试", text: "给登录重试补单元测试", folder: "F:/project/Winc", worktree: true, mode: "auto"),
             "c16", [.allow, .deny]
         ),
+        "运行准备命令": changed { session in
+            session.record = nil
+            session.branch = nil
+            session.since = nil
+            session.state = .asking
+            session.cards = [Card(
+                id: "c21",
+                decisions: [.allow, .deny],
+                remember: nil,
+                content: .setup(command: "npm ci && npm run build", folder: ".", repo: "F:/project/Winc", env: ["CI=1"])
+            )]
+        },
         "计划": card(.plan(text: "1. 加上限\n2. 补测试"), "c17", [.allow, .deny]),
         "提问": card(
             .questions([

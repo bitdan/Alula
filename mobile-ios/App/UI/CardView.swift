@@ -51,7 +51,7 @@ struct CardView: View {
                     if input.isSentBack && !isAnswered { Text("plan_still_waiting").font(.footnote).foregroundStyle(Color.appAccent) }
                     if card.decisions.contains(.deny) { CardField(label: "feedback", text: Bindable(input).feedback) }
                 }
-                if !card.decisions.isEmpty {
+                if !card.decisions.isEmpty && !(isSetup && computer.observed.access == .read) {
                     Flow(spacing: 8) {
                         ForEach(card.decisions, id: \.self) { decision in
                             if decision == .allow {
@@ -76,6 +76,10 @@ struct CardView: View {
 
     private var isPlan: Bool {
         if case .plan = card.content { true } else { false }
+    }
+
+    private var isSetup: Bool {
+        if case .setup = card.content { true } else { false }
     }
 
     private func label(of decision: Decision) -> String {
@@ -134,6 +138,15 @@ private struct CardBody: View {
             words(title)
             words(task)
             note([folder, worktree ? text("new_worktree") : "", mode].filter { !$0.isEmpty }.joined(separator: " · "))
+        case .setup(let command, let folder, let repo, let env):
+            note(text("setup_hint"))
+            code(command)
+            note(text("folder", folder == "." ? text("worktree_root") : folder)).textSelection(.enabled)
+            note(text("setup_repo", repo)).textSelection(.enabled)
+            if !env.isEmpty {
+                note(text("setup_env"))
+                code(env.joined(separator: "\n"))
+            }
         case .plan(let plan): MarkdownView(blocks: parseMarkdown(plan)).textSelection(.enabled)
         case .questions: EmptyView()
         case .computer(let explanation):

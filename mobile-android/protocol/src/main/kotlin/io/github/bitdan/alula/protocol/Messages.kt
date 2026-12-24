@@ -97,6 +97,9 @@ public sealed interface CardContent {
         val mode: String,
     ) : CardContent
 
+    /** The command that prepares a new worktree. [folder] is inside of that, [env] has items like `CI=1`. */
+    public data class Setup(val command: String, val folder: String, val repo: String, val env: List<String>) : CardContent
+
     public data class Plan(val text: String) : CardContent
 
     public data class Questions(val questions: List<Question>) : CardContent

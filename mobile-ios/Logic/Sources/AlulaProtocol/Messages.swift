@@ -137,6 +137,8 @@ public enum CardContent: Equatable, Sendable {
     case permissions(reason: String, permissions: [PermissionRequest])
     case tool(name: String, detail: String)
     case delegation(title: String, text: String, folder: String, worktree: Bool, mode: String)
+    /// The command that prepares a new worktree. `folder` is inside of that, `env` has items like `CI=1`.
+    case setup(command: String, folder: String, repo: String, env: [String])
     case plan(text: String)
     case questions([Question])
     /// Can only be answered on the computer. Also stands for every kind this version does not know.

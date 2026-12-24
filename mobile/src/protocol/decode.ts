@@ -295,6 +295,8 @@ function decodeCard(value: unknown): Card {
         worktree: card.worktree === true,
         mode: text(card.mode),
       };
+    case 'setup':
+      return { ...decidable, kind: 'setup', command: text(card.command), folder: text(card.folder), repo: text(card.repo), env: list(card.env).map(text) };
     case 'plan':
       return { ...decidable, kind: 'plan', text: text(card.text) };
     case 'question':

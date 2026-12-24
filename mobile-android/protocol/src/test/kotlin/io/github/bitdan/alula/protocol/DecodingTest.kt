@@ -129,6 +129,20 @@ class DecodingTest {
             CardContent.Delegation("补测试", "给登录重试补单元测试", "F:/project/Winc", true, "auto"),
             "c16", Decision.Allow, Decision.Deny,
         ),
+        "运行准备命令" to ComputerMessage.Sessions(
+            listOf(
+                session.copy(
+                    record = null,
+                    branch = null,
+                    since = null,
+                    state = SessionState.Asking,
+                    cards = listOf(
+                        Card("c21", listOf(Decision.Allow, Decision.Deny), null, CardContent.Setup("npm ci && npm run build", ".", "F:/project/Winc", listOf("CI=1"))),
+                    ),
+                ),
+            ),
+            emptyList(),
+        ),
         "计划" to card(CardContent.Plan("1. 加上限\n2. 补测试"), "c17", Decision.Allow, Decision.Deny),
         "提问" to card(
             CardContent.Questions(

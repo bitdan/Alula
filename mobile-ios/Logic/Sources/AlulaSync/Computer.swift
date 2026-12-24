@@ -240,6 +240,7 @@ public final class Computer {
     }
 
     public func closeSession(_ key: String) {
+        guard openSessions.contains(key) else { return }
         openSessions.removeAll { $0 == key }
         if isOnline, let session = session(key) { link.request(.sessionClose(session: session.id)) }
         if view(key).state != .missing {
@@ -365,7 +366,8 @@ public final class Computer {
     // MARK: Actions. Not kept while offline: a stop or an approval is meant for now, not for later.
 
     public func stopTurn(_ key: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
-        act(key, onResult) { .turnStop(session: $0) }
+        // Nothing runs any more in a session that is gone.
+        act(key, { onResult($0 == .refused(.notFound) ? .done : $0) }) { .turnStop(session: $0) }
     }
 
     public func sendNextQueued(_ key: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
@@ -396,13 +398,16 @@ public final class Computer {
         _ key: String, _ card: String, _ answer: CardAnswer, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }
     ) {
         if state.answeredCards.contains(card) { return }
+        let isSetup = session(key)?.cards.contains { $0.id == card && $0.content.isSetup } == true
         answering.insert(card)
         state.answeredCards.insert(card)
         act(key, { [weak self] result in
             guard let self else { return }
             answering.remove(card)
             // Someone answered it on the computer first. That is as good as done.
-            let isDone = result == .done || result == .refused(.alreadyHandled)
+            let isSettled = result == .done || result == .refused(.alreadyHandled)
+            // Refusing a setup command takes the session away, whoever did it.
+            let isDone = isSettled || isSetup && result == .refused(.notFound)
             // Some agents keep a plan open when it is refused without a comment, so it stays answerable.
             let mayStay = answer.isPlainRefusal && session(key)?.cards.contains { $0.id == card && $0.content.isPlan } == true
             if !isDone || mayStay { state.answeredCards.remove(card) }
@@ -590,6 +595,10 @@ public final class Computer {
     private func forget(_ left: [LocalSession]) {
         let keys = left.map(\.key).filter { !hasUnsent($0) }
         if keys.isEmpty { return }
+        // One that never started leaves nothing to look at, so it does not even stay open.
+        for local in left where local.session.record == nil && keys.contains(local.key) && view(local.key).conversation?.entries.isEmpty != false {
+            openSessions.removeAll { $0 == local.key }
+        }
         for key in keys {
             saveTimers.removeValue(forKey: conversationFile + key)?.cancel()
             store.remove(conversationFile + key)
@@ -874,6 +883,10 @@ private extension CardAnswer {
 private extension CardContent {
     var isPlan: Bool {
         if case .plan = self { true } else { false }
+    }
+
+    var isSetup: Bool {
+        if case .setup = self { true } else { false }
     }
 }
 

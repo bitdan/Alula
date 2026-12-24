@@ -155,6 +155,16 @@ describe('example messages', () => {
     expect(cardOf('额外权限')).toMatchObject({ kind: 'permissions', permissions: [{ kind: 'network', path: null }, { path: 'C:/temp' }] });
     expect(cardOf('别的工具')).toMatchObject({ kind: 'tool', name: 'WebFetch' });
     expect(cardOf('交给 Codex')).toMatchObject({ kind: 'delegation', worktree: true });
+    expect(cardOf('运行准备命令')).toEqual({
+      id: 'c21',
+      kind: 'setup',
+      command: 'npm ci && npm run build',
+      folder: '.',
+      repo: 'F:/project/Winc',
+      env: ['CI=1'],
+      decisions: ['allow', 'deny'],
+      remember: null,
+    });
     expect(cardOf('计划')).toMatchObject({ kind: 'plan' });
     expect(cardOf('提问')).toMatchObject({ kind: 'question', questions: [{ multi: true, other: true }] });
     expect(cardOf('放不下，只能在电脑上答')).toEqual({ id: 'c19', kind: 'computer', text: '内容太长，请到电脑上处理' });
