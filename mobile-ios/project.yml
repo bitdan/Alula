@@ -1,0 +1,40 @@
+# The Xcode project, for XcodeGen: `xcodegen generate` writes Alula.xcodeproj, which is not checked in.
+name: Alula
+options:
+  bundleIdPrefix: io.github.bitdan
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+packages:
+  Logic:
+    path: Logic
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+targets:
+  Alula:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: Logic
+        product: AlulaProtocol
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.bitdan.alula
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Alula
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: >-
+          UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
+          UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+schemes:
+  Alula:
+    build:
+      targets:
+        Alula: all

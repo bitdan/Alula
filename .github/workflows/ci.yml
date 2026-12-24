@@ -1,5 +1,5 @@
 # 格式、Clippy 和测试。Alula 主要在 Windows 上使用，Linux 上一并检查。
-# 手机 App（mobile/）有自己的检查，见 mobile.yml；PR 只改了它时这里不跑。
+# 手机 App（mobile/、mobile-android/、mobile-ios/）有自己的检查，见 mobile*.yml；PR 只改了它们时这里不跑。
 name: CI
 
 on:
@@ -7,7 +7,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "mobile/**", ".github/workflows/mobile*.yml"]
+    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", "mobile/**", "mobile-android/**", "mobile-ios/**", ".github/workflows/mobile*.yml"]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             # 检出的是 PR 和目标分支的合并提交，第一个父提交是目标分支。
             files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
-            if [[ -n "$files" ]] && ! grep -qvE '^(mobile/|\.github/workflows/mobile[^/]*\.yml$)' <<< "$files"; then
+            if [[ -n "$files" ]] && ! grep -qvE '^(mobile(-android|-ios)?/|\.github/workflows/mobile[^/]*\.yml$)' <<< "$files"; then
               desktop=false
             fi
           fi
@@ -57,7 +57,7 @@ jobs:
       matrix:
         os: [windows-2022, ubuntu-24.04]
     steps:
-      - run: echo "只改了 mobile/，不用检查电脑端"
+      - run: echo "只改了手机 App，不用检查电脑端"
 
   check:
     name: ${{ matrix.os }}
