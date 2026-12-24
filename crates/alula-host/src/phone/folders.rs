@@ -14,7 +14,7 @@ use crate::chat::saved::dir_key;
 const MOST: usize = 500;
 
 /// 是不是手机上能选的位置：本机上的完整路径。不看它在不在。
-pub fn browsable(path: &Path) -> bool {
+pub(crate) fn browsable(path: &Path) -> bool {
     let elsewhere = path.components().any(|part| match part {
         Component::ParentDir => true,
         Component::Prefix(prefix) => !matches!(prefix.kind(), Prefix::Disk(_)),
@@ -28,7 +28,7 @@ pub fn browsable(path: &Path) -> bool {
 /// # Errors
 ///
 /// 不是本机的目录，或者读不了时返回错误。
-pub fn list(dir: Option<&Path>, home: Option<PathBuf>) -> io::Result<remote::Folders> {
+pub(crate) fn list(dir: Option<&Path>, home: Option<PathBuf>) -> io::Result<remote::Folders> {
     let Some(dir) = dir else {
         return Ok(remote::Folders {
             folders: (home.into_iter().chain(roots()))

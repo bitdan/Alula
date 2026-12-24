@@ -8,7 +8,8 @@ use alula_agent::chat::{Backend, Capability, ModelInfo};
 use alula_remote as remote;
 
 use super::super::options::{OptionKind, effort_label};
-use super::super::{Restore, Session, acp, saved, wording};
+use super::super::{Session, acp, saved, wording};
+use crate::host::blank;
 use crate::hub::AgentHub;
 
 /// 最多列出几个项目。
@@ -29,7 +30,7 @@ fn model_out(model: &ModelInfo) -> remote::Model {
 }
 
 /// 能在里面新建对话的文件夹：各窗口开着的 `open`，然后是会话记录里的，最近用过的在前。
-pub fn projects(open: Vec<PathBuf>) -> Vec<remote::Project> {
+pub(crate) fn projects(open: Vec<PathBuf>) -> Vec<remote::Project> {
     let saved = saved::Saved::load();
     let used = (saved.sessions.iter())
         .filter(|record| record.worker.is_none())
@@ -51,7 +52,7 @@ pub fn projects(open: Vec<PathBuf>) -> Vec<remote::Project> {
     found.iter().map(|dir| project(dir)).collect()
 }
 
-pub fn project(dir: &Path) -> remote::Project {
+pub(super) fn project(dir: &Path) -> remote::Project {
     remote::Project {
         path: saved::dir_key(dir),
         name: winc_editor::display_name(dir).into_owned(),
@@ -64,17 +65,8 @@ fn exists(dir: &Path) -> bool {
     network || winc_backend::fs::is_dir(dir)
 }
 
-/// 空白的会话，用平时的 Agent 和设置。
-fn blank() -> Session {
-    let mut session = Session::default();
-    session.apply_saved(&saved::Saved::load());
-    session.saved_loaded = true;
-    session.restore = Restore::Nothing;
-    session
-}
-
 /// 新建对话时能选什么；`missing` 说电脑上找不到这家 Agent 的程序。
-pub fn start_options(
+pub(crate) fn start_options(
     open: Vec<PathBuf>,
     missing: impl Fn(Backend) -> bool,
 ) -> remote::StartOptions {
@@ -100,7 +92,7 @@ pub fn start_options(
 }
 
 /// 照设备选的做一段空白的会话，还没有启动。没有的 Agent 返回 `None`；模型和权限另外用操作设。
-pub fn started(agent: &str, dir: PathBuf) -> Option<Session> {
+pub(crate) fn started(agent: &str, dir: PathBuf) -> Option<Session> {
     let mut session = blank();
     session.backend = Backend::ALL.into_iter().find(|b| b.key() == agent)?;
     session.load_cached_models();
@@ -111,7 +103,7 @@ pub fn started(agent: &str, dir: PathBuf) -> Option<Session> {
 /// 在手机上能换的模型和 Agent。
 impl Session {
     /// 现在的模型和思考强度，显示用的名字；不知道时是空的。
-    pub fn phone_model(&self) -> (String, String) {
+    pub(crate) fn phone_model(&self) -> (String, String) {
         if !self.dynamic_options() {
             let effort = self.phone_effort().map(|id| effort_label(&id));
             return (self.model_label(), effort.unwrap_or_default());
@@ -135,7 +127,7 @@ impl Session {
     }
 
     /// 能换成哪些模型。
-    pub fn phone_options(&self) -> remote::ModelOptions {
+    pub(crate) fn phone_options(&self) -> remote::ModelOptions {
         if !self.dynamic_options() {
             return remote::ModelOptions {
                 models: self.models.iter().map(model_out).collect(),
@@ -168,7 +160,7 @@ impl Session {
     }
 
     /// 能带着历史换到哪几家。来源是 Antigravity 时要在后台启动它才读得出对话，只能在电脑上换。
-    pub fn phone_carry(&self) -> Vec<String> {
+    pub(crate) fn phone_carry(&self) -> Vec<String> {
         if self.side
             || self.links.worker.is_some()
             || self.active()
@@ -185,7 +177,7 @@ impl Session {
     }
 
     /// 新建时按 `mode`（没选时是平时的）开始，是不是什么都不问。
-    pub fn starts_unasked(&self, mode: Option<&str>) -> bool {
+    pub(crate) fn starts_unasked(&self, mode: Option<&str>) -> bool {
         match mode {
             // 它的全自动只在一次连接里有效，新的连接总是从会问的开始。
             _ if self.dynamic_options() => false,
@@ -199,7 +191,7 @@ impl Session {
     /// # Errors
     ///
     /// 现在不能换时为 `None`；读写会话文件失败时返回原因。
-    pub fn carried(&self, to: &str) -> Result<Session, Option<String>> {
+    pub(crate) fn carried(&self, to: &str) -> Result<Session, Option<String>> {
         if !self.phone_carry().iter().any(|agent| agent == to) {
             return Err(None);
         }
@@ -214,7 +206,7 @@ impl Session {
 
 impl AgentHub {
     /// 停放设备新建的会话，返回它的编号。
-    pub fn hold_started(&mut self, session: Session) -> u64 {
+    pub(crate) fn hold_started(&mut self, session: Session) -> u64 {
         let id = session.id;
         self.hold(session);
         id

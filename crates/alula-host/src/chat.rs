@@ -18,7 +18,7 @@ mod models;
 pub mod no_plan;
 pub mod options;
 pub mod pass;
-pub mod phone;
+pub(crate) mod phone;
 pub mod plan;
 pub mod question;
 pub mod records;

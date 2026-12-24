@@ -20,7 +20,7 @@ const MOST: usize = 8;
 
 /// 一块网卡。
 #[derive(Debug, Clone, Default)]
-pub struct Adapter {
+pub(super) struct Adapter {
     /// 系统里的名字和说明。
     pub name: String,
     /// 接通了。
@@ -149,7 +149,7 @@ fn choose(adapters: &[Adapter]) -> Result<Vec<IpAddr>, NoAddress> {
 /// # Errors
 ///
 /// 一个也没有时返回原因。
-pub fn find(port: u16) -> Result<Vec<String>, NoAddress> {
+pub(crate) fn find(port: u16) -> Result<Vec<String>, NoAddress> {
     let ips = choose(&imp::adapters())?;
     Ok((ips.into_iter())
         .map(|ip| SocketAddr::new(ip, port).to_string())
@@ -157,7 +157,7 @@ pub fn find(port: u16) -> Result<Vec<String>, NoAddress> {
 }
 
 /// 这台电脑的名字，显示在 App 上。
-pub fn computer_name() -> String {
+pub(crate) fn computer_name() -> String {
     let name = imp::computer_name().unwrap_or_default();
     // macOS 的主机名带着 `.local`。
     let name = name.trim().trim_end_matches(".local");

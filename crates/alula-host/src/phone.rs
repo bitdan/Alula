@@ -1,15 +1,16 @@
 //! 手机远程：手机和平板查看、操作这台电脑上的 Agent 会话。
 //!
 //! 服务和约定在 `alula-remote`。整个进程只有一个服务，不跟某个窗口走：状态（[`Phone`]）在
-//! [`AgentHub`](crate::hub::AgentHub) 上，会话和约定之间的翻译在 `chat::phone`。界面只读 [`Phone`]，
+//! [`AgentHub`](crate::hub::AgentHub) 上，会话和约定之间的翻译在 `chat::phone`，启动、送状态和处理请求在 `service`。界面只读 [`Phone`]，
 //! 要做的事用 [`PhoneAction`] 交过来。
 
 pub mod address;
-pub mod awake;
-pub mod folders;
-pub mod homes;
-pub mod images;
-pub mod shelf;
+mod awake;
+mod folders;
+mod homes;
+mod images;
+mod service;
+mod shelf;
 pub mod store;
 
 use std::collections::HashMap;
@@ -120,11 +121,11 @@ pub enum PhoneAction {
 }
 
 /// 要答复的请求，和读到的文件夹。
-pub type Listed = (RequestKey, Result<Reply, Failure>);
+type Listed = (RequestKey, Result<Reply, Failure>);
 
 /// 上次送给服务的一段会话。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Shown {
+pub(crate) struct Shown {
     /// 告诉过它的最近一次有动静的时刻。
     pub touched: u64,
     /// 见 `Session::talk_stamp`。
@@ -151,11 +152,11 @@ pub struct Phone {
     /// 已经叫过界面线程、它还没来取。
     pub woken: Arc<AtomicBool>,
     /// 上次送状态的时刻。
-    pub published: Option<Instant>,
+    pub(crate) published: Option<Instant>,
     /// 攒着没送的最晚什么时候送。
     pub due: Option<Instant>,
     /// 上次送给服务的各段会话。
-    pub shown: HashMap<u64, Shown>,
+    pub(crate) shown: HashMap<u64, Shown>,
     /// 最近一次在 Alula 的窗口里操作键盘或鼠标。
     pub touched: Option<Instant>,
     /// 告诉过设备有人在用这台电脑上的 Alula。
@@ -163,13 +164,13 @@ pub struct Phone {
     /// 有会话没做完时不让电脑休眠；服务停止时随整个状态一起丢弃。
     pub awake: Option<awake::Awake>,
     /// 没有打开、只有记录的会话。
-    pub shelf: shelf::Shelf,
+    pub(crate) shelf: shelf::Shelf,
     /// 会话的目录属于哪个项目。
-    pub homes: homes::Homes,
+    pub(crate) homes: homes::Homes,
     /// 后台读好、还没答复的文件夹。
-    pub listed: Arc<Mutex<Vec<Listed>>>,
+    pub(crate) listed: Arc<Mutex<Vec<Listed>>>,
     /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
-    pub base: (Instant, u64),
+    pub(crate) base: (Instant, u64),
     /// 测试用：开着，只听回环地址，存在这个目录里。
     #[cfg(any(test, feature = "test-support"))]
     pub test: Option<std::path::PathBuf>,
@@ -206,7 +207,7 @@ impl Default for Phone {
 
 impl Phone {
     /// `at` 是哪个 Unix 毫秒。
-    pub fn millis(base: (Instant, u64), at: Instant) -> u64 {
+    fn millis(base: (Instant, u64), at: Instant) -> u64 {
         let millis = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(0);
         match at.checked_duration_since(base.0) {
             Some(after) => base.1.saturating_add(millis(after)),

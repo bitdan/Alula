@@ -25,10 +25,13 @@ use super::images;
 #[cfg(windows)]
 #[path = "store/windows.rs"]
 mod imp;
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(all(target_os = "macos", not(any(test, feature = "test-support"))))]
 #[path = "store/macos.rs"]
 mod imp;
-#[cfg(any(all(unix, not(target_os = "macos")), all(target_os = "macos", test)))]
+#[cfg(any(
+    all(unix, not(target_os = "macos")),
+    all(target_os = "macos", any(test, feature = "test-support"))
+))]
 #[path = "store/unix.rs"]
 mod imp;
 

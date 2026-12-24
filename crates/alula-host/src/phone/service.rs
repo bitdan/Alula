@@ -1,7 +1,7 @@
-//! 手机远程在应用这一层的事：按设置启动和停止服务，把会话的变化告诉它，在界面线程上处理手机发来的
-//! 请求（见 `crate::app::agent::phone`）。
+//! 手机远程的服务：按设置启动和停止，把会话的变化告诉它，在主线程上处理手机发来的请求（见
+//! [`crate::phone`]）。
 //!
-//! 服务的线程不碰会话：它只发一个事件叫醒界面线程（[`AgentEvent::Phone`]），请求在这里取、在这里答。
+//! 服务的线程不碰会话：它只发一个事件叫醒主线程（[`Event::Phone`]），请求在这里取、在这里答。
 
 mod browse;
 mod start;
@@ -15,22 +15,18 @@ use alula_remote::{
     Access, Call, Code, Failure, Options, PairingLink, Reason, Reply, Request, Server,
 };
 use winc_i18n::t;
-use winit::event::WindowEvent;
-use winit::event_loop::EventLoopProxy;
 
-use super::{Envelope, Recipient, Winc};
-use crate::app::UserEvent;
-use crate::app::agent::AgentEvent;
-use crate::app::agent::chat::Session;
-use crate::app::agent::chat::remote::Op;
-use crate::app::agent::chat::{raised, take_back};
-use crate::app::agent::hub::NoticeKind;
-use crate::app::agent::phone::address::{self, computer_name};
-use crate::app::agent::phone::awake::{self, Awake};
-use crate::app::agent::phone::images;
-use crate::app::agent::phone::store::Store;
-use crate::app::agent::phone::{Offer, Pairing, Phone, PhoneAction, Problem, Shown, Status};
-use alula_host::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session_id};
+use super::address::{self, computer_name};
+use super::awake::{self, Awake};
+use super::images;
+use super::store::Store;
+use super::{Offer, Pairing, Phone, PhoneAction, Problem, Shown, Status};
+use crate::Wake;
+use crate::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session_id};
+use crate::chat::remote::{Op, Refused};
+use crate::chat::{Session, raised, take_back};
+use crate::host::{Event, Host, Lent, Post, Shell};
+use crate::hub::NoticeKind;
 
 /// 两次送状态至少隔这么久，中间的变化合并：流式回答每来几个字就有一个事件，不值得每次都把会话和
 /// 条目比较一遍。约定里服务本来也隔 80 毫秒才发一次。
@@ -41,6 +37,9 @@ const AWAY: Duration = Duration::from_secs(2 * 60);
 
 /// 只是「最近一次有动静」变了时，隔这么多毫秒才更新一次，免得回答时一直重发整个会话。
 const TOUCHED: u64 = 10_000;
+
+/// 测试里只听回环地址，不碰用户的目录。
+const TESTING: bool = cfg!(any(test, feature = "test-support"));
 
 /// 设备没有切换到全自动的权限。
 fn forbidden() -> Failure {
@@ -56,37 +55,34 @@ fn problem(error: &io::Error) -> Problem {
     }
 }
 
-impl Winc {
+impl<S: Shell> Host<'_, S> {
     // ---- 启动和停止 ----
 
     /// 现在应该在哪个端口上开着；不用开时为 `None`。
-    fn phone_wanted(&self) -> Option<u16> {
-        if self.left_screen {
-            return None;
-        }
-        #[cfg(test)]
-        if self.shared.agents.borrow().phone.test.is_some() {
+    fn phone_wanted(&mut self) -> Option<u16> {
+        #[cfg(any(test, feature = "test-support"))]
+        if self.hub().phone.test.is_some() {
             return Some(0);
         }
         self.phone_port_wanted()
     }
 
-    fn phone_store(&self) -> Option<Store> {
-        #[cfg(test)]
-        return (self.shared.agents.borrow().phone.test.clone()).map(Store::at);
-        #[cfg(not(test))]
+    fn phone_store(&mut self) -> Option<Store> {
+        #[cfg(any(test, feature = "test-support"))]
+        return (self.hub().phone.test.clone()).map(Store::at);
+        #[cfg(not(any(test, feature = "test-support")))]
         Store::user()
     }
 
     /// 处理完一个事件后：让服务和设置一致，把变了的会话告诉它。
-    pub(super) fn settle_phone(&mut self) {
+    pub(crate) fn settle_phone(&mut self) {
         let wanted = self.phone_wanted();
-        let tried = self.shared.agents.borrow().phone.tried;
-        // 正在逐个问窗口能不能退出时不动它：用户可能取消。真的退出时见 `quit_phone`。
-        if wanted != tried && self.quitting.is_none() {
+        let tried = self.hub().phone.tried;
+        // 正在问能不能退出时不动它：用户可能取消。真的退出时见 `quit_phone`。
+        if wanted != tried && !self.0.leaving() {
             self.stop_phone(Reason::Disabled);
             let stopping = {
-                let phone = &mut self.shared.agents.borrow_mut().phone;
+                let phone = &mut self.hub().phone;
                 (phone.stopping).take_if(|done| done.load(Ordering::Acquire));
                 phone.stopping.is_some()
             };
@@ -95,24 +91,17 @@ impl Winc {
                 self.start_phone(port);
             }
         }
-        let paired = matches!(
-            self.shared.agents.borrow().phone.pairing,
-            Pairing::Waiting(_)
-        );
-        // 显示二维码的卡片或窗口关掉了：一次性密码跟着作废。
-        if paired && !(self.windows.iter()).any(|slot| slot.app.phone_panel_open()) {
-            self.phone_action(PhoneAction::StopPairing);
-        }
         self.publish_phone(false);
         self.keep_awake();
     }
 
     /// 服务开着、有会话没做完时不让电脑休眠，都做完了就撤回。
-    fn keep_awake(&self) {
-        let hub = &mut **self.shared.agents.borrow_mut();
+    fn keep_awake(&mut self) {
+        let Lent {
+            mut hub, windows, ..
+        } = self.0.lend();
         let needed = hub.phone.server.is_some()
-            && (self.windows.iter())
-                .map(|slot| &slot.app.agent.chat)
+            && (windows.iter().map(|session| &**session))
                 .chain(hub.parked())
                 .any(awake::needs);
         if needed != hub.phone.awake.is_some() {
@@ -120,10 +109,10 @@ impl Winc {
         }
     }
 
-    /// 叫醒界面线程的办法；还没来取时不重复叫。
-    fn phone_waker(&self) -> impl Fn() + Send + Sync + use<> {
-        let woken = Arc::clone(&self.shared.agents.borrow().phone.woken);
-        waker(self.proxy.clone(), woken)
+    /// 叫醒主线程的办法；还没来取时不重复叫。
+    fn phone_waker(&mut self) -> Wake {
+        let woken = Arc::clone(&self.hub().phone.woken);
+        Box::new(waker(self.0.post(), woken))
     }
 
     fn start_phone(&mut self, port: u16) {
@@ -132,7 +121,7 @@ impl Winc {
             Some(store) => {
                 let options = Options {
                     port,
-                    loopback: cfg!(test),
+                    loopback: TESTING,
                     name: computer_name(),
                     version: env!("CARGO_PKG_VERSION").to_owned(),
                     too_large_text: t!("agent-phone-on-computer").to_owned(),
@@ -142,14 +131,15 @@ impl Winc {
             None => Err(io::Error::other("no home directory")),
         };
         let failed = {
-            let phone = &mut self.shared.agents.borrow_mut().phone;
+            let phone = &mut self.hub().phone;
             phone.tried = Some(port);
             match started {
                 Ok(server) => {
                     phone.server = Some(Arc::new(server));
                     phone.status = Status::On;
-                    #[cfg(not(test))]
-                    images::clean_later();
+                    if !TESTING {
+                        images::clean_later();
+                    }
                     None
                 }
                 Err(error) => {
@@ -160,7 +150,7 @@ impl Winc {
             }
         };
         if let Some(problem) = failed {
-            self.tell(NoticeKind::Error, problem.text(port));
+            self.0.tell((NoticeKind::Error, problem.text(port)));
         }
         self.refresh_phone();
     }
@@ -169,7 +159,7 @@ impl Winc {
     fn stop_phone(&mut self, reason: Reason) {
         let done = Arc::new(AtomicBool::new(false));
         let server = {
-            let phone = &mut self.shared.agents.borrow_mut().phone;
+            let phone = &mut self.hub().phone;
             let server = phone.server.take();
             let stopping = match server {
                 Some(_) => Some(Arc::clone(&done)),
@@ -177,7 +167,7 @@ impl Winc {
             };
             let fresh = Phone {
                 stopping,
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 test: phone.test.take(),
                 ..Phone::default()
             };
@@ -196,21 +186,21 @@ impl Winc {
         let thread = std::thread::Builder::new().name("phone-stop".to_owned());
         // 开不了线程时闭包连同服务一起丢弃，照样会停止；只是没有人来说停好了，所以不用等。
         if thread.spawn(stop).is_err() {
-            self.shared.agents.borrow_mut().phone.stopping = None;
+            self.hub().phone.stopping = None;
         }
-        self.redraw_phone();
+        self.0.redraw();
     }
 
     /// 应用要退出了：告诉各设备再走，最多等一秒左右。
-    pub(super) fn quit_phone(&mut self) {
-        let server = self.shared.agents.borrow_mut().phone.server.take();
+    pub(crate) fn quit_phone(&mut self) {
+        let server = self.hub().phone.server.take();
         if let Some(server) = server.and_then(Arc::into_inner) {
             server.stop(Reason::Quit);
         }
     }
 
-    fn phone_server(&self) -> Option<Arc<Server>> {
-        self.shared.agents.borrow().phone.server.clone()
+    fn phone_server(&mut self) -> Option<Arc<Server>> {
+        self.hub().phone.server.clone()
     }
 
     // ---- 送状态 ----
@@ -221,7 +211,12 @@ impl Winc {
             return;
         };
         let at = Instant::now();
-        let hub = &mut **self.shared.agents.borrow_mut();
+        let focused = self.0.focused();
+        let post = self.0.post();
+        let Lent {
+            mut hub, windows, ..
+        } = self.0.lend();
+        let hub = &mut *hub;
         if let Some(next) = (hub.phone.published)
             .map(|last| last + PUBLISH)
             .filter(|next| at < *next && !now)
@@ -231,19 +226,18 @@ impl Winc {
         }
         (hub.phone.published, hub.phone.due) = (Some(at), None);
         // 先说人在不在：会话同时变了时，设备按新的决定要不要提醒。
-        let focused = (self.windows.iter()).any(|slot| slot.app.window.focused);
         hub.phone.present = focused && (hub.phone.touched).is_some_and(|last| at < last + AWAY);
         server.set_present(hub.phone.present);
         let base = hub.phone.base;
-        let open = (self.windows.iter()).map(|slot| &slot.app.agent.chat);
+        let open = windows.iter().map(|session| &**session);
         let live = (open.chain(hub.parked()).filter_map(Session::record_key))
             .chain(hub.being_deleted().iter().cloned())
             .collect();
         hub.phone.shelf.refresh(live);
         let mut known = std::mem::take(&mut hub.phone.shown);
         let mut homes = std::mem::take(&mut hub.phone.homes);
-        let sessions: Vec<&Session> = (self.windows.iter())
-            .map(|slot| &slot.app.agent.chat)
+        let sessions: Vec<&Session> = (windows.iter())
+            .map(|session| &**session)
             .chain(hub.parked())
             .filter(|session| session.listed())
             .collect();
@@ -265,7 +259,7 @@ impl Winc {
             .collect();
         let new = homes.place(&mut views);
         if !new.is_empty() {
-            let wake = waker(self.proxy.clone(), Arc::clone(&hub.phone.woken));
+            let wake = waker(post, Arc::clone(&hub.phone.woken));
             homes.look_up(new, wake);
         }
         server.set_sessions(views);
@@ -280,40 +274,24 @@ impl Winc {
     }
 
     /// 每次等待事件之前：到点了就把攒着的变化送出去，返回下一次要来的时刻。
-    pub(super) fn phone_tick(&mut self, now: Instant) -> Option<Instant> {
+    pub(crate) fn phone_tick(&mut self, now: Instant) -> Option<Instant> {
         let next = |phone: &Phone| {
             let away = phone.touched.filter(|_| phone.present);
             phone.due.into_iter().chain(away.map(|at| at + AWAY)).min()
         };
-        let due = next(&self.shared.agents.borrow().phone)?;
+        let due = next(&self.hub().phone)?;
         if now < due {
             return Some(due);
         }
         self.publish_phone(true);
-        next(&self.shared.agents.borrow().phone)
-    }
-
-    /// 记下最近一次操作键盘或鼠标的时刻，用来判断人在不在电脑前。
-    pub(crate) fn note_presence(&mut self, event: &WindowEvent) {
-        if matches!(
-            event,
-            WindowEvent::Focused(true)
-                | WindowEvent::KeyboardInput { .. }
-                | WindowEvent::Ime(_)
-                | WindowEvent::MouseInput { .. }
-                | WindowEvent::MouseWheel { .. }
-                | WindowEvent::CursorMoved { .. }
-                | WindowEvent::Touch(_)
-        ) {
-            self.shared.agents.borrow_mut().phone.touched = Some(Instant::now());
-        }
+        next(&self.hub().phone)
     }
 
     // ---- 手机发来的 ----
 
     /// 服务叫了：处理完全部请求，刷新设备和配对的状态。
-    pub(super) fn phone_event(&mut self) {
-        (self.shared.agents.borrow().phone.woken).store(false, Ordering::Release);
+    pub(crate) fn phone_event(&mut self) {
+        (self.hub().phone.woken).store(false, Ordering::Release);
         if let Some(server) = self.phone_server() {
             self.answer_browsed(&server);
             while let Some(request) = server.try_recv() {
@@ -332,9 +310,10 @@ impl Winc {
     ) -> Result<R, Failure> {
         let gone = || Failure::new(Code::NotFound, "no such session");
         let id = session_id(id).ok_or_else(gone)?;
-        let mut hub = self.shared.agents.borrow_mut();
-        (self.windows.iter_mut())
-            .map(|slot| &mut slot.app.agent.chat)
+        let Lent {
+            mut hub, windows, ..
+        } = self.0.lend();
+        (windows.into_iter())
             .chain(hub.parked_mut())
             .find(|session| session.id == id && session.listed())
             .map(f)
@@ -346,13 +325,16 @@ impl Winc {
         let Some(id) = call.session().and_then(session_id) else {
             return;
         };
-        let open: Vec<_> = (self.windows.iter())
-            .filter_map(|slot| slot.app.agent.chat.record_key())
-            .collect();
-        let found = self.shared.agents.borrow_mut().unshelve(id, &open);
+        let found = {
+            let Lent {
+                mut hub, windows, ..
+            } = self.0.lend();
+            let open: Vec<_> = windows.iter().filter_map(|s| s.record_key()).collect();
+            hub.unshelve(id, &open)
+        };
         if found && matches!(call, Call::Load { .. }) {
             // 启动不了时原因写在对话里，手机上看得到。
-            let _ = self.warm_agent_session(id);
+            let _ = self.warm(id);
         }
     }
 
@@ -446,14 +428,14 @@ impl Winc {
         let sending = matches!(op, Op::Send(_));
         let release = matches!(op, Op::SendNext);
         let target = self.with_phone_session(&id, |session| session.id)?;
-        match self.agent_op(target, op) {
+        match self.op(target, op) {
             Ok(done) => Ok(match mode {
                 Some(mode) => Reply::Mode(mode),
                 None if sending => Reply::Sent(sent_out(done)),
                 None => Reply::Done,
             }),
             // 别处刚放行过：没有停着的了，约定里这是「现在做不了」。
-            Err(crate::app::agent::chat::remote::Refused::Handled) if release => {
+            Err(Refused::Handled) if release => {
                 Err(Failure::new(Code::NotPossible, "already released"))
             }
             Err(refused) => {
@@ -463,10 +445,12 @@ impl Winc {
         }
     }
 
-    // ---- 窗口里点的 ----
+    // ---- 电脑上点的 ----
 
-    /// 做窗口里点的事。
-    pub(super) fn phone_action(&mut self, action: PhoneAction) {
+    /// 做用户在电脑上（卡片里、终端里）要做的事。
+    ///
+    /// 发起配对的一方不再显示二维码时要用 [`PhoneAction::StopPairing`] 结束它；没有结束的五分钟后作废。
+    pub fn phone_action(&mut self, action: PhoneAction) {
         match action {
             PhoneAction::Pair(access) => self.pair_phone(access),
             PhoneAction::Look => {}
@@ -474,39 +458,39 @@ impl Winc {
                 if let Some(server) = self.phone_server() {
                     server.cancel_pairing();
                 }
-                self.shared.agents.borrow_mut().phone.pairing = Pairing::Idle;
+                self.hub().phone.pairing = Pairing::Idle;
             }
             PhoneAction::Access(device, access) => {
                 let saved = (self.phone_server()).map(|server| server.set_access(&device, access));
                 if let Some(Err(error)) = saved {
                     let text = t!("agent-phone-access-unsaved", error = error.to_string());
-                    self.tell(NoticeKind::Warning, text);
+                    self.0.tell((NoticeKind::Warning, text));
                 }
             }
             PhoneAction::Revoke(device) => self.revoke_phone(&device),
-            PhoneAction::Retry => self.shared.agents.borrow_mut().phone.tried = None,
+            PhoneAction::Retry => self.hub().phone.tried = None,
             PhoneAction::Reset => {
                 // 设备都不要了，由它们开启的也都切回去。
                 let reset = (self.take_back_full_auto(None))
                     .and_then(|()| self.phone_store().map_or(Ok(()), |store| store.reset()));
                 match reset {
-                    Ok(()) => self.shared.agents.borrow_mut().phone.tried = None,
+                    Ok(()) => self.hub().phone.tried = None,
                     Err(error) => {
                         let text = t!("agent-phone-reset-failed", error = error.to_string());
-                        self.tell(NoticeKind::Error, text);
+                        self.0.tell((NoticeKind::Error, text));
                     }
                 }
             }
         }
         self.refresh_phone();
-        self.redraw_phone();
+        self.0.redraw();
     }
 
     fn pair_phone(&mut self, access: Access) {
         let Some(server) = self.phone_server() else {
             return;
         };
-        let addresses = match cfg!(test) {
+        let addresses = match TESTING {
             true => Ok(vec![format!("127.0.0.1:{}", server.port())]),
             false => address::find(server.port()),
         };
@@ -519,7 +503,7 @@ impl Winc {
                 .and_then(|link| offer(&server, link, addresses))
                 .map_or(Pairing::Failed, |offer| Pairing::Waiting(Box::new(offer))),
         };
-        self.shared.agents.borrow_mut().phone.pairing = pairing;
+        self.hub().phone.pairing = pairing;
     }
 
     /// 把由设备 `device`（`None` 是任何一台）开到全自动的会话切回去：开着的、停放的和只有记录的。
@@ -529,9 +513,8 @@ impl Winc {
     /// 记录写不进去时返回错误；开着的已经切回。
     fn take_back_full_auto(&mut self, device: Option<&str>) -> io::Result<()> {
         let live: Vec<(u64, Op)> = {
-            let hub = self.shared.agents.borrow();
-            (self.windows.iter())
-                .map(|slot| &slot.app.agent.chat)
+            let Lent { hub, windows, .. } = self.0.lend();
+            (windows.iter().map(|session| &**session))
                 .chain(hub.parked())
                 .filter(|s| (s.raiser()).is_some_and(|by| device.is_none_or(|d| d == by)))
                 .map(|s| (s.id, s.mode_after_revoke()))
@@ -539,7 +522,7 @@ impl Winc {
         };
         for (id, op) in live {
             // 进程已经结束的 Antigravity 会话切不了，它的全自动也随连接结束了。
-            let _ = self.agent_op(id, op);
+            let _ = self.op(id, op);
         }
         take_back(device)
     }
@@ -553,21 +536,20 @@ impl Winc {
             // 现在撤销的话，以后就不知道哪些会话是它开的了：先让它什么都做不了。
             let _ = server.set_access(device, Access::Read);
             let text = t!("agent-phone-revoke-failed", error = error.to_string());
-            self.tell(NoticeKind::Error, text);
+            self.0.tell((NoticeKind::Error, text));
         } else if let Err(error) = server.revoke(device) {
             let text = t!("agent-phone-revoke-unsaved", error = error.to_string());
-            self.tell(NoticeKind::Error, text);
+            self.0.tell((NoticeKind::Error, text));
         }
         self.publish_phone(true);
     }
 
     /// 各台设备开到全自动、现在仍是的会话有几段。
-    fn count_raised(&self) -> std::collections::HashMap<String, usize> {
+    fn count_raised(&mut self) -> std::collections::HashMap<String, usize> {
         let mut live = std::collections::HashSet::new();
         let mut found: Vec<String> = Vec::new();
-        let hub = self.shared.agents.borrow();
-        let windows = self.windows.iter().map(|slot| &slot.app.agent.chat);
-        for session in windows.chain(hub.parked()) {
+        let Lent { hub, windows, .. } = self.0.lend();
+        for session in (windows.iter().map(|session| &**session)).chain(hub.parked()) {
             found.extend(session.raiser().map(str::to_owned));
             live.extend(session.record_key());
         }
@@ -589,14 +571,14 @@ impl Winc {
             return;
         };
         let (devices, left) = (server.devices(), server.pairing());
-        let open = (self.windows.iter()).any(|slot| slot.app.phone_panel_open());
+        let open = self.0.shows_devices();
         let raised = if open {
             self.count_raised()
         } else {
             Default::default()
         };
         let changed = {
-            let phone = &mut self.shared.agents.borrow_mut().phone;
+            let phone = &mut self.hub().phone;
             let mut changed = phone.devices != devices || phone.raised != raised;
             phone.raised = raised;
             if let (Pairing::Waiting(offer), None) = (&phone.pairing, left) {
@@ -612,34 +594,32 @@ impl Winc {
             changed
         };
         if changed {
-            self.redraw_phone();
-        }
-    }
-
-    fn redraw_phone(&mut self) {
-        for slot in &mut self.windows {
-            slot.app.request_redraw();
+            self.0.redraw();
         }
     }
 }
 
-/// 叫醒界面线程的办法，见 [`Winc::phone_waker`]。
-fn waker(
-    proxy: Option<EventLoopProxy<Envelope>>,
-    woken: Arc<AtomicBool>,
-) -> impl Fn() + Send + Sync {
-    let proxy = std::sync::Mutex::new(proxy);
+#[cfg(any(test, feature = "test-support"))]
+impl<S: Shell> Host<'_, S> {
+    /// 测试用：同打开设置里的开关，端口是 `port`。
+    pub fn start_phone_for_test(&mut self, port: u16) {
+        self.start_phone(port);
+    }
+
+    /// 测试用：到了送状态的时刻就送，和 [`Host::tick`] 里的一样，不结束闲着的会话。
+    pub fn phone_tick_for_test(&mut self) {
+        self.phone_tick(Instant::now());
+    }
+}
+
+/// 叫醒主线程的办法，见 [`Host::phone_waker`]。
+fn waker(post: Option<Post>, woken: Arc<AtomicBool>) -> impl Fn() + Send + Sync {
     move || {
         if woken.swap(true, Ordering::AcqRel) {
             return;
         }
-        if let Ok(proxy) = proxy.lock()
-            && let Some(proxy) = proxy.as_ref()
-        {
-            let _ = proxy.send_event(Envelope {
-                to: Recipient::Active,
-                event: UserEvent::Agent(AgentEvent::Phone),
-            });
+        if let Some(post) = &post {
+            post(Event::Phone);
         }
     }
 }

@@ -23,7 +23,7 @@ pub struct Homes {
 
 impl Homes {
     /// 把各会话的项目从目录换成仓库，返回还没查过的目录。
-    pub fn place(&mut self, views: &mut [remote::Session]) -> Vec<String> {
+    pub(crate) fn place(&mut self, views: &mut [remote::Session]) -> Vec<String> {
         let found = std::mem::take(&mut *lock(&self.found));
         for (dir, home) in found {
             let name = winc_editor::git::repo_name(&home);
@@ -42,7 +42,7 @@ impl Homes {
     }
 
     /// 在后台查 `dirs`，每查到一个就 `wake` 一次，下次 [`Homes::place`] 时用上。
-    pub fn look_up(&self, dirs: Vec<String>, wake: impl Fn() + Send + 'static) {
+    pub(crate) fn look_up(&self, dirs: Vec<String>, wake: impl Fn() + Send + 'static) {
         let found = Arc::clone(&self.found);
         winc_editor::background::spawn_blocking(move || {
             for dir in dirs {

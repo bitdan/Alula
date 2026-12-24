@@ -5,29 +5,25 @@ use std::path::{Path, PathBuf};
 use alula_remote::{Code, Failure, Reply, Start};
 use winc_i18n::t;
 
-use super::{Winc, forbidden};
-use crate::app::agent::chat::remote::{Message, Op, Refused};
-use crate::app::agent::hub::NoticeKind;
-use crate::app::agent::phone::folders::browsable;
-use crate::app::agent::tasks::{NoTree, PhoneTree};
-use alula_host::chat::phone::start::{projects, start_options, started};
-use alula_host::chat::phone::{mode_in, phone_id, refused_out};
+use super::forbidden;
+use crate::chat::phone::start::{projects, start_options, started};
+use crate::chat::phone::{mode_in, phone_id, refused_out};
+use crate::chat::remote::{Message, Op, Refused};
+use crate::host::{Host, Shell};
+use crate::hub::NoticeKind;
+use crate::phone::folders::browsable;
+use crate::tasks::{NoTree, PhoneTree};
 
-impl Winc {
-    /// 各窗口开着的文件夹。
-    fn phone_folders(&self) -> Vec<PathBuf> {
-        (self.windows.iter())
-            .filter_map(|slot| slot.app.editor.root().map(PathBuf::from))
-            .collect()
-    }
-
+impl<S: Shell> Host<'_, S> {
     /// 新建对话时能选什么。
-    pub(super) fn phone_start_options(&self) -> Reply {
+    pub(super) fn phone_start_options(&mut self) -> Reply {
+        let folders = self.0.folders();
+        let settings = self.0.lend().settings;
         let missing = |backend: alula_agent::chat::Backend| {
-            let custom = self.agent_settings.program(backend);
+            let custom = settings.program(backend);
             alula_agent::launch::resolve(backend.program(), custom.as_deref()).is_err()
         };
-        Reply::StartOptions(start_options(self.phone_folders(), missing))
+        Reply::StartOptions(start_options(folders, missing))
     }
 
     /// 新建对话并发出第一条消息；没成时什么都不留下。
@@ -41,7 +37,7 @@ impl Winc {
         // 列出过的项目，或者手机上能选到的文件夹。
         let project = PathBuf::from(&start.project);
         let offered = browsable(&project)
-            || (projects(self.phone_folders()).iter()).any(|p| p.path == start.project);
+            || (projects(self.0.folders()).iter()).any(|p| p.path == start.project);
         if !offered || !winc_backend::fs::is_dir(&project) {
             return Err(Failure::new(Code::NotFound, "no such project"));
         }
@@ -75,16 +71,16 @@ impl Winc {
                 ..Message::plain(&start.text)
             }));
         }
-        let id = self.shared.agents.borrow_mut().hold_started(session);
+        let id = self.hub().hold_started(session);
         let mut done = Ok(());
         for op in ops {
-            done = done.and_then(|()| self.agent_op(id, op).map(drop));
+            done = done.and_then(|()| self.op(id, op).map(drop));
         }
         if let Some(tree) = tree {
             done = done.and_then(|()| self.start_phone_tree(id, tree, &start.text, sent));
         }
         if let Err(refused) = done {
-            drop(self.shared.agents.borrow_mut().take_id(id));
+            drop(self.hub().take_id(id));
             return Err(refused_out(&refused, false));
         }
         // 先送出新会话再答复：设备收到编号就能打开。
@@ -93,17 +89,15 @@ impl Winc {
     }
 
     /// 能不能从目录 `project` 建工作树。
-    fn phone_tree(&self, project: &Path) -> Result<PhoneTree, Failure> {
-        let app = (self.windows.first())
-            .map(|slot| &slot.app)
-            .ok_or_else(|| Failure::new(Code::NotPossible, "no window"))?;
-        app.phone_tree(project, &self.agent_settings)
-            .map_err(|why| match why {
-                NoTree::NotRepository => Failure::new(Code::NotPossible, "not a local repository"),
-                NoTree::SetupUnapproved => {
-                    Failure::new(Code::NeedsComputer, "the setup command is not approved")
-                }
-            })
+    fn phone_tree(&mut self, project: &Path) -> Result<PhoneTree, Failure> {
+        let (_, settings, approvals) = (self.0.approvals())
+            .ok_or_else(|| Failure::new(Code::NotPossible, "no settings yet"))?;
+        PhoneTree::find(project, settings, approvals).map_err(|why| match why {
+            NoTree::NotRepository => Failure::new(Code::NotPossible, "not a local repository"),
+            NoTree::SetupUnapproved => {
+                Failure::new(Code::NeedsComputer, "the setup command is not approved")
+            }
+        })
     }
 
     /// 停放着的会话 `id` 在新工作树里开始：建好以后发出 `text`。
@@ -114,15 +108,15 @@ impl Winc {
         text: &str,
         sent: String,
     ) -> Result<(), Refused> {
-        if let Some(denied) = self.agent_start_denied(id) {
+        if let Some(denied) = self.start_denied(id) {
             return Err(denied);
         }
-        let waker = self.agent_waker();
-        let session = self.shared.agents.borrow_mut().take_id(id);
+        let waker = self.waker();
+        let session = self.hub().take_id(id);
         let mut session = session.ok_or(Refused::NoSession)?;
-        let settings = &self.agent_settings;
+        let settings = self.0.lend().settings;
         tree.start(&mut session, text, sent, settings, waker);
-        self.shared.agents.borrow_mut().hold_started(session);
+        self.hub().hold_started(session);
         Ok(())
     }
 
@@ -135,14 +129,14 @@ impl Winc {
             Err(Some(why)) => {
                 // 原因里可能有路径，只在电脑上显示。
                 let text = t!("agent-chat-carry-failed", error = why);
-                self.tell(NoticeKind::Warning, text);
+                self.0.tell((NoticeKind::Warning, text));
                 let why = "could not write the new session";
                 return Err(Failure::new(Code::Failed, why));
             }
         };
-        let id = self.shared.agents.borrow_mut().hold_started(next);
+        let id = self.hub().hold_started(next);
         // 启动不了时原因写在对话里；会话文件已经写好，留着以后还能打开。
-        let _ = self.warm_agent_session(id);
+        let _ = self.warm(id);
         self.publish_phone(true);
         Ok(Reply::Started(phone_id(id)))
     }

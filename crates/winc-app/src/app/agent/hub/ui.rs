@@ -128,11 +128,6 @@ impl App {
         }
     }
 
-    /// 窗口里的会话没做完。
-    pub(crate) fn agent_active(&self) -> bool {
-        self.agent.chat.active()
-    }
-
     /// 结束本窗口会话的进程，对话留着。
     pub(crate) fn stop_agent_session(&mut self) {
         self.agent.chat.release();

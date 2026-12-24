@@ -52,6 +52,7 @@ mod settings {
 }
 
 mod sync {
+    #[cfg(test)]
     pub(crate) use alula_host::sync::*;
 
     mod ui;

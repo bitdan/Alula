@@ -27,7 +27,7 @@ pub struct Awake {
 }
 
 impl Awake {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             _request: Request::new(),
         }
@@ -35,7 +35,7 @@ impl Awake {
 }
 
 /// 会话 `session` 没做完：在回答、在准备工作树，或者等用户答复（用户可能正要在手机上答）。
-pub fn needs(session: &Session) -> bool {
+pub(crate) fn needs(session: &Session) -> bool {
     matches!(
         session.task_state(),
         TaskState::Running | TaskState::Preparing | TaskState::Asking

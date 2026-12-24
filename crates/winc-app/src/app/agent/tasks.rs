@@ -44,12 +44,12 @@ mod new {
     mod ui;
 }
 
+#[cfg(test)]
 mod new_by_phone {
     pub(crate) use alula_host::tasks::new_by_phone::*;
 
     mod ui;
 
-    #[cfg(test)]
     #[allow(
         clippy::field_reassign_with_default,
         reason = "一项一项地摆好会话的状态"

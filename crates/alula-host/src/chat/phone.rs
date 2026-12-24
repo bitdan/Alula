@@ -2,7 +2,7 @@
 //!
 //! 这里只在会话和约定之间翻译，不碰服务；服务见 [`crate::phone`]。
 
-pub mod start;
+pub(crate) mod start;
 
 use std::borrow::Cow;
 use std::time::Instant;
@@ -26,7 +26,7 @@ const CONFIGURED: &str = "config";
 
 impl Session {
     /// 切到约定里编号为 `mode` 的模式以后是全自动，或者拿不准。
-    pub fn phone_mode_unasked(&self, mode: &str) -> bool {
+    pub(crate) fn phone_mode_unasked(&self, mode: &str) -> bool {
         match mode {
             CONFIGURED => self.config_unasked(),
             mode => is_full_auto(self.backend, mode),
@@ -69,14 +69,14 @@ impl Session {
     }
 
     /// 撤销了把它切到全自动的设备：要切回的模式。
-    pub fn mode_after_revoke(&self) -> Op {
+    pub(crate) fn mode_after_revoke(&self) -> Op {
         let usual = self.settings.get(&self.backend);
         let usual = usual.and_then(|settings: &Settings| settings.mode.clone());
         Op::Mode(safe_mode(self.backend, usual, !self.config_unasked()))
     }
 
     /// 会话现在的样子，不含对话内容。`millis` 把时刻换成 Unix 毫秒。
-    pub fn phone_view(&self, millis: &dyn Fn(Instant) -> u64) -> remote::Session {
+    pub(crate) fn phone_view(&self, millis: &dyn Fn(Instant) -> u64) -> remote::Session {
         let place = (self.task.as_ref()).map_or(&self.dir, |task| &task.repo);
         let waiting = self.flow.waiting.iter();
         let (model, effort) = self.phone_model();
@@ -117,12 +117,12 @@ impl Session {
         }
     }
 
-    pub fn can_steer(&self) -> bool {
+    pub(crate) fn can_steer(&self) -> bool {
         self.backend.supports(Capability::Steer)
     }
 
     /// 对话变了就会变的数：条目的 `revision` 都不会超过它。
-    pub fn talk_stamp(&self) -> (usize, u64) {
+    pub(crate) fn talk_stamp(&self) -> (usize, u64) {
         (self.entries.len(), self.next_revision)
     }
 
@@ -270,7 +270,7 @@ impl Session {
     /// # Errors
     ///
     /// 卡片已经不在了，或者答复和它对不上时返回原因。
-    pub fn phone_answer(&self, card: &str, answer: remote::Answer) -> Result<Op, Refused> {
+    pub(crate) fn phone_answer(&self, card: &str, answer: remote::Answer) -> Result<Op, Refused> {
         use remote::Answer;
         if let Some(request) = (self.approval_card()).filter(|_| self.approval_name() == card) {
             return match answer {
@@ -326,28 +326,28 @@ impl Session {
     }
 
     /// 做不了的事要先在电脑上处理：准备命令失败了等着选，或者要登录。
-    pub fn needs_computer(&self) -> bool {
+    pub(crate) fn needs_computer(&self) -> bool {
         self.login_required || self.setup_state() == Some(SetupState::Stuck)
     }
 
     /// 用户在手机上看过了。
-    pub fn seen_on_phone(&mut self) {
+    pub(crate) fn seen_on_phone(&mut self) {
         self.unseen = None;
     }
 }
 
 /// 会话在约定里的编号。
-pub fn phone_id(id: u64) -> String {
+pub(crate) fn phone_id(id: u64) -> String {
     format!("s{id}")
 }
 
 /// [`phone_id`] 的反面。
-pub fn session_id(id: &str) -> Option<u64> {
+pub(crate) fn session_id(id: &str) -> Option<u64> {
     id.strip_prefix('s')?.parse().ok()
 }
 
 /// 约定里的模式编号是哪个权限模式。
-pub fn mode_in(id: &str) -> Option<String> {
+pub(crate) fn mode_in(id: &str) -> Option<String> {
     (id != CONFIGURED).then(|| id.to_owned())
 }
 
@@ -376,7 +376,7 @@ fn decision_in(decision: remote::Decision) -> Decision {
 }
 
 /// 做成了，怎么答复。只有发消息和放行要说是怎么发的，由调用方决定用不用。
-pub fn sent_out(done: Done) -> remote::Sent {
+pub(crate) fn sent_out(done: Done) -> remote::Sent {
     match done {
         Done::Steered => remote::Sent::Steered,
         Done::Queued => remote::Sent::Queued,
@@ -387,7 +387,7 @@ pub fn sent_out(done: Done) -> remote::Sent {
 
 /// 没做成，回哪个错误码。`computer` 是 [`Session::needs_computer`]。说明是给开发者看的，不带原因里的
 /// 路径和内容。
-pub fn refused_out(refused: &Refused, computer: bool) -> Failure {
+pub(crate) fn refused_out(refused: &Refused, computer: bool) -> Failure {
     let (code, why) = match refused {
         Refused::NoSession => (Code::NotFound, "no such session"),
         Refused::Handled => (Code::AlreadyHandled, "already handled"),
@@ -411,7 +411,7 @@ pub fn refused_out(refused: &Refused, computer: bool) -> Failure {
 }
 
 /// 一段对话，借给远程服务看。
-pub struct Talk<'a>(pub &'a Session);
+pub(crate) struct Talk<'a>(pub(crate) &'a Session);
 
 impl remote::Conversation for Talk<'_> {
     fn len(&self) -> usize {
