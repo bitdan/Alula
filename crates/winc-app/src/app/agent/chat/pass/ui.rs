@@ -1,17 +1,15 @@
 //! 右键菜单里的「换 Agent 继续」，以及读好、写好以后窗口要做的事，见 [`super`]。
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use alula_agent::carry::Item;
-use alula_agent::chat::{Access, Backend};
+use alula_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::super::fork::Source;
-use super::super::handoff::carry_write_error;
 use super::super::summary::Written;
-use super::super::{EntryKind, Record, Restore};
-use super::{Incoming, Order, Pass, Passed, read, record_access, summary, targets, usual_writer};
+use super::super::{Record, Session};
+use super::{NotReceived, Order, Pass, Passed, record_access, save_file, targets, usual_writer};
 use crate::app::agent::AgentEvent;
 use crate::app::agent::tasks::TaskRow;
 use crate::app::input::context_menu::MenuEntry;
@@ -27,11 +25,6 @@ fn submenu(backend: Backend, item: impl Fn(Pass) -> MenuEntry) -> MenuEntry {
 }
 
 impl App {
-    /// 正在把 `backend` 的会话 `id` 换到别处。
-    fn passing(&self, backend: Backend, id: &str) -> bool {
-        (self.agent.chat.incoming.as_ref()).is_some_and(|i| i.from == backend && i.source == id)
-    }
-
     /// 开着的会话 `row` 的「换 Agent 继续」；正在回答、等答复、准备或正在读取时没有。
     pub(in crate::app::agent) fn task_pass_menu(
         &self,
@@ -42,11 +35,7 @@ impl App {
     }
 
     fn can_pass_task(&self, row: &TaskRow) -> bool {
-        row.can_fork()
-            && !row.carrying
-            && !row.integrating
-            && !(row.worker.as_ref()).is_some_and(|w| w.running || w.cleanup.is_some())
-            && !(row.session.as_ref()).is_some_and(|id| self.passing(row.backend, id))
+        row.can_pass(Some(&self.agent.chat))
     }
 
     /// 只有记录的会话 `r` 的「换 Agent 继续」。
@@ -59,13 +48,7 @@ impl App {
     }
 
     fn can_pass_record(&self, r: &Record) -> bool {
-        let hub = self.link.shared.agents.borrow();
-        // 列表画出来以后可能已经在别处打开了。
-        let live = (hub.overview().sessions.iter()).find(|row| row.matches(r));
-        !r.pending_cleanup()
-            && !r.worker.as_ref().is_some_and(|w| w.running)
-            && live.is_none_or(|row| self.can_pass_task(row))
-            && !self.passing(r.backend, &r.session)
+        (self.link.shared.agents.borrow()).can_pass_record(r, Some(&self.agent.chat))
     }
 
     /// 对开着的会话 `row` 做 `pass`。
@@ -83,7 +66,7 @@ impl App {
             let found = (hub.parked().chain([&self.agent.chat])).find(|s| s.id == row.id);
             found.map_or_else(|| usual_writer(row.backend, to), |s| s.summary_writer(to))
         };
-        let order = self.pass_order(pass, row.access, writer);
+        let order = pass.order(row.access, writer);
         self.pass_on(source, order);
     }
 
@@ -93,23 +76,8 @@ impl App {
             self.flash(t!("agent-pass-busy"));
             return;
         }
-        let order = self.pass_order(pass, record_access(r), |to| usual_writer(r.backend, to));
+        let order = pass.order(record_access(r), |to| usual_writer(r.backend, to));
         self.pass_on(super::super::fork::record_source(r), order);
-    }
-
-    /// 换成要交给目标窗口的；存成文件时为 `None`。
-    fn pass_order(
-        &self,
-        pass: Pass,
-        before: Option<Access>,
-        writer: impl Fn(Backend) -> Backend,
-    ) -> Option<Order> {
-        let (to, writer) = match pass {
-            Pass::Full(to) => (to, None),
-            Pass::Summary(to) => (to, Some(writer(to))),
-            Pass::File => return None,
-        };
-        Some(Order { to, writer, before })
     }
 
     fn pass_on(&mut self, mut source: Source, order: Option<Order>) {
@@ -124,30 +92,8 @@ impl App {
 
     /// 在开着原会话目录的窗口里：开一段目标 Agent 的空会话，在后台读原来的对话。
     pub(in crate::app::agent::chat) fn begin_pass(&mut self, source: Source, order: Order) {
-        let mut next = self.agent.chat.fresh();
-        next.backend = order.to;
-        next.models.clear();
-        next.load_cached_models();
-        next.restore = Restore::Nothing;
-        next.dir.clone_from(&source.dir);
-        next.task = source.task;
-        next.saved_title = Some(source.title.clone()).filter(|t| !t.trim().is_empty());
-        let note = next.limit_mode(order.before);
-        let alive = Arc::new(());
-        // 会话放掉它就是不要了。
-        let watch = Arc::downgrade(&alive);
-        next.summing = Some(alive);
-        let chat = next.id;
-        let writers = order
-            .writer
-            .map(|by| next.summary_writers_with(|by| self.agent_program(by), by, order.to));
-        next.incoming = Some(Box::new(Incoming {
-            from: source.backend,
-            source: source.id.clone(),
-            title: source.title,
-            order,
-            note,
-        }));
+        let settings = self.agent_settings();
+        let (next, job) = self.agent.chat.receiving(source, order, &settings);
         self.reset_session_page();
         self.show_agent_session(next);
         self.open_agent_chat();
@@ -155,15 +101,8 @@ impl App {
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };
-        let (from, id, dir) = (source.backend, source.id, source.dir);
-        let program = self.agent_program(from);
         winc_editor::background::spawn_blocking(move || {
-            let items = read(from, &id, &dir, program.as_deref());
-            let cancelled = || watch.strong_count() == 0;
-            let passed = match &writers {
-                None => Passed::Read(chat, items),
-                Some(writers) => Passed::Summary(chat, summary(items, from, writers, cancelled)),
-            };
+            let passed = job.run();
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Passed(Box::new(passed))));
         });
     }
@@ -178,54 +117,40 @@ impl App {
         self.request_redraw();
     }
 
-    /// 会话 `chat` 还在等时取下它等着的；已经离开或取消时为 `None`，那时已经说过了。
-    fn take_incoming(&mut self, chat: u64) -> Option<Box<Incoming>> {
-        let session = Some(&mut self.agent.chat).filter(|s| s.id == chat)?;
-        let incoming = session.incoming.take()?;
-        session.summing = None;
-        Some(incoming)
+    /// 窗口还看着会话 `chat` 时返回它；已经离开的，那时已经说过了。
+    fn receiving_chat(&mut self, chat: u64) -> Option<&mut Session> {
+        Some(&mut self.agent.chat).filter(|s| s.id == chat)
     }
 
     fn pass_read(&mut self, chat: u64, items: Result<Vec<Item>, String>) {
-        let Some(incoming) = self.take_incoming(chat) else {
+        let cwd = self.agent_cwd();
+        let Some(session) = self.receiving_chat(chat) else {
             return;
         };
-        let to = incoming.order.to;
-        let cwd = self.agent_cwd();
-        let written = items.and_then(|items| {
-            alula_agent::carry::write_items(&items, &cwd, to).map_err(|e| carry_write_error(&e))
-        });
-        match written {
-            Ok(carried) => {
+        match session.receive_read(items, &cwd) {
+            Ok((incoming, carried)) => {
                 let title = Some(incoming.title).filter(|t| !t.trim().is_empty());
-                self.enter_carried(incoming.from, to, incoming.order.before, title, carried);
+                self.enter_carried(incoming.from, incoming.order.before, title, &carried);
                 self.save_agent_choices();
             }
-            Err(error) => self.pass_failed(t!("agent-chat-carry-failed", error = error)),
+            Err(why) => self.pass_failed(why),
         }
     }
 
     fn pass_summarized(&mut self, chat: u64, written: Result<Written, Option<String>>) {
-        let Some(incoming) = self.take_incoming(chat) else {
+        let Some(session) = self.receiving_chat(chat) else {
             return;
         };
-        match written {
-            Ok(written) => {
-                let chat = &mut self.agent.chat;
-                chat.name = chat.saved_title.clone();
-                chat.receive_summary(incoming.from, &written, incoming.note);
-                self.attach_summary(incoming.from, &written);
-            }
-            Err(error) => {
-                let error = error.unwrap_or_default();
-                self.pass_failed(t!("agent-pass-summary-failed", error = error));
-            }
+        match session.receive_written(written) {
+            Ok((from, written)) => self.attach_summary(from, &written),
+            Err(why) => self.pass_failed(why),
         }
     }
 
-    fn pass_failed(&mut self, text: String) {
-        self.agent.chat.push(EntryKind::Error, text);
-        self.agent.view.follow = true;
+    fn pass_failed(&mut self, why: NotReceived) {
+        if why == NotReceived::Failed {
+            self.agent.view.follow = true;
+        }
     }
 
     /// 把 `backend` 的会话 `id` 存成交接文件。
@@ -242,9 +167,7 @@ impl App {
         let program = self.agent_program(backend);
         self.flash(t!("agent-handoff-saving"));
         winc_editor::background::spawn_blocking(move || {
-            let file = read(backend, &id, &dir, program.as_deref()).and_then(|items| {
-                super::super::handoff_file::save(backend, &id, &dir, &title, items)
-            });
+            let file = save_file(backend, &id, &dir, &title, program.as_deref());
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Passed(Box::new(
                 Passed::File(file),
             ))));

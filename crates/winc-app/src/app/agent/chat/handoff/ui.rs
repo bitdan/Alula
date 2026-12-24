@@ -1,10 +1,10 @@
 //! 「⋯」菜单各项的动作，和换 Agent 时的切换。
 
-use crate::app::agent::chat::{EntryKind, saved};
+use crate::app::agent::chat::saved;
 use alula_agent::chat::{Access, Backend, Capability};
 use winc_i18n::t;
 
-use super::{MoreAction, PendingCarry, carry_read_error, carry_write_error, resume_command};
+use super::{MoreAction, PendingCarry, resume_command, write_carried};
 use crate::app::agent::AgentEvent;
 use crate::app::{App, UserEvent};
 
@@ -81,41 +81,32 @@ impl App {
     /// 把当前会话换到 `to` 继续：写成 `to` 的新会话，切过去续上它。Antigravity 的来源要启动
     /// 它的程序读回放，放在后台；读好后再核实这段会话还闲着没人动过，才写文件、才切。
     fn carry_agent_chat(&mut self, to: Backend) {
-        let cwd = self.agent_cwd();
         let from = self.agent.chat.backend;
-        let program = self.agent_program(from);
-        let chat = &mut self.agent.chat;
-        if chat.busy() || chat.carrying.is_some() {
+        let proxy = self.link.proxy.clone();
+        // 没有后台可用时读不了，也不留下「正在读」。
+        if !from.supports(Capability::CarryTarget) && proxy.is_none() {
             return;
         }
-        let Some(id) = chat.known_session().map(str::to_owned) else {
+        let (cwd, settings) = (self.agent_cwd(), self.agent_settings());
+        let Some(job) = self.agent.chat.begin_carry(to, &cwd, &settings) else {
             return;
         };
-        let pending = PendingCarry::new(chat, &cwd, &id, to);
-        if from.supports(Capability::CarryTarget) {
+        if job.quick() {
             // Claude、Codex 直接读本地文件，照旧在界面线程上做。
-            match alula_agent::carry::carry(from, &id, &cwd, to) {
-                Ok(carried) => self.finish_carry(pending, from, Ok(carried)),
-                Err(error) => self.flash(t!("agent-chat-carry-failed", error = error)),
-            }
+            let carried = (job.run()).and_then(|items| write_carried(&items, &cwd, to));
+            self.finish_carry(to, from, carried);
             return;
         }
-        let Some(proxy) = self.link.proxy.clone() else {
+        let Some(proxy) = proxy else {
             return;
         };
         let window = self.link.key;
-        chat.carrying = Some(pending.clone());
-        chat.push(
-            EntryKind::Note,
-            t!("agent-chat-carry-reading", agent = to.name()),
-        );
         self.request_redraw();
         winc_editor::background::spawn_blocking(move || {
-            let read = alula_agent::sessions::conversation(&id, &cwd, program.as_deref())
-                .map_err(|e| carry_read_error(&e));
+            let read = job.run();
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::CarryRead(
                 window,
-                Box::new((pending, read)),
+                Box::new((job.pending, read)),
             )));
         });
     }
@@ -128,32 +119,25 @@ impl App {
         pending: PendingCarry,
         read: Result<Vec<alula_agent::carry::Item>, String>,
     ) {
-        let result = match self.take_carry(from, &pending) {
-            Some(reason) => Err(reason.to_owned()),
-            None => read.and_then(|items| {
-                alula_agent::carry::write_items(&items, &pending.cwd, pending.to)
-                    .map_err(|e| carry_write_error(&e))
-            }),
-        };
+        let cwd = self.agent_cwd();
+        let here = self.sent_from_here(from);
+        let result = self.agent.chat.carry_read(here, &cwd, &pending, read);
         // 异步的来源只有 Antigravity。
-        self.finish_carry(pending, Backend::Antigravity, result);
+        self.finish_carry(pending.to, Backend::Antigravity, result);
     }
 
-    /// 后台的结果到了：取下会话上的标记，返回不能再用它的原因；能用时为 `None`。
-    pub(in crate::app::agent::chat) fn take_carry(
-        &mut self,
+    /// 后台的结果是由这个窗口发起的。
+    pub(in crate::app::agent::chat) fn sent_from_here(
+        &self,
         from: Option<crate::winc::WindowKey>,
-        pending: &PendingCarry,
-    ) -> Option<&'static str> {
-        let cwd = self.agent_cwd();
-        let here = from.is_some() && from == self.link.key;
-        self.agent.chat.take_carry(here, &cwd, pending)
+    ) -> bool {
+        from.is_some() && from == self.link.key
     }
 
     /// 写好了新会话：切过去续上它；失败时只提示，原会话照常用。
     fn finish_carry(
         &mut self,
-        pending: PendingCarry,
+        to: Backend,
         from: Backend,
         carried: Result<alula_agent::carry::Carried, String>,
     ) {
@@ -165,47 +149,25 @@ impl App {
                 return;
             }
         };
-        let to = pending.to;
         let before = self.agent.chat.access();
         let title = self.agent.chat.title();
         self.switch_agent(to);
-        self.enter_carried(from, to, before, title, carried);
+        self.enter_carried(from, before, title, &carried);
     }
 
-    /// 正看着的会话（已经是 `to` 的）从头续上写好的 `carried`；`before` 是换之前实际生效的权限。
+    /// 正看着的会话（已经是目标 Agent 的）从头续上写好的 `carried`；`before` 是换之前实际生效的权限。
     pub(in crate::app::agent::chat) fn enter_carried(
         &mut self,
         from: Backend,
-        to: Backend,
         before: Option<Access>,
         title: Option<String>,
-        carried: alula_agent::carry::Carried,
+        carried: &alula_agent::carry::Carried,
     ) {
-        self.new_agent_chat();
-        let mode_note = self.agent.chat.limit_mode(before);
-        let started = self.start_agent_chat(Some(&carried.id));
-        self.agent.chat.session = Some(carried.id.clone());
-        // 会话文件已经写好，不等第一个问题就记下：没问就重启，也还用收紧后的权限。
-        self.agent.chat.saved_title = title;
-        saved::remember(&self.agent.chat, None);
-        let said = t!(
-            "agent-chat-carried",
-            from = from.name(),
-            to = to.name(),
-            command = carried.command
-        );
-        if started {
-            // 历史随后才读回来：等它显示完再说，免得被顶到最上面。
-            let chat = &mut self.agent.chat;
-            chat.after_history = Some(match mode_note {
-                Some(note) => format!("{note}\n\n{said}"),
-                None => said,
-            });
-        } else {
-            for note in mode_note.into_iter().chain([said]) {
-                self.agent.chat.push(EntryKind::Note, note);
-            }
-        }
+        let launcher = self.agent_launcher();
+        let chat = &mut self.agent.chat;
+        let started = chat.enter_carried(from, before, title, carried, &launcher);
+        self.forget_agent_page();
+        self.tell_agent_not_started(&started);
         self.request_redraw();
     }
 }

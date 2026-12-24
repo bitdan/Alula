@@ -8,6 +8,7 @@ use alula_agent::oneshot::{self, Failure};
 use winc_i18n::t;
 
 /// 一次提问用的 Agent：面板里选的那个，连同它的模型、思考强度和程序路径。
+#[derive(Debug)]
 pub struct OneShot {
     /// 问哪个 Agent。
     pub backend: Backend,

@@ -261,19 +261,8 @@ impl App {
             self.flash(t!("agent-lead-busy"));
             return;
         }
-        chat.backend = backend;
-        chat.reset_conversation();
+        chat.switch_to(backend);
         self.agent.view.forget_conversation();
-        chat.load_cached_models();
-        chat.agent_mode = None;
-        chat.agent_effort = None;
-        if chat.chat.is_some() || !chat.entries.is_empty() {
-            chat.stop();
-            chat.push(
-                EntryKind::Note,
-                t!("agent-chat-switched", agent = backend.name()),
-            );
-        }
         self.save_agent_choices();
         if self.agent_chat_shown() {
             self.warm_agent_chat();
@@ -287,12 +276,17 @@ impl App {
         chat.stop();
         chat.reset_conversation();
         chat.entries.clear();
+        self.forget_agent_page();
+        self.request_redraw();
+    }
+
+    /// 对话换成了新的一段：选区、滚动位置这些不留。
+    pub(super) fn forget_agent_page(&mut self) {
         let view = &mut self.agent.view;
         view.forget_conversation();
         view.sel = None;
         view.scroll = 0.0;
         view.follow = true;
-        self.request_redraw();
     }
 
     /// 在编辑器里打开整段对话（只读的 Markdown），可以选中、复制、搜索。
