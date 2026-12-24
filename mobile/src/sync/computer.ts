@@ -190,7 +190,7 @@ export class Computer {
   }
 
   closeSession(key: string): void {
-    this.openSessions.delete(key);
+    if (!this.openSessions.delete(key)) return;
     const session = this.session(key);
     if (this.isOnline() && session) this.link.request('session.close', { session: session.id }).catch(() => undefined);
     if (this.view(key).state !== 'missing') this.changeView(key, { state: 'cached', isLoadingOlder: false });
@@ -291,7 +291,11 @@ export class Computer {
 
   // --- Actions. Not kept while offline: a stop or an approval is meant for now, not for later.
 
-  stopTurn = (key: string): Promise<ActionResult> => this.act('turn.stop', key);
+  /** Nothing runs any more in a session that is gone. */
+  stopTurn = async (key: string): Promise<ActionResult> => {
+    const result = await this.act('turn.stop', key);
+    return result === 'not_found' ? 'ok' : result;
+  };
   sendNextQueued = (key: string): Promise<ActionResult> => this.act('queue.next', key);
   setMode = (key: string, mode: string): Promise<ActionResult> => this.act('mode.set', key, { mode });
   setMuted = (key: string, muted: boolean): Promise<ActionResult> => this.act('session.mute', key, { muted });
@@ -324,9 +328,11 @@ export class Computer {
 
   async answerCard(key: string, card: string, answer: CardAnswer): Promise<ActionResult> {
     if (this.state.answeredCards.has(card)) return 'ok';
+    const isSetup = this.session(key)?.cards.some((open) => open.id === card && open.kind === 'setup');
     this.update({ answeredCards: new Set(this.state.answeredCards).add(card) });
     const result = await this.act('card.answer', key, { card, answer });
-    const isDone = result === 'ok' || result === 'already_handled';
+    // Refusing a setup command takes the session away, whoever did it.
+    const isDone = result === 'ok' || result === 'already_handled' || (isSetup && result === 'not_found');
     // Some agents keep a plan open when it is refused without a comment, so it stays answerable.
     const mayStay = isPlainRefusal(answer) && this.session(key)?.cards.some((open) => open.id === card && open.kind === 'plan');
     // Someone answered it on the computer first. That is as good as done.
@@ -477,6 +483,10 @@ export class Computer {
   private forget(left: readonly LocalSession[]): void {
     const keys = left.map((session) => session.key).filter((key) => !this.hasUnsent(key));
     if (keys.length === 0) return;
+    // One that never started leaves nothing to look at, so it does not even stay open.
+    for (const { key, record } of left) {
+      if (record === null && keys.includes(key) && !this.view(key).conversation?.entries.length) this.openSessions.delete(key);
+    }
     const conversations = new Map(this.state.conversations);
     for (const key of keys) {
       if (this.openSessions.has(key)) conversations.set(key, { ...this.view(key), state: 'missing' });

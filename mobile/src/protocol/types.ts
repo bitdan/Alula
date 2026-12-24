@@ -16,7 +16,8 @@ export type Project = { path: string; name: string };
 /** Folders in a folder. The top, with the home folder and the drives, has no `path`. */
 export type Folders = { path: string | null; parent: string | null; folders: readonly Project[]; more: boolean };
 
-export type AgentOptions = ModelOptions & { id: string; isMissing: boolean; modes: readonly PermissionMode[]; mode: string };
+/** `help` says what to do on the computer when it is missing. Empty when the computer does not say. */
+export type AgentOptions = ModelOptions & { id: string; isMissing: boolean; help: string; modes: readonly PermissionMode[]; mode: string };
 
 export type StartOptions = { projects: readonly Project[]; agents: readonly AgentOptions[]; agent: string; canUseWorktree: boolean };
 
@@ -46,6 +47,8 @@ export type Card =
   | (Decidable & { kind: 'files'; reason: string; files: readonly FileChange[] })
   | (Decidable & { kind: 'permissions'; reason: string; permissions: readonly PermissionRequest[] })
   | (Decidable & { kind: 'tool'; name: string; detail: string })
+  /** The command that prepares a new worktree. `folder` is inside of that, `env` has items like `CI=1`. */
+  | (Decidable & { kind: 'setup'; command: string; folder: string; repo: string; env: readonly string[] })
   | (Decidable & { kind: 'delegation'; title: string; text: string; folder: string; worktree: boolean; mode: string })
   | (Decidable & { kind: 'plan'; text: string })
   | { id: string; kind: 'question'; questions: readonly Question[] }

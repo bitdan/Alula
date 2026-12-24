@@ -29,6 +29,8 @@ function detailOf(card: Card): string {
       return card.name;
     case 'delegation':
       return card.title;
+    // Such a command may hold secrets, and it needs a careful look in the app anyway.
+    case 'setup':
     case 'permissions':
     case 'plan':
     case 'computer':

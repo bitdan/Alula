@@ -194,6 +194,11 @@
     <string name="not_started">It did not start. Check on the computer whether this agent works.</string>
     <string name="project_gone">The computer cannot find this project any more.</string>
     <string name="no_worktree">Not started. A new worktree needs a Git repository on the computer itself. If this is one, check on the computer whether the agent works.</string>
+    <string name="card_setup">Run the setup command in the new worktree?</string>
+    <string name="setup_hint">The worktree is made and the command runs only after you allow it. As long as nothing below changes, you will not be asked again. If you refuse, this session is removed.</string>
+    <string name="worktree_root">The top of the worktree</string>
+    <string name="setup_repo">Repository: %1$s</string>
+    <string name="setup_env">Environment variables</string>
     <string name="setup_unapproved">Not started. This project has a setup command to approve on the computer first: ask something there with “New worktree” and allow it to run.</string>
     <string name="agent_missing">Not installed on the computer</string>
     <string name="quote">Quote</string>

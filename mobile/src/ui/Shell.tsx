@@ -13,7 +13,7 @@ import { layoutFor } from './layout';
 import { NewChat, type NewChatStart } from './NewChat';
 import { SessionList } from './SessionList';
 import { useTheme } from './theme';
-import { usePaired } from './useComputer';
+import { useComputer, usePaired } from './useComputer';
 
 type ShellProps = {
   computers: readonly PairedComputer[];
@@ -29,11 +29,17 @@ type ShellProps = {
  * Both panes stay mounted in the same place of the tree at every width. In one-pane mode the list
  * covers the conversation instead of replacing it, so rotating or resizing loses nothing.
  */
-export function Shell({ computers, selected, sessionKey, opened, isForeground, onAddComputer }: ShellProps) {
+export function Shell({ computers, selected, sessionKey: lastSession, opened, isForeground, onAddComputer }: ShellProps) {
   const theme = useTheme();
   const strings = useStrings();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  // A session that never started leaves nothing behind when it goes, so there is only the list to go back to.
+  const isKnown = useComputer(
+    selected.computer,
+    ({ sessions, conversations }) => lastSession !== null && (conversations.has(lastSession) || sessions.some(({ key }) => key === lastSession)),
+  );
+  const sessionKey = isKnown ? lastSession : null;
   const { twoPane, sidebarWidth } = layoutFor(width);
   const [isListOpen, setIsListOpen] = useState(sessionKey === null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);

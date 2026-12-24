@@ -40,6 +40,8 @@ public data class AgentOptions(
     val options: ModelOptions,
     val modes: List<PermissionMode>,
     val mode: String,
+    /** What to do on the computer when it is missing. Empty when the computer does not say. */
+    val help: String = "",
 )
 
 public data class StartOptions(
@@ -96,6 +98,9 @@ public sealed interface CardContent {
         val worktree: Boolean,
         val mode: String,
     ) : CardContent
+
+    /** The command that prepares a new worktree. [folder] is inside of that, [env] has items like `CI=1`. */
+    public data class Setup(val command: String, val folder: String, val repo: String, val env: List<String>) : CardContent
 
     public data class Plan(val text: String) : CardContent
 

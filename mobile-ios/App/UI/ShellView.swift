@@ -47,6 +47,13 @@ struct ShellView: View {
                 Text("choose_session").foregroundStyle(Color.appMuted)
             }
         }
+        // A session that never started leaves nothing behind when it goes, so there is only the list to go back to.
+        .onChange(of: shown) { old, new in
+            if old.key == new.key && old.isKnown && !new.isKnown {
+                sessionKey = nil
+                column = .sidebar
+            }
+        }
         .onChange(of: sessionKey) {
             guard let sessionKey else { return }
             queue.post { [paired, selected] in paired.rememberSession(selected.id, sessionKey) }
@@ -60,6 +67,16 @@ struct ShellView: View {
                 onAddComputer()
             }
         }
+    }
+
+    private struct Shown: Equatable {
+        let key: String?
+        let isKnown: Bool
+    }
+
+    private var shown: Shown {
+        let observed = selected.computer.observed
+        return Shown(key: sessionKey, isKnown: sessionKey.map { key in observed.conversations[key] != nil || observed.sessions.contains { $0.key == key } } ?? false)
     }
 
     private func open(_ key: String) {
