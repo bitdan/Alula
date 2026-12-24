@@ -31,7 +31,7 @@ struct NoiseTests {
     @Test func reproducesKeysHandshakeAndEverySegment() throws {
         #expect(toHex(app.publicKey) == field("app", "public"))
         #expect(toHex(computer.publicKey) == field("computer", "public"))
-        let handshake = try self.handshake()
+        let handshake = try self.newHandshake()
         let messages = vector["handshake"].list.map { JSONValue?($0).text }
         #expect(toHex(handshake.message) == messages[0])
         let responder = try respond(handshake)
@@ -78,7 +78,7 @@ struct NoiseTests {
         let toStranger = try Handshake(local: app, ephemeral: randomKeyPair(), remotePublicKey: stranger.publicKey)
         let foreign = try respond(newHandshake()).answer
         #expect(throws: ProtocolError.decryptionFailed) { try toStranger.finish(foreign) }
-        let handshake = try self.handshake()
+        let handshake = try self.newHandshake()
         let answer = try respond(handshake).answer
         _ = try handshake.finish(answer)
         #expect(throws: ProtocolError.handshakeFailed) { try handshake.finish(answer) }
@@ -86,7 +86,7 @@ struct NoiseTests {
 
     /// What the computer sends with and the app receives with.
     private func connect() throws -> (CipherState, CipherState) {
-        let handshake = try self.handshake()
+        let handshake = try self.newHandshake()
         let responder = try respond(handshake)
         return (responder.transport.sending, try handshake.finish(responder.answer).receiving)
     }
