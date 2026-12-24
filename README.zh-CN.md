@@ -69,7 +69,7 @@ Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开�
 | 系统 | 安装包 |
 | --- | --- |
 | Windows | `setup.exe`、`.msi`，或免安装的 `portable.zip` |
-| macOS | `.dmg`（Apple 芯片选 `arm64`，Intel 选 `x64`） |
+| macOS | `.dmg`（Apple 芯片选 `arm64`，Intel 选 `x64`）；不是每个版本都有，没有时到以前的版本里找 |
 | Linux | `.deb` 或 `.tar.gz`，需要 glibc 2.28 或更新版本 |
 
 安装包没有代码签名，首次打开时系统会拦截：

@@ -6,8 +6,9 @@
 //     由 WINC_UPDATE_PRIVATE_KEY 推出公钥并输出；没有配置私钥时输出空行，格式不对时报错。
 //   node release/common/alula-updates.mjs config --tag <标签> [--public-key <公钥>]
 //     输出构建时要设的变量，在 GitHub Actions 中加进后续步骤的环境。没有公钥时不启用更新。
-//   node release/common/alula-updates.mjs feeds --tag <标签> --public-key <公钥> --dir <发布文件>
-//     用 WINC_UPDATE_PRIVATE_KEY 给各平台的包签名，在同一目录写出六份 appcast。
+//   node release/common/alula-updates.mjs feeds --tag <标签> --public-key <公钥> --dir <发布文件> [--skip macos]
+//     用 WINC_UPDATE_PRIVATE_KEY 给各平台的包签名，在同一目录写出六份 appcast；--skip 是这次没打包的
+//     系统，不写它的。
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -57,17 +58,19 @@ export function buildEnvironment({ tag, version, key = "", repository = REPOSITO
 
 const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
-/** 给 `directory` 中的包签名，写出各平台的清单，返回清单的文件名。 */
-export function writeFeeds({ tag, version, directory, key, repository = REPOSITORY, base }) {
+/** 给 `directory` 中的包签名，写出各平台的清单，返回清单的文件名。`skip` 是没打包的系统。 */
+export function writeFeeds({ tag, version, directory, key, repository = REPOSITORY, base, skip = "" }) {
+  if (skip && !feeds.some(({ os }) => os === skip)) throw new Error(`没有这个系统：${skip}`);
+  const wanted = feeds.filter(({ os }) => os !== skip);
   const build = buildVersion(tag, version);
   const from = base ?? `https://github.com/${repository}/releases/download/${tag}`;
   const stem = `Alula-${version}`;
   // 先确认包都在，再写文件。
-  for (const { platform, packages } of feeds) {
+  for (const { platform, packages } of wanted) {
     for (const [suffix] of packages) requireFile(join(directory, `${stem}-${platform}${suffix}`));
   }
   const verifying = verificationKey(publicKey(key));
-  for (const { file, platform, os, arch, packages } of feeds) {
+  for (const { file, platform, os, arch, packages } of wanted) {
     const items = packages.map(([suffix, installer]) => {
       const name = `${stem}-${platform}${suffix}`;
       const bytes = readFileSync(join(directory, name));
@@ -89,7 +92,7 @@ export function writeFeeds({ tag, version, directory, key, repository = REPOSITO
     if (!verifyFeed(feed, verifying)) throw new Error(`${file} 的签名核对不通过`);
     writeFileSync(join(directory, file), feed);
   }
-  return feeds.map(({ file }) => file);
+  return wanted.map(({ file }) => file);
 }
 
 function main() {
@@ -109,9 +112,9 @@ function main() {
     const key = signingKey();
     // 各平台的程序里已编入开始构建时的公钥；期间换过密钥的话，签出来的包它们都不认。
     if (publicKey(key) !== value("--public-key")) throw new Error("签名密钥与编进程序的公钥不是一对，请重新构建");
-    console.log(writeFeeds({ tag: value("--tag"), version, directory: value("--dir"), key, repository }).join("\n"));
+    console.log(writeFeeds({ tag: value("--tag"), version, directory: value("--dir"), key, repository, skip: value("--skip") }).join("\n"));
   } else {
-    throw new Error("用法：alula-updates.mjs public-key | config --tag <标签> [--public-key <公钥>] | feeds --tag <标签> --public-key <公钥> --dir <目录>");
+    throw new Error("用法：alula-updates.mjs public-key | config --tag <标签> [--public-key <公钥>] | feeds --tag <标签> --public-key <公钥> --dir <目录> [--skip macos]");
   }
 }
 

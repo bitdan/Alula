@@ -69,7 +69,7 @@ Get a package from [Releases](https://github.com/bitdan/Alula/releases). Every p
 | System | Packages |
 | --- | --- |
 | Windows | `setup.exe`, `.msi`, or `portable.zip`, which needs no installation |
-| macOS | `.dmg` (`arm64` for Apple silicon, `x64` for Intel) |
+| macOS | `.dmg` (`arm64` for Apple silicon, `x64` for Intel); not in every release, look in earlier ones |
 | Linux | `.deb` or `.tar.gz`; needs glibc 2.28 or newer |
 
 The packages are not code-signed, so the system blocks them the first time:
