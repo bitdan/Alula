@@ -2,7 +2,7 @@
 
 [Alula](../README.md) 的 iOS、iPadOS 原生 App，Swift + SwiftUI。它和安卓的 [`mobile-android/`](../mobile-android/README.md) 同步写，结构和命名一一对应；两端只共用[通信约定和示例](../crates/alula-remote/protocol/README.md)，不共用代码。
 
-**现状：未在真机上调试。** 和安卓到了同一步，见[功能对照](#功能对照)；通知还没有。平时用的还是 [`mobile/`](../mobile/README.md)。没有 Mac，所以只靠 CI：能编译、逻辑测试能过、在模拟器里和假电脑走一遍主要流程。拿不准的见[等 Mac 时调](#等-mac-时调)。
+**现状：未在真机上调试。** 和安卓到了同一步，见[功能对照](#功能对照)。平时用的还是 [`mobile/`](../mobile/README.md)。没有 Mac，所以只靠 CI：能编译、逻辑测试能过、在模拟器里和假电脑走一遍主要流程。拿不准的见[等 Mac 时调](#等-mac-时调)。
 
 ## 功能对照
 
@@ -20,7 +20,8 @@
 | 新建和换 Agent | 已写 | 项目、文件夹、新工作树、Agent、模型、权限；换 Agent 时带上历史 |
 | 图片 | 已写 | 选图、拍照，每张重新画一遍再压缩，不带位置、时间和相机信息；断线后接着传 |
 | 选字 | 已写 | 长按一条消息可以复制、引用，或打开「选择文字」在整条里随意选 |
-| 通知、更新 | 未开始 | 下一步 |
+| 通知 | 已写 | 等你处理、出错、答完时提醒，点开直达那段会话，处理完就撤回。只在 App 开着时有：离开后不久 iOS 就断开连接，这里不做推送 |
+| 更新 | 不做应用内 | 走 TestFlight |
 
 ## 结构
 
@@ -30,9 +31,10 @@
 | `Logic/Sources/AlulaProtocol` | 消息类型和解析、请求、分段、配对链接、Noise 加密 | `protocol/` |
 | `Logic/Sources/AlulaConnection` | 选地址、配对、握手、心跳、重连；`Link` 让一台电脑一直连着 | `connection/` |
 | `Logic/Sources/AlulaSync` | 会话和对话的副本、草稿、待发消息和图片、卡片和选项、多台电脑、列表的顺序 | `sync/` |
+| `Logic/Sources/AlulaNotify` | 什么时候提醒、什么时候撤回 | `notify/` |
 | `Logic/Sources/AlulaMarkdown` | Markdown 解析和流式更新 | `markdown/` |
 | `Logic/Tests/AlulaTestSupport` | 几个模块的测试共用的：电脑那一边的握手、读行为用例 | `protocol/src/testFixtures` |
-| `App/` | 应用本身，最低 iOS 17。`Platform/` 接系统（网络、钥匙串、加密存储、图片、面容和密码），`UI/` 是界面 | `app/` |
+| `App/` | 应用本身，最低 iOS 17。`Platform/` 接系统（网络、钥匙串、加密存储、图片、面容和密码、通知），`UI/` 是界面 | `app/` |
 | `UITests/` | 在模拟器里和假电脑走一遍：配对、打开会话、发消息、断线重连 | |
 | `project.yml` | 工程的描述，由 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 生成 `Alula.xcodeproj`，生成的不进 Git | `app/build.gradle.kts` |
 | `tools/screenshots.sh` | 在模拟器里启动并截图，CI 用 | |
@@ -72,6 +74,7 @@ App 没有用第三方库。
 - 拒绝准备命令或停止以后，会话没了，应该回到列表；iPad 上右边变成「选一段会话」。
 - 不能选的选项变淡时，下面说明原因的字要看得清。
 - 选字：「选择文字」里的引用菜单，长按菜单和链接会不会抢手势。
+- 通知：第一次有事时系统会问能不能通知；App 开着时横幅会不会出来，点了能不能直达；没启动时点通知中心里剩下的那条。
 - iPad 两栏、台前调度里改窗口大小。
 - VoiceOver 和最大字号。
 

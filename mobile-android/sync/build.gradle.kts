@@ -18,6 +18,8 @@ java {
 dependencies {
     api(project(":connection"))
     api(libs.coroutines.core)
+    // The scripts in protocol/behavior play the whole logic together.
+    testImplementation(project(":notify"))
     testImplementation(testFixtures(project(":protocol")))
     testImplementation(libs.junit)
 }

@@ -137,10 +137,15 @@ public final class Computer {
     private var isDestroyed = false
     private var isShowing = false
 
+    var onChange: @LogicActor () -> Void = {}
+
     public nonisolated let observed = ObservedComputer()
 
     public private(set) var state = ComputerState() {
-        didSet { show() }
+        didSet {
+            show()
+            onChange()
+        }
     }
 
     public init(

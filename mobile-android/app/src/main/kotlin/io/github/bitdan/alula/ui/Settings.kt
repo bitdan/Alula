@@ -3,7 +3,9 @@ package io.github.bitdan.alula.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +66,8 @@ fun Settings(paired: PairedComputers, state: PairedState, selected: PairedComput
                     onAddComputer()
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            NotificationSettings(paired, state.settings)
         }
     }
 }

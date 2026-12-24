@@ -9,6 +9,15 @@ public struct PairedComputer: Sendable, Identifiable {
     public let computer: Computer
 }
 
+public struct PairedSettings: Equatable, Sendable {
+    /// Stay connected in the background, to notify. Only where the system lets an app do that.
+    public var staysConnected = true
+    /// Notify when an agent is done as well, not only when it needs the user or failed.
+    public var notifiesDone = true
+
+    public init() {}
+}
+
 public struct PairedState: Sendable {
     public var isReady = false
     public var computers: [PairedComputer] = []
@@ -17,6 +26,9 @@ public struct PairedState: Sendable {
     public var lastSessions: [String: String] = [:]
     /// The name of a computer that has just removed this device, until the user has seen it.
     public var removedBy: String?
+    /// The user came for the selected session, from a notice. True until it is in front of them.
+    public var isOpening = false
+    public var settings = PairedSettings()
 
     public init() {}
 
@@ -36,6 +48,14 @@ public final class ObservedPairing {
     }
 }
 
+/// Hears of every change.
+@LogicActor
+public protocol PairedWatcher: AnyObject {
+    func changed(_ computer: PairedComputer)
+    /// No longer paired.
+    func removed(_ id: String)
+}
+
 private let computersFile = "computers"
 
 /// The computers this device is paired with. Lives as long as the app.
@@ -49,6 +69,8 @@ public final class PairedComputers {
     private var isForeground = true
     private var isKeptAlive = false
     private var hasNetwork = true
+
+    public weak var watcher: (any PairedWatcher)?
 
     public nonisolated let observed = ObservedPairing()
 
@@ -84,6 +106,7 @@ public final class PairedComputers {
         next.computers = computers
         next.selectedId = saved["selected"].textOrNil
         next.lastSessions = saved["last_sessions"].fields.mapValues { JSONValue?($0).text }
+        next.settings = decodeSettings(saved["settings"].fields)
         state = next
         computers.forEach { $0.computer.start() }
     }
@@ -124,6 +147,7 @@ public final class PairedComputers {
         next.selectedId = next.computers.first?.id
         state = next
         paired.computer.destroy()
+        watcher?.removed(id)
         save()
     }
 
@@ -135,6 +159,26 @@ public final class PairedComputers {
     public func rememberSession(_ id: String, _ sessionKey: String) {
         if state.lastSessions[id] == sessionKey { return }
         state.lastSessions[id] = sessionKey
+        save()
+    }
+
+    /// From a notice. The session may be gone by now; its computer is shown all the same.
+    public func openSession(_ id: String, _ sessionKey: String) {
+        if !state.computers.contains(where: { $0.id == id }) { return }
+        var next = state
+        next.selectedId = id
+        next.lastSessions[id] = sessionKey
+        next.isOpening = true
+        state = next
+        save()
+    }
+
+    public func sessionOpened() {
+        state.isOpening = false
+    }
+
+    public func changeSettings(_ change: (inout PairedSettings) -> Void) {
+        change(&state.settings)
         save()
     }
 
@@ -165,6 +209,9 @@ public final class PairedComputers {
         }
         computer.setForeground(isForeground, keepAlive: isKeptAlive)
         computer.setNetwork(hasNetwork)
+        computer.onChange = { [weak self, unowned computer] in
+            self?.watcher?.changed(PairedComputer(id: id, addresses: addresses, computer: computer))
+        }
         return PairedComputer(id: id, addresses: addresses, computer: computer)
     }
 
@@ -180,6 +227,19 @@ public final class PairedComputers {
             "computers": .array(computers),
             "selected": text(state.selectedId),
             "last_sessions": .object(state.lastSessions.mapValues(JSONValue.string)),
+            "settings": encodeSettings(state.settings),
         ]))
     }
+}
+
+private func encodeSettings(_ settings: PairedSettings) -> JSONValue {
+    record(["stays_connected": .bool(settings.staysConnected), "notifies_done": .bool(settings.notifiesDone)])
+}
+
+/// What was never saved is on.
+private func decodeSettings(_ saved: [String: JSONValue]) -> PairedSettings {
+    var settings = PairedSettings()
+    settings.staysConnected = saved["stays_connected"] != .bool(false)
+    settings.notifiesDone = saved["notifies_done"] != .bool(false)
+    return settings
 }

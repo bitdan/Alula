@@ -1,10 +1,12 @@
 import AlulaConnection
+import AlulaNotify
 import AlulaProtocol
 import AlulaSync
 import Foundation
 import Network
 import Observation
 import UIKit
+import UserNotifications
 
 /// Lives as long as the app, so that closing a window ends no connection.
 @MainActor
@@ -16,11 +18,27 @@ final class AppModel {
     private(set) var loadFailed = false
 
     @ObservationIgnored private let monitor = NWPathMonitor()
+    @ObservationIgnored private var isLoaded = false
+    @ObservationIgnored private var notifier: Notifier?
+    /// What the window shows, as long as there is one in front.
+    @ObservationIgnored private var looksAt = InView.everything
+    /// The notification the app was started from, until the computers are there.
+    @ObservationIgnored private var toOpen: SessionPlace?
+    /// The system keeps no hold of it.
+    @ObservationIgnored private var noticeDelegate: NoticeDelegate?
 
     init() {
+        let delegate = NoticeDelegate { [weak self] place in
+            Task { @MainActor [weak self] in self?.open(place) }
+        }
+        noticeDelegate = delegate
+        // Before the app has started, or the system does not say which notification it was started from.
+        UNUserNotificationCenter.current().delegate = delegate
         Task {
-            let paired = await makePaired(queue)
+            let (paired, notifier) = await makePaired(queue)
             self.paired = paired
+            self.notifier = notifier
+            lookAt(looksAt)
             watchNetwork(paired)
             load()
         }
@@ -37,7 +55,24 @@ final class AppModel {
                     answer(true)
                 }
             }
+            isLoaded = !loadFailed
+            if let toOpen { open(toOpen) }
         }
+    }
+
+    func lookAt(_ inView: InView) {
+        looksAt = inView
+        guard let notifier else { return }
+        queue.post { notifier.setInView(inView) }
+    }
+
+    private func open(_ place: SessionPlace) {
+        guard let paired, isLoaded else {
+            toOpen = place
+            return
+        }
+        toOpen = nil
+        queue.post { paired.openSession(place.computer, place.session) }
     }
 
     func setForeground(_ isForeground: Bool) {
@@ -83,9 +118,12 @@ private final class LastNetwork {
 }
 
 @LogicActor
-private func makePaired(_ queue: LogicQueue) -> PairedComputers {
+private func makePaired(_ queue: LogicQueue) -> (PairedComputers, Notifier) {
     let folder = URL.applicationSupportDirectory.appending(path: "sealed")
     let storage = SealedStorage(folder: folder, keychain: Keychain(service: "io.github.bitdan.alula"))
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    return PairedComputers(storage: storage, tools: SystemTools(queue: queue), platform: .ios, appVersion: version)
+    let paired = PairedComputers(storage: storage, tools: SystemTools(queue: queue), platform: .ios, appVersion: version)
+    let notifier = Notifier(paired: paired, sink: SystemNotices())
+    paired.watcher = notifier
+    return (paired, notifier)
 }

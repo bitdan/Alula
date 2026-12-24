@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.bitdan.alula.R
+import io.github.bitdan.alula.notify.InView
+import io.github.bitdan.alula.notify.SessionPlace
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.sync.NewChatStart
 import io.github.bitdan.alula.sync.PairedComputer
@@ -37,9 +40,9 @@ import io.github.bitdan.alula.sync.PairedState
 /** From this width on, the list and the conversation are next to each other. */
 private val TwoPanes = 600.dp
 
-/** The sessions and one conversation, next to each other or one at a time. */
+/** The sessions and one conversation, next to each other or one at a time. [onLook] hears which of them the user sees. */
 @Composable
-fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer, onAddComputer: () -> Unit) {
+fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer, onLook: (InView) -> Unit, onAddComputer: () -> Unit) {
     val logic = LocalLogic.current
     val computer = selected.computer
     val sessionKey = state.lastSessions[selected.id]
@@ -55,10 +58,21 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
         isListOpen = false
     }
 
+    AskToNotify(state.settings)
+    LaunchedEffect(state.isOpening) {
+        if (!state.isOpening) return@LaunchedEffect
+        isListOpen = false
+        isSettingsOpen = false
+        newChat = null
+        logic.post(paired::sessionOpened)
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val hasTwoPanes = maxWidth >= TwoPanes
         val isListShown = hasTwoPanes || isListOpen || shownKey == null
         val sidebar = if (hasTwoPanes) Modifier.width((maxWidth * 0.34f).coerceIn(220.dp, 340.dp)) else Modifier.fillMaxWidth()
+        val inView = if (isListShown) InView.Everything else InView.Only(SessionPlace(selected.id, shownKey))
+        LaunchedEffect(inView) { onLook(inView) }
         BackHandler(enabled = !isListShown) { isListOpen = true }
         Row(Modifier.fillMaxSize()) {
             if (isListShown) {

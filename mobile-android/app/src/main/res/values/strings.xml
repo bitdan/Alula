@@ -218,4 +218,22 @@
     <string name="error_image_missing">The images did not arrive completely. Send it again.</string>
     <string name="error_image_refused">The computer did not accept this image.</string>
     <string name="error_image_lost">This device can no longer read the image. Delete the message and choose it again.</string>
+    <string name="notifications">Notifications</string>
+    <string name="stays_connected">Stay connected in the background</string>
+    <string name="notifies_done">Also notify when done</string>
+    <string name="stays_connected_hint">Notifies when an agent needs you or fails, but not while you are using Alula on the computer. Stops when you swipe the app away.</string>
+    <string name="notifications_blocked">Notifications of Alula are off in the system settings, so nothing can be shown.</string>
+    <string name="open_notification_settings">Open notification settings</string>
+    <string name="background_limited">To save battery, the system may cut off the connection when the screen is locked. Notifications then come late or not at all.</string>
+    <string name="allow_background">Allow in background, also when locked</string>
+    <string name="background_vivo">On vivo phones also open the system settings, Battery, Background power consumption management, and allow Alula high power use in the background. Otherwise the system may still stop it. Names differ a little between versions.</string>
+    <string name="channel_connection">Background connection</string>
+    <string name="channel_attention">Needs you, or failed</string>
+    <string name="channel_done">Done</string>
+    <string name="connected_to">Connected to %1$s</string>
+    <string name="connection_lost">Not connected, trying again</string>
+    <string name="notice_asking">%1$s needs you</string>
+    <string name="notice_failed">%1$s stopped with an error</string>
+    <string name="notice_done">%1$s is done</string>
+    <string name="notice_detail">%1$s: %2$s</string>
 </resources>

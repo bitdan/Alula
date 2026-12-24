@@ -173,6 +173,8 @@ public class Computer(
     private val answering = HashSet<String>()
     private var isDestroyed = false
 
+    internal var onChange: () -> Unit = {}
+
     public val state: StateFlow<ComputerState> = mutableState.asStateFlow()
 
     /** Shows what this device remembers. Call before [start]. */
@@ -455,6 +457,7 @@ public class Computer(
 
     private fun update(change: (ComputerState) -> ComputerState) {
         mutableState.value = change(mutableState.value)
+        onChange()
     }
 
     private fun greeted(hello: Hello) {

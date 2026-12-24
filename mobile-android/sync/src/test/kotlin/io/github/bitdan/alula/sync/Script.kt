@@ -3,6 +3,12 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.connection.Cancellable
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.connection.PairResult
+import io.github.bitdan.alula.notify.InView
+import io.github.bitdan.alula.notify.NoticeSink
+import io.github.bitdan.alula.notify.Notifier
+import io.github.bitdan.alula.notify.SessionNotice
+import io.github.bitdan.alula.notify.SessionPlace
+import io.github.bitdan.alula.notify.isBusy
 import io.github.bitdan.alula.protocol.CardAnswer
 import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.Delivery
@@ -44,6 +50,8 @@ class Script(script: JsonElement) {
     private val world = World()
     private val storage = MemoryStorage()
     private lateinit var tools: World.App
+    private val notices = Notices()
+    private lateinit var notifier: Notifier
     private var app = newApp()
     private var pairing: Cancellable? = null
     private var ignoresPings = false
@@ -79,7 +87,12 @@ class Script(script: JsonElement) {
 
     private fun newApp(): PairedComputers {
         tools = world.App()
-        return PairedComputers(storage, tools, Platform.Android, "test").also { it.load() }
+        notices.shown.clear()
+        return PairedComputers(storage, tools, Platform.Android, "test").also {
+            notifier = Notifier(it, notices)
+            it.watcher = notifier
+            it.load()
+        }
     }
 
     private fun play(value: JsonElement) {
@@ -120,8 +133,24 @@ class Script(script: JsonElement) {
                 tools.kill()
                 app = newApp()
             }
-            "foreground" -> app.setForeground(true)
-            "background" -> app.setForeground(false, keepAlive = step["kept"].flag())
+            "foreground" -> {
+                notifier.setInView(InView.Everything)
+                app.setForeground(true)
+            }
+            "background" -> {
+                if (step["kept"].flag()) notifier.setInView(InView.Nothing)
+                app.setForeground(false, keepAlive = step["kept"].flag())
+            }
+            "look_at" -> notifier.setInView(if (session.isEmpty()) InView.Everything else InView.Only(SessionPlace(computerId, session)))
+            "open_notice" -> app.openSession(computerId, session)
+            "settings" -> app.changeSettings { settings ->
+                settings.copy(
+                    staysConnected = step["stays_connected"]?.flag() ?: settings.staysConnected,
+                    notifiesDone = step["notifies_done"]?.flag() ?: settings.notifiesDone,
+                )
+            }
+            "opened" -> app.sessionOpened()
+            "forget" -> app.forget(computerId)
             "network" -> app.setNetwork(step["on"].flag())
             "retry" -> computer.retryNow()
             "open" -> computer.openSession(session)
@@ -245,6 +274,15 @@ class Script(script: JsonElement) {
             "connections" -> JsonPrimitive(world.connections.size)
             "pings" -> JsonArray(pings.toList()).also { pings.clear() }
             "results" -> JsonObject(results.toMap())
+            "notices" -> JsonArray(notices.shown.values.map(::describe))
+            "told" -> JsonPrimitive(notices.told).also { notices.told = 0 }
+            "busy" -> JsonPrimitive(isBusy(state))
+            "selected" -> JsonPrimitive(paired.selected?.let { paired.lastSessions[it.id] })
+            "opening" -> JsonPrimitive(paired.isOpening)
+            "settings" -> record(
+                "stays_connected" to JsonPrimitive(paired.settings.staysConnected),
+                "notifies_done" to JsonPrimitive(paired.settings.notifiesDone),
+            )
             "status" -> JsonPrimitive(describe(state.status))
             "name" -> JsonPrimitive(state.name)
             "access" -> JsonPrimitive(state.access.wire)
@@ -279,6 +317,14 @@ class Script(script: JsonElement) {
         }
     }
 
+    private fun describe(notice: SessionNotice) = record(
+        "session" to JsonPrimitive(notice.place.session),
+        "kind" to JsonPrimitive(notice.kind.name.lowercase()),
+        "agent" to JsonPrimitive(notice.agent),
+        "title" to JsonPrimitive(notice.title),
+        "card" to JsonPrimitive(notice.card?.let { it::class.simpleName?.lowercase() }),
+    )
+
     private fun describe(status: LinkStatus) = when (status) {
         LinkStatus.NoNetwork -> "no_network"
         LinkStatus.UpdateApp -> "update_app"
@@ -297,5 +343,22 @@ class Script(script: JsonElement) {
         is PairResult.Paired -> result.access.wire
         is PairResult.Refused -> result.code.wire
         PairResult.Unreachable -> "unreachable"
+    }
+}
+
+/** The notifications of the system. */
+private class Notices : NoticeSink {
+    val shown = LinkedHashMap<SessionPlace, SessionNotice>()
+
+    /** How often the user was called. */
+    var told = 0
+
+    override fun show(notice: SessionNotice) {
+        shown[notice.place] = notice
+        told += 1
+    }
+
+    override fun withdraw(place: SessionPlace) {
+        checkNotNull(shown.remove(place)) { "Withdrawn twice" }
     }
 }
