@@ -65,6 +65,7 @@ describe('lists', () => {
     expect(rows.at(-1)).toMatchObject({ type: 'card', card: { kind: 'computer' } });
     const working = buildRows(entries, [], session({ id: 's', state: 'running', since: 5 }));
     expect(working.at(-1)).toEqual({ type: 'working', id: 'working', since: 5 });
+    expect(buildRows([], [], session({ id: 's', state: 'preparing' }))).toEqual([{ type: 'preparing', id: 'preparing' }]);
     expect(buildRows(entries, [], session({ id: 's', state: 'done' })).some((row) => row.type === 'entry' && row.isLive)).toBe(false);
   });
 });

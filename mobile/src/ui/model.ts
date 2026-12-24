@@ -6,7 +6,9 @@ export type Row =
   | { type: 'entry'; id: string; entry: Entry; isLive: boolean }
   | { type: 'outgoing'; id: string; message: OutgoingMessage }
   | { type: 'card'; id: string; card: Card }
-  | { type: 'working'; id: string; since: number | null };
+  | { type: 'working'; id: string; since: number | null }
+  /** The computer still makes the worktree; the agent starts after that. */
+  | { type: 'preparing'; id: string };
 
 /** The conversation, then what this device is still sending, then what waits for the user. */
 export function buildRows(
@@ -24,6 +26,7 @@ export function buildRows(
     ...outgoing.map((message): Row => ({ type: 'outgoing', id: `outgoing/${message.id}`, message })),
     ...(session?.cards ?? []).map((card): Row => ({ type: 'card', id: `card/${card.id}`, card })),
     ...(session?.state === 'running' && session.cards.length === 0 ? [{ type: 'working', id: 'working', since: session.since } satisfies Row] : []),
+    ...(session?.state === 'preparing' ? [{ type: 'preparing', id: 'preparing' } satisfies Row] : []),
   ];
 }
 

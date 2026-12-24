@@ -20,7 +20,7 @@ import { anchors } from './kept';
 import { buildRows, splitIntoChunks, type Row } from './model';
 import { Sheet } from './Sheet';
 import { useTheme } from './theme';
-import { WorkingRow } from './WorkingRow';
+import { PreparingRow, WorkingRow } from './WorkingRow';
 import { useComputer } from './useComputer';
 
 type ConversationProps = {
@@ -134,6 +134,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
           />
         )}
         {item.type === 'working' && <WorkingRow since={item.since} />}
+        {item.type === 'preparing' && <PreparingRow />}
         {item.type === 'card' && <CardView key={item.id} computer={computer} sessionKey={sessionKey} card={item.card} />}
       </View>
     ),
