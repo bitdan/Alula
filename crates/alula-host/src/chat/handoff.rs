@@ -543,6 +543,9 @@ pub fn carry_write_error(error: &str) -> String {
 }
 
 #[cfg(test)]
+mod switch_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::EntryKind;
