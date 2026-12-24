@@ -524,7 +524,7 @@ fn dirty_tree_setup_consent_retry_and_saved_follow_up() {
     let first = w.task.as_ref().unwrap().branch.clone();
     assert!(first.starts_with("agent/fix-login"));
     git_at(&repo, &["branch", &first]);
-    app.start_delegated_tree(&mut w, &app.agent_settings(), None);
+    app.start_delegated_tree(&mut w);
     assert_eq!(w.task_state(), TaskState::Preparing);
     assert!(app.approved_agent_setup(&repo).is_some());
     w.poll_prep();
@@ -604,7 +604,7 @@ fn preparation_failure_stop_and_restart_report_once() {
             )
             .unwrap();
         }
-        app.start_delegated_tree(w, &app.agent_settings(), None);
+        app.start_delegated_tree(w);
         assert!(w.active());
         match how {
             "restart" => {
@@ -663,7 +663,8 @@ fn parked_lead_uses_linked_tree_and_keeps_worker_nested() {
     s.links.plan = None;
     tree_call(&mut s);
     app.link.shared.agents.borrow_mut().park(s);
-    app.prepare_parked_calls(&app.agent_settings());
+    let (settings, shared) = (app.agent_settings(), app.link.shared.clone());
+    (shared.agents.borrow_mut()).prepare_calls(&settings, &app);
     {
         let mut h = app.link.shared.agents.borrow_mut();
         let mut added = vec![];
@@ -672,7 +673,7 @@ fn parked_lead_uses_linked_tree_and_keeps_worker_nested() {
         });
         h.parked.extend(added);
     }
-    app.start_delegated_trees(&app.agent_settings(), None);
+    (shared.agents.borrow_mut()).start_delegated_trees(&settings, None, &mut app);
     let mut hub = app.link.shared.agents.borrow_mut();
     assert_eq!(hub.parked.len(), 2);
     let w = &mut hub.parked[1];
@@ -733,7 +734,7 @@ fn refuses_invalid_repository_and_cleans_failed_add() {
     run(&mut h, &mut s);
     let w = &mut h.parked[0];
     let target = w.dir.clone();
-    app.start_delegated_tree(w, &app.agent_settings(), None);
+    app.start_delegated_tree(w);
     w.poll_prep();
     assert!(!w.active() && w.task.is_none() && !target.exists());
     assert!(!w.in_tree());
@@ -910,7 +911,7 @@ fn ready_tree(app: &mut App, h: &mut AgentHub, s: &mut Session) -> PathBuf {
     result(s).unwrap();
     let n = h.parked.len();
     let w = h.parked.last_mut().unwrap();
-    app.start_delegated_tree(w, &app.agent_settings(), None);
+    app.start_delegated_tree(w);
     w.poll_prep();
     w.check_tree().unwrap();
     w.session = Some(format!("thread{n}"));
@@ -928,7 +929,7 @@ fn step(app: &mut App, h: &mut AgentHub, s: &mut Session, mut windows: Windows) 
     for w in &mut h.parked {
         windows.start(w);
     }
-    windows.dispatch(app);
+    windows.dispatch(&app.agent_settings().tools, None);
 }
 
 fn steps(app: &mut App, h: &mut AgentHub, s: &mut Session, n: usize) {
@@ -1138,7 +1139,7 @@ fn integration_linked_old_record_restart_and_cleanup() {
         let Some(integrate::Phase::Cleaning(rx)) = windows.clean(w.id, cleanup.clone()) else {
             panic!()
         };
-        windows.dispatch(app);
+        windows.dispatch(&app.agent_settings().tools, None);
         rx.recv().unwrap()
     };
     assert!(retry(&mut app).is_err());
@@ -1217,7 +1218,7 @@ fn integration_busy_checkout_and_queue() {
     run(&mut h, &mut s);
     assert!(result(&mut s).unwrap_err().contains("preparation"));
     let w = &mut h.parked[0];
-    app.start_delegated_tree(w, &app.agent_settings(), None);
+    app.start_delegated_tree(w);
     w.poll_prep();
     w.flow.drop_waiting();
     w.flow.failed = false;
@@ -1340,10 +1341,10 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     assert!(s.saved_worker("first", 1).is_ok());
     assert!(app.link.shared.agents.borrow().removing.is_empty());
     checks.start(&mut w);
-    checks.dispatch(&mut app);
+    checks.dispatch(&app.agent_settings().tools, None);
     let mut checks = Windows::default();
     checks.advance(&mut w, false, false);
-    checks.dispatch(&mut app);
+    checks.dispatch(&app.agent_settings().tools, None);
     let mut checks = Windows::default();
     checks.open.push(dir.clone());
     checks.advance(&mut w, false, false);
@@ -1404,7 +1405,7 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     let mut checks = Windows::default();
     let id = w.id;
     checks.request(&mut [&mut w], id, true, None);
-    checks.dispatch(&mut app);
+    checks.dispatch(&app.agent_settings().tools, None);
     let mut checks = Windows::default();
     checks.advance(&mut w, false, false);
     assert_eq!(checks.notices[0].1, t!("agent-task-cleaned"));
@@ -1624,10 +1625,10 @@ fn user_conflict_and_card_states() {
     assert_eq!(card(&app, &w).progress, Progress::Running);
     assert_eq!(w.row(None).state_label(), t!("agent-task-integrating"));
     checks.start(&mut w);
-    checks.dispatch(&mut app);
+    checks.dispatch(&app.agent_settings().tools, None);
     let mut checks = Windows::default();
     checks.advance(&mut w, true, false);
-    checks.dispatch(&mut app);
+    checks.dispatch(&app.agent_settings().tools, None);
     let mut checks = Windows::default();
     checks.advance(&mut w, true, false);
     assert_eq!(checks.notices[0].1, t!("agent-task-conflicts", count = 1));
@@ -1690,7 +1691,7 @@ fn user_conflict_and_card_states() {
     let mut checks = Windows::default();
     checks.request(&mut [&mut w], id, false, None);
     checks.start(&mut w);
-    checks.dispatch(&mut app);
+    checks.dispatch(&app.agent_settings().tools, None);
     let mut checks = Windows::default();
     checks.advance(&mut w, true, false);
     assert!(!w.integrating());
@@ -2139,10 +2140,10 @@ fn markerless_saved_record_is_confirmed_once() {
     for _ in 0..6 {
         let mut windows = Windows::default();
         windows.start(&mut w);
-        windows.dispatch(&mut app);
+        windows.dispatch(&app.agent_settings().tools, None);
         let mut windows = Windows::default();
         windows.advance(&mut w, true, false);
-        windows.dispatch(&mut app);
+        windows.dispatch(&app.agent_settings().tools, None);
         if !w.integrating() {
             break;
         }

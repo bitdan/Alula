@@ -823,6 +823,7 @@ impl AgentHub {
                 Backend::Claude
             });
             let resume = s.record_id().map(str::to_owned);
+            s.commands_watch.use_tools(&settings.tools);
             s.launch(waker.session(s.id), program, resume.as_deref())
                 .is_ok()
         };

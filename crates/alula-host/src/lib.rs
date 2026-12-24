@@ -19,7 +19,9 @@ pub mod review;
 mod settings;
 pub mod sync;
 pub mod tasks;
+pub mod tools;
 pub mod wake;
 
 pub use settings::{AgentSettings, PHONE_PORT, program};
+pub use tools::Tools;
 pub use wake::{Wake, Waker};

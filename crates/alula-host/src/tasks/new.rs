@@ -15,11 +15,11 @@
 use std::path::PathBuf;
 use std::sync::mpsc;
 
+use crate::tools::{self, Tools};
 use crate::{AgentSettings, Wake, Waker};
 use alula_agent::chat::Chat;
 use winc_editor::format::Cancel;
 use winc_editor::git::Git;
-use winc_editor::shell::Shell;
 use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
@@ -141,10 +141,15 @@ pub struct TreeJob {
 }
 
 impl TreeJob {
-    /// 建工作树，再在里面运行准备命令，进展送给会话。`target` 是交给 `git` 的目录，`globs` 是要复制的
-    /// 被忽略的文件。
-    pub fn run(mut self, git: Result<Git, String>, shell: &Shell, target: &str, globs: &[String]) {
-        let result = git.and_then(|git| self.create(&git, target, globs));
+    /// 在后台建工作树，进展送给会话；没有 `waker`（测试）时就地做完。
+    pub fn spawn(self, settings: &AgentSettings, waker: Option<Waker>) {
+        let tools = settings.tools.clone();
+        tools::spawn(waker, self.id, move || self.run(&tools));
+    }
+
+    /// 建工作树，再在里面运行准备命令。
+    fn run(mut self, tools: &Tools) {
+        let result = (tools.git()).and_then(|git| self.create(&git, tools.worktree_copy()));
         let send = sending(self.sender, self.wake);
         match result {
             Ok(summary) => send(Step::Made(summary)),
@@ -154,20 +159,17 @@ impl TreeJob {
             return;
         }
         match self.setup {
-            Some(setup) => run_setup(shell, &setup, &self.dir, &self.cancel, send),
+            Some(setup) => run_setup(&tools.shell, &setup, &self.dir, &self.cancel, send),
             None => send(Step::Ready),
         }
     }
 
-    fn create(&mut self, git: &Git, target: &str, globs: &[String]) -> Result<String, String> {
-        let mut target = target.to_owned();
+    fn create(&mut self, git: &Git, globs: &[String]) -> Result<String, String> {
         if let Some(place) = self.phone.take() {
             (self.task, self.dir) = place.settle(git, &self.task, &self.cancel)?;
             let TaskInfo { branch, base, .. } = self.task.clone();
             let _ = (self.sender).send(Step::Snapshot(branch, base, self.dir.clone()));
             (self.wake)();
-            // 只用于本机的仓库，不用换算路径。
-            target = self.dir.display().to_string();
         }
         let TaskInfo { repo, branch, base } = &self.task;
         let dir = &self.dir;
@@ -222,6 +224,7 @@ impl TreeJob {
             (self.wake)();
             root
         } else {
+            let target = tools::path_arg(repo, dir);
             git.operate(
                 repo,
                 &[
@@ -248,7 +251,7 @@ impl Session {
     pub(super) fn prepare_tree(
         &mut self,
         waker: Option<Waker>,
-        program: Option<PathBuf>,
+        settings: &AgentSettings,
         prompt: &str,
         dir: PathBuf,
         setup: Option<Setup>,
@@ -263,10 +266,11 @@ impl Session {
         };
         let stop = Stop::default();
         let cancel = stop.0.clone();
+        self.commands_watch.use_tools(&settings.tools);
         self.prep = Some(Prep {
             steps,
             wake: wake(),
-            program,
+            program: settings.program(self.backend),
             prompt: prompt.to_owned(),
             made: false,
             command: None,
@@ -292,7 +296,7 @@ impl Session {
     pub fn begin_tree_task(
         &mut self,
         waker: Option<Waker>,
-        program: Option<PathBuf>,
+        settings: &AgentSettings,
         prompt: &str,
         task: TaskInfo,
         dir: PathBuf,
@@ -314,7 +318,7 @@ impl Session {
             base = task.base.as_str()
         );
         self.task = Some(task);
-        let job = self.prepare_tree(waker, program, prompt, dir, setup, None);
+        let job = self.prepare_tree(waker, settings, prompt, dir, setup, None);
         self.saved_title = prompt.lines().next().map(str::to_owned);
         self.push(EntryKind::Note, creating);
         job
@@ -337,7 +341,7 @@ impl Session {
             .to_owned();
         self.prepare_tree(
             waker,
-            settings.program(self.backend),
+            settings,
             "",
             dir,
             plan.setup,
@@ -349,7 +353,8 @@ impl Session {
     #[cfg(any(test, feature = "test-support"))]
     pub fn manual_prep(&mut self) -> (mpsc::Sender<Step>, Cancel) {
         let dir = self.dir.clone();
-        let job = self.prepare_tree(None, Some(dir.join("missing-codex")), "", dir, None, None);
+        let settings = AgentSettings::with_program(self.backend, dir.join("missing-codex"));
+        let job = self.prepare_tree(None, &settings, "", dir, None, None);
         (job.sender, job.cancel)
     }
 

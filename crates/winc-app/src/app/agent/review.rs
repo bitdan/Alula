@@ -16,6 +16,7 @@ pub(crate) mod turn {
     pub(crate) use alula_host::review::turn::*;
 
     pub(crate) mod commands {
+        #[cfg(test)]
         pub(crate) use alula_host::review::turn::commands::*;
 
         mod ui;

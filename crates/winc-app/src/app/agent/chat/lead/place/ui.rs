@@ -1,8 +1,8 @@
-//! 派活时借用窗口的部分。
+//! 窗口自己的会话派活前算好位置。
 
 use crate::app::App;
-use crate::app::agent::chat::Session;
-use crate::app::agent::{AgentSettings, Waker};
+#[cfg(test)]
+use crate::app::agent::{AgentSettings, chat::Session};
 
 impl App {
     #[cfg(test)]
@@ -21,35 +21,11 @@ impl App {
         }
     }
 
-    pub(crate) fn prepare_parked_calls(&self, settings: &AgentSettings) {
-        let mut hub = self.link.shared.agents.borrow_mut();
-        hub.prepare_calls(settings, self);
-    }
-
-    // 先取出待办会话，启动后台工作时不借用会话表。
-    pub(crate) fn start_delegated_trees(&mut self, settings: &AgentSettings, waker: Option<Waker>) {
-        let mut pending: Vec<_> = self
-            .link
-            .shared
-            .agents
-            .borrow_mut()
-            .parked
-            .extract_if(.., |s| s.links.pending.is_some())
-            .collect();
-        for s in &mut pending {
-            self.start_delegated_tree(s, settings, waker.clone());
-        }
-        self.link.shared.agents.borrow_mut().parked.extend(pending);
-    }
-
-    pub(in crate::app::agent::chat::lead) fn start_delegated_tree(
-        &mut self,
-        s: &mut Session,
-        settings: &AgentSettings,
-        waker: Option<Waker>,
-    ) {
-        if let Some(job) = s.start_delegated_tree(settings, waker, self) {
-            self.spawn_tree(job);
+    #[cfg(test)]
+    pub(in crate::app::agent::chat::lead) fn start_delegated_tree(&mut self, s: &mut Session) {
+        let settings = self.agent_settings();
+        if let Some(job) = s.start_delegated_tree(&settings, None, self) {
+            job.spawn(&settings, None);
         }
     }
 }

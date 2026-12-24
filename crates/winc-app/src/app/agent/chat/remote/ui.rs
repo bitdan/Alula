@@ -6,7 +6,6 @@ use crate::app::lifecycle::notice::NoticeKind;
 
 impl App {
     fn agent_launcher(&self) -> Launcher {
-        self.lend_git();
         Launcher {
             waker: self.agent_waker(),
             settings: self.agent_settings(),

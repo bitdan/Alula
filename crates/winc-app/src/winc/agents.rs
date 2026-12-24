@@ -56,14 +56,13 @@ impl Winc {
 
     /// 某个窗口改了设置，`config` 是改后的配置。
     pub(super) fn adopt_agent_settings(&mut self, config: &winc_config::Config) {
-        let home = self.agent_settings.home.take();
-        self.agent_settings = AgentSettings::new(config, home);
+        self.agent_settings.reconfigure(config);
     }
 
-    /// 用户目录不是设置，是窗口读仓库时查出来的，跟着第一个窗口走；没有窗口时当作都没设置。
-    fn refresh_agent_home(&mut self) {
+    /// 用户目录和信任过的仓库不是设置，跟着第一个窗口走；没有窗口时当作都没设置。
+    fn refresh_agent_settings(&mut self) {
         match self.windows.first() {
-            Some(slot) => slot.app.copy_git_home(&mut self.agent_settings.home),
+            Some(slot) => slot.app.copy_agent_settings(&mut self.agent_settings),
             None => self.agent_settings = AgentSettings::default(),
         }
     }
@@ -87,9 +86,6 @@ impl Winc {
 
     /// 启动停放着的会话用的；`denied` 是现在不许启动的原因。
     fn parked_launcher(&self, denied: Option<Refused>) -> Launcher {
-        if let Some(slot) = self.windows.first() {
-            slot.app.lend_git();
-        }
         Launcher::parked(self.agent_settings.clone(), self.agent_waker(), denied)
     }
 
@@ -222,7 +218,7 @@ impl Winc {
     /// 处理完一个事件后：做窗口在总览里点的事，刷新总览和没做完的会话数；刚关掉的窗口留下了
     /// 会话时说一声。
     pub(super) fn settle_agents(&mut self) {
-        self.refresh_agent_home();
+        self.refresh_agent_settings();
         self.settle_tray();
         let actions = self.shared.agents.borrow_mut().take_actions();
         for action in actions {
@@ -247,7 +243,8 @@ impl Winc {
             slot.app.prepare_lead_calls();
         }
         if let Some(slot) = self.windows.first() {
-            slot.app.prepare_parked_calls(&self.agent_settings);
+            let mut hub = self.shared.agents.borrow_mut();
+            hub.prepare_calls(&self.agent_settings, &slot.app);
         }
         let mut checks = Windows::default();
         if !self.shared.agents.borrow().integrations.is_empty()
@@ -315,8 +312,9 @@ impl Winc {
             }
         }
         if let Some(slot) = self.windows.first_mut() {
-            checks.dispatch(&mut slot.app);
-            (slot.app).start_delegated_trees(&self.agent_settings, waker);
+            checks.dispatch(&self.agent_settings.tools, waker.as_ref());
+            let mut hub = self.shared.agents.borrow_mut();
+            hub.start_delegated_trees(&self.agent_settings, waker.as_ref(), &mut slot.app);
         }
         for notice in notices {
             self.tell(NoticeKind::Warning, notice);
