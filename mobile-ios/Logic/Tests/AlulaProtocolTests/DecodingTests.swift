@@ -235,7 +235,8 @@ struct DecodingTests {
             mode: "default"
         )
         let antigravity = AgentOptions(
-            id: "antigravity", isMissing: true, options: ModelOptions(models: [], model: nil, effort: nil), modes: [], mode: ""
+            id: "antigravity", isMissing: true, options: ModelOptions(models: [], model: nil, effort: nil), modes: [], mode: "",
+            help: "WORK-PC 上找不到 Antigravity，请在那台电脑上安装。"
         )
         return StartOptions(projects: [project], agents: [claude, antigravity], agent: "claude", canUseWorktree: true)
     }

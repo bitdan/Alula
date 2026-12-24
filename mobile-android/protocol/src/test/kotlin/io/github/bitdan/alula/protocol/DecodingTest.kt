@@ -215,7 +215,7 @@ class DecodingTest {
                         modes = listOf(usual, fullAuto),
                         mode = "default",
                     ),
-                    AgentOptions("antigravity", true, ModelOptions(emptyList(), null, null), emptyList(), ""),
+                    AgentOptions("antigravity", true, ModelOptions(emptyList(), null, null), emptyList(), "", help = "WORK-PC 上找不到 Antigravity，请在那台电脑上安装。"),
                 ),
                 agent = "claude",
                 canUseWorktree = true,
