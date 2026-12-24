@@ -31,6 +31,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -65,12 +66,18 @@ kotlin {
 
 dependencies {
     implementation(project(":protocol"))
+    implementation(project(":connection"))
+    implementation(project(":sync"))
+    implementation(project(":markdown"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.activity.compose)
+    implementation(libs.okhttp)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.compose)
+    implementation(libs.zxing)
     testImplementation(libs.junit)
-    testImplementation(libs.okhttp)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.okhttp)
 }

@@ -44,8 +44,21 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: >-
           UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
           UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+  AlulaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Alula
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.bitdan.alula.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Alula:
     build:
       targets:
         Alula: all
+        AlulaUITests: [test]
+    test:
+      targets: [AlulaUITests]
