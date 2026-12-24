@@ -1,3 +1,4 @@
+import AlulaNotify
 import AlulaSync
 import SwiftUI
 
@@ -7,7 +8,10 @@ struct ShellView: View {
     let paired: PairedComputers
     let state: PairedState
     let selected: PairedComputer
+    /// Hears what the user sees.
+    let onLook: @MainActor (InView) -> Void
     let onAddComputer: () -> Void
+    @Environment(\.horizontalSizeClass) private var width
     @State private var sessionKey: String?
     @State private var column: NavigationSplitViewColumn
     @State private var isSettingsOpen = false
@@ -15,11 +19,12 @@ struct ShellView: View {
     /// Where the user was reading, by session. Nothing is kept for those that follow the end.
     @State private var anchors: [String: String] = [:]
 
-    init(queue: LogicQueue, paired: PairedComputers, state: PairedState, selected: PairedComputer, onAddComputer: @escaping () -> Void) {
+    init(queue: LogicQueue, paired: PairedComputers, state: PairedState, selected: PairedComputer, onLook: @escaping @MainActor (InView) -> Void, onAddComputer: @escaping () -> Void) {
         self.queue = queue
         self.paired = paired
         self.state = state
         self.selected = selected
+        self.onLook = onLook
         self.onAddComputer = onAddComputer
         let last = state.lastSessions[selected.id].flatMap { key in selected.computer.observed.sessions.contains { $0.key == key } ? key : nil }
         _sessionKey = State(initialValue: last)
@@ -58,6 +63,15 @@ struct ShellView: View {
             guard let sessionKey else { return }
             queue.post { [paired, selected] in paired.rememberSession(selected.id, sessionKey) }
         }
+        .onChange(of: inView, initial: true) { onLook(inView) }
+        // Another computer comes with a new view, which starts at its last session.
+        .onChange(of: state.isOpening, initial: true) {
+            guard state.isOpening else { return }
+            isSettingsOpen = false
+            newChat = nil
+            if let key = state.lastSessions[selected.id], isKnown(key) { open(key) } else { column = .sidebar }
+            queue.post { [paired] in paired.sessionOpened() }
+        }
         .sheet(item: $newChat) { request in
             NewChatView(queue: queue, computer: selected.computer, start: request.start) { open($0) }
         }
@@ -75,8 +89,18 @@ struct ShellView: View {
     }
 
     private var shown: Shown {
+        Shown(key: sessionKey, isKnown: sessionKey.map(isKnown) ?? false)
+    }
+
+    private func isKnown(_ key: String) -> Bool {
         let observed = selected.computer.observed
-        return Shown(key: sessionKey, isKnown: sessionKey.map { key in observed.conversations[key] != nil || observed.sessions.contains { $0.key == key } } ?? false)
+        return observed.conversations[key] != nil || observed.sessions.contains { $0.key == key }
+    }
+
+    /// Next to each other, the list says it all. The user may have hidden it there, which the system does not tell.
+    private var inView: InView {
+        guard width == .compact, column == .detail, let sessionKey else { return .everything }
+        return .only(SessionPlace(computer: selected.id, session: sessionKey))
     }
 
     private func open(_ key: String) {

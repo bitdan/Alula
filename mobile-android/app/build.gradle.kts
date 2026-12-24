@@ -68,6 +68,7 @@ dependencies {
     implementation(project(":protocol"))
     implementation(project(":connection"))
     implementation(project(":sync"))
+    implementation(project(":notify"))
     implementation(project(":markdown"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)

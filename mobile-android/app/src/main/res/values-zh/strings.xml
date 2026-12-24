@@ -217,4 +217,22 @@
     <string name="error_image_missing">图片没有传完整，请重发。</string>
     <string name="error_image_refused">电脑不接受这张图片。</string>
     <string name="error_image_lost">手机上读不出这张图片了，请删掉后重新选。</string>
+    <string name="notifications">通知</string>
+    <string name="stays_connected">在后台保持连接</string>
+    <string name="notifies_done">答完也提醒</string>
+    <string name="stays_connected_hint">等你处理或出错时提醒。你正在电脑前用 Alula 时不提醒。划掉 App 后收不到。</string>
+    <string name="notifications_blocked">系统关掉了 Alula 的通知，现在什么都提醒不了。</string>
+    <string name="open_notification_settings">打开通知设置</string>
+    <string name="background_limited">系统为了省电，锁屏后可能会断开连接，提醒会晚到或收不到。</string>
+    <string name="allow_background">允许后台运行，锁屏后也不断开</string>
+    <string name="background_vivo">vivo 手机还要打开系统设置的「电池 → 后台耗电管理」，允许 Alula 后台高耗电，否则仍可能被系统停掉。不同系统版本的叫法略有不同。</string>
+    <string name="channel_connection">后台连接</string>
+    <string name="channel_attention">等你处理和出错</string>
+    <string name="channel_done">答完了</string>
+    <string name="connected_to">已连接 %1$s</string>
+    <string name="connection_lost">没连上电脑，正在重试</string>
+    <string name="notice_asking">%1$s 在等你处理</string>
+    <string name="notice_failed">%1$s 出错停下了</string>
+    <string name="notice_done">%1$s 答完了</string>
+    <string name="notice_detail">%1$s：%2$s</string>
 </resources>

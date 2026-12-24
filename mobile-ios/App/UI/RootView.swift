@@ -24,7 +24,7 @@ struct RootView: View {
             let state = paired.observed.state
             Group {
                 if let selected = state.selected {
-                    ShellView(queue: model.queue, paired: paired, state: state, selected: selected) { isAdding = true }
+                    ShellView(queue: model.queue, paired: paired, state: state, selected: selected, onLook: model.lookAt) { isAdding = true }
                         // Another computer has other sessions, and nothing of this one may stay.
                         .id(selected.id)
                         .sheet(isPresented: $isAdding) {
@@ -34,6 +34,7 @@ struct RootView: View {
                     PairView(queue: model.queue, paired: paired, onCancel: nil, onPaired: {})
                 }
             }
+            .onChange(of: state.isOpening) { if state.isOpening { isAdding = false } }
             .alert(text("removed_by", state.removedBy ?? ""), isPresented: isRemoved(paired)) { Button("close") {} }
         }
     }

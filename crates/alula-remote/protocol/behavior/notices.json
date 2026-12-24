@@ -1,0 +1,169 @@
+[
+  {"name": "在后台时，每件事只提醒一次，完了就撤回", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running"}], "removed": []}},
+    {"expect": {"notices": [], "busy": true}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking", "agent": "claude", "title": "修登录超时", "card": "command"}], "told": 1, "busy": false}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}], "branch": "main"}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking"}], "told": 0}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c2", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking"}], "told": 1}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running"}], "removed": []}},
+    {"expect": {"notices": [], "told": 0}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "failed"}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "failed", "card": null}], "told": 1}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running"}], "removed": []}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "done"}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "done"}], "told": 1}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "idle"}], "removed": []}},
+    {"expect": {"notices": [], "told": 0}}
+  ]},
+  {"name": "准备命令也算等你处理", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "setup", "command": "deploy --token abc", "folder": ".", "repo": "F:/project/Winc", "env": ["KEY=abc"]}]}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking", "card": "setup"}], "told": 1}}
+  ]},
+  {"name": "在电脑或别的设备上处理完，这里就撤回", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}, {"id": "s2", "record": "claude:2", "title": "写测试", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c2", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking"}, {"session": "claude:2", "kind": "asking"}], "told": 2}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running"}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:2", "kind": "asking"}], "told": 0}},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s2"]}},
+    {"expect": {"notices": [], "told": 0}}
+  ]},
+  {"name": "回到前台就全部收回，看过的不再提醒", "after": "online", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"expect": {"notices": [], "told": 0}},
+    {"app": "background", "kept": true},
+    {"expect": {"notices": [], "told": 0}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}], "branch": "main"}], "removed": []}},
+    {"expect": {"notices": [], "told": 0}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "done"}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "done"}], "told": 1}},
+    {"app": "foreground"},
+    {"expect": {"notices": []}},
+    {"app": "background", "kept": true},
+    {"expect": {"notices": [], "told": 0}}
+  ]},
+  {"name": "人在电脑前时不提醒，走开后还没处理的才提醒", "after": "online", "steps": [
+    {"event": "present", "data": {"present": true}},
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}, {"id": "s2", "record": "claude:2", "title": "写测试", "agent": "claude", "folder": "Winc", "state": "done"}], "removed": []}},
+    {"expect": {"notices": [], "told": 0}},
+    {"event": "present", "data": {"present": false}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking"}], "told": 1}}
+  ]},
+  {"name": "人在电脑前处理完，走开后也不提醒", "after": "online", "steps": [
+    {"event": "present", "data": {"present": true}},
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running"}], "removed": []}},
+    {"event": "present", "data": {"present": false}},
+    {"expect": {"notices": [], "told": 0}}
+  ]},
+  {"name": "静音的会话不提醒，已经提醒的也撤回", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}], "muted": true}], "removed": []}},
+    {"expect": {"notices": [], "told": 0}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking"}], "told": 1}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}], "muted": true}], "removed": []}},
+    {"expect": {"notices": []}}
+  ]},
+  {"name": "可以不提醒答完了，出错和等你处理照样提醒", "after": "online", "steps": [
+    {"app": "settings", "notifies_done": false},
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "done"}, {"id": "s2", "record": "claude:2", "title": "写测试", "agent": "claude", "folder": "Winc", "state": "failed"}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:2", "kind": "failed"}], "told": 1}}
+  ]},
+  {"name": "断线时留着提醒，重连以后不重复响", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking"}], "told": 1}},
+    {"pass": 6000},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}]}},
+    {"expect": {"status": "online", "notices": [{"session": "claude:1", "kind": "asking"}], "told": 0}}
+  ]},
+  {"name": "断线时别处处理完了，重连以后撤回", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"pass": 6000},
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"pass": 2000},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "asking"}], "told": 1}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"pass": 3000},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running"}]}},
+    {"expect": {"notices": [], "told": 0}}
+  ]},
+  {"name": "电脑重启过，同一件事不重复响", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "done"}], "removed": []}},
+    {"expect": {"told": 1}},
+    {"pass": 6000},
+    {"cut": true},
+    {"hello": {"epoch": "two", "sessions": [{"id": "s9", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "done"}]}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "done"}], "told": 0}}
+  ]},
+  {"name": "断线期间出的事，重连以后提醒", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running"}], "removed": []}},
+    {"pass": 6000},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "failed"}]}},
+    {"expect": {"notices": [{"session": "claude:1", "kind": "failed"}], "told": 1}}
+  ]},
+  {"name": "没让留在后台时不提醒，旧的内容也不算数", "after": "online", "steps": [
+    {"app": "background", "kept": false},
+    {"pass": 60000},
+    {"expect": {"notices": [], "told": 0}},
+    {"cut": true},
+    {"app": "foreground"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}]}},
+    {"expect": {"notices": [], "told": 0}}
+  ]},
+  {"name": "解除配对，提醒一起撤回", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"app": "forget"},
+    {"expect": {"notices": [], "computers": []}}
+  ]},
+  {"name": "被电脑移除，提醒一起撤回", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"event": "bye", "data": {"reason": "revoked"}},
+    {"expect": {"notices": [], "computers": [], "removed_by": "PC"}}
+  ]},
+  {"name": "正在看的那段不提醒，别的照样提醒", "after": "online", "steps": [
+    {"app": "look_at", "session": "claude:1"},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}, {"id": "s2", "record": "claude:2", "title": "写测试", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c2", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"expect": {"notices": [{"session": "claude:2", "kind": "asking"}], "told": 1}},
+    {"app": "look_at", "session": "claude:2"},
+    {"expect": {"notices": [], "told": 0}},
+    {"app": "look_at", "session": "claude:1"},
+    {"expect": {"notices": [], "told": 0}},
+    {"app": "look_at"},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "failed"}, {"id": "s2", "record": "claude:2", "title": "写测试", "agent": "claude", "folder": "Winc", "state": "failed"}], "removed": []}},
+    {"expect": {"notices": [], "told": 0}}
+  ]},
+  {"name": "点提醒，直达那段会话", "after": "online", "steps": [
+    {"app": "background", "kept": true},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test"}]}, {"id": "s2", "record": "claude:2", "title": "写测试", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c2", "kind": "command", "command": "cargo test"}]}], "removed": []}},
+    {"app": "foreground"},
+    {"app": "open_notice", "session": "claude:2"},
+    {"expect": {"notices": [], "selected": "claude:2", "opening": true}},
+    {"app": "opened"},
+    {"expect": {"selected": "claude:2", "opening": false}}
+  ]},
+  {"name": "提醒的选择重开后还在", "after": "online", "steps": [
+    {"expect": {"settings": {"stays_connected": true, "notifies_done": true}}},
+    {"app": "settings", "stays_connected": false, "notifies_done": false},
+    {"app": "restart"},
+    {"hello": {"sessions": []}},
+    {"expect": {"settings": {"stays_connected": false, "notifies_done": false}}}
+  ]}
+]

@@ -10,6 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ private fun Screens(app: AlulaApp) {
     val loadFailed by app.loadFailed.collectAsState()
     var isAdding by rememberSaveable { mutableStateOf(false) }
     val selected = state.selected
+    LaunchedEffect(state.isOpening) { if (state.isOpening) isAdding = false }
     when {
         loadFailed -> LoadFailed(app::load)
         !state.isReady -> Unit
@@ -44,7 +46,7 @@ private fun Screens(app: AlulaApp) {
             BackHandler(enabled = selected != null) { isAdding = false }
             PairScreen(app.paired, onCancel = if (selected == null) null else ({ isAdding = false }), onPaired = { isAdding = false })
         }
-        else -> Shell(app.paired, state, selected, onAddComputer = { isAdding = true })
+        else -> Shell(app.paired, state, selected, onLook = { inView -> app.logic.post { app.background.lookAt(inView) } }, onAddComputer = { isAdding = true })
     }
     state.removedBy?.let { name ->
         val dismiss = { app.logic.post(app.paired::dismissRemoved) }

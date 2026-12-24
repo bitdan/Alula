@@ -22,6 +22,7 @@ struct SettingsView: View {
                     }
                     Button("add_computer", systemImage: "plus", action: onAddComputer)
                 }
+                NotificationSettings(queue: queue, paired: paired)
             }
             .navigationTitle("settings")
             .navigationBarTitleDisplayMode(.inline)

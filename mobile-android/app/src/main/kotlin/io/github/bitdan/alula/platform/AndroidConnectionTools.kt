@@ -19,7 +19,7 @@ import okio.ByteString.Companion.toByteString
 private const val NORMAL_CLOSE = 1000
 
 /** Brings the network and the clock to the logic thread. */
-class AndroidConnectionTools(private val thread: LogicThread) : ConnectionTools {
+class AndroidConnectionTools(private val thread: LogicThread, private val timers: Timers) : ConnectionTools {
     private val random = SecureRandom()
 
     // The logic has its own limits for connecting and for silence.
@@ -44,7 +44,7 @@ class AndroidConnectionTools(private val thread: LogicThread) : ConnectionTools 
 
     override fun createId(): String = UUID.randomUUID().toString()
 
-    override fun after(delay: Long, run: () -> Unit): Cancellable = Cancellable(thread.postDelayed(delay, run))
+    override fun after(delay: Long, run: () -> Unit): Cancellable = Cancellable(timers.set(delay, run))
 
     override fun uptime(): Long = SystemClock.elapsedRealtime()
 

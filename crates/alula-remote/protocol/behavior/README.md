@@ -10,6 +10,7 @@
 | `sessions.json` | 会话列表、对话的增量和分页、本地缓存 | 同上 |
 | `actions.json` | 答复卡片、换选项、新建对话、换 Agent | 同上 |
 | `images.json` | 引用和图片：分块传、断线续传、什么时候删 | 同上 |
+| `notices.json` | 什么时候提醒、什么时候撤回 | 同上 |
 | `setups.json` | 上面几个文件共用的开头 | 同上 |
 | `choices.json` | 提问的答法、引用的写法、能选哪些模式、新建时先选什么 | `ChoicesTest(s)` |
 | `lists.json` | 分组、搜索、行的顺序、时间和数字的写法 | `ListsTest(s)` |
@@ -17,7 +18,7 @@
 
 ## 一步一步的用例
 
-`connection`、`messages`、`sessions`、`actions`、`images` 里，每条用例有 `name`、`after`（先做 `setups.json` 里的哪一段，可以没有）和 `steps`。App 是真的，外面的世界是假的：
+`connection`、`messages`、`sessions`、`actions`、`images`、`notices` 里，每条用例有 `name`、`after`（先做 `setups.json` 里的哪一段，可以没有）和 `steps`。App 是真的，外面的世界是假的：
 
 - 网络没有延迟。每一步以后，已经发出的都送到，两边都处理完。
 - 时间只在 `pass` 时前进。
@@ -47,7 +48,9 @@
 （取全文）、`draft`、`send`（`when`，`times` 是把文字重复几遍）、`retry_message`、`discard_message`、`stop_turn`、
 `next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
 `model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`quote`、`remove_quote`（`index`）、`add_images`
-（`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`send_draft`（`for_images`：只有图片时的文字）。
+（`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`send_draft`（`for_images`：只有图片时的文字）、
+`look_at`（眼前只有这一段会话；不写 `session` 是会话列表，什么都看得到）、`open_notice`（点了那段会话的提醒）、`opened`
+（那段会话已经到眼前）、`settings`（`stays_connected`、`notifies_done`）、`forget`（解除配对）。
 `discard_message` 也可以用 `index` 说第几条。图片的第 n 个字节是 n 除以 251 的余数，`image.put` 的内容由测试核对。
 
 **`expect` 能看的**：对象里只比较写出的字段，列表要一样长。
@@ -62,6 +65,10 @@
 | `results` | 有答复的操作的结果，按 `result` 里起的名字。配对的叫 `pair`；问选项的是各项的 `id` 或 `path`；新建的是新会话的 `key` |
 | `pings` | 上次看过以后收到的 `ping` 的参数 |
 | `attempts` `connections` | 一共打开过几次网络连接；现在握过手的有几个 |
+| `notices` `told` | 现在显示着的提醒；上次看过以后一共响了几次 |
+| `busy` | 有 Agent 在做事，值得不让设备睡着 |
+| `selected` `opening` | 选着的会话；是不是刚从提醒点进来、还没到眼前 |
+| `settings` | 提醒的选择 |
 | `files` | 这台电脑在手机上存了几个文件 |
 
 ## `markdown.json`

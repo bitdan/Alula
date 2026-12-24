@@ -18,11 +18,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** [id] is the computer's public key: the one thing about it that never changes. */
 public class PairedComputer(public val id: String, public val addresses: List<String>, public val computer: Computer)
+
+public data class PairedSettings(
+    /** Stay connected in the background, to notify. Only where the system lets an app do that. */
+    val staysConnected: Boolean = true,
+    /** Notify when an agent is done as well, not only when it needs the user or failed. */
+    val notifiesDone: Boolean = true,
+)
 
 public data class PairedState(
     val isReady: Boolean = false,
@@ -32,8 +40,19 @@ public data class PairedState(
     val lastSessions: Map<String, String> = emptyMap(),
     /** The name of a computer that has just removed this device, until the user has seen it. */
     val removedBy: String? = null,
+    /** The user came for the selected session, from a notification. True until it is in front of them. */
+    val isOpening: Boolean = false,
+    val settings: PairedSettings = PairedSettings(),
 ) {
     val selected: PairedComputer? get() = computers.find { it.id == selectedId } ?: computers.firstOrNull()
+}
+
+/** Hears of every change, on the thread of the logic. */
+public interface PairedWatcher {
+    public fun changed(computer: PairedComputer)
+
+    /** No longer paired. */
+    public fun removed(id: String)
 }
 
 private const val COMPUTERS = "computers"
@@ -50,6 +69,8 @@ public class PairedComputers(
     private var isForeground = true
     private var isKeptAlive = false
     private var hasNetwork = true
+
+    public var watcher: PairedWatcher? = null
 
     private class Loaded(val device: KeyPair, val store: Store)
 
@@ -71,6 +92,7 @@ public class PairedComputers(
                 computers = computers,
                 selectedId = saved["selected"].textOrNull(),
                 lastSessions = saved["last_sessions"].fields().mapValues { (_, key) -> key.text() },
+                settings = decodeSettings(saved["settings"].fields()),
             )
         }
         computers.forEach { it.computer.start() }
@@ -104,6 +126,7 @@ public class PairedComputers(
             state.copy(computers = computers, lastSessions = state.lastSessions - id, selectedId = computers.firstOrNull()?.id)
         }
         paired.computer.destroy()
+        watcher?.removed(id)
         save()
     }
 
@@ -115,6 +138,20 @@ public class PairedComputers(
     public fun rememberSession(id: String, sessionKey: String) {
         if (state.value.lastSessions[id] == sessionKey) return
         update { it.copy(lastSessions = it.lastSessions + (id to sessionKey)) }
+        save()
+    }
+
+    /** From a notification. The session may be gone by now; its computer is shown all the same. */
+    public fun openSession(id: String, sessionKey: String) {
+        if (state.value.computers.none { it.id == id }) return
+        update { it.copy(selectedId = id, lastSessions = it.lastSessions + (id to sessionKey), isOpening = true) }
+        save()
+    }
+
+    public fun sessionOpened(): Unit = update { it.copy(isOpening = false) }
+
+    public fun changeSettings(change: (PairedSettings) -> PairedSettings) {
+        update { it.copy(settings = change(it.settings)) }
         save()
     }
 
@@ -142,7 +179,9 @@ public class PairedComputers(
         }
         computer.setForeground(isForeground, isKeptAlive)
         computer.setNetwork(hasNetwork)
-        return PairedComputer(id, addresses, computer)
+        val paired = PairedComputer(id, addresses, computer)
+        computer.onChange = { watcher?.changed(paired) }
+        return paired
     }
 
     private fun save() {
@@ -162,6 +201,7 @@ public class PairedComputers(
                 "computers" to JsonArray(computers),
                 "selected" to text(state.selectedId),
                 "last_sessions" to JsonObject(state.lastSessions.mapValues { JsonPrimitive(it.value) }),
+                "settings" to encodeSettings(state.settings),
             ),
         )
     }
@@ -170,3 +210,10 @@ public class PairedComputers(
         mutableState.value = change(mutableState.value)
     }
 }
+
+private fun encodeSettings(settings: PairedSettings) =
+    record("stays_connected" to JsonPrimitive(settings.staysConnected), "notifies_done" to JsonPrimitive(settings.notifiesDone))
+
+/** What was never saved is on. */
+private fun decodeSettings(saved: Map<String, JsonElement>) =
+    PairedSettings(staysConnected = saved["stays_connected"] != JsonPrimitive(false), notifiesDone = saved["notifies_done"] != JsonPrimitive(false))

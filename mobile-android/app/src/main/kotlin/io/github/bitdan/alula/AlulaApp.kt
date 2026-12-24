@@ -6,9 +6,12 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Bundle
 import io.github.bitdan.alula.platform.AndroidConnectionTools
+import io.github.bitdan.alula.platform.Background
 import io.github.bitdan.alula.platform.KeystoreBox
 import io.github.bitdan.alula.platform.LogicThread
 import io.github.bitdan.alula.platform.SealedStorage
+import io.github.bitdan.alula.platform.SystemNotices
+import io.github.bitdan.alula.platform.Timers
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.sync.PairedComputers
 import java.io.File
@@ -26,8 +29,12 @@ class AlulaApp : Application() {
     val paired: PairedComputers by lazy {
         // Never in a backup, wherever the rules for backups are read or not.
         val storage = SealedStorage(File(noBackupFilesDir, "sealed"), KeystoreBox())
-        PairedComputers(storage, AndroidConnectionTools(logic), Platform.Android, BuildConfig.VERSION_NAME)
+        PairedComputers(storage, AndroidConnectionTools(logic, Timers(this, logic)), Platform.Android, BuildConfig.VERSION_NAME)
     }
+
+    val notices: SystemNotices by lazy { SystemNotices(this) }
+
+    val background: Background by lazy { Background(this, logic, paired, notices) }
 
     private val mutableLoadFailed = MutableStateFlow(false)
 
@@ -36,8 +43,10 @@ class AlulaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        notices.setChannels()
+        logic.post { paired.watcher = background }
         load()
-        registerActivityLifecycleCallbacks(ForegroundWatch { isForeground -> logic.post { paired.setForeground(isForeground) } })
+        registerActivityLifecycleCallbacks(ForegroundWatch { isForeground -> logic.post { background.setForeground(isForeground) } })
         val connectivity = getSystemService(ConnectivityManager::class.java)
         val hasNetwork = connectivity.activeNetwork != null
         logic.post { paired.setNetwork(hasNetwork) }

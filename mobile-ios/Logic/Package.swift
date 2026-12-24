@@ -7,7 +7,7 @@ let package = Package(
     name: "Logic",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
-        .library(name: "AlulaLogic", targets: ["AlulaProtocol", "AlulaConnection", "AlulaSync", "AlulaMarkdown"]),
+        .library(name: "AlulaLogic", targets: ["AlulaProtocol", "AlulaConnection", "AlulaSync", "AlulaNotify", "AlulaMarkdown"]),
     ],
     dependencies: [
         // Apple's CryptoKit for other systems, with the same interface. Not part of the app.
@@ -22,11 +22,12 @@ let package = Package(
         ),
         .target(name: "AlulaConnection", dependencies: ["AlulaProtocol"]),
         .target(name: "AlulaSync", dependencies: ["AlulaConnection", "AlulaProtocol"]),
+        .target(name: "AlulaNotify", dependencies: ["AlulaConnection", "AlulaProtocol", "AlulaSync"]),
         .target(name: "AlulaMarkdown"),
         // The computer's side of the handshake, for the tests of the other modules too.
         .target(name: "AlulaTestSupport", dependencies: ["AlulaProtocol"], path: "Tests/AlulaTestSupport"),
         .testTarget(name: "AlulaProtocolTests", dependencies: ["AlulaProtocol", "AlulaTestSupport"]),
-        .testTarget(name: "AlulaSyncTests", dependencies: ["AlulaSync", "AlulaTestSupport"]),
+        .testTarget(name: "AlulaSyncTests", dependencies: ["AlulaNotify", "AlulaSync", "AlulaTestSupport"]),
         .testTarget(name: "AlulaMarkdownTests", dependencies: ["AlulaMarkdown", "AlulaProtocol", "AlulaTestSupport"]),
     ]
 )

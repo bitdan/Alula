@@ -1,4 +1,5 @@
 import AlulaConnection
+import AlulaNotify
 import AlulaProtocol
 import AlulaTestSupport
 import Foundation
@@ -25,6 +26,34 @@ func questionAnswer(_ value: JSONValue?) -> QuestionAnswer {
     QuestionAnswer(options: value.fields["options"].list.map { Int(JSONValue?($0).count) }, text: value.fields["text"].text)
 }
 
+/// One run of the app.
+@LogicActor
+private func newApp(_ world: World, _ storage: MemoryStorage, _ notices: Notices) -> (AppTools, PairedComputers, Notifier) {
+    let tools = AppTools(world)
+    let app = PairedComputers(storage: storage, tools: tools, platform: .ios, appVersion: "test")
+    let notifier = Notifier(paired: app, sink: notices)
+    notices.shown = []
+    app.watcher = notifier
+    return (tools, app, notifier)
+}
+
+/// The notifications of the system.
+@LogicActor
+private final class Notices: NoticeSink {
+    var shown: [SessionNotice] = []
+    /// How often the user was called.
+    var told = 0
+
+    func show(_ notice: SessionNotice) {
+        shown.append(notice)
+        told += 1
+    }
+
+    func withdraw(_ place: SessionPlace) {
+        shown.removeAll { $0.place == place }
+    }
+}
+
 /// Plays one script of protocol/behavior, see the README there.
 @LogicActor
 final class Script {
@@ -43,6 +72,8 @@ final class Script {
     private let storage = MemoryStorage()
     private var tools: AppTools
     private var app: PairedComputers
+    private let notices = Notices()
+    private var notifier: Notifier
     private var pairing: (any Cancellable)?
     private var ignoresPings = false
     private var requests: [Request] = []
@@ -58,8 +89,7 @@ final class Script {
         name = script["name"].text
         steps = script["steps"].list
         setup = try script["after"].textOrNil.map { JSONValue?(try readBehavior("setups")).fields[$0].list } ?? []
-        tools = AppTools(world)
-        app = PairedComputers(storage: storage, tools: tools, platform: .ios, appVersion: "test")
+        (tools, app, notifier) = newApp(world, storage, notices)
         try app.load()
     }
 
@@ -140,11 +170,24 @@ final class Script {
         case "restart":
             // The system ends the app without a word, and the user opens it again.
             tools.kill()
-            tools = AppTools(world)
-            app = PairedComputers(storage: storage, tools: tools, platform: .ios, appVersion: "test")
+            (tools, app, notifier) = newApp(world, storage, notices)
             try app.load()
-        case "foreground": app.setForeground(true)
-        case "background": app.setForeground(false, keepAlive: step["kept"].flag)
+        case "foreground":
+            notifier.setInView(.everything)
+            app.setForeground(true)
+        case "background":
+            if step["kept"].flag { notifier.setInView(.nothing) }
+            app.setForeground(false, keepAlive: step["kept"].flag)
+        case "look_at":
+            notifier.setInView(session.isEmpty ? .everything : .only(SessionPlace(computer: computerId, session: session)))
+        case "open_notice": app.openSession(computerId, session)
+        case "settings":
+            app.changeSettings {
+                if step["stays_connected"] != nil { $0.staysConnected = step["stays_connected"].flag }
+                if step["notifies_done"] != nil { $0.notifiesDone = step["notifies_done"].flag }
+            }
+        case "opened": app.sessionOpened()
+        case "forget": app.forget(computerId)
         case "network": app.setNetwork(step["on"].flag)
         case "retry": try computer().retryNow()
         case "open": try computer().openSession(session)
@@ -295,6 +338,15 @@ final class Script {
             defer { pings = [] }
             return .array(pings)
         case "results": return .object(results)
+        case "notices": return .array(notices.shown.map(describe))
+        case "told":
+            defer { notices.told = 0 }
+            return .number(Double(notices.told))
+        case "selected": return app.state.selected.flatMap { app.state.lastSessions[$0.id] }.map(JSONValue.string) ?? .null
+        case "opening": return .bool(app.state.isOpening)
+        case "settings":
+            let settings = app.state.settings
+            return .object(["stays_connected": .bool(settings.staysConnected), "notifies_done": .bool(settings.notifiesDone)])
         default: return try look(what, try computer().state)
         }
     }
@@ -305,6 +357,7 @@ final class Script {
         case "name": .string(state.name)
         case "access": .string(state.access.rawValue)
         case "present": .bool(state.isPresent)
+        case "busy": .bool(isBusy(state))
         case "drafts": encodeDrafts(state.drafts)
         case "outbox": encodeOutbox(state.outbox)
         case "limits": state.imageLimits.map { .number(Double($0.count)) } ?? .null
@@ -329,6 +382,26 @@ final class Script {
             let known = named(expected)
             try check(known == actual, "\(place) should be \(known) but is \(actual)")
         }
+    }
+
+    private func describe(_ notice: SessionNotice) -> JSONValue {
+        let card = notice.card.map { card in
+            switch card {
+            case .command: "command"
+            case .files: "files"
+            case .permissions: "permissions"
+            case .tool: "tool"
+            case .delegation: "delegation"
+            case .setup: "setup"
+            case .plan: "plan"
+            case .questions: "questions"
+            case .computer: "computer"
+            }
+        }
+        return .object([
+            "session": .string(notice.place.session), "kind": .string(notice.kind.rawValue), "agent": .string(notice.agent),
+            "title": .string(notice.title), "card": card.map(JSONValue.string) ?? .null,
+        ])
     }
 
     private func describe(_ result: ActionResult) -> String {
