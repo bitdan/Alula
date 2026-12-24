@@ -35,7 +35,7 @@ final class ChatTests: XCTestCase {
         send("长回答", to: input)
         XCTAssert(app.buttons["停止"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["回到最新"].exists)
-        app.scrollViews.firstMatch.swipeDown()
+        scrollUp()
         XCTAssert(app.buttons["回到最新"].waitForExistence(timeout: 5))
         keepPicture("4-scrolled-away")
         app.buttons["回到最新"].tap()
@@ -52,6 +52,13 @@ final class ChatTests: XCTestCase {
         sleep(8)
         XCTAssertEqual(sent.count, 1)
         keepPicture("5-after-break")
+    }
+
+    /// The list goes on behind the keyboard, where a swipe across its middle would end up.
+    private func scrollUp() {
+        let list = app.scrollViews.firstMatch
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
     }
 
     private func send(_ text: String, to input: XCUIElement) {
