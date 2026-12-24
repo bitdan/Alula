@@ -783,7 +783,7 @@ public final class Computer {
     }
 
     private func sendAction(_ action: PendingAction) {
-        let session = action.sessionKey.flatMap { session($0) }
+        let session = action.sessionKey.flatMap { self.session($0) }
         if action.sessionKey != nil && session == nil { return finishAction(action.id, .refused(.notFound)) }
         link.request(action.operation(session?.id ?? ""), id: action.id) { [weak self] reply in
             guard let self else { return }
