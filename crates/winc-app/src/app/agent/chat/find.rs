@@ -95,14 +95,6 @@ impl ChatFind {
     }
 }
 
-impl super::Session {
-    /// 新的版本号：段改过以后记上它，绘制时重新排。
-    pub(crate) fn bump_revision(&mut self) -> u64 {
-        self.next_revision += 1;
-        self.next_revision
-    }
-}
-
 impl super::ChatView {
     /// 自己滚动、点开或收起了什么：不再把对话留在当前那一处。
     pub(super) fn release_find(&mut self) {

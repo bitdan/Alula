@@ -8,33 +8,12 @@
 
 use std::path::{Path, PathBuf};
 
-use alula_agent::chat::Backend;
 use winc_i18n::t;
 
-use super::CONTEXT_LIMIT;
+use super::{Attachment, CONTEXT_LIMIT};
 use crate::app::agent::AgentFocus;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, Focus};
-
-/// 一个附件。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Attachment {
-    /// 选中的代码：文件、首末行（从 1 起）和代码。
-    Selection {
-        path: PathBuf,
-        first: usize,
-        last: usize,
-        code: String,
-    },
-    /// 文件或文件夹（完整路径），Agent 需要时自己读。
-    File(PathBuf),
-    /// 图片，作为图片发给 Agent。
-    Image(PathBuf),
-    /// 「追问」里的一问一答，见 `review::side`。
-    Answer { question: String, answer: String },
-    /// 换 Agent 时写的交接摘要，已带上说明它是什么的话，见 `summary`。
-    Summary { from: Backend, text: String },
-}
 
 impl App {
     /// 标签上写的字：`lock.rs:12–30`、`docs/`、`a.png`。

@@ -7,10 +7,9 @@
 use alula_agent::chat::{ApprovalKind, Decision, RateLimit};
 use winc_i18n::t;
 
-use super::remote::Op;
 use super::{EntryKind, Session};
-use crate::app::agent::AgentFocus;
-use crate::app::{App, Focus};
+
+mod ui;
 
 impl Session {
     /// 最前面的卡片是等待批准的计划。
@@ -93,42 +92,13 @@ pub(super) fn left_text(left: u64) -> String {
     }
 }
 
-impl App {
-    /// 点了审批卡片上的按钮。
-    pub(super) fn click_agent_approval(&mut self, decision: Decision) {
-        if decision == Decision::Deny && self.agent.chat.plan_waiting() {
-            self.set_focus(Focus::Agent(AgentFocus::Input));
-            self.flash(t!("agent-chat-revise-hint"));
-            return;
-        }
-        if let Some(card) = self.agent.chat.approval_card() {
-            // 没答成时卡片已经换掉，不用另外提示。
-            let _ = self.run_agent_op(Op::Approve { card, decision });
-        }
-    }
-
-    /// 输入框里按了 `Enter`：计划在等批准时，写的是修改意见。返回是否用掉了。
-    pub(super) fn revise_agent_plan(&mut self, text: &str) -> bool {
-        if !self.agent.chat.plan_waiting() {
-            return false;
-        }
-        let Some(card) = self.agent.chat.approval_card() else {
-            return false;
-        };
-        let text = text.to_owned();
-        let revised = self.run_agent_op(Op::Revise { card, text }).is_ok();
-        if revised {
-            self.agent.view.follow = true;
-        }
-        revised
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::ChatHit;
     use super::*;
+    use crate::app::agent::AgentFocus;
     use crate::app::snapshot::{blank_app, shoot_if_asked};
+    use crate::app::{App, Focus};
     use alula_agent::chat::{Approval, Backend, Event, Remember};
     use winc_config::Json;
 

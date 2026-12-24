@@ -7,7 +7,8 @@ use alula_agent::chat::{Past, PlanStep, StepStatus};
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
-use crate::app::App;
+
+mod ui;
 
 /// 状态条上的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,20 +152,6 @@ pub(crate) fn ago(now: u64, then: u64) -> String {
         60..3600 => t!("git-time-minutes-ago", count = secs / 60),
         3600..86_400 => t!("agent-time-hours-ago", count = secs / 3600),
         _ => t!("agent-time-days-ago", count = secs / 86_400),
-    }
-}
-
-impl App {
-    /// 点了状态条上的 `item`：展开着的是它时收起，否则展开它。
-    pub(super) fn toggle_agent_strip(&mut self, item: Strip) {
-        let view = &mut self.agent.view;
-        view.strip = if self.agent.chat.open_strip(view.strip) == Some(item) {
-            None
-        } else {
-            Some(item)
-        };
-        view.confirm_discard = false;
-        self.request_redraw();
     }
 }
 

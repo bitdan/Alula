@@ -1,6 +1,7 @@
 //! 丢弃改动只撤销 Agent 自己的一串连续写入。
 
 use super::*;
+use crate::app::App;
 use std::fs;
 
 fn change(path: &Path, kind: &str, original: Option<&str>, diff: &str) -> FileChange {

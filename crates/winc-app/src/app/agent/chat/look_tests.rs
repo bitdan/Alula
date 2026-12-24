@@ -4,6 +4,7 @@ use alula_agent::chat::{Backend, Event, ToolAction, ToolOutcome, TurnUsage};
 use cpui_render::Rect;
 
 use super::*;
+use crate::app::App;
 use crate::app::snapshot::{blank_app, shoot_if_asked};
 
 const ANSWER: &str = "两件事都做好了，各一个提交：\n\n- `fefd1e76a`：换 Agent 时权限只收紧\n- `2b0c0e7c6`：先总结再转交\n\n### 权限对应表\n\n| 换之前 | 换到 Claude | 换到 Codex |\n|---|---|---|\n| 计划 | 计划 | 计划 |\n| 先问再做 | 默认 | 只读 |\n\n```rust\nfn main() {\n    println!(\"hi\");\n}\n```\n\n要推送这个分支吗？";

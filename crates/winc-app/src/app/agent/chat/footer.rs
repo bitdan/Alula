@@ -8,7 +8,8 @@ use std::time::Duration;
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
-use crate::app::App;
+
+mod ui;
 
 impl Session {
     /// 这一轮结束：把用时记在这一轮最后一段回答上。
@@ -73,18 +74,6 @@ pub(crate) fn tokens_text(usage: alula_agent::chat::TurnUsage) -> String {
         input = token_count(usage.input),
         output = token_count(usage.output)
     )
-}
-
-impl App {
-    /// 点了第 `index` 段下面的「复制」：复制这一轮的回答。
-    pub(super) fn copy_agent_answer(&mut self, index: usize) {
-        let text = self.agent.chat.answer_text(index);
-        if text.is_empty() {
-            return;
-        }
-        self.set_clipboard(text, false);
-        self.flash(t!("agent-chat-answer-copied"));
-    }
 }
 
 #[cfg(test)]

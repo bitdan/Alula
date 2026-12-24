@@ -3,10 +3,10 @@
 use alula_agent::chat::Input;
 use winc_i18n::t;
 
-use super::remote::{Launcher, Op, PlanReply, Refused};
+use super::remote::{Launcher, Refused};
 use super::{EntryKind, Session};
-use crate::app::agent::AgentFocus;
-use crate::app::{App, Focus};
+
+mod ui;
 
 /// 入队时固定选区、路径和图片，发出时活动文档可能已经变了。
 #[derive(Debug, Clone)]
@@ -423,50 +423,12 @@ impl Session {
     }
 }
 
-impl App {
-    /// 在取完一批事件后发送排队的下一条，见 [`Session::send_waiting`]。
-    pub(in crate::app::agent) fn flush_agent_queue(&mut self) {
-        if self.agent.chat.send_waiting() {
-            self.agent.view.follow = true;
-        }
-    }
-
-    pub(super) fn retry_agent_open(&mut self, new: bool) {
-        if !self.agent.chat.flow.failed {
-            return;
-        }
-        if new {
-            let waiting = std::mem::take(&mut self.agent.chat.flow.waiting);
-            self.new_agent_chat();
-            self.agent.chat.flow.waiting = waiting;
-        }
-        self.reopen_agent_chat();
-    }
-
-    pub(super) fn act_on_proposal(&mut self, execute: bool) {
-        let Some(revision) = self.agent.chat.proposal_card() else {
-            return;
-        };
-        let reply = if execute {
-            PlanReply::Execute
-        } else {
-            PlanReply::Revise(None)
-        };
-        let done = self.run_agent_op(Op::Proposal { revision, reply });
-        self.set_focus(Focus::Agent(AgentFocus::Input));
-        if !execute {
-            self.flash(t!("agent-chat-revise-hint"));
-        } else if done.is_ok() {
-            self.agent.view.follow = true;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::{Backend, ChatHit, EntryKind, Input, Session};
+    use super::super::{ChatHit, EntryKind, Session};
+    use crate::app::App;
     use crate::app::snapshot::{blank_app, shoot_if_asked};
-    use alula_agent::chat::{Event, Past};
+    use alula_agent::chat::{Backend, Event, Input, Past};
 
     #[test]
     fn codex_panel_offers_actions_only_for_the_matching_state() {
@@ -484,7 +446,7 @@ mod tests {
             text: "### 搜索历史会话\n\n1. 在历史菜单里加入搜索框。\n2. 按标题和首条消息筛选。\n3. 测试中文和空结果。".into(),
             done: true,
         });
-        let has = |app: &super::App, action| {
+        let has = |app: &App, action| {
             app.agent.view.hits.iter().any(|(rect, hit)| {
                 *hit == action
                     && rect.w > 2.0

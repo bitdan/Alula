@@ -13,8 +13,12 @@ use winc_i18n::t;
 
 use super::flow::Submission;
 use super::handoff::MoreAction;
-use super::{ChatHit, EntryKind, MenuKind, Session};
-use crate::app::App;
+use super::options::OptionKind;
+use super::{EntryKind, Session};
+
+mod ui;
+
+pub(crate) use ui::FaultButtons;
 
 /// 连着重试这么多次还没连上才出卡片：偶尔断一下不打扰。
 const RETRIES: u32 = 2;
@@ -42,6 +46,21 @@ pub(crate) enum FaultHit {
     Copy,
     /// 关掉卡片。
     Close,
+}
+
+/// 卡片上的按钮能做什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FaultAction {
+    /// 上次没打开成，再打开一次。
+    RetryOpen,
+    /// 不续了，另起一段。
+    FreshSession,
+    /// 打开终端登录。
+    Login,
+    /// 重置后自动继续。
+    AutoResume,
+    /// 只在这张卡片上有的。
+    Card(FaultHit),
 }
 
 /// 错误发生在什么时候。
@@ -413,16 +432,16 @@ impl Session {
     }
 
     /// 卡片上的按钮，第一个是推荐的。只给现在真的能用的。
-    pub(crate) fn fault_buttons(&self, fault: &Fault) -> Vec<ChatHit> {
+    pub(crate) fn fault_actions(&self, fault: &Fault) -> Vec<FaultAction> {
         use FaultHit as F;
-        let hit = ChatHit::Fault;
+        let hit = FaultAction::Card;
         if fault.stage == Stage::Retrying {
             return vec![hit(F::Stop)];
         }
         // 执行者的任务由指挥会话安排，不在这里续。
         let worker = self.links.worker.is_some();
         let retry = if self.flow.failed {
-            Some(ChatHit::RetryOpen)
+            Some(FaultAction::RetryOpen)
         } else {
             (!worker).then_some(hit(F::Retry))
         };
@@ -431,7 +450,9 @@ impl Session {
         } else {
             self.more_actions()
         };
-        let model = self.offers(MenuKind::Model).then_some(hit(F::Model));
+        let model = self
+            .offers_option(OptionKind::Model)
+            .then_some(hit(F::Model));
         let mut out = Vec::new();
         match fault.cause {
             Some(Cause::NotInstalled) => {
@@ -439,11 +460,11 @@ impl Session {
                 out.extend(retry);
             }
             Some(Cause::SignIn) => {
-                out.push(ChatHit::Login);
+                out.push(FaultAction::Login);
                 out.extend(retry);
             }
             Some(Cause::Quota) => {
-                out.extend(self.limit_hit().map(|_| ChatHit::AutoResume));
+                out.extend(self.limit_hit().map(|_| FaultAction::AutoResume));
                 out.extend(retry);
             }
             Some(Cause::Model) => {
@@ -452,7 +473,7 @@ impl Session {
             }
             Some(Cause::Forbidden) => {
                 out.extend(retry);
-                out.push(ChatHit::Login);
+                out.push(FaultAction::Login);
                 out.extend(model);
             }
             Some(Cause::Context) => {
@@ -470,7 +491,7 @@ impl Session {
             Some(Cause::Busy | Cause::Network | Cause::Exited) | None => {
                 out.extend(retry);
                 if self.flow.failed {
-                    out.push(ChatHit::FreshSession);
+                    out.push(FaultAction::FreshSession);
                 }
             }
         }
@@ -489,14 +510,14 @@ impl Session {
         out
     }
 
-    /// 按钮 `hit` 的文字。
-    pub(crate) fn fault_label(&self, hit: ChatHit) -> String {
-        match hit {
-            ChatHit::Login => t!("agent-acp-login").into(),
-            ChatHit::FreshSession | ChatHit::Fault(FaultHit::New) => {
+    /// 按钮 `action` 的文字。
+    pub(crate) fn fault_action_label(&self, action: FaultAction) -> String {
+        match action {
+            FaultAction::Login => t!("agent-acp-login").into(),
+            FaultAction::FreshSession | FaultAction::Card(FaultHit::New) => {
                 t!("agent-chat-start-new").into()
             }
-            ChatHit::AutoResume => format!(
+            FaultAction::AutoResume => format!(
                 "{} {}",
                 if self.auto_resume_at().is_some() {
                     "☑"
@@ -505,26 +526,26 @@ impl Session {
                 },
                 t!("agent-limit-auto")
             ),
-            ChatHit::Fault(FaultHit::Stop) => t!("agent-chat-tip-stop").into(),
-            ChatHit::Fault(FaultHit::Settings) => t!("agent-fault-settings").into(),
-            ChatHit::Fault(FaultHit::Model) => t!("agent-fault-switch-model").into(),
-            ChatHit::Fault(FaultHit::Compact) => t!("agent-chat-compact").into(),
-            ChatHit::Fault(FaultHit::Carry(to)) => t!("agent-chat-carry", agent = to.name()),
-            ChatHit::Fault(FaultHit::Details) => t!("agent-fault-details").into(),
-            ChatHit::Fault(FaultHit::Copy) => t!("agent-chat-copy-answer").into(),
+            FaultAction::Card(FaultHit::Stop) => t!("agent-chat-tip-stop").into(),
+            FaultAction::Card(FaultHit::Settings) => t!("agent-fault-settings").into(),
+            FaultAction::Card(FaultHit::Model) => t!("agent-fault-switch-model").into(),
+            FaultAction::Card(FaultHit::Compact) => t!("agent-chat-compact").into(),
+            FaultAction::Card(FaultHit::Carry(to)) => t!("agent-chat-carry", agent = to.name()),
+            FaultAction::Card(FaultHit::Details) => t!("agent-fault-details").into(),
+            FaultAction::Card(FaultHit::Copy) => t!("agent-chat-copy-answer").into(),
             _ => t!("agent-chat-retry").into(),
         }
     }
 
-    /// 按钮 `hit` 的悬停说明；不是这张卡片上的为 `None`。
-    pub(crate) fn fault_tip(&self, hit: ChatHit) -> Option<String> {
+    /// 按钮 `action` 的悬停说明；卡片已经没有了时为 `None`。
+    pub(crate) fn fault_action_tip(&self, action: FaultAction) -> Option<String> {
         let agent = self.backend.name();
-        Some(match hit {
-            ChatHit::RetryOpen => t!("agent-fault-tip-open", agent = agent),
-            ChatHit::FreshSession => t!("agent-fault-tip-fresh").into(),
-            ChatHit::Login => t!("agent-fault-tip-login").into(),
-            ChatHit::AutoResume => t!("agent-fault-tip-auto").into(),
-            ChatHit::Fault(FaultHit::Retry) => match self.faults.shown.as_ref()? {
+        Some(match action {
+            FaultAction::RetryOpen => t!("agent-fault-tip-open", agent = agent),
+            FaultAction::FreshSession => t!("agent-fault-tip-fresh").into(),
+            FaultAction::Login => t!("agent-fault-tip-login").into(),
+            FaultAction::AutoResume => t!("agent-fault-tip-auto").into(),
+            FaultAction::Card(FaultHit::Retry) => match self.faults.shown.as_ref()? {
                 f if f.stage == Stage::Exit && f.question.is_some() => {
                     t!("agent-fault-tip-unsure", agent = agent)
                 }
@@ -537,18 +558,17 @@ impl Session {
                 }
                 _ => t!("agent-fault-tip-continue").into(),
             },
-            ChatHit::Fault(FaultHit::Stop) => t!("agent-fault-tip-stop").into(),
-            ChatHit::Fault(FaultHit::Settings) => t!("agent-fault-tip-settings", agent = agent),
-            ChatHit::Fault(FaultHit::Model) => t!("agent-fault-tip-model").into(),
-            ChatHit::Fault(FaultHit::Compact) => t!("agent-chat-compact-detail").into(),
-            ChatHit::Fault(FaultHit::New) => t!("agent-chat-tip-new").into(),
-            ChatHit::Fault(FaultHit::Carry(to)) => {
+            FaultAction::Card(FaultHit::Stop) => t!("agent-fault-tip-stop").into(),
+            FaultAction::Card(FaultHit::Settings) => t!("agent-fault-tip-settings", agent = agent),
+            FaultAction::Card(FaultHit::Model) => t!("agent-fault-tip-model").into(),
+            FaultAction::Card(FaultHit::Compact) => t!("agent-chat-compact-detail").into(),
+            FaultAction::Card(FaultHit::New) => t!("agent-chat-tip-new").into(),
+            FaultAction::Card(FaultHit::Carry(to)) => {
                 t!("agent-chat-carry-detail", agent = to.name())
             }
-            ChatHit::Fault(FaultHit::Details) => t!("agent-fault-tip-details").into(),
-            ChatHit::Fault(FaultHit::Copy) => t!("agent-fault-tip-copy").into(),
-            ChatHit::Fault(FaultHit::Close) => t!("agent-fault-tip-close").into(),
-            _ => return None,
+            FaultAction::Card(FaultHit::Details) => t!("agent-fault-tip-details").into(),
+            FaultAction::Card(FaultHit::Copy) => t!("agent-fault-tip-copy").into(),
+            FaultAction::Card(FaultHit::Close) => t!("agent-fault-tip-close").into(),
         })
     }
 
@@ -598,77 +618,6 @@ impl Session {
             self.flow.pause();
         }
         false
-    }
-}
-
-impl App {
-    /// 点了卡片上的 `hit`。
-    pub(super) fn press_agent_fault(&mut self, hit: FaultHit) {
-        match hit {
-            FaultHit::Retry => self.retry_agent_fault(),
-            FaultHit::Stop => self.stop_agent(),
-            FaultHit::Settings => {
-                use winc_layout::{AgentSetting, Setting};
-                let setting = match self.agent.chat.backend {
-                    Backend::Claude => Setting::Agent(AgentSetting::ClaudePath),
-                    Backend::Codex => Setting::Agent(AgentSetting::CodexPath),
-                    Backend::Antigravity => Setting::Agent(AgentSetting::AntigravityPath),
-                };
-                self.open_settings_target(crate::winc::SettingsTarget::Setting(setting));
-            }
-            FaultHit::Model => {
-                let menu = ChatHit::Menu(MenuKind::Model);
-                if let Some(anchor) = self.agent_hit_rect(menu) {
-                    self.toggle_agent_menu(MenuKind::Model, anchor);
-                }
-            }
-            FaultHit::Compact => self.compact_agent_chat(),
-            FaultHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
-            FaultHit::New => self.new_agent_session(),
-            FaultHit::Carry(to) => {
-                let action = MoreAction::Carry(to);
-                if self.agent.chat.more_actions().contains(&action) {
-                    self.run_more(action);
-                }
-            }
-            FaultHit::Details => {
-                if let Some(fault) = &mut self.agent.chat.faults.shown {
-                    fault.open = !fault.open;
-                }
-            }
-            FaultHit::Copy => {
-                if let Some(raw) = self.agent.chat.fault().map(|f| f.raw.clone()) {
-                    self.set_clipboard(raw, false);
-                    self.flash(t!("agent-fault-copied"));
-                }
-            }
-            FaultHit::Close => self.agent.chat.close_fault(),
-        }
-    }
-
-    fn retry_agent_fault(&mut self) {
-        if self.agent.chat.busy() || self.agent.chat.fault().is_none() {
-            return;
-        }
-        let restarts = self.agent.chat.fault_restarts();
-        let compacting = (self.agent.chat.fault()).is_some_and(|f| f.compacting);
-        if compacting && !restarts {
-            self.compact_agent_chat();
-            self.request_redraw();
-            return;
-        }
-        let continues = self.agent.chat.prepare_retry();
-        if restarts {
-            self.agent.chat.stop();
-            if !self.start_agent_chat(None) {
-                return;
-            }
-        }
-        if continues {
-            self.agent.chat.flow.send_one();
-            self.flush_agent_queue();
-        }
-        self.agent.view.follow = true;
     }
 }
 
