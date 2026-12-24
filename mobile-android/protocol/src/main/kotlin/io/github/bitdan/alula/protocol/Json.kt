@@ -15,7 +15,7 @@ private const val MAX_WHOLE = 9_007_199_254_740_992.0
 private val NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
 
 /** Throws [ProtocolError.NotJson] for anything but UTF-8 with JSON in it. */
-internal fun parseJson(bytes: ByteArray): JsonElement {
+public fun parseJson(bytes: ByteArray): JsonElement {
     val value = try {
         // Unlike `decodeToString`, a fresh decoder reports broken UTF-8 instead of replacing it.
         Json.parseToJsonElement(Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString())
@@ -37,20 +37,20 @@ private fun isStrict(value: JsonElement, depth: Int): Boolean = when (value) {
 
 // Reading without ever failing: what is missing or of another type becomes a plain default.
 
-internal fun JsonElement?.fields(): Map<String, JsonElement> = this as? JsonObject ?: emptyMap()
+public fun JsonElement?.fields(): Map<String, JsonElement> = this as? JsonObject ?: emptyMap()
 
-internal fun JsonElement?.fieldsOrNull(): Map<String, JsonElement>? = this as? JsonObject
+public fun JsonElement?.fieldsOrNull(): Map<String, JsonElement>? = this as? JsonObject
 
-internal fun JsonElement?.list(): List<JsonElement> = this as? JsonArray ?: emptyList()
+public fun JsonElement?.list(): List<JsonElement> = this as? JsonArray ?: emptyList()
 
-internal fun JsonElement?.text(): String = textOrNull() ?: ""
+public fun JsonElement?.text(): String = textOrNull() ?: ""
 
-internal fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+public fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-internal fun JsonElement?.flag(): Boolean = (this as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
+public fun JsonElement?.flag(): Boolean = (this as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
 
 /** Null also beyond the 53 bits that every JSON implementation keeps exact. */
-internal fun JsonElement?.numberOrNull(): Long? =
+public fun JsonElement?.numberOrNull(): Long? =
     (this as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.takeIf { it in -MAX_WHOLE..MAX_WHOLE }?.toLong()
 
-internal fun JsonElement?.count(): Long = numberOrNull() ?: 0
+public fun JsonElement?.count(): Long = numberOrNull() ?: 0

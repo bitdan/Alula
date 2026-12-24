@@ -1,0 +1,178 @@
+import AlulaProtocol
+
+/// Covers opening the socket and the handshake. The computer gives up after 10 seconds.
+private let handshakeTimeout: Int64 = 8000
+
+@LogicActor
+struct ChannelEvents {
+    /// Any data at all, before it is known to be a whole message.
+    var active: @LogicActor () -> Void = {}
+    var received: @LogicActor (ComputerMessage) -> Void
+    var closed: @LogicActor () -> Void
+}
+
+/// One encrypted connection. Once closed it stays closed.
+@LogicActor
+public final class Channel {
+    private let socket: any Socket
+    private let transport: Transport
+    private let joiner = MessageJoiner()
+    private var events: ChannelEvents?
+
+    public private(set) var isClosed = false
+
+    init(socket: any Socket, transport: Transport) {
+        self.socket = socket
+        self.transport = transport
+    }
+
+    func listen(_ events: ChannelEvents) {
+        self.events = events
+    }
+
+    /// Throws before anything is sent when the request is too long.
+    func send(id: String, _ operation: RemoteOperation) throws(ProtocolError) {
+        let segments = try splitMessage(encodeRequest(id: id, operation))
+        if isClosed { return }
+        for segment in segments { socket.send(try transport.sending.encrypt(segment)) }
+    }
+
+    func receive(_ data: [UInt8]?) {
+        if isClosed { return }
+        guard let data else { return close() }
+        let joined: JSONValue?
+        do {
+            joined = try joiner.add(try transport.receiving.decrypt(data))
+        } catch {
+            return close()
+        }
+        events?.active()
+        if let joined { events?.received(decodeMessage(joined)) }
+    }
+
+    public func close() {
+        if isClosed { return }
+        isClosed = true
+        socket.close()
+        // What listens usually holds this channel, so it is let go here.
+        let events = events
+        self.events = nil
+        events?.closed()
+    }
+}
+
+/// One address, from opening the socket until it proved to be the computer.
+@LogicActor
+private final class Attempt: SocketEvents {
+    private let computerKey: [UInt8]
+    private let device: KeyPair
+    private let tools: any ConnectionTools
+    private let onDone: @LogicActor (Attempt, Channel?) -> Void
+    private var handshake: Handshake?
+    private var channel: Channel?
+    private var isOver = false
+    private var timeout: (any Cancellable)?
+    private var socket: (any Socket)?
+
+    init(computerKey: [UInt8], device: KeyPair, tools: any ConnectionTools, onDone: @escaping @LogicActor (Attempt, Channel?) -> Void) {
+        self.computerKey = computerKey
+        self.device = device
+        self.tools = tools
+        self.onDone = onDone
+    }
+
+    func start(_ address: String) {
+        timeout = tools.after(handshakeTimeout) { self.fail() }
+        socket = tools.openSocket("ws://\(address)/v1", self)
+    }
+
+    func opened() {
+        if isOver || handshake != nil { return }
+        do {
+            let ephemeral = try KeyPair(privateKey: tools.randomBytes(32))
+            let started = try Handshake(local: device, ephemeral: ephemeral, remotePublicKey: computerKey)
+            handshake = started
+            socket?.send(started.message)
+        } catch {
+            fail()
+        }
+    }
+
+    func received(_ data: [UInt8]?) {
+        if let channel { return channel.receive(data) }
+        if isOver { return }
+        guard let data, let handshake, let socket, let transport = try? handshake.finish(data) else { return fail() }
+        isOver = true
+        timeout?.cancel()
+        let opened = Channel(socket: socket, transport: transport)
+        channel = opened
+        onDone(self, opened)
+    }
+
+    func closed() {
+        if let channel { channel.close() } else { fail() }
+    }
+
+    /// Without telling anyone.
+    func cancel() {
+        if isOver { return }
+        isOver = true
+        timeout?.cancel()
+        socket?.close()
+    }
+
+    private func fail() {
+        if isOver { return }
+        cancel()
+        onDone(self, nil)
+    }
+}
+
+/// Tries every address at once and keeps the first that proves to be the computer. `onResult` gets nil
+/// when none does. It is called once, and not at all after cancelling.
+@LogicActor
+func raceChannels(
+    addresses: [String],
+    computerKey: [UInt8],
+    device: KeyPair,
+    tools: any ConnectionTools,
+    onResult: @escaping @LogicActor (Channel?) -> Void
+) -> any Cancellable {
+    if addresses.isEmpty { return tools.after(0) { onResult(nil) } }
+    let race = Race(onResult: onResult)
+    race.start(addresses, computerKey: computerKey, device: device, tools: tools)
+    return race
+}
+
+@LogicActor
+private final class Race: Cancellable {
+    private var open: [Attempt] = []
+    private let onResult: @LogicActor (Channel?) -> Void
+
+    init(onResult: @escaping @LogicActor (Channel?) -> Void) {
+        self.onResult = onResult
+    }
+
+    func start(_ addresses: [String], computerKey: [UInt8], device: KeyPair, tools: any ConnectionTools) {
+        open = addresses.map { _ in
+            Attempt(computerKey: computerKey, device: device, tools: tools) { attempt, channel in self.done(attempt, channel) }
+        }
+        for (attempt, address) in zip(open, addresses) { attempt.start(address) }
+    }
+
+    func cancel() {
+        let open = open
+        self.open = []
+        open.forEach { $0.cancel() }
+    }
+
+    private func done(_ attempt: Attempt, _ channel: Channel?) {
+        open.removeAll { $0 === attempt }
+        if let channel {
+            cancel()
+            onResult(channel)
+        } else if open.isEmpty {
+            onResult(nil)
+        }
+    }
+}

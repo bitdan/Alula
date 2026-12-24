@@ -1,12 +1,12 @@
 @testable import AlulaProtocol
 
 /// The computer's side of the handshake. The app never needs it, so it lives with the tests.
-struct Responder {
-    let answer: [UInt8]
-    let remotePublicKey: [UInt8]
-    let transport: Transport
+public struct Responder {
+    public let answer: [UInt8]
+    public let remotePublicKey: [UInt8]
+    public let transport: Transport
 
-    init(local: KeyPair, ephemeral: KeyPair, message: [UInt8]) throws {
+    public init(local: KeyPair, ephemeral: KeyPair, message: [UInt8]) throws {
         precondition(message.count == 2 * keyLength + 2 * tagLength)
         var state = SymmetricState(responderPublicKey: local.publicKey)
         let remoteEphemeral = Array(message[..<keyLength])

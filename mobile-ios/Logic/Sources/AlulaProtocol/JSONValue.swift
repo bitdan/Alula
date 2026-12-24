@@ -48,7 +48,7 @@ extension JSONValue: Codable {
 
 /// Throws `ProtocolError.notJson` for anything but UTF-8 with JSON in it. Unlike on Android, a comma
 /// before a closing bracket gets through: Foundation allows it, and it changes nothing.
-func parseJson(_ bytes: [UInt8]) throws(ProtocolError) -> JSONValue {
+public func parseJson(_ bytes: [UInt8]) throws(ProtocolError) -> JSONValue {
     // JSONDecoder alone would also take UTF-16.
     guard String(bytes: bytes, encoding: .utf8) != nil,
           let value = try? JSONDecoder().decode(JSONValue.self, from: Data(bytes))
@@ -56,7 +56,7 @@ func parseJson(_ bytes: [UInt8]) throws(ProtocolError) -> JSONValue {
     return value
 }
 
-func writeJson(_ value: JSONValue) -> [UInt8] {
+public func writeJson(_ value: JSONValue) -> [UInt8] {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
     guard let data = try? encoder.encode(value) else { preconditionFailure("Only infinite numbers cannot be written") }
@@ -64,7 +64,7 @@ func writeJson(_ value: JSONValue) -> [UInt8] {
 }
 
 /// Reading without ever failing: what is missing or of another type becomes a plain default.
-extension JSONValue? {
+public extension JSONValue? {
     var fields: [String: JSONValue] { fieldsOrNil ?? [:] }
 
     var fieldsOrNil: [String: JSONValue]? {

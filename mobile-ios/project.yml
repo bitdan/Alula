@@ -20,7 +20,7 @@ targets:
     sources: [App]
     dependencies:
       - package: Logic
-        product: AlulaProtocol
+        product: AlulaLogic
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.bitdan.alula

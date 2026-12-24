@@ -1,0 +1,69 @@
+package io.github.bitdan.alula.sync
+
+import io.github.bitdan.alula.protocol.Access
+import io.github.bitdan.alula.protocol.Delivery
+import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.decodeEntry
+import io.github.bitdan.alula.protocol.decodeSession
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SavingTest {
+    private val session = decodeSession(
+        Json.parseToJsonElement(
+            """{"id": "s7", "record": "claude:3f0c", "title": "修登录", "agent": "claude", "folder": "Winc", "project": {"path": "F:\\Winc", "name": "Winc"},
+            "branch": "fix", "state": "running", "since": 5, "touched": 6, "mode": "default", "full_auto": true,
+            "modes": [{"id": "default", "name": "默认", "full_auto": true}], "model": "Opus", "effort": "高", "carry": ["codex"], "can": ["steer"],
+            "queue": [{"text": "跑一下", "sent": "x", "cut": 9}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true}""",
+        ),
+    )
+    private val entry = decodeEntry(
+        Json.parseToJsonElement(
+            """{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6},
+            "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7}}""",
+        ),
+    )
+
+    @Test
+    fun readsBackWhatItWrote() {
+        val state = ComputerState(name = "PC", access = Access.Operate, sessions = listOf(LocalSession("k", session, isGone = true)))
+        val computer = decodeComputer(encodeComputer("one", state))
+        assertEquals(listOf("one", "PC", Access.Operate), listOf(computer.epoch, computer.name, computer.access))
+        // Cards may have been answered elsewhere by the time this is read.
+        assertEquals(listOf(LocalSession("k", session.copy(cards = emptyList()), isGone = true)), computer.sessions)
+
+        val conversation = Conversation("g", 9, true, listOf(entry))
+        assertEquals(conversation, decodeConversation(encodeConversation(conversation)))
+
+        val failures = listOf(null, SendFailure.SessionGone, SendFailure.TooLong, SendFailure.Refused(ErrorCode.Forbidden))
+        val messages = failures.map { OutgoingMessage("id", "k", "文字", Delivery.Now, 1, SendState.Failed, "one", it) }
+        assertEquals(messages, decodeOutbox(encodeOutbox(messages)))
+        assertEquals(mapOf("k" to "草稿"), decodeDrafts(encodeDrafts(mapOf("k" to "草稿"))))
+    }
+
+    @Test
+    fun treatsDamagedFilesAsNone() {
+        val store = MemoryStorage().open("x")
+        store.write("a", "{".toByteArray())
+        assertNull(store.readJson("a"))
+        assertNull(store.readJson("b"))
+    }
+
+    @Test
+    fun keepsOnlyTheEnd() {
+        val conversation = Conversation("g", 9, false, List(60) { entry.copy(id = "e$it", at = it.toLong()) })
+        val trimmed = trim(conversation, 50)
+        assertEquals(listOf(true, 50, "e10"), listOf(trimmed.more, trimmed.entries.size, trimmed.entries.first().id))
+        assertEquals(conversation, trim(conversation, 60))
+    }
+
+    /** The app ended between a greeting and the resend that follows it, and the computer restarted since. */
+    @Test
+    fun doesNotResendWhatLeftBeforeInAnotherRun() {
+        val message = OutgoingMessage("id", "k", "x", Delivery.Queue, 0, SendState.Waiting, epoch = "one")
+        assertEquals(SendState.Waiting, afterReconnect(listOf(message), "one", 1).single().state)
+        assertEquals(SendState.Unsure, afterReconnect(listOf(message), "two", 1).single().state)
+    }
+}
