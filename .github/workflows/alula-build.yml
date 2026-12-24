@@ -22,6 +22,9 @@
 #
 # SSH 远程所需的服务程序不放进安装包，作为单独的文件附在同一个 Release 里，应用连接主机时从那里
 # 下载并核对 SHA-256。所以旧版本的 Release 不能删，否则那个版本连不上新的主机。
+#
+# 其中 macOS 的两个只能在 macOS 上构建。它们的源码、依赖、Rust 版本和构建方式都没变时，prepare 从以前的
+# Release 取来核对后沿用，不用 macOS 构建机，见 release/common/alula-servers.mjs。
 name: Alula build
 
 on:
@@ -55,10 +58,13 @@ jobs:
   prepare:
     name: Prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       update_key: ${{ steps.key.outputs.public }}
+      reuse_servers: ${{ steps.servers.outputs.reuse }}
+      server_inputs: ${{ steps.servers.outputs.inputs }}
+      server_from: ${{ steps.servers.outputs.from }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -103,10 +109,27 @@ jobs:
             echo "::warning::没有配置 WINC_UPDATE_PRIVATE_KEY，这次发布不启用应用内更新"
           fi
           echo "public=$public" >> "$GITHUB_OUTPUT"
+      # 沿用不了时 reuse 为 false，由下面的 servers 在 macOS 上重新构建。
+      - name: Install Rust
+        run: rustup toolchain install
+      - name: Reuse the macOS remote servers
+        id: servers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node release/common/alula-servers.mjs reuse --out "$RUNNER_TEMP/remote-servers"
+      - uses: actions/upload-artifact@v7
+        if: steps.servers.outputs.reuse == 'true'
+        with:
+          name: remote-servers-macos
+          path: ${{ runner.temp }}/remote-servers/winc-server-*
+          compression-level: 0
+          if-no-files-found: error
 
   # SSH 远程要传到主机上的服务程序。Linux 的静态链接，在哪里都能构建；macOS 的要 Apple 的 SDK，
-  # Windows 的要 MSVC，所以分两个任务，见 xtask/src/server.rs。不打 macOS 的包时也要 macOS 的服务
-  # 程序：从别的系统可以连到 macOS 主机。
+  # Windows 的要 MSVC，所以分开构建，见 xtask/src/server.rs。不打 macOS 的包时也要 macOS 的服务
+  # 程序：从别的系统可以连到 macOS 主机。prepare 已经取来可以沿用的时，矩阵里没有 macos 这一项。
+  # 不单独设一个会被跳过的任务：后面的任务只看 servers 是否成功，macos 这一项失败时发布停下。
+  # 这个任务的内容（注释除外）也算在指纹里，改了它，下一次发布会重新构建 macOS 的两个。
   servers:
     name: Remote servers (${{ matrix.name }})
     needs: prepare
@@ -115,9 +138,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: unix, os: macos-26, only: "" }
-          - { name: windows, os: windows-2022, only: windows }
+        include: >-
+          ${{ fromJSON(needs.prepare.outputs.reuse_servers == 'true'
+          && '[{"name":"linux","os":"ubuntu-24.04"},{"name":"windows","os":"windows-2022"}]'
+          || '[{"name":"linux","os":"ubuntu-24.04"},{"name":"windows","os":"windows-2022"},{"name":"macos","os":"macos-26"}]') }}
     defaults:
       run:
         shell: bash
@@ -133,7 +157,7 @@ jobs:
       - name: Compile
         run: |
           rm -rf target/remote-server
-          cargo xtask server ${{ matrix.only }}
+          cargo xtask server "${{ matrix.name == 'macos' && 'darwin' || matrix.name }}"
       # 输入为空时服务程序立刻正常退出；启动不了或中途出错时退出码不是 0。
       - name: Check
         run: |
@@ -142,9 +166,17 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp winc-server-Windows-x86_64 "$RUNNER_TEMP/winc-server.exe"
             "$RUNNER_TEMP/winc-server.exe" </dev/null
+          elif [[ "$RUNNER_OS" == Linux ]]; then
+            file winc-server-Linux-*
+            file -b winc-server-Linux-x86_64 | grep -q '^ELF 64-bit.*x86-64'
+            file -b winc-server-Linux-aarch64 | grep -q '^ELF 64-bit.*aarch64'
+            # 静态链接：不要远端的动态链接器。
+            for program in winc-server-Linux-*; do
+              headers="$(readelf -lW "$program")"
+              ! grep -q INTERP <<< "$headers" || { echo "::error::$program 不是静态链接"; exit 1; }
+            done
+            ./winc-server-Linux-x86_64 </dev/null
           else
-            file -b winc-server-Linux-x86_64 | grep -q '^ELF 64-bit'
-            file -b winc-server-Linux-aarch64 | grep -q '^ELF 64-bit'
             file -b winc-server-Darwin-x86_64 | grep -q 'Mach-O 64-bit executable x86_64'
             file -b winc-server-Darwin-arm64 | grep -q 'Mach-O 64-bit executable arm64'
             codesign --verify winc-server-Darwin-arm64
@@ -448,8 +480,15 @@ jobs:
           pattern: remote-servers*
           path: ${{ runner.temp }}/remote-servers
           merge-multiple: true
+      # 六个服务程序缺一个就停下。同时保存 macOS 两个的指纹，供以后的发布沿用。
       - name: Stage remote servers
-        run: node release/common/servers.mjs stage --dir "$RUNNER_TEMP/remote-servers" --out dist
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SERVER_INPUTS: ${{ needs.prepare.outputs.server_inputs }}
+          SERVER_FROM: ${{ needs.prepare.outputs.server_from }}
+        run: |
+          node release/common/servers.mjs stage --dir "$RUNNER_TEMP/remote-servers" --out dist
+          node release/common/alula-servers.mjs record --dir "$RUNNER_TEMP/remote-servers" --out dist --tag "$TAG"
       # Windows 的产物带着 msi、nsis、portable 子目录，把文件都移到同一层；各包名含平台，不会重名。
       - name: Flatten
         working-directory: dist
@@ -509,7 +548,7 @@ jobs:
 
           $updates
 
-          \`winc-server-*\` 是 SSH 远程用的服务程序，Alula 连接主机时会自动下载，不用手动安装。
+          \`winc-server-*\` 是 SSH 远程用的服务程序，Alula 连接主机时会自动下载，不用手动安装；\`remote-servers.json\` 是发布流程用的记录。
           NOTES
           gh release create "$tag" dist/* \
             --repo "$GITHUB_REPOSITORY" \
