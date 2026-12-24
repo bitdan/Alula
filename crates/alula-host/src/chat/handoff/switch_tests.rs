@@ -16,7 +16,10 @@ struct Homes(tempfile::TempDir);
 impl Homes {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let (claude, codex) = (dir.path().join("claude"), dir.path().join("codex"));
+        let (claude, codex) = (
+            dir.path().join("claude-home"),
+            dir.path().join("codex-home"),
+        );
         use_homes_for_test(Some(claude), Some(codex));
         saved::use_file_for_test(Some(dir.path().join("chat.json")));
         std::fs::create_dir(dir.path().join("work")).unwrap();
@@ -129,7 +132,7 @@ fn a_slow_read_is_not_used_after_the_session_moved_on() {
     let refused = session.carry_read(true, &cwd, &job.pending, Ok(items));
     assert_eq!(refused.unwrap_err(), t!("agent-chat-carry-stale-asked"));
     assert!(session.carrying.is_none(), "可以再试");
-    assert!(!homes.0.path().join("claude").exists(), "什么都没写");
+    assert!(!homes.0.path().join("claude-home").exists(), "什么都没写");
 }
 
 #[test]
