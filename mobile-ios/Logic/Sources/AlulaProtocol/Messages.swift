@@ -64,6 +64,8 @@ public struct AgentOptions: Equatable, Sendable {
     public var options: ModelOptions
     public var modes: [PermissionMode]
     public var mode: String
+    /// What to do on the computer when it is missing. Empty when the computer does not say.
+    public var help = ""
 }
 
 public struct StartOptions: Equatable, Sendable {

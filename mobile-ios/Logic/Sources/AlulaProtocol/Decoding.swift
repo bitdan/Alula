@@ -214,7 +214,8 @@ private func decodeAgentOptions(_ value: JSONValue?) -> AgentOptions {
         isMissing: agent["missing"].flag,
         options: decodeModelOptions(value),
         modes: agent["modes"].list.map(decodeMode),
-        mode: agent["mode"].text
+        mode: agent["mode"].text,
+        help: agent["help"].text
     )
 }
 

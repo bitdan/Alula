@@ -335,6 +335,8 @@ struct DecodingTests {
         #expect(session.model == nil)
         #expect(session.project == nil)
         #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
+        let agents = decodeStartOptions(try json(#"{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}"#)).agents
+        #expect(agents.map(\.help) == ["npm i -g codex", "", ""])
     }
 
     @Test func neverFails() throws {

@@ -110,7 +110,7 @@ struct NewChatView: View {
         case .agent:
             List {
                 ForEach(options.agents, id: \.id) { agent in
-                    ChoiceRow(label: agentName(agent.id), note: agent.isMissing ? text("agent_missing") : "", isChosen: agent.id == chat.agent) {
+                    ChoiceRow(label: agentName(agent.id), note: agent.isMissing ? (agent.help.isEmpty ? text("agent_missing") : agent.help) : "", isChosen: agent.id == chat.agent) {
                         choose { $0 = $0.with(agent, access: access) }
                     }
                     .disabled(agent.isMissing)

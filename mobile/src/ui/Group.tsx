@@ -47,25 +47,27 @@ type GroupRowProps = {
 export function GroupRow({ label, onPress, icon: Icon, iconColor, note, value, isChosen, disabled = false }: GroupRowProps) {
   const theme = useTheme();
   const isChoice = isChosen !== undefined;
+  // Not the note: it may say why this cannot be chosen.
+  const fade = { opacity: disabled && !isChosen ? 0.45 : 1 };
   return (
     <Pressable
       accessibilityRole={isChoice ? 'radio' : 'button'}
       accessibilityState={isChoice ? { checked: isChosen, disabled } : { disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { opacity: disabled && !isChosen ? 0.45 : 1 }, pressed && { backgroundColor: theme.selected }]}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.selected }]}
     >
-      {Icon && <Icon color={iconColor ?? theme.text} size={20} />}
+      {Icon && <Icon color={iconColor ?? theme.text} size={20} style={fade} />}
       <View style={styles.text}>
-        <Text style={[styles.label, { color: theme.text }]}>{label}</Text>
+        <Text style={[styles.label, fade, { color: theme.text }]}>{label}</Text>
         {note !== undefined && note !== '' && <Text style={[styles.note, { color: theme.muted }]}>{note}</Text>}
       </View>
       {value !== undefined && (
-        <Text numberOfLines={1} style={[styles.value, { color: theme.muted }]}>
+        <Text numberOfLines={1} style={[styles.value, fade, { color: theme.muted }]}>
           {value}
         </Text>
       )}
-      {value !== undefined && <ChevronRight color={theme.muted} size={18} />}
+      {value !== undefined && <ChevronRight color={theme.muted} size={18} style={fade} />}
       {isChosen && <Check color={theme.text} size={20} />}
     </Pressable>
   );

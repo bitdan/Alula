@@ -16,7 +16,8 @@ export type Project = { path: string; name: string };
 /** Folders in a folder. The top, with the home folder and the drives, has no `path`. */
 export type Folders = { path: string | null; parent: string | null; folders: readonly Project[]; more: boolean };
 
-export type AgentOptions = ModelOptions & { id: string; isMissing: boolean; modes: readonly PermissionMode[]; mode: string };
+/** `help` says what to do on the computer when it is missing. Empty when the computer does not say. */
+export type AgentOptions = ModelOptions & { id: string; isMissing: boolean; help: string; modes: readonly PermissionMode[]; mode: string };
 
 export type StartOptions = { projects: readonly Project[]; agents: readonly AgentOptions[]; agent: string; canUseWorktree: boolean };
 

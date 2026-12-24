@@ -180,6 +180,7 @@ private fun decodeAgentOptions(value: JsonElement): AgentOptions {
         options = decodeModelOptions(value),
         modes = agent["modes"].list().map(::decodeMode),
         mode = agent["mode"].text(),
+        help = agent["help"].text(),
     )
 }
 

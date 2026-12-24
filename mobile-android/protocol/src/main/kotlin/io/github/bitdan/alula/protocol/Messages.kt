@@ -40,6 +40,8 @@ public data class AgentOptions(
     val options: ModelOptions,
     val modes: List<PermissionMode>,
     val mode: String,
+    /** What to do on the computer when it is missing. Empty when the computer does not say. */
+    val help: String = "",
 )
 
 public data class StartOptions(

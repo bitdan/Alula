@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { fromBase64Url, toBase64Url } from '../src/protocol/bytes';
-import { decodeEntries, decodeEntry, decodeHello, decodeMessage } from '../src/protocol/decode';
+import { decodeEntries, decodeEntry, decodeHello, decodeMessage, decodeStartOptions } from '../src/protocol/decode';
 import { APP_MESSAGE_LIMIT, MAX_SEGMENT_CONTENT, MessageJoiner, splitMessage } from '../src/protocol/framing';
 import { initiate, keyPairFrom, respond } from '../src/protocol/noise';
 import { isAddress, parsePairingLink } from '../src/protocol/pairing';
@@ -169,6 +169,11 @@ describe('example messages', () => {
     expect(cardOf('提问')).toMatchObject({ kind: 'question', questions: [{ multi: true, other: true }] });
     expect(cardOf('放不下，只能在电脑上答')).toEqual({ id: 'c19', kind: 'computer', text: '内容太长，请到电脑上处理' });
     expect(cardOf('不认识的卡片，不给按钮')).toEqual({ id: 'c20', kind: 'computer', text: '' });
+  });
+
+  it('reads how to get an agent that is missing', () => {
+    const { agents } = decodeStartOptions({ agents: [{ id: 'codex', missing: true, help: 'npm i -g codex' }, { id: 'claude', missing: true }, { id: 'x', help: 1 }] });
+    expect(agents.map(({ help }) => help)).toEqual(['npm i -g codex', '', '']);
   });
 
   it('downgrades what it does not know and never throws', () => {

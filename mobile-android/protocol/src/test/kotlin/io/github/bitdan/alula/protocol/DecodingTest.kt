@@ -279,6 +279,8 @@ class DecodingTest {
         assertEquals(null, hello.sessions[0].model)
         assertEquals(null, hello.sessions[0].project)
         assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
+        val agents = decodeStartOptions(json("""{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}""")).agents
+        assertEquals(listOf("npm i -g codex", "", ""), agents.map { it.help })
     }
 
     @Test

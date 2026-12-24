@@ -236,6 +236,7 @@ export function decodeStartOptions(value: unknown): StartOptions {
         ...decodeModelOptions(agent),
         id: text(agent.id),
         isMissing: agent.missing === true,
+        help: text(agent.help),
         modes: list(agent.modes).map(decodeMode),
         mode: text(agent.mode),
       };
