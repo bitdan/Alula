@@ -13,7 +13,7 @@ use winc_i18n::t;
 
 use super::records::SessionTarget;
 use super::{Record, Restore, Session, saved};
-use crate::hub::AgentHub;
+use crate::hub::{AgentHub, Notice, NoticeKind};
 use crate::{AgentSettings, Waker};
 
 pub mod cards;
@@ -797,7 +797,7 @@ impl AgentHub {
         enabled: bool,
         settings: &AgentSettings,
         waker: Option<Waker>,
-    ) -> Vec<String> {
+    ) -> Vec<Notice> {
         let mut live: Vec<_> = windows.collect();
         live.extend(self.parked.iter_mut());
         if self.removed_links.is_empty()
@@ -847,7 +847,9 @@ impl AgentHub {
         }
         let notices = settle(&mut live, &mut added, enabled && !self.quitting, start);
         self.parked.extend(added);
-        notices
+        (notices.into_iter())
+            .map(|text| (NoticeKind::Warning, text))
+            .collect()
     }
 }
 

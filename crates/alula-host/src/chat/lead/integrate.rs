@@ -1,6 +1,6 @@
 //! 并入由执行者持有。调用撤回后，已经开始的写入仍要收尾。
 use super::*;
-use crate::hub::NoticeKind;
+use crate::hub::Notice;
 use crate::{Tools, Waker, tools};
 use std::{
     path::Path,
@@ -227,7 +227,7 @@ pub struct Windows {
     /// 要用 `Git` 在后台做的事。
     jobs: Vec<Work>,
     /// 要告诉用户的话。
-    pub notices: Vec<(NoticeKind, String)>,
+    pub notices: Vec<Notice>,
     /// 目标目录变了，各窗口要刷新。
     pub refresh: bool,
 }

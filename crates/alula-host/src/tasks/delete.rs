@@ -10,7 +10,7 @@ use winc_i18n::t;
 
 use super::{TaskRow, TaskState};
 use crate::chat::{Session, saved};
-use crate::hub::AgentHub;
+use crate::hub::{AgentHub, Notice, NoticeKind};
 
 /// 要删除的会话。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +66,27 @@ impl AgentHub {
         if ok {
             saved::forget(backend, id);
             self.removed_links.push((backend, id.to_owned()));
+        }
+    }
+
+    /// 后台永久删除有了结果：成功时去掉记录和交接文件，失败时列表不变。返回要告诉用户的话。
+    pub fn session_deleted(
+        &mut self,
+        backend: Backend,
+        id: &str,
+        result: Result<(), String>,
+    ) -> Notice {
+        self.deleted(backend, id, result.is_ok());
+        match result {
+            Ok(()) => {
+                crate::chat::handoff_file::forget(backend, id);
+                let text = t!("agent-session-deleted", agent = backend.name());
+                (NoticeKind::Info, text)
+            }
+            Err(error) => {
+                let text = t!("agent-session-delete-failed", error = error);
+                (NoticeKind::Error, text)
+            }
         }
     }
 }
