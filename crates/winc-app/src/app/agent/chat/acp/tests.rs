@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(windows)]
 use crate::app::App;
 use crate::app::agent::chat::{ChatHit, MenuKind, handoff::MoreAction};
 use crate::app::snapshot::{blank_app, shoot_if_asked};
