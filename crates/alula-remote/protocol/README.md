@@ -6,6 +6,9 @@
 `examples/` 是示例消息，每条写着名字、由谁发出（`app` 或 `computer`）和内容，两边的测试都要用。
 `examples/noise.json` 不一样，是用固定密钥算出来的握手和分段，见第 2 节。改格式时先改这里，再改两边的代码。
 
+`behavior/` 是 App 的行为用例：断线、重连、重发、合并条目这些规则，写成一步一步的操作和应该得到的结果，安卓和 iOS
+原生版的测试读同一份，见 [`behavior/README.md`](behavior/README.md)。电脑端不用它。
+
 ## 原则
 
 - 会话只有一份，在电脑上。App 显示的是副本，断线后以电脑为准。
@@ -66,6 +69,7 @@ alula://pair?v=1&k=<公钥>&s=<一次性密码>&a=<地址>,<地址>
 
 - `k`：电脑的 32 字节静态公钥。`s`：16 字节随机数。都是不带填充的 base64url。
 - `a`：`主机:端口`，按推荐顺序，IPv6 加方括号，最多 8 个。按 URL 规则转义，App 先还原再按逗号分开。
+- `v`：链接的版本，现在只有 `1`。是别的值时，App 说明要更新自己，不看其他参数对不对；没有 `v` 时当成损坏的链接。
 - `s` 五分钟后过期，只能成功用一次；一共输错 5 次作废，不管是谁输的。关掉二维码窗口也作废。
 
 App 扫到后先显示要连的地址，用户确认后才连接。握手后发 `pair`，成功后接着发 `hello`，不用重连。
@@ -82,6 +86,8 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | `read` | 看会话 |
 | `operate` | 再加上看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
 | `full_auto` | 再加上切换到全自动 |
+
+App 收到不认识的权限时按 `read`。
 
 撤销设备时，电脑立刻断开它，并把由它开启、还在全自动的会话切回各自的默认模式。已经选着那个全自动模式、它又
 选了一次的不算它开启的；后来在电脑上或由别的设备换过模式的也不算。哪台设备开的和会话的权限模式存在一起，重启、
@@ -313,6 +319,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | `bye` | `reason`：`quit`、`disabled`、`revoked`、`replaced` | 电脑主动断开之前 |
 
 - `replaced`：同一设备有了新连接，旧的让位。
+- 不认识的 `reason` 当成没说原因：和没收到 `bye` 就断开一样，自动重连。
 - 收到 `revoked` 时，App 删掉这台电脑的全部本地内容。撤销时可能正送到一条消息的中间，那就没有 `bye`，
   重连后由 `hello` 的 `not_paired` 知道。
 - `sessions` 事件里的会话是完整的，整个换掉原来的。
@@ -374,9 +381,10 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | `plan` | `text` |
 | `question` | `questions`：`header` `question` `options`（`label` `description`）`multi` `other` |
 
-- `decisions` 是 `allow`、`allow_remember`、`deny`、`cancel` 的子集，按显示顺序。`question` 没有。
+- `decisions` 是 `allow`、`allow_remember`、`deny`、`cancel` 的子集，按显示顺序。`question` 没有。不认识的去掉，不给按钮。
 - `remember`：`session`（这次会话）或 `always`（以后都允许），按钮上要写清是哪一种。`plan` 的 `allow_remember`
-  是批准计划，并且这次会话里改文件不再问。
+  是批准计划，并且这次会话里改文件不再问。没有或不认识时，按钮照 `session` 写。
+- `files` 里不认识的 `change` 按 `update`。`permissions` 里不认识的 `kind` 照原文显示。
 - **除了 `files` 的 `diff`，卡片的内容从不截断。** `diff` 每个文件最多 16 KiB，截断时 `cut` 是原来的字节数。
   一段会话的卡片加起来最多 1 MiB，放不下的以 `kind` 为 `computer` 送出，只有 `text`，不能在 App 上答。
 - 不认识的 `kind`：显示「请到电脑上处理」，不给按钮。
@@ -393,7 +401,8 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 - `kind`：`user`、`agent`、`plan`、`note`、`tool`、`error`。不认识的按 `note` 显示 `text`。`text` 为空的 `note` 只是
   分隔，不显示。
-- `tool.state`：`running`、`ok`、`failed`。`tool.format`：`output`、`diff`、`thinking`。
+- `tool.state`：`running`、`ok`、`failed`，不认识的按 `ok`。`tool.format`：`output`、`diff`、`thinking`，不认识的按
+  `output`。
 - `took`（毫秒）和 `tokens`（`input`、`output`）只在一轮的最后一条上有。
 - `text` 最多 64 KiB，`tool.detail` 最多 16 KiB，按字符边界截断。截断时 `cut` 是原来的字节数：`text` 的写在
   条目上，`detail` 的写在 `tool` 里。`tool.title` 和 `tool.result` 各最多 4 KiB，截断时以「…」结尾。
@@ -419,7 +428,8 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 - `gen` 对得上：`reset` 为假，`entries` 是 `rev` 比 App 新的条目，按对话中的顺序。没有 `more`，手里的不变。
 - 对不上、没带，或落后太多（超过 50 条或约 1 MiB）：`reset` 为真，`entries` 是最后的一些，App 丢掉这段会话原来
   的条目。
-- `more` 表示前面还有，用 `session.before` 往前取。
+- `more` 表示前面还有，用 `session.before` 往前取：`before` 是条目的编号（`id`，不是 `at`），一般是手里最早的那条，
+  电脑回它前面的几条，不含它自己。
 - 每次最多 50 条，加起来约 1 MiB，所以可能不到 50 条；只要前面还有，至少有一条。
 - `session.before` 和 `entry.get` 要先打开过这段会话。`gen` 对不上或条目不在了时回 `not_found`，App 重新打开。
 

@@ -1,0 +1,207 @@
+[
+  {"name": "先答复、后出现在对话里，只显示一次", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "你好"},
+    {"expect": {"outbox": [{"state": "sent", "text": "你好"}]}},
+    {"request": "message.send", "id": "$m", "args": {"session": "s1", "text": "你好", "when": "queue"}, "data": {"as": "sent"}},
+    {"expect": {"outbox": [{"id": "$m", "state": "delivered"}]}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "user", "text": "你好", "sent": "$m"}], "append": []}},
+    {"expect": {"outbox": [], "entries": {"claude:1": ["问题", "你好"]}}}
+  ]},
+  {"name": "先出现在对话里、后答复，也只显示一次", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "你好"},
+    {"request": "message.send", "id": "$m"},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "user", "text": "你好", "sent": "$m"}], "append": []}},
+    {"expect": {"outbox": []}},
+    {"answer": "$m", "data": {"as": "sent"}},
+    {"expect": {"outbox": []}}
+  ]},
+  {"name": "排进队列也算收到", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "跑测试"},
+    {"request": "message.send", "id": "$m", "data": {"as": "queued"}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running", "queue": [{"text": "跑测试", "sent": "$m"}]}], "removed": []}},
+    {"expect": {"outbox": [], "sessions": [{"session": {"queue": [{"text": "跑测试"}]}}]}}
+  ]},
+  {"name": "途中追加", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "先别改配置", "when": "now"},
+    {"request": "message.send", "args": {"when": "now"}, "error": {"code": "not_possible", "message": ""}},
+    {"expect": {"outbox": [{"state": "failed", "failure": "not_possible"}]}}
+  ]},
+  {"name": "答复丢了，用原来的编号重发", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "只要一次"},
+    {"request": "message.send", "id": "$m"},
+    {"cut": true},
+    {"expect": {"outbox": [{"state": "sent"}]}},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open"},
+    {"request": "message.send", "id": "$m", "args": {"text": "只要一次"}, "data": {"as": "sent"}},
+    {"expect": {"outbox": [{"state": "delivered"}]}},
+    {"no_requests": true}
+  ]},
+  {"name": "电脑重启过，不自动重发，由用户决定", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "到了吗"},
+    {"request": "message.send", "id": "$m"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s8", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "epoch": "two"}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}]}},
+    {"expect": {"outbox": [{"id": "$m", "state": "unsure"}]}},
+    {"pass": 60000},
+    {"no_requests": true},
+    {"app": "retry_message", "message": "$m"},
+    {"request": "message.send", "id": "$again", "args": {"session": "s8", "text": "到了吗"}, "data": {"as": "sent"}},
+    {"different": ["$m", "$again"]},
+    {"expect": {"outbox": [{"id": "$again", "state": "delivered"}]}}
+  ]},
+  {"name": "结果太久以前的，不自动重发", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "到了吗"},
+    {"request": "message.send", "id": "$m"},
+    {"app": "background"},
+    {"cut": true},
+    {"pass": 86400000},
+    {"app": "foreground"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open"},
+    {"expect": {"outbox": [{"state": "unsure"}]}},
+    {"no_requests": true},
+    {"app": "discard_message", "message": "$m"},
+    {"expect": {"outbox": []}}
+  ]},
+  {"name": "没连上时写的，连上后按顺序发", "after": "open", "steps": [
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"app": "send", "session": "claude:1", "text": "一"},
+    {"app": "send", "session": "claude:1", "text": "二"},
+    {"expect": {"outbox": [{"state": "waiting"}, {"state": "waiting"}]}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"pass": 500},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open"},
+    {"request": "message.send", "args": {"text": "一"}, "data": {"as": "sent"}},
+    {"request": "message.send", "args": {"text": "二"}, "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
+  {"name": "没连上时写的，关掉 App 也不丢", "after": "open", "steps": [
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"app": "send", "session": "claude:1", "text": "离线写的"},
+    {"app": "restart"},
+    {"expect": {"outbox": [{"state": "waiting", "text": "离线写的"}]}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"app": "retry"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "epoch": "two"}},
+    {"request": "message.send", "args": {"text": "离线写的"}, "data": {"as": "sent"}},
+    {"expect": {"outbox": [{"state": "delivered"}]}}
+  ]},
+  {"name": "刚发出 App 就被结束，电脑没重启：原样重发", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "你好"},
+    {"request": "message.send", "id": "$m"},
+    {"app": "restart"},
+    {"expect": {"outbox": [{"id": "$m", "state": "sent"}]}},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "message.send", "id": "$m", "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
+  {"name": "刚发出 App 就被结束，电脑也重启了：不猜", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "你好"},
+    {"request": "message.send", "id": "$m"},
+    {"app": "restart"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "epoch": "two"}},
+    {"expect": {"outbox": [{"id": "$m", "state": "unsure"}]}},
+    {"no_requests": true}
+  ]},
+  {"name": "被拒绝时说明原因，重试用新的编号", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "不让发"},
+    {"request": "message.send", "id": "$m", "error": {"code": "forbidden", "message": ""}},
+    {"expect": {"outbox": [{"state": "failed", "failure": "forbidden"}]}},
+    {"app": "retry_message", "message": "$m"},
+    {"request": "message.send", "id": "$again", "data": {"as": "sent"}},
+    {"different": ["$m", "$again"]}
+  ]},
+  {"name": "太长的不发出去，也不断开", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "很长。", "times": 200000},
+    {"expect": {"outbox": [{"state": "failed", "failure": "too_long"}], "status": "online"}},
+    {"no_requests": true}
+  ]},
+  {"name": "对话没打开时送达的，打开后就不再单独显示", "after": "online", "steps": [
+    {"app": "send", "session": "claude:1", "text": "你好"},
+    {"request": "message.send", "data": {"as": "sent"}},
+    {"expect": {"outbox": [{"state": "delivered"}]}},
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 4, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}]}},
+    {"expect": {"outbox": []}}
+  ]},
+  {"name": "会话不在了，发不出去", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "还没发"},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"app": "send", "session": "claude:1", "text": "发不出去"},
+    {"expect": {"outbox": [{"state": "failed", "failure": "session_gone"}]}},
+    {"no_requests": true}
+  ]},
+  {"name": "草稿存得下来", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "写到一"},
+    {"app": "draft", "session": "claude:1", "text": "写到一半"},
+    {"pass": 1500},
+    {"app": "restart"},
+    {"expect": {"drafts": {"claude:1": "写到一半"}}},
+    {"app": "draft", "session": "claude:1", "text": ""},
+    {"pass": 1500},
+    {"app": "restart"},
+    {"expect": {"drafts": {}}}
+  ]},
+  {"name": "切到后台时马上存草稿", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "写到一半"},
+    {"app": "background"},
+    {"app": "restart"},
+    {"expect": {"drafts": {"claude:1": "写到一半"}}}
+  ]},
+  {"name": "停止和放行下一条", "after": "open", "steps": [
+    {"app": "stop_turn", "session": "claude:1", "result": "stop"},
+    {"request": "turn.stop", "args": {"session": "s1"}, "data": {}},
+    {"app": "next_queued", "session": "claude:1", "result": "next"},
+    {"request": "queue.next", "error": {"code": "not_possible", "message": ""}},
+    {"expect": {"results": {"stop": "done", "next": "not_possible"}}}
+  ]},
+  {"name": "没连上时点停止，不留到以后", "after": "open", "steps": [
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"app": "stop_turn", "session": "claude:1", "result": "stop"},
+    {"expect": {"results": {"stop": "offline"}}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"pass": 500},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open"},
+    {"no_requests": true}
+  ]},
+  {"name": "停止的答复丢了，30 秒内重连就用原来的编号重发", "after": "open", "steps": [
+    {"app": "stop_turn", "session": "claude:1", "result": "stop"},
+    {"request": "turn.stop", "id": "$stop"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open"},
+    {"request": "turn.stop", "id": "$stop", "data": {}},
+    {"expect": {"results": {"stop": "done"}}}
+  ]},
+  {"name": "停止的答复丢了，太久以后不再重发", "after": "open", "steps": [
+    {"app": "stop_turn", "session": "claude:1", "result": "stop"},
+    {"request": "turn.stop"},
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"pass": 29999},
+    {"expect": {"results": {"pair": "operate", "stop": null}}},
+    {"pass": 1},
+    {"expect": {"results": {"stop": "lost"}}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"pass": 8000},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open"},
+    {"no_requests": true}
+  ]},
+  {"name": "停止的答复丢了，电脑重启过：不再重发", "after": "open", "steps": [
+    {"app": "stop_turn", "session": "claude:1", "result": "stop"},
+    {"request": "turn.stop"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "epoch": "two"}},
+    {"request": "session.open"},
+    {"expect": {"results": {"stop": "lost"}}},
+    {"no_requests": true}
+  ]}
+]

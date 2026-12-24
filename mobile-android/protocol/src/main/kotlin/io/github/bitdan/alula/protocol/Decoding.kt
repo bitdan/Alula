@@ -120,14 +120,14 @@ public fun decodeStarted(data: JsonElement?): String = data.fields()["session"].
 // --- Parts
 
 /** An access level this version does not know gets the least rights. */
-private fun decodeAccess(value: JsonElement?): Access = known<Access>(value) ?: Access.Read
+public fun decodeAccess(value: JsonElement?): Access = known<Access>(value) ?: Access.Read
 
 private fun decodeImageLimits(value: JsonElement?): ImageLimits? {
     val limits = ImageLimits(value.fields()["count"].count(), value.fields()["bytes"].count())
     return limits.takeIf { it.count > 0 && it.bytes > 0 }
 }
 
-private fun decodeSession(value: JsonElement): Session {
+public fun decodeSession(value: JsonElement?): Session {
     val session = value.fields()
     return Session(
         id = session["id"].text(),
@@ -183,7 +183,7 @@ private fun decodeAgentOptions(value: JsonElement): AgentOptions {
     )
 }
 
-private fun decodeEntry(value: JsonElement?): Entry {
+public fun decodeEntry(value: JsonElement?): Entry {
     val entry = value.fields()
     val kind = known<EntryKind>(entry["kind"]) ?: EntryKind.Note
     return Entry(
