@@ -332,6 +332,7 @@ impl Session {
     ) -> Result<(), String> {
         use winc_agent::chat::Capability;
 
+        let wake = self.commands_watch.share(wake);
         let backend = self.backend;
         // 对话还在（会话停下了）：续上同一个会话，Agent 才记得前面说过什么。
         // 追问没有会话文件，续不上。

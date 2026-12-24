@@ -54,6 +54,8 @@ pub enum AgentEvent {
     SessionDeleted(Backend, String, Result<(), String>),
     /// 确认框中确认了把会话（本进程里的编号）回退到这一轮之前，见 `agent::chat::rewind`。
     Revert(u64, String),
+    /// 确认框中确认了丢弃这段会话里可能由命令改的一个文件，见 `agent::chat::tools::commands`。
+    DiscardGuess(u64, PathBuf),
     /// 会话的名字或归档在后台同步给 Agent 有了结果，由 `winc` 处理，见 [`super::sync`]。
     SessionSynced(Box<super::sync::Job>, Result<(), String>),
     /// 换 Agent 继续：Antigravity 的对话已在后台读出（或失败）：发起的窗口、请求和结果，
@@ -91,6 +93,7 @@ impl App {
             // 由 `Winc` 处理，不会送到窗口。
             AgentEvent::SessionDeleted(..) | AgentEvent::SessionSynced(..) => {}
             AgentEvent::Revert(id, turn) => self.revert_agent_chat(id, &turn),
+            AgentEvent::DiscardGuess(id, path) => self.discard_guess(id, &path),
             AgentEvent::TreeChecked => self.agent_tree_checked(),
             AgentEvent::RemoveTree(path, branch) => self.remove_agent_tree(&path, branch),
             AgentEvent::Delete(target, forever) => self.delete_session(&target, forever),

@@ -13,6 +13,7 @@ pub mod backup;
 pub mod diff_view;
 mod document;
 mod editing;
+pub mod folder_state;
 pub mod git;
 pub mod hex;
 mod navigation;
@@ -20,6 +21,7 @@ pub mod panes;
 pub mod proxy;
 mod tools;
 mod workspace;
+pub mod writes;
 
 #[cfg(test)]
 mod test_util;

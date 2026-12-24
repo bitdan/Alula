@@ -298,8 +298,12 @@ pub(in crate::document) fn write_atomic(
         prefer_in_place: in_distro,
         before_replace: in_distro.then_some(&keep_identity),
     };
+    let saving = crate::writes::saving(path);
     match winc_backend::fs::save(path, &options, write) {
-        Ok(written) => Ok(written),
+        Ok(written) => {
+            saving.done();
+            Ok(written)
+        }
         Err(SaveError::ReadOnly) => Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             t!("editor-file-read-only"),

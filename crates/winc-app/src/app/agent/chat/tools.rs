@@ -15,6 +15,8 @@ use super::{EntryKind, Session};
 use crate::app::App;
 use crate::app::agent::review::turn::Edit;
 
+pub(crate) mod commands;
+
 /// 工具块的输出最多显示这么多行。
 const DETAIL_LINES: usize = 200;
 
@@ -53,6 +55,10 @@ pub(crate) struct SessionChange {
     pub created: bool,
     /// 最近一次写入后的磁盘状态。无法核实或两次改动不连续时为 `None`，禁止丢弃。
     after: Option<FileSnapshot>,
+    /// 第几轮里记下的。
+    turn: u64,
+    /// 有多少把握是 Agent 改的。
+    pub(crate) doubt: commands::Doubt,
 }
 
 /// 空文件、已删除的文件和无法读取的文件必须区分开。
@@ -115,6 +121,12 @@ impl Session {
             created,
             deleted: edit.kind == "delete",
         });
+        let text = after.as_ref().map(|state| match state {
+            FileSnapshot::Text(text) => text.as_str(),
+            FileSnapshot::Missing => "",
+        });
+        let by = winc_editor::writes::Writer::Session(self.id);
+        winc_editor::writes::note(path, original.as_deref(), text, by);
         match self.changes.iter_mut().find(|c| c.path == path) {
             Some(change) => {
                 // 用户可能在两次 Agent 写入中间保存过。后来的写入不能抹掉这个冲突。
@@ -134,6 +146,8 @@ impl Session {
                 after,
                 added,
                 deleted,
+                turn: self.flow.turn(),
+                doubt: Default::default(),
             }),
         }
     }
@@ -351,6 +365,11 @@ impl App {
 
     /// 只丢弃能确认是 Agent 写入的改动，跳过的文件留在列表里。
     pub(super) fn discard_agent_change(&mut self, index: usize) -> bool {
+        !self.holds_back_guess(index) && self.discard_checked(index)
+    }
+
+    /// 核对过文件没有再变，才丢弃第 `index` 个改动。
+    fn discard_checked(&mut self, index: usize) -> bool {
         let Some(change) = self.agent.chat.changes.get(index) else {
             return false;
         };
@@ -377,11 +396,13 @@ impl App {
             self.flash(t!("agent-chat-discard-changed", name = name.as_str()));
             return false;
         }
+        let saving = winc_editor::writes::saving(&change.path);
         let result = match (change.created, after) {
             (true, FileSnapshot::Text(_)) => fs::remove_file(&change.path),
             (true, FileSnapshot::Missing) => Ok(()),
             // 即使在检查之后又有人创建了同名文件，也不能覆盖。
-            (false, FileSnapshot::Missing) => fs::create_new(&change.path, original.as_bytes()),
+            (false, FileSnapshot::Missing) => commands::restore_parent(&change.path)
+                .and_then(|()| fs::create_new(&change.path, original.as_bytes())),
             (false, FileSnapshot::Text(_)) => {
                 fs::save(&change.path, &fs::SaveOptions::default(), |out| {
                     out.write_all(original.as_bytes())
@@ -393,6 +414,7 @@ impl App {
         // 已打开的干净文档由文件监视重新读取。
         match result {
             Ok(()) => {
+                saving.done();
                 self.agent.chat.changes.remove(index);
                 self.request_redraw();
                 true
@@ -419,10 +441,11 @@ impl App {
         self.agent.view.confirm_discard = false;
         let mut index = 0;
         while index < self.agent.chat.changes.len() {
-            if !self.discard_agent_change(index) {
+            if self.skips_guess(index) || !self.discard_checked(index) {
                 index += 1;
             }
         }
+        self.tell_skipped_guesses();
         self.request_redraw();
     }
 

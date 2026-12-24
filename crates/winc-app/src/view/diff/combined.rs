@@ -261,6 +261,9 @@ fn draw_section_header(
         }
         _ => {}
     }
+    if let Some(note) = app.agent_turn_note(&section.path) {
+        texts.push((note.to_owned(), p.warning));
+    }
     let room = (right - x - NAME_MIN).max(0.0);
     for (text, color) in &texts {
         let text = ellipsize(frame, text, small, room);

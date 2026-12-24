@@ -673,6 +673,7 @@ impl AgentHub {
 
 impl App {
     fn agent_launcher(&self) -> Launcher {
+        self.lend_git();
         let proxy = self.link.proxy.clone();
         Launcher {
             wake: proxy.map(|proxy| {

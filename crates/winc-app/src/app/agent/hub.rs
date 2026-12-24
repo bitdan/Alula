@@ -213,6 +213,7 @@ impl Session {
                 break;
             }
         }
+        self.take_command_edits();
         self.send_waiting();
         self.news_since(before).or(warning)
     }
