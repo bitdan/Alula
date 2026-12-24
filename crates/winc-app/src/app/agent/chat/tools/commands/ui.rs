@@ -10,46 +10,34 @@ use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, UserEvent};
 
 impl App {
-    /// 第 `index` 个改动不能直接丢弃时，说明原因或者问用户，返回真。
-    pub(in crate::app::agent::chat::tools) fn holds_back_guess(&mut self, index: usize) -> bool {
+    /// 第 `index` 个改动可能是命令做的：问用户 `question`，同意了才丢弃。
+    pub(in crate::app::agent::chat::tools) fn ask_discard_guess(
+        &mut self,
+        index: usize,
+        question: &str,
+    ) {
         let chat = &self.agent.chat;
         let Some(change) = chat.changes.get(index) else {
-            return false;
+            return;
         };
-        let name = chat.display_path(&change.path);
-        match change.doubt {
-            Doubt::None => return false,
-            Doubt::Mixed => self.flash(t!("agent-chat-discard-mixed", name = name.as_str())),
-            Doubt::Guessed => {
-                let (id, path) = (chat.id, change.path.clone());
-                self.show_alert(
-                    &t!("agent-chat-discard-guess", name = name.as_str()),
-                    t!("agent-chat-discard-guess-detail"),
-                    vec![
-                        AlertButton::cancel(t!("common-cancel")),
-                        AlertButton::destructive(t!("agent-chat-discard")),
-                    ],
-                    None,
-                    move |i, _| {
-                        (i == 1)
-                            .then(|| UserEvent::Agent(AgentEvent::DiscardGuess(id, path.clone())))
-                    },
-                );
-            }
-        }
-        true
-    }
-
-    /// 「全部丢弃」不动第 `index` 个改动：不能确定是 Agent 改的。
-    pub(in crate::app::agent::chat::tools) fn skips_guess(&self, index: usize) -> bool {
-        (self.agent.chat.changes.get(index)).is_some_and(|c| c.doubt != Doubt::None)
+        let (id, path) = (chat.id, change.path.clone());
+        self.show_alert(
+            question,
+            t!("agent-chat-discard-guess-detail"),
+            vec![
+                AlertButton::cancel(t!("common-cancel")),
+                AlertButton::destructive(t!("agent-chat-discard")),
+            ],
+            None,
+            move |i, _| {
+                (i == 1).then(|| UserEvent::Agent(AgentEvent::DiscardGuess(id, path.clone())))
+            },
+        );
     }
 
     /// 「全部丢弃」以后说一声留下了几个不能确定的。
     pub(in crate::app::agent::chat::tools) fn tell_skipped_guesses(&mut self) {
-        let left = (self.agent.chat.changes.iter())
-            .filter(|c| c.doubt != Doubt::None)
-            .count();
+        let left = self.agent.chat.guessed_changes();
         if left > 0 {
             self.flash(t!("agent-chat-discard-guesses-left", count = left));
         }
@@ -61,7 +49,7 @@ impl App {
         let index = (chat.changes.iter()).position(|c| c.path == path && c.doubt == Doubt::Guessed);
         // 确认期间可能换了会话，或者用户又动了这个文件。
         if let Some(index) = index.filter(|_| chat.id == id) {
-            self.discard_checked(index);
+            self.discard_checked(index, true);
         }
     }
 }
