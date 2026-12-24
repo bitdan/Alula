@@ -100,6 +100,36 @@ impl AgentHub {
         Some(self.parked.remove(at))
     }
 
+    /// 有等着在目录 `dir` 里做的分叉。
+    pub fn forking_in(&self, dir: &Path) -> bool {
+        self.actions.iter().any(|action| {
+            matches!(action, super::tasks::TaskAction::Fork { source, .. }
+                if winc_editor::same_folder(dir, &source.dir))
+        })
+    }
+
+    /// 窗口打开了目录 `dir`：返回要换成的一段，原来看着的 `now` 由窗口停放起来。停放着的接回来，没有
+    /// 时另起一段。`fresh` 时不接回来（要在这里分叉）；`first` 是窗口第一次选，没有能接回来的就接着
+    /// 用 `now`，返回 `None`。
+    pub fn enter_folder(
+        &mut self,
+        dir: &Path,
+        now: &Session,
+        first: bool,
+        fresh: bool,
+    ) -> Option<Session> {
+        let parked = match fresh {
+            true => None,
+            false => self.take(dir),
+        };
+        if first && parked.is_none() {
+            return None;
+        }
+        let mut next = parked.unwrap_or_else(|| now.fresh());
+        next.dir = dir.to_path_buf();
+        Some(next)
+    }
+
     /// 停放着的会话。
     pub fn parked(&self) -> impl Iterator<Item = &Session> {
         self.parked.iter()
