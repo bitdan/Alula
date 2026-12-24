@@ -2,9 +2,16 @@ import SwiftUI
 
 @main
 struct AlulaApp: App {
+    @State private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(model: model)
+        }
+        .onChange(of: phase) {
+            // In between, the app is only covered for a moment.
+            if phase != .inactive { model.setForeground(phase == .active) }
         }
     }
 }

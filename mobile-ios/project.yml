@@ -18,6 +18,15 @@ targets:
     type: application
     platform: iOS
     sources: [App]
+    # XcodeGen writes this file, which is not checked in. Xcode adds the INFOPLIST_KEY settings below.
+    info:
+      path: App/Info.plist
+      properties:
+        # The computer listens on ws://, because nobody issues certificates for addresses in a home network.
+        # What goes through it is already encrypted with Noise, and the key of the computer is known from
+        # pairing. The addresses are the user's own, also names in a VPN, so they cannot be listed here.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     dependencies:
       - package: Logic
         product: AlulaLogic
@@ -30,6 +39,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Alula
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSCameraUsageDescription: To scan the pairing code that Alula shows on your computer.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: To connect to Alula on your computer in the same network.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: >-
           UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
           UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

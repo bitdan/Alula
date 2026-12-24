@@ -1,0 +1,114 @@
+import AlulaProtocol
+import AlulaSync
+import SwiftUI
+
+struct SessionListView: View {
+    let queue: LogicQueue
+    let selected: PairedComputer
+    @Binding var sessionKey: String?
+    let onSettings: () -> Void
+    @State private var query = ""
+    /// Whether a project is open.
+    @State private var isOpen: [String: Bool] = [:]
+
+    var body: some View {
+        let computer = selected.computer.observed
+        let groups = groupSessions(computer.sessions.filter { matches($0.session, query) })
+        TimelineView(.periodic(from: .now, by: 30)) { time in
+            List(selection: $sessionKey) {
+                if groups.waiting.isEmpty && groups.projects.isEmpty && (!query.isEmpty || computer.status == .online) {
+                    Text(query.isEmpty ? "no_sessions" : "nothing_found").foregroundStyle(Color.appMuted).selectionDisabled()
+                }
+                if !groups.waiting.isEmpty {
+                    Section("waiting_for_you") { rows(groups.waiting, now: time.date, isInProject: false) }
+                }
+                ForEach(Array(groups.projects.enumerated()), id: \.element.id) { index, group in
+                    // Like on the computer: the project in use is open, and searching looks into all of them.
+                    let isOpen = !query.isEmpty || self.isOpen[group.key] ?? (index == 0)
+                    Section {
+                        rows(group.sessions.filter { isOpen || $0.session.isActive || $0.key == sessionKey }, now: time.date, isInProject: true)
+                    } header: {
+                        ProjectHeader(group: group, isOpen: isOpen) { self.isOpen[group.key] = !isOpen }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.appGrouped)
+        .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: selected.computer) }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
+        .navigationTitle("sessions")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                HStack(spacing: 6) {
+                    Circle().fill(computer.status == .online ? Color.appOk : .appMuted).frame(width: 8, height: 8)
+                    Text(computer.name.isEmpty ? selected.addresses.first ?? "" : computer.name).font(.footnote).foregroundStyle(Color.appMuted).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            ToolbarItem(placement: .topBarTrailing) { Button("settings", systemImage: "gearshape", action: onSettings) }
+        }
+    }
+
+    private func rows(_ sessions: [LocalSession], now: Date, isInProject: Bool) -> some View {
+        ForEach(sessions) { local in
+            SessionRow(local: local, now: now, isInProject: isInProject)
+                .listRowBackground(local.key == sessionKey ? Color.appSelected : .appSurface)
+        }
+    }
+}
+
+private struct ProjectHeader: View {
+    let group: ProjectGroup
+    let isOpen: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.appMuted).rotationEffect(.degrees(isOpen ? 90 : 0))
+                Text(group.name).font(.headline).foregroundStyle(Color.appText).lineLimit(1)
+                Text(String(group.sessions.count)).font(.footnote).foregroundStyle(Color.appMuted)
+                Spacer()
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .textCase(nil)
+    }
+}
+
+private struct SessionRow: View {
+    let local: LocalSession
+    let now: Date
+    let isInProject: Bool
+
+    var body: some View {
+        let session = local.session
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text(session.title).foregroundStyle(Color.appText).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(describe(local, now: now)).font(.footnote.weight(session.state == .asking ? .bold : .regular)).foregroundStyle(stateColor).layoutPriority(1)
+            }
+            HStack(spacing: 8) {
+                Text(place(of: session, isInProject: isInProject)).font(.footnote).foregroundStyle(Color.appMuted).lineLimit(1)
+                if session.fullAuto { Image(systemName: "exclamationmark.shield").font(.caption).foregroundStyle(Color.appWarning).accessibilityLabel("full_auto") }
+                if session.muted { Image(systemName: "bell.slash").font(.caption).foregroundStyle(Color.appMuted).accessibilityLabel("muted") }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var stateColor: Color {
+        switch local.session.state {
+        case .asking: .appWarning
+        case .failed: .appDanger
+        case .running: .appAccent
+        case .done: .appOk
+        case .preparing, .idle: .appMuted
+        }
+    }
+}

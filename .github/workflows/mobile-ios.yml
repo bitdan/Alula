@@ -51,7 +51,7 @@ jobs:
           brew install xcodegen
           xcodegen generate
           xcodebuild build -project Alula.xcodeproj -scheme Alula -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO -quiet
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData -quiet
 
       # 中英文、深浅色各一次，没有 Mac 时也能看到样子。
       - name: Screenshots
