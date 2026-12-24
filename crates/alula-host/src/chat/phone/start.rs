@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use alula_agent::chat::{Backend, Capability, ModelInfo};
 use alula_remote as remote;
+use winc_i18n::t;
 
 use super::super::options::{OptionKind, effort_label};
 use super::super::{Session, acp, saved, wording};
@@ -75,9 +76,17 @@ pub(crate) fn start_options(
         let mut session = base.fresh();
         session.backend = backend;
         session.load_cached_models();
+        let missing = missing(backend);
         remote::Agent {
             id: backend.key().to_owned(),
-            missing: missing(backend),
+            missing,
+            help: missing.then(|| {
+                t!(
+                    "agent-phone-missing",
+                    computer = crate::phone::address::computer_name(),
+                    agent = backend.name()
+                )
+            }),
             options: session.phone_options(),
             modes: session.phone_modes(),
             mode: session.phone_mode(),

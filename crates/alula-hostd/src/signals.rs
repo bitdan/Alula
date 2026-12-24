@@ -18,6 +18,11 @@ pub fn is_root() -> bool {
     imp::is_root()
 }
 
+/// 当前用户的编号；Windows 上没有，是 0。
+pub fn user() -> u32 {
+    imp::user()
+}
+
 #[cfg(unix)]
 mod imp {
     use std::io::{self, Read};
@@ -74,8 +79,12 @@ mod imp {
     }
 
     pub fn is_root() -> bool {
+        user() == 0
+    }
+
+    pub fn user() -> u32 {
         // SAFETY: 没有参数，总是成功。
-        unsafe { libc::geteuid() == 0 }
+        unsafe { libc::geteuid() }
     }
 }
 
@@ -112,5 +121,9 @@ mod imp {
 
     pub fn is_root() -> bool {
         false
+    }
+
+    pub fn user() -> u32 {
+        0
     }
 }

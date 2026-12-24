@@ -231,6 +231,7 @@ fn read_start(json: &Json) -> StartOptions {
             .map(|agent| Agent {
                 id: owned(agent, "id"),
                 missing: flag(agent, "missing"),
+                help: maybe(agent, "help"),
                 options: read_options(agent),
                 modes: read_modes(agent),
                 mode: owned(agent, "mode"),

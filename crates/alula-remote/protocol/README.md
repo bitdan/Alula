@@ -239,7 +239,7 @@ App 收到不认识的权限时按 `read`。
 
 - `projects` 是电脑上开着的和以前用过的文件夹，最近用过的在前，最多 50 个。`agent` 是平时用的那家，各家的 `model`、
   `effort` 和 `mode` 也是平时用的。
-- `missing` 为真时电脑上没装这家 Agent，不能选。
+- `missing` 为真时电脑上没装这家 Agent，不能选。这时 `help` 是一句说明，写着要在哪台电脑上做什么，照原文显示；电脑版本旧时没有。
 - `worktree` 为真时，`session.start` 能选在新工作树里做。电脑版本旧时没有，这时 App 不能给出这个选项：旧版会忽略
   `worktree`，直接在 `project` 里开始。
 - `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。

@@ -1,4 +1,4 @@
-//! `pair`、`devices`、`revoke` 和运行中的服务怎么说话。
+//! `pair`、`devices`、`access`、`revoke`、`status` 和运行中的服务怎么说话。
 //!
 //! 服务在状态目录的 `host/` 里听一个 Unix 套接字。目录只有本人能进，所以连得上的就是同一个用户
 //! （或者 root）。命令发一行 JSON，服务回一行或几行；`pair` 连着就是还在配对，断开就是不配了。
@@ -10,10 +10,9 @@
 
 use std::path::Path;
 
-use alula_remote::Access;
 use winc_config::Json;
 
-use crate::cli::{Ask, access};
+use crate::cli::{Ask, access, access_name};
 
 /// 服务答复发起命令的一方，返回假时对方已经走了。
 pub type Answer = Box<dyn FnMut(&Json) -> bool + Send>;
@@ -30,14 +29,15 @@ fn write(ask: &Ask) -> Json {
     let text = |text: &str| Json::String(text.to_owned());
     match ask {
         Ask::Pair(access) => {
-            let access = match access {
-                Access::Read => "read",
-                Access::Operate => "operate",
-                Access::FullAuto => "full-auto",
-            };
-            Json::object([("do", text("pair")), ("access", text(access))])
+            Json::object([("do", text("pair")), ("access", text(access_name(*access)))])
         }
         Ask::Devices => Json::object([("do", text("devices"))]),
+        Ask::Status => Json::object([("do", text("status"))]),
+        Ask::Access(device, access) => Json::object([
+            ("do", text("access")),
+            ("device", text(device)),
+            ("access", text(access_name(*access))),
+        ]),
         Ask::Revoke(device) => Json::object([("do", text("revoke")), ("device", text(device))]),
     }
 }
@@ -48,6 +48,11 @@ fn read(line: &str) -> Option<Ask> {
     match part("do")? {
         "pair" => Some(Ask::Pair(access(part("access")?)?)),
         "devices" => Some(Ask::Devices),
+        "status" => Some(Ask::Status),
+        "access" => Some(Ask::Access(
+            part("device")?.to_owned(),
+            access(part("access")?)?,
+        )),
         "revoke" => Some(Ask::Revoke(part("device")?.to_owned())),
         _ => None,
     }
@@ -214,6 +219,8 @@ mod unix {
 
 #[cfg(test)]
 mod tests {
+    use alula_remote::Access;
+
     use super::*;
 
     #[test]
@@ -223,6 +230,8 @@ mod tests {
             Ask::Pair(Access::Operate),
             Ask::Pair(Access::FullAuto),
             Ask::Devices,
+            Ask::Status,
+            Ask::Access("手机".to_owned(), Access::Read),
             Ask::Revoke("客厅的「平板」\n".to_owned()),
         ] {
             assert_eq!(read(&write(&ask).compact()), Some(ask));

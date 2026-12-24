@@ -1,17 +1,19 @@
 //! `alula-host`：没有界面的后台服务，让手机操作这台机器上的 Agent。
 //!
 //! 会话、手机服务和安全规则都在核心 [`alula_host`] 里，这里只有主循环（[`service`]）、命令行
-//! （[`cli`]）、命令和服务之间的通道（[`control`]）、退出的信号（[`signals`]）和准备命令的批准记录
-//! （[`setup`]）。不加载字体，不连显示服务。
+//! （[`cli`]）、命令和服务之间的通道（[`control`]）、退出的信号（[`signals`]）、准备命令的批准记录
+//! （[`setup`]）、装成系统服务（[`systemd`]）和各家 Agent 的检查（[`agents`]）。不加载字体，不连显示服务。
 
 // 测试只访问本机。
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
+mod agents;
 mod cli;
 mod control;
 mod service;
 mod setup;
 mod signals;
+mod systemd;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -49,6 +51,9 @@ fn main() -> ExitCode {
             Ok(())
         }
         Ok(Command::Run { port, loopback }) => run(port, loopback),
+        Ok(Command::Install) => systemd::install(),
+        Ok(Command::Uninstall) => systemd::uninstall(),
+        Ok(Command::Status) => status(),
         Ok(Command::Ask(ask)) => tell(&ask),
         Err(what) => {
             if !what.is_empty() {
@@ -98,9 +103,7 @@ fn create(dir: &Path) -> std::io::Result<()> {
 // ---- 服务 ----
 
 fn run(port: Option<u16>, loopback: bool) -> Result<(), String> {
-    if signals::is_root() {
-        log(t!("host-as-root"));
-    }
+    systemd::warn_root();
     let (file, dir) = state()?;
     let shown = dir.display().to_string();
     // 占着目录直到退出，先于读取里面的任何东西。
@@ -156,6 +159,17 @@ fn run(port: Option<u16>, loopback: bool) -> Result<(), String> {
 
 // ---- 交给运行中的服务 ----
 
+/// 服务装没装、在不在运行，各家 Agent 能不能用。
+fn status() -> Result<(), String> {
+    systemd::status();
+    if let Err(why) = tell(&Ask::Status) {
+        print(&why);
+    }
+    print("");
+    agents::status(&Config::load().0);
+    Ok(())
+}
+
 fn tell(ask: &Ask) -> Result<(), String> {
     let mut failed = None;
     let reached = control::ask(&state()?.1, ask, |answer| match show(answer) {
@@ -194,6 +208,24 @@ fn show(answer: &Json) -> Result<(), String> {
     }
     if let Some(name) = part("paired") {
         print(&t!("host-paired", name = name));
+    }
+    if let Some(version) = part("version") {
+        let number = |key: &str| (answer.get(key).and_then(Json::as_number)).unwrap_or_default();
+        print(&t!(
+            "host-status-running",
+            version = version,
+            port = number("port").to_string(),
+            paired = number("paired").to_string(),
+            online = number("online").to_string()
+        ));
+        let mine = winc_version::product::BUILD_VERSION;
+        if version != mine {
+            let command = systemd::RESTART;
+            print(&t!("host-status-old", version = mine, command = command));
+        }
+    }
+    if let (Some(name), Some(access)) = (part("changed"), part("access")) {
+        print(&t!("host-access-changed", name = name, access = access));
     }
     if let Some(name) = part("revoked") {
         print(&t!("host-revoked", name = name));

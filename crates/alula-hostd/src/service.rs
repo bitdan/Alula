@@ -207,6 +207,24 @@ impl Service {
                 Ok(name) => Json::object([("revoked", Json::String(name))]),
                 Err(why) => error(&why),
             },
+            Ask::Access(name, access) => match self.change_access(&name, access) {
+                Ok(name) => Json::object([
+                    ("changed", Json::String(name)),
+                    ("access", Json::String(access_text(access).to_owned())),
+                ]),
+                Err(why) => error(&why),
+            },
+            Ask::Status => {
+                let phone = &self.core.hub.phone;
+                let port = phone.server.as_ref().map_or(0, |server| server.port());
+                let version = winc_version::product::BUILD_VERSION;
+                Json::object([
+                    ("version", Json::String(version.to_owned())),
+                    ("port", Json::Number(port.into())),
+                    ("paired", Json::Number(phone.devices.len() as f64)),
+                    ("online", Json::Number(phone.online() as f64)),
+                ])
+            }
         };
         answer(&reply);
     }
@@ -281,6 +299,26 @@ impl Service {
         }
         // 连同链接一起丢掉。
         self.core.hub.phone.pairing = Pairing::Idle;
+    }
+
+    /// 把名字或编号是 `given` 的设备的权限改成 `access`，马上生效，返回它的名字。
+    fn change_access(&mut self, given: &str, access: Access) -> Result<String, String> {
+        let device = find(&self.core.hub.phone.devices, given)?;
+        let (id, name) = (device.id.clone(), device.name.clone());
+        self.host().phone_action(PhoneAction::Access(id, access));
+        let told: Vec<String> = (std::mem::take(&mut self.core.told).into_iter())
+            .map(|(_, text)| text)
+            .collect();
+        if !told.is_empty() {
+            return Err(told.join("\n"));
+        }
+        let access = access_text(access);
+        log(&t!(
+            "host-access-changed",
+            name = name.as_str(),
+            access = access
+        ));
+        Ok(name)
     }
 
     /// 撤销名字或编号是 `given` 的设备，返回它的名字。

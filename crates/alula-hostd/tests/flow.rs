@@ -37,6 +37,7 @@ impl Machine {
         let gate = machine.path("go");
         let script = format!(
             "#!/bin/sh\n\
+             [ \"$1\" = auth ] && exit 1\n\
              echo $$ >> '{pids}'\n\
              echo '{{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"m\",\"session_id\":\"s1\"}}'\n\
              echo '{{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{{\"command\":\"ls\"}}}}}}'\n\
@@ -87,11 +88,11 @@ impl Machine {
     }
 
     /// 启动服务，等到能用。
-    fn serve(&self) -> Running {
+    fn serve(&self, port: &str) -> Running {
         let log = (std::fs::OpenOptions::new().create(true).append(true))
             .open(self.path("log"))
             .unwrap();
-        let child = (self.command(&["run", "--loopback", "--port", "0"]))
+        let child = (self.command(&["run", "--loopback", "--port", port]))
             .stderr(log)
             .spawn()
             .unwrap();
@@ -142,7 +143,7 @@ impl Machine {
         Paired {
             phone,
             client,
-            hello,
+            port,
             secret,
         }
     }
@@ -157,7 +158,7 @@ impl Machine {
 struct Paired {
     phone: Phone,
     client: Client,
-    hello: Json,
+    port: u16,
     secret: String,
 }
 
@@ -223,7 +224,7 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
     let machine = Machine::new();
     let refused = machine.ask(&["devices"]);
     assert!(!refused.status.success(), "服务没有运行");
-    let mut service = machine.serve();
+    let mut service = machine.serve("0");
 
     // 同一份数据只许一个程序用，后来的说明原因并退出。
     let second = machine.ask(&["run", "--loopback", "--port", "0"]);
@@ -360,16 +361,48 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
     }
     assert!(!machine.ask(&["devices"]).status.success());
 
-    // 再启动：配过的设备和会话记录都还在。
-    let mut service = machine.serve();
-    assert!(machine.devices().contains("测试手机"));
-    let known = machine.pair("read").hello;
-    assert_eq!(list(&known, "sessions").len(), 1, "{known:?}");
+    // 再启动：配过的设备不用重新配对，旧会话能接着问。
+    let mut service = machine.serve(&last.port.to_string());
+    let state = machine.ask(&["status"]);
+    let state = String::from_utf8(state.stdout).unwrap();
+    assert!(state.contains(&format!("port {}", last.port)), "{state}");
+    assert!(
+        state.contains("Claude: installed but not signed in"),
+        "{state}"
+    );
+    assert!(state.contains("auth login"), "{state}");
+    assert_eq!(machine.agents().len(), 2, "只检查，不启动");
+    let mut client = last.phone.dial();
+    let known = client.hello();
+    let sessions = list(&known, "sessions");
+    assert_eq!(sessions.len(), 1, "{known:?}");
+    let old = text(&sessions[0], "id").to_owned();
+    let more = format!(r#"{{"session":"{old}","text":"接着问","when":"queue"}}"#);
+    assert_eq!(client.err("message.send", &more), "forbidden");
+
+    // 改权限马上生效，不用重连。
+    let access = |to: &str| machine.ask(&["access", "测试手机", to]).status.success();
+    assert!(access("operate"));
+    client.ok("message.send", &more);
+    let since = Instant::now();
+    while machine.agents().len() < 3 {
+        assert!(since.elapsed() < PATIENCE, "没有接着问：{}", machine.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(access("read"));
+    assert_eq!(client.err("message.send", &more), "forbidden");
     assert!(service.terminate().success());
 
     let log = machine.log();
     assert!(log.contains("Connected to"), "{log}");
-    for hidden in [QUESTION, "the answer", "://", &secret, &last.secret] {
+    for hidden in [
+        QUESTION,
+        "接着问",
+        "the answer",
+        "://",
+        &secret,
+        &last.secret,
+    ] {
         assert!(!log.contains(hidden), "日志里不该有：{hidden}");
     }
 }

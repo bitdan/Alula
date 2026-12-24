@@ -21,7 +21,7 @@ impl<S: Shell> Host<'_, S> {
         let settings = self.0.lend().settings;
         let missing = |backend: alula_agent::chat::Backend| {
             let custom = settings.program(backend);
-            alula_agent::launch::resolve(backend.program(), custom.as_deref()).is_err()
+            crate::agent_command(backend, custom.as_deref()).is_none()
         };
         Reply::StartOptions(start_options(folders, missing))
     }

@@ -353,6 +353,31 @@ impl Session {
             .any(|e| e.kind == EntryKind::Error && e.text.contains(error))
     }
 
+    /// 版本是 `revision` 的那一段说的是没装或没登录时，手机上另外说明要在这台电脑上做什么：卡片只有电脑上有。
+    pub(crate) fn phone_advice(&self, revision: u64) -> Option<String> {
+        let fault = self.faults.shown.as_ref()?;
+        // Antigravity 要登录的那句话里已经说了怎么做。
+        if fault.entry != Some(revision) || self.login_required {
+            return None;
+        }
+        let computer = crate::phone::address::computer_name();
+        let agent = self.backend.name();
+        match fault.cause? {
+            Cause::NotInstalled => Some(t!(
+                "agent-phone-missing",
+                computer = computer,
+                agent = agent
+            )),
+            Cause::SignIn => Some(t!(
+                "agent-phone-sign-in",
+                computer = computer,
+                agent = agent,
+                command = super::acp::login_command(self.backend, None)
+            )),
+            _ => None,
+        }
+    }
+
     /// 卡片的标题和怎么处理。
     pub fn fault_text(&self, fault: &Fault) -> (String, String) {
         let agent = self.backend.name();
