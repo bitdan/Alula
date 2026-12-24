@@ -1,12 +1,13 @@
 //! 窗口这一侧：换目录时换会话、关窗口时停放、退出前的确认。
 
+use crate::app::agent::chat::Session;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use winc_i18n::t;
 
-use super::{AgentHub, Session};
+use super::AgentHub;
 use crate::app::agent::{AgentEvent, chat, phone, tasks, tray};
 use crate::app::{App, CloseRequest, UserEvent};
 
@@ -38,7 +39,7 @@ impl DerefMut for DeskHub {
 
 /// 窗口上一次按哪个目录选的会话。
 #[derive(Debug, Default)]
-pub(in crate::app::agent) struct Place {
+pub(crate) struct Place {
     /// 选过了；窗口刚建好、关掉以后为假。
     chosen: bool,
     root: Option<PathBuf>,

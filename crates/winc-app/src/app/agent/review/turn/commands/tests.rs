@@ -1,18 +1,22 @@
 //! 在临时目录里走完一轮：开始、像命令那样直接改磁盘、结束，看改动记成什么样、能不能丢弃。
 
-use std::fs;
-use std::process::Command;
-use std::time::Duration;
-
-use alula_agent::chat::FileChange;
-
 use super::*;
 use crate::app::App;
 use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::ChatHit;
+use crate::app::agent::chat::Session;
 use crate::app::agent::hub::tests::opened;
 use crate::app::snapshot::shoot_if_asked;
+use alula_agent::chat::Event;
+use alula_agent::chat::FileChange;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+use std::time::Instant;
 use winc_core::Lines;
+use winc_editor::git::Git;
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -414,13 +418,6 @@ fn a_folder_outside_git_works_when_it_is_small() {
         listed(&app),
         [("a.txt".into(), 1, 1), ("b.txt".into(), 1, 0)]
     );
-}
-
-#[test]
-fn renames_pair_by_content() {
-    assert!(renamed("a\nb\nc\nd\n", "a\nb\nC\nd\n"));
-    assert!(!renamed("a\nb\nc\nd\n", "x\ny\nz\nd\n"));
-    assert!(!renamed("", ""));
 }
 
 /// 真实的 Agent 用命令改文件，走完整的界面代码，设了 `WINC_SNAPSHOT_DIR` 时留截图。

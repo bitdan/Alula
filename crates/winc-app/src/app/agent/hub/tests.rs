@@ -1,7 +1,5 @@
 //! 会话在窗口和进程之间交接。进程那几条用一个假的 `claude`：按固定的时刻送出两轮回答。
 
-use std::path::PathBuf;
-
 use super::*;
 use crate::app::agent::chat::EntryKind;
 use crate::app::snapshot::blank_app;
@@ -10,48 +8,10 @@ use crate::winc::Winc;
 use alula_agent::chat::{
     Approval, ApprovalKind, Backend, Chat, Decision, Event, Remember, Settings,
 };
+use std::path::Path;
+use std::time::{Duration, Instant};
 
-/// 在目录 `dir` 里放一个假的 `claude`：启动约 1 秒后答「one」，再过约 2 秒答「two」，然后一直不退出。
-pub(in crate::app::agent) fn fake_claude(dir: &Path) -> PathBuf {
-    let text = |text: &str| {
-        format!(
-            r#"{{"type":"stream_event","event":{{"type":"content_block_start","content_block":{{"type":"text"}}}}}}
-{{"type":"stream_event","event":{{"type":"content_block_delta","delta":{{"type":"text_delta","text":"{text}"}}}}}}
-{{"type":"stream_event","event":{{"type":"content_block_stop"}}}}
-{{"type":"result","subtype":"success","is_error":false}}"#
-        )
-    };
-    let echo = |lines: String| -> String {
-        let line = |l: &str| match cfg!(windows) {
-            true => format!("echo {l}\r\n"),
-            false => format!("echo '{l}'\n"),
-        };
-        lines.lines().map(line).collect()
-    };
-    let wait = |seconds: u32| match cfg!(windows) {
-        true => format!("ping -n {} 127.0.0.1 >nul\r\n", seconds + 1),
-        false => format!("sleep {seconds}\n"),
-    };
-    let head = match cfg!(windows) {
-        true => "@echo off\r\n",
-        false => "#!/bin/sh\n",
-    };
-    let script = [
-        head.to_owned(),
-        wait(1),
-        echo(text("one")),
-        wait(2),
-        echo(text("two")),
-        wait(60),
-    ];
-    let file = dir.join(if cfg!(windows) {
-        "claude.cmd"
-    } else {
-        "claude"
-    });
-    winc_backend::testing::write_script(&file, &script.concat());
-    file
-}
+pub(in crate::app::agent) use alula_host::hub::test_support::{fake_claude, says};
 
 /// 让窗口的会话接上假的 `claude`，排好两条消息，第一条已经发出。
 pub(in crate::app::agent) fn start_two_turns(app: &mut App, dir: &Path) {
@@ -71,13 +31,6 @@ pub(in crate::app::agent) fn opened(dir: &Path) -> App {
     let mut app = blank_app(false);
     app.open_folder_now(dir);
     app
-}
-
-pub(in crate::app::agent) fn says(session: &Session) -> Vec<(EntryKind, String)> {
-    (session.entries.iter())
-        .filter(|e| matches!(e.kind, EntryKind::User | EntryKind::Agent))
-        .map(|e| (e.kind, e.text.clone()))
-        .collect()
 }
 
 #[test]
@@ -228,21 +181,4 @@ fn quitting_counts_every_unfinished_agent_and_asks_only_once() {
     winc.app(b).closing.confirming = Some(CloseRequest::Quit);
     winc.app(b).agent_quit_confirmed(true);
     assert!(winc.app(b).closing.quit_requested);
-}
-
-#[test]
-fn a_parked_session_speaks_up_when_it_needs_the_user() {
-    let mut hub = AgentHub::default();
-    let mut session = Session::default();
-    session.dir = PathBuf::from("F:/no-such/app");
-    let id = session.id;
-    hub.park(Session::default());
-    assert!(hub.parked.is_empty(), "空白的不留");
-    session.apply(Event::TurnStarted);
-    hub.park(session);
-    assert_eq!(hub.poll(id), Some(None), "没有新情况");
-    assert_eq!(hub.poll(u64::MAX), None, "不在这里");
-    assert_eq!(hub.active(), 1);
-    assert!(hub.take(Path::new("F:/no-such/other")).is_none());
-    assert_eq!(hub.take(Path::new("F:/no-such/app")).unwrap().id, id);
 }

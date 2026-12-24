@@ -80,22 +80,16 @@ impl TaskCommand {
     }
 }
 
-impl TaskRow {
-    /// 工作树任务用哪一项比较、和什么比；没有可比的为 `None`。
-    fn comparison(&self) -> (TaskCommand, Option<&str>) {
-        let base = self.base.as_deref();
-        if self
-            .worker
-            .as_ref()
-            .is_some_and(|w| w.tree_root().is_some())
-        {
-            // 老记录没有存基准。
-            let base = base.filter(|b| winc_editor::git::is_commit_hash(b));
-            (TaskCommand::CompareSnapshot, base)
-        } else {
-            // 从分离的提交建的没有可比的分支。
-            (TaskCommand::Compare, base.filter(|b| *b != "HEAD"))
-        }
+/// 工作树任务用哪一项比较、和什么比；没有可比的为 `None`。
+fn comparison(row: &TaskRow) -> (TaskCommand, Option<&str>) {
+    let base = row.base.as_deref();
+    if (row.worker.as_ref()).is_some_and(|w| w.tree_root().is_some()) {
+        // 老记录没有存基准。
+        let base = base.filter(|b| winc_editor::git::is_commit_hash(b));
+        (TaskCommand::CompareSnapshot, base)
+    } else {
+        // 从分离的提交建的没有可比的分支。
+        (TaskCommand::Compare, base.filter(|b| *b != "HEAD"))
     }
 }
 
@@ -175,7 +169,7 @@ impl App {
             menu.extend(integration_menu(w, row.integration_idle));
         }
         if row.branch.is_some() {
-            let (command, base) = row.comparison();
+            let (command, base) = comparison(&row);
             let made = row.state != TaskState::Preparing;
             menu.push(item(command, base.is_some() && made));
         }
@@ -267,7 +261,7 @@ impl App {
             }
             TaskCommand::Rename => self.ask_rename_task(id),
             TaskCommand::Compare | TaskCommand::CompareSnapshot => {
-                if let (now, Some(base)) = row.comparison()
+                if let (now, Some(base)) = comparison(&row)
                     && now == command
                 {
                     let snapshot = now == TaskCommand::CompareSnapshot;

@@ -1,12 +1,11 @@
-use alula_agent::chat::{Backend, Event, Input, Past};
-
-use super::*;
 use crate::app::App;
 use crate::app::agent::chat::records::SessionCommand;
 use crate::app::agent::chat::saved;
 use crate::app::agent::hub::tests::opened;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;
+use alula_agent::chat::{Backend, Event, Input, Past};
+use winc_i18n::t;
 
 /// 续上的 Codex 会话：两轮有编号，第一轮途中追加过一句；最早的一轮没有编号。
 fn setup() -> (tempfile::TempDir, App) {
@@ -93,26 +92,6 @@ fn only_questions_that_started_a_turn_offer_to_go_back() {
     app.agent.chat.backend = Backend::Claude;
     assert!(offered(&app, "改登录").is_empty());
     saved::use_file_for_test(None);
-}
-
-#[test]
-fn a_sent_question_gets_the_id_of_its_turn() {
-    let mut chat = Session {
-        backend: Backend::Codex,
-        session: Some("one".into()),
-        ..Session::default()
-    };
-    chat.queue_for_test("第一问");
-    chat.flow.deliver();
-    assert!(chat.send_next(|_, _, _| true));
-    // 编号回来以前又追加了一句。
-    chat.push(EntryKind::User, "追加");
-    chat.apply(Event::TurnId("a".into()));
-    let turns: Vec<_> = chat.entries.iter().map(|e| e.turn.as_deref()).collect();
-    assert_eq!(turns, [Some("a"), None]);
-    // 不是提问开始的一轮没有地方记。
-    chat.apply(Event::TurnId("b".into()));
-    assert_eq!(chat.turn_entry("b"), None);
 }
 
 #[test]

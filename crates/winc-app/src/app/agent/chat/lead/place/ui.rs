@@ -1,7 +1,7 @@
 //! 派活时借用窗口的部分。
 
-use super::Session;
 use crate::app::App;
+use crate::app::agent::chat::Session;
 use crate::app::agent::{AgentSettings, Waker};
 
 impl App {
@@ -10,7 +10,7 @@ impl App {
         &self,
         s: &Session,
         settings: &AgentSettings,
-    ) -> Result<super::Plan, String> {
+    ) -> Result<alula_host::chat::lead::place::Plan, String> {
         s.tree_plan(settings, self)
     }
 

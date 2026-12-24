@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use super::{AgentSettings, Waker};
 use crate::app::App;
 use crate::app::agent::tasks::WindowId;
+use crate::winc::WindowProxy;
 
 // 两边各写了一份，不能不一样。
 const _: () = assert!(super::PHONE_PORT == alula_remote::DEFAULT_PORT);
@@ -29,6 +30,6 @@ impl App {
 
     /// 本窗口的会话叫醒主线程的办法；没有事件循环（测试中）时为 `None`。
     pub(in crate::app::agent) fn agent_waker(&self) -> Option<Waker> {
-        self.link.proxy.clone().map(Into::into)
+        self.link.proxy.clone().map(WindowProxy::agent_waker)
     }
 }

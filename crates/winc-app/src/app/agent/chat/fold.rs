@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn token_counts_are_short() {
-        use super::super::footer::token_count;
+        use alula_host::chat::footer::token_count;
         assert_eq!(token_count(950), "950");
         assert_eq!(token_count(1_234), "1.2k");
         assert_eq!(token_count(182_431), "182k");

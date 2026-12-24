@@ -1,8 +1,9 @@
 //! 丢弃改动只撤销 Agent 自己的一串连续写入。
 
-use super::*;
 use crate::app::App;
+use alula_agent::chat::FileChange;
 use std::fs;
+use std::path::Path;
 
 fn change(path: &Path, kind: &str, original: Option<&str>, diff: &str) -> FileChange {
     FileChange {

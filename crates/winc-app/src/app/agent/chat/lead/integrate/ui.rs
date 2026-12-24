@@ -4,16 +4,17 @@ use std::path::Path;
 
 use winc_i18n::t;
 
-use super::super::{AgentIntegrateTarget, Consent, Session, Worker};
+use super::super::{AgentIntegrateTarget, Consent, Worker};
 use super::{Windows, names};
 use crate::app::agent::AgentEvent;
+use crate::app::agent::chat::Session;
 use crate::app::agent::hub::Integration;
 use crate::app::agent::tasks::TaskCommand;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::{AlertButton, App, NoticeKind, UserEvent};
 
 /// 执行者 `worker` 的右键菜单里的「并入」或「重试清理」；`idle` 是会话没在做别的。
-pub(in crate::app::agent) fn integration_menu(worker: &Worker, idle: bool) -> Option<MenuEntry> {
+pub(crate) fn integration_menu(worker: &Worker, idle: bool) -> Option<MenuEntry> {
     let (cmd, ready) = if worker.cleanup.is_some() {
         (TaskCommand::Cleanup, true)
     } else {

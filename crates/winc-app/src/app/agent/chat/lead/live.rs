@@ -3,6 +3,8 @@
 use super::super::Effect;
 use super::*;
 use crate::app::App;
+use crate::app::agent::chat::{Restore, Session, saved};
+use alula_agent::chat::{ApprovalKind, Backend, Decision, Input};
 use alula_agent::chat::{Event, Settings};
 use std::time::{Duration, Instant};
 

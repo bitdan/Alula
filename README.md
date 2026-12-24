@@ -133,6 +133,7 @@ The crates from upstream keep their `winc-*` names to make merging easier; `alul
 | Location | Contents |
 | --- | --- |
 | `crates/alula-agent` | Communication with Claude Code, Codex and Antigravity, and converting sessions between them |
+| `crates/alula-host` | The agent core: sessions, approvals, records and worktree tasks, without any UI |
 | `crates/winc-app/src/app/agent` | The chat panel, the sessions view and worktree tasks |
 | `mobile` | The app for Android phones and iPad, see [mobile/README.md](mobile/README.md) (in Chinese) |
 | `crates/winc-version/src/product.rs` | The product name, command name and links |

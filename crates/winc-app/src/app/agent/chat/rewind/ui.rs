@@ -1,9 +1,10 @@
 //! 提问的右键菜单、回退前的确认，和把提问放回输入框。
 
+use crate::app::agent::chat::EntryKind;
 use alula_agent::chat::Capability;
 use winc_i18n::t;
 
-use super::{Before, EntryKind, put_back};
+use super::{Before, put_back};
 use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::records::SessionCommand;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};

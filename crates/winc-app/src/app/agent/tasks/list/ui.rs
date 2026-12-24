@@ -1,5 +1,7 @@
 //! 按窗口现在的情况排出「会话」视图的各行。
 
+use crate::app::agent::chat::Record;
+use crate::app::agent::tasks::TaskState;
 use std::path::Path;
 
 use alula_agent::chat::Backend;

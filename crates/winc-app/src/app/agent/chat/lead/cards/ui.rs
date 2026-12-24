@@ -3,10 +3,10 @@
 use alula_agent::chat::Backend;
 use winc_i18n::t;
 
-use super::super::Worker;
-use super::{Progress, Session, WorkCard};
+use super::super::{Progress, Worker};
+use super::WorkCard;
 use crate::app::App;
-use crate::app::agent::chat::ChatHit;
+use crate::app::agent::chat::{ChatHit, Session};
 
 /// 会话 `chat` 的顶栏显示指挥标记或返回按钮。
 pub(crate) fn lead_badge(chat: &Session) -> Option<ChatHit> {

@@ -3,10 +3,13 @@
 use super::*;
 use crate::app::agent::chat::EntryKind;
 use crate::app::agent::chat::records::{SessionCommand, SessionTarget};
+use crate::app::agent::chat::saved;
 use crate::app::agent::hub::tests::opened;
 use crate::app::input::context_menu::MenuCommand;
 use crate::winc::{Winc, WindowKey};
+use alula_agent::chat::Backend;
 use alula_agent::chat::Event;
+use alula_agent::sessions::Change;
 
 /// 一段问过问题、停下了的会话 `one`。
 fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {

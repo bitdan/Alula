@@ -12,7 +12,7 @@ use crate::app::{App, AuxTab, Focus};
 
 /// 本窗口的追问会话。
 #[derive(Debug, Default)]
-pub(in crate::app::agent::review) struct SideLink {
+pub(crate) struct SideLink {
     /// 追问会话的编号；还没问过时为 `None`。
     id: Option<u64>,
     /// 换成显示追问时，原来看着的会话。

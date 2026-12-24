@@ -1,5 +1,7 @@
 //! 「会话」视图在一个窗口里的显示状态和操作。
 
+use crate::app::agent::chat::remote::Op;
+use crate::app::agent::hub::NoticeKind;
 use std::path::Path;
 use std::time::Instant;
 
@@ -7,8 +9,7 @@ use alula_agent::chat::Decision;
 use winc_i18n::t;
 
 use super::{
-    Line, LineKey, NoticeKind, Op, Page, TaskAction, TaskRow, TaskState, TermRow, elapsed_deadline,
-    remove,
+    Line, LineKey, Page, TaskAction, TaskRow, TaskState, TermRow, elapsed_deadline, remove,
 };
 use crate::app::agent::{AgentFocus, AgentHover, AgentNotice, chat};
 use crate::app::{App, Focus, Hover, NoticeAction};

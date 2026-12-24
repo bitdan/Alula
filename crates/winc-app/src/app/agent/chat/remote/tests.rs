@@ -1,16 +1,20 @@
 //! 每条都对窗口里的和停放着的会话各做一遍。进程是假的 `claude`：一启动就送出几行，然后不退出。
 
-use std::path::Path;
-use std::time::{Duration, Instant};
-
-use alula_agent::chat::{ApprovalKind, Backend, Chat, Event, Past};
-
 use super::super::{Attachment, EntryKind, saved};
 use super::*;
 use crate::app::App;
+use crate::app::agent::chat::Session;
+use crate::app::agent::chat::question::Reply;
 use crate::app::agent::hub::tests::{opened, says};
+use crate::app::agent::{AgentSettings, Waker};
 use crate::app::snapshot::blank_app;
 use crate::winc::{Winc, WindowKey};
+use alula_agent::chat::{ApprovalKind, Backend, Chat, Event, Past};
+use alula_agent::chat::{Decision, Settings};
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use winc_config::Json;
 
 /// 要运行命令的审批。
 fn command(id: &str) -> String {
@@ -543,29 +547,6 @@ fn releasing_starts_the_agent_and_waits_until_it_can_send() {
         });
         assert!(sent && stage.look(|s| s.flow.waiting.is_empty()));
     }
-}
-
-#[test]
-fn a_session_without_a_process_resumes_its_own_record() {
-    let dir = tempfile::tempdir().unwrap();
-    let launcher = launcher(fake(dir.path(), &[]));
-    let mut session = Session {
-        dir: dir.path().to_path_buf(),
-        restore: Restore::Id("picked".into()),
-        ..Session::default()
-    };
-    let send = |text: &str| Op::Send(Message::plain(text));
-    assert_eq!(session.run_by_id(send("问"), &launcher), Ok(Done::Sent));
-    assert_eq!(session.flow.resume.as_deref(), Some("picked"));
-    assert_eq!(session.restore, Restore::Nothing);
-    assert!(!session.flow.auto_resume, "续不上时不能另起一段");
-    session.release();
-
-    // 进程闲够久结束以后再发，续的还是同一段。
-    session.session = Some("moved".into());
-    assert_eq!(session.run_by_id(send("再问"), &launcher), Ok(Done::Sent));
-    assert_eq!(session.flow.resume.as_deref(), Some("moved"));
-    session.release();
 }
 
 #[test]

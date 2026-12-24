@@ -19,9 +19,10 @@ use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction, WindowId};
 use crate::app::agent::{AgentEvent, AgentSettings, Waker};
 use crate::app::{App, UserEvent};
 
-impl From<WindowProxy> for Waker {
-    fn from(proxy: WindowProxy) -> Self {
-        let proxy = std::sync::Mutex::new(proxy);
+impl WindowProxy {
+    /// 会话有事件时用它叫醒主线程。
+    pub(crate) fn agent_waker(self) -> Waker {
+        let proxy = std::sync::Mutex::new(self);
         Waker::new(move |id| {
             if let Ok(proxy) = proxy.lock() {
                 let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Session(id)));
@@ -81,7 +82,7 @@ impl Winc {
     pub(super) fn agent_waker(&self) -> Option<Waker> {
         let inner = self.proxy.clone()?;
         let to = Recipient::Active;
-        Some(WindowProxy { to, inner }.into())
+        Some(WindowProxy { to, inner }.agent_waker())
     }
 
     /// 启动停放着的会话用的；`denied` 是现在不许启动的原因。

@@ -1,9 +1,17 @@
 use super::*;
+use crate::app::agent::chat::{EntryKind, Session};
+#[cfg(windows)]
+use alula_agent::chat::Input;
+use alula_agent::chat::{Choice, FULL_AUTO, SessionOptions, Settings};
+use winc_i18n::t;
+
 #[cfg(windows)]
 use crate::app::App;
+
 use crate::app::agent::chat::{ChatHit, MenuKind, handoff::MoreAction};
 use crate::app::snapshot::{blank_app, shoot_if_asked};
-use alula_agent::chat::{Approval, ApprovalKind, Backend, Decision, Event, Remember};
+use alula_agent::chat::{Backend, Event};
+#[cfg(windows)]
 use winc_config::Json;
 
 #[test]
@@ -110,32 +118,6 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
     assert_eq!(chat.fresh().settings(), Settings::default());
     chat.stop();
     assert!(!chat.offers_commands());
-}
-
-#[test]
-fn cancel_clears_the_card_without_marking_the_turn_as_failed() {
-    let mut chat = Session {
-        backend: Backend::Antigravity,
-        ..Session::default()
-    };
-    chat.apply(Event::TurnStarted);
-    chat.apply(Event::Approval(Approval {
-        id: Json::Number(1.0),
-        what: ApprovalKind::Tool {
-            name: "edit".into(),
-            detail: String::new(),
-        },
-        remember: Remember::No,
-        decisions: vec![Decision::Deny],
-    }));
-    chat.clear_turn_requests();
-    assert!(chat.approvals.is_empty());
-    chat.apply(Event::TurnDone {
-        status: "interrupted".into(),
-        error: None,
-    });
-    assert_eq!(chat.entries.last().unwrap().text, t!("agent-acp-stopped"));
-    assert_eq!(chat.unseen, None);
 }
 
 #[cfg(windows)]
