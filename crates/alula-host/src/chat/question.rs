@@ -40,7 +40,7 @@ impl Asking {
 
 impl Session {
     /// 卡片已变，上一帧的点击不能落在后面的另一个请求上（见 `App::agent_chat_hit`）。
-    pub(super) fn cards_changed(&mut self) {
+    pub(crate) fn cards_changed(&mut self) {
         self.cards += 1;
     }
 

@@ -646,6 +646,90 @@ describe('starting and changing sessions', () => {
     expect(await settled(computer.startSession(outside))).toEqual({ result: 'not_possible' });
   });
 
+  const setup = { command: 'npm ci', folder: '.', repo: 'F:/project/Winc', env: ['CI=1'] };
+
+  /** A new session that asks whether to run the setup command, and is open. */
+  async function askedForSetup() {
+    const app = await connected();
+    fake.setup = setup;
+    const chat = { project: 'F:\\project\\Winc', agent: 'claude', text: '修登录超时', worktree: true as const };
+    const start = async () => {
+      const started = await settled(app.computer.startSession(chat), 2000);
+      if (started?.result !== 'ok') throw new Error(started?.result);
+      return started.key;
+    };
+    const key = await start();
+    void app.computer.openSession(key);
+    await pass();
+    const session = () => app.state().sessions.find((candidate) => candidate.key === key);
+    const card = () => session()?.cards[0];
+    const answer = (decision: 'allow' | 'deny') => app.computer.answerCard(key, card()?.id ?? '', { decision });
+    const expectGone = () => {
+      expect(session()).toBeUndefined();
+      expect(app.state().conversations.has(key)).toBe(false);
+      app.computer.closeSession(key);
+      expect(app.state().conversations.has(key)).toBe(false);
+    };
+    return { ...app, start, key, asking: session, card, answer, expectGone };
+  }
+
+  it('asks before the setup command runs, and only once for the same one', async () => {
+    const { asking, card, answer, start, state } = await askedForSetup();
+    expect(asking()).toMatchObject({ state: 'asking', record: null, queue: [{ text: '修登录超时' }] });
+    expect(card()).toMatchObject({ kind: 'setup', ...setup, decisions: ['allow', 'deny'] });
+    expect(await settled(answer('allow'))).toBe('ok');
+    expect(asking()).toMatchObject({ state: 'preparing', cards: [] });
+    fake.finishWorktree();
+    await pass();
+    expect(asking()).toMatchObject({ state: 'running', queue: [] });
+    const next = await start();
+    expect(state().sessions.find(({ key }) => key === next)).toMatchObject({ state: 'preparing', cards: [] });
+  });
+
+  it('forgets a session whose setup command was refused or stopped', async () => {
+    const refused = await askedForSetup();
+    expect(await settled(refused.answer('deny'))).toBe('ok');
+    refused.expectGone();
+  });
+
+  it('forgets a session that was stopped instead of answered', async () => {
+    const stopped = await askedForSetup();
+    expect(await settled(stopped.computer.stopTurn(stopped.key))).toBe('ok');
+    stopped.expectGone();
+  });
+
+  it('does not call it an error when the connection broke while refusing', async () => {
+    const { answer, expectGone } = await askedForSetup();
+    fake.loseAnswerTo.add('card.answer');
+    expect(await settled(answer('deny'), 2000)).toBe('ok');
+    expectGone();
+  });
+
+  it('asks again when the setup command changed meanwhile', async () => {
+    const { answer, card, state, asking } = await askedForSetup();
+    const old = card()?.id;
+    fake.setup = { ...setup, env: ['CI=2'] };
+    expect(await settled(answer('allow'))).toBe('ok');
+    expect(card()).toMatchObject({ kind: 'setup', env: ['CI=2'] });
+    expect(card()?.id).not.toBe(old);
+    expect(state().answeredCards.size).toBe(0);
+    expect(await settled(answer('allow'))).toBe('ok');
+    expect(asking()?.state).toBe('preparing');
+  });
+
+  it('does not send again what waited for a session that is gone', async () => {
+    const { computer, answer, key, state } = await askedForSetup();
+    fake.cutConnections();
+    computer.sendMessage(key, '还有');
+    fake.removeSession(state().sessions.find((session) => session.key === key)?.id ?? '');
+    await pass(2000);
+    expect(state().outbox).toMatchObject([{ state: 'failed', failure: 'session_gone' }]);
+    fake.cutConnections();
+    await pass(2000);
+    expect(fake.executed.some(({ op }) => op === 'message.send')).toBe(false);
+    expect(await settled(answer('allow'))).not.toBe('ok');
+  });
+
   it('says why a session was not started', async () => {
     const { computer } = await connected();
     const chat = { project: 'F:\\project\\Winc', agent: 'claude', text: 'x' };

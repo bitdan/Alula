@@ -2,7 +2,9 @@
 //! 临时的空配置连本机的假接口）；各家原始消息怎么变成这些事件，见 `alula_agent::failure` 的测试。
 
 use super::*;
+use crate::chat::phone::Talk;
 use alula_agent::chat::Past;
+use alula_remote::Conversation as _;
 
 const CLAUDE_LOGIN: &str = "Not logged in · Please run /login";
 
@@ -199,4 +201,20 @@ fn being_signed_out_does_not_hide_a_more_specific_error() {
     fail(&mut chat, Some(Cause::Quota), CODEX_QUOTA);
     chat.apply(Event::SignedOut);
     assert_eq!(chat.fault().unwrap().cause, Some(Cause::Quota));
+}
+
+/// 手机上没有卡片：没登录、没装时，对话里说清楚要在哪台电脑上做什么；别的错误只有原文。
+#[test]
+fn the_phone_is_told_what_to_do_on_the_computer() {
+    let last = |chat: &Session| Talk(chat).entry(chat.entries.len() - 1).text.into_owned();
+    let mut chat = Session::default();
+    fail(&mut chat, Some(Cause::SignIn), CLAUDE_LOGIN);
+    let said = last(&chat);
+    assert!(said.starts_with(&chat.entries.last().unwrap().text));
+    assert!(said.contains("claude auth login"), "{said}");
+    assert!(said.contains(&crate::phone::address::computer_name()));
+
+    let mut chat = Session::default();
+    fail(&mut chat, Some(Cause::Network), "connection refused");
+    assert_eq!(last(&chat), chat.entries.last().unwrap().text);
 }

@@ -1,4 +1,4 @@
-import type { FakeCard, FakeComputer, FakeSession } from './fakeComputer';
+import type { FakeCard, FakeComputer, FakeSession, FakeSetup } from './fakeComputer';
 import { createRandom } from './random';
 import { makeReply } from './replies';
 
@@ -11,6 +11,8 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **只读、操作、全自动**：这台设备的权限
 - **回退**：退回到前三条
 - **剩下的**：先出一组提问，5 秒后电脑上答了第一个，卡片换成剩下的
+- **准备**：之后在新工作树里开新对话，会先问要不要运行准备命令。再发一次就换一份内容，已经问着的要重新答
+- **长准备**：同上，命令很长
 - **存不下**：之后切到全自动都会失败
 
 别的都会得到一段普通回答。`;
@@ -40,6 +42,16 @@ const CARDS: Record<string, Omit<FakeCard, 'id'>> = {
   },
   电脑: { kind: 'computer', text: '内容太长，请到电脑上处理' },
 };
+
+const SETUP: FakeSetup = { command: 'npm ci && npm run build', folder: '.', repo: 'F:/project/Winc', env: [] };
+const LONG_SETUP: FakeSetup = {
+  command: `${Array.from({ length: 12 }, (_, index) => `npm run prepare:package-${index} -- --with-a-rather-long-option=${index}`).join(' && \\\n  ')} && echo the-end`,
+  folder: 'packages/a-folder-with-quite-a-long-name/app',
+  repo: 'F:/project/a-repository-with-a-long-name/Winc',
+  env: ['CI=1', 'NODE_OPTIONS=--max-old-space-size=4096 --no-warnings --enable-source-maps'],
+};
+/** Makes each setup differ from the one before. */
+let builds = 0;
 
 /** Sessions and answers to look at while trying the app. */
 export function startDemo(fake: FakeComputer): void {
@@ -101,6 +113,8 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     },
     操作: () => fake.setAccess('operate'),
     全自动: () => fake.setAccess('full_auto'),
+    准备: () => (fake.setup = { ...SETUP, env: [`BUILD=${(builds += 1)}`] }),
+    长准备: () => (fake.setup = LONG_SETUP),
     存不下: () => (fake.failsFullAuto = true),
     剩下的: () => {
       const card = cardOf(fake, '提问');

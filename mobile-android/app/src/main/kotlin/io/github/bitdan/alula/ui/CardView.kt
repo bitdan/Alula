@@ -89,6 +89,7 @@ fun CardView(computer: Computer, sessionKey: String, card: Card) {
     val input = remember(sessionKey, card) { inputs.getOrPut(sessionKey to card) { CardInput(card) } }
     val isAnswered by computer.state.watch(card.id) { card.id in it.answeredCards }
     val canOperate by computer.state.watch { it.access != Access.Read && it.status == LinkStatus.Online }
+    val isReader by computer.state.watch { it.access == Access.Read }
     val enabled = canOperate && !isAnswered
     val answer = { value: CardAnswer ->
         scope.launch {
@@ -112,7 +113,8 @@ fun CardView(computer: Computer, sessionKey: String, card: Card) {
                 if (input.isSentBack && !isAnswered) Note(stringResource(R.string.plan_still_waiting), isUrgent = true)
                 if (Decision.Deny in card.decisions) CardField(input.feedback, stringResource(R.string.feedback), enabled)
             }
-            if (card.decisions.isNotEmpty()) Decisions(card, enabled) { decision ->
+            val hasButtons = card.decisions.isNotEmpty() && !(isReader && card.content is CardContent.Setup)
+            if (hasButtons) Decisions(card, enabled) { decision ->
                 val feedback = input.feedback.text.trim().toString().ifEmpty { null }
                 answer(CardAnswer.Decide(decision, feedback.takeIf { decision == Decision.Deny && card.content is CardContent.Plan }))
             }
@@ -187,6 +189,17 @@ private fun CardBody(content: CardContent) {
             Words(content.text)
             val worktree = if (content.worktree) stringResource(R.string.new_worktree) else ""
             Note(listOf(content.folder, worktree, content.mode).filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+        is CardContent.Setup -> {
+            DisableSelection { Note(stringResource(R.string.setup_hint)) }
+            Code(content.command)
+            val folder = if (content.folder == ".") stringResource(R.string.worktree_root) else content.folder
+            Note(stringResource(R.string.folder, folder))
+            Note(stringResource(R.string.setup_repo, content.repo))
+            if (content.env.isNotEmpty()) {
+                Note(stringResource(R.string.setup_env))
+                Code(content.env.joinToString("\n"))
+            }
         }
         is CardContent.Plan -> MarkdownView(remember(content.text) { parseMarkdown(content.text) })
         is CardContent.Questions -> Unit

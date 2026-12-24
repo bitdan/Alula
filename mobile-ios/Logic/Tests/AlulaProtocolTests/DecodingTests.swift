@@ -160,6 +160,18 @@ struct DecodingTests {
             .delegation(title: "补测试", text: "给登录重试补单元测试", folder: "F:/project/Winc", worktree: true, mode: "auto"),
             "c16", [.allow, .deny]
         ),
+        "运行准备命令": changed { session in
+            session.record = nil
+            session.branch = nil
+            session.since = nil
+            session.state = .asking
+            session.cards = [Card(
+                id: "c21",
+                decisions: [.allow, .deny],
+                remember: nil,
+                content: .setup(command: "npm ci && npm run build", folder: ".", repo: "F:/project/Winc", env: ["CI=1"])
+            )]
+        },
         "计划": card(.plan(text: "1. 加上限\n2. 补测试"), "c17", [.allow, .deny]),
         "提问": card(
             .questions([
@@ -223,7 +235,8 @@ struct DecodingTests {
             mode: "default"
         )
         let antigravity = AgentOptions(
-            id: "antigravity", isMissing: true, options: ModelOptions(models: [], model: nil, effort: nil), modes: [], mode: ""
+            id: "antigravity", isMissing: true, options: ModelOptions(models: [], model: nil, effort: nil), modes: [], mode: "",
+            help: "WORK-PC 上找不到 Antigravity，请在那台电脑上安装。"
         )
         return StartOptions(projects: [project], agents: [claude, antigravity], agent: "claude", canUseWorktree: true)
     }
@@ -323,6 +336,8 @@ struct DecodingTests {
         #expect(session.model == nil)
         #expect(session.project == nil)
         #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
+        let agents = decodeStartOptions(try json(#"{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}"#)).agents
+        #expect(agents.map(\.help) == ["npm i -g codex", "", ""])
     }
 
     @Test func neverFails() throws {

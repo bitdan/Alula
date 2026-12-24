@@ -261,6 +261,19 @@ impl Session {
                 worktree: *worktree,
                 mode: mode.clone(),
             },
+            ApprovalKind::Setup {
+                command,
+                folder,
+                repo,
+                env,
+            } => remote::CardKind::Setup {
+                command: command.clone(),
+                folder: folder.clone(),
+                repo: repo.clone(),
+                env: (env.iter())
+                    .map(|(key, value)| format!("{key}={value}"))
+                    .collect(),
+            },
             ApprovalKind::Plan => self.plan_text(),
         }
     }
@@ -436,7 +449,10 @@ impl remote::Conversation for Talk<'_> {
             // 工具块的文字就是标题。
             text: match entry.tool {
                 Some(_) => Cow::Borrowed(""),
-                None => Cow::Borrowed(&entry.text),
+                None => match self.0.phone_advice(entry.revision) {
+                    Some(advice) => Cow::Owned(format!("{}\n\n{advice}", entry.text)),
+                    None => Cow::Borrowed(&entry.text),
+                },
             },
             sent: entry.sent.as_deref().map(Cow::Borrowed),
             tool: (entry.tool.as_deref()).map(|tool| self.tool(at, tool)),

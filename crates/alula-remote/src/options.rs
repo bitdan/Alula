@@ -65,6 +65,8 @@ pub struct Agent {
     pub id: String,
     /// 电脑上找不到它的程序。
     pub missing: bool,
+    /// 没装时，要在电脑上做什么。
+    pub help: Option<String>,
     /// 模型和思考强度，以及平时用的。
     pub options: ModelOptions,
     /// 能选的权限模式；启动以后才知道的为空。
@@ -169,7 +171,8 @@ impl StartOptions {
         let agents = self.agents.iter().map(|agent| {
             let out = Object::new()
                 .text("id", &agent.id)
-                .flag("missing", agent.missing);
+                .flag("missing", agent.missing)
+                .maybe_text("help", agent.help.as_deref());
             (agent.options.write(out))
                 .list("modes", agent.modes.iter().map(Mode::json))
                 .text("mode", &agent.mode)

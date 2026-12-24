@@ -182,7 +182,7 @@ private fun ColumnScope.Choices(page: ChatPage, options: StartOptions, chat: New
         }
         ChatPage.Agent -> Group {
             GroupRows(options.agents) {
-                val note = if (it.isMissing) stringResource(R.string.agent_missing) else null
+                val note = if (it.isMissing) it.help.ifEmpty { stringResource(R.string.agent_missing) } else null
                 GroupRow(agentName(it.id), note = note, isChosen = it.id == chat.agent, enabled = !it.isMissing) { onChoose(chat.with(it, access)) }
             }
         }

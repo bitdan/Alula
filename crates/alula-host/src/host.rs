@@ -17,13 +17,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use alula_agent::chat::Backend;
+use alula_agent::chat::{Backend, Decision};
 
 use crate::chat::lead::Windows;
 use crate::chat::remote::{Done, Launcher, Op, Refused};
 use crate::chat::{Session, saved};
 use crate::hub::{AgentHub, Notice};
 use crate::sync::Job;
+use crate::tasks::consent::{Reread, reread};
 use crate::tasks::{Overview, SetupApprovals, TaskAction};
 use crate::{AgentSettings, Waker};
 
@@ -258,6 +259,13 @@ impl<'a, S: Shell> Host<'a, S> {
     ///
     /// 没做时返回原因。
     pub fn op(&mut self, id: u64, op: Op) -> Result<Done, Refused> {
+        if let Op::Approve {
+            decision: Decision::Allow,
+            ..
+        } = &op
+        {
+            self.check_setup(id)?;
+        }
         let denied = self.start_denied(id);
         let shown = self.0.shows(id);
         let launcher = self.parked_launcher(denied.clone());
@@ -353,6 +361,7 @@ impl<'a, S: Shell> Host<'a, S> {
             checks.dispatch(&settings.tools, waker.as_ref());
             hub.start_delegated_trees(settings, waker.as_ref(), approvals);
         }
+        self.settle_setups(enabled);
         self.tell_all(notices);
         let overview = self.0.overview();
         let changed = self.hub().set_overview(overview);
@@ -364,6 +373,68 @@ impl<'a, S: Shell> Host<'a, S> {
         let left = self.hub().take_left();
         self.tell_all(left);
         self.settle_phone();
+    }
+
+    /// 要同意会话 `id` 问着的准备命令时先看一眼：和卡片上的不一样了就换一张卡片，这次答复随后会因为
+    /// 卡片换了而不算。没在问时什么也不做。
+    fn check_setup(&mut self, id: u64) -> Result<(), Refused> {
+        let mut asked = None;
+        self.with_session(id, |s| asked = s.asked_setup());
+        let Some((repo, shown)) = asked else {
+            return Ok(());
+        };
+        let found = {
+            let (_, _, approvals) = self.0.approvals().ok_or(Refused::Unavailable)?;
+            reread(approvals, &repo, &shown)
+        };
+        if let Reread::Changed(setup) = found {
+            self.with_session(id, |s| s.ask_setup_again(&setup));
+        }
+        Ok(())
+    }
+
+    /// 用户答复了准备命令的卡片：同意的记下来、建工作树，拒绝的整段丢掉。
+    fn settle_setups(&mut self, enabled: bool) {
+        let answered: Vec<(u64, bool, PathBuf, _)> = {
+            let Lent { hub, windows, .. } = self.0.lend();
+            (windows.iter().map(|s| &**s))
+                .chain(hub.parked())
+                .filter_map(|s| {
+                    let (repo, shown) = s.asked_setup()?;
+                    Some((s.id, s.setup_answer()?, repo, shown))
+                })
+                .collect()
+        };
+        for (id, yes, repo, shown) in answered {
+            if !yes {
+                if !self.0.drop_shown(id) {
+                    self.hub().drop_task(id);
+                }
+                self.0.redraw();
+                continue;
+            }
+            if !enabled {
+                continue;
+            }
+            // 运行的就是这里读到的这一份，不会在记下同意以后再读。
+            let found = match self.0.approvals() {
+                None => continue,
+                Some((_, _, approvals)) => {
+                    let found = reread(approvals, &repo, &shown);
+                    if let Reread::Go(Some(setup)) = &found {
+                        approvals.approve(&repo, setup.config());
+                    }
+                    found
+                }
+            };
+            let settings = self.0.lend().settings.clone();
+            let waker = self.waker();
+            self.with_session(id, |s| match found {
+                Reread::Go(setup) => s.begin_asked_tree(setup, &settings, waker),
+                Reread::Changed(setup) => s.ask_setup_again(&setup),
+            });
+            self.0.redraw();
+        }
     }
 
     /// 推进正在做的并入，开始用户在侧栏里点的。

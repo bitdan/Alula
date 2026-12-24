@@ -271,6 +271,17 @@ pub enum ApprovalKind {
         /// 参数的简短说明。
         detail: String,
     },
+    /// 在新工作树里运行项目的准备命令，然后才启动 Agent。由核心来问，不是 Agent 问的。
+    Setup {
+        /// 命令全文。
+        command: String,
+        /// 在哪个目录运行，相对新工作树的根目录。
+        folder: String,
+        /// 命令来自哪个仓库。
+        repo: String,
+        /// 额外的环境变量，每项是（键，值）。
+        env: Vec<(String, String)>,
+    },
     /// 按计划开始做：计划的正文是前面的 [`Event::Proposal`]。拒绝时可以带上修改意见，
     /// 见 [`Chat::refuse`]。
     Plan,

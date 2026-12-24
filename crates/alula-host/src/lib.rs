@@ -27,7 +27,9 @@ mod testing;
 pub mod tools;
 pub mod wake;
 
+pub use alula_agent::chat::Backend;
+pub use chat::acp::login_command;
 pub use data::use_user_data;
-pub use settings::{AgentSettings, program};
+pub use settings::{AgentSettings, agent_command, program};
 pub use tools::Tools;
 pub use wake::{Wake, Waker};

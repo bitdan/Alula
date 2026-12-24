@@ -12,6 +12,12 @@ pub enum Command {
         /// 只听回环地址。
         loopback: bool,
     },
+    /// 装成系统服务。
+    Install,
+    /// 去掉系统服务。
+    Uninstall,
+    /// 服务和各家 Agent 现在怎样。
+    Status,
     /// 让运行中的服务做一件事。
     Ask(Ask),
     /// 显示用法。
@@ -29,6 +35,10 @@ pub enum Ask {
     Devices,
     /// 撤销设备，写的是名字或编号。
     Revoke(String),
+    /// 改设备的权限，写的是名字或编号。
+    Access(String, Access),
+    /// 服务的版本、端口和设备数。
+    Status,
 }
 
 /// 命令行里权限的写法。
@@ -38,6 +48,15 @@ pub fn access(name: &str) -> Option<Access> {
         "operate" => Some(Access::Operate),
         "full-auto" => Some(Access::FullAuto),
         _ => None,
+    }
+}
+
+/// [`access`] 的反面。
+pub fn access_name(access: Access) -> &'static str {
+    match access {
+        Access::Read => "read",
+        Access::Operate => "operate",
+        Access::FullAuto => "full-auto",
     }
 }
 
@@ -80,6 +99,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
             let device = args.next().filter(|d| !d.trim().is_empty()).ok_or(name)?;
             Command::Ask(Ask::Revoke(device))
         }
+        "access" => {
+            let device = args.next().filter(|d| !d.trim().is_empty()).ok_or(name)?;
+            let value = args.next().ok_or_else(|| device.clone())?;
+            Command::Ask(Ask::Access(device, access(&value).ok_or(value)?))
+        }
+        "service" => match args.next().as_deref() {
+            Some("install") => Command::Install,
+            Some("uninstall") => Command::Uninstall,
+            other => return Err(other.unwrap_or("service").to_owned()),
+        },
+        "status" => Command::Status,
         "--help" | "-h" | "help" => Command::Help,
         "--version" | "-V" => Command::Version,
         _ => return Err(name),
@@ -110,7 +140,18 @@ mod tests {
             given("revoke phone"),
             Ok(Command::Ask(Ask::Revoke("phone".into())))
         );
+        assert_eq!(
+            given("access phone read"),
+            Ok(Command::Ask(Ask::Access("phone".into(), Access::Read)))
+        );
+        assert_eq!(given("service install"), Ok(Command::Install));
+        assert_eq!(given("service uninstall"), Ok(Command::Uninstall));
+        assert_eq!(given("status"), Ok(Command::Status));
         for (line, wrong) in [
+            ("access phone", "phone"),
+            ("access phone all", "all"),
+            ("service", "service"),
+            ("service start", "start"),
             ("", ""),
             ("start", "start"),
             ("run --port", "--port"),

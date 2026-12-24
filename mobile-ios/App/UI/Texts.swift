@@ -77,6 +77,7 @@ func title(of card: CardContent) -> String {
     case .permissions: text("card_permissions")
     case .tool: text("card_tool")
     case .delegation: text("card_delegation")
+    case .setup: text("card_setup")
     case .plan: text("plan")
     case .questions: text("card_question")
     case .computer: text("card_computer")

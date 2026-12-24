@@ -180,6 +180,7 @@ private fun decodeAgentOptions(value: JsonElement): AgentOptions {
         options = decodeModelOptions(value),
         modes = agent["modes"].list().map(::decodeMode),
         mode = agent["mode"].text(),
+        help = agent["help"].text(),
     )
 }
 
@@ -250,6 +251,7 @@ private fun decodeCardContent(card: Map<String, JsonElement>): CardContent {
         )
         "tool" -> CardContent.Tool(card["name"].text(), card["detail"].text())
         "delegation" -> CardContent.Delegation(card["title"].text(), text, folder, card["worktree"].flag(), card["mode"].text())
+        "setup" -> CardContent.Setup(card["command"].text(), folder, card["repo"].text(), card["env"].list().map { it.text() })
         "plan" -> CardContent.Plan(text)
         "question" -> CardContent.Questions(card["questions"].list().map(::decodeQuestion))
         "computer" -> CardContent.Computer(text)

@@ -98,6 +98,7 @@ fun titleOf(card: CardContent): Int = when (card) {
     is CardContent.Permissions -> R.string.card_permissions
     is CardContent.Tool -> R.string.card_tool
     is CardContent.Delegation -> R.string.card_delegation
+    is CardContent.Setup -> R.string.card_setup
     is CardContent.Plan -> R.string.plan
     is CardContent.Questions -> R.string.card_question
     is CardContent.Computer -> R.string.card_computer

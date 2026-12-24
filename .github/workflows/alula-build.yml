@@ -25,6 +25,9 @@
 #
 # 其中 macOS 的两个只能在 macOS 上构建。它们的源码、依赖、Rust 版本和构建方式都没变时，prepare 从以前的
 # Release 取来核对后沿用，不用 macOS 构建机，见 release/common/alula-servers.mjs。
+#
+# 没有界面的后台服务 alula-host 也附在同一个 Release 里，只有 Linux 的，用法见
+# crates/alula-hostd/README.md。更新清单里没有它，由用户自己下载更新。
 name: Alula build
 
 on:
@@ -187,6 +190,108 @@ jobs:
         with:
           name: remote-servers-${{ matrix.name }}
           path: target/remote-server/winc-server-*
+          compression-level: 0
+          if-no-files-found: error
+
+  # 没有界面的后台服务，给没有桌面的 Linux。静态链接 musl，不用系统里的任何库；程序里没有 C 代码，
+  # 用 Rust 自带的链接器。不放进 servers：那个任务的内容算在 macOS 服务程序的指纹里。
+  host:
+    name: Background service ${{ matrix.arch }}
+    needs: prepare
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
+      MACHINE: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86-64' }}
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: host-${{ matrix.arch }}
+      # 只为带序号的版本号，和桌面版一致；它不检查更新。
+      - name: Record the version
+        if: needs.prepare.outputs.tag != ''
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: node release/common/alula-updates.mjs config --tag "$TAG"
+      - name: Compile
+        run: cargo build --release --locked --target "$TARGET" -p alula-hostd
+      - name: Check
+        run: |
+          program="target/$TARGET/release/alula-host"
+          file "$program"
+          file -b "$program" | grep -q "^ELF 64-bit.*$MACHINE"
+          # 静态链接：不要动态链接器，也不要别的库。
+          headers="$(readelf -lW "$program")"
+          ! grep -q INTERP <<< "$headers" || { echo "::error::不是静态链接"; exit 1; }
+          needed="$(readelf -dW "$program")"
+          ! grep -q NEEDED <<< "$needed" || { echo "::error::依赖系统的库"; exit 1; }
+          test "$("$program" --version)" = "alula-host ${WINC_BUILD_VERSION:-$(cat VERSION)}"
+      - name: Package
+        run: |
+          stem="alula-host-$(cat VERSION)-linux-${{ matrix.arch }}"
+          mkdir -p "dist/$stem"
+          install -m755 "target/$TARGET/release/alula-host" "dist/$stem/"
+          install -m644 crates/alula-hostd/README.md LICENSE NOTICE "dist/$stem/"
+          tar -C dist --owner=0 --group=0 -czf "dist/$stem.tar.gz" "$stem"
+          tar -tvf "dist/$stem.tar.gz"
+      # 照安装说明在真的 systemd 里走一遍：装上、能用、被杀掉后自己重启、停下、去掉。
+      - name: Install and run as a service
+        run: |
+          mkdir -p "$HOME/.local/bin" "$RUNNER_TEMP/unpacked"
+          tar -C "$RUNNER_TEMP/unpacked" --strip-components=1 -xzf dist/alula-host-*.tar.gz
+          install -m755 "$RUNNER_TEMP/unpacked/alula-host" "$HOME/.local/bin/"
+          export PATH="$HOME/.local/bin:$PATH" LC_ALL=C.UTF-8
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          trap 'journalctl --user -u alula-host --no-pager | tail -50 || true' EXIT
+          answers() {
+            for _ in $(seq 90); do
+              if alula-host devices > /dev/null 2>&1; then return 0; fi
+              sleep 1
+            done
+            echo "::error::服务没有运行"; return 1
+          }
+          pid() { systemctl --user show alula-host --property=MainPID --value; }
+          answers_after() { for _ in $(seq 60); do [[ "$(pid)" != 0 && "$(pid)" != "$1" ]] && break; sleep 1; done; answers; }
+
+          alula-host service install
+          answers
+          alula-host status
+          test "$(systemctl --user is-enabled alula-host)" = enabled
+          first="$(pid)"
+          # 再装一次不重启。
+          alula-host service install
+          test "$(pid)" = "$first"
+          kill -KILL "$first"
+          answers_after "$first"
+          test "$(pid)" != "$first"
+          systemctl --user stop alula-host
+          test "$(systemctl --user show alula-host --property=Result --value)" = success
+          systemctl --user start alula-host
+          answers
+          alula-host service uninstall
+          test ! -e "$HOME/.config/systemd/user/alula-host.service"
+          ! alula-host devices
+      - uses: actions/upload-artifact@v7
+        with:
+          name: alula-host-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
           compression-level: 0
           if-no-files-found: error
 
@@ -453,9 +558,9 @@ jobs:
     # macOS 的包可以不打，打了就要成功。
     if: >-
       !cancelled() && needs.prepare.outputs.tag != '' &&
-      needs.windows.result == 'success' && needs.linux.result == 'success' &&
+      needs.windows.result == 'success' && needs.linux.result == 'success' && needs.host.result == 'success' &&
       (needs.macos.result == 'success' || (needs.macos.result == 'skipped' && !inputs.macos))
-    needs: [prepare, windows, macos, linux]
+    needs: [prepare, windows, macos, linux, host]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -547,6 +652,8 @@ jobs:
           校验和见 \`SHA256SUMS\`。
 
           $updates
+
+          \`alula-host-*\` 是没有界面的后台服务，装在没有桌面的 Linux 上，用手机操作那台机器上的 Agent；安装方法见压缩包里的 README.md。
 
           \`winc-server-*\` 是 SSH 远程用的服务程序，Alula 连接主机时会自动下载，不用手动安装；\`remote-servers.json\` 是发布流程用的记录。
           NOTES

@@ -172,7 +172,7 @@ export function NewChat({ computer, start, onClose, onOpen }: NewChatProps) {
                 <GroupRow
                   key={item.id}
                   label={strings.agents[item.id] ?? item.id}
-                  note={item.isMissing ? strings.agentMissing : ''}
+                  note={item.isMissing ? item.help || strings.agentMissing : ''}
                   isChosen={item.id === choice.agent}
                   disabled={item.isMissing}
                   onPress={() => choose(usualOf(item, access))}

@@ -7,8 +7,9 @@ public protocol Socket: AnyObject {
     func close()
 }
 
+/// `Sendable`, because the system reports from threads of its own.
 @LogicActor
-public protocol SocketEvents: AnyObject {
+public protocol SocketEvents: AnyObject, Sendable {
     func opened()
     /// Nil stands for a text message, which the protocol does not have.
     func received(_ data: [UInt8]?)

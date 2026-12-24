@@ -214,7 +214,8 @@ private func decodeAgentOptions(_ value: JSONValue?) -> AgentOptions {
         isMissing: agent["missing"].flag,
         options: decodeModelOptions(value),
         modes: agent["modes"].list.map(decodeMode),
-        mode: agent["mode"].text
+        mode: agent["mode"].text,
+        help: agent["help"].text
     )
 }
 
@@ -300,6 +301,8 @@ private func decodeCardContent(_ card: [String: JSONValue]) -> CardContent {
             worktree: card["worktree"].flag,
             mode: card["mode"].text
         )
+    case "setup":
+        return .setup(command: card["command"].text, folder: folder, repo: card["repo"].text, env: card["env"].list.map { ($0 as JSONValue?).text })
     case "plan":
         return .plan(text: text)
     case "question":

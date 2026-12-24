@@ -3,7 +3,7 @@
 //! 停放的会话、手机和后台同步用应用一层持有的那一份，配置变了时更新（见 `winc_app::winc::agents`）；
 //! 窗口自己的会话按窗口的配置当场取一份（`App::agent_settings`，见 [`ui`]）。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use alula_agent::chat::Backend;
 use winc_config::{AgentConfig, Config};
@@ -75,6 +75,11 @@ impl AgentSettings {
             ..Self::default()
         }
     }
+}
+
+/// `backend` 的程序在哪里：`custom` 是指定的，没指定时在 `PATH` 里找；找不到时为 `None`。
+pub fn agent_command(backend: Backend, custom: Option<&Path>) -> Option<PathBuf> {
+    alula_agent::launch::resolve(backend.program(), custom).ok()
 }
 
 /// 配置里指定的 `backend` 的程序；没写或只有空白时为 `None`。

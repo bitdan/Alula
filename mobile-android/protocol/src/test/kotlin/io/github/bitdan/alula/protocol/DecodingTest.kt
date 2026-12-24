@@ -129,6 +129,20 @@ class DecodingTest {
             CardContent.Delegation("补测试", "给登录重试补单元测试", "F:/project/Winc", true, "auto"),
             "c16", Decision.Allow, Decision.Deny,
         ),
+        "运行准备命令" to ComputerMessage.Sessions(
+            listOf(
+                session.copy(
+                    record = null,
+                    branch = null,
+                    since = null,
+                    state = SessionState.Asking,
+                    cards = listOf(
+                        Card("c21", listOf(Decision.Allow, Decision.Deny), null, CardContent.Setup("npm ci && npm run build", ".", "F:/project/Winc", listOf("CI=1"))),
+                    ),
+                ),
+            ),
+            emptyList(),
+        ),
         "计划" to card(CardContent.Plan("1. 加上限\n2. 补测试"), "c17", Decision.Allow, Decision.Deny),
         "提问" to card(
             CardContent.Questions(
@@ -201,7 +215,7 @@ class DecodingTest {
                         modes = listOf(usual, fullAuto),
                         mode = "default",
                     ),
-                    AgentOptions("antigravity", true, ModelOptions(emptyList(), null, null), emptyList(), ""),
+                    AgentOptions("antigravity", true, ModelOptions(emptyList(), null, null), emptyList(), "", help = "WORK-PC 上找不到 Antigravity，请在那台电脑上安装。"),
                 ),
                 agent = "claude",
                 canUseWorktree = true,
@@ -265,6 +279,8 @@ class DecodingTest {
         assertEquals(null, hello.sessions[0].model)
         assertEquals(null, hello.sessions[0].project)
         assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
+        val agents = decodeStartOptions(json("""{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}""")).agents
+        assertEquals(listOf("npm i -g codex", "", ""), agents.map { it.help })
     }
 
     @Test

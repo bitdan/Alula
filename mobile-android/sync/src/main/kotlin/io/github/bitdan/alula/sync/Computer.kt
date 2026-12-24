@@ -232,7 +232,7 @@ public class Computer(
     }
 
     public fun closeSession(key: String) {
-        openSessions.remove(key)
+        if (!openSessions.remove(key)) return
         val session = session(key)
         if (isOnline && session != null) link.request(RemoteOperation.SessionClose(session.id))
         if (view(key).state != ViewState.Missing) changeView(key) { it.copy(state = ViewState.Cached, isLoadingEarlier = false) }
@@ -350,7 +350,9 @@ public class Computer(
 
     // --- Actions. Not kept while offline: a stop or an approval is meant for now, not for later.
 
-    public fun stopTurn(key: String, onResult: (ActionResult) -> Unit = {}): Unit = act(key, onResult, RemoteOperation::TurnStop)
+    public fun stopTurn(key: String, onResult: (ActionResult) -> Unit = {}): Unit =
+        // Nothing runs any more in a session that is gone.
+        act(key, { onResult(if (it == ActionResult.Refused(ErrorCode.NotFound)) ActionResult.Done else it) }, RemoteOperation::TurnStop)
 
     public fun sendNextQueued(key: String, onResult: (ActionResult) -> Unit = {}): Unit = act(key, onResult, RemoteOperation::QueueNext)
 
@@ -369,12 +371,15 @@ public class Computer(
     /** Once for each card, however often it is called: until the computer says no, the first answer counts. */
     public fun answerCard(key: String, card: String, answer: CardAnswer, onResult: (ActionResult) -> Unit = {}) {
         if (card in state.value.answeredCards) return
+        val isSetup = session(key)?.cards.orEmpty().any { it.id == card && it.content is CardContent.Setup }
         answering += card
         update { it.copy(answeredCards = it.answeredCards + card) }
         act(key, { result ->
             answering -= card
             // Someone answered it on the computer first. That is as good as done.
-            val isDone = result == ActionResult.Done || result == ActionResult.Refused(ErrorCode.AlreadyHandled)
+            val isSettled = result == ActionResult.Done || result == ActionResult.Refused(ErrorCode.AlreadyHandled)
+            // Refusing a setup command takes the session away, whoever did it.
+            val isDone = isSettled || isSetup && result == ActionResult.Refused(ErrorCode.NotFound)
             // Some agents keep a plan open when it is refused without a comment, so it stays answerable.
             val mayStay = answer.isPlainRefusal && session(key)?.cards.orEmpty().any { it.id == card && it.content is CardContent.Plan }
             if (!isDone || mayStay) update { it.copy(answeredCards = it.answeredCards - card) }
@@ -557,6 +562,10 @@ public class Computer(
     private fun forget(left: List<LocalSession>) {
         val keys = left.map { it.key }.filterNot(::hasUnsent)
         if (keys.isEmpty()) return
+        // One that never started leaves nothing to look at, so it does not even stay open.
+        for ((key, session) in left) {
+            if (session.record == null && key in keys && view(key).conversation?.entries.isNullOrEmpty()) openSessions -= key
+        }
         val (open, closed) = keys.partition { it in openSessions }
         for (key in open) changeView(key) { it.copy(state = ViewState.Missing) }
         for (key in keys) {

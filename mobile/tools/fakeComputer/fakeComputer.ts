@@ -48,6 +48,9 @@ export type FakeSession = {
   full: Map<string, string>;
 };
 
+/** What a `setup` card asks about. */
+export type FakeSetup = { command: string; folder: string; repo: string; env: string[] };
+
 type Access = 'read' | 'operate' | 'full_auto';
 type Device = { key: string; access: Access; results: Map<string, object>; muted: Set<string>; images: Map<string, { size: number; data: string }> };
 type Connection = {
@@ -119,6 +122,8 @@ function areValid(answers: { options: number[]; text: string }[], card: FakeCard
   );
 }
 
+const asksForSetup = (session: FakeSession) => session.cards.some((card) => card.kind === 'setup');
+
 /** Bytes that base64 stands for. */
 const sizeOf = (data: string) => (data.length / 4) * 3 - (/=*$/.exec(data)?.[0].length ?? 0);
 
@@ -150,6 +155,11 @@ export class FakeComputer {
   /** Finishes the worktree that was asked for last, instead of after a while. */
   finishWorktree: () => void = () => undefined;
   onAnswer: (session: FakeSession, card: FakeCard, answer: Record<string, unknown>) => void = () => undefined;
+  /** The command that prepares a new worktree. Null when there is none. */
+  setup: FakeSetup | null = null;
+  private readonly approvedSetups = new Set<string>();
+  /** What goes on once the setup command is allowed, by session. */
+  private readonly preparations = new Map<string, () => void>();
   private counter = 0;
 
   constructor(private readonly randomBytes: (length: number) => Uint8Array) {
@@ -289,7 +299,8 @@ export class FakeComputer {
   restart(): void {
     this.goodbye('quit');
     this.epoch = this.nextId('epoch-');
-    this.sessions = this.sessions.map((session) => ({
+    // Nothing was made yet for those that still ask whether to run the setup command.
+    this.sessions = this.sessions.filter((session) => !asksForSetup(session)).map((session) => ({
       ...session,
       id: this.nextId('s'),
       gen: this.nextId('g'),
@@ -444,6 +455,10 @@ export class FakeComputer {
         return this.receiveMessage(session, request.id, text, args.when === 'now');
       }
       case 'turn.stop':
+        if (asksForSetup(session)) {
+          this.removeSession(session.id);
+          return done();
+        }
         this.setSession(session, { state: 'idle', since: undefined, held: session.queue.length > 0, cards: [] });
         this.addEntry(session, { kind: 'note', text: '已停止' });
         return done();
@@ -461,6 +476,7 @@ export class FakeComputer {
         const answer = args.answer as Record<string, unknown>;
         if (answer.decision !== undefined && !card.decisions?.includes(String(answer.decision))) return refuse('bad_request');
         if (Array.isArray(answer.answers) && !areValid(answer.answers, card)) return refuse('bad_request');
+        if (card.kind === 'setup') return this.answerSetup(session, card, answer.decision === 'allow');
         // Only Claude ends a plan that is refused without a comment.
         const staysOpen = card.kind === 'plan' && answer.decision === 'deny' && !answer.feedback && session.agent !== 'claude';
         if (staysOpen) {
@@ -522,9 +538,11 @@ export class FakeComputer {
     if (args.worktree === true && project.name === 'unused') return refuse('not_possible');
     const effort = EFFORTS.find((candidate) => candidate.id === args.effort)?.name ?? '';
     const id = this.nextId('s');
+    const record = `${String(args.agent)}:${id}`;
+    const asks = args.worktree === true && this.setup !== null && !this.approvedSetups.has(JSON.stringify(this.setup));
     const session = this.addSession({
       id,
-      record: `${String(args.agent)}:${id}`,
+      ...(asks ? {} : { record }),
       title: String(args.text),
       agent: String(args.agent),
       folder: project.name,
@@ -535,17 +553,44 @@ export class FakeComputer {
     });
     const text = String(args.text);
     if (args.worktree === true) {
-      this.setSession(session, { state: 'preparing', branch: 'agent/task', queue: [{ text, sent }] });
-      this.finishWorktree = () => {
-        if (session.state !== 'preparing') return;
-        this.setSession(session, { queue: [] });
-        this.startTurn(session, text, sent);
+      const prepare = () => {
+        this.setSession(session, { state: 'preparing', branch: 'agent/task', cards: [] });
+        this.finishWorktree = () => {
+          if (session.state !== 'preparing') return;
+          this.setSession(session, { record, queue: session.queue.slice(1) });
+          this.startTurn(session, text, sent);
+        };
+        setTimeout(this.finishWorktree, 3000);
       };
-      setTimeout(this.finishWorktree, 3000);
+      session.queue = [{ text, sent }];
+      if (asks && this.setup) {
+        this.preparations.set(session.id, prepare);
+        this.setSession(session, { state: 'asking', cards: [this.setupCard(this.setup)] });
+      } else prepare();
     } else {
       this.startTurn(session, text, sent);
     }
     return done({ session: session.id });
+  }
+
+  private setupCard(setup: FakeSetup): FakeCard {
+    return { id: this.nextId('c'), kind: 'setup', ...setup, decisions: ['allow', 'deny'] };
+  }
+
+  private answerSetup(session: FakeSession, card: FakeCard, isAllowed: boolean): Outcome {
+    if (!isAllowed) {
+      this.removeSession(session.id);
+      return done();
+    }
+    const { command, folder, repo, env } = card as unknown as FakeSetup;
+    const asked = JSON.stringify({ command, folder, repo, env });
+    if (this.setup && asked !== JSON.stringify(this.setup)) {
+      this.setSession(session, { cards: [this.setupCard(this.setup)] });
+      return refuse('already_handled');
+    }
+    this.approvedSetups.add(asked);
+    this.preparations.get(session.id)?.();
+    return done();
   }
 
   private putImage(device: Device, args: Record<string, unknown>): Outcome {
