@@ -10,10 +10,11 @@ use winc_editor::git::{self, Git, Head};
 use winc_i18n::t;
 
 use super::super::chat::Session;
-use super::new::{TaskInfo, branch_name};
-use crate::app::App;
+use super::new::{TaskInfo, TreeJob, branch_name};
+use super::setup::{Setup, SetupApprovals};
 use crate::app::agent::{AgentSettings, Waker};
-use crate::app::terminal::run::AgentSetup;
+
+mod ui;
 
 /// 为什么不能在这里建工作树。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,20 +73,20 @@ impl Place {
 pub(crate) struct PhoneTree {
     repo: PathBuf,
     place: Place,
-    setup: Option<AgentSetup>,
+    setup: Option<Setup>,
 }
 
-impl App {
+impl PhoneTree {
     /// 能不能从目录 `project` 建工作树，建的话按 `settings` 放。
     ///
     /// # Errors
     ///
     /// 不能时返回原因。
-    pub(crate) fn phone_tree(
-        &self,
+    pub(super) fn find(
         project: &Path,
         settings: &AgentSettings,
-    ) -> Result<PhoneTree, NoTree> {
+        approvals: &impl SetupApprovals,
+    ) -> Result<Self, NoTree> {
         let local = |dir: &Path| {
             !winc_backend::is_remote(dir) && winc_editor::wsl::locate_here(dir).is_none()
         };
@@ -93,11 +94,11 @@ impl App {
             .and_then(|from| Some((git::project_root(&from)?, from)))
             .map(|(repo, from)| (from, repo))
             .ok_or(NoTree::NotRepository)?;
-        if self.unapproved_agent_setup(&repo).is_some() {
+        if approvals.unapproved(&repo).is_some() {
             return Err(NoTree::SetupUnapproved);
         }
         Ok(PhoneTree {
-            setup: self.approved_agent_setup(&repo),
+            setup: approvals.approved(&repo),
             place: Place {
                 from,
                 folder: settings.worktree_root.clone(),
@@ -107,17 +108,16 @@ impl App {
         })
     }
 
-    /// 在后台为 `session` 建工作树，建好后在那里启动 Agent，发出设备 `sent` 发来的 `text`。
-    pub(crate) fn start_phone_tree(
-        &mut self,
+    /// `session` 变成工作树任务，排上设备 `sent` 发来的 `text`，返回要在后台建的工作树。
+    pub(super) fn begin(
+        self,
         session: &mut Session,
-        tree: PhoneTree,
         text: &str,
         sent: String,
         settings: &AgentSettings,
         waker: Option<Waker>,
-    ) {
-        let PhoneTree { repo, place, setup } = tree;
+    ) -> TreeJob {
+        let PhoneTree { repo, place, setup } = self;
         // 先按没有重名的显示，后台定下来以后再改。
         let branch = branch_name(text, |_| false);
         let dir = place.dir(&repo, &branch);
@@ -131,7 +131,7 @@ impl App {
         let mut job = session.prepare_tree(waker, program, text, dir, setup, None);
         job.phone = Some(place);
         session.queue_first(text, sent);
-        self.spawn_tree(job);
+        job
     }
 }
 

@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use winc_i18n::t;
 
+use super::remove::{NoRemove, Removing, discard, removable};
 use super::{DeleteTarget, Line, TaskAction, TaskHit, TaskRow, TaskState};
 use crate::app::agent::chat::{
     pass::Pass,
@@ -26,9 +27,6 @@ use crate::app::agent::chat::{
 use crate::app::agent::hub::Integration;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, NoticeKind};
-
-/// 等工作树被移除最多等多久：用户在确认框里取消了，就不再看。
-const REMOVE_WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// 等工作树的窗口打开、读好 Git 状态最多等多久。
 pub(crate) const COMPARE_WAIT: Duration = Duration::from_secs(30);
@@ -79,14 +77,6 @@ impl TaskCommand {
             TaskCommand::Delete => SessionCommand::Delete.label(),
         }
     }
-}
-
-/// 等着被移除的工作树：会话编号、目录、什么时候开始等的。
-#[derive(Debug, Clone)]
-pub(crate) struct Removing {
-    pub id: u64,
-    pub dir: PathBuf,
-    pub since: Instant,
 }
 
 impl TaskRow {
@@ -386,44 +376,29 @@ impl App {
             .as_ref()
             .and_then(|w| w.tree_root())
             .unwrap_or(&row.dir);
-        let worktree = (self.git.worktrees.iter()).position(|w| same_dir(&w.path, root));
-        let Some(i) = worktree else {
-            let name = winc_editor::display_name(&row.dir).into_owned();
-            self.notify(
-                NoticeKind::Warning,
-                t!("agent-task-remove-elsewhere", name = name),
-            );
-            return false;
-        };
-        if self.git.worktrees[i].locked {
-            self.notify(NoticeKind::Warning, t!("agent-task-remove-locked"));
-            return false;
-        }
-        if i == 0 || self.git.current_worktree() == Some(i) {
-            self.notify(NoticeKind::Warning, t!("agent-task-remove-main"));
-            return false;
-        }
-        let mut related = vec![row.clone()];
-        related.extend(
-            self.link
-                .shared
-                .agents
-                .borrow()
-                .overview()
-                .sessions
-                .iter()
-                .filter(|s| s.id != row.id && same_dir(&s.dir, &row.dir))
-                .cloned(),
+        let found = removable(
+            row,
+            root,
+            &self.git.worktrees,
+            self.git.current_worktree(),
+            &self.link.shared.agents.borrow().overview().sessions,
         );
-        if related.iter().any(|r| {
-            matches!(
-                r.state,
-                TaskState::Running | TaskState::Asking | TaskState::Preparing
-            )
-        }) {
-            self.notify(NoticeKind::Warning, t!("agent-task-stop-first"));
-            return false;
-        }
+        let (i, related) = match found {
+            Ok(found) => found,
+            Err(reason) => {
+                let text = match reason {
+                    NoRemove::Elsewhere => {
+                        let name = winc_editor::display_name(&row.dir).into_owned();
+                        t!("agent-task-remove-elsewhere", name = name)
+                    }
+                    NoRemove::Locked => t!("agent-task-remove-locked").to_owned(),
+                    NoRemove::Main => t!("agent-task-remove-main").to_owned(),
+                    NoRemove::Busy => t!("agent-task-stop-first").to_owned(),
+                };
+                self.notify(NoticeKind::Warning, text);
+                return false;
+            }
+        };
         // 先结束 Agent 的进程：它的工作目录在工作树里。
         for row in related {
             if self.agent.chat.id == row.id {
@@ -468,70 +443,6 @@ impl App {
         discard(old);
         self.request_redraw();
         true
-    }
-}
-
-/// 会话不要了：结束进程，删掉记录。
-fn discard(mut session: crate::app::agent::chat::Session) {
-    if session.chat.is_some() {
-        session.stop();
-    }
-    if let Some(id) = session.record_id() {
-        crate::app::agent::chat::forget(session.backend, id);
-    }
-}
-
-/// 两个目录是同一个（大小写、分隔符不同也算）。
-fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
-    winc_editor::same_folder(a, b)
-}
-
-impl super::super::hub::AgentHub {
-    /// 等着被移除、目录已经没了的工作树任务的会话编号；等太久的不再等。
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "只用于本机目录：远端仓库不能建工作树任务"
-    )]
-    pub(crate) fn take_removed(&mut self) -> Vec<u64> {
-        let now = Instant::now();
-        self.removing
-            .retain(|r| now.saturating_duration_since(r.since) < REMOVE_WAIT);
-        let (gone, left): (Vec<Removing>, Vec<Removing>) = std::mem::take(&mut self.removing)
-            .into_iter()
-            .partition(|r| !r.dir.exists());
-        self.removing = left;
-        let mut ids = Vec::new();
-        for r in gone {
-            saved::forget_dir(&r.dir);
-            ids.push(r.id);
-            ids.extend(
-                self.overview
-                    .sessions
-                    .iter()
-                    .filter(|s| same_dir(&s.dir, &r.dir))
-                    .map(|s| s.id),
-            );
-            ids.extend(
-                self.parked
-                    .iter()
-                    .filter(|s| same_dir(&s.dir, &r.dir))
-                    .map(|s| s.id),
-            );
-        }
-        ids.sort_unstable();
-        ids.dedup();
-        ids
-    }
-
-    /// 停放着的会话 `id` 不要了（例如工作树没了）：去掉它。
-    pub(crate) fn drop_task(&mut self, id: u64) {
-        if let Some(at) = self
-            .parked
-            .iter()
-            .position(|s| s.id == id && !s.links.worker.as_ref().is_some_and(|w| w.integrated))
-        {
-            discard(self.parked.remove(at));
-        }
     }
 }
 

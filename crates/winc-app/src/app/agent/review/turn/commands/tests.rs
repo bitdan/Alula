@@ -7,10 +7,12 @@ use std::time::Duration;
 use alula_agent::chat::FileChange;
 
 use super::*;
+use crate::app::App;
 use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::ChatHit;
 use crate::app::agent::hub::tests::opened;
 use crate::app::snapshot::shoot_if_asked;
+use winc_core::Lines;
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")

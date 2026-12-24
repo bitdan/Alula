@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::app::App;
 use crate::app::agent::chat::EntryKind;
 use crate::app::agent::hub::tests::{fake_claude, opened};
 use crate::app::agent::tasks::Prepared;

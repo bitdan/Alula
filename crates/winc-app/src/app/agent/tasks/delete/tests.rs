@@ -1,6 +1,7 @@
 //! 删除会话：三家各自的确认、失败时列表不变、正在用的不能删。全用临时目录和假数据。
 
 use super::*;
+use crate::app::App;
 use crate::app::agent::chat::handoff::MoreAction;
 use crate::app::agent::chat::records::{SessionCommand, SessionTarget};
 use crate::app::agent::chat::{EntryKind, saved::Saved};

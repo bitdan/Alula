@@ -1,5 +1,6 @@
 use super::super::{ChatHit, EntryKind, MenuKind};
 use super::*;
+use crate::app::App;
 use crate::app::UserEvent;
 use crate::app::agent::AgentEvent;
 use crate::app::agent::tasks::{Line, Overview, Step, TaskAction, TaskCommand, TaskState};
