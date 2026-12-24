@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use winc_remote as remote;
+use alula_remote as remote;
 
 use crate::app::agent::chat::saved::dir_key;
 

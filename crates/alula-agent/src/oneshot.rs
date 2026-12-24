@@ -256,7 +256,7 @@ mod tests {
     }
 
     /// 让两家在能写文件的目录里写文件，确认写不出来，也确认能写摘要：
-    /// `cargo test -p winc-agent read_only_summary_live -- --ignored --nocapture`，会用少量额度。
+    /// `cargo test -p alula-agent read_only_summary_live -- --ignored --nocapture`，会用少量额度。
     #[test]
     #[ignore = "需要本机装好并登录的 Agent"]
     fn read_only_summary_live() {
@@ -297,7 +297,7 @@ mod tests {
     }
 
     /// 验证追问不能写文件。Windows 上须先在 Codex 中配置 elevated 或 unelevated 沙箱。
-    /// `cargo test -p winc-agent codex_read_only_live -- --ignored --nocapture`。
+    /// `cargo test -p alula-agent codex_read_only_live -- --ignored --nocapture`。
     #[test]
     #[ignore = "需要支持只读沙箱的平台和已登录的 Codex"]
     fn codex_read_only_live() {
@@ -334,7 +334,7 @@ mod tests {
     }
 
     /// 真的启动本机的 Agent 问一句；需要装好并登录：
-    /// `cargo test -p winc-agent one_shot_live -- --ignored --nocapture`。
+    /// `cargo test -p alula-agent one_shot_live -- --ignored --nocapture`。
     #[test]
     #[ignore = "需要本机装好并登录的 Agent"]
     fn one_shot_live() {
@@ -358,7 +358,7 @@ mod tests {
     }
 
     /// 真的问一句、分叉、在分叉里再问一句：分叉有自己的编号、记得前面的内容，原会话还能按原编号续上。
-    /// `cargo test -p winc-agent fork_live -- --ignored --nocapture`，会用少量额度并留下会话记录。
+    /// `cargo test -p alula-agent fork_live -- --ignored --nocapture`，会用少量额度并留下会话记录。
     #[test]
     #[ignore = "需要本机装好并登录的 Agent"]
     fn fork_live() {

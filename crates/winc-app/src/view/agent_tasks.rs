@@ -4,8 +4,8 @@
 //! 一段会话两行字：状态点、标题，右边是多久以前；下面是 Agent、状态和分支。在别的窗口打开的右边
 //! 有一个 `↗`。
 
+use alula_agent::chat::{Backend, Decision};
 use cpui_render::{Color, Font, Frame, Rect};
-use winc_agent::chat::{Backend, Decision};
 use winc_i18n::t;
 
 use super::agent_chat::{ellipsize, wrap};

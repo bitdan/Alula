@@ -1,6 +1,6 @@
 //! 对着差异追问：选中的代码怎么记、追问会话和主会话互不影响、审批自动拒绝。
 
-use winc_agent::chat::{
+use alula_agent::chat::{
     Approval, ApprovalKind, Backend, Decision, Event, FileChange, Question, QuestionItem, Remember,
 };
 use winc_core::Lines;
@@ -234,7 +234,7 @@ fn only_supported_agents_take_follow_ups_and_the_input_closes_when_left_empty() 
     assert!(app.agent.review.input.is_none());
 
     // 测试没有事件循环，ask_about_diff 会在检查能力前返回。
-    let follow_up = winc_agent::chat::Capability::ReadOnlySession;
+    let follow_up = alula_agent::chat::Capability::ReadOnlySession;
     assert!(Backend::Claude.supports(follow_up));
     assert!(!Backend::Antigravity.supports(follow_up));
     assert_eq!(

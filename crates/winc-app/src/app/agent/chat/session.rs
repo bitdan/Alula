@@ -8,11 +8,11 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use winc_agent::chat::{
+use alula_agent::chat::{
     Access, Approval, Backend, Chat, Decision, Event, ModelInfo, PlanStep, Remember, Settings,
 };
-use winc_agent::commands::SlashCommand;
-use winc_agent::failure::redact;
+use alula_agent::commands::SlashCommand;
+use alula_agent::failure::redact;
 use winc_i18n::t;
 
 use super::panel::Draft;
@@ -66,7 +66,7 @@ pub(crate) struct Session {
     /// 出错诊断卡片，见 `fault`。
     pub(in crate::app::agent) faults: super::fault::Faults,
     pub login_required: bool,
-    pub(super) options: winc_agent::chat::SessionOptions,
+    pub(super) options: alula_agent::chat::SessionOptions,
     pub(super) agent_title: Option<String>,
     /// 对话。
     pub entries: Vec<Entry>,
@@ -99,14 +99,14 @@ pub(crate) struct Session {
     /// 正等着从别的会话接过来的对话，见 `pass`。
     pub(in crate::app::agent) incoming: Option<Box<super::pass::Incoming>>,
     /// 这个会话最近一次上报的上下文用量。
-    pub context: Option<Box<winc_agent::chat::ContextUsage>>,
+    pub context: Option<Box<alula_agent::chat::ContextUsage>>,
     /// Agent 说的现在的权限模式。
     pub agent_mode: Option<String>,
     /// 只用于这段会话的权限模式，优先于 `settings` 里的，也不记成用户给这个 Agent 选的：换 Agent
     /// 继续时收紧的（见 `handoff`）、按编号换的（见 `remote`）。`Some(None)` 是这段会话按 Agent
     /// 自己的配置。
     pub(super) own_mode: Option<Option<String>>,
-    /// 哪台设备（手机远程，`winc_remote::Device::id`）把它切到了全自动：撤销那台设备时要切回来。
+    /// 哪台设备（手机远程，`alula_remote::Device::id`）把它切到了全自动：撤销那台设备时要切回来。
     /// 只在仍是全自动时算数，见 [`Session::raiser`]。
     pub(in crate::app::agent) raised_by: Option<String>,
     /// 没选权限模式时，Agent 按自己的配置有多宽。
@@ -574,8 +574,8 @@ impl Session {
                 output,
             } => self.tool_activity(
                 String::new(),
-                winc_agent::chat::ToolAction::Command(command),
-                Some(winc_agent::chat::ToolOutcome {
+                alula_agent::chat::ToolAction::Command(command),
+                Some(alula_agent::chat::ToolOutcome {
                     exit,
                     status,
                     output,
@@ -775,7 +775,7 @@ impl Session {
         self.cards_changed();
         if matches!(
             approval.what,
-            winc_agent::chat::ApprovalKind::Delegation { .. }
+            alula_agent::chat::ApprovalKind::Delegation { .. }
         ) {
             self.confirm_call(&approval.id, decision);
             return true;
@@ -787,7 +787,7 @@ impl Session {
         {
             return false;
         }
-        if approval.what == winc_agent::chat::ApprovalKind::Plan {
+        if approval.what == alula_agent::chat::ApprovalKind::Plan {
             self.push(EntryKind::Note, super::plan::approved_text(decision));
             return true;
         }
@@ -808,7 +808,7 @@ impl Session {
 #[cfg(test)]
 impl Session {
     pub(crate) fn queue_for_test(&mut self, text: &str) {
-        let input = vec![winc_agent::chat::Input::Text(text.into())];
+        let input = vec![alula_agent::chat::Input::Text(text.into())];
         self.flow.enqueue(text.into(), input);
     }
 
@@ -930,7 +930,7 @@ mod tests {
             dir: dir.path().to_path_buf(),
             ..Session::default()
         };
-        let change = winc_agent::chat::FileChange {
+        let change = alula_agent::chat::FileChange {
             path: "a.txt".into(),
             kind: "update".into(),
             original: Some("one".into()),

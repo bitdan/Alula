@@ -1,6 +1,6 @@
 //! 运行中的工具块始终留在开始时的位置，保留用户的展开状态。
 
-use winc_agent::chat::{OUTPUT_LIMIT, ToolAction, ToolOutcome};
+use alula_agent::chat::{OUTPUT_LIMIT, ToolAction, ToolOutcome};
 use winc_i18n::t;
 
 use super::{COMMAND_LIMIT, Session, Tool, short_command, tools::clip_lines};
@@ -151,7 +151,7 @@ impl Tool {
 #[cfg(test)]
 mod tests {
     use crate::app::App;
-    use winc_agent::chat::{Event, ToolAction, ToolOutcome};
+    use alula_agent::chat::{Event, ToolAction, ToolOutcome};
     use winc_i18n::t;
 
     fn command(id: &str, outcome: Option<ToolOutcome>) -> Event {

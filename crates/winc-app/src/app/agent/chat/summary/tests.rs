@@ -1,4 +1,4 @@
-use winc_agent::chat::{Input, RateLimit};
+use alula_agent::chat::{Input, RateLimit};
 
 use super::super::{ChatHit, MenuKind, handoff::MoreAction};
 use super::*;

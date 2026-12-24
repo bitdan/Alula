@@ -1,4 +1,4 @@
-//! 只看排了什么、告诉了什么；真的去改的请求由 `winc_agent` 的测试核对。
+//! 只看排了什么、告诉了什么；真的去改的请求由 `alula_agent` 的测试核对。
 
 use super::*;
 use crate::app::agent::chat::EntryKind;
@@ -6,7 +6,7 @@ use crate::app::agent::chat::records::{SessionCommand, SessionTarget};
 use crate::app::agent::hub::tests::opened;
 use crate::app::input::context_menu::MenuCommand;
 use crate::winc::{Winc, WindowKey};
-use winc_agent::chat::Event;
+use alula_agent::chat::Event;
 
 /// 一段问过问题、停下了的会话 `one`。
 fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {

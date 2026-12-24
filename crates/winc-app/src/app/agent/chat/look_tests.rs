@@ -1,7 +1,7 @@
 //! 对话界面的样子：一段什么都有的对话，按宽窄和明暗各画一遍，顺带查几处能点的地方。
 
+use alula_agent::chat::{Backend, Event, ToolAction, ToolOutcome, TurnUsage};
 use cpui_render::Rect;
-use winc_agent::chat::{Backend, Event, ToolAction, ToolOutcome, TurnUsage};
 
 use super::*;
 use crate::app::snapshot::{blank_app, shoot_if_asked};
@@ -30,7 +30,7 @@ fn talk(dark: bool, width: f32) -> App {
     };
     for event in [
         Event::Thinking("先看看有哪些测试".into()),
-        command("cargo test -p winc-agent", 0),
+        command("cargo test -p alula-agent", 0),
         Event::Text("主要代码读完了，接着改权限。".into()),
         command("cargo clippy", 101),
         Event::Text(ANSWER.into()),

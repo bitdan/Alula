@@ -164,7 +164,7 @@ pnpm test
 
 | 位置 | 内容 |
 | --- | --- |
-| [`../crates/winc-remote/protocol`](../crates/winc-remote/protocol/README.md) | 和电脑端共用的通信约定和示例，测试直接读它们。改格式先改这里 |
+| [`../crates/alula-remote/protocol`](../crates/alula-remote/protocol/README.md) | 和电脑端共用的通信约定和示例，测试直接读它们。改格式先改这里 |
 | `src/protocol` | 加密握手、分段、配对链接、消息解析 |
 | `src/connection` | 同时试多个地址、心跳、重连、配对 |
 | `src/sync` | 会话和对话的增量、待发消息、草稿、多台电脑 |

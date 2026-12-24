@@ -1,6 +1,6 @@
+use alula_agent::chat::context::{Category, CategoryName, Details, Kind};
+use alula_agent::chat::{Backend, ContextUsage, Event};
 use cpui_render::Rect;
-use winc_agent::chat::context::{Category, CategoryName, Details, Kind};
-use winc_agent::chat::{Backend, ContextUsage, Event};
 use winit::event::MouseScrollDelta;
 
 use super::super::{ChatHit, EntryKind, MenuKind};
@@ -259,7 +259,7 @@ fn antigravity_compacts_only_when_the_session_offers_it() {
     };
     assert!(!offered(&app), "会话没有这个命令");
     shoot_if_asked(&mut app, "acp-compact-unavailable");
-    let command = |name: &str| winc_agent::commands::SlashCommand {
+    let command = |name: &str| alula_agent::commands::SlashCommand {
         name: name.into(),
         description: String::new(),
         hint: String::new(),

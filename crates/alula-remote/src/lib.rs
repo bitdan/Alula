@@ -12,7 +12,7 @@
 //! 4. 设备管理用 [`Server::begin_pairing`]、[`Server::devices`]、[`Server::set_access`] 和
 //!    [`Server::revoke`]。
 //!
-//! 和 `winc-agent` 一样不用异步运行时：一个线程接受连接，每个连接一个线程。
+//! 和 `alula-agent` 一样不用异步运行时：一个线程接受连接，每个连接一个线程。
 
 mod conn;
 mod device;

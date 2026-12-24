@@ -18,9 +18,9 @@ cpui-render.workspace = true
 cpui-icons.workspace = true
 winc-editor.workspace = true
 winc-lsp.workspace = true
-winc-agent.workspace = true
+alula-agent.workspace = true
 # 手机远程：加密的服务，和画配对二维码（MIT，没有依赖）。
-winc-remote.workspace = true
+alula-remote.workspace = true
 qrcodegen = "1.8"
 winc-preview.workspace = true
 winc-theme.workspace = true
@@ -140,9 +140,9 @@ arboard = { workspace = true, features = ["image-data"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-winc-agent = { workspace = true, features = ["test-support"] }
+alula-agent = { workspace = true, features = ["test-support"] }
 winc-backend = { workspace = true, features = ["test-support"] }
-winc-remote = { workspace = true, features = ["test-support"] }
+alula-remote = { workspace = true, features = ["test-support"] }
 winc-editor = { workspace = true, features = ["test-support"] }
 winc-search.workspace = true
 

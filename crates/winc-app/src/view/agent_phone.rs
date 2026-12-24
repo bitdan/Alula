@@ -4,9 +4,9 @@
 
 use std::time::Instant;
 
+use alula_remote::{Access, Device};
 use cpui_render::{Color, Font, Frame, Rect};
 use winc_i18n::t;
-use winc_remote::{Access, Device};
 
 use super::*;
 use crate::app::agent::phone::panel::{LEVELS, PhoneHit, access_detail, access_label};

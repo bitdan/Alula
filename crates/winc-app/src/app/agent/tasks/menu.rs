@@ -581,7 +581,7 @@ mod tests {
         winc.app(a)
             .agent
             .chat
-            .apply(winc_agent::chat::Event::TurnStarted);
+            .apply(alula_agent::chat::Event::TurnStarted);
         winc.settle_for_test();
         let menu = commands(&winc.app(a).agent_task_menu(id));
         assert_eq!(menu[2], (TaskCommand::Stop, true));

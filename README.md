@@ -128,11 +128,11 @@ cargo test --workspace --no-fail-fast
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The internal crates keep their `winc-*` names to make merging from upstream easier. Alula’s own code is mainly in:
+The crates from upstream keep their `winc-*` names to make merging easier; `alula-*` crates are Alula’s own. Alula’s own code is mainly in:
 
 | Location | Contents |
 | --- | --- |
-| `crates/winc-agent` | Communication with Claude Code, Codex and Antigravity, and converting sessions between them |
+| `crates/alula-agent` | Communication with Claude Code, Codex and Antigravity, and converting sessions between them |
 | `crates/winc-app/src/app/agent` | The chat panel, the sessions view and worktree tasks |
 | `mobile` | The app for Android phones and iPad, see [mobile/README.md](mobile/README.md) (in Chinese) |
 | `crates/winc-version/src/product.rs` | The product name, command name and links |

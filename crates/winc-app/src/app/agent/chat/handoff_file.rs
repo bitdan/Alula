@@ -9,8 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
-use winc_agent::carry::Item;
-use winc_agent::chat::Backend;
+use alula_agent::carry::Item;
+use alula_agent::chat::Backend;
 use winc_i18n::t;
 
 /// 最多留这么多份，多的从最旧的删起。
@@ -36,7 +36,7 @@ pub(super) fn save(
     let dir =
         super::saved::handoffs_dir().ok_or_else(|| t!("agent-handoff-no-folder").to_owned())?;
     let cwd = cwd.display().to_string();
-    let text = winc_agent::carry::handoff_file(items, backend, title, &cwd)
+    let text = alula_agent::carry::handoff_file(items, backend, title, &cwd)
         .ok_or_else(|| t!("agent-chat-carry-empty").to_owned())?;
     write(&dir, &path(&dir, backend, id), &text).map_err(|e| e.to_string())
 }

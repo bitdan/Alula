@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use winc_agent::chat::{Input, RateLimit};
+use alula_agent::chat::{Input, RateLimit};
 use winc_i18n::t;
 
 use super::Session;
@@ -100,7 +100,7 @@ pub(crate) fn limit_row_text(limit: &RateLimit, auto: Option<u64>, now: u64) -> 
 
 #[cfg(test)]
 mod tests {
-    use winc_agent::chat::Event;
+    use alula_agent::chat::Event;
 
     use super::*;
     use crate::app::agent::chat::EntryKind;

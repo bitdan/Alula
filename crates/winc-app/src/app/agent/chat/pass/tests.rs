@@ -9,7 +9,7 @@ use crate::app::agent::tasks::{TaskCommand, TaskInfo, TaskState};
 use crate::app::input::context_menu::{MenuCommand, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;
 use crate::winc::{Winc, WindowKey};
-use winc_agent::chat::{Decision, Event, Settings};
+use alula_agent::chat::{Decision, Event, Settings};
 
 fn target(backend: Backend) -> SessionTarget {
     SessionTarget {
@@ -397,13 +397,13 @@ fn approvals_waiting_in_a_live_session_hide_the_menu() {
     let mut chat = app.agent.chat.fresh();
     chat.session = Some("live".into());
     chat.push_for_test(EntryKind::User, "问");
-    chat.apply(Event::Approval(winc_agent::chat::Approval {
+    chat.apply(Event::Approval(alula_agent::chat::Approval {
         id: winc_config::Json::Number(1.0),
-        what: winc_agent::chat::ApprovalKind::Command {
+        what: alula_agent::chat::ApprovalKind::Command {
             command: "ls".into(),
             reason: None,
         },
-        remember: winc_agent::chat::Remember::No,
+        remember: alula_agent::chat::Remember::No,
         decisions: vec![Decision::Allow, Decision::Deny],
     }));
     let row = chat.row(None);

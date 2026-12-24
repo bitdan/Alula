@@ -4,7 +4,7 @@
 //! 「继续规划」只把光标放进输入框：写好意见按 `Enter`，意见就是拒绝的理由，Claude 照着改。这里还有
 //! 随计划变化的权限模式和额度提醒的文字。
 
-use winc_agent::chat::{ApprovalKind, Decision, RateLimit};
+use alula_agent::chat::{ApprovalKind, Decision, RateLimit};
 use winc_i18n::t;
 
 use super::remote::Op;
@@ -129,7 +129,7 @@ mod tests {
     use super::super::ChatHit;
     use super::*;
     use crate::app::snapshot::{blank_app, shoot_if_asked};
-    use winc_agent::chat::{Approval, Backend, Event, Remember};
+    use alula_agent::chat::{Approval, Backend, Event, Remember};
     use winc_config::Json;
 
     fn plan() -> [Event; 2] {

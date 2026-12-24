@@ -2,8 +2,8 @@
 
 use std::cell::Cell;
 
-use winc_agent::chat::Event;
-use winc_agent::chat::context::CategoryName;
+use alula_agent::chat::Event;
+use alula_agent::chat::context::CategoryName;
 use winit::keyboard::{Key, NamedKey};
 
 use super::Session;

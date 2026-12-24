@@ -67,7 +67,7 @@ pub(crate) fn token_count(n: u64) -> String {
 }
 
 /// 一轮用掉的 token 的文字：送进去多少、生成多少。
-pub(crate) fn tokens_text(usage: winc_agent::chat::TurnUsage) -> String {
+pub(crate) fn tokens_text(usage: alula_agent::chat::TurnUsage) -> String {
     t!(
         "agent-chat-turn-tokens",
         input = token_count(usage.input),
@@ -120,7 +120,7 @@ mod tests {
         app.agent
             .chat
             .push(EntryKind::Agent, "不是，391 = 17 × 23。");
-        app.agent_chat_event(winc_agent::chat::Event::TurnDone {
+        app.agent_chat_event(alula_agent::chat::Event::TurnDone {
             status: "completed".into(),
             error: None,
         });

@@ -10,8 +10,8 @@
 use std::time::Instant;
 
 #[cfg(test)]
-use winc_agent::chat::Backend;
-use winc_agent::chat::{Capability, Question, QuestionItem};
+use alula_agent::chat::Backend;
+use alula_agent::chat::{Capability, Question, QuestionItem};
 use winc_config::Json;
 use winc_i18n::t;
 
@@ -300,7 +300,7 @@ impl App {
 mod tests {
     use super::super::{ChatHit, approval_text};
     use super::*;
-    use winc_agent::chat::{Approval, ApprovalKind, Decision, Event, Permission, Remember};
+    use alula_agent::chat::{Approval, ApprovalKind, Decision, Event, Permission, Remember};
 
     fn queued(id: Json) -> Asking {
         Asking {

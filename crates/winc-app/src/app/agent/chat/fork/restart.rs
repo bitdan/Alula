@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use winc_agent::chat::{Backend, Event, Input, Past};
+use alula_agent::chat::{Backend, Event, Input, Past};
 
 use super::super::{Effect, EntryKind, Session};
 use crate::app::agent::hub::tests::{opened, says};

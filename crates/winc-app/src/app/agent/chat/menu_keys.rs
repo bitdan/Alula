@@ -136,7 +136,7 @@ mod tests {
         use super::super::{ChatHit, MenuKind};
         let mut app = crate::app::snapshot::blank_app(false);
         app.agent.chat.saved_loaded = true;
-        app.agent.chat.backend = winc_agent::chat::Backend::Claude;
+        app.agent.chat.backend = alula_agent::chat::Backend::Claude;
         app.show_agent_chat_tab();
         crate::app::snapshot::shoot_if_asked(&mut app, "agent-menu-keys");
         app.press_agent_chat(ChatHit::Menu(MenuKind::Mode));

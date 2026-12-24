@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_turn_folds_its_tools_and_shows_tokens_under_the_answer() {
-        use winc_agent::chat::{Event, ToolAction, ToolOutcome, TurnUsage};
+        use alula_agent::chat::{Event, ToolAction, ToolOutcome, TurnUsage};
         let mut app = crate::app::snapshot::blank_app(false);
         app.agent.chat.saved_loaded = true;
         app.show_agent_chat_tab();
@@ -221,7 +221,7 @@ mod tests {
         };
         for event in [
             Event::Thinking("先看看有哪些测试".into()),
-            command("cargo test -p winc-agent", 0),
+            command("cargo test -p alula-agent", 0),
             Event::Step {
                 text: "Read src/chat.rs".into(),
                 ok: true,

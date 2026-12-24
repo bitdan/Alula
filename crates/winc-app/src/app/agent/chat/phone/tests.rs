@@ -1,5 +1,5 @@
-use winc_agent::chat::{Event, ToolAction, ToolOutcome, TurnUsage};
-use winc_remote::Conversation;
+use alula_agent::chat::{Event, ToolAction, ToolOutcome, TurnUsage};
+use alula_remote::Conversation;
 
 use super::*;
 use crate::app::agent::chat::saved;
@@ -200,7 +200,7 @@ fn a_carried_session_takes_its_history_when_it_starts() {
     saved::use_file_for_test(Some(dir.path().join("agent-chat.json")));
     let mut from = session(Backend::Claude);
     from.dir = dir.path().to_path_buf();
-    let carried = winc_agent::carry::Carried {
+    let carried = alula_agent::carry::Carried {
         id: "new".into(),
         path: dir.path().join("new.jsonl"),
         command: "codex resume new".into(),

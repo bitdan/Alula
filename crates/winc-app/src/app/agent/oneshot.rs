@@ -1,10 +1,10 @@
-//! 借 Agent 面板里选的 Agent 问一个问题（见 `winc_agent::oneshot`），例如生成提交信息。
+//! 借 Agent 面板里选的 Agent 问一个问题（见 `alula_agent::oneshot`），例如生成提交信息。
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use winc_agent::chat::{Backend, Settings};
-use winc_agent::oneshot::{self, Failure};
+use alula_agent::chat::{Backend, Settings};
+use alula_agent::oneshot::{self, Failure};
 use winc_i18n::t;
 
 use crate::app::App;
@@ -129,7 +129,7 @@ impl App {
 
 /// 无法启动 `backend` 时要提示的话。
 pub(super) fn start_error(backend: Backend, error: &std::io::Error) -> String {
-    match winc_agent::launch::not_found(error) {
+    match alula_agent::launch::not_found(error) {
         Some(missing) => match &missing.custom {
             Some(path) => t!(
                 "agent-chat-path-missing",

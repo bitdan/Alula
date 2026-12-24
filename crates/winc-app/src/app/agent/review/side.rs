@@ -7,7 +7,7 @@
 //! 问了以后聊天面板换成显示追问，主会话停放到 [`AgentHub`] 接着跑，草稿也在；「返回差异」换回
 //! 主会话。「用到主会话」把这一问一答作为附件带过去。
 
-use winc_agent::chat::{Approval, Capability, Input, Question};
+use alula_agent::chat::{Approval, Capability, Input, Question};
 use winc_editor::DocumentId;
 use winc_i18n::t;
 

@@ -1,4 +1,4 @@
-use winc_agent::chat::{Backend, Event, Input, Past};
+use alula_agent::chat::{Backend, Event, Input, Past};
 
 use super::*;
 use crate::app::agent::chat::saved;

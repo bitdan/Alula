@@ -19,7 +19,7 @@ const PLAN: &str = r#"{"type":"control_request","request_id":"p1","request":{"su
 
 #[test]
 fn images_go_as_blocks_before_the_text() {
-    let dir = std::env::temp_dir().join(format!("winc-agent-images-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alula-agent-images-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (png, bmp) = (dir.join("a.png"), dir.join("b.png"));
     std::fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
@@ -126,7 +126,7 @@ fn the_plan_file_wins_over_the_text_in_the_request() {
     let plans = crate::lock::lock_dir().unwrap().with_file_name("plans");
     assert_eq!(shown(&plans.join("winc-no-such-plan.md")), "old");
     // 别处的文件不读。
-    let other = std::env::temp_dir().join(format!("winc-agent-plan-{}.md", std::process::id()));
+    let other = std::env::temp_dir().join(format!("alula-agent-plan-{}.md", std::process::id()));
     std::fs::write(&other, "new").unwrap();
     assert_eq!(shown(&other), "old");
     let _ = std::fs::remove_file(&other);
@@ -296,7 +296,7 @@ fn claude_sees_images_and_works_from_an_approved_plan() {
     use crate::chat::{Backend, Chat};
     use std::time::{Duration, Instant};
 
-    let dir = std::env::temp_dir().join(format!("winc-agent-live-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alula-agent-live-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 临时目录可能是 `ADMINI~1` 这样的短路径，Claude 会当成工作目录以外的。
     let dir = winc_config::files::canonicalize(&dir).unwrap();

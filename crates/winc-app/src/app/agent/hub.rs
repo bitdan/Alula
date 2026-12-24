@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use winc_agent::chat::Backend;
+use alula_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::chat::lead::Consent;

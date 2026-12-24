@@ -32,7 +32,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     (
         "winc-app",
         &[
-            "winc-agent",
+            "alula-agent",
             "winc-backend",
             "winc-config",
             "winc-core",
@@ -77,8 +77,8 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-syntax",
         ],
     ),
-    ("winc-agent", &["winc-config", "winc-version"]),
-    ("winc-remote", &["winc-config"]),
+    ("alula-agent", &["winc-config", "winc-version"]),
+    ("alula-remote", &["winc-config"]),
     // 产品名取自 `winc-version`。
     ("winc-i18n", &["winc-version"]),
     (
@@ -241,8 +241,8 @@ fn layer_violations(members: &[Member]) -> Vec<String> {
 
 /// 读出 workspace 的成员：`crates/` 下的每个目录和 `xtask`。
 ///
-/// 依赖取每行第一个以 `winc-` 开头、且不同于包自身的标识符；写成 `名字.workspace = true` 或
-/// `名字 = …` 都能识别。
+/// 依赖取每行第一个以 `winc-` 或 `alula-` 开头、且不同于包自身的标识符；写成
+/// `名字.workspace = true` 或 `名字 = …` 都能识别。
 ///
 /// # Errors
 ///
@@ -270,7 +270,8 @@ fn members(root: &Path) -> Result<Vec<Member>, String> {
             .lines()
             .filter_map(|l| {
                 let key = l.split(['=', '.', ' ']).next()?.trim();
-                (key.starts_with("winc-") && key != name).then(|| key.to_owned())
+                ((key.starts_with("winc-") || key.starts_with("alula-")) && key != name)
+                    .then(|| key.to_owned())
             })
             .collect();
         members.push(Member { name, dir, deps });

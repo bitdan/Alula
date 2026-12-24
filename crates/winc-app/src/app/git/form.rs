@@ -60,7 +60,7 @@ pub(crate) enum FormKind {
     /// 为编号是参数的 Agent 会话起名字。
     RenameTask(u64),
     /// 为只有记录的 Agent 会话起名字：Agent 和它的会话编号。
-    RenameSession(winc_agent::chat::Backend, String),
+    RenameSession(alula_agent::chat::Backend, String),
     /// 交互式变基。
     Rebase(Box<RebaseForm>),
     /// 连接远端主机：主机、端口，见 [`crate::app::remote`]。

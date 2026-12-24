@@ -1,8 +1,8 @@
 //! 输入框下方的上下文用量按钮和向上弹出的明细卡片。
 
+use alula_agent::chat::ContextUsage;
+use alula_agent::chat::context::{Category, CategoryName, Kind};
 use cpui_render::{Color, Font, Frame, Rect};
-use winc_agent::chat::ContextUsage;
-use winc_agent::chat::context::{Category, CategoryName, Kind};
 use winc_i18n::{Locale, locale, t};
 
 use super::{BUTTON_H, PAD, ellipsize, hover_fill, ui_text_small, visible};

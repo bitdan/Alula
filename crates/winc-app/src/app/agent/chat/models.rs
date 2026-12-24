@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use winc_agent::chat::{Backend, ModelInfo, Settings};
+use alula_agent::chat::{Backend, ModelInfo, Settings};
 use winc_config::Json;
 
 use super::Session;

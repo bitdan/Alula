@@ -11,8 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use winc_agent::carry::Item;
-use winc_agent::chat::{Access, Backend, Capability};
+use alula_agent::carry::Item;
+use alula_agent::chat::{Access, Backend, Capability};
 use winc_i18n::t;
 
 use super::fork::Source;
@@ -102,9 +102,9 @@ pub enum Passed {
 /// 读出 `from` 的会话 `id`，要放在后台线程上。
 fn read(from: Backend, id: &str, dir: &Path, program: Option<&Path>) -> Result<Vec<Item>, String> {
     if from == Backend::Antigravity {
-        winc_agent::sessions::conversation(id, dir, program).map_err(|e| carry_read_error(&e))
+        alula_agent::sessions::conversation(id, dir, program).map_err(|e| carry_read_error(&e))
     } else {
-        winc_agent::carry::read(from, id, dir)
+        alula_agent::carry::read(from, id, dir)
     }
 }
 
@@ -298,7 +298,7 @@ impl App {
         let to = incoming.order.to;
         let cwd = self.agent_cwd();
         let written = items.and_then(|items| {
-            winc_agent::carry::write_items(&items, &cwd, to).map_err(|e| carry_write_error(&e))
+            alula_agent::carry::write_items(&items, &cwd, to).map_err(|e| carry_write_error(&e))
         });
         match written {
             Ok(carried) => {

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use winc_agent::chat::{FileChange, unpatch};
+use alula_agent::chat::{FileChange, unpatch};
 use winc_backend::fs;
 use winc_editor::diff_view::{DiffSide, DiffView};
 use winc_i18n::t;
@@ -188,7 +188,7 @@ fn counts(diff: &str) -> (usize, usize) {
 impl Session {
     /// 用完了一个别的工具。
     pub(super) fn step_done(&mut self, text: String, ok: bool, output: &str) {
-        if self.backend == winc_agent::chat::Backend::Claude
+        if self.backend == alula_agent::chat::Backend::Claude
             && ok
             && matches!(
                 text.as_str(),

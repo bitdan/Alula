@@ -6,7 +6,7 @@
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 
-use winc_remote as remote;
+use alula_remote as remote;
 
 use crate::app::agent::chat::saved::dir_key;
 use crate::app::workspace::picker::home_dir;

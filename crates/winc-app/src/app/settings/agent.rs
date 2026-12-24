@@ -52,14 +52,14 @@ impl App {
 
     /// 手机远程的端口。
     pub(super) fn phone_port(&self) -> u16 {
-        (self.config.agent.phone_port).unwrap_or(winc_remote::DEFAULT_PORT)
+        (self.config.agent.phone_port).unwrap_or(alula_remote::DEFAULT_PORT)
     }
 
     /// 端口加减 1；加减回默认的端口时不写进配置文件。
     pub(super) fn step_phone_port(&mut self, up: bool) {
         let range = winc_config::AgentConfig::PHONE_PORT_RANGE;
         let next = super::stepper::step(f32::from(self.phone_port()), up, range) as u16;
-        self.config.agent.phone_port = (next != winc_remote::DEFAULT_PORT).then_some(next);
+        self.config.agent.phone_port = (next != alula_remote::DEFAULT_PORT).then_some(next);
     }
 
     /// 点了 Agent 设置项 `setting` 的按钮或菜单，它在 `control`。

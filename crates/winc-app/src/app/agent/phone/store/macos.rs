@@ -3,11 +3,11 @@
 use std::io;
 use std::path::Path;
 
+use alula_remote::Zeroizing;
 use security_framework::base::Error;
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
 };
-use winc_remote::Zeroizing;
 
 /// 条目所属的服务名，用户在「钥匙串访问」里按它查找。
 const SERVICE: &str = "Alula Phone Remote";

@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn rewriting_replaces_the_file_and_keeps_it_private() {
-        let dir = std::env::temp_dir().join(format!("winc-agent-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("alula-agent-lock-{}", std::process::id()));
         let dir = dir.join("ide");
         let path = write_in(&dir, 4242, "a longer first version").unwrap();
         assert_eq!(path, dir.join("4242.lock"));

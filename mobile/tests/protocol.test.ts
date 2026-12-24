@@ -7,7 +7,7 @@ import { APP_MESSAGE_LIMIT, MAX_SEGMENT_CONTENT, MessageJoiner, splitMessage } f
 import { initiate, keyPairFrom, respond } from '../src/protocol/noise';
 import { isAddress, parsePairingLink } from '../src/protocol/pairing';
 
-const read = (name: string) => JSON.parse(readFileSync(new URL(`../../crates/winc-remote/protocol/examples/${name}.json`, import.meta.url), 'utf8'));
+const read = (name: string) => JSON.parse(readFileSync(new URL(`../../crates/alula-remote/protocol/examples/${name}.json`, import.meta.url), 'utf8'));
 const hex = (text: string) => Uint8Array.from(Buffer.from(text, 'hex'));
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
 

@@ -4,7 +4,7 @@ use super::*;
 use crate::app::agent::chat::EntryKind;
 use crate::app::snapshot::blank_app;
 use crate::winc::Winc;
-use winc_agent::chat::{
+use alula_agent::chat::{
     Approval, ApprovalKind, Backend, Chat, Decision, Event, Remember, Settings,
 };
 

@@ -1119,7 +1119,7 @@ fn compaction_needs_the_command_and_something_to_compact() {
 }
 
 /// 真实的 agy。`ALULA_TEST_AGY` 指向单独配置目录的启动脚本，不要用平时那份配置：
-/// `cargo test -p winc-agent antigravity_live -- --ignored --nocapture`。
+/// `cargo test -p alula-agent antigravity_live -- --ignored --nocapture`。
 #[test]
 #[ignore = "需要 ALULA_TEST_AGY 和网关"]
 fn antigravity_live() {

@@ -3,8 +3,8 @@
 //! 每条记录做成一段没有进程的会话，编号在远程服务开着时不变。手机打开它、给它发消息时才停放到
 //! [`AgentHub`] 里续上，和在电脑上点开这条记录一样（见 `crate::winc::phone`）。
 
-use winc_agent::chat::Backend;
-use winc_remote as remote;
+use alula_agent::chat::Backend;
+use alula_remote as remote;
 
 use crate::app::agent::chat::{Session, saved};
 use crate::app::agent::hub::AgentHub;

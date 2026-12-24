@@ -1,6 +1,6 @@
 //! 对话搜索条的测试。
 
-use winc_agent::chat::Backend;
+use alula_agent::chat::Backend;
 use winc_keymap::Action;
 use winit::event::Ime;
 use winit::keyboard::{Key, ModifiersState, NamedKey};

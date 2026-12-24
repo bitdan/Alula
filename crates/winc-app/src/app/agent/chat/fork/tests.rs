@@ -8,7 +8,7 @@ use crate::app::agent::{hub::tests::opened, tasks::TaskCommand};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;
 use crate::winc::Winc;
-use winc_agent::chat::{Event, Past};
+use alula_agent::chat::{Event, Past};
 use winit::keyboard::Key;
 
 fn setup() -> (tempfile::TempDir, App) {
@@ -369,7 +369,7 @@ fn antigravity_rows_can_be_forked_without_touching_the_original() {
 
 #[test]
 fn a_fork_of_a_leading_session_is_told_that_leading_is_off() {
-    use winc_agent::chat::{Input, LeadNote};
+    use alula_agent::chat::{Input, LeadNote};
     let (_dir, mut app) = setup();
     let input = [Input::Text("继续".into())];
     let plain = Saved::load().sessions.remove(0);

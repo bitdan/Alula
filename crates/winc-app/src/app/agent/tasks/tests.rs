@@ -1,6 +1,6 @@
 //! 总览：状态怎么算、各窗口和停放着的会话汇总到一处、在一个窗口里答复另一个目录的审批。
 
-use winc_agent::chat::{Approval, ApprovalKind, Event, Remember};
+use alula_agent::chat::{Approval, ApprovalKind, Event, Remember};
 
 use super::*;
 use crate::app::agent::hub::tests::opened;

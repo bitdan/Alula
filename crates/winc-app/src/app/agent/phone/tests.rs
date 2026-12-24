@@ -1,11 +1,11 @@
-//! 从手机到会话整条走一遍：`winc-remote` 的加密客户端，真实的桥接，假的 `claude`。只听回环地址。
+//! 从手机到会话整条走一遍：`alula-remote` 的加密客户端，真实的桥接，假的 `claude`。只听回环地址。
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use winc_agent::chat::{Backend, Chat, Settings};
+use alula_agent::chat::{Backend, Chat, Settings};
+use alula_remote::test_support::{Client, Phone as Handset, code, image_args, text};
 use winc_config::Json;
-use winc_remote::test_support::{Client, Phone as Handset, code, image_args, text};
 
 use winit::event::WindowEvent;
 
@@ -361,7 +361,7 @@ fn messages_queue_hold_join_and_stop_from_the_phone() {
         });
         desk.look(|s| {
             // 假的 Agent 不会说这一轮停下了，替它说。
-            s.apply(winc_agent::chat::Event::TurnDone {
+            s.apply(alula_agent::chat::Event::TurnDone {
                 status: "interrupted".to_owned(),
                 error: None,
             });
@@ -378,7 +378,7 @@ fn messages_queue_hold_join_and_stop_from_the_phone() {
 /// 图片存成文件，随消息作为图片交给 Agent；对话里看得出带了几张，没发出去的不留下文件。
 #[test]
 fn images_from_the_phone_reach_the_agent_as_images() {
-    use winc_agent::chat::Input;
+    use alula_agent::chat::Input;
     for parked in [false, true] {
         let mut desk = Desk::new(parked, &[]);
         let id = desk.session();
@@ -472,7 +472,7 @@ fn approvals_are_answered_once_from_either_side() {
             list(&session, "cards")[0].clone()
         });
         // 第二张在电脑上先答了，手机上的还没撤掉。
-        desk.look(|s| assert!(s.approve(winc_agent::chat::Decision::Deny)));
+        desk.look(|s| assert!(s.approve(alula_agent::chat::Decision::Deny)));
         desk.while_phone(|| {
             assert_eq!(
                 client.err("card.answer", &answer(&next, "allow")),
@@ -627,13 +627,13 @@ fn only_a_trusted_device_turns_on_full_auto_and_revoking_takes_it_back() {
 /// 送给手机以后 Agent 说的配置变宽了：按现在的核对，不按手机看到的。
 #[test]
 fn a_mode_that_became_full_auto_needs_the_access_for_it() {
-    use winc_agent::chat::Access as Width;
+    use alula_agent::chat::Access as Width;
     let mut desk = Desk::new(false, &[]);
     desk.look(|s| {
         s.release();
         s.backend = Backend::Codex;
         s.agent_mode = Some("read-only".to_owned());
-        drop(s.apply(winc_agent::chat::Event::ConfiguredAccess(Width::Ask)));
+        drop(s.apply(alula_agent::chat::Event::ConfiguredAccess(Width::Ask)));
     });
     let id = desk.session();
     let (_, mut client, _) = desk.pair(Access::Operate);
@@ -646,7 +646,7 @@ fn a_mode_that_became_full_auto_needs_the_access_for_it() {
         assert!(waiting.elapsed() < Duration::from_secs(30), "没有等到");
         std::thread::sleep(Duration::from_millis(2));
     }
-    desk.look(|s| drop(s.apply(winc_agent::chat::Event::ConfiguredAccess(Width::Full))));
+    desk.look(|s| drop(s.apply(alula_agent::chat::Event::ConfiguredAccess(Width::Full))));
     let reply = desk.while_phone(|| client.answer(&sent).unwrap());
     assert_eq!(code(&reply), "forbidden");
 }
@@ -1118,8 +1118,8 @@ fn a_device_hears_when_the_user_leaves_the_computer() {
     assert_eq!(hears(&mut desk), Some(false));
 }
 
-fn model(id: &str, efforts: &[&str]) -> winc_agent::chat::ModelInfo {
-    winc_agent::chat::ModelInfo {
+fn model(id: &str, efforts: &[&str]) -> alula_agent::chat::ModelInfo {
+    alula_agent::chat::ModelInfo {
         id: id.to_owned(),
         name: id.to_owned(),
         description: String::new(),

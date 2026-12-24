@@ -3,8 +3,8 @@
 //! 从上到下：标题和指挥标记、对话（含任务卡片和可展开报告）、审批卡片（转交说明可滚动）、
 //! 带上的选区、多行输入框。对话按面板宽度折行，折好的行按段缓存（段改了或宽度变了才重折）。
 
+use alula_agent::chat::{Approval, ApprovalKind, Decision, Remember};
 use cpui_render::{Color, Font, Frame, Rect};
-use winc_agent::chat::{Approval, ApprovalKind, Decision, Remember};
 use winc_i18n::t;
 
 use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
@@ -302,7 +302,7 @@ fn draw_footer(
     (index, took, tokens): (
         usize,
         std::time::Duration,
-        Option<winc_agent::chat::TurnUsage>,
+        Option<alula_agent::chat::TurnUsage>,
     ),
     (x, bottom, width): (f32, f32, f32),
     clip: Rect,
@@ -450,7 +450,7 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         .agent
         .chat
         .backend
-        .supports(winc_agent::chat::Capability::Steer);
+        .supports(alula_agent::chat::Capability::Steer);
     let placeholder = if app.agent.chat.plan_waiting() {
         t!("agent-chat-revise-hint").to_owned()
     } else if app.agent.chat.busy() && app.agent.chat.questions.is_empty() {
@@ -546,7 +546,7 @@ fn draw_actions(
     }
     // 准备工作树的说明优先；出错诊断卡片已经带上了登录、重试和额度那几行的按钮。
     let fault = chat.fault().filter(|_| chat.setup_state().is_none());
-    let steer = chat.backend.supports(winc_agent::chat::Capability::Steer);
+    let steer = chat.backend.supports(alula_agent::chat::Capability::Steer);
     let mut row = |title: &str, buttons: &[(&str, ChatHit, bool)]| {
         if bottom < area.y + BAR + BUTTON_H {
             return;
@@ -691,7 +691,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
             if right - bar.x - PAD - frame.measure(font, full) - 16. >= app.fonts.ui_small * 7. {
                 full
             } else {
-                winc_agent::chat::Backend::Codex.name()
+                alula_agent::chat::Backend::Codex.name()
             }
         } else {
             t!("agent-lead-back")
@@ -1437,7 +1437,7 @@ fn draw_question(
     }
     let mut question = Vec::new();
     wrap(frame, text, &item.question, width, &mut question);
-    let option_h = |o: &winc_agent::chat::QuestionOption| {
+    let option_h = |o: &alula_agent::chat::QuestionOption| {
         if o.description.is_empty() {
             OPTION_H
         } else {

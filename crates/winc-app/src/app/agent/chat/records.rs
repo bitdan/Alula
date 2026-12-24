@@ -2,14 +2,14 @@
 //! 侧栏的「会话」视图里（见 `tasks::list`），这里管读出来、续上、改名和移除。
 //!
 //! 在这里聊过的记在 `saved` 里，文件变了才重新读。各 Agent 自己的记录要启动它的命令行或扫它的
-//! 目录，所以打开命令行页才在后台去读，见 [`winc_agent::sessions`]。
+//! 目录，所以打开命令行页才在后台去读，见 [`alula_agent::sessions`]。
 
 use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use winc_agent::chat::{Backend, SessionInfo};
+use alula_agent::chat::{Backend, SessionInfo};
 use winc_i18n::t;
 
 use super::saved::{self, Record, Saved, dir_key};
@@ -287,7 +287,7 @@ impl App {
         let dir = records.own_dir.clone();
         if let Some(proxy) = self.link.proxy.clone() {
             winc_editor::background::spawn_blocking(move || {
-                let list = winc_agent::sessions::list(backend, &dir, program.as_deref())
+                let list = alula_agent::sessions::list(backend, &dir, program.as_deref())
                     .map_err(|e| e.kind());
                 let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionsListed(
                     backend, dir, list,
@@ -554,7 +554,7 @@ impl App {
         saved::rename(backend, id, name);
         if let Some(title) = title {
             let mut hub = self.link.shared.agents.borrow_mut();
-            hub.sync(backend, id, winc_agent::sessions::Change::Rename(title));
+            hub.sync(backend, id, alula_agent::sessions::Change::Rename(title));
         }
         self.request_redraw();
     }

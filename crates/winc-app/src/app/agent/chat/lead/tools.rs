@@ -1,6 +1,6 @@
 //! 给 Claude 的工具说明和参数检查。
 
-use winc_agent::chat::HostTool;
+use alula_agent::chat::HostTool;
 use winc_config::Json;
 
 use super::{Call, number};
