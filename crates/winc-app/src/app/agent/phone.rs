@@ -6,6 +6,7 @@
 //! 用 [`PhoneAction`] 交给应用一层。
 
 pub(crate) mod address;
+pub(crate) mod awake;
 pub(crate) mod folders;
 pub(crate) mod homes;
 pub(crate) mod panel;
@@ -131,6 +132,8 @@ pub(crate) struct Phone {
     pub touched: Option<Instant>,
     /// 告诉过设备有人在用这台电脑上的 Alula。
     pub present: bool,
+    /// 有会话没做完时不让电脑休眠；服务停止时随整个状态一起丢弃。
+    pub awake: Option<awake::Awake>,
     /// 没有打开、只有记录的会话。
     pub shelf: shelf::Shelf,
     /// 会话的目录属于哪个项目。
@@ -162,6 +165,7 @@ impl Default for Phone {
             shown: HashMap::new(),
             touched: None,
             present: false,
+            awake: None,
             shelf: shelf::Shelf::default(),
             homes: homes::Homes::default(),
             listed: Arc::default(),
