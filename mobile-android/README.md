@@ -2,7 +2,7 @@
 
 [Alula](../README.md) 的安卓原生 App，Kotlin + Jetpack Compose。它和 iOS 的 [`mobile-ios/`](../mobile-ios/README.md) 同步写，结构和命名一一对应；两端只共用[通信约定和示例](../crates/alula-remote/protocol/README.md)，不共用代码。
 
-**现状：能连、能聊、能干活，还不能替换旧的。** 应用内更新还没有，后面几项也还没在真机上试，见[功能对照](#功能对照)。平时用的还是 [`mobile/`](../mobile/README.md)，等原生版够用再替换它。
+**现状：能连、能聊、能干活，还不能替换旧的。** 功能都写了，还没在真机上试，见[功能对照](#功能对照)。平时用的还是 [`mobile/`](../mobile/README.md)，等原生版够用再替换它。
 
 ## 功能对照
 
@@ -21,7 +21,8 @@
 | 图片 | 已调试 | 选图、拍照，每张重新画一遍再压缩，不带位置、时间和相机信息；断线后接着传。还没试过拍照 |
 | 选字 | 已调试 | 长按后可以跨段、跨消息拖动选择，菜单里有复制和引用 |
 | 通知 | 已调试 | 见[通知和后台连接](#通知和后台连接)。锁屏后长时间连接、耗电和 vivo 的限制要在真机上试 |
-| 更新 | 未开始 | 下一步 |
+| 更新 | 已调试 | 见[应用内更新](#应用内更新)。用本机的假清单试过；正式的清单还在发旧 App |
+| 布局 | 已调试 | 单栏、两栏、旋转、深浅色、大字体；分屏还没试 |
 
 ## 结构
 
@@ -31,8 +32,9 @@
 | `connection/` | 选地址、配对、握手、心跳、重连；`Link` 让一台电脑一直连着 | `Logic/Sources/AlulaConnection` |
 | `sync/` | 会话和对话的副本、草稿、待发消息和图片、卡片和选项、多台电脑、列表的顺序 | `Logic/Sources/AlulaSync` |
 | `notify/` | 什么时候提醒、什么时候撤回 | `Logic/Sources/AlulaNotify` |
+| `update/` | 应用内更新：核对清单、下载和安装的各个状态 | 没有 |
 | `markdown/` | Markdown 解析和流式更新 | `Logic/Sources/AlulaMarkdown` |
-| `app/` | 应用本身，最低 Android 10。`platform/` 接系统（网络、加密存储、线程、图片、指纹和锁屏密码、后台服务和通知），`ui/` 是界面 | `App/` |
+| `app/` | 应用本身，最低 Android 10。`platform/` 接系统（网络、加密存储、线程、图片、指纹和锁屏密码、后台服务和通知、安装更新），`ui/` 是界面 | `App/` |
 | `app/src/sharedTest` | 和假电脑握手的测试代码，电脑上和设备上的测试都用它 | |
 | `gradle/libs.versions.toml` | 所有依赖的版本 | |
 
@@ -64,6 +66,16 @@ Compose + Material 3，颜色和布局照现在的 App。宽度到 600dp 分两�
 
 切到后台后由前台服务（`ConnectionService`）保持连接，可以在设置里关掉；划掉 App 就停。5 分钟一次的心跳和较长的重连间隔用系统闹钟（`Timers`），设备睡着也会醒；有 Agent 在干活时不让处理器睡，停下就放开。设置里会说明通知被关、系统限制电池的影响，并带用户去改。
 
+## 应用内更新
+
+沿用旧 App 的更新清单（`mobile-latest` 里的 `mobile-update.json`）和签名。规则在 `update/`：每天最多查一次，下载和安装都要用户点。
+
+1. 先用写在 App 里的公钥核对清单的 Ed25519 签名，版本号必须比装着的高。
+2. 下载后核对大小、SHA-256、包名、版本号和签名证书，有一样不对就删掉，不安装。
+3. 安装前再核对一次文件，存好草稿，然后交给系统；系统每次都会问用户。
+
+公钥来自构建时的环境变量 `ALULA_UPDATE_PUBLIC_KEY`（base64）。没有它就不检查更新，平时的开发版都没有。在本机试更新时，用 `ALULA_UPDATE_URL` 换一个清单地址。
+
 ## 存在手机上的内容
 
 都在 `noBackupFilesDir` 里，不进备份。每台电脑一把随机密钥（AES-256-GCM），密钥再用 Android Keystore 里取不出来的那把封住；解除配对先删密钥。日志不写密钥、配对码和对话内容。
@@ -88,7 +100,7 @@ Release 包一共约 4 MB，四种架构都在里面。
 
 ## 加密
 
-只实现 `Noise_IK_25519_ChaChaPoly_SHA256` 的发起方。SHA-256 和 HMAC 用系统的；安卓从 13 起才自带 X25519，最低要支持 10，所以 X25519 和 ChaCha20-Poly1305 用 [Bouncy Castle](https://www.bouncycastle.org/) 的底层接口，不注册它的 Provider。用到密码学库的只有 `Primitives.kt`。
+只实现 `Noise_IK_25519_ChaChaPoly_SHA256` 的发起方。SHA-256 和 HMAC 用系统的；安卓从 13 起才自带 X25519，最低要支持 10，所以 X25519 和 ChaCha20-Poly1305 用 [Bouncy Castle](https://www.bouncycastle.org/) 的底层接口，不注册它的 Provider。用到密码学库的只有 `Primitives.kt`，还有核对更新清单的 `Release.kt`（Ed25519）。
 
 选它之前比过（2026-12，R8 之后 `classes.dex` 比两样都不带库时多多少）：
 
@@ -105,7 +117,7 @@ Release 包一共约 4 MB，四种架构都在里面。
 需要 JDK 17 和 Android SDK 37。`JAVA_HOME`、`ANDROID_HOME` 指向它们，然后在这个目录里运行：
 
 ```powershell
-.\gradlew.bat :protocol:test :sync:test :markdown:test :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat :protocol:test :sync:test :update:test :markdown:test :app:testDebugUnitTest :app:lintDebug
 ```
 
 ```powershell

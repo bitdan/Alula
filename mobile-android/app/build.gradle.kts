@@ -14,6 +14,11 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // Only release builds get the key. Without it the app never looks for updates.
+        buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"${providers.environmentVariable("ALULA_UPDATE_PUBLIC_KEY").getOrElse("")}\"")
+        val updates = providers.environmentVariable("ALULA_UPDATE_URL")
+            .getOrElse("https://github.com/bitdan/Alula/releases/download/mobile-latest/mobile-update.json")
+        buildConfigField("String", "UPDATE_URL", "\"$updates\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -69,6 +74,7 @@ dependencies {
     implementation(project(":connection"))
     implementation(project(":sync"))
     implementation(project(":notify"))
+    implementation(project(":update"))
     implementation(project(":markdown"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)

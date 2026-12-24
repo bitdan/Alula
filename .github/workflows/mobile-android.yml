@@ -56,7 +56,7 @@ jobs:
       - name: Build, lint and test
         working-directory: mobile-android
         run: |
-          ./gradlew --no-daemon --console=plain :protocol:test :sync:test :markdown:test :app:testDebugUnitTest :app:lintDebug \
+          ./gradlew --no-daemon --console=plain :protocol:test :sync:test :update:test :markdown:test :app:testDebugUnitTest :app:lintDebug \
             :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
           ls -l app/build/outputs/apk/*/*.apk
 

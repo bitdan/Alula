@@ -11,15 +11,20 @@ import io.github.bitdan.alula.platform.KeystoreBox
 import io.github.bitdan.alula.platform.LogicThread
 import io.github.bitdan.alula.platform.SealedStorage
 import io.github.bitdan.alula.platform.SystemNotices
+import io.github.bitdan.alula.platform.SystemUpdateTools
 import io.github.bitdan.alula.platform.Timers
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.sync.PairedComputers
+import io.github.bitdan.alula.update.Updater
 import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/** Starting and connecting come first. */
+private const val CHECK_AFTER = 5000L
 
 /** Lives as long as the process, so that turning the device or closing the window ends no connection. */
 class AlulaApp : Application() {
@@ -36,6 +41,17 @@ class AlulaApp : Application() {
 
     val background: Background by lazy { Background(this, logic, paired, notices) }
 
+    private val windows = Windows(::setForeground)
+
+    /** Null without the key to check releases with. */
+    val updater: Updater? by lazy {
+        if (BuildConfig.UPDATE_PUBLIC_KEY.isEmpty()) return@lazy null
+        Updater(SystemUpdateTools(this, logic, windows::front) { paired.state.value.computers.forEach { it.computer.saveAll() } })
+    }
+
+    /** Only for [logic]. */
+    private var cancelCheck: () -> Unit = {}
+
     private val mutableLoadFailed = MutableStateFlow(false)
 
     /** The system's key storage did not work. It may after the device was unlocked. */
@@ -46,7 +62,8 @@ class AlulaApp : Application() {
         notices.setChannels()
         logic.post { paired.watcher = background }
         load()
-        registerActivityLifecycleCallbacks(ForegroundWatch { isForeground -> logic.post { background.setForeground(isForeground) } })
+        logic.post { updater?.start() }
+        registerActivityLifecycleCallbacks(windows)
         val connectivity = getSystemService(ConnectivityManager::class.java)
         val hasNetwork = connectivity.activeNetwork != null
         logic.post { paired.setNetwork(hasNetwork) }
@@ -67,6 +84,15 @@ class AlulaApp : Application() {
         })
     }
 
+    private fun setForeground(isForeground: Boolean) = logic.post {
+        background.setForeground(isForeground)
+        cancelCheck()
+        val updater = updater
+        if (!isForeground || updater == null) return@post
+        updater.resumed()
+        cancelCheck = logic.postDelayed(CHECK_AFTER) { updater.checkIfDue() }
+    }
+
     fun load() {
         mutableLoadFailed.value = false
         logic.post {
@@ -82,16 +108,23 @@ class AlulaApp : Application() {
 }
 
 /** The app is in front while any of its windows is. Turning the device stops one and starts another. */
-private class ForegroundWatch(private val onChange: (Boolean) -> Unit) : Application.ActivityLifecycleCallbacks {
+private class Windows(private val onChange: (isForeground: Boolean) -> Unit) : Application.ActivityLifecycleCallbacks {
     private var started = 0
 
+    @Volatile
+    private var last: Activity? = null
+
+    fun front(): Activity? = last
+
     override fun onActivityStarted(activity: Activity) {
+        last = activity
         started += 1
         if (started == 1) onChange(true)
     }
 
     override fun onActivityStopped(activity: Activity) {
         started -= 1
+        if (last === activity) last = null
         if (started == 0 && !activity.isChangingConfigurations) onChange(false)
     }
 

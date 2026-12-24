@@ -1,21 +1,12 @@
 package io.github.bitdan.alula.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,12 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,15 +27,12 @@ import io.github.bitdan.alula.sync.PairedComputer
 import io.github.bitdan.alula.sync.PairedComputers
 import io.github.bitdan.alula.sync.PairedState
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Settings(paired: PairedComputers, state: PairedState, selected: PairedComputer, onAddComputer: () -> Unit, onClose: () -> Unit) {
     val logic = LocalLogic.current
-    ModalBottomSheet(onClose, containerColor = palette.grouped, contentColor = palette.text) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 20.dp)) {
-            Text(stringResource(R.string.settings), Modifier.semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.computers), Modifier.padding(start = 14.dp, top = 16.dp, bottom = 6.dp), color = palette.muted, fontSize = 13.sp)
-            Column(Modifier.clip(RoundedCornerShape(14.dp)).background(palette.surface)) {
+    Sheet(stringResource(R.string.settings), onClose) {
+        SheetPage {
+            Group(stringResource(R.string.computers)) {
                 for (item in state.computers) {
                     ComputerRow(
                         item,
@@ -59,15 +43,15 @@ fun Settings(paired: PairedComputers, state: PairedState, selected: PairedComput
                         },
                         onRemove = { logic.post { paired.forget(item.id) } },
                     )
-                    HorizontalDivider(Modifier.padding(start = 14.dp), color = palette.border)
+                    GroupLine()
                 }
                 PlainButton(stringResource(R.string.add_computer), Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     onClose()
                     onAddComputer()
                 }
             }
-            Spacer(Modifier.height(16.dp))
             NotificationSettings(paired, state.settings)
+            UpdateSettings()
         }
     }
 }

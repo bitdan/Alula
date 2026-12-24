@@ -1,6 +1,7 @@
 package io.github.bitdan.alula
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,6 +16,12 @@ class MainActivity : ComponentActivity() {
         // A window that the system brings back has been where its intent leads.
         if (savedInstanceState == null) follow(intent)
         setContent { Root(application as AlulaApp) }
+    }
+
+    // The window stays when the device turns dark, and with it the color of the clock.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
     }
 
     override fun onNewIntent(intent: Intent) {
