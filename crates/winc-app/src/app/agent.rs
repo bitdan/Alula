@@ -21,6 +21,7 @@ pub(crate) mod quota;
 pub(crate) mod review;
 mod sync;
 pub(crate) mod tasks;
+pub(crate) mod tray;
 
 pub(crate) use event::AgentEvent;
 pub(crate) use mount::{AgentFocus, AgentHover, AgentNotice};
@@ -76,6 +77,8 @@ pub(crate) struct AgentState {
     pub(crate) view: chat::ChatView,
     /// `chat` 是按哪个目录选的，见 [`hub`]。
     place: hub::Place,
+    /// 留在托盘时，关掉的窗口里开着什么，见 [`tray`]。
+    pub(crate) left: Option<tray::Left>,
     /// 侧栏「会话」视图的显示状态，见 [`tasks`]。
     pub(crate) tasks: tasks::TasksView,
     /// 对着差异追问、写意见，见 [`review`]。

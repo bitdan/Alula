@@ -30,6 +30,7 @@ impl App {
     /// Agent 设置里的开关 `setting` 是否开着。
     pub(super) fn agent_switch_on(&self, setting: AgentSetting) -> bool {
         match setting {
+            AgentSetting::Tray => self.config.agent.tray != Some(false),
             AgentSetting::Phone => self.config.agent.phone == Some(true),
             _ => self.config.agent_enabled == Some(true),
         }
@@ -38,6 +39,7 @@ impl App {
     /// 切换 Agent 设置里的开关 `setting`。手机远程的服务由 `crate::winc::phone` 按配置启动和停止。
     pub(super) fn set_agent_switch(&mut self, setting: AgentSetting, on: bool) {
         match setting {
+            AgentSetting::Tray => self.config.agent.tray = Some(on),
             AgentSetting::Phone => self.config.agent.phone = Some(on),
             _ => self.config.agent_enabled = Some(on),
         }

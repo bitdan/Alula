@@ -259,6 +259,7 @@ unsafe extern "system" fn window_proc(
     id: usize,
     data: usize,
 ) -> LRESULT {
+    super::tray::note_command(message, wparam);
     let caption = wparam == HTCAPTION as usize;
     // SAFETY: `WM_NCDESTROY` 之前窗口始终持有该 `Arc` 引用，指针有效。
     let state = unsafe { &*(data as *const WindowState) };

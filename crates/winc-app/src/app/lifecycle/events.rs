@@ -406,7 +406,7 @@ impl App {
             self.rescale_window(*scale_factor, inner_size_writer.clone());
         }
         match event {
-            WindowEvent::CloseRequested => self.request_close_window(),
+            WindowEvent::CloseRequested => self.close_requested(),
             WindowEvent::RedrawRequested => self.redraw(),
             WindowEvent::Moved(_) => {
                 // 窗口移动后，此前的按下不再参与顶栏双击的判定。触摸拖动窗口时系统接管输入，

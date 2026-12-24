@@ -32,6 +32,8 @@ pub(crate) struct AgentHub {
     pub(crate) integrations: Vec<Integration>,
     /// 手机远程的状态，见 [`super::phone`]。
     pub(crate) phone: super::phone::Phone,
+    /// 托盘图标，见 [`super::tray`]。
+    pub(crate) tray: super::tray::Tray,
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
     /// 正在后台永久删除的会话，见 `tasks::delete`：删完以前不能打开。
     pub(super) deleting: Vec<(Backend, String)>,
@@ -321,6 +323,7 @@ impl App {
 
     /// 窗口要关了（应用不退出）：会话停放起来，Agent 接着干活。
     pub(in crate::app) fn leave_agent_session(&mut self) {
+        self.note_left();
         self.drop_side_session();
         let active = self.agent.chat.active();
         let fresh = self.agent.chat.fresh();

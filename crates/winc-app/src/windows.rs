@@ -23,6 +23,9 @@ mod shortcut_icon;
 mod taskbar;
 mod theme;
 mod touch;
+// 测试中不碰系统的托盘，只测消息窗口。
+#[cfg_attr(test, allow(dead_code))]
+mod tray;
 
 pub(crate) use browser::open_in_browser;
 #[cfg_attr(test, allow(unused_imports))]
@@ -42,6 +45,8 @@ pub use reveal::reveal_in_file_manager;
 pub use shortcut_icon::sync_shortcut_icon;
 pub use theme::system_theme;
 pub use touch::{WindowHitTest, WindowInput};
+#[cfg_attr(test, allow(unused_imports))]
+pub use tray::{TrayIcon, take_closed_by_user};
 
 use std::io;
 use std::os::windows::ffi::OsStrExt;

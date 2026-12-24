@@ -603,7 +603,7 @@ impl App {
     /// 目录的现场仍然记下，以后打开它时恢复标签和未保存的内容。
     pub(in crate::app) fn save_session(&mut self) {
         let reopen = self.config.restore_folder != Some(false);
-        let root = self.session_key();
+        let root = self.session_key().or_else(|| self.left_folder());
         let open = self.link.shared.open_roots();
         self.update_state(move |state| match root {
             Some(root) if reopen => state.last = Some(root),
@@ -624,6 +624,9 @@ impl App {
     pub(crate) fn standalone_session(&self) -> Option<Session> {
         if self.session_key().is_some() {
             return None;
+        }
+        if let Some(left) = self.left_tabs() {
+            return Some(left);
         }
         let tabs = self.session_tabs(false);
         (!tabs.tabs.is_empty()).then(|| Session {

@@ -325,6 +325,9 @@ agent-chat-elicitation-unsupported = 已拒绝不支持的 MCP 输入请求
 
 # 没有窗口在看的会话。
 agent-chat-left = { $count } 个 Agent 仍在后台运行，再打开它的目录就能看到
+agent-tray-open = 打开 Winc
+agent-tray-running = Winc 还在运行，手机仍可以连接。点托盘图标重新打开窗口（可能收在任务栏的「^」里），右键可以退出
+agent-tray-failed = 系统托盘不可用，窗口没有关闭。再关一次会退出
 agent-chat-parked-asks = 「{ $name }」里的 { $agent } 在等你答复
 agent-chat-parked-done = 「{ $name }」里的 { $agent } 这一轮结束了
 agent-chat-quit-confirm = 要退出并中断 { $count } 个没做完的 Agent 吗？
