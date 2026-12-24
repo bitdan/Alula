@@ -2,7 +2,8 @@
 //! 划出一条，文件、搜索、提交的切换竖着排在里面，代替顶上的三段切换。
 //!
 //! 图标栏是一张单独的卡片，与侧栏卡片隔 [`ISLAND_GAP`]；侧栏开关仍在它顶上那一行（窗口按钮
-//! 右边，位置不变）。侧栏收起、展开时图标栏跟着侧栏一起滑动。
+//! 右边，位置不变）。侧栏收起、展开时图标栏不动，侧栏卡片从它右边滑进滑出；收起后编辑区从它
+//! 右边开始。
 
 use super::*;
 
@@ -28,9 +29,35 @@ pub fn split_activity(sidebar: Rect) -> (Rect, Rect) {
     (bar, rest)
 }
 
-/// 已经划出图标栏的侧栏卡片 `sidebar` 左边的图标栏。
+/// 图标栏的位置：总在窗口左边，与侧栏卡片 `sidebar` 同高。
 pub fn activity_bar(sidebar: Rect) -> Rect {
-    Rect::new(sidebar.x - ACTIVITY_TAKE, sidebar.y, ACTIVITY_W, sidebar.h)
+    Rect::new(ISLAND_MARGIN, sidebar.y, ACTIVITY_W, sidebar.h)
+}
+
+impl Layout {
+    /// 侧栏收起，或者露出的部分比图标栏还窄时，编辑区一栏让出图标栏的位置；右边缘不变。
+    ///
+    /// 在 [`Layout::compute`] 之后、放置终端等面板之前调用。
+    pub fn keep_activity_bar(&mut self) {
+        let left = ISLAND_MARGIN + ACTIVITY_TAKE;
+        let shift = left - self.top_bar.x;
+        if shift <= 0.0 {
+            return;
+        }
+        for part in [&mut self.top_bar, &mut self.editor, &mut self.text] {
+            part.x += shift;
+            part.w = (part.w - shift).max(0.0);
+        }
+        self.gutter.x += shift;
+        // 标签仍在侧栏开关右边。
+        let right = self.tabs.right();
+        self.tabs.x = (left + TAB_INSET).max(self.sidebar_button.right() + TAB_GAP);
+        self.tabs.w = (right - self.tabs.x).max(0.0);
+        // 查找条贴着编辑区右边，放不下时变窄。
+        let right = self.search.right();
+        self.search.w = self.search.w.min((self.editor.w - 48.0).max(0.0));
+        self.search.x = right - self.search.w;
+    }
 }
 
 /// 图标栏 `bar` 里各视图按钮的位置，从顶栏那一行下面开始往下排，顺序同 `views`。
@@ -65,6 +92,47 @@ mod tests {
         assert_eq!(rest.right(), sidebar.right());
         assert_eq!(rest.x - bar.right(), ISLAND_GAP);
         assert_eq!(activity_bar(rest), bar);
+    }
+
+    /// 侧栏露出 `shown` 时的布局，查找条开着。
+    fn laid_out(width: f32, shown: f32) -> Layout {
+        let rows = (30.0, 0.0);
+        let mut layout = Layout::compute(width, 700.0, 250.0, shown, rows, 40.0, 24.0, 0.0);
+        layout.keep_activity_bar();
+        layout
+    }
+
+    #[test]
+    fn the_editor_starts_after_the_bar_when_the_sidebar_is_hidden() {
+        for width in [1000.0, 360.0] {
+            let before = Layout::compute(width, 700.0, 250.0, 0.0, (30.0, 0.0), 40.0, 24.0, 0.0);
+            let l = laid_out(width, 0.0);
+            let bar = activity_bar(l.sidebar);
+            assert_eq!((bar.x, bar.h), (ISLAND_MARGIN, l.sidebar.h));
+            for part in [l.top_bar, l.editor, l.gutter] {
+                assert_eq!(part.x - bar.right(), ISLAND_GAP);
+            }
+            assert_eq!(l.text.x, l.gutter.right());
+            assert_eq!(l.editor.right(), before.editor.right());
+            assert_eq!(l.text.right(), before.text.right());
+            assert_eq!(l.tabs.right(), before.tabs.right());
+            assert_eq!(l.search.right(), before.search.right());
+            assert!(l.search.x >= l.editor.x && l.tabs.x >= l.sidebar_button.right());
+        }
+    }
+
+    #[test]
+    fn the_bar_stays_put_while_the_sidebar_slides() {
+        let open = laid_out(1000.0, 1.0);
+        let same = Layout::compute(1000.0, 700.0, 250.0, 1.0, (30.0, 0.0), 40.0, 24.0, 0.0);
+        assert_eq!(open.editor, same.editor, "展开时不变");
+        let mut last = f32::MAX;
+        for shown in [1.0, 0.7, 0.3, 0.1, 0.0] {
+            let l = laid_out(1000.0, shown);
+            assert_eq!(activity_bar(l.sidebar), activity_bar(open.sidebar));
+            assert!(l.editor.x <= last && l.editor.x >= ISLAND_MARGIN + ACTIVITY_TAKE);
+            last = l.editor.x;
+        }
     }
 
     #[test]

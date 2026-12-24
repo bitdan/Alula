@@ -180,14 +180,6 @@ impl App {
         self.pointer.drag == Drag::None && self.agent_ref_at(x, y).is_some()
     }
 
-    /// (`x`, `y`) 在竖向图标栏的视图切换上。图标栏在侧栏卡片左边，点击和悬停与侧栏顶部的切换
-    /// 一起处理；底部的终端、Git 面板开关记在状态栏的命中里，不算在内。
-    pub(in crate::app) fn on_activity_tabs(&self, x: f32, y: f32) -> bool {
-        self.activity_bar_rect()
-            .is_some_and(|bar| bar.contains(x, y))
-            && (self.sidebar_tabs().iter()).any(|(rect, _)| rect.contains(x, y))
-    }
-
     /// 面板 `dock` 正在显示聊天时返回它的标签（见 [`App::shown_aux_tab_in`]）。
     pub(in crate::app) fn shown_agent_tab_in(
         &self,

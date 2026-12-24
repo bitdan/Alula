@@ -12,20 +12,26 @@ use winc_layout::SidebarView;
 /// 图标的缩放，与顶上三段切换的一样。
 const ICON: f32 = 0.93;
 
-/// 绘制图标栏；没开时什么也不画。侧栏收起、动画途中伸到窗口外的部分不画。
+/// 绘制侧栏；开着图标栏时只画它右边看得见的部分（见 [`App::sidebar_card`]）。
+pub(in crate::view) fn draw_sidebar_beside(app: &mut App, frame: &mut Frame<'_>) {
+    if app.activity_bar_on() {
+        frame.within(app.sidebar_card(), |frame| draw_sidebar(app, frame));
+    } else {
+        draw_sidebar(app, frame);
+    }
+}
+
+/// 绘制图标栏；没开时什么也不画。侧栏收起时没有当前视图。
 pub(in crate::view) fn draw_activity_bar(app: &App, frame: &mut Frame<'_>) {
     let (Some(bar), Some(tabs)) = (app.activity_bar_rect(), app.activity_tabs()) else {
         return;
     };
-    if bar.right() <= 0.0 {
-        return;
-    }
     let p = &*app.palette;
     let clip = bar;
     frame.rect_clipped(bar, RADIUS_ISLAND, p.sidebar_bg, clip);
     let (raised, edge) = panel::segment_colors(p, p.sidebar_bg);
     for (rect, view) in tabs {
-        let on = app.panels.sidebar.view == view;
+        let on = app.sidebar_open() && app.panels.sidebar.view == view;
         let hovered = app.pointer.hover == Hover::ViewTab(view);
         let base = if on {
             frame.rect_clipped(rect, RADIUS_ROW, edge, clip);
