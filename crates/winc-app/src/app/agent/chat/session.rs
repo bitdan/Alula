@@ -111,6 +111,8 @@ pub(crate) struct Session {
     pub(in crate::app::agent) raised_by: Option<String>,
     /// 没选权限模式时，Agent 按自己的配置有多宽。
     pub(super) configured: Option<Access>,
+    /// Codex 说了它没有「规划」模式，见 `no_plan`。
+    pub(super) no_plan: bool,
     /// 这个会话能回退，见 `rewind`。
     pub(super) can_revert: bool,
     /// 历史读回来以后接着说的一句。
@@ -178,6 +180,7 @@ impl Default for Session {
             own_mode: None,
             raised_by: None,
             configured: None,
+            no_plan: false,
             can_revert: false,
             after_history: None,
             agent_effort: None,
@@ -237,6 +240,7 @@ impl Session {
             settings: self.settings.clone(),
             models: self.models.clone(),
             saved_loaded: self.saved_loaded,
+            no_plan: self.no_plan,
             ..Self::default()
         }
     }
@@ -489,6 +493,7 @@ impl Session {
                 self.fresh_models(models);
                 effects.push(Effect::ModelsChanged);
             }
+            Event::PlanMode(supported) => effects.extend(self.plan_mode_known(supported)),
             Event::Mode(mode) => self.agent_mode = Some(mode),
             Event::ConfiguredAccess(access) => self.configured = Some(access),
             Event::Effort(effort) => self.agent_effort = Some(effort),

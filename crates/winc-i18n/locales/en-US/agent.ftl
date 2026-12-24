@@ -202,6 +202,7 @@ agent-mode-edits = Accept edits
 agent-mode-edits-detail = Edit files without asking; still ask for commands
 agent-mode-bypass = Full auto
 agent-mode-bypass-detail = Never ask; act right away
+agent-chat-no-plan = This Codex has no Plan mode, so this session uses “{ $mode }” instead: it still can't edit files directly and asks before going further.
 agent-mode-read-only = Read only
 agent-mode-read-only-detail = Read-only sandbox; ask to go beyond it
 agent-mode-auto = Auto

@@ -71,7 +71,7 @@ impl Session {
         }
         let configured = (self.backend.supports(Capability::ConfiguredMode))
             .then(|| mode(CONFIGURED, t!("agent-mode-config").to_owned()));
-        let modes = (self.backend.modes().iter()).map(|&id| mode(id, mode_text(id).0));
+        let modes = (self.modes().into_iter()).map(|id| mode(id, mode_text(id).0));
         configured.into_iter().chain(modes).collect()
     }
 

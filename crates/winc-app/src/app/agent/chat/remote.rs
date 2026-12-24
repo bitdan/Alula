@@ -514,7 +514,7 @@ impl Session {
             return Ok(done);
         }
         let known = match &mode {
-            Some(mode) => self.backend.modes().contains(&mode.as_str()),
+            Some(mode) => self.modes().contains(&mode.as_str()),
             None => self.backend.supports(Capability::ConfiguredMode),
         };
         if !known {
@@ -594,7 +594,11 @@ impl Session {
             }
             self.save_choices(launcher.usual);
         } else {
-            let mode = if execute { "auto" } else { "plan" };
+            let mode = match execute {
+                true => "auto",
+                false if self.lacks_plan() => super::no_plan::INSTEAD,
+                false => "plan",
+            };
             self.set_mode(Some(mode.into()), launcher);
         }
         let text = match reply {

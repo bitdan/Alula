@@ -193,6 +193,7 @@ agent-mode-edits = 自动编辑
 agent-mode-edits-detail = 改文件不用审批，跑命令仍要审批
 agent-mode-bypass = 全自动
 agent-mode-bypass-detail = 什么都不审批，直接动手
+agent-chat-no-plan = 这个版本的 Codex 不支持「规划」，这段会话改用「{ $mode }」：同样不能直接改文件，越界时要你同意。
 agent-mode-read-only = 只读
 agent-mode-read-only-detail = 只读沙箱：能看不能改，越界时审批
 agent-mode-auto = 自动

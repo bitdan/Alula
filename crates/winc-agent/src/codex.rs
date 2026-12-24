@@ -42,6 +42,7 @@ mod hints;
 mod history;
 mod limits;
 mod manage;
+mod modes;
 mod revert;
 mod turns;
 
@@ -69,6 +70,8 @@ enum Pending {
     /// 回退到这一轮之前。
     Revert(String),
     Steer(Vec<Input>),
+    /// 支持哪些协作模式，见 [`modes`]。
+    Modes,
     Models,
     Skills,
     Account,
@@ -185,6 +188,8 @@ pub(crate) struct Session {
     asked_async: Vec<String>,
     /// 会话用的模型（`thread/start` 的回复）：协作模式要带上模型名。
     model: Option<String>,
+    /// 服务端说了没有「规划」，见 [`modes`]。
+    no_plan: bool,
     /// 正在续上或分叉的会话，见 [`manage`]。
     reopen: Option<manage::Reopen>,
     /// 分叉完要归档回去的原会话。
@@ -280,6 +285,7 @@ impl Session {
             self.skills_request(&cwd_text),
         ]);
         if !matches!(how, Opening::New { ephemeral: true }) {
+            out.push(self.modes_request());
             out.push(self.account_request());
         }
         out
@@ -341,7 +347,7 @@ impl Session {
         // 协作模式：「规划」用 Codex 的 Plan 模式（能向用户提问），其余用默认模式，
         // 这样从规划切回来也会生效。它优先于 `model`、`effort`，所以同样带上。
         if let Some(model) = settings.model.clone().or_else(|| self.model.clone()) {
-            let plan = !self.read_only && settings.mode.as_deref() == Some("plan");
+            let plan = !self.read_only && !self.no_plan && settings.mode.as_deref() == Some("plan");
             let effort = settings.effort.clone().map_or(Json::Null, Json::String);
             let mode = Json::object([
                 (
@@ -432,8 +438,8 @@ impl Session {
             return;
         };
         if let Some(error) = message.get("error") {
-            // 旧版本没有这个请求：不知道登录没有，不打扰。
-            if matches!(kind, Pending::Account) {
+            // 旧版本没有这些请求：不知道登录没有、支持什么，不打扰。
+            if matches!(kind, Pending::Account | Pending::Modes) {
                 return;
             }
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
@@ -488,6 +494,12 @@ impl Session {
                 }
             }
             Pending::Account if account::signed_out(result) => out.events.push(Event::SignedOut),
+            Pending::Modes => {
+                if let Some(plan) = modes::has_plan(result) {
+                    self.no_plan = !plan;
+                    out.events.push(Event::PlanMode(plan));
+                }
+            }
             Pending::Delete => out.events.push(Event::SessionDeleted),
             Pending::Revert(turn) => out.events.push(Event::Reverted(turn)),
             Pending::Unarchive(reopen, _) => self.unarchived(reopen, out),

@@ -354,8 +354,8 @@ impl App {
             }
             MenuKind::Mode => {
                 let current = chat.mode();
-                let mut items: Vec<MenuItem> = (chat.backend.modes().iter())
-                    .map(|&m| {
+                let mut items: Vec<MenuItem> = (chat.modes().into_iter())
+                    .map(|m| {
                         let (name, detail) = mode_text(m);
                         item(name, detail, current.as_deref() == Some(m))
                     })
@@ -508,7 +508,7 @@ impl App {
             }
             MenuKind::Mode => {
                 let configured = chat.backend.supports(Capability::ConfiguredMode);
-                let modes = chat.backend.modes();
+                let modes = chat.modes();
                 // Codex 的第一项是「按配置」。
                 let mode = match (configured, index) {
                     (true, 0) => None,
