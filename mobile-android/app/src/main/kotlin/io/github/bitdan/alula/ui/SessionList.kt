@@ -152,8 +152,10 @@ private fun ProjectHeader(group: ProjectGroup, isOpen: Boolean, onNewChat: ((New
         Alignment.CenterVertically,
     ) {
         Icon(painterResource(if (isOpen) R.drawable.ic_unfolded else R.drawable.ic_folded), null, Modifier.size(18.dp), palette.muted)
-        Text(group.name, Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(group.sessions.size.toString(), Modifier.weight(1f), color = palette.muted, fontSize = 13.sp)
+        Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Text(group.name, Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(group.sessions.size.toString(), color = palette.muted, fontSize = 13.sp)
+        }
         if (onNewChat != null) {
             SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat_in, group.name)) {
                 val latest = group.sessions.first().session

@@ -121,7 +121,6 @@
     <string name="error_failed">电脑执行时出错了。</string>
     <string name="error_too_long">消息太长，发不出去。</string>
     <string name="back">返回</string>
-    <string name="done">完成</string>
     <string name="usual">默认</string>
     <string name="loading_short">正在读取…</string>
     <string name="allow">允许</string>
@@ -198,7 +197,6 @@
     <string name="agent_missing">电脑上没有安装</string>
     <string name="quote">引用</string>
     <string name="remove_quote">移除引用</string>
-    <string name="select_text">选择文字</string>
     <string name="add_images">添加图片</string>
     <string name="take_photo">拍照</string>
     <string name="choose_images">从相册选</string>

@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.platform.deletePhotos
 import io.github.bitdan.alula.platform.newPhoto
@@ -85,7 +86,7 @@ fun AddImages(limits: ImageLimits, room: Int, isAdding: Boolean, onAdding: (Bool
     }
     val pick = rememberLauncherForActivityResult(PickMultipleVisualMedia(maxOf(2, limits.count.toInt()))) { add(it) }
     val camera = rememberLauncherForActivityResult(TakePicture()) { isTaken ->
-        photo?.takeIf { isTaken }?.let { add(listOf(Uri.parse(it))) } ?: deletePhotos(context)
+        photo?.takeIf { isTaken }?.let { add(listOf(it.toUri())) } ?: deletePhotos(context)
         photo = null
     }
     val takePhoto = {

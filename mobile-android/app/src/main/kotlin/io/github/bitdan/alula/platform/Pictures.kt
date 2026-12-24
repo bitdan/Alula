@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import io.github.bitdan.alula.sync.PreparedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -54,7 +55,7 @@ private fun decode(context: Context, uri: Uri): Bitmap =
 /** Draws the pixels anew, so nothing else of the file is left: no place, time or camera. */
 private fun encode(picture: Bitmap, quality: Quality): ByteArray {
     val scale = scaleTo(quality.edge, picture.width, picture.height)
-    val copy = Bitmap.createBitmap(scaled(picture.width, scale), scaled(picture.height, scale), Bitmap.Config.ARGB_8888)
+    val copy = createBitmap(scaled(picture.width, scale), scaled(picture.height, scale))
     try {
         Canvas(copy).apply {
             // A JPEG has no transparency.

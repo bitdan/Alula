@@ -122,7 +122,6 @@
     <string name="error_failed">The computer could not do it.</string>
     <string name="error_too_long">The message is too long to send.</string>
     <string name="back">Back</string>
-    <string name="done">Done</string>
     <string name="usual">Default</string>
     <string name="loading_short">Loading…</string>
     <string name="allow">Allow</string>
@@ -199,7 +198,6 @@
     <string name="agent_missing">Not installed on the computer</string>
     <string name="quote">Quote</string>
     <string name="remove_quote">Remove quote</string>
-    <string name="select_text">Select text</string>
     <string name="add_images">Add images</string>
     <string name="take_photo">Take a photo</string>
     <string name="choose_images">Choose from the album</string>
