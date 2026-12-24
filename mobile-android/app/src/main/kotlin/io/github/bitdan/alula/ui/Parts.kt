@@ -143,7 +143,7 @@ fun PlainField(
         textStyle = TextStyle(color = palette.text, fontSize = 16.sp, lineHeight = 22.sp),
         cursorBrush = SolidColor(palette.accent),
         decorator = { field ->
-            Box(contentAlignment = Alignment.CenterStart) {
+            Box(contentAlignment = if (limits == TextFieldLineLimits.SingleLine) Alignment.CenterStart else Alignment.TopStart) {
                 if (state.text.isEmpty()) Text(placeholder, color = palette.muted, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1)
                 field()
             }
