@@ -42,16 +42,24 @@ pub fn version() -> u64 {
     CHANGES.load(Ordering::Relaxed)
 }
 
-/// 存放的文件。
-#[cfg(not(any(test, feature = "test-support")))]
-fn file() -> Option<PathBuf> {
+/// 用户的记录。
+fn user_file() -> Option<PathBuf> {
     let state = winc_config::state_path()?;
     Some(state.parent()?.join("agent-chat.json"))
 }
 
+/// 存放的文件。
+#[cfg(not(any(test, feature = "test-support")))]
+fn file() -> Option<PathBuf> {
+    user_file()
+}
+
 #[cfg(any(test, feature = "test-support"))]
 fn file() -> Option<PathBuf> {
-    TEST_FILE.with(|f| f.borrow().clone())
+    match crate::data::testing() {
+        true => TEST_FILE.with(|f| f.borrow().clone()),
+        false => user_file(),
+    }
 }
 
 /// 存交接文件的目录，见 `handoff_file`。

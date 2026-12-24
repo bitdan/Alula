@@ -25,6 +25,7 @@ use crate::Wake;
 use crate::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session_id};
 use crate::chat::remote::{Op, Refused};
 use crate::chat::{Session, raised, take_back};
+use crate::data::testing;
 use crate::host::{Event, Host, Lent, Post, Shell};
 use crate::hub::NoticeKind;
 
@@ -37,9 +38,6 @@ const AWAY: Duration = Duration::from_secs(2 * 60);
 
 /// 只是「最近一次有动静」变了时，隔这么多毫秒才更新一次，免得回答时一直重发整个会话。
 const TOUCHED: u64 = 10_000;
-
-/// 测试里只听回环地址，不碰用户的目录。
-const TESTING: bool = cfg!(any(test, feature = "test-support"));
 
 /// 设备没有切换到全自动的权限。
 fn forbidden() -> Failure {
@@ -69,8 +67,9 @@ impl<S: Shell> Host<'_, S> {
 
     fn phone_store(&mut self) -> Option<Store> {
         #[cfg(any(test, feature = "test-support"))]
-        return (self.hub().phone.test.clone()).map(Store::at);
-        #[cfg(not(any(test, feature = "test-support")))]
+        if testing() {
+            return (self.hub().phone.test.clone()).map(Store::at);
+        }
         Store::user()
     }
 
@@ -117,11 +116,12 @@ impl<S: Shell> Host<'_, S> {
 
     fn start_phone(&mut self, port: u16) {
         let wake = self.phone_waker();
+        let loopback = self.phone_loopback();
         let started = match self.phone_store() {
             Some(store) => {
                 let options = Options {
                     port,
-                    loopback: TESTING,
+                    loopback,
                     name: computer_name(),
                     version: env!("CARGO_PKG_VERSION").to_owned(),
                     too_large_text: t!("agent-phone-on-computer").to_owned(),
@@ -137,7 +137,7 @@ impl<S: Shell> Host<'_, S> {
                 Ok(server) => {
                     phone.server = Some(Arc::new(server));
                     phone.status = Status::On;
-                    if !TESTING {
+                    if !testing() {
                         images::clean_later();
                     }
                     None
@@ -197,6 +197,11 @@ impl<S: Shell> Host<'_, S> {
         if let Some(server) = server.and_then(Arc::into_inner) {
             server.stop(Reason::Quit);
         }
+    }
+
+    /// 只听回环地址。
+    fn phone_loopback(&mut self) -> bool {
+        testing() || self.0.lend().settings.phone_loopback
     }
 
     fn phone_server(&mut self) -> Option<Arc<Server>> {
@@ -490,7 +495,7 @@ impl<S: Shell> Host<'_, S> {
         let Some(server) = self.phone_server() else {
             return;
         };
-        let addresses = match TESTING {
+        let addresses = match self.phone_loopback() {
             true => Ok(vec![format!("127.0.0.1:{}", server.port())]),
             false => address::find(server.port()),
         };

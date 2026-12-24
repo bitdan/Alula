@@ -1,0 +1,43 @@
+[package]
+name = "alula-hostd"
+description = "没有界面的后台服务：让手机操作这台机器上的 Agent。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[[bin]]
+name = "alula-host"
+path = "src/main.rs"
+# 和核心的 crate 同名，文档会互相覆盖。
+doc = false
+
+[dependencies]
+# 会话和手机服务的全部规则都在核心里。
+alula-host.workspace = true
+# 设备和权限的类型。
+alula-remote.workspace = true
+# 设置、信任过的仓库和批准记录；命令和服务之间用它的 JSON。
+winc-config.workspace = true
+# 用户 shell 的环境，和在后台运行准备命令。
+winc-editor.workspace = true
+winc-i18n.workspace = true
+winc-version.workspace = true
+
+# 信号，和是不是 root。
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# Ctrl+C。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+# 加密的客户端，当手机用。
+alula-remote = { workspace = true, features = ["test-support"] }
+tempfile = "3"
+
+[lints]
+workspace = true

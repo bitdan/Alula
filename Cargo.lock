@@ -91,6 +91,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "alula-hostd"
+version = "0.0.0"
+dependencies = [
+ "alula-host",
+ "alula-remote",
+ "libc",
+ "tempfile",
+ "winc-config",
+ "winc-editor",
+ "winc-i18n",
+ "winc-version",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "alula-remote"
 version = "0.0.0"
 dependencies = [

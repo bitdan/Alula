@@ -30,6 +30,7 @@ catalog![
     "menu",
     "lsp",
     "agent",
+    "host",
     "debug",
 ];
 

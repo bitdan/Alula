@@ -98,6 +98,18 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-version",
         ],
     ),
+    // 后台服务：没有界面，只用核心和它下面的。
+    (
+        "alula-hostd",
+        &[
+            "alula-host",
+            "alula-remote",
+            "winc-config",
+            "winc-editor",
+            "winc-i18n",
+            "winc-version",
+        ],
+    ),
     ("alula-remote", &["winc-config"]),
     // 产品名取自 `winc-version`。
     ("winc-i18n", &["winc-version"]),

@@ -19,6 +19,8 @@ pub struct AgentSettings {
     programs: Vec<(Backend, PathBuf)>,
     /// 手机远程的端口；手机远程关着时为 `None`。
     phone: Option<u16>,
+    /// 手机远程只听本机的回环地址。不在配置里，由外壳给。
+    pub phone_loopback: bool,
     /// 放新工作树的目录，没设置时用默认的位置。
     pub worktree_root: Option<String>,
     /// `worktree_root` 里的 `~` 指的用户目录。
@@ -38,6 +40,7 @@ impl AgentSettings {
                 .collect(),
             phone: (agent.phone == Some(true))
                 .then(|| agent.phone_port.unwrap_or(alula_remote::DEFAULT_PORT)),
+            phone_loopback: false,
             worktree_root: config.git_worktree_root.clone(),
             home,
             tools: Tools::new(config),
@@ -48,6 +51,7 @@ impl AgentSettings {
     pub fn reconfigure(&mut self, config: &Config) {
         let old = std::mem::take(self);
         *self = Self::new(config, old.home);
+        self.phone_loopback = old.phone_loopback;
         self.tools.shell = old.tools.shell;
         self.tools.trusted = old.tools.trusted;
     }
