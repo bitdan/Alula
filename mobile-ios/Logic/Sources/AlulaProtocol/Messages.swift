@@ -1,0 +1,317 @@
+// What the computer says. How it is read is in Decoding.swift, what the app says is in Requests.swift.
+
+public enum Access: String, Sendable {
+    case read
+    case operate
+    case fullAuto = "full_auto"
+}
+
+public enum SessionState: String, Sendable {
+    case asking
+    case failed
+    case preparing
+    case running
+    case done
+    case idle
+}
+
+public struct PermissionMode: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var fullAuto: Bool
+}
+
+public struct Effort: Equatable, Sendable {
+    public var id: String
+    public var name: String
+}
+
+public struct Model: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var detail: String
+    public var efforts: [Effort]
+}
+
+/// No models at all means that the agent has not said yet.
+public struct ModelOptions: Equatable, Sendable {
+    public var models: [Model]
+    public var model: String?
+    public var effort: String?
+}
+
+public struct Project: Equatable, Sendable {
+    public var path: String
+    public var name: String
+}
+
+/// Folders in a folder. The top, with the home folder and the drives, has no `path`.
+public struct Folders: Equatable, Sendable {
+    public var path: String?
+    public var parent: String?
+    public var folders: [Project]
+    public var more: Bool
+}
+
+public struct AgentOptions: Equatable, Sendable {
+    public var id: String
+    public var isMissing: Bool
+    public var options: ModelOptions
+    public var modes: [PermissionMode]
+    public var mode: String
+}
+
+public struct StartOptions: Equatable, Sendable {
+    public var projects: [Project]
+    public var agents: [AgentOptions]
+    public var agent: String
+    /// False from an older computer, which would ignore the wish and start right in the project.
+    public var canUseWorktree: Bool
+}
+
+public struct QueuedMessage: Equatable, Sendable {
+    public var text: String
+    public var sent: String?
+    public var cut: Int64?
+}
+
+public enum Decision: String, Sendable {
+    case allow
+    case allowRemember = "allow_remember"
+    case deny
+    case cancel
+}
+
+public enum Remember: String, Sendable {
+    case session
+    case always
+}
+
+public enum ChangeKind: String, Sendable {
+    case add
+    case update
+    case delete
+}
+
+public struct FileChange: Equatable, Sendable {
+    public var path: String
+    public var change: ChangeKind
+    public var diff: String
+    public var cut: Int64?
+}
+
+public struct PermissionRequest: Equatable, Sendable {
+    public var kind: String
+    public var path: String?
+}
+
+public struct QuestionOption: Equatable, Sendable {
+    public var label: String
+    public var description: String
+}
+
+public struct Question: Equatable, Sendable {
+    public var header: String
+    public var question: String
+    public var options: [QuestionOption]
+    public var multi: Bool
+    public var other: Bool
+}
+
+/// `decisions` are the buttons to show, in this order. Empty for questions and for `CardContent.computer`.
+public struct Card: Equatable, Sendable {
+    public var id: String
+    public var decisions: [Decision]
+    public var remember: Remember?
+    public var content: CardContent
+}
+
+public enum CardContent: Equatable, Sendable {
+    case command(command: String, folder: String, reason: String)
+    case files(reason: String, files: [FileChange])
+    case permissions(reason: String, permissions: [PermissionRequest])
+    case tool(name: String, detail: String)
+    case delegation(title: String, text: String, folder: String, worktree: Bool, mode: String)
+    case plan(text: String)
+    case questions([Question])
+    /// Can only be answered on the computer. Also stands for every kind this version does not know.
+    case computer(text: String)
+}
+
+public struct Session: Equatable, Sendable {
+    public var id: String
+    public var record: String?
+    public var title: String
+    public var agent: String
+    public var folder: String
+    /// The repository or folder it belongs to. Nil from a computer too old to say.
+    public var project: Project?
+    public var branch: String?
+    public var state: SessionState
+    public var since: Int64?
+    public var touched: Int64
+    public var mode: String
+    public var fullAuto: Bool
+    public var modes: [PermissionMode]
+    /// A name to show, empty when not known yet. Nil from a computer too old to change it from here.
+    public var model: String?
+    public var effort: String
+    /// Agents that can take over with the history, as a new session.
+    public var carry: [String]
+    public var canSteer: Bool
+    public var queue: [QueuedMessage]
+    public var held: Bool
+    public var cards: [Card]
+    public var muted: Bool
+}
+
+public enum EntryKind: String, Sendable {
+    case user
+    case agent
+    case plan
+    case note
+    case tool
+    case error
+}
+
+public enum ToolState: String, Sendable {
+    case running
+    case ok
+    case failed
+}
+
+public enum ToolFormat: String, Sendable {
+    case output
+    case diff
+    case thinking
+}
+
+public struct ToolDetail: Equatable, Sendable {
+    public var title: String
+    public var result: String
+    public var state: ToolState
+    public var detail: String
+    public var format: ToolFormat
+    public var cut: Int64?
+}
+
+public struct Tokens: Equatable, Sendable {
+    public var input: Int64
+    public var output: Int64
+}
+
+public struct Entry: Equatable, Sendable {
+    public var id: String
+    public var at: Int64
+    public var rev: Int64
+    public var kind: EntryKind
+    public var text: String
+    public var cut: Int64?
+    public var sent: String?
+    public var tool: ToolDetail?
+    public var took: Int64?
+    public var tokens: Tokens?
+}
+
+public struct EntryAppend: Equatable, Sendable {
+    public var id: String
+    public var base: Int64
+    public var rev: Int64
+    public var text: String
+    public var detail: String
+    public var cut: Int64?
+    public var detailCut: Int64?
+}
+
+public struct EntriesUpdate: Equatable, Sendable {
+    public var gen: String
+    public var rev: Int64
+    public var reset: Bool
+    public var more: Bool
+    public var entries: [Entry]
+    public var append: [EntryAppend]
+}
+
+public struct EarlierEntries: Equatable, Sendable {
+    public var entries: [Entry]
+    public var more: Bool
+}
+
+/// What became of a message.
+public enum SentAs: String, Sendable {
+    case sent
+    case queued
+    case held
+    case steered
+}
+
+/// What the computer takes with one message.
+public struct ImageLimits: Equatable, Sendable {
+    public var count: Int64
+    public var bytes: Int64
+}
+
+public struct ComputerInfo: Equatable, Sendable {
+    public var name: String
+    public var version: String
+    public var platform: String
+}
+
+public struct Hello: Equatable, Sendable {
+    public var `protocol`: Int64
+    public var epoch: String
+    public var access: Access
+    public var computer: ComputerInfo
+    /// Someone is using Alula on the computer.
+    public var present: Bool
+    /// Nil from a computer too old to take images.
+    public var images: ImageLimits?
+    public var sessions: [Session]
+}
+
+public enum ErrorCode: String, Sendable {
+    case badRequest = "bad_request"
+    case unknownOp = "unknown_op"
+    case unsupportedVersion = "unsupported_version"
+    case notPaired = "not_paired"
+    case pairFailed = "pair_failed"
+    case forbidden
+    case notFound = "not_found"
+    case alreadyHandled = "already_handled"
+    case imageMissing = "image_missing"
+    case notPossible = "not_possible"
+    case needsComputer = "needs_computer"
+    case failed
+}
+
+/// `min` and `max` are the versions the computer supports, with `ErrorCode.unsupportedVersion`.
+public struct RemoteError: Equatable, Sendable {
+    public var code: ErrorCode
+    public var min: Int64?
+    public var max: Int64?
+}
+
+public enum ByeReason: String, Sendable {
+    case quit
+    case disabled
+    case revoked
+    case replaced
+}
+
+public enum Outcome: Equatable, Sendable {
+    /// What is in it depends on the request, see the `decode…` functions.
+    case success(JSONValue?)
+    case failure(RemoteError)
+}
+
+public enum ComputerMessage: Equatable, Sendable {
+    case response(id: String, outcome: Outcome)
+    case sessions(changed: [Session], removed: [String])
+    case entries(session: String, update: EntriesUpdate)
+    case accessChanged(Access)
+    case presentChanged(Bool)
+    /// The reason is nil when this version does not know it.
+    case bye(ByeReason?)
+    /// To be ignored.
+    case unknown
+}

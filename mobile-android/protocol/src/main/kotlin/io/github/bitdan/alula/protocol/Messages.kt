@@ -1,0 +1,261 @@
+package io.github.bitdan.alula.protocol
+
+import kotlinx.serialization.json.JsonElement
+
+// What the computer says. How it is read is in Decoding.kt, what the app says is in Requests.kt.
+
+/** A value with a fixed name in the protocol. */
+public interface Wire {
+    public val wire: String
+}
+
+public enum class Access(override val wire: String) : Wire { Read("read"), Operate("operate"), FullAuto("full_auto") }
+
+public enum class SessionState(override val wire: String) : Wire {
+    Asking("asking"),
+    Failed("failed"),
+    Preparing("preparing"),
+    Running("running"),
+    Done("done"),
+    Idle("idle"),
+}
+
+public data class PermissionMode(val id: String, val name: String, val fullAuto: Boolean)
+
+public data class Effort(val id: String, val name: String)
+
+public data class Model(val id: String, val name: String, val detail: String, val efforts: List<Effort>)
+
+/** No models at all means that the agent has not said yet. */
+public data class ModelOptions(val models: List<Model>, val model: String?, val effort: String?)
+
+public data class Project(val path: String, val name: String)
+
+/** Folders in a folder. The top, with the home folder and the drives, has no [path]. */
+public data class Folders(val path: String?, val parent: String?, val folders: List<Project>, val more: Boolean)
+
+public data class AgentOptions(
+    val id: String,
+    val isMissing: Boolean,
+    val options: ModelOptions,
+    val modes: List<PermissionMode>,
+    val mode: String,
+)
+
+public data class StartOptions(
+    val projects: List<Project>,
+    val agents: List<AgentOptions>,
+    val agent: String,
+    /** False from an older computer, which would ignore the wish and start right in the project. */
+    val canUseWorktree: Boolean,
+)
+
+public data class QueuedMessage(val text: String, val sent: String?, val cut: Long?)
+
+public enum class Decision(override val wire: String) : Wire {
+    Allow("allow"),
+    AllowRemember("allow_remember"),
+    Deny("deny"),
+    Cancel("cancel"),
+}
+
+public enum class Remember(override val wire: String) : Wire { Session("session"), Always("always") }
+
+public enum class ChangeKind(override val wire: String) : Wire { Add("add"), Update("update"), Delete("delete") }
+
+public data class FileChange(val path: String, val change: ChangeKind, val diff: String, val cut: Long?)
+
+public data class PermissionRequest(val kind: String, val path: String?)
+
+public data class QuestionOption(val label: String, val description: String)
+
+public data class Question(
+    val header: String,
+    val question: String,
+    val options: List<QuestionOption>,
+    val multi: Boolean,
+    val other: Boolean,
+)
+
+/** [decisions] are the buttons to show, in this order. Empty for questions and for [CardContent.Computer]. */
+public data class Card(val id: String, val decisions: List<Decision>, val remember: Remember?, val content: CardContent)
+
+public sealed interface CardContent {
+    public data class Command(val command: String, val folder: String, val reason: String) : CardContent
+
+    public data class Files(val reason: String, val files: List<FileChange>) : CardContent
+
+    public data class Permissions(val reason: String, val permissions: List<PermissionRequest>) : CardContent
+
+    public data class Tool(val name: String, val detail: String) : CardContent
+
+    public data class Delegation(
+        val title: String,
+        val text: String,
+        val folder: String,
+        val worktree: Boolean,
+        val mode: String,
+    ) : CardContent
+
+    public data class Plan(val text: String) : CardContent
+
+    public data class Questions(val questions: List<Question>) : CardContent
+
+    /** Can only be answered on the computer. Also stands for every kind this version does not know. */
+    public data class Computer(val text: String) : CardContent
+}
+
+public data class Session(
+    val id: String,
+    val record: String?,
+    val title: String,
+    val agent: String,
+    val folder: String,
+    /** The repository or folder it belongs to. Null from a computer too old to say. */
+    val project: Project?,
+    val branch: String?,
+    val state: SessionState,
+    val since: Long?,
+    val touched: Long,
+    val mode: String,
+    val fullAuto: Boolean,
+    val modes: List<PermissionMode>,
+    /** A name to show, empty when not known yet. Null from a computer too old to change it from here. */
+    val model: String?,
+    val effort: String,
+    /** Agents that can take over with the history, as a new session. */
+    val carry: List<String>,
+    val canSteer: Boolean,
+    val queue: List<QueuedMessage>,
+    val held: Boolean,
+    val cards: List<Card>,
+    val muted: Boolean,
+)
+
+public enum class EntryKind(override val wire: String) : Wire {
+    User("user"),
+    Agent("agent"),
+    Plan("plan"),
+    Note("note"),
+    Tool("tool"),
+    Error("error"),
+}
+
+public enum class ToolState(override val wire: String) : Wire { Running("running"), Ok("ok"), Failed("failed") }
+
+public enum class ToolFormat(override val wire: String) : Wire { Output("output"), Diff("diff"), Thinking("thinking") }
+
+public data class ToolDetail(
+    val title: String,
+    val result: String,
+    val state: ToolState,
+    val detail: String,
+    val format: ToolFormat,
+    val cut: Long?,
+)
+
+public data class Tokens(val input: Long, val output: Long)
+
+public data class Entry(
+    val id: String,
+    val at: Long,
+    val rev: Long,
+    val kind: EntryKind,
+    val text: String,
+    val cut: Long?,
+    val sent: String?,
+    val tool: ToolDetail?,
+    val took: Long?,
+    val tokens: Tokens?,
+)
+
+public data class EntryAppend(
+    val id: String,
+    val base: Long,
+    val rev: Long,
+    val text: String,
+    val detail: String,
+    val cut: Long?,
+    val detailCut: Long?,
+)
+
+public data class EntriesUpdate(
+    val gen: String,
+    val rev: Long,
+    val reset: Boolean,
+    val more: Boolean,
+    val entries: List<Entry>,
+    val append: List<EntryAppend>,
+)
+
+public data class EarlierEntries(val entries: List<Entry>, val more: Boolean)
+
+/** What became of a message. */
+public enum class SentAs(override val wire: String) : Wire { Sent("sent"), Queued("queued"), Held("held"), Steered("steered") }
+
+/** What the computer takes with one message. */
+public data class ImageLimits(val count: Long, val bytes: Long)
+
+public data class ComputerInfo(val name: String, val version: String, val platform: String)
+
+public data class Hello(
+    val protocol: Long,
+    val epoch: String,
+    val access: Access,
+    val computer: ComputerInfo,
+    /** Someone is using Alula on the computer. */
+    val present: Boolean,
+    /** Null from a computer too old to take images. */
+    val images: ImageLimits?,
+    val sessions: List<Session>,
+)
+
+public enum class ErrorCode(override val wire: String) : Wire {
+    BadRequest("bad_request"),
+    UnknownOp("unknown_op"),
+    UnsupportedVersion("unsupported_version"),
+    NotPaired("not_paired"),
+    PairFailed("pair_failed"),
+    Forbidden("forbidden"),
+    NotFound("not_found"),
+    AlreadyHandled("already_handled"),
+    ImageMissing("image_missing"),
+    NotPossible("not_possible"),
+    NeedsComputer("needs_computer"),
+    Failed("failed"),
+}
+
+/** [min] and [max] are the versions the computer supports, with [ErrorCode.UnsupportedVersion]. */
+public data class RemoteError(val code: ErrorCode, val min: Long?, val max: Long?)
+
+public enum class ByeReason(override val wire: String) : Wire {
+    Quit("quit"),
+    Disabled("disabled"),
+    Revoked("revoked"),
+    Replaced("replaced"),
+}
+
+public sealed interface Outcome {
+    /** What is in [data] depends on the request, see the `decode…` functions. */
+    public data class Success(val data: JsonElement?) : Outcome
+
+    public data class Failure(val error: RemoteError) : Outcome
+}
+
+public sealed interface ComputerMessage {
+    public data class Response(val id: String, val outcome: Outcome) : ComputerMessage
+
+    public data class Sessions(val changed: List<Session>, val removed: List<String>) : ComputerMessage
+
+    public data class Entries(val session: String, val update: EntriesUpdate) : ComputerMessage
+
+    public data class AccessChanged(val access: Access) : ComputerMessage
+
+    public data class PresentChanged(val present: Boolean) : ComputerMessage
+
+    /** The reason is null when this version does not know it. */
+    public data class Bye(val reason: ByeReason?) : ComputerMessage
+
+    /** To be ignored. */
+    public data object Unknown : ComputerMessage
+}

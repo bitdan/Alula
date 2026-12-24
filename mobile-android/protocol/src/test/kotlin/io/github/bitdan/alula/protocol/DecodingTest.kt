@@ -1,0 +1,294 @@
+package io.github.bitdan.alula.protocol
+
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Every example from the computer, and what it has to become in both apps. */
+class DecodingTest {
+    private val plan = PermissionMode("plan", "规划", false)
+    private val usual = PermissionMode("default", "默认", false)
+    private val fullAuto = PermissionMode("bypassPermissions", "全自动", true)
+    private val session = Session(
+        id = "s7",
+        record = "claude:3f0c2a9e-0000-4000-8000-000000000001",
+        title = "修登录超时",
+        agent = "claude",
+        folder = "Winc",
+        project = null,
+        branch = "fix/login",
+        state = SessionState.Asking,
+        since = 1798012800000,
+        touched = 1798012860000,
+        mode = "default",
+        fullAuto = false,
+        modes = listOf(plan, usual, fullAuto),
+        model = "Opus",
+        effort = "高",
+        carry = listOf("codex"),
+        canSteer = true,
+        queue = listOf(QueuedMessage("跑一下测试", "req-queued", null)),
+        held = false,
+        cards = emptyList(),
+        muted = false,
+    )
+
+    private val asked = Entry("e40", 40, 107, EntryKind.User, "登录为什么会超时？", null, "req-message-send", null, null, null)
+    private val answered = Entry("e41", 41, 108, EntryKind.Agent, "找到原因了：**重试**没有上限。", null, null, null, null, null)
+    private val tested = Entry(
+        "e42", 42, 109, EntryKind.Tool, "", null, null,
+        ToolDetail("$ cargo test", "退出码 0", ToolState.Ok, "test result: ok. 12 passed", ToolFormat.Output, null), null, null,
+    )
+    private val finished = Entry("e43", 43, 110, EntryKind.Agent, "改好了。", null, null, null, 42000, Tokens(18200, 640))
+    private val built = Entry(
+        "e39", 39, 90, EntryKind.Tool, "", null, null,
+        ToolDetail("$ cargo build", "退出码 101", ToolState.Failed, "error[E0308]: mismatched types", ToolFormat.Output, 734003), null, null,
+    )
+    private val high = Effort("high", "高")
+    private val project = Project("F:\\project\\Winc", "Winc")
+
+    private fun done(id: String) = ComputerMessage.Response(id, Outcome.Success(json("{}")))
+
+    private fun failed(id: String, code: ErrorCode, min: Long? = null, max: Long? = null) =
+        ComputerMessage.Response(id, Outcome.Failure(RemoteError(code, min, max)))
+
+    private fun entries(
+        rev: Long,
+        gen: String = "g3",
+        reset: Boolean = false,
+        more: Boolean = false,
+        entry: Entry? = null,
+        append: EntryAppend? = null,
+    ) = ComputerMessage.Entries("s7", EntriesUpdate(gen, rev, reset, more, listOfNotNull(entry), listOfNotNull(append)))
+
+    private fun card(content: CardContent, id: String, vararg decisions: Decision, remember: Remember? = null) =
+        ComputerMessage.Sessions(listOf(session.copy(cards = listOf(Card(id, decisions.toList(), remember, content)))), emptyList())
+
+    /** Events, refusals and answers without content. */
+    private val messages: Map<String, ComputerMessage> = mapOf(
+        "配对失败" to failed("req-pair", ErrorCode.PairFailed),
+        "没有共同的版本" to failed("req-hello", ErrorCode.UnsupportedVersion, 2, 3),
+        "没配对或已撤销" to failed("req-hello", ErrorCode.NotPaired),
+        "保持连接的答复" to done("req-ping"),
+        "离开电脑了" to ComputerMessage.PresentChanged(false),
+        "权限改了" to ComputerMessage.AccessChanged(Access.FullAuto),
+        "断开：quit" to ComputerMessage.Bye(ByeReason.Quit),
+        "断开：disabled" to ComputerMessage.Bye(ByeReason.Disabled),
+        "断开：revoked" to ComputerMessage.Bye(ByeReason.Revoked),
+        "断开：replaced" to ComputerMessage.Bye(ByeReason.Replaced),
+        "流式回答：接在后面" to entries(111, append = EntryAppend("e43", 110, 111, "再补一个测试。", "", null, null)),
+        "新条目" to entries(112, entry = Entry("e44", 44, 112, EntryKind.Note, "已停止", null, null, null, null, null)),
+        "正在运行的工具" to entries(
+            113,
+            entry = Entry(
+                "e45", 45, 113, EntryKind.Tool, "", null, null,
+                ToolDetail("$ cargo test", "", ToolState.Running, "Compiling\n", ToolFormat.Output, null), null, null,
+            ),
+        ),
+        "工具的输出也能接着送" to entries(114, append = EntryAppend("e45", 113, 114, "", "running 12 tests\n", null, null)),
+        "超过上限以后只有大小变" to entries(115, append = EntryAppend("e45", 114, 115, "", "", null, 20480)),
+        "回退之后换了一串" to entries(116, gen = "g4", reset = true, more = true, entry = asked.copy(rev = 116)),
+        "不认识的条目按说明文字显示" to
+            entries(117, gen = "g4", entry = Entry("e41", 41, 117, EntryKind.Note, "新版本才有的内容", null, null, null, null, null)),
+        "关上了" to done("req-session-close"),
+        "会话不在了" to failed("req-session-open", ErrorCode.NotFound),
+        "这家 Agent 不能追加" to failed("req-message-send", ErrorCode.NotPossible),
+        "要在电脑上先确认" to failed("req-message-send", ErrorCode.NeedsComputer),
+        "Agent 启动不了" to failed("req-message-send", ErrorCode.Failed),
+        "图片没传完或已经丢掉" to failed("req-message-image", ErrorCode.ImageMissing),
+        "停下了" to done("req-turn-stop"),
+        "放行了" to done("req-queue-next"),
+        "没有停着的消息" to failed("req-queue-next", ErrorCode.NotPossible),
+        "设备没有全自动的权限" to failed("req-mode-set", ErrorCode.Forbidden),
+        "换好了" to done("req-model-set"),
+        "记下了" to done("req-session-seen"),
+        "静音了" to done("req-session-mute"),
+        "没有这个请求" to failed("req-future", ErrorCode.UnknownOp),
+        "参数不对" to failed("req-turn-stop", ErrorCode.BadRequest),
+        "运行命令" to card(
+            CardContent.Command("cargo test --workspace", "F:/project/Winc", ""),
+            "c12", Decision.Allow, Decision.AllowRemember, Decision.Deny, remember = Remember.Always,
+        ),
+        "改文件" to card(
+            CardContent.Files(
+                "",
+                listOf(
+                    FileChange("src/login.rs", ChangeKind.Update, "@@ -1 +1 @@\n-retry()\n+retry(3)\n", null),
+                    FileChange("src/big.rs", ChangeKind.Add, "@@ -0,0 +1 @@\n+…\n", 90210),
+                ),
+            ),
+            "c13", Decision.Allow, Decision.AllowRemember, Decision.Deny, remember = Remember.Session,
+        ),
+        "额外权限" to card(
+            CardContent.Permissions("下载依赖", listOf(PermissionRequest("network", null), PermissionRequest("write", "C:/temp"))),
+            "c14", Decision.Allow, Decision.Deny, Decision.Cancel,
+        ),
+        "别的工具" to card(CardContent.Tool("WebFetch", "https://example.com"), "c15", Decision.Allow, Decision.Deny),
+        "交给 Codex" to card(
+            CardContent.Delegation("补测试", "给登录重试补单元测试", "F:/project/Winc", true, "auto"),
+            "c16", Decision.Allow, Decision.Deny,
+        ),
+        "计划" to card(CardContent.Plan("1. 加上限\n2. 补测试"), "c17", Decision.Allow, Decision.Deny),
+        "提问" to card(
+            CardContent.Questions(
+                listOf(Question("范围", "要改哪些？", listOf(QuestionOption("登录", "只改登录"), QuestionOption("全部", "")), true, true)),
+            ),
+            "c18",
+        ),
+        "放不下，只能在电脑上答" to card(CardContent.Computer("内容太长，请到电脑上处理"), "c19"),
+        "不认识的卡片，不给按钮" to card(CardContent.Computer(""), "c20"),
+        "答复生效" to done("req-card-answer"),
+        "已经处理过" to failed("req-card-answer", ErrorCode.AlreadyHandled),
+        "停止以后，排队的消息停着" to
+            ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, held = true)), emptyList()),
+        "卡片没了，会话移除" to
+            ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Running, queue = emptyList())), listOf("s3")),
+    )
+
+    private class Answer<T>(val expected: T, val decode: (JsonElement?) -> T) {
+        fun check(name: String, data: JsonElement?) = assertEquals(name, expected, decode(data))
+    }
+
+    /** Answers with content, which only the one who asked can read. */
+    private val answers: Map<String, Answer<*>> = mapOf(
+        "配对成功" to Answer(Access.Operate, ::decodePaired),
+        "打招呼的答复" to Answer(
+            Hello(
+                protocol = 1,
+                epoch = "b1f0",
+                access = Access.Operate,
+                computer = ComputerInfo("WORK-PC", "0.3.1030", "windows"),
+                present = true,
+                images = ImageLimits(6, 2097152),
+                sessions = listOf(session.copy(state = SessionState.Running, project = project)),
+            ),
+            ::decodeHello,
+        ),
+        "没有缓存，整段重来" to
+            Answer(EntriesUpdate("g3", 110, true, true, listOf(asked, answered, tested, finished), emptyList()), ::decodeEntries),
+        "只补变过的" to Answer(EntriesUpdate("g3", 110, false, false, listOf(tested, finished), emptyList()), ::decodeEntries),
+        "更早的条目，输出被截断" to Answer(EarlierEntries(listOf(built), false), ::decodeEarlier),
+        "全文" to Answer(
+            built.copy(tool = built.tool?.copy(detail = "error[E0308]: mismatched types\n（完整输出）", cut = null)),
+            ::decodeFullEntry,
+        ),
+        "发消息的结果：sent" to Answer(SentAs.Sent, ::decodeSentAs),
+        "发消息的结果：queued" to Answer(SentAs.Queued, ::decodeSentAs),
+        "发消息的结果：held" to Answer(SentAs.Held, ::decodeSentAs),
+        "发消息的结果：steered" to Answer(SentAs.Steered, ::decodeSentAs),
+        "收下了，还差一些" to Answer(6L, ::decodeHave),
+        "切换好了" to Answer("bypassPermissions", ::decodeModeSet),
+        "能换的模型" to Answer(
+            ModelOptions(
+                listOf(
+                    Model("opus", "Opus", "适合复杂的工作", listOf(Effort("medium", "中"), high)),
+                    Model("haiku", "Haiku", "最快", emptyList()),
+                ),
+                "opus",
+                "high",
+            ),
+            ::decodeModelOptions,
+        ),
+        "新建时能选的" to Answer(
+            StartOptions(
+                projects = listOf(project),
+                agents = listOf(
+                    AgentOptions(
+                        id = "claude",
+                        isMissing = false,
+                        options = ModelOptions(listOf(Model("opus", "Opus", "适合复杂的工作", listOf(high))), "opus", "high"),
+                        modes = listOf(usual, fullAuto),
+                        mode = "default",
+                    ),
+                    AgentOptions("antigravity", true, ModelOptions(emptyList(), null, null), emptyList(), ""),
+                ),
+                agent = "claude",
+                canUseWorktree = true,
+            ),
+            ::decodeStartOptions,
+        ),
+        "最上面一层" to
+            Answer(Folders(null, null, listOf(Project("C:\\Users\\me", "me"), Project("F:\\", "F:")), false), ::decodeFolders),
+        "里面的文件夹" to Answer(Folders("F:\\project", "F:\\", listOf(project), false), ::decodeFolders),
+        "建好了" to Answer("s8", ::decodeStarted),
+        "换好了，是新的一段" to Answer("s9", ::decodeStarted),
+    )
+
+    @Test
+    fun understandsEveryExample() {
+        val examples = Examples.messages.filter { it.from == "computer" }
+        assertEquals("Examples without a test, or the other way round", examples.map { it.name }.sorted(), (messages.keys + answers.keys).sorted())
+        for (example in examples) {
+            val decoded = decodeMessage(example.message)
+            val answer = answers[example.name]
+            if (answer == null) {
+                assertEquals(example.name, messages[example.name], decoded)
+            } else {
+                val response = decoded as ComputerMessage.Response
+                assertEquals(example.name, example.message["id"].text(), response.id)
+                answer.check(example.name, (response.outcome as Outcome.Success).data)
+            }
+        }
+    }
+
+    @Test
+    fun downgradesWhatItDoesNotKnow() {
+        assertEquals(ComputerMessage.Unknown, decodeMessage(json("""{"t":"event","event":"new"}""")))
+        assertEquals(ComputerMessage.Unknown, decodeMessage(json("""{"t":"new"}""")))
+        assertEquals(failed("1", ErrorCode.Failed), decodeMessage(json("""{"t":"res","id":"1","ok":false,"error":{"code":"new_code"}}""")))
+        assertEquals(
+            ComputerMessage.AccessChanged(Access.Read),
+            decodeMessage(json("""{"t":"event","event":"access","data":{"access":"root"}}""")),
+        )
+        assertEquals(ComputerMessage.Bye(null), decodeMessage(json("""{"t":"event","event":"bye","data":{"reason":"new"}}""")))
+        assertEquals(SentAs.Queued, decodeSentAs(json("""{"as":"new"}""")))
+
+        val entry = decodeFullEntry(json("""{"entry":{"kind":"tool","tool":{"state":"new","format":"new"}}}"""))
+        assertEquals(ToolDetail("", "", ToolState.Ok, "", ToolFormat.Output, null), entry.tool)
+
+        val changed = """{"t":"event","event":"sessions","data":{"changed":[{"state":"new","cards":[
+            {"id":"c1","kind":"new","text":"x","decisions":["allow"],"remember":"always"},
+            {"id":"c2","kind":"files","files":[{"change":"new"}],"decisions":["new","deny"],"remember":"new"}]}]}}"""
+        val decoded = (decodeMessage(json(changed)) as ComputerMessage.Sessions).changed.single()
+        assertEquals(SessionState.Idle, decoded.state)
+        assertEquals(Card("c1", emptyList(), null, CardContent.Computer("")), decoded.cards[0])
+        val files = CardContent.Files("", listOf(FileChange("", ChangeKind.Update, "", null)))
+        assertEquals(Card("c2", listOf(Decision.Deny), null, files), decoded.cards[1])
+    }
+
+    @Test
+    fun knowsWhatAnOlderComputerCannotDo() {
+        val hello = decodeHello(json("""{"protocol":1,"sessions":[{"id":"s1"}]}"""))
+        assertEquals(null, hello.images)
+        assertEquals(false, hello.present)
+        assertEquals(null, hello.sessions[0].model)
+        assertEquals(null, hello.sessions[0].project)
+        assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
+    }
+
+    @Test
+    fun neverFails() {
+        for (text in listOf("null", "1", "\"x\"", "[]", "{}", """{"t":1}""")) {
+            assertEquals(text, ComputerMessage.Unknown, decodeMessage(json(text)))
+        }
+        decodeMessage(json("""{"t":"event","event":"sessions","data":{"changed":[null,{"cards":[3],"queue":{},"can":1}],"removed":[1]}}"""))
+        decodeMessage(json("""{"t":"event","event":"entries","data":{"entries":[1,{"tool":2,"kind":"tool"}],"append":[null]}}"""))
+        val decoders = listOf(
+            ::decodePaired, ::decodeHello, ::decodeEntries, ::decodeEarlier, ::decodeFullEntry, ::decodeHave, ::decodeSentAs,
+            ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted,
+        )
+        for (decode in decoders) for (data in listOf(null, JsonNull, json("[1]"), json("{}"))) decode(data)
+    }
+
+    @Test
+    fun readsNumbersAlike() {
+        fun have(number: String) = decodeHave(json("""{"have":$number}"""))
+        assertEquals(1798012860000, have("1798012860000"))
+        assertEquals(42, have("42.9"))
+        assertEquals(1200, have("1.2e3"))
+        assertEquals(0, have("1e300"))
+        assertEquals(0, have("\"5\""))
+        assertEquals(0, have("true"))
+    }
+}

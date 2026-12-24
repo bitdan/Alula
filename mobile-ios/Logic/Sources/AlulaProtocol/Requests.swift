@@ -1,0 +1,182 @@
+import Foundation
+
+// What the app says. What a request has no value for is left out, never sent as null.
+
+public enum Platform: String, Sendable {
+    case android
+    case ios
+}
+
+/// When a message goes out while the agent is answering: after the turn, or into it.
+public enum Delivery: String, Sendable {
+    case queue
+    case now
+}
+
+/// What the app already has of a conversation.
+public struct KnownEntries: Equatable, Sendable {
+    public var gen: String
+    public var rev: Int64
+
+    public init(gen: String, rev: Int64) {
+        self.gen = gen
+        self.rev = rev
+    }
+}
+
+public struct QuestionAnswer: Equatable, Sendable {
+    public var options: [Int]
+    public var text: String
+
+    public init(options: [Int], text: String) {
+        self.options = options
+        self.text = text
+    }
+}
+
+public enum CardAnswer: Equatable, Sendable {
+    /// `feedback` is only for turning down a plan.
+    case decide(Decision, feedback: String? = nil)
+    case answer([QuestionAnswer])
+    case skip
+}
+
+public enum RemoteOperation: Equatable, Sendable {
+    case pair(secret: String, name: String, platform: Platform)
+    case hello(protocol: Int, app: String)
+    case ping(background: Bool = false)
+    case sessionOpen(session: String, known: KnownEntries? = nil)
+    case sessionClose(session: String)
+    case sessionBefore(session: String, gen: String, before: String)
+    case entryGet(session: String, gen: String, entry: String)
+    /// `data` starts at byte `at` of an image of `size` bytes.
+    case imagePut(image: String, size: Int, at: Int, data: [UInt8])
+    case messageSend(session: String, text: String, delivery: Delivery, images: [String] = [])
+    case turnStop(session: String)
+    case queueNext(session: String)
+    case answerCard(session: String, card: String, answer: CardAnswer)
+    case modeSet(session: String, mode: String)
+    case sessionOptions(session: String)
+    /// What is nil stays as it is.
+    case modelSet(session: String, model: String? = nil, effort: String? = nil)
+    case startOptions
+    case folderList(path: String? = nil)
+    /// What is nil is as usual on the computer.
+    case sessionStart(
+        project: String,
+        agent: String,
+        text: String,
+        model: String? = nil,
+        effort: String? = nil,
+        mode: String? = nil,
+        worktree: Bool = false
+    )
+    case sessionCarry(session: String, agent: String)
+    case sessionSeen(session: String)
+    case sessionMute(session: String, muted: Bool)
+}
+
+extension RemoteOperation: CustomStringConvertible {
+    /// The name only: the rest holds the pairing secret or what the user wrote.
+    public var description: String { describe(self).0 }
+}
+
+/// The JSON of one request. Sending it again needs the same `id`.
+public func encodeRequest(id: String, _ operation: RemoteOperation) -> [UInt8] {
+    let (op, args) = describe(operation)
+    return writeJson(record(["t": text("req"), "id": text(id), "op": text(op), "args": record(args)]))
+}
+
+private func describe(_ operation: RemoteOperation) -> (String, [String: JSONValue?]) {
+    switch operation {
+    case .pair(let secret, let name, let platform):
+        ("pair", ["secret": text(secret), "name": text(name), "platform": text(platform.rawValue)])
+    case .hello(let version, let app):
+        ("hello", ["protocol": number(version), "app": text(app)])
+    case .ping(let background):
+        ("ping", ["background": trueOrLeftOut(background)])
+    case .sessionOpen(let session, let known):
+        ("session.open", ["session": text(session), "gen": text(known?.gen), "rev": number(known?.rev)])
+    case .sessionClose(let session):
+        ("session.close", ["session": text(session)])
+    case .sessionBefore(let session, let gen, let before):
+        ("session.before", ["session": text(session), "gen": text(gen), "before": text(before)])
+    case .entryGet(let session, let gen, let entry):
+        ("entry.get", ["session": text(session), "gen": text(gen), "entry": text(entry)])
+    case .imagePut(let image, let size, let at, let data):
+        ("image.put", [
+            "image": text(image),
+            "size": number(size),
+            "at": number(at),
+            "data": text(Data(data).base64EncodedString()),
+        ])
+    case .messageSend(let session, let message, let delivery, let images):
+        ("message.send", [
+            "session": text(session),
+            "text": text(message),
+            "when": text(delivery.rawValue),
+            "images": images.isEmpty ? nil : .array(images.map(JSONValue.string)),
+        ])
+    case .turnStop(let session):
+        ("turn.stop", ["session": text(session)])
+    case .queueNext(let session):
+        ("queue.next", ["session": text(session)])
+    case .answerCard(let session, let card, let answer):
+        ("card.answer", ["session": text(session), "card": text(card), "answer": describeAnswer(answer)])
+    case .modeSet(let session, let mode):
+        ("mode.set", ["session": text(session), "mode": text(mode)])
+    case .sessionOptions(let session):
+        ("session.options", ["session": text(session)])
+    case .modelSet(let session, let model, let effort):
+        ("model.set", ["session": text(session), "model": text(model), "effort": text(effort)])
+    case .startOptions:
+        ("start.options", [:])
+    case .folderList(let path):
+        ("folder.list", ["path": text(path)])
+    case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree):
+        ("session.start", [
+            "project": text(project),
+            "agent": text(agent),
+            "text": text(message),
+            "model": text(model),
+            "effort": text(effort),
+            "mode": text(mode),
+            "worktree": trueOrLeftOut(worktree),
+        ])
+    case .sessionCarry(let session, let agent):
+        ("session.carry", ["session": text(session), "agent": text(agent)])
+    case .sessionSeen(let session):
+        ("session.seen", ["session": text(session)])
+    case .sessionMute(let session, let muted):
+        ("session.mute", ["session": text(session), "muted": .bool(muted)])
+    }
+}
+
+private func describeAnswer(_ answer: CardAnswer) -> JSONValue {
+    switch answer {
+    case .decide(let decision, let feedback):
+        record(["decision": text(decision.rawValue), "feedback": text(feedback)])
+    case .answer(let answers):
+        record(["answers": .array(answers.map { answer in
+            record(["options": .array(answer.options.map { .number(Double($0)) }), "text": text(answer.text)])
+        })])
+    case .skip:
+        record(["skip": .bool(true)])
+    }
+}
+
+private func record(_ fields: [String: JSONValue?]) -> JSONValue {
+    .object(fields.compactMapValues { $0 })
+}
+
+private func text(_ value: String?) -> JSONValue? {
+    value.map(JSONValue.string)
+}
+
+private func number(_ value: (some BinaryInteger)?) -> JSONValue? {
+    value.map { .number(Double($0)) }
+}
+
+private func trueOrLeftOut(_ value: Bool) -> JSONValue? {
+    value ? .bool(true) : nil
+}
