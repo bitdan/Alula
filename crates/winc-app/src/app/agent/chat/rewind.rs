@@ -4,15 +4,11 @@
 //! 靠的是 Agent 给每一轮的编号，记在开始这一轮的提问上（[`super::Entry`] 的 `turn`）。途中追加的
 //! 提问、没有编号的老记录都没有入口。回退只去掉对话，改过的文件一律不动，所以先确认。
 
-use alula_agent::chat::Capability;
 use winc_i18n::t;
 
-use super::records::SessionCommand;
 use super::{Effect, EntryKind, Session};
-use crate::app::agent::AgentEvent;
-use crate::app::input::context_menu::{MenuCommand, MenuEntry};
-use crate::app::lifecycle::alert::AlertButton;
-use crate::app::{App, UserEvent};
+
+mod ui;
 
 /// 分叉到哪条提问之前。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +67,13 @@ impl Session {
         (self.entries.iter()).position(|e| e.turn.as_deref() == Some(turn))
     }
 
+    /// 请 Agent 回退到 `turn` 之前；现在不能回退、没有发出去时返回假。
+    fn revert(&self, turn: &str) -> bool {
+        self.can_revert_now()
+            && self.turn_entry(turn).is_some()
+            && self.chat.as_ref().is_some_and(|c| c.revert(turn))
+    }
+
     /// Agent 回退好了：去掉 `turn` 的提问和它以后的各段。
     pub(super) fn reverted(&mut self, turn: &str) -> Vec<Effect> {
         let Some(at) = self.turn_entry(turn) else {
@@ -95,97 +98,6 @@ impl Session {
     pub(in crate::app::agent) fn put_back(&mut self, question: &str) {
         let (draft, _) = self.draft.get_or_insert_default();
         draft.set_text(&put_back(draft.text(), question));
-    }
-}
-
-impl App {
-    /// 右键菜单里从第 `entry` 段提问重来的几项；它不是能重来的提问时没有。
-    pub(super) fn rewind_menu(&self, entry: Option<usize>) -> Vec<MenuEntry> {
-        let chat = &self.agent.chat;
-        if entry.and_then(|at| chat.rewind_at(at)).is_none() {
-            return Vec::new();
-        }
-        let item = |c, on| MenuEntry::Item(MenuCommand::AgentSession(c), on);
-        let mut menu = Vec::new();
-        if chat.backend.supports(Capability::ForkAtQuestion) {
-            menu.push(item(SessionCommand::ForkHere, chat.can_rewind_now()));
-        }
-        if chat.backend.supports(Capability::Revert) && chat.can_revert {
-            menu.push(item(SessionCommand::Revert, chat.can_revert_now()));
-        }
-        if !menu.is_empty() {
-            menu.insert(0, MenuEntry::Separator);
-        }
-        menu
-    }
-
-    /// 点了 [`App::rewind_menu`] 里的一项。
-    pub(super) fn run_rewind(&mut self, command: SessionCommand, entry: Option<usize>) {
-        let Some(before) = entry.and_then(|at| self.agent.chat.rewind_at(at)) else {
-            return;
-        };
-        if !self.agent.chat.can_rewind_now() {
-            self.flash(t!("agent-chat-rewind-busy"));
-            return;
-        }
-        match command {
-            SessionCommand::ForkHere => {
-                let row = self.agent.chat.row(self.link.key);
-                self.fork_row(&row, Some(before));
-            }
-            SessionCommand::Revert => self.ask_revert(before),
-            _ => {}
-        }
-    }
-
-    /// 问用户要不要回退。去掉的对话找不回来，默认的是「取消」。
-    fn ask_revert(&mut self, before: Before) {
-        let chat = &self.agent.chat;
-        let Some(at) = chat.turn_entry(&before.turn) else {
-            return;
-        };
-        let count = (chat.entries[at..].iter())
-            .filter(|e| e.kind == EntryKind::User)
-            .count();
-        let line = before.question.lines().next().unwrap_or_default();
-        let question: String = line.chars().take(60).collect();
-        let id = chat.id;
-        self.show_alert(
-            &t!("agent-chat-revert-confirm", question = question),
-            &t!("agent-chat-revert-detail", count = count),
-            vec![
-                AlertButton::cancel(t!("common-cancel")),
-                AlertButton::destructive(t!("agent-chat-revert-do")),
-            ],
-            None,
-            move |i, _| {
-                (i == 1).then(|| UserEvent::Agent(AgentEvent::Revert(id, before.turn.clone())))
-            },
-        );
-    }
-
-    /// 确认了把会话 `id` 回退到 `turn` 之前。
-    pub(in crate::app::agent) fn revert_agent_chat(&mut self, id: u64, turn: &str) {
-        let chat = &self.agent.chat;
-        // 确认期间可能换了会话，或又开始回答了。
-        let sent = chat.id == id
-            && chat.can_revert_now()
-            && chat.turn_entry(turn).is_some()
-            && chat.chat.as_ref().is_some_and(|c| c.revert(turn));
-        if !sent {
-            self.flash(t!("agent-chat-rewind-busy"));
-        }
-        self.request_redraw();
-    }
-
-    /// 回退好了：提问放回输入框，按对话的段号记着的显示状态作废。
-    pub(super) fn put_back_question(&mut self, question: &str) {
-        let view = &mut self.agent.view;
-        view.forget_conversation();
-        view.sel = None;
-        let text = put_back(view.input.text(), question);
-        view.input.set_text(&text);
-        self.reset_blink();
     }
 }
 

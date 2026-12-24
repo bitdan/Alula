@@ -1,15 +1,15 @@
 //! 分叉只把原编号交给 Agent。新编号到达前，重试仍是分叉，不能续上或改写原会话。
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use alula_agent::chat::{Backend, FULL_AUTO, Settings};
 use winc_i18n::t;
 
 use super::rewind::Before;
 use super::{Record, Restore, Session};
-use crate::app::App;
-use crate::app::agent::tasks::{TaskAction, TaskInfo, TaskRow, TaskState};
+use crate::app::agent::tasks::{TaskInfo, TaskRow, TaskState};
+
+mod ui;
 
 /// 跨窗口只传分叉所需的内容，不带原会话的标记。
 #[derive(Debug, Clone, PartialEq)]
@@ -89,129 +89,10 @@ impl Session {
             .or_else(|| self.model_info().and_then(|m| m.default_effort.clone()));
         settings
     }
-}
 
-impl TaskRow {
-    pub(in crate::app::agent) fn can_fork(&self) -> bool {
-        self.session.is_some()
-            && !matches!(
-                self.state,
-                TaskState::Running | TaskState::Preparing | TaskState::Asking
-            )
-    }
-}
-
-fn fork_title(title: &str) -> String {
-    let suffix = t!("agent-fork-suffix");
-    let title = title.trim_end_matches(suffix).trim_end();
-    t!("agent-fork-title", title = title)
-}
-
-/// 要分叉的记录 `r`。
-pub(super) fn record_source(r: &Record) -> Source {
-    Source {
-        pass: None,
-        dir: r.dir.clone().into(),
-        backend: r.backend,
-        id: r.session.clone(),
-        title: r.name.as_ref().unwrap_or(&r.title).clone(),
-        settings: r.settings.as_deref().cloned(),
-        own_mode: r.own_mode,
-        raised_by: r.raised_by.clone(),
-        task: r.task.clone(),
-        before: None,
-    }
-}
-
-impl App {
-    pub(in crate::app::agent) fn fork_task(&mut self, row: &TaskRow) {
-        self.fork_row(row, None);
-    }
-
-    /// 分叉 `row`；`before` 是只到这条提问之前。
-    pub(super) fn fork_row(&mut self, row: &TaskRow, before: Option<Before>) {
-        if let Some(source) = self.fork_source(row, before) {
-            self.route_fork(source);
-        }
-    }
-
-    /// 要分叉的 `row`；正忙着的不能分叉。
-    pub(super) fn fork_source(&self, row: &TaskRow, before: Option<Before>) -> Option<Source> {
-        if !row.can_fork() {
-            return None;
-        }
-        let id = row.session.as_ref()?;
-        let task = row
-            .repo
-            .as_ref()
-            .zip(row.branch.as_ref())
-            .map(|(repo, branch)| TaskInfo {
-                repo: repo.clone(),
-                branch: branch.clone(),
-                base: row.base.clone().unwrap_or_default(),
-            });
-        Some(Source {
-            pass: None,
-            dir: row.dir.clone(),
-            backend: row.backend,
-            id: id.clone(),
-            title: row.title.clone(),
-            settings: Some(*row.settings.clone()),
-            own_mode: self.has_own_mode(row.id),
-            raised_by: self.agent_raiser(row.id),
-            task,
-            before,
-        })
-    }
-
-    /// 开着的会话 `id` 用着自己的权限模式。
-    fn has_own_mode(&self, id: u64) -> bool {
-        let hub = self.link.shared.agents.borrow();
-        (hub.parked().chain([&self.agent.chat])).any(|s| s.id == id && s.own_mode.is_some())
-    }
-
-    fn agent_raiser(&self, id: u64) -> Option<String> {
-        let hub = self.link.shared.agents.borrow();
-        let session = (hub.parked().chain([&self.agent.chat])).find(|s| s.id == id)?;
-        session.raiser().map(str::to_owned)
-    }
-
-    pub(super) fn fork_record(&mut self, r: &Record) {
-        self.route_fork(record_source(r));
-    }
-
-    pub(super) fn route_fork(&mut self, source: Source) {
-        if !self.session_dir_exists(&source.dir) {
-            return;
-        }
-        if winc_editor::same_folder(&source.dir, &self.agent_cwd()) {
-            self.begin_fork(source);
-            return;
-        }
-        let dir = source.dir.clone();
-        self.link
-            .shared
-            .agents
-            .borrow_mut()
-            .push_action(TaskAction::Fork {
-                source: Box::new(source),
-                since: Instant::now(),
-            });
-        self.link
-            .shared
-            .request(crate::winc::Request::NewWindow(Some(dir)));
-    }
-
-    /// 在目标窗口新建会话，原会话仍停放在共享列表里。
-    pub(crate) fn begin_fork(&mut self, source: Source) {
-        self.sync_fork_folder();
-        self.load_agent_saved();
-        let mut source = source;
-        if let Some(order) = source.pass.take() {
-            self.begin_pass(source, order);
-            return;
-        }
-        let mut next = self.agent.chat.fresh();
+    /// 另起一段从 `source` 分叉的会话，还没有进程。
+    fn forked(&self, source: Source) -> Self {
+        let mut next = self.fresh();
         next.dir = source.dir;
         next.task = source.task;
         next.restore = Restore::Nothing;
@@ -244,10 +125,73 @@ impl App {
         next.name = Some(fork_title(title));
         // 不然 Codex 那边和原会话同名。
         next.name_unsent = true;
-        self.reset_session_page();
-        self.show_agent_session(next);
-        self.open_agent_chat();
-        self.request_redraw();
+        next
+    }
+}
+
+impl TaskRow {
+    pub(in crate::app::agent) fn can_fork(&self) -> bool {
+        self.session.is_some()
+            && !matches!(
+                self.state,
+                TaskState::Running | TaskState::Preparing | TaskState::Asking
+            )
+    }
+
+    /// 从它分叉；正忙着的不能分叉。`own_mode`、`raised_by` 见 [`Source`]。
+    fn fork_source(
+        &self,
+        before: Option<Before>,
+        own_mode: bool,
+        raised_by: Option<String>,
+    ) -> Option<Source> {
+        if !self.can_fork() {
+            return None;
+        }
+        let id = self.session.as_ref()?;
+        let task = self
+            .repo
+            .as_ref()
+            .zip(self.branch.as_ref())
+            .map(|(repo, branch)| TaskInfo {
+                repo: repo.clone(),
+                branch: branch.clone(),
+                base: self.base.clone().unwrap_or_default(),
+            });
+        Some(Source {
+            pass: None,
+            dir: self.dir.clone(),
+            backend: self.backend,
+            id: id.clone(),
+            title: self.title.clone(),
+            settings: Some(*self.settings.clone()),
+            own_mode,
+            raised_by,
+            task,
+            before,
+        })
+    }
+}
+
+fn fork_title(title: &str) -> String {
+    let suffix = t!("agent-fork-suffix");
+    let title = title.trim_end_matches(suffix).trim_end();
+    t!("agent-fork-title", title = title)
+}
+
+/// 要分叉的记录 `r`。
+pub(super) fn record_source(r: &Record) -> Source {
+    Source {
+        pass: None,
+        dir: r.dir.clone().into(),
+        backend: r.backend,
+        id: r.session.clone(),
+        title: r.name.as_ref().unwrap_or(&r.title).clone(),
+        settings: r.settings.as_deref().cloned(),
+        own_mode: r.own_mode,
+        raised_by: r.raised_by.clone(),
+        task: r.task.clone(),
+        before: None,
     }
 }
 

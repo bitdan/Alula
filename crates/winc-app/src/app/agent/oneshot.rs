@@ -7,7 +7,7 @@ use alula_agent::chat::{Backend, Settings};
 use alula_agent::oneshot::{self, Failure};
 use winc_i18n::t;
 
-use crate::app::App;
+mod ui;
 
 /// 一次提问用的 Agent：面板里选的那个，连同它的模型、思考强度和程序路径。
 pub(in crate::app) struct OneShot {
@@ -107,23 +107,6 @@ impl OneShot {
             | Failure::Timeout(_)
             | Failure::Failed(_) => t!("agent-oneshot-empty", agent = agent),
         }
-    }
-}
-
-impl App {
-    /// 面板里选的 Agent；Agent 模块关着时为 `None`。
-    pub(in crate::app) fn agent_one_shot(&mut self) -> Option<OneShot> {
-        if self.config.agent_enabled != Some(true) {
-            return None;
-        }
-        // 还没打开过面板时也用上次选的。
-        self.load_agent_saved();
-        let chat = &self.agent.chat;
-        Some(OneShot {
-            backend: chat.backend,
-            settings: chat.settings(),
-            program: self.agent_program(chat.backend),
-        })
     }
 }
 
