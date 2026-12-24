@@ -25,7 +25,7 @@ import io.github.bitdan.alula.R
 
 @Composable
 fun Root(app: AlulaApp) {
-    CompositionLocalProvider(LocalLogic provides app.logic) {
+    CompositionLocalProvider(LocalLogic provides app.logic, LocalUpdater provides app.updater) {
         AlulaTheme {
             Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) { Screens(app) }
         }

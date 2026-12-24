@@ -91,7 +91,9 @@ fun SessionList(
     Column {
         Header(selected, isOnline, onNewChat?.let { { it(NewChatStart()) } }, onSettings)
         if (showsStatus) StatusBanner(selected.computer)
+        val updater = LocalUpdater.current
         LazyColumn(Modifier.weight(1f), memory.scroll, PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            if (updater != null) item(key = "update") { UpdateCard(updater, Modifier.padding(vertical = 6.dp), isBrief = true) }
             if (groups.waiting.isEmpty() && groups.projects.isEmpty() && (query.isNotEmpty() || isOnline)) {
                 item(key = "empty") {
                     Text(stringResource(if (query.isEmpty()) R.string.no_sessions else R.string.nothing_found), Modifier.padding(14.dp), color = palette.muted, fontSize = 14.sp)

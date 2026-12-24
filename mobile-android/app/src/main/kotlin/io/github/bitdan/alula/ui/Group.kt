@@ -73,6 +73,17 @@ fun Group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** Only says something. */
+@Composable
+fun InfoRow(label: String, value: String) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+    Arrangement.spacedBy(10.dp),
+    Alignment.CenterVertically,
+) {
+    Text(label, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 22.sp)
+    Text(value, color = palette.muted, fontSize = 15.sp)
+}
+
 /** Leads somewhere, with [value] as what is chosen now. With [isChosen] it is one of several to choose from. */
 @Composable
 fun GroupRow(

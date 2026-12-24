@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "alula-android"
-include(":app", ":protocol", ":connection", ":sync", ":notify", ":markdown")
+include(":app", ":protocol", ":connection", ":sync", ":notify", ":update", ":markdown")

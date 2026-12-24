@@ -9,7 +9,7 @@ import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.math.ec.rfc7748.X25519
 
-/** The only file that touches a cryptography library. */
+/** The only file that touches a cryptography library, except for the signature of updates in `Release.kt`. */
 
 internal const val KEY_LENGTH = 32
 internal const val TAG_LENGTH = 16
