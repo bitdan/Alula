@@ -1,0 +1,177 @@
+[
+  {"name": "流式回答接在后面", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "找到"}], "append": []}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 3, "reset": false, "entries": [], "append": [{"id": "e1", "base": 2, "rev": 3, "text": "原因了"}]}},
+    {"expect": {"entries": {"claude:1": ["问题", "找到原因了"]}, "views": {"claude:1": "current"}}},
+    {"no_requests": true}
+  ]},
+  {"name": "工具的输出也接在后面，取全文不改手里的", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "tool": {"title": "$ cargo test", "result": "", "state": "running", "detail": "Compiling\n", "format": "output"}}], "append": []}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 3, "reset": false, "entries": [], "append": [{"id": "e1", "base": 2, "rev": 3, "text": "", "detail": "running\n", "detail_cut": 20480}]}},
+    {"app": "fetch", "session": "claude:1", "entry": "e1", "result": "full"},
+    {"request": "entry.get", "args": {"session": "s1", "gen": "g1", "entry": "e1"}, "data": {"entry": {"id": "e1", "at": 1, "rev": 3, "kind": "tool", "text": "", "tool": {"title": "$ cargo test", "result": "", "state": "running", "detail": "全部输出", "format": "output"}}}},
+    {"expect": {"results": {"full": "全部输出"}}},
+    {"app": "fetch", "session": "claude:1", "entry": "e1", "result": "full"},
+    {"request": "entry.get", "error": {"code": "not_found", "message": ""}},
+    {"request": "session.open", "args": {"gen": "g1", "rev": 3}}
+  ]},
+  {"name": "少收了一次，用手里的重新打开", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "找到"}], "append": []}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 5, "reset": false, "entries": [], "append": [{"id": "e1", "base": 4, "rev": 5, "text": "了"}]}},
+    {"expect": {"entries": {"claude:1": ["问题", "找到"]}, "views": {"claude:1": "opening"}}},
+    {"request": "session.open", "args": {"gen": "g1", "rev": 2}, "data": {"gen": "g1", "rev": 5, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 5, "kind": "agent", "text": "找到原因了"}]}},
+    {"expect": {"entries": {"claude:1": ["问题", "找到原因了"]}, "views": {"claude:1": "current"}}}
+  ]},
+  {"name": "手里没有的条目不接", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 3, "reset": false, "entries": [], "append": [{"id": "e7", "base": 2, "rev": 3, "text": "了"}]}},
+    {"expect": {"entries": {"claude:1": ["问题"]}}},
+    {"no_requests": true}
+  ]},
+  {"name": "更旧的不换掉手里的，中间的插到该在的位置", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 6, "reset": false, "entries": [{"id": "e4", "at": 4, "rev": 5, "kind": "agent", "text": "四"}, {"id": "e6", "at": 6, "rev": 6, "kind": "agent", "text": "六"}], "append": []}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 7, "reset": false, "entries": [{"id": "e5", "at": 5, "rev": 7, "kind": "agent", "text": "五"}, {"id": "e4", "at": 4, "rev": 3, "kind": "agent", "text": "旧的四"}], "append": []}},
+    {"expect": {"entries": {"claude:1": ["问题", "四", "五", "六"]}}}
+  ]},
+  {"name": "比手里最早的还早的先不要", "after": "online", "steps": [
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 9, "reset": true, "more": true, "entries": [{"id": "e5", "at": 5, "rev": 8, "kind": "agent", "text": "五"}, {"id": "e6", "at": 6, "rev": 9, "kind": "agent", "text": "六"}]}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 11, "reset": false, "entries": [{"id": "e3", "at": 3, "rev": 10, "kind": "agent", "text": "三"}, {"id": "e7", "at": 7, "rev": 11, "kind": "agent", "text": "七"}], "append": []}},
+    {"expect": {"entries": {"claude:1": ["五", "六", "七"]}, "more": {"claude:1": true}}}
+  ]},
+  {"name": "回退以后整段换掉", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "回答"}], "append": []}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g2", "rev": 3, "reset": true, "entries": [{"id": "e0", "at": 0, "rev": 3, "kind": "agent", "text": "从头来"}], "append": [], "more": false}},
+    {"expect": {"entries": {"claude:1": ["从头来"]}}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g2", "rev": 4, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 4, "kind": "agent", "text": "新回答"}], "append": []}},
+    {"expect": {"entries": {"claude:1": ["从头来", "新回答"]}}},
+    {"no_requests": true}
+  ]},
+  {"name": "换了一串却没说，重新打开", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g9", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "回答"}], "append": []}},
+    {"request": "session.open", "args": {"gen": "g1", "rev": 1}, "data": {"gen": "g9", "rev": 2, "reset": true, "more": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "回答"}]}},
+    {"expect": {"entries": {"claude:1": ["回答"]}}}
+  ]},
+  {"name": "断线时的内容，重连后补齐", "after": "open", "steps": [
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "args": {"session": "s1", "gen": "g1", "rev": 1}, "data": {"gen": "g1", "rev": 3, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 3, "kind": "agent", "text": "断线时的回答"}]}},
+    {"expect": {"entries": {"claude:1": ["问题", "断线时的回答"]}, "views": {"claude:1": "current"}}}
+  ]},
+  {"name": "往前翻", "after": "online", "steps": [
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 8, "reset": true, "more": true, "entries": [{"id": "e5", "at": 5, "rev": 8, "kind": "agent", "text": "五"}]}},
+    {"app": "earlier", "session": "claude:1"},
+    {"app": "earlier", "session": "claude:1"},
+    {"request": "session.before", "args": {"session": "s1", "gen": "g1", "before": "e5"}, "data": {"entries": [{"id": "e3", "at": 3, "rev": 1, "kind": "agent", "text": "三"}, {"id": "e4", "at": 4, "rev": 1, "kind": "agent", "text": "四"}], "more": false}},
+    {"no_requests": true},
+    {"expect": {"entries": {"claude:1": ["三", "四", "五"]}, "more": {"claude:1": false}}},
+    {"app": "earlier", "session": "claude:1"},
+    {"no_requests": true}
+  ]},
+  {"name": "往前翻的时候整段换掉了", "after": "online", "steps": [
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 8, "reset": true, "more": true, "entries": [{"id": "e5", "at": 5, "rev": 8, "kind": "agent", "text": "五"}]}},
+    {"app": "earlier", "session": "claude:1"},
+    {"request": "session.before", "error": {"code": "not_found", "message": ""}},
+    {"request": "session.open", "data": {"gen": "g2", "rev": 9, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}]}},
+    {"expect": {"entries": {"claude:1": ["问题"]}, "more": {"claude:1": false}}}
+  ]},
+  {"name": "关上以后不再更新", "after": "open", "steps": [
+    {"app": "close", "session": "claude:1"},
+    {"request": "session.close", "args": {"session": "s1"}, "data": {}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "回答"}], "append": []}},
+    {"expect": {"entries": {"claude:1": ["问题"]}, "views": {"claude:1": "cached"}}},
+    {"no_requests": true}
+  ]},
+  {"name": "没有连上时看手机上存的", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "回答"}], "append": []}},
+    {"pass": 1500},
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"app": "restart"},
+    {"app": "open", "session": "claude:1"},
+    {"expect": {"status": "connecting", "name": "PC", "sessions": [{"key": "claude:1", "session": {"title": "修登录超时"}}], "entries": {"claude:1": ["问题", "回答"]}, "views": {"claude:1": "cached"}}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"app": "retry"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "args": {"gen": "g1", "rev": 2}}
+  ]},
+  {"name": "会话列表的变化", "after": "online", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "新标题", "agent": "claude", "folder": "Winc", "state": "running"}, {"id": "s2", "title": "另一段"}], "removed": []}},
+    {"expect": {"sessions": [{"key": "claude:1", "session": {"title": "新标题", "state": "running"}}, {"key": "one/s2"}]}},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"expect": {"sessions": [{"key": "one/s2"}]}}
+  ]},
+  {"name": "权限和电脑前有没有人", "after": "online", "steps": [
+    {"event": "access", "data": {"access": "read"}},
+    {"event": "present", "data": {"present": true}},
+    {"expect": {"access": "read", "present": true}},
+    {"event": "access", "data": {"access": "owner"}},
+    {"event": "present", "data": {}},
+    {"expect": {"access": "read", "present": false}}
+  ]},
+  {"name": "电脑重启后按记录认出会话，别的忘掉", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "record": "claude:2"}, {"id": "s3"}], "removed": []}},
+    {"app": "open", "session": "claude:2"},
+    {"request": "session.open", "data": {"gen": "g5", "rev": 1, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "agent", "text": "二"}]}},
+    {"app": "close", "session": "claude:2"},
+    {"request": "session.close"},
+    {"pass": 1500},
+    {"expect": {"files": 4}},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s7", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}, {"id": "s1"}], "epoch": "two"}},
+    {"expect": {"sessions": [{"key": "claude:1", "session": {"id": "s7"}}, {"key": "two/s1"}], "entries": {"claude:1": ["问题"]}, "files": 3}},
+    {"request": "session.open", "args": {"session": "s7", "gen": "g1"}}
+  ]},
+  {"name": "在电脑上打开后换了编号，当成同一段", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "写到一半"},
+    {"event": "sessions", "data": {"changed": [{"id": "s9", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": ["s1"]}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": false, "session": {"id": "s9"}}], "drafts": {"claude:1": "写到一半"}}},
+    {"request": "session.open", "data": {"gen": "g2", "rev": 2, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}, {"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "续上了"}]}, "args": {"session": "s9"}},
+    {"expect": {"entries": {"claude:1": ["问题", "续上了"]}}}
+  ]},
+  {"name": "会话不在了，还有没发的就留着", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "还没发"},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": true}], "drafts": {"claude:1": "还没发"}}},
+    {"app": "close", "session": "claude:1"},
+    {"pass": 1500},
+    {"app": "restart"},
+    {"hello": {"sessions": []}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": true}]}},
+    {"event": "sessions", "data": {"changed": [{"id": "s7", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": []}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": false, "session": {"id": "s7"}}], "drafts": {"claude:1": "还没发"}}}
+  ]},
+  {"name": "会话不在了，没发的清掉以后就不留", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "不要了"},
+    {"pass": 1500},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"app": "draft", "session": "claude:1", "text": ""},
+    {"expect": {"sessions": [{"gone": true}]}},
+    {"app": "close", "session": "claude:1"},
+    {"expect": {"sessions": []}},
+    {"pass": 1500},
+    {"app": "restart"},
+    {"hello": {"sessions": []}},
+    {"expect": {"sessions": [], "drafts": {}}}
+  ]},
+  {"name": "正看着的会话不在了", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"expect": {"sessions": [], "views": {"claude:1": "missing"}, "entries": {"claude:1": ["问题"]}}}
+  ]},
+  {"name": "打开时已经不在了", "after": "online", "steps": [
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "error": {"code": "not_found", "message": ""}},
+    {"expect": {"views": {"claude:1": "missing"}}}
+  ]},
+  {"name": "再配对一次同一台电脑，内容还在", "after": "open", "steps": [
+    {"pass": 1500},
+    {"app": "pair", "addresses": ["100.64.0.5:27866"]},
+    {"host": "100.64.0.5:27866", "is": "answering"},
+    {"app": "pair", "addresses": ["100.64.0.5:27866"]},
+    {"request": "pair", "data": {"access": "full_auto"}},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "access": "full_auto"}},
+    {"expect": {"computers": ["PC"], "access": "full_auto", "connections": 1}},
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "args": {"gen": "g1", "rev": 1}}
+  ]}
+]

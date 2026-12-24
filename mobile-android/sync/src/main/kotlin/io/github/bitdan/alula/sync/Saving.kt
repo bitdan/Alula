@@ -1,0 +1,172 @@
+package io.github.bitdan.alula.sync
+
+import io.github.bitdan.alula.protocol.Access
+import io.github.bitdan.alula.protocol.Delivery
+import io.github.bitdan.alula.protocol.Entry
+import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.PermissionMode
+import io.github.bitdan.alula.protocol.ProtocolException
+import io.github.bitdan.alula.protocol.QueuedMessage
+import io.github.bitdan.alula.protocol.Session
+import io.github.bitdan.alula.protocol.count
+import io.github.bitdan.alula.protocol.decodeAccess
+import io.github.bitdan.alula.protocol.decodeEntry
+import io.github.bitdan.alula.protocol.decodeSession
+import io.github.bitdan.alula.protocol.fields
+import io.github.bitdan.alula.protocol.flag
+import io.github.bitdan.alula.protocol.list
+import io.github.bitdan.alula.protocol.parseJson
+import io.github.bitdan.alula.protocol.text
+import io.github.bitdan.alula.protocol.textOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// What is kept on this device. Sessions and entries are written the way the computer sends them, so
+// reading them back follows the same rules: a field that a later version adds gets its default.
+
+internal fun Store.readJson(name: String): JsonElement? = try {
+    read(name)?.let(::parseJson)
+} catch (_: ProtocolException) {
+    null
+}
+
+internal fun Store.writeJson(name: String, value: JsonElement) = write(name, value.toString().toByteArray())
+
+internal class SavedComputer(val epoch: String, val name: String, val access: Access, val sessions: List<LocalSession>)
+
+/** Cards may be answered elsewhere while this device is away, so they are never shown from the cache. */
+internal fun encodeComputer(epoch: String, state: ComputerState): JsonElement = record(
+    "epoch" to text(epoch),
+    "name" to text(state.name),
+    "access" to text(state.access.wire),
+    "sessions" to JsonArray(
+        state.sessions.map { record("key" to text(it.key), "gone" to flag(it.isGone), "session" to encodeSession(it.session)) },
+    ),
+)
+
+internal fun decodeComputer(value: JsonElement): SavedComputer {
+    val saved = value.fields()
+    val sessions = saved["sessions"].list().map {
+        LocalSession(it.fields()["key"].text(), decodeSession(it.fields()["session"]), it.fields()["gone"].flag())
+    }
+    return SavedComputer(saved["epoch"].text(), saved["name"].text(), decodeAccess(saved["access"]), sessions)
+}
+
+internal fun encodeOutbox(messages: List<OutgoingMessage>): JsonElement = JsonArray(
+    messages.map { message ->
+        record(
+            "id" to text(message.id),
+            "session" to text(message.sessionKey),
+            "text" to text(message.text),
+            "when" to text(message.delivery.wire),
+            "created" to number(message.createdAt),
+            "state" to text(message.state.wire),
+            "epoch" to text(message.epoch),
+            "failure" to text(message.failure?.let(::nameOf)),
+        )
+    },
+)
+
+internal fun decodeOutbox(value: JsonElement): List<OutgoingMessage> = value.list().map {
+    val saved = it.fields()
+    OutgoingMessage(
+        id = saved["id"].text(),
+        sessionKey = saved["session"].text(),
+        text = saved["text"].text(),
+        delivery = Delivery.entries.find { one -> one.wire == saved["when"].text() } ?: Delivery.Queue,
+        createdAt = saved["created"].count(),
+        state = SendState.entries.find { one -> one.wire == saved["state"].text() } ?: SendState.Unsure,
+        epoch = saved["epoch"].textOrNull(),
+        failure = saved["failure"].textOrNull()?.let(::failureNamed),
+    )
+}
+
+internal fun nameOf(failure: SendFailure): String = when (failure) {
+    is SendFailure.Refused -> failure.code.wire
+    SendFailure.SessionGone -> "session_gone"
+    SendFailure.TooLong -> "too_long"
+}
+
+private fun failureNamed(name: String): SendFailure = when (name) {
+    "session_gone" -> SendFailure.SessionGone
+    "too_long" -> SendFailure.TooLong
+    else -> SendFailure.Refused(ErrorCode.entries.find { it.wire == name } ?: ErrorCode.Failed)
+}
+
+internal fun encodeDrafts(drafts: Map<String, String>): JsonElement = JsonObject(drafts.mapValues { JsonPrimitive(it.value) })
+
+internal fun decodeDrafts(value: JsonElement): Map<String, String> = value.fields().mapValues { it.value.text() }
+
+internal fun encodeConversation(conversation: Conversation): JsonElement = record(
+    "gen" to text(conversation.gen),
+    "rev" to number(conversation.rev),
+    "more" to flag(conversation.more),
+    "entries" to JsonArray(conversation.entries.map(::encodeEntry)),
+)
+
+internal fun decodeConversation(value: JsonElement): Conversation {
+    val saved = value.fields()
+    return Conversation(saved["gen"].text(), saved["rev"].count(), saved["more"].flag(), saved["entries"].list().map(::decodeEntry))
+}
+
+private fun encodeSession(session: Session): JsonElement = record(
+    "id" to text(session.id),
+    "record" to text(session.record),
+    "title" to text(session.title),
+    "agent" to text(session.agent),
+    "folder" to text(session.folder),
+    "project" to session.project?.let { record("path" to text(it.path), "name" to text(it.name)) },
+    "branch" to text(session.branch),
+    "state" to text(session.state.wire),
+    "since" to number(session.since),
+    "touched" to number(session.touched),
+    "mode" to text(session.mode),
+    "full_auto" to flag(session.fullAuto),
+    "modes" to JsonArray(session.modes.map(::encodeMode)),
+    "model" to text(session.model),
+    "effort" to text(session.effort),
+    "carry" to JsonArray(session.carry.map(::JsonPrimitive)),
+    "can" to JsonArray(if (session.canSteer) listOf(JsonPrimitive("steer")) else emptyList()),
+    "queue" to JsonArray(session.queue.map(::encodeQueued)),
+    "held" to flag(session.held),
+    "muted" to flag(session.muted),
+)
+
+private fun encodeMode(mode: PermissionMode): JsonElement =
+    record("id" to text(mode.id), "name" to text(mode.name), "full_auto" to flag(mode.fullAuto))
+
+private fun encodeQueued(queued: QueuedMessage): JsonElement =
+    record("text" to text(queued.text), "sent" to text(queued.sent), "cut" to number(queued.cut))
+
+private fun encodeEntry(entry: Entry): JsonElement = record(
+    "id" to text(entry.id),
+    "at" to number(entry.at),
+    "rev" to number(entry.rev),
+    "kind" to text(entry.kind.wire),
+    "text" to text(entry.text),
+    "cut" to number(entry.cut),
+    "sent" to text(entry.sent),
+    "tool" to entry.tool?.let {
+        record(
+            "title" to text(it.title),
+            "result" to text(it.result),
+            "state" to text(it.state.wire),
+            "detail" to text(it.detail),
+            "format" to text(it.format.wire),
+            "cut" to number(it.cut),
+        )
+    },
+    "took" to number(entry.took),
+    "tokens" to entry.tokens?.let { record("input" to number(it.input), "output" to number(it.output)) },
+)
+
+internal fun record(vararg fields: Pair<String, JsonElement?>): JsonObject =
+    JsonObject(fields.mapNotNull { (name, value) -> value?.let { name to it } }.toMap())
+
+internal fun text(value: String?): JsonElement? = value?.let(::JsonPrimitive)
+
+private fun number(value: Long?): JsonElement? = value?.let(::JsonPrimitive)
+
+private fun flag(value: Boolean): JsonElement = JsonPrimitive(value)

@@ -1,0 +1,185 @@
+import AlulaConnection
+import AlulaProtocol
+import Observation
+
+/// `id` is the computer's public key: the one thing about it that never changes.
+public struct PairedComputer: Sendable, Identifiable {
+    public let id: String
+    public let addresses: [String]
+    public let computer: Computer
+}
+
+public struct PairedState: Sendable {
+    public var isReady = false
+    public var computers: [PairedComputer] = []
+    public var selectedId: String?
+    /// The session last looked at, by computer.
+    public var lastSessions: [String: String] = [:]
+    /// The name of a computer that has just removed this device, until the user has seen it.
+    public var removedBy: String?
+
+    public init() {}
+
+    public var selected: PairedComputer? { computers.first { $0.id == selectedId } ?? computers.first }
+}
+
+/// The state for the interface: a copy on the main thread, a moment behind `PairedComputers.state`.
+@MainActor
+@Observable
+public final class ObservedPairing {
+    public private(set) var state = PairedState()
+
+    nonisolated init() {}
+
+    func show(_ state: PairedState) {
+        self.state = state
+    }
+}
+
+private let computersFile = "computers"
+
+/// The computers this device is paired with. Lives as long as the app.
+@LogicActor
+public final class PairedComputers {
+    private let storage: any Storage
+    private let tools: any ConnectionTools
+    private let platform: Platform
+    private let appVersion: String
+    private var loaded: (device: KeyPair, store: any Store)?
+    private var isForeground = true
+    private var isKeptAlive = false
+    private var hasNetwork = true
+
+    public nonisolated let observed = ObservedPairing()
+
+    public private(set) var state = PairedState() {
+        didSet {
+            let state = state
+            onMain { [observed] in observed.show(state) }
+        }
+    }
+
+    public init(storage: any Storage, tools: any ConnectionTools, platform: Platform, appVersion: String) {
+        self.storage = storage
+        self.tools = tools
+        self.platform = platform
+        self.appVersion = appVersion
+    }
+
+    /// Shows the local copies first and connects after that. Throws when the system's key storage fails; may be tried again.
+    public func load() throws {
+        if loaded != nil { return }
+        let device = try storage.loadDevice()
+        let store = storage.open(nil)
+        loaded = (device, store)
+        let saved = store.readJson(computersFile).fields
+        let computers = saved["computers"].list.compactMap { value in
+            let computer = JSONValue?(value).fields
+            let addresses = computer["addresses"].list.map { JSONValue?($0).text }
+            return create(device, id: computer["id"].text, name: computer["name"].text, addresses: addresses)
+        }
+        computers.forEach { $0.computer.restore() }
+        var next = state
+        next.isReady = true
+        next.computers = computers
+        next.selectedId = saved["selected"].textOrNil
+        next.lastSessions = saved["last_sessions"].fields.mapValues { JSONValue?($0).text }
+        state = next
+        computers.forEach { $0.computer.start() }
+    }
+
+    /// `onResult` is called once, unless cancelled. After success the computer is selected and connected.
+    public func pair(
+        _ link: PairingLink,
+        deviceName: String,
+        onResult: @escaping @LogicActor (PairResult) -> Void
+    ) -> any Cancellable {
+        guard let loaded else { preconditionFailure("Not loaded yet") }
+        return pairWith(link, device: loaded.device, name: deviceName, platform: platform, tools: tools) { result in
+            if case .paired(_, let channel) = result { self.add(loaded.device, link, channel) }
+            onResult(result)
+        }
+    }
+
+    private func add(_ device: KeyPair, _ link: PairingLink, _ channel: Channel) {
+        let id = toBase64Url(link.publicKey)
+        let known = state.computers.first { $0.id == id }
+        known?.computer.stop()
+        guard let paired = create(device, id: id, name: known?.computer.state.name ?? "", addresses: link.addresses) else { return }
+        paired.computer.restore()
+        var next = state
+        next.computers = state.computers.filter { $0.id != id } + [paired]
+        next.selectedId = id
+        state = next
+        save()
+        paired.computer.start(channel)
+    }
+
+    /// Deletes everything this device knows about the computer.
+    public func forget(_ id: String) {
+        guard let paired = state.computers.first(where: { $0.id == id }) else { return }
+        var next = state
+        next.computers.removeAll { $0.id == id }
+        next.lastSessions[id] = nil
+        next.selectedId = next.computers.first?.id
+        state = next
+        paired.computer.destroy()
+        save()
+    }
+
+    public func select(_ id: String) {
+        state.selectedId = id
+        save()
+    }
+
+    public func rememberSession(_ id: String, _ sessionKey: String) {
+        if state.lastSessions[id] == sessionKey { return }
+        state.lastSessions[id] = sessionKey
+        save()
+    }
+
+    public func dismissRemoved() {
+        state.removedBy = nil
+    }
+
+    public func setForeground(_ isForeground: Bool, keepAlive: Bool = false) {
+        self.isForeground = isForeground
+        isKeptAlive = keepAlive
+        state.computers.forEach { $0.computer.setForeground(isForeground, keepAlive: keepAlive) }
+    }
+
+    /// Call on every change, also from one network to another.
+    public func setNetwork(_ hasNetwork: Bool) {
+        self.hasNetwork = hasNetwork
+        state.computers.forEach { $0.computer.setNetwork(hasNetwork) }
+    }
+
+    /// Nil when what was saved is damaged.
+    private func create(_ device: KeyPair, id: String, name: String, addresses: [String]) -> PairedComputer? {
+        guard let computerKey = fromBase64Url(id), computerKey.count == 32 else { return nil }
+        let options = LinkOptions(addresses: addresses, computerKey: computerKey, device: device, appVersion: appVersion)
+        let computer = Computer(options: options, name: name, store: storage.open(id), tools: tools) { [weak self] in
+            guard let self else { return }
+            state.removedBy = state.computers.first { $0.id == id }?.computer.state.name ?? name
+            forget(id)
+        }
+        computer.setForeground(isForeground, keepAlive: isKeptAlive)
+        computer.setNetwork(hasNetwork)
+        return PairedComputer(id: id, addresses: addresses, computer: computer)
+    }
+
+    private func save() {
+        let computers = state.computers.map { paired in
+            record([
+                "id": .string(paired.id),
+                "name": .string(paired.computer.state.name),
+                "addresses": .array(paired.addresses.map(JSONValue.string)),
+            ])
+        }
+        loaded?.store.writeJson(computersFile, record([
+            "computers": .array(computers),
+            "selected": text(state.selectedId),
+            "last_sessions": .object(state.lastSessions.mapValues(JSONValue.string)),
+        ]))
+    }
+}

@@ -1,0 +1,75 @@
+{
+  "groups": [
+    {
+      "name": "等你处理的单独在前面，别的按最近用过的排",
+      "sessions": [
+        {"id": "old", "touched": 1}, {"id": "new", "touched": 9, "state": "failed"}, {"id": "runs", "touched": 5, "state": "running"},
+        {"id": "asks", "touched": 0, "state": "asking"}, {"id": "card", "touched": 7, "cards": [{"id": "c", "kind": "plan"}]}
+      ],
+      "waiting": ["card", "asks"],
+      "projects": [["", ["new", "runs", "old"]]]
+    },
+    {
+      "name": "同名的不同项目分开，旧电脑没说项目的按文件夹",
+      "sessions": [
+        {"id": "root", "touched": 1, "folder": "Winc", "project": {"path": "F:\\Winc", "name": "Winc"}},
+        {"id": "other", "touched": 5, "folder": "Winc", "project": {"path": "D:\\Winc", "name": "Winc"}},
+        {"id": "inside", "touched": 9, "folder": "crates", "project": {"path": "F:\\Winc", "name": "Winc"}},
+        {"id": "older", "touched": 0, "folder": "site"}
+      ],
+      "waiting": [],
+      "projects": [["Winc", ["inside", "root"]], ["Winc", ["other"]], ["site", ["older"]]]
+    }
+  ],
+  "matches": [
+    [{"title": "Fix login", "folder": "Winc"}, "", true],
+    [{"title": "Fix login", "folder": "Winc"}, " winc  FIX ", true],
+    [{"title": "Fix login", "folder": "Winc"}, "fix other", false],
+    [{"title": "修登录", "folder": "crates", "branch": "fix/login", "project": {"path": "F:\\Winc", "name": "Winc"}}, "登录　winc fix/", true]
+  ],
+  "modes": [
+    [{"mode": "default", "modes": [{"id": "default", "name": "默认", "full_auto": false}]}, "默认"],
+    [{"mode": "auto", "full_auto": true, "modes": [{"id": "auto", "name": "全自动", "full_auto": true}]}, "全自动"],
+    [{"mode": "default", "full_auto": true, "modes": [{"id": "default", "name": "默认", "full_auto": false}]}, null],
+    [{"mode": "new", "modes": [{"id": "default", "name": "默认", "full_auto": false}]}, null],
+    [{"mode": ""}, null]
+  ],
+  "rows": [
+    {
+      "name": "正在写的只有最后一条回答",
+      "session": {"state": "running", "since": 5},
+      "entries": [{"id": "a", "kind": "agent", "text": "一"}, {"id": "b", "kind": "agent", "text": "二"}],
+      "outgoing": ["m"],
+      "rows": ["a", "b live", "outgoing/m", "working"]
+    },
+    {
+      "name": "等你处理时，卡片在最后",
+      "session": {"state": "asking", "cards": [{"id": "c", "kind": "new"}]},
+      "entries": [{"id": "a", "kind": "agent", "text": "一"}],
+      "outgoing": [],
+      "rows": ["a live", "card/c"]
+    },
+    {
+      "name": "空的说明只是分隔，除非写着用时",
+      "session": {"state": "done"},
+      "entries": [
+        {"id": "a", "kind": "note"}, {"id": "b", "kind": "note", "text": "已停止"}, {"id": "c", "kind": "note", "took": 3000},
+        {"id": "d", "kind": "user"}, {"id": "e", "kind": "agent", "text": "完"}
+      ],
+      "outgoing": [],
+      "rows": ["b", "c", "d", "e"]
+    },
+    {
+      "name": "正在准备工作树",
+      "session": {"state": "preparing"},
+      "entries": [],
+      "outgoing": [],
+      "rows": ["preparing"]
+    }
+  ],
+  "ago": [
+    [0, "unknown"], [-300000, "now"], [30000, "now"], [3540000, "59 minutes"], [3600000, "1 hours"], [86340000, "23 hours"],
+    [86400000, "1 days"], [604740000, "6 days"], [604800000, "earlier"]
+  ],
+  "counts": [[0, "0"], [999, "999"], [1000, "1.0k"], [18249, "18.2k"], [18250, "18.3k"], [999949, "999.9k"], [999950, "1.0M"], [2540000, "2.5M"]]
+}

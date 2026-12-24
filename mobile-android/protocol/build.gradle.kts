@@ -1,5 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    // The computer's side of the handshake, for the tests of the other modules too.
+    `java-test-fixtures`
 }
 
 kotlin {

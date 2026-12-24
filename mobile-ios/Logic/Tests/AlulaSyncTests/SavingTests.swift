@@ -1,0 +1,73 @@
+import AlulaConnection
+import AlulaProtocol
+import AlulaTestSupport
+import Testing
+
+@testable import AlulaSync
+
+struct SavingTests {
+    private let session: Session
+    private let entry: Entry
+
+    init() throws {
+        session = decodeSession(try parseJson([UInt8](#"""
+        {"id": "s7", "record": "claude:3f0c", "title": "修登录", "agent": "claude", "folder": "Winc", "project": {"path": "F:\\Winc", "name": "Winc"},
+        "branch": "fix", "state": "running", "since": 5, "touched": 6, "mode": "default", "full_auto": true,
+        "modes": [{"id": "default", "name": "默认", "full_auto": true}], "model": "Opus", "effort": "高", "carry": ["codex"], "can": ["steer"],
+        "queue": [{"text": "跑一下", "sent": "x", "cut": 9}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true}
+        """#.utf8)))
+        entry = decodeEntry(try parseJson([UInt8](#"""
+        {"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6},
+        "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7}}
+        """#.utf8)))
+    }
+
+    @Test func readsBackWhatItWrote() {
+        var state = ComputerState()
+        state.name = "PC"
+        state.access = .operate
+        state.sessions = [LocalSession(key: "k", session: session, isGone: true)]
+        let computer = decodeComputer(encodeComputer(epoch: "one", state))
+        #expect(computer.epoch == "one" && computer.name == "PC" && computer.access == .operate)
+        // Cards may have been answered elsewhere by the time this is read.
+        state.sessions[0].session.cards = []
+        #expect(computer.sessions == state.sessions)
+
+        let conversation = Conversation(gen: "g", rev: 9, more: true, entries: [entry])
+        #expect(decodeConversation(encodeConversation(conversation)) == conversation)
+
+        let failures: [SendFailure?] = [nil, .sessionGone, .tooLong, .refused(.forbidden)]
+        let messages = failures.map {
+            OutgoingMessage(id: "id", sessionKey: "k", text: "文字", delivery: .now, createdAt: 1, state: .failed, epoch: "one", failure: $0)
+        }
+        #expect(decodeOutbox(encodeOutbox(messages)) == messages)
+        #expect(decodeDrafts(encodeDrafts(["k": "草稿"])) == ["k": "草稿"])
+    }
+
+    @Test @LogicActor func treatsDamagedFilesAsNone() {
+        let store = MemoryStorage().open("x")
+        store.write("a", [UInt8]("{".utf8))
+        #expect(store.readJson("a") == nil)
+        #expect(store.readJson("b") == nil)
+    }
+
+    @Test func keepsOnlyTheEnd() {
+        let entries = (0..<60).map { number in
+            var one = entry
+            one.id = "e\(number)"
+            one.at = Int64(number)
+            return one
+        }
+        let conversation = Conversation(gen: "g", rev: 9, more: false, entries: entries)
+        let trimmed = trim(conversation, count: 50)
+        #expect(trimmed.more && trimmed.entries.count == 50 && trimmed.entries[0].id == "e10")
+        #expect(trim(conversation, count: 60) == conversation)
+    }
+
+    /// The app ended between a greeting and the resend that follows it, and the computer restarted since.
+    @Test func doesNotResendWhatLeftBeforeInAnotherRun() {
+        let message = OutgoingMessage(id: "id", sessionKey: "k", text: "x", delivery: .queue, createdAt: 0, state: .waiting, epoch: "one")
+        #expect(afterReconnect([message], epoch: "one", now: 1)[0].state == .waiting)
+        #expect(afterReconnect([message], epoch: "two", now: 1)[0].state == .unsure)
+    }
+}

@@ -143,7 +143,7 @@ private func decodeText(_ value: JSONValue?) -> String {
 }
 
 /// An access level this version does not know gets the least rights.
-private func decodeAccess(_ value: JSONValue?) -> Access {
+public func decodeAccess(_ value: JSONValue?) -> Access {
     known(value) ?? .read
 }
 
@@ -152,7 +152,7 @@ private func decodeImageLimits(_ value: JSONValue?) -> ImageLimits? {
     return limits.count > 0 && limits.bytes > 0 ? limits : nil
 }
 
-private func decodeSession(_ value: JSONValue?) -> Session {
+public func decodeSession(_ value: JSONValue?) -> Session {
     let session = value.fields
     return Session(
         id: session["id"].text,
@@ -218,7 +218,7 @@ private func decodeAgentOptions(_ value: JSONValue?) -> AgentOptions {
     )
 }
 
-private func decodeEntry(_ value: JSONValue?) -> Entry {
+public func decodeEntry(_ value: JSONValue?) -> Entry {
     let entry = value.fields
     let kind: EntryKind = known(entry["kind"]) ?? .note
     return Entry(

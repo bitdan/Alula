@@ -1,0 +1,190 @@
+import AlulaConnection
+import AlulaProtocol
+
+// What is kept on this device. Sessions and entries are written the way the computer sends them, so
+// reading them back follows the same rules: a field that a later version adds gets its default.
+
+@LogicActor
+extension Store {
+    func readJson(_ name: String) -> JSONValue? {
+        read(name).flatMap { try? parseJson($0) }
+    }
+
+    func writeJson(_ name: String, _ value: JSONValue) {
+        write(name, AlulaProtocol.writeJson(value))
+    }
+}
+
+struct SavedComputer {
+    var epoch: String
+    var name: String
+    var access: Access
+    var sessions: [LocalSession]
+}
+
+/// Cards may be answered elsewhere while this device is away, so they are never shown from the cache.
+func encodeComputer(epoch: String, _ state: ComputerState) -> JSONValue {
+    record([
+        "epoch": .string(epoch),
+        "name": .string(state.name),
+        "access": .string(state.access.rawValue),
+        "sessions": .array(state.sessions.map {
+            record(["key": .string($0.key), "gone": .bool($0.isGone), "session": encodeSession($0.session)])
+        }),
+    ])
+}
+
+func decodeComputer(_ value: JSONValue?) -> SavedComputer {
+    let saved = value.fields
+    let sessions = saved["sessions"].list.map { item in
+        let local = JSONValue?(item).fields
+        return LocalSession(key: local["key"].text, session: decodeSession(local["session"]), isGone: local["gone"].flag)
+    }
+    return SavedComputer(
+        epoch: saved["epoch"].text, name: saved["name"].text, access: decodeAccess(saved["access"]), sessions: sessions
+    )
+}
+
+func encodeOutbox(_ messages: [OutgoingMessage]) -> JSONValue {
+    .array(messages.map { message in
+        record([
+            "id": .string(message.id),
+            "session": .string(message.sessionKey),
+            "text": .string(message.text),
+            "when": .string(message.delivery.rawValue),
+            "created": number(message.createdAt),
+            "state": .string(message.state.rawValue),
+            "epoch": text(message.epoch),
+            "failure": text(message.failure.map(name(of:))),
+        ])
+    })
+}
+
+func decodeOutbox(_ value: JSONValue?) -> [OutgoingMessage] {
+    value.list.map { item in
+        let saved = JSONValue?(item).fields
+        return OutgoingMessage(
+            id: saved["id"].text,
+            sessionKey: saved["session"].text,
+            text: saved["text"].text,
+            delivery: Delivery(rawValue: saved["when"].text) ?? .queue,
+            createdAt: saved["created"].count,
+            state: SendState(rawValue: saved["state"].text) ?? .unsure,
+            epoch: saved["epoch"].textOrNil,
+            failure: saved["failure"].textOrNil.map(failure(named:))
+        )
+    }
+}
+
+func name(of failure: SendFailure) -> String {
+    switch failure {
+    case .refused(let code): code.rawValue
+    case .sessionGone: "session_gone"
+    case .tooLong: "too_long"
+    }
+}
+
+private func failure(named name: String) -> SendFailure {
+    switch name {
+    case "session_gone": .sessionGone
+    case "too_long": .tooLong
+    default: .refused(ErrorCode(rawValue: name) ?? .failed)
+    }
+}
+
+func encodeDrafts(_ drafts: [String: String]) -> JSONValue {
+    .object(drafts.mapValues(JSONValue.string))
+}
+
+func decodeDrafts(_ value: JSONValue?) -> [String: String] {
+    value.fields.mapValues { JSONValue?($0).text }
+}
+
+func encodeConversation(_ conversation: Conversation) -> JSONValue {
+    record([
+        "gen": .string(conversation.gen),
+        "rev": number(conversation.rev),
+        "more": .bool(conversation.more),
+        "entries": .array(conversation.entries.map(encodeEntry)),
+    ])
+}
+
+func decodeConversation(_ value: JSONValue?) -> Conversation {
+    let saved = value.fields
+    return Conversation(
+        gen: saved["gen"].text, rev: saved["rev"].count, more: saved["more"].flag, entries: saved["entries"].list.map { decodeEntry($0) }
+    )
+}
+
+private func encodeSession(_ session: Session) -> JSONValue {
+    let fields: [String: JSONValue?] = [
+        "id": .string(session.id),
+        "record": text(session.record),
+        "title": .string(session.title),
+        "agent": .string(session.agent),
+        "folder": .string(session.folder),
+        "project": session.project.map { record(["path": .string($0.path), "name": .string($0.name)]) },
+        "branch": text(session.branch),
+        "state": .string(session.state.rawValue),
+        "since": number(session.since),
+        "touched": number(session.touched),
+        "mode": .string(session.mode),
+        "full_auto": .bool(session.fullAuto),
+        "modes": .array(session.modes.map(encodeMode)),
+        "model": text(session.model),
+        "effort": .string(session.effort),
+        "carry": .array(session.carry.map(JSONValue.string)),
+        "can": .array(session.canSteer ? [.string("steer")] : []),
+        "queue": .array(session.queue.map(encodeQueued)),
+        "held": .bool(session.held),
+        "muted": .bool(session.muted),
+    ]
+    return record(fields)
+}
+
+private func encodeMode(_ mode: PermissionMode) -> JSONValue {
+    record(["id": .string(mode.id), "name": .string(mode.name), "full_auto": .bool(mode.fullAuto)])
+}
+
+private func encodeQueued(_ queued: QueuedMessage) -> JSONValue {
+    record(["text": .string(queued.text), "sent": text(queued.sent), "cut": number(queued.cut)])
+}
+
+private func encodeEntry(_ entry: Entry) -> JSONValue {
+    let fields: [String: JSONValue?] = [
+        "id": .string(entry.id),
+        "at": number(entry.at),
+        "rev": number(entry.rev),
+        "kind": .string(entry.kind.rawValue),
+        "text": .string(entry.text),
+        "cut": number(entry.cut),
+        "sent": text(entry.sent),
+        "tool": entry.tool.map(encodeTool),
+        "took": number(entry.took),
+        "tokens": entry.tokens.map { record(["input": number($0.input), "output": number($0.output)]) },
+    ]
+    return record(fields)
+}
+
+private func encodeTool(_ tool: ToolDetail) -> JSONValue {
+    record([
+        "title": .string(tool.title),
+        "result": .string(tool.result),
+        "state": .string(tool.state.rawValue),
+        "detail": .string(tool.detail),
+        "format": .string(tool.format.rawValue),
+        "cut": number(tool.cut),
+    ])
+}
+
+func record(_ fields: [String: JSONValue?]) -> JSONValue {
+    .object(fields.compactMapValues { $0 })
+}
+
+func text(_ value: String?) -> JSONValue? {
+    value.map(JSONValue.string)
+}
+
+private func number(_ value: Int64?) -> JSONValue? {
+    value.map { .number(Double($0)) }
+}

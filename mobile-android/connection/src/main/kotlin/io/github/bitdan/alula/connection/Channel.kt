@@ -1,0 +1,151 @@
+package io.github.bitdan.alula.connection
+
+import io.github.bitdan.alula.protocol.ComputerMessage
+import io.github.bitdan.alula.protocol.Handshake
+import io.github.bitdan.alula.protocol.KeyPair
+import io.github.bitdan.alula.protocol.MessageJoiner
+import io.github.bitdan.alula.protocol.ProtocolException
+import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.Transport
+import io.github.bitdan.alula.protocol.decodeMessage
+import io.github.bitdan.alula.protocol.encodeRequest
+import io.github.bitdan.alula.protocol.splitMessage
+
+/** Covers opening the socket and the handshake. The computer gives up after 10 seconds. */
+private const val HANDSHAKE_TIMEOUT = 8000L
+
+internal interface ChannelEvents {
+    /** Any data at all, before it is known to be a whole message. */
+    fun active()
+
+    fun received(message: ComputerMessage)
+
+    fun closed()
+}
+
+/** One encrypted connection. Once closed it stays closed. */
+public class Channel internal constructor(private val socket: Socket, private val transport: Transport) {
+    private val joiner = MessageJoiner()
+    private var events: ChannelEvents? = null
+
+    public var isClosed: Boolean = false
+        private set
+
+    internal fun listen(events: ChannelEvents) {
+        this.events = events
+    }
+
+    /** Throws before anything is sent when the request is too long. */
+    internal fun send(id: String, operation: RemoteOperation) {
+        val segments = splitMessage(encodeRequest(id, operation))
+        if (isClosed) return
+        for (segment in segments) socket.send(transport.sending.encrypt(segment))
+    }
+
+    internal fun receive(data: ByteArray?) {
+        if (isClosed) return
+        val message = try {
+            if (data == null) return close()
+            joiner.add(transport.receiving.decrypt(data))?.let(::decodeMessage)
+        } catch (_: ProtocolException) {
+            return close()
+        }
+        events?.active()
+        if (message != null) events?.received(message)
+    }
+
+    public fun close() {
+        if (isClosed) return
+        isClosed = true
+        socket.close()
+        events?.closed()
+    }
+}
+
+/** One address, from opening the socket until it proved to be the computer. */
+private class Attempt(
+    address: String,
+    private val computerKey: ByteArray,
+    private val device: KeyPair,
+    private val tools: ConnectionTools,
+    private val onDone: (Attempt, Channel?) -> Unit,
+) : SocketEvents {
+    private var handshake: Handshake? = null
+    private var channel: Channel? = null
+    private var isOver = false
+    private val timeout = tools.after(HANDSHAKE_TIMEOUT) { fail() }
+    private val socket = tools.openSocket("ws://$address/v1", this)
+
+    override fun opened() {
+        if (isOver || handshake != null) return
+        try {
+            val started = Handshake(device, KeyPair.from(tools.randomBytes(32)), computerKey)
+            handshake = started
+            socket.send(started.message)
+        } catch (_: ProtocolException) {
+            fail()
+        }
+    }
+
+    override fun received(data: ByteArray?) {
+        channel?.let { return it.receive(data) }
+        if (isOver) return
+        val opened = try {
+            data?.let { handshake?.finish(it) }
+        } catch (_: ProtocolException) {
+            null
+        }
+        if (opened == null) return fail()
+        isOver = true
+        timeout.cancel()
+        channel = Channel(socket, opened).also { onDone(this, it) }
+    }
+
+    override fun closed() {
+        channel?.close() ?: fail()
+    }
+
+    /** Without telling anyone. */
+    fun cancel() {
+        if (isOver) return
+        isOver = true
+        timeout.cancel()
+        socket.close()
+    }
+
+    private fun fail() {
+        if (isOver) return
+        cancel()
+        onDone(this, null)
+    }
+}
+
+/**
+ * Tries every address at once and keeps the first that proves to be the computer. [onResult] gets null
+ * when none does. It is called once, and not at all after cancelling.
+ */
+internal fun raceChannels(
+    addresses: List<String>,
+    computerKey: ByteArray,
+    device: KeyPair,
+    tools: ConnectionTools,
+    onResult: (Channel?) -> Unit,
+): Cancellable {
+    if (addresses.isEmpty()) return tools.after(0) { onResult(null) }
+    val open = mutableSetOf<Attempt>()
+    val done = { attempt: Attempt, channel: Channel? ->
+        open.remove(attempt)
+        if (channel != null) {
+            open.forEach(Attempt::cancel)
+            open.clear()
+            onResult(channel)
+        } else if (open.isEmpty()) {
+            onResult(null)
+        }
+    }
+    addresses.mapTo(open) { Attempt(it, computerKey, device, tools, done) }
+    return Cancellable {
+        open.forEach(Attempt::cancel)
+        open.clear()
+    }
+}

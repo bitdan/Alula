@@ -2,18 +2,25 @@
 
 [Alula](../README.md) 的安卓原生 App，Kotlin + Jetpack Compose。它和 iOS 的 [`mobile-ios/`](../mobile-ios/README.md) 同步写，结构和命名一一对应；两端只共用[通信约定和示例](../crates/alula-remote/protocol/README.md)，不共用代码。
 
-**现状：骨架，还不能用。** 现在有工程、`protocol` 模块，和一个只有一句话的界面。平时用的还是 [`mobile/`](../mobile/README.md)，等原生版够用再替换它。
+**现状：还不能用。** 逻辑模块写好了，界面还只有一句话。平时用的还是 [`mobile/`](../mobile/README.md)，等原生版够用再替换它。
 
 ## 结构
 
 | 位置 | 内容 | 对应 iOS 的 |
 | --- | --- | --- |
 | `protocol/` | 消息类型和解析、请求、分段、配对链接、Noise 加密。纯 Kotlin，不能引用 `android.*`，不开模拟器就能测 | `Logic/Sources/AlulaProtocol` |
+| `connection/` | 选地址、配对、握手、心跳、重连；`Link` 让一台电脑一直连着 | `Logic/Sources/AlulaConnection` |
+| `sync/` | 会话和对话的副本、草稿、待发消息、多台电脑、列表的顺序 | `Logic/Sources/AlulaSync` |
+| `markdown/` | Markdown 解析和流式更新 | `Logic/Sources/AlulaMarkdown` |
 | `app/` | 应用本身，最低 Android 10 | `App/` |
 | `app/src/sharedTest` | 和假电脑握手的测试代码，电脑上和设备上的测试都用它 | |
 | `gradle/libs.versions.toml` | 所有依赖的版本 | |
 
-以后的 `Connection`、`Sync`、`Notify`、`Markdown` 也各是一个不依赖安卓的模块。
+除了 `app` 都是纯 Kotlin 模块，不能引用 `android.*`，不开模拟器就能测。网络、存储、时钟都由外面传进去（`ConnectionTools`、`Storage`）。
+
+逻辑只在一个线程上跑：不加锁，也没有挂起函数，进来一件事就处理完一件。`app` 负责把界面的操作和网络的回调都送到这个线程；状态用 `StateFlow` 给界面看。这样写，同样的经过在测试里总是得到同样的结果。
+
+两端的逻辑靠[行为用例](../crates/alula-remote/protocol/behavior/README.md)保持一致：断线、重连、重发这些规则写成一步一步的经过，两端的测试读同一份。
 
 包名是 `io.github.bitdan.alula.dev2`，能和正式版、现在的开发版同时装。换成正式包名是替换旧 App 那一步的事。
 
@@ -36,7 +43,7 @@
 需要 JDK 17 和 Android SDK 37。`JAVA_HOME`、`ANDROID_HOME` 指向它们，然后在这个目录里运行：
 
 ```powershell
-.\gradlew.bat :protocol:test :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat :protocol:test :sync:test :markdown:test :app:testDebugUnitTest :app:lintDebug
 ```
 
 ```powershell
@@ -63,7 +70,7 @@ CI 见 [Mobile Android](../.github/workflows/mobile-android.yml)，握手测试�
 
 ## 约定改了的时候
 
-约定里每条示例消息都要在测试里写明应该得到什么，多一条、少一条都会失败。先改 `crates/alula-remote/protocol/`，再同时改这里和 `mobile-ios/`。
+约定里每条示例消息都要在测试里写明应该得到什么，多一条、少一条都会失败。先改 `crates/alula-remote/protocol/`，再同时改这里和 `mobile-ios/`。改连接、重发这些规则时，先改旁边的 `behavior/`。
 
 ## 许可证
 
