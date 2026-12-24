@@ -2,7 +2,7 @@
 
 [Alula](../README.md) 的 iOS、iPadOS 原生 App，Swift + SwiftUI。它和安卓的 [`mobile-android/`](../mobile-android/README.md) 同步写，结构和命名一一对应；两端只共用[通信约定和示例](../crates/alula-remote/protocol/README.md)，不共用代码。
 
-**现状：未调试，不能用。** 逻辑模块写好了，界面还只有一句话。平时用的还是 [`mobile/`](../mobile/README.md)。没有 Mac，所以只靠 CI 保证能编译、逻辑测试能过。
+**现状：未在真机上调试。** 界面和安卓的到了同一步：能配对、看会话和对话、发消息；审批卡片、选项、新建对话、图片、通知还没有。平时用的还是 [`mobile/`](../mobile/README.md)。没有 Mac，所以只靠 CI：能编译、逻辑测试能过、在模拟器里和假电脑走一遍主要流程。拿不准的见[等 Mac 时调](#等-mac-时调)。
 
 ## 结构
 
@@ -14,7 +14,8 @@
 | `Logic/Sources/AlulaSync` | 会话和对话的副本、草稿、待发消息、多台电脑、列表的顺序 | `sync/` |
 | `Logic/Sources/AlulaMarkdown` | Markdown 解析和流式更新 | `markdown/` |
 | `Logic/Tests/AlulaTestSupport` | 几个模块的测试共用的：电脑那一边的握手、读行为用例 | `protocol/src/testFixtures` |
-| `App/` | 应用本身，最低 iOS 17 | `app/` |
+| `App/` | 应用本身，最低 iOS 17。`Platform/` 接系统（网络、钥匙串、加密存储），`UI/` 是界面 | `app/` |
+| `UITests/` | 在模拟器里和假电脑走一遍：配对、打开会话、发消息、断线重连 | |
 | `project.yml` | 工程的描述，由 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 生成 `Alula.xcodeproj`，生成的不进 Git | `app/build.gradle.kts` |
 | `tools/screenshots.sh` | 在模拟器里启动并截图，CI 用 | |
 
@@ -25,6 +26,27 @@
 逻辑只在一个线程上跑：不加锁，也没有 `async` 函数，进来一件事就处理完一件。这里用 `LogicActor` 让编译器检查，安卓由 `app` 保证。给界面看的是主线程上的副本 `ObservedComputer` 和 `ObservedPairing`（`@Observable`），对应安卓的 `StateFlow`。网络、存储、时钟都由外面传进去（`ConnectionTools`、`Storage`）。
 
 两端的逻辑靠[行为用例](../crates/alula-remote/protocol/behavior/README.md)保持一致：断线、重连、重发这些规则写成一步一步的经过，两端的测试读同一份。
+
+## 存在手机上的内容
+
+密钥在钥匙串里（`AfterFirstUnlockThisDeviceOnly`，不进备份，也不会到别的设备上），会话、草稿和待发消息用它们加密后写成文件。解除配对先删密钥。钥匙串在卸载 App 后还在，所以重装后第一次启动会清掉旧的。日志不写密钥、配对码和对话内容。
+
+允许 `ws://` 明文连接：家里的地址没有人签发证书，而里面的内容已经用 Noise 加密，电脑的公钥在配对时就知道了。地址是用户自己的，也可能是 VPN 里的名字，没法事先列出来，所以用的是 `NSAllowsArbitraryLoads`；上架时要向苹果说明这个理由。
+
+App 没有用第三方库。
+
+## 等 Mac 时调
+
+这些在没有 Mac 时只能照文档写，要在真机上看：
+
+- 流式回答时停在底部、往上滚以后不动、加载更早的内容时位置不变，靠的是 `scrollPosition(id:anchor:)`，在 iOS 17 和更新的系统上可能不同。
+- 中文输入法选字时按回车不发送（`MessageField`），要接实体键盘试。
+- 键盘出来和收起时列表和输入框的位置。
+- 第一次连接时系统会问能不能访问本地网络，点「允许」之前的那几次连接会失败，要确认之后能自己连上。
+- `URLSessionWebSocketTask` 关闭前还没发出去的内容会不会丢；半小时没有消息时会不会自己断开。
+- 扫码，包括深色背景上的二维码。
+- iPad 两栏、台前调度里改窗口大小。
+- VoiceOver 和最大字号。
 
 ## 加密
 

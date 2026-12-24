@@ -1,0 +1,69 @@
+import XCTest
+
+/// Uses the app like a user would, with the fake computer of `mobile/` on this Mac. Its link works once,
+/// so everything is one test.
+@MainActor
+final class ChatTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    func testPairsAndChats() throws {
+        guard let link = ProcessInfo.processInfo.environment["ALULA_FAKE_LINK"] else { throw XCTSkip("No fake computer") }
+        continueAfterFailure = false
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+
+        let field = app.textFields.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(link)
+        app.buttons["下一步"].tap()
+        XCTAssert(app.buttons["连接"].waitForExistence(timeout: 5))
+        keepPicture("1-confirm")
+        app.buttons["连接"].tap()
+
+        let session = app.staticTexts["重构同步层，消息不丢不重"]
+        XCTAssert(session.waitForExistence(timeout: 20))
+        keepPicture("2-sessions")
+        session.tap()
+        let input = app.textViews["消息"]
+        XCTAssert(input.waitForExistence(timeout: 10))
+        // The end of the conversation is on the screen, not its beginning.
+        XCTAssert(app.staticTexts["第 150 个问题：断线以后怎么补齐？"].waitForExistence(timeout: 10) || app.buttons.matching(NSPredicate(format: "label CONTAINS '12 passed'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["回到最新"].exists)
+        keepPicture("3-conversation")
+
+        send("长回答", to: input)
+        XCTAssert(app.buttons["停止"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["回到最新"].exists)
+        app.scrollViews.firstMatch.swipeDown()
+        XCTAssert(app.buttons["回到最新"].waitForExistence(timeout: 5))
+        keepPicture("4-scrolled-away")
+        app.buttons["回到最新"].tap()
+        XCTAssert(app.buttons["回到最新"].waitForNonExistence(timeout: 5))
+        app.buttons["停止"].tap()
+
+        // The connection breaks while the message is on its way at the latest. It arrives once.
+        XCTAssert(app.buttons["发送"].waitForExistence(timeout: 10))
+        send("断线", to: input)
+        sleep(2)
+        send("断线以后的话", to: input)
+        let sent = app.staticTexts.matching(NSPredicate(format: "label == '断线以后的话'"))
+        XCTAssert(sent.firstMatch.waitForExistence(timeout: 20))
+        sleep(8)
+        XCTAssertEqual(sent.count, 1)
+        keepPicture("5-after-break")
+    }
+
+    private func send(_ text: String, to input: XCUIElement) {
+        input.tap()
+        input.typeText(text)
+        app.buttons["发送"].tap()
+    }
+
+    private func keepPicture(_ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+}
