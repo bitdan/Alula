@@ -14,8 +14,11 @@ public final class ObservedComputer {
     public private(set) var isPresent = false
     public private(set) var sessions: [LocalSession] = []
     public private(set) var conversations: [String: ConversationView] = [:]
-    public private(set) var drafts: [String: String] = [:]
+    public private(set) var drafts: [String: Draft] = [:]
     public private(set) var outbox: [OutgoingMessage] = []
+    public private(set) var imageLimits: ImageLimits?
+    public private(set) var upload: Upload?
+    public private(set) var answeredCards: Set<String> = []
 
     nonisolated init() {}
 
@@ -28,6 +31,9 @@ public final class ObservedComputer {
         if conversations != state.conversations { conversations = state.conversations }
         if drafts != state.drafts { drafts = state.drafts }
         if outbox != state.outbox { outbox = state.outbox }
+        if imageLimits != state.imageLimits { imageLimits = state.imageLimits }
+        if upload != state.upload { upload = state.upload }
+        if answeredCards != state.answeredCards { answeredCards = state.answeredCards }
     }
 }
 
