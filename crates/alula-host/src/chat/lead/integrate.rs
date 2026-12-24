@@ -35,7 +35,8 @@ pub enum Phase {
     Cleaning(mpsc::Receiver<Result<(), String>>),
 }
 
-fn inside(path: &Path, root: &Path) -> bool {
+/// `path` 是 `root` 或在它里面。
+pub(crate) fn inside(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
         || (!winc_backend::is_remote(path)
             && winc_editor::canonical_path(path).starts_with(winc_editor::canonical_path(root)))

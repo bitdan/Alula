@@ -19,6 +19,8 @@ pub mod review;
 mod settings;
 pub mod sync;
 pub mod tasks;
+#[cfg(test)]
+mod testing;
 pub mod tools;
 pub mod wake;
 
