@@ -26,6 +26,7 @@ pub(crate) fn choice_text(kind: MenuKind, choice: &Choice) -> (String, String) {
 pub(crate) trait SessionMenus {
     fn offers(&self, kind: MenuKind) -> bool;
     fn session_menu(&self, kind: MenuKind) -> Option<Vec<MenuItem>>;
+    #[cfg(test)]
     fn pick_session_option(&mut self, kind: MenuKind, index: usize) -> bool;
 }
 
@@ -45,6 +46,7 @@ impl SessionMenus for Session {
         self.option_items(kind.option()?)
     }
 
+    #[cfg(test)]
     fn pick_session_option(&mut self, kind: MenuKind, index: usize) -> bool {
         (kind.option()).is_some_and(|option| self.pick_option(option, index))
     }
