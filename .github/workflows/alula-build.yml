@@ -1,4 +1,4 @@
-# Alula 的六个平台的安装包。两种发布方式，全部构建成功后都会建 GitHub Release，附上各平台的包和
+# Alula 各平台的安装包。两种发布方式，要打的包全部构建成功后都会建 GitHub Release，附上各平台的包和
 # SHA256SUMS：
 #
 # - 推送 `alula-v<VERSION>-<序号>` 标签（如 `alula-v0.3.601-1`）：用这个标签发布。
@@ -7,6 +7,9 @@
 #
 # 手动触发不勾选时，产物只在本次运行的 Artifacts 里。版本号换了序号从 1 重新数。标签加 `alula-`
 # 前缀，不与仓库中上游的 `v*` 标签冲突，也不触发上游的 release.yml。
+#
+# macOS 的包默认不打：构建机紧张时分配不到，会拖住其他平台。要打时手动触发并勾选 macos。
+# 没打的那一版没有 macOS 的更新清单，已安装的 macOS 版这时检查更新会失败，等下一个带 macOS 的版本。
 #
 # 上游的发布流程（release*.yml）只在 DEEIX-AI/Winc 上运行，还需要代码签名证书，这里不用：包没有
 # 代码签名（Windows 会提示未知发布者，macOS 是临时签名，首次打开要在「隐私与安全性」里放行）。
@@ -29,6 +32,10 @@ on:
     inputs:
       release:
         description: "Publish a GitHub Release with the next number"
+        type: boolean
+        default: false
+      macos:
+        description: "Also build the macOS packages"
         type: boolean
         default: false
 
@@ -98,7 +105,8 @@ jobs:
           echo "public=$public" >> "$GITHUB_OUTPUT"
 
   # SSH 远程要传到主机上的服务程序。Linux 的静态链接，在哪里都能构建；macOS 的要 Apple 的 SDK，
-  # Windows 的要 MSVC，所以分两个任务，见 xtask/src/server.rs。
+  # Windows 的要 MSVC，所以分两个任务，见 xtask/src/server.rs。不打 macOS 的包时也要 macOS 的服务
+  # 程序：从别的系统可以连到 macOS 主机。
   servers:
     name: Remote servers (${{ matrix.name }})
     needs: prepare
@@ -108,7 +116,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: unix, os: macos-26-intel, only: "" }
+          - { name: unix, os: macos-26, only: "" }
           - { name: windows, os: windows-2022, only: windows }
     defaults:
       run:
@@ -248,9 +256,10 @@ jobs:
 
   macos:
     name: macOS ${{ matrix.arch }}
+    if: inputs.macos
     needs: [prepare, servers]
-    # 两种芯片的包都在 Intel 机器上构建：Apple 芯片的机器（macos-26）紧张时会一直分配不到。
-    runs-on: macos-26-intel
+    # 和上游用同一种机器（Apple 芯片）；紧张时可能要排队，排 15 分钟还没分到会被取消，重跑即可。
+    runs-on: macos-26
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -409,7 +418,11 @@ jobs:
 
   release:
     name: Release
-    if: needs.prepare.outputs.tag != ''
+    # macOS 的包可以不打，打了就要成功。
+    if: >-
+      !cancelled() && needs.prepare.outputs.tag != '' &&
+      needs.windows.result == 'success' && needs.linux.result == 'success' &&
+      (needs.macos.result == 'success' || (needs.macos.result == 'skipped' && !inputs.macos))
     needs: [prepare, windows, macos, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -449,7 +462,8 @@ jobs:
           WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
           TAG: ${{ needs.prepare.outputs.tag }}
           UPDATE_KEY: ${{ needs.prepare.outputs.update_key }}
-        run: node release/common/alula-updates.mjs feeds --tag "$TAG" --public-key "$UPDATE_KEY" --dir dist
+          SKIP: ${{ !inputs.macos && 'macos' || '' }}
+        run: node release/common/alula-updates.mjs feeds --tag "$TAG" --public-key "$UPDATE_KEY" --dir dist --skip "$SKIP"
       - name: Checksums
         working-directory: dist
         run: |
@@ -461,6 +475,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           tag: ${{ needs.prepare.outputs.tag }}
           update_key: ${{ needs.prepare.outputs.update_key }}
+          macos: ${{ inputs.macos }}
         run: |
           version="$(cat VERSION)"
           number="${tag##*-}"
@@ -469,6 +484,11 @@ jobs:
           已安装的版本若在「关于」页写着不支持应用内更新，要手动安装这一版。\`appcast-*.xml\` 是应用读取的更新清单，不用下载。"
           else
             updates="这个版本不检查更新，新版本请回到本页下载。"
+          fi
+          if [[ "$macos" == true ]]; then
+            mac="macOS 首次打开会被拦下，到「系统设置 → 隐私与安全性」里点「仍要打开」。"
+          else
+            mac="这一版没有 macOS 的安装包，macOS 请用以前的版本。"
           fi
           target=()
           if [[ "$GITHUB_REF" != "refs/tags/$tag" ]]; then
@@ -484,8 +504,8 @@ jobs:
           Alula $version 第 $number 次构建，基于上游 Winc $version，提交 $GITHUB_SHA。
 
           安装包没有代码签名：Windows 会提示「未知发布者」，在 SmartScreen 里选「更多信息 → 仍要运行」；
-          macOS 首次打开会被拦下，到「系统设置 → 隐私与安全性」里点「仍要打开」。校验和见
-          \`SHA256SUMS\`。
+          $mac
+          校验和见 \`SHA256SUMS\`。
 
           $updates
 

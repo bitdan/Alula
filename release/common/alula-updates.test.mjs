@@ -81,6 +81,18 @@ test("every feed is signed and lists its platform's packages at this tag", (t) =
   assert.deepEqual(listed.sort(), [...packages].sort());
 });
 
+test("a system that was not built has no feed, the others still need every package", (t) => {
+  const directory = release(t);
+  for (const arch of ["arm64", "x64"]) rmSync(join(directory, `Alula-0.3.1030-macos-${arch}.dmg`));
+  const options = { tag: "alula-v0.3.1030-2", version: "0.3.1030", directory, key };
+  assert.throws(() => writeFeeds(options), /macos-arm64\.dmg/);
+  assert.throws(() => writeFeeds({ ...options, skip: "mac" }), /mac/);
+  const files = writeFeeds({ ...options, skip: "macos" });
+  assert.deepEqual(files, ["appcast-windows.xml", "appcast-windows-arm64.xml", "appcast-linux.xml", "appcast-linux-arm64.xml"]);
+  rmSync(join(directory, "Alula-0.3.1030-windows-x64.msi"));
+  assert.throws(() => writeFeeds({ ...options, skip: "macos" }), /windows-x64\.msi/);
+});
+
 test("a missing package stops the release before any feed is written", (t) => {
   const directory = release(t);
   rmSync(join(directory, "Alula-0.3.1030-linux-arm64.deb"));
