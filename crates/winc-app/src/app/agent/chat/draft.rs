@@ -3,7 +3,29 @@
 //! 光标、选区、撤销、输入历史和滚动量都留着，接回窗口时恢复成原来的输入框（见 `crate::field` 的
 //! `kept`）。上一帧画出来的位置不留，下一帧重新量。
 
-use super::Attachment;
+use std::path::PathBuf;
+
+use alula_agent::chat::Backend;
+
+/// 一个附件。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Attachment {
+    /// 选中的代码：文件、首末行（从 1 起）和代码。
+    Selection {
+        path: PathBuf,
+        first: usize,
+        last: usize,
+        code: String,
+    },
+    /// 文件或文件夹（完整路径），Agent 需要时自己读。
+    File(PathBuf),
+    /// 图片，作为图片发给 Agent。
+    Image(PathBuf),
+    /// 「追问」里的一问一答，见 `review::side`。
+    Answer { question: String, answer: String },
+    /// 换 Agent 时写的交接摘要，已带上说明它是什么的话，见 `summary`。
+    Summary { from: Backend, text: String },
+}
 
 /// 没发出去的内容：输入框和附件。
 pub(crate) type Draft = (DraftText, Vec<Attachment>);

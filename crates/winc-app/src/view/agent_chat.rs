@@ -12,8 +12,8 @@ use super::ui_text_small;
 use crate::app::agent::AgentFocus;
 use crate::app::agent::chat::lead::{Progress, WorkCard};
 use crate::app::agent::chat::{
-    ChatHit, ChatMenu, DelegationScroll, Entry, EntryKind, MenuItem, MenuKind, approval_text,
-    mode_label,
+    ChatHit, ChatMenu, DelegationScroll, Entry, EntryKind, MenuItem, MenuKind, SessionMenus,
+    approval_text, mode_label,
 };
 use crate::app::agent::tasks::SetupState;
 use crate::app::{App, Focus};

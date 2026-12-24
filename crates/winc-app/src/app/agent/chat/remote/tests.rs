@@ -7,6 +7,7 @@ use alula_agent::chat::{ApprovalKind, Backend, Chat, Event, Past};
 
 use super::super::{Attachment, EntryKind, saved};
 use super::*;
+use crate::app::App;
 use crate::app::agent::hub::tests::{opened, says};
 use crate::app::snapshot::blank_app;
 use crate::winc::{Winc, WindowKey};

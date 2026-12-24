@@ -1,5 +1,7 @@
 use super::*;
-use crate::app::agent::chat::{ChatHit, handoff::MoreAction};
+#[cfg(windows)]
+use crate::app::App;
+use crate::app::agent::chat::{ChatHit, MenuKind, handoff::MoreAction};
 use crate::app::snapshot::{blank_app, shoot_if_asked};
 use alula_agent::chat::{Approval, ApprovalKind, Backend, Decision, Event, Remember};
 use winc_config::Json;

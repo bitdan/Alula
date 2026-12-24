@@ -15,9 +15,10 @@ use alula_agent::chat::{Capability, Question, QuestionItem};
 use winc_config::Json;
 use winc_i18n::t;
 
-use super::remote::{Done, Op, Refused, Written, applied};
+use super::remote::{Done, Refused, Written, applied};
 use super::{EntryKind, Session, Tool};
-use crate::app::App;
+
+mod ui;
 
 /// 一组正在回答的问题。
 #[derive(Debug, Clone, PartialEq)]
@@ -247,59 +248,11 @@ fn written_labels(item: &QuestionItem, answer: Written) -> Option<Vec<String>> {
     (labels.len() == 1 || item.multi && !labels.is_empty()).then_some(labels)
 }
 
-impl App {
-    /// 点了卡片上第 `i` 个答案：单选就答了这个问题，多选勾上或去掉。
-    pub(super) fn choose_agent_option(&mut self, i: usize) {
-        let Some(asking) = self.agent.chat.questions.front_mut() else {
-            return;
-        };
-        if asking.item().is_some_and(|item| item.multi) {
-            if asking.item().is_none_or(|item| i >= item.options.len()) {
-                return;
-            }
-            match asking.picked.iter().position(|&p| p == i) {
-                Some(at) => {
-                    asking.picked.remove(at);
-                }
-                None => asking.picked.push(i),
-            }
-            return;
-        }
-        self.answer_agent_question(Reply::Pick(vec![i]));
-    }
-
-    /// 多选的问题点「确定」：勾了的就是答案。
-    pub(super) fn confirm_agent_options(&mut self) {
-        if let Some(asking) = self.agent.chat.questions.front() {
-            let picked = asking.picked.clone();
-            self.answer_agent_question(Reply::Pick(picked));
-        }
-    }
-
-    /// 输入框里按了 `Enter`：有能自己写答案的问题时，写的就是答案，返回是否用掉了。
-    pub(super) fn answer_agent_question_text(&mut self, text: &str) -> bool {
-        let writable = (self.agent.chat.questions.front())
-            .and_then(Asking::item)
-            .is_some_and(|item| item.other);
-        if writable {
-            self.answer_agent_question(Reply::Write(text.to_owned()));
-        }
-        writable
-    }
-
-    /// 答复卡片上的问题。
-    pub(super) fn answer_agent_question(&mut self, reply: Reply) {
-        if let Some(card) = self.agent.chat.question_card() {
-            // 没答成时卡片已经换掉，或者什么都没选，不用另外提示。
-            let _ = self.run_agent_op(Op::Answer { card, reply });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{ChatHit, approval_text};
     use super::*;
+    use crate::app::App;
     use alula_agent::chat::{Approval, ApprovalKind, Decision, Event, Permission, Remember};
 
     fn queued(id: Json) -> Asking {
