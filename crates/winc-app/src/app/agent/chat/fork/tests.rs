@@ -4,6 +4,7 @@ use super::super::{
     saved::{self, Saved},
 };
 use super::*;
+use crate::app::App;
 use crate::app::agent::{hub::tests::opened, tasks::TaskCommand};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;

@@ -1,9 +1,11 @@
 use alula_agent::chat::{Backend, Event, Input, Past};
 
 use super::*;
+use crate::app::App;
+use crate::app::agent::chat::records::SessionCommand;
 use crate::app::agent::chat::saved;
 use crate::app::agent::hub::tests::opened;
-use crate::app::input::context_menu::MenuTarget;
+use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;
 
 /// 续上的 Codex 会话：两轮有编号，第一轮途中追加过一句；最早的一轮没有编号。

@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::app::App;
 use crate::app::agent::chat::EntryKind;
 use crate::app::agent::chat::records::{Own, SessionCommand, SessionTarget};
 use crate::app::agent::chat::saved::{remember, use_file_for_test};
