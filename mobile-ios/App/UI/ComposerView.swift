@@ -9,28 +9,44 @@ struct ComposerView: View {
     let computer: Computer
     let sessionKey: String
     let session: Session
+    let onOptions: () -> Void
     @State private var input: String
     @State private var isFocused = false
+    @State private var isAdding = false
     @State private var notice: Notice?
 
-    init(queue: LogicQueue, computer: Computer, sessionKey: String, session: Session) {
+    init(queue: LogicQueue, computer: Computer, sessionKey: String, session: Session, onOptions: @escaping () -> Void) {
         self.queue = queue
         self.computer = computer
         self.sessionKey = sessionKey
         self.session = session
-        _input = State(initialValue: computer.observed.drafts[sessionKey] ?? "")
+        self.onOptions = onOptions
+        _input = State(initialValue: computer.observed.drafts[sessionKey]?.text ?? "")
     }
 
     private var trimmed: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var draft: Draft { computer.observed.drafts[sessionKey] ?? Draft() }
+    private var hasContent: Bool { !trimmed.isEmpty || !draft.quotes.isEmpty || !draft.images.isEmpty }
+    /// A picture that is not ready yet would end up in the next message.
+    private var canSend: Bool { hasContent && !isAdding }
     private var isBusy: Bool { session.state == .running || session.state == .asking || session.state == .preparing }
     private var isOnline: Bool { computer.observed.status == .online }
 
     var body: some View {
         VStack(spacing: 6) {
             if let first = session.queue.first { waiting(first) }
-            let isExpanded = isFocused || !trimmed.isEmpty
+            if !draft.quotes.isEmpty { Quotes(quotes: draft.quotes) { index in queue.post { [computer, sessionKey] in computer.removeQuote(sessionKey, index) } } }
+            if !draft.images.isEmpty { ImageStrip(images: draft.images) { image in queue.post { [computer, sessionKey] in computer.removeImage(sessionKey, image.id) } } }
+            if isAdding { Text("adding_images").font(.footnote).foregroundStyle(Color.appMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8) }
+            let isExpanded = isFocused || hasContent || isAdding
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
+                    if let limits = computer.observed.imageLimits {
+                        AddImages(
+                            queue: queue, computer: computer, sessionKey: sessionKey, limits: limits, room: Int(limits.count) - draft.images.count,
+                            isAdding: $isAdding, notice: $notice
+                        )
+                    }
                     MessageField(text: $input, isFocused: $isFocused) { send(.queue) }
                         .overlay(alignment: .leading) {
                             if input.isEmpty { Text("placeholder").foregroundStyle(Color.appMuted).padding(.leading, 12).allowsHitTesting(false).accessibilityHidden(true) }
@@ -57,25 +73,31 @@ struct ComposerView: View {
 
     @ViewBuilder private var buttons: some View {
         if isBusy {
-            if !trimmed.isEmpty {
+            if canSend {
                 if session.canSteer { Button("steer") { send(.now) }.buttonStyle(SideButtonStyle()) }
                 Button("enqueue") { send(.queue) }.buttonStyle(MainButtonStyle())
             }
             Button("stop", systemImage: "stop.fill") { act { $0.stopTurn($1, onResult: $2) } }.buttonStyle(RoundButtonStyle()).disabled(!isOnline)
         } else {
-            Button("send", systemImage: "arrow.up") { send(.queue) }.buttonStyle(RoundButtonStyle()).disabled(trimmed.isEmpty)
+            Button("send", systemImage: "arrow.up") { send(.queue) }.buttonStyle(RoundButtonStyle()).disabled(!canSend)
         }
     }
 
     private var setup: some View {
         let model = session.model ?? ""
-        let parts = [model.isEmpty ? agentName(session.agent) : model, session.effort, session.modeName ?? ""]
-        return HStack(spacing: 5) {
-            if session.fullAuto { Image(systemName: "exclamationmark.shield").foregroundStyle(Color.appWarning).accessibilityLabel("full_auto") }
-            Text(parts.filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Color.appMuted).lineLimit(1)
+        let parts = [model.isEmpty ? agentName(session.agent) : model, session.effort, session.fullAuto ? "" : session.modeName ?? ""]
+        return Button(action: onOptions) {
+            HStack(spacing: 5) {
+                if session.fullAuto { FullAutoMark() }
+                Text(parts.filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Color.appMuted).lineLimit(1)
+            }
+            .font(.footnote)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 40)
+            .contentShape(.rect)
         }
-        .font(.footnote)
-        .padding(.leading, 12)
+        .buttonStyle(.plain)
+        .accessibilityHint("session_options")
     }
 
     /// What waits on the computer for the end of this turn.
@@ -95,14 +117,11 @@ struct ComposerView: View {
     }
 
     private func send(_ delivery: Delivery) {
-        let message = trimmed
-        if message.isEmpty { return }
+        if !canSend { return }
+        let message = input
+        let forImages = text("look_at_images")
         input = ""
-        // The message is saved before the draft is gone.
-        queue.post { [computer, sessionKey] in
-            computer.sendMessage(sessionKey, message, delivery)
-            computer.setDraft(sessionKey, "")
-        }
+        queue.post { [computer, sessionKey] in computer.sendDraft(sessionKey, message, delivery, forImages: forImages) }
     }
 
     private func act(_ action: @escaping @LogicActor @Sendable (Computer, String, @escaping @LogicActor (ActionResult) -> Void) -> Void) {

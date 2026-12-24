@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.bitdan.alula.R
+import io.github.bitdan.alula.protocol.Access
+import io.github.bitdan.alula.sync.NewChatStart
 import io.github.bitdan.alula.sync.PairedComputer
 import io.github.bitdan.alula.sync.PairedComputers
 import io.github.bitdan.alula.sync.PairedState
@@ -46,6 +48,12 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
     var isListOpen by rememberSaveable { mutableStateOf(shownKey == null) }
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
     val listMemory = remember { SessionListMemory() }
+    val canStart by computer.state.watch { it.access != Access.Read }
+    var newChat by remember { mutableStateOf<NewChatStart?>(null) }
+    val open = { key: String ->
+        logic.post { paired.rememberSession(selected.id, key) }
+        isListOpen = false
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val hasTwoPanes = maxWidth >= TwoPanes
@@ -67,10 +75,8 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
                         selectedKey = shownKey.takeIf { hasTwoPanes },
                         // The conversation next to it says so already.
                         showsStatus = !hasTwoPanes || shownKey == null,
-                        onSelect = { key ->
-                            logic.post { paired.rememberSession(selected.id, key) }
-                            isListOpen = false
-                        },
+                        onSelect = open,
+                        onNewChat = { start: NewChatStart -> newChat = start }.takeIf { canStart },
                         onSettings = { isSettingsOpen = true },
                     )
                 }
@@ -89,12 +95,19 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
                         Text(stringResource(R.string.choose_session), color = palette.muted)
                     } else {
                         key(selected.id, shownKey) {
-                            ChatPane(computer, shownKey, onShowList = if (hasTwoPanes) null else ({ isListOpen = true }))
+                            ChatPane(
+                                computer,
+                                shownKey,
+                                onShowList = if (hasTwoPanes) null else ({ isListOpen = true }),
+                                onOpen = open,
+                                onNewChat = { newChat = it },
+                            )
                         }
                     }
                 }
             }
         }
     }
+    newChat?.let { start -> NewChatSheet(computer, start, onClose = { newChat = null }, onOpen = open) }
     if (isSettingsOpen) Settings(paired, state, selected, onAddComputer, onClose = { isSettingsOpen = false })
 }

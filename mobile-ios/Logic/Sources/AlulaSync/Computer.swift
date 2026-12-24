@@ -50,6 +50,12 @@ public struct Draft: Equatable, Sendable {
     public var quotes: [String] = []
     public var images: [LocalImage] = []
 
+    public init(text: String = "", quotes: [String] = [], images: [LocalImage] = []) {
+        self.text = text
+        self.quotes = quotes
+        self.images = images
+    }
+
     public var isEmpty: Bool { text.isEmpty && quotes.isEmpty && images.isEmpty }
 }
 

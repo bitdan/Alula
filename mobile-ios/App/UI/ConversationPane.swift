@@ -1,3 +1,4 @@
+import AlulaMarkdown
 import AlulaProtocol
 import AlulaSync
 import SwiftUI
@@ -24,6 +25,7 @@ struct ConversationPane: View {
         let session = local.flatMap { $0.isGone ? nil : $0.session }
         // A session out of the history is empty until its agent has read it back.
         let isReadingBack = isOnline && entries?.isEmpty == true && session?.state == .idle && session?.record != nil
+        let canQuote = session != nil && computer.observed.access != .read
         let content = ChatContent(entries: entries ?? [], outgoing: outgoing, session: session)
         ZStack {
             Color.appBackground
@@ -32,7 +34,7 @@ struct ConversationPane: View {
                     if items.isEmpty {
                         placeholder("empty_conversation")
                     } else {
-                        ItemList(queue: queue, computer: computer, sessionKey: sessionKey, view: view, items: items, isOnline: isOnline, anchor: $anchor)
+                        ItemList(queue: queue, computer: computer, sessionKey: sessionKey, view: view, items: items, isOnline: isOnline, canQuote: canQuote, anchor: $anchor)
                     }
                 }
             } else {
@@ -48,6 +50,21 @@ struct ConversationPane: View {
     }
 }
 
+/// The text of a whole message, to take parts of.
+private struct Message: Identifiable {
+    let id: String
+    let text: String
+}
+
+private extension ChatItem {
+    var isMessage: Bool {
+        switch content {
+        case .question, .answer: true
+        default: false
+        }
+    }
+}
+
 private struct ItemList: View {
     let queue: LogicQueue
     let computer: Computer
@@ -55,16 +72,18 @@ private struct ItemList: View {
     let view: ConversationView?
     let items: [ChatItem]
     let isOnline: Bool
+    let canQuote: Bool
     @Binding var anchor: String?
     /// The item at the bottom of the screen. The list keeps it there while others change above and below
     /// it, so staying at `endId` means following what is written.
     @State private var position: String?
     @State private var whole: Entry?
+    @State private var selecting: Message?
     @State private var notice: Notice?
 
     init(
         queue: LogicQueue, computer: Computer, sessionKey: String, view: ConversationView?,
-        items: [ChatItem], isOnline: Bool, anchor: Binding<String?>
+        items: [ChatItem], isOnline: Bool, canQuote: Bool, anchor: Binding<String?>
     ) {
         self.queue = queue
         self.computer = computer
@@ -72,6 +91,7 @@ private struct ItemList: View {
         self.view = view
         self.items = items
         self.isOnline = isOnline
+        self.canQuote = canQuote
         _anchor = anchor
         let last = anchor.wrappedValue
         _position = State(initialValue: items.contains { $0.id == last } ? last : endId)
@@ -86,6 +106,7 @@ private struct ItemList: View {
                         .frame(maxWidth: 820, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
+                        .contextMenu { if item.isMessage { menu(of: item) } }
                 }
                 Color.clear.frame(height: 1).id(endId).accessibilityHidden(true)
             }
@@ -112,6 +133,23 @@ private struct ItemList: View {
         .task(id: earlierThan) { await loadEarlier() }
         .notice($notice)
         .sheet(item: $whole) { WholeText(entry: $0) }
+        .sheet(item: $selecting) { message in SelectText(content: message.text, onQuote: canQuote ? { quote($0) } : nil) }
+    }
+
+    @ViewBuilder private func menu(of item: ChatItem) -> some View {
+        Button("copy", systemImage: "square.on.square") { UIPasteboard.general.string = message(of: item)?.text }
+        if canQuote { Button("quote", systemImage: "text.quote") { if let message = message(of: item) { quote(message.text) } } }
+        Button("select_text", systemImage: "selection.pin.in.out") { selecting = message(of: item) }
+    }
+
+    private func quote(_ text: String) {
+        queue.post { [computer, sessionKey] in computer.addQuote(sessionKey, text) }
+    }
+
+    /// A long answer is many items, but one message.
+    private func message(of item: ChatItem) -> Message? {
+        let entry = view?.conversation?.entries.last { item.id == $0.id || item.id.hasPrefix($0.id + "/") }
+        return entry.map { Message(id: $0.id, text: $0.kind == .user ? $0.text : plainText(parseMarkdown($0.text))) }
     }
 
     private var newestOutgoing: String? {
@@ -133,7 +171,7 @@ private struct ItemList: View {
     }
 
     private var actions: ItemActions {
-        ItemActions { [queue, computer, sessionKey] entry in
+        ItemActions(queue: queue, computer: computer, sessionKey: sessionKey) { [queue, computer, sessionKey] entry in
             let full: Entry? = await queue.ask { computer.fetchEntry(sessionKey, entry.id, onResult: $0) }
             if let full { whole = full } else { notice = Notice(id: "load_failed") }
         } retry: { [queue, computer] id in

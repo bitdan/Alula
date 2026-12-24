@@ -55,7 +55,8 @@ private fun describe(code: ErrorCode): Int = when (code) {
     ErrorCode.NotFound -> R.string.missing
     ErrorCode.NotPossible, ErrorCode.AlreadyHandled -> R.string.error_not_possible
     ErrorCode.NeedsComputer -> R.string.error_needs_computer
-    ErrorCode.PairFailed, ErrorCode.ImageMissing, ErrorCode.Failed -> R.string.error_failed
+    ErrorCode.ImageMissing -> R.string.error_image_missing
+    ErrorCode.PairFailed, ErrorCode.Failed -> R.string.error_failed
 }
 
 /** Null when there is nothing to say. */
@@ -72,6 +73,8 @@ private fun describe(failure: SendFailure): Int = when (failure) {
     is SendFailure.Refused -> describe(failure.code)
     SendFailure.SessionGone -> R.string.missing
     SendFailure.TooLong -> R.string.error_too_long
+    SendFailure.ImageRefused -> R.string.error_image_refused
+    SendFailure.ImageLost -> R.string.error_image_lost
 }
 
 /** Whether a message arrived, and why not. */

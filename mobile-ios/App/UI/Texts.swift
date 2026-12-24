@@ -32,7 +32,8 @@ private func key(of code: ErrorCode) -> String {
     case .notFound: "missing"
     case .notPossible, .alreadyHandled: "error_not_possible"
     case .needsComputer: "error_needs_computer"
-    case .pairFailed, .imageMissing, .failed: "error_failed"
+    case .imageMissing: "error_image_missing"
+    case .pairFailed, .failed: "error_failed"
     }
 }
 
@@ -51,6 +52,8 @@ private func key(of failure: SendFailure) -> String {
     case .refused(let code): key(of: code)
     case .sessionGone: "missing"
     case .tooLong: "error_too_long"
+    case .imageRefused: "error_image_refused"
+    case .imageLost: "error_image_lost"
     }
 }
 

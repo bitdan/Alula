@@ -132,10 +132,12 @@ fun PlainField(
     placeholder: String = "",
     limits: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
     options: KeyboardOptions = KeyboardOptions.Default,
+    enabled: Boolean = true,
 ) {
     BasicTextField(
         state,
         modifier.semantics { contentDescription = label },
+        enabled = enabled,
         lineLimits = limits,
         keyboardOptions = options,
         textStyle = TextStyle(color = palette.text, fontSize = 16.sp, lineHeight = 22.sp),

@@ -7,6 +7,7 @@ struct SessionListView: View {
     let selected: PairedComputer
     @Binding var sessionKey: String?
     let onSettings: () -> Void
+    let onNewChat: (NewChatStart) -> Void
     @State private var query = ""
     /// Whether a project is open.
     @State private var isOpen: [String: Bool] = [:]
@@ -28,7 +29,7 @@ struct SessionListView: View {
                     Section {
                         rows(group.sessions.filter { isOpen || $0.session.isActive || $0.key == sessionKey }, now: time.date, isInProject: true)
                     } header: {
-                        ProjectHeader(group: group, isOpen: isOpen) { self.isOpen[group.key] = !isOpen }
+                        ProjectHeader(group: group, isOpen: isOpen, onNewChat: canStart ? onNewChat : nil) { self.isOpen[group.key] = !isOpen }
                     }
                 }
             }
@@ -47,9 +48,12 @@ struct SessionListView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+            if canStart { ToolbarItem(placement: .topBarTrailing) { Button("new_chat", systemImage: "square.and.pencil") { onNewChat(NewChatStart()) } } }
             ToolbarItem(placement: .topBarTrailing) { Button("settings", systemImage: "gearshape", action: onSettings) }
         }
     }
+
+    private var canStart: Bool { selected.computer.observed.access != .read }
 
     private func rows(_ sessions: [LocalSession], now: Date, isInProject: Bool) -> some View {
         ForEach(sessions) { local in
@@ -62,9 +66,27 @@ struct SessionListView: View {
 private struct ProjectHeader: View {
     let group: ProjectGroup
     let isOpen: Bool
+    /// Nil when this device may only read.
+    let onNewChat: ((NewChatStart) -> Void)?
     let onToggle: () -> Void
 
     var body: some View {
+        HStack(spacing: 0) {
+            toggle
+            if let onNewChat, let latest = group.sessions.first?.session {
+                Button(text("new_chat_in", group.name), systemImage: "plus") {
+                    onNewChat(NewChatStart(project: latest.project, folder: group.name, agent: latest.agent))
+                }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(Color.appText)
+                .frame(width: 44, height: 44)
+            }
+        }
+        .buttonStyle(.plain)
+        .textCase(nil)
+    }
+
+    private var toggle: some View {
         Button(action: onToggle) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.appMuted).rotationEffect(.degrees(isOpen ? 90 : 0))
@@ -75,8 +97,6 @@ private struct ProjectHeader: View {
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .textCase(nil)
     }
 }
 

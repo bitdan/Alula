@@ -8,6 +8,12 @@ struct ChatView: View {
     let computer: Computer
     let sessionKey: String
     @Binding var anchor: String?
+    /// Goes to another session.
+    let onOpen: (String) -> Void
+    let onNewChat: (NewChatStart) -> Void
+    @State private var isChoosing = false
+    /// Where to go once the options are gone: the system shows only one sheet at a time.
+    @State private var next: (() -> Void)?
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -18,12 +24,33 @@ struct ChatView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom(local).background(Color.appBackground) }
             .background(Color.appBackground)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .principal) { ChatTitle(session: local?.session) } }
+            .toolbar { 
+                ToolbarItem(placement: .principal) { ChatTitle(session: local?.session) }
+                if local?.isGone == false {
+                    ToolbarItem(placement: .topBarTrailing) { Button("session_options", systemImage: "slider.horizontal.3") { isChoosing = true } }
+                }
+            }
+            .sheet(isPresented: $isChoosing) {
+                next?()
+                next = nil
+            } content: {
+                if let session = local?.session { options(session) }
+            }
             .onAppear { queue.post { [computer, sessionKey] in computer.openSession(sessionKey) } }
             .onDisappear { queue.post { [computer, sessionKey] in computer.closeSession(sessionKey) } }
             .onChange(of: isUnseen, initial: true) {
                 if isUnseen { queue.post { [computer, sessionKey] in computer.markSeen(sessionKey) } }
             }
+    }
+
+    private func options(_ session: Session) -> some View {
+        SessionOptionsView(queue: queue, computer: computer, sessionKey: sessionKey, session: session) { key in
+            next = { onOpen(key) }
+            isChoosing = false
+        } onNewChat: { agent in
+            next = { onNewChat(NewChatStart(project: session.project, folder: session.folder, agent: agent)) }
+            isChoosing = false
+        }
     }
 
     @ViewBuilder private func bottom(_ local: LocalSession?) -> some View {
@@ -33,7 +60,7 @@ struct ChatView: View {
             } else if computer.observed.access == .read {
                 Text("read_only").font(.footnote).foregroundStyle(Color.appMuted).multilineTextAlignment(.center).padding(14).frame(maxWidth: .infinity)
             } else {
-                ComposerView(queue: queue, computer: computer, sessionKey: sessionKey, session: local.session)
+                ComposerView(queue: queue, computer: computer, sessionKey: sessionKey, session: local.session) { isChoosing = true }
             }
         }
     }
@@ -46,9 +73,7 @@ private struct ChatTitle: View {
         VStack(spacing: 1) {
             Text(session?.title ?? "").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
             HStack(spacing: 4) {
-                if session?.fullAuto == true {
-                    Image(systemName: "exclamationmark.shield").foregroundStyle(Color.appWarning).accessibilityLabel("full_auto")
-                }
+                if session?.fullAuto == true { FullAutoMark() }
                 Text(session.map { place(of: $0) } ?? "").foregroundStyle(Color.appMuted).lineLimit(1)
             }
             .font(.caption)
@@ -63,14 +88,16 @@ private struct UnsentDraft: View {
     let sessionKey: String
 
     var body: some View {
-        let draft = computer.observed.drafts[sessionKey] ?? ""
+        let draft = computer.observed.drafts[sessionKey] ?? Draft()
+        let words = composeMessage(draft.quotes, draft.text)
         VStack(alignment: .leading, spacing: 8) {
             Text("gone_hint").font(.footnote).foregroundStyle(Color.appMuted)
             if !draft.isEmpty {
-                Text(draft).font(.subheadline).lineLimit(6)
+                if !draft.images.isEmpty { ImageStrip(images: draft.images) }
+                if !words.isEmpty { Text(words).font(.subheadline).lineLimit(6) }
                 HStack {
-                    Button("copy_draft") { UIPasteboard.general.string = draft }.buttonStyle(SideButtonStyle())
-                    Button("delete_draft") { queue.post { [computer, sessionKey] in computer.setDraft(sessionKey, "") } }
+                    if !words.isEmpty { Button("copy_draft") { UIPasteboard.general.string = words }.buttonStyle(SideButtonStyle()) }
+                    Button("delete_draft") { queue.post { [computer, sessionKey] in computer.deleteDraft(sessionKey) } }
                 }
             }
         }

@@ -11,6 +11,7 @@ struct ShellView: View {
     @State private var sessionKey: String?
     @State private var column: NavigationSplitViewColumn
     @State private var isSettingsOpen = false
+    @State private var newChat: NewChatRequest?
     /// Where the user was reading, by session. Nothing is kept for those that follow the end.
     @State private var anchors: [String: String] = [:]
 
@@ -27,11 +28,19 @@ struct ShellView: View {
 
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $column) {
-            SessionListView(queue: queue, selected: selected, sessionKey: $sessionKey) { isSettingsOpen = true }
+            SessionListView(queue: queue, selected: selected, sessionKey: $sessionKey) {
+                isSettingsOpen = true
+            } onNewChat: {
+                newChat = NewChatRequest(start: $0)
+            }
                 .navigationSplitViewColumnWidth(min: 220, ideal: 320, max: 340)
         } detail: {
             if let sessionKey {
-                ChatView(queue: queue, computer: selected.computer, sessionKey: sessionKey, anchor: $anchors[sessionKey])
+                ChatView(queue: queue, computer: selected.computer, sessionKey: sessionKey, anchor: $anchors[sessionKey]) {
+                    open($0)
+                } onNewChat: {
+                    newChat = NewChatRequest(start: $0)
+                }
                     // Everything in there belongs to one session.
                     .id(sessionKey)
             } else {
@@ -42,12 +51,20 @@ struct ShellView: View {
             guard let sessionKey else { return }
             queue.post { [paired, selected] in paired.rememberSession(selected.id, sessionKey) }
         }
+        .sheet(item: $newChat) { request in
+            NewChatView(queue: queue, computer: selected.computer, start: request.start) { open($0) }
+        }
         .sheet(isPresented: $isSettingsOpen) {
             SettingsView(queue: queue, paired: paired, selectedId: selected.id) {
                 isSettingsOpen = false
                 onAddComputer()
             }
         }
+    }
+
+    private func open(_ key: String) {
+        sessionKey = key
+        column = .detail
     }
 }
 

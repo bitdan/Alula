@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,13 +66,15 @@ private const val LOAD_AHEAD = 12
 /** Past the end of any item, which the list turns into its end. */
 private const val END = 1_000_000
 
+private object QuoteKey
+
 private class Anchor(val key: Any, val offset: Int)
 
 /** Where the user was reading, by session. Nothing is kept for those that follow the end. */
 private val anchors = HashMap<String, Anchor>()
 
 @Composable
-fun ConversationView(computer: Computer, sessionKey: String, local: LocalSession?, isOnline: Boolean) {
+fun ConversationView(computer: Computer, sessionKey: String, local: LocalSession?, isOnline: Boolean, canQuote: Boolean) {
     val view by computer.state.watch { it.conversations[sessionKey] }
     val outgoing by computer.state.watch { state -> state.outbox.filter { it.sessionKey == sessionKey } }
     val entries = view?.conversation?.entries
@@ -81,7 +87,7 @@ fun ConversationView(computer: Computer, sessionKey: String, local: LocalSession
         entries != null && !isReadingBack || outgoing.isNotEmpty() -> when {
             shown == null -> Unit
             shown.isEmpty() -> Placeholder(R.string.empty_conversation)
-            else -> Items(computer, sessionKey, view, shown, isOnline)
+            else -> Items(computer, sessionKey, view, shown, isOnline, canQuote)
         }
         view?.state == ViewState.Missing -> Placeholder(R.string.missing)
         isOnline -> Placeholder(R.string.loading)
@@ -112,7 +118,7 @@ private fun Placeholder(text: Int) {
 }
 
 @Composable
-private fun Items(computer: Computer, sessionKey: String, view: ConversationView?, items: List<ChatItem>, isOnline: Boolean) {
+private fun Items(computer: Computer, sessionKey: String, view: ConversationView?, items: List<ChatItem>, isOnline: Boolean, canQuote: Boolean) {
     val logic = LocalLogic.current
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
@@ -141,6 +147,8 @@ private fun Items(computer: Computer, sessionKey: String, view: ConversationView
 
     val actions = remember(computer, sessionKey) {
         ItemActions(
+            computer,
+            sessionKey,
             showAll = { entry ->
                 val full = logic.ask<Entry?> { computer.fetchEntry(sessionKey, entry.id, it) }
                 if (full == null) notice(R.string.load_failed) else whole = full
@@ -149,17 +157,31 @@ private fun Items(computer: Computer, sessionKey: String, view: ConversationView
             discard = { logic.post { computer.discardMessage(it) } },
         )
     }
+    val selection = remember { SelectionState() }
+    val quote = stringResource(R.string.quote)
+    val selectable = Modifier.appendTextContextMenuComponents {
+        if (!canQuote) return@appendTextContextMenuComponents
+        separator()
+        item(QuoteKey, quote) {
+            val text = selection.selectedTexts.joinToString("\n") { part -> part.text }
+            logic.post { computer.addQuote(sessionKey, text) }
+            selection.clear()
+            close()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.fillMaxSize().onSizeChanged { follow.sizeChanged() },
-            list,
-            PaddingValues(vertical = 12.dp),
-            verticalArrangement = Arrangement.Bottom,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            items(items, ChatItem::key, { it::class }) { item ->
-                val space = if (item is ChatItem.Answer) 6.dp else 8.dp
-                Box(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = space)) { ItemView(item, isOnline, actions) }
+        SelectionContainer(selection, selectable) {
+            LazyColumn(
+                Modifier.fillMaxSize().onSizeChanged { follow.sizeChanged() },
+                list,
+                PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.Bottom,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                items(items, ChatItem::key, { it::class }) { item ->
+                    val space = if (item is ChatItem.Answer) 6.dp else 8.dp
+                    Box(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = space)) { ItemView(item, isOnline, actions) }
+                }
             }
         }
         if (view?.isLoadingEarlier == true) Pill(Modifier.align(Alignment.TopCenter)) { Text(stringResource(R.string.loading_earlier), color = palette.muted, fontSize = 13.sp) }

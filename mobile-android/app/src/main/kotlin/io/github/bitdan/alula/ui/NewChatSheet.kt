@@ -1,0 +1,203 @@
+package io.github.bitdan.alula.ui
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import io.github.bitdan.alula.R
+import io.github.bitdan.alula.connection.LinkStatus
+import io.github.bitdan.alula.protocol.Access
+import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.StartOptions
+import io.github.bitdan.alula.sync.ActionResult
+import io.github.bitdan.alula.sync.Answer
+import io.github.bitdan.alula.sync.Computer
+import io.github.bitdan.alula.sync.NewChat
+import io.github.bitdan.alula.sync.NewChatStart
+import io.github.bitdan.alula.sync.firstChoice
+import io.github.bitdan.alula.sync.matches
+import kotlinx.coroutines.launch
+
+private enum class ChatPage(@param:StringRes val title: Int) {
+    Main(R.string.new_chat),
+    Project(R.string.project),
+    Folder(R.string.choose_folder),
+    Place(R.string.work_in),
+    Agent(R.string.agent),
+    Model(R.string.model),
+    Effort(R.string.effort),
+    Mode(R.string.mode),
+}
+
+/** [onOpen] gets the new session, once the computer lists it. */
+@Composable
+fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, onOpen: (String) -> Unit) {
+    val logic = LocalLogic.current
+    val scope = rememberCoroutineScope()
+    val notice = rememberNotice()
+    val confirmFullAuto = rememberFullAutoCheck(notice)
+    val access by computer.state.watch { it.access }
+    val isOnline by computer.state.watch { it.status == LinkStatus.Online }
+    var page by remember { mutableStateOf(ChatPage.Main) }
+    var options by remember { mutableStateOf<StartOptions?>(null) }
+    var chat by remember { mutableStateOf<NewChat?>(null) }
+    var isFailed by remember { mutableStateOf(false) }
+    var isStarting by remember { mutableStateOf(false) }
+    val text = rememberTextFieldState()
+
+    LaunchedEffect(isOnline, isFailed) {
+        if (options != null || isFailed || !isOnline) return@LaunchedEffect
+        when (val answer = logic.ask<Answer<StartOptions>> { computer.getStartOptions(it) }) {
+            is Answer.Failed -> isFailed = answer.result is ActionResult.Refused
+            is Answer.Got -> {
+                options = answer.value
+                chat = firstChoice(answer.value, start, access)
+            }
+        }
+    }
+
+    val known = options
+    val choice = chat
+    val back = { page = if (page == ChatPage.Folder) ChatPage.Project else ChatPage.Main }
+    val choose = { next: NewChat ->
+        chat = next
+        page = ChatPage.Main
+    }
+    val send = {
+        isStarting = true
+        scope.launch {
+            try {
+                val operation = choice?.start(text.text.trim().toString()) ?: return@launch
+                val mode = known?.agents?.find { it.id == choice.agent }?.modes?.find { it.id == choice.mode }
+                if (mode?.fullAuto == true && !confirmFullAuto()) return@launch
+                when (val answer = logic.ask<Answer<String>> { computer.startSession(operation, it) }) {
+                    is Answer.Failed -> whyNotStarted(answer.result, choice.isWorktree)?.let(notice)
+                    is Answer.Got -> {
+                        onClose()
+                        onOpen(answer.value)
+                    }
+                }
+            } finally {
+                isStarting = false
+            }
+        }
+        Unit
+    }
+
+    Sheet(stringResource(page.title), onClose, onBack = if (page == ChatPage.Main) null else back) {
+        when {
+            page == ChatPage.Folder && choice != null -> FolderPicker(computer) { choose(choice.copy(project = it)) }
+            page == ChatPage.Main || known == null || choice == null -> SheetPage {
+                Message(text)
+                when {
+                    !isOnline -> Hint(stringResource(R.string.error_offline))
+                    isFailed -> {
+                        Hint(stringResource(R.string.no_start_options))
+                        SideButton(stringResource(R.string.retry)) { isFailed = false }
+                    }
+                    known == null -> Hint(stringResource(R.string.loading_short))
+                    known.projects.isEmpty() && choice?.project == null -> Hint(stringResource(R.string.no_projects))
+                }
+                if (known != null && choice != null) Summary(known, choice) { page = it }
+                val canStart = text.text.isNotBlank() && choice?.project != null && isOnline && !isStarting
+                MainButton(stringResource(if (isStarting) R.string.starting else R.string.start), Modifier.fillMaxWidth(), canStart, send)
+            }
+            else -> SheetPage { Choices(page, known, choice, access, onFolder = { page = ChatPage.Folder }, choose) }
+        }
+    }
+}
+
+@Composable
+private fun Message(text: TextFieldState) = PlainField(
+    text,
+    stringResource(R.string.message_label),
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surface).heightIn(min = 96.dp, max = 200.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+    stringResource(R.string.new_chat_placeholder),
+    TextFieldLineLimits.MultiLine(minHeightInLines = 3),
+    KeyboardOptions(KeyboardCapitalization.Sentences),
+)
+
+@Composable
+private fun Summary(options: StartOptions, chat: NewChat, onOpen: (ChatPage) -> Unit) {
+    val usual = stringResource(R.string.usual)
+    val agent = options.agents.find { it.id == chat.agent } ?: return
+    val model = agent.options.models.find { it.id == chat.model }
+    val mode = agent.modes.find { it.id == chat.mode }
+    val rows = listOfNotNull(
+        ChatPage.Project to (chat.project?.name ?: stringResource(R.string.choose_folder)),
+        if (options.canUseWorktree) ChatPage.Place to stringResource(if (chat.isWorktree) R.string.new_worktree else R.string.project_folder) else null,
+        ChatPage.Agent to agentName(agent.id),
+        if (agent.options.models.isEmpty()) null else ChatPage.Model to (model?.name ?: usual),
+        if (model?.efforts.isNullOrEmpty()) null else ChatPage.Effort to (model.efforts.find { it.id == chat.effort }?.name ?: usual),
+        if (agent.modes.isEmpty()) null else ChatPage.Mode to (mode?.name ?: usual),
+    )
+    Group {
+        GroupRows(rows) { (page, value) ->
+            val isFullAuto = page == ChatPage.Mode && mode?.fullAuto == true
+            GroupRow(stringResource(page.title), value, icon = R.drawable.ic_full_auto.takeIf { isFullAuto }, isWarning = isFullAuto) { onOpen(page) }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Choices(page: ChatPage, options: StartOptions, chat: NewChat, access: Access, onFolder: () -> Unit, onChoose: (NewChat) -> Unit) {
+    val agent = options.agents.find { it.id == chat.agent }
+    val models = agent?.options?.models.orEmpty()
+    when (page) {
+        ChatPage.Project -> {
+            val query = rememberTextFieldState()
+            val project = chat.project
+            val projects = (listOfNotNull(project?.takeIf { one -> options.projects.none { it.path == one.path } })) + options.projects
+            Group { GroupRow(stringResource(R.string.other_folder), icon = R.drawable.ic_folder, onClick = onFolder) }
+            if (projects.size >= SEARCHED_FROM) SearchBox(query)
+            Group {
+                GroupRows(projects.filter { matches(query.text.toString(), it.name, it.path) }) {
+                    GroupRow(it.name, note = it.path, isChosen = it.path == project?.path) { onChoose(chat.copy(project = it)) }
+                }
+            }
+        }
+        ChatPage.Place -> Group {
+            GroupRow(stringResource(R.string.project_folder), note = stringResource(R.string.project_folder_note), isChosen = !chat.isWorktree) { onChoose(chat.copy(isWorktree = false)) }
+            GroupLine()
+            GroupRow(stringResource(R.string.new_worktree), note = stringResource(R.string.new_worktree_note), isChosen = chat.isWorktree) { onChoose(chat.copy(isWorktree = true)) }
+        }
+        ChatPage.Agent -> Group {
+            GroupRows(options.agents) {
+                val note = if (it.isMissing) stringResource(R.string.agent_missing) else null
+                GroupRow(agentName(it.id), note = note, isChosen = it.id == chat.agent, enabled = !it.isMissing) { onChoose(chat.with(it, access)) }
+            }
+        }
+        ChatPage.Model -> ModelChoices(models, chat.model, enabled = true) { onChoose(chat.withModel(it.id, options)) }
+        ChatPage.Effort -> EffortChoices(models.find { it.id == chat.model }?.efforts.orEmpty(), chat.effort, enabled = true) { onChoose(chat.copy(effort = it.id)) }
+        ChatPage.Mode -> ModeChoices(agent?.modes.orEmpty(), chat.mode, access, enabled = true) { onChoose(chat.copy(mode = it.id)) }
+        ChatPage.Main, ChatPage.Folder -> Unit
+    }
+}
+
+@StringRes
+private fun whyNotStarted(result: ActionResult, isWorktree: Boolean): Int? = when ((result as? ActionResult.Refused)?.code) {
+    ErrorCode.NotFound -> R.string.project_gone
+    ErrorCode.NotPossible -> if (isWorktree) R.string.no_worktree else R.string.not_started
+    ErrorCode.NeedsComputer -> if (isWorktree) R.string.setup_unapproved else describe(result)
+    ErrorCode.Failed -> R.string.not_started
+    else -> describe(result)
+}
