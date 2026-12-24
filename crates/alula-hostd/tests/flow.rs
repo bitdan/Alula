@@ -208,7 +208,7 @@ fn start(project: &Path, rest: &str) -> String {
 }
 
 /// 等到会话 `id` 的卡片。
-fn card(client: &mut Client, id: &str) -> Json {
+fn next_card(client: &mut Client, id: &str) -> Json {
     loop {
         let data = client.event("sessions");
         let session = (list(&data, "changed").iter()).find(|s| text(s, "id") == id);
@@ -241,7 +241,7 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
     assert!(machine.devices().contains("测试手机"));
     let asked = client.ok("session.start", &start(&machine.path("project"), ""));
     let id = text(&asked, "session").to_owned();
-    let card = text(&card(&mut client, &id), "id").to_owned();
+    let card = text(&next_card(&mut client, &id), "id").to_owned();
     let answer = format!(r#"{{"session":"{id}","card":"{card}","answer":{{"decision":"allow"}}}}"#);
     client.ok("card.answer", &answer);
     assert_eq!(client.err("card.answer", &answer), "already_handled");
@@ -284,7 +284,7 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
     let tree = start(&repo, r#","worktree":true"#);
     let ask = |client: &mut Client| {
         let id = text(&client.ok("session.start", &tree), "session").to_owned();
-        let card = card(client, &id);
+        let card = next_card(client, &id);
         assert_eq!(text(&card, "kind"), "setup");
         assert_eq!(text(&card, "command"), "touch ran");
         (id, text(&card, "id").to_owned())
