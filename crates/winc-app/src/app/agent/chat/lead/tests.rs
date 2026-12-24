@@ -5,8 +5,8 @@ use crate::app::agent::AgentEvent;
 use crate::app::agent::tasks::{Line, Overview, Step, TaskAction, TaskCommand, TaskState};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::snapshot::{blank_app, paint, shoot_if_asked};
+use alula_agent::chat::{Event, RateLimit, Settings};
 use std::sync::{Arc, OnceLock};
-use winc_agent::chat::{Event, RateLimit, Settings};
 
 fn lead(id: &str) -> Session {
     Session {
@@ -270,7 +270,7 @@ fn report_once_per_turn_and_never_wake_paused_or_busy() {
         w.apply(Event::Text("early".into()));
         w.apply(Event::MessageDone);
         w.apply(Event::Text("好".repeat(30001)));
-        w.worker_event(&Event::Files(vec![winc_agent::chat::FileChange {
+        w.worker_event(&Event::Files(vec![alula_agent::chat::FileChange {
             path: "file.rs".into(),
             kind: "update".into(),
             original: None,
@@ -660,7 +660,7 @@ fn restored_reports_wait_for_a_question_unless_paused_again() {
             true
         }));
         assert_eq!(chat.flow.waiting.front().unwrap().shown, "ask");
-        chat.restore(vec![winc_agent::chat::Past::User(r.reports[0].1.clone())]);
+        chat.restore(vec![alula_agent::chat::Past::User(r.reports[0].1.clone())]);
         assert_eq!(chat.entries.len(), 3);
         assert_eq!(chat.entries[2].kind, EntryKind::Note);
         for entry in &chat.entries[..2] {
@@ -889,7 +889,7 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
     app.agent.chat.entries.clear();
     app.agent
         .chat
-        .apply(Event::History(vec![winc_agent::chat::Past::User(
+        .apply(Event::History(vec![alula_agent::chat::Past::User(
             "重新载入".into(),
         )]));
     assert!(app.agent.chat.links.positions.is_empty());
@@ -903,7 +903,7 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
 
 #[test]
 fn history_hides_only_delegation_rows() {
-    use winc_agent::chat::Past;
+    use alula_agent::chat::Past;
     let mut s = lead("one");
     s.apply(Event::History(
         [
@@ -1545,7 +1545,7 @@ fn stop_drains_late_snapshot_and_setup_without_starting_codex() {
         w.poll_prep();
         assert!(w.check_tree().is_err());
         if setup {
-            send.send(Step::Done(winc_agent::chat::ToolOutcome {
+            send.send(Step::Done(alula_agent::chat::ToolOutcome {
                 exit: None,
                 status: "interrupted".into(),
                 output: String::new(),
@@ -2132,7 +2132,7 @@ fn delegated_question_keeps_its_title_without_worker_metadata() {
 
     let mut restored = Session::default();
     let text = [PREAMBLE, "等着被停止", "任务正文"].join("\n");
-    restored.apply(Event::History(vec![winc_agent::chat::Past::User(text)]));
+    restored.apply(Event::History(vec![alula_agent::chat::Past::User(text)]));
     restored.push(EntryKind::User, "继续");
     assert_eq!(restored.title().as_deref(), Some("等着被停止"));
 }
@@ -2144,7 +2144,7 @@ fn restored_worker_title_and_reported_edits() {
     ready_tree(&mut app, &mut h, &mut s);
     let mut w = s.saved_worker("first", 1).unwrap();
     let prompt = "You are carrying out a task given by another agent";
-    w.apply(Event::History(vec![winc_agent::chat::Past::User(
+    w.apply(Event::History(vec![alula_agent::chat::Past::User(
         prompt.into(),
     )]));
     w.session = Some("thread1".into());
@@ -2397,7 +2397,7 @@ fn user_conflict_and_card_states() {
     assert_eq!(card(&frame, &h.parked[0]).state, t!("agent-task-conflict"));
     let w = &mut h.parked[0];
     w.flow.restore_history = true;
-    w.apply(Event::History(vec![winc_agent::chat::Past::User(
+    w.apply(Event::History(vec![alula_agent::chat::Past::User(
         "earlier".into(),
     )]));
     assert_eq!(w.entries[0].text, "earlier");

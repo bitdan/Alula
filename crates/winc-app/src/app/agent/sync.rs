@@ -9,8 +9,8 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use winc_agent::chat::{Backend, Capability};
-use winc_agent::sessions::Change;
+use alula_agent::chat::{Backend, Capability};
+use alula_agent::sessions::Change;
 use winc_i18n::t;
 
 use super::AgentEvent;
@@ -145,7 +145,7 @@ impl Job {
         winc_editor::background::spawn_blocking(move || {
             let (backend, change) = (self.backend, &self.change);
             let result =
-                winc_agent::sessions::change(backend, &self.session, change, program.as_deref())
+                alula_agent::sessions::change(backend, &self.session, change, program.as_deref())
                     .map_err(|e| super::tasks::change_error(backend, &e));
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionSynced(
                 Box::new(self),

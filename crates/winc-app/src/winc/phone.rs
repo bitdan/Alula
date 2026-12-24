@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use winc_i18n::t;
-use winc_remote::{
+use alula_remote::{
     Access, Call, Code, DEFAULT_PORT, Failure, Options, PairingLink, Reason, Reply, Request, Server,
 };
+use winc_i18n::t;
 use winit::event::WindowEvent;
 use winit::event_loop::EventLoopProxy;
 

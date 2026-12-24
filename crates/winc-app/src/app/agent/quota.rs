@@ -5,7 +5,7 @@
 
 use std::sync::Mutex;
 
-use winc_agent::chat::{Backend, RateLimit};
+use alula_agent::chat::{Backend, RateLimit};
 use winc_i18n::t;
 
 use super::chat::limit_window;

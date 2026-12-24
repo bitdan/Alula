@@ -1,6 +1,6 @@
 //! 计划正文、继续补充与排队发送。
 
-use winc_agent::chat::Input;
+use alula_agent::chat::Input;
 use winc_i18n::t;
 
 use super::remote::{Launcher, Op, PlanReply, Refused};
@@ -53,9 +53,9 @@ pub(crate) struct Flow {
     /// 这一轮开始的时刻，见 `footer`。
     pub(super) started: Option<std::time::Instant>,
     /// 这一轮用掉的 token（Agent 在结束前报来），见 `footer`。
-    pub(super) tokens: Option<winc_agent::chat::TurnUsage>,
+    pub(super) tokens: Option<alula_agent::chat::TurnUsage>,
     /// 用完了、等着重置的额度，见 `resume`。
-    pub(super) limit: Option<winc_agent::chat::RateLimit>,
+    pub(super) limit: Option<alula_agent::chat::RateLimit>,
     /// 勾了「重置后自动继续」：到点的 Unix 秒。
     pub(super) continue_at: Option<u64>,
     pub failed: bool,
@@ -296,7 +296,7 @@ impl Session {
 
     pub(crate) fn can_use_proposal(&self) -> bool {
         self.backend
-            .supports(winc_agent::chat::Capability::Proposal)
+            .supports(alula_agent::chat::Capability::Proposal)
             && !self.busy()
             && !self.flow.opening
             && !self.flow.failed
@@ -350,7 +350,7 @@ impl Session {
 
     pub(super) fn send_next(
         &mut self,
-        send: impl FnOnce(&Self, Vec<Input>, Option<winc_agent::chat::LeadNote>) -> bool,
+        send: impl FnOnce(&Self, Vec<Input>, Option<alula_agent::chat::LeadNote>) -> bool,
     ) -> bool {
         let Some(submission) = self.flow.take_next() else {
             return false;
@@ -398,7 +398,10 @@ impl Session {
     }
 
     pub(super) fn rejected(&mut self, input: Vec<Input>, error: &str) {
-        self.flow.in_turn = self.chat.as_ref().is_some_and(winc_agent::chat::Chat::busy);
+        self.flow.in_turn = self
+            .chat
+            .as_ref()
+            .is_some_and(alula_agent::chat::Chat::busy);
         let shown = input
             .iter()
             .find_map(|i| match i {
@@ -463,7 +466,7 @@ impl App {
 mod tests {
     use super::super::{Backend, ChatHit, EntryKind, Input, Session};
     use crate::app::snapshot::{blank_app, shoot_if_asked};
-    use winc_agent::chat::{Event, Past};
+    use alula_agent::chat::{Event, Past};
 
     #[test]
     fn codex_panel_offers_actions_only_for_the_matching_state() {

@@ -14,7 +14,7 @@ pub struct AgentConfig {
     pub codex_path: Option<String>,
     /// 关掉最后一个窗口后，有会话没做完或开着手机远程时留在托盘（Windows），默认开。
     pub tray: Option<bool>,
-    /// 手机远程的开关（见 `winc-remote`），默认关。
+    /// 手机远程的开关（见 `alula-remote`），默认关。
     pub phone: Option<bool>,
     /// 手机远程监听的端口，没写时用约定的默认端口。
     pub phone_port: Option<u16>,

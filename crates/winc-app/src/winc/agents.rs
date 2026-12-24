@@ -5,7 +5,7 @@ mod tray;
 
 use std::time::Instant;
 
-use winc_agent::chat::Backend;
+use alula_agent::chat::Backend;
 use winc_i18n::t;
 use winit::application::ApplicationHandler;
 use winit::event_loop::ActiveEventLoop;
@@ -175,8 +175,8 @@ impl Winc {
                 .first()
                 .and_then(|slot| slot.app.agent_program(backend))
         };
-        let claude = program(winc_agent::chat::Backend::Claude);
-        let codex = program(winc_agent::chat::Backend::Codex);
+        let claude = program(alula_agent::chat::Backend::Claude);
+        let codex = program(alula_agent::chat::Backend::Codex);
         let enabled = self.quitting.is_none()
             && !self.left_screen
             && self.windows.iter().any(|slot| slot.app.agent_wanted());
@@ -302,7 +302,7 @@ impl Winc {
             renamed.extend(s.sync_name().map(|(id, name)| (backend, id, name)));
         }
         for (backend, id, name) in renamed {
-            hub.sync(backend, &id, winc_agent::sessions::Change::Rename(name));
+            hub.sync(backend, &id, alula_agent::sessions::Change::Rename(name));
         }
         let Some(inner) = self.proxy.clone() else {
             return;

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
-use winc_remote::{Code, Failure, Reply, RequestKey, Server};
+use alula_remote::{Code, Failure, Reply, RequestKey, Server};
 
 use super::Winc;
 use crate::app::agent::phone::folders;

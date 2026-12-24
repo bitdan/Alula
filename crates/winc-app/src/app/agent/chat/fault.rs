@@ -1,5 +1,5 @@
 //! 出错诊断卡片：Agent 启动失败、一轮出错、中途退出，或一直连不上在重试时，输入框上方一张卡片写
-//! 原因和怎么处理，按原因给按钮，原始错误能展开、复制（见 `winc_agent::failure`）。
+//! 原因和怎么处理，按原因给按钮，原始错误能展开、复制（见 `alula_agent::failure`）。
 //!
 //! 同一时间最多一张。卡片显示着时，对话里说同一件事的那一段先不画；卡片消失后它还在，留作记录。
 //!
@@ -7,8 +7,8 @@
 //! 所以只发一句「继续」。会话续不上，或进程在回答途中退出、分不清问题有没有收到时，问题放回待发，
 //! 由用户自己决定要不要再发。
 
-use winc_agent::chat::{Backend, Event, Input};
-use winc_agent::failure::{Cause, redact};
+use alula_agent::chat::{Backend, Event, Input};
+use alula_agent::failure::{Cause, redact};
 use winc_i18n::t;
 
 use super::flow::Submission;
@@ -199,7 +199,7 @@ impl Session {
 
     /// 没能启动 `program`：`error` 是写进对话的那句话。
     pub(in crate::app::agent) fn start_fault(&mut self, error: &std::io::Error) {
-        let cause = winc_agent::launch::not_found(error).map(|_| Cause::NotInstalled);
+        let cause = alula_agent::launch::not_found(error).map(|_| Cause::NotInstalled);
         let entry = self.entries.len().checked_sub(1);
         let raw = entry.map(|at| self.entries[at].text.clone());
         self.show_fault(cause, Stage::Open, raw.unwrap_or_default(), entry, None);

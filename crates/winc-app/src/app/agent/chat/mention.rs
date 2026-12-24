@@ -89,11 +89,11 @@ pub(crate) fn slash_query(text: &str, caret: usize) -> Option<&str> {
 
 /// 按查询给命令排序：名字开头相同的在前，再是名字里有、说明里有的；不分大小写。
 fn rank_commands<'a>(
-    commands: &'a [winc_agent::commands::SlashCommand],
+    commands: &'a [alula_agent::commands::SlashCommand],
     query: &str,
-) -> Vec<&'a winc_agent::commands::SlashCommand> {
+) -> Vec<&'a alula_agent::commands::SlashCommand> {
     let needle = query.to_lowercase();
-    let mut ranked: Vec<(u8, &winc_agent::commands::SlashCommand)> = commands
+    let mut ranked: Vec<(u8, &alula_agent::commands::SlashCommand)> = commands
         .iter()
         .filter_map(|c| {
             let name = c.name.to_lowercase();
@@ -265,7 +265,7 @@ impl App {
         for command in &mut commands {
             command.description = super::wording::describe(&command.description);
         }
-        commands.push(winc_agent::commands::SlashCommand {
+        commands.push(alula_agent::commands::SlashCommand {
             name: "resume".into(),
             description: winc_i18n::t!("agent-sessions-cli").into(),
             hint: String::new(),
@@ -401,8 +401,8 @@ fn list_dir(root: &Path, dir: &str, rest: &str) -> Vec<Candidate> {
 mod tests {
     use super::*;
 
-    fn command(name: &str, description: &str) -> winc_agent::commands::SlashCommand {
-        winc_agent::commands::SlashCommand {
+    fn command(name: &str, description: &str) -> alula_agent::commands::SlashCommand {
+        alula_agent::commands::SlashCommand {
             name: name.into(),
             description: description.into(),
             hint: String::new(),
@@ -436,11 +436,11 @@ mod tests {
     fn choosing_a_command_writes_it_and_codex_skills_ride_along() {
         let mut app = crate::app::snapshot::blank_app(false);
         app.agent.chat.saved_loaded = true;
-        app.agent.chat.backend = winc_agent::chat::Backend::Codex;
+        app.agent.chat.backend = alula_agent::chat::Backend::Codex;
         app.show_agent_chat_tab();
         let mut skill = command("pdf", "PDF tools");
         skill.skill = Some("C:/s/pdf/SKILL.md".into());
-        app.agent.chat.commands = Some((winc_agent::chat::Backend::Codex, vec![skill]));
+        app.agent.chat.commands = Some((alula_agent::chat::Backend::Codex, vec![skill]));
         app.focus = crate::app::Focus::Agent(AgentFocus::Input);
         app.agent.view.input.set_text("/p");
         app.update_agent_mention();
@@ -450,7 +450,7 @@ mod tests {
         assert_eq!(app.agent.view.input.text(), "/pdf ");
         assert_eq!(
             app.agent.chat.skill_input("/pdf 合并"),
-            Some(winc_agent::chat::Input::Skill {
+            Some(alula_agent::chat::Input::Skill {
                 name: "pdf".into(),
                 path: "C:/s/pdf/SKILL.md".into()
             })
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn resume_is_local_for_every_backend() {
         use crate::app::agent::tasks::Page;
-        for backend in winc_agent::chat::Backend::ALL {
+        for backend in alula_agent::chat::Backend::ALL {
             let mut app = crate::app::snapshot::blank_app(false);
             app.agent.chat.backend = backend;
             app.agent.chat.commands = Some((backend, vec![command("resume", "remote")]));

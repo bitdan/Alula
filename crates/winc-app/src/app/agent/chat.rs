@@ -1,4 +1,4 @@
-//! 右侧辅助栏的「Agent」聊天：Claude Code 和 Codex 用同一个界面（协议见 `winc_agent::chat`）。
+//! 右侧辅助栏的「Agent」聊天：Claude Code 和 Codex 用同一个界面（协议见 `alula_agent::chat`）。
 //!
 //! 这里是界面的状态和动作，绘制在 `crate::view::agent_chat`：
 //!
@@ -73,7 +73,7 @@ pub(crate) use status::{AgentRun, Strip, ago};
 pub(crate) use tips::has_tip;
 pub(crate) use tools::Tool;
 
-use winc_agent::chat::{ApprovalKind, Backend, Decision, Event, Input};
+use alula_agent::chat::{ApprovalKind, Backend, Decision, Event, Input};
 use winc_i18n::t;
 
 use question::Reply;
@@ -104,7 +104,7 @@ pub(crate) struct Entry {
     /// 这一轮用的时间：记在一轮的最后一段回答上，下面画一行「用时 · 复制」。
     pub took: Option<std::time::Duration>,
     /// 这一轮用掉的 token，和 `took` 记在同一段上。
-    pub tokens: Option<winc_agent::chat::TurnUsage>,
+    pub tokens: Option<alula_agent::chat::TurnUsage>,
     /// 这个提问开始的那一轮的编号，见 `rewind`；途中追加的、Agent 没给编号的没有。
     pub turn: Option<String>,
     /// 从这一段起连着的几个工具块折成的一行点开了，见 `fold`。
@@ -889,7 +889,7 @@ impl ChatHit {
 pub(crate) fn approval_text(what: &ApprovalKind) -> String {
     match what {
         ApprovalKind::Permissions { permissions, .. } => {
-            use winc_agent::chat::Permission;
+            use alula_agent::chat::Permission;
             let details: Vec<String> = permissions
                 .iter()
                 .map(|permission| match permission {

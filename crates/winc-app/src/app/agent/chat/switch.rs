@@ -5,7 +5,7 @@
 //! 点只有记录的会话时另起一段续上它，对话由 Agent 从它自己的会话文件里读回来。
 
 #[cfg(test)]
-use winc_agent::chat::Backend;
+use alula_agent::chat::Backend;
 
 use super::{Restore, Session};
 use crate::app::App;

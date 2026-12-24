@@ -7,7 +7,7 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use winc_agent::chat::{Backend, SessionInfo};
+use alula_agent::chat::{Backend, SessionInfo};
 
 use super::chat::handoff::PendingCarry;
 use super::chat::lead::{AgentIntegrateTarget, Consent};
@@ -62,7 +62,7 @@ pub enum AgentEvent {
     /// 见 `agent::chat::handoff`。
     CarryRead(
         Option<WindowKey>,
-        Box<(PendingCarry, Result<Vec<winc_agent::carry::Item>, String>)>,
+        Box<(PendingCarry, Result<Vec<alula_agent::carry::Item>, String>)>,
     ),
     /// 从会话列表换 Agent 继续、存交接文件，后台做完了，见 `agent::chat::pass`。
     Passed(Box<super::chat::pass::Passed>),

@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use winc_agent::chat::{ApprovalKind, Backend, Decision};
+use alula_agent::chat::{ApprovalKind, Backend, Decision};
 use winc_i18n::t;
 
 use super::chat::remote::{Card, Op};
@@ -166,9 +166,9 @@ pub(crate) struct TaskRow {
     /// 工作树任务的仓库。
     pub repo: Option<PathBuf>,
     pub backend: Backend,
-    pub settings: Box<winc_agent::chat::Settings>,
+    pub settings: Box<alula_agent::chat::Settings>,
     /// 现在实际生效的权限有多宽；不知道时为 `None`。
-    pub access: Option<winc_agent::chat::Access>,
+    pub access: Option<alula_agent::chat::Access>,
     /// 正在读它的对话，准备换 Agent。
     pub carrying: bool,
     /// Agent 的会话编号，正要续上的也算。

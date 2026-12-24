@@ -14,11 +14,11 @@ impl App {
     pub(in crate::app) fn agent_diagnostics(
         &self,
         only: Option<&Path>,
-    ) -> Vec<winc_agent::DiagnosticFile> {
+    ) -> Vec<alula_agent::DiagnosticFile> {
         let hub = self.lsp_hub();
         let hub = hub.borrow();
         let owner = self.lsp_owner();
-        let mut files: BTreeMap<PathBuf, Vec<winc_agent::Diagnostic>> = BTreeMap::new();
+        let mut files: BTreeMap<PathBuf, Vec<alula_agent::Diagnostic>> = BTreeMap::new();
         for (key, server) in hub.servers() {
             if server.stopping || !hub.uses(key, owner) {
                 continue;
@@ -30,7 +30,7 @@ impl App {
                 if only.is_some_and(|only| only != path && !winc_editor::same_folder(only, &path)) {
                     continue;
                 }
-                let items = diagnostics.items.iter().map(|d| winc_agent::Diagnostic {
+                let items = diagnostics.items.iter().map(|d| alula_agent::Diagnostic {
                     message: d.message.clone(),
                     severity: match d.severity {
                         Some(Severity::Error) | None => 1,
@@ -47,13 +47,13 @@ impl App {
             }
         }
         (files.into_iter())
-            .map(|(path, items)| winc_agent::DiagnosticFile { path, items })
+            .map(|(path, items)| alula_agent::DiagnosticFile { path, items })
             .collect()
     }
 }
 
-fn position(p: winc_lsp::Position) -> winc_agent::Position {
-    winc_agent::Position {
+fn position(p: winc_lsp::Position) -> alula_agent::Position {
+    alula_agent::Position {
         line: u32::try_from(p.line).unwrap_or(u32::MAX),
         character: u32::try_from(p.character).unwrap_or(u32::MAX),
     }

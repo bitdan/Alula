@@ -8,7 +8,7 @@ use super::*;
 use crate::app::agent::chat::saved;
 use crate::app::agent::hub::tests::opened;
 use crate::winc::Winc;
-use winc_agent::carry::Item;
+use alula_agent::carry::Item;
 
 /// 把 Claude、Codex 的会话目录指到临时目录（测试专用的覆盖，不改环境），不碰用户真实的
 /// ~/.claude、~/.codex；释放时恢复。
@@ -23,7 +23,7 @@ impl Homes {
             claude: tempfile::tempdir().unwrap(),
             codex: tempfile::tempdir().unwrap(),
         };
-        winc_agent::carry::use_homes_for_test(
+        alula_agent::carry::use_homes_for_test(
             Some(homes.claude.path().to_path_buf()),
             Some(homes.codex.path().to_path_buf()),
         );
@@ -44,7 +44,7 @@ impl Homes {
 
 impl Drop for Homes {
     fn drop(&mut self) {
-        winc_agent::carry::use_homes_for_test(None, None);
+        alula_agent::carry::use_homes_for_test(None, None);
     }
 }
 
@@ -315,7 +315,9 @@ fn codex_from_config_counts_as_wide_as_it_reported() {
         ..Session::default()
     };
     assert_eq!(chat.access(), None);
-    chat.apply(winc_agent::chat::Event::ConfiguredAccess(Access::Workspace));
+    chat.apply(alula_agent::chat::Event::ConfiguredAccess(
+        Access::Workspace,
+    ));
     assert_eq!(chat.access(), Some(Access::Workspace));
     chat.settings.entry(Backend::Codex).or_default().mode = Some("read-only".into());
     assert_eq!(chat.access(), Some(Access::Ask));
@@ -332,11 +334,11 @@ fn the_tightened_mode_yields_to_the_user_and_stays_out_of_the_defaults() {
     app.agent.chat.entries.clear();
     app.agent.chat.after_history = Some("现在的模式".into());
     app.agent.chat.flow.restore_history = true;
-    let past = vec![winc_agent::chat::Past::User("问过了".into())];
-    app.agent_chat_event(winc_agent::chat::Event::History(past));
+    let past = vec![alula_agent::chat::Past::User("问过了".into())];
+    app.agent_chat_event(alula_agent::chat::Event::History(past));
     assert_eq!(app.agent.chat.entries.last().unwrap().text, "现在的模式");
     // Agent 自己换了模式（批准计划以后）：只记在这段会话上。
-    app.agent_chat_event(winc_agent::chat::Event::ModeChanged("default".into()));
+    app.agent_chat_event(alula_agent::chat::Event::ModeChanged("default".into()));
     assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
     assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
     // 分叉沿用收紧的模式，也不改用户平时的选择。
@@ -402,7 +404,7 @@ fn the_tightened_mode_survives_a_restart_until_the_user_changes_it() {
     app.open_agent_record(&record(&id));
     assert_eq!(app.agent.chat.mode().as_deref(), Some("acceptEdits"));
     // Agent 自己换了模式：还是只属于这段会话，也记下来。
-    app.agent_chat_event(winc_agent::chat::Event::ModeChanged("default".into()));
+    app.agent_chat_event(alula_agent::chat::Event::ModeChanged("default".into()));
     let changed = record(&id);
     assert!(changed.own_mode);
     assert_eq!(changed.settings.unwrap().mode.as_deref(), Some("default"));

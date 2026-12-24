@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use winc_remote::{Device, Options, Server};
+use alula_remote::{Device, Options, Server};
 
 use super::*;
 use crate::app::agent::phone::Offer;

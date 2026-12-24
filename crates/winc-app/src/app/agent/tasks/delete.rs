@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use winc_agent::chat::{Backend, Capability};
+use alula_agent::chat::{Backend, Capability};
 use winc_i18n::t;
 
 use super::TaskState;
@@ -220,7 +220,7 @@ impl App {
             return;
         };
         winc_editor::background::spawn_blocking(move || {
-            let result = winc_agent::sessions::delete(backend, &id, program.as_deref())
+            let result = alula_agent::sessions::delete(backend, &id, program.as_deref())
                 .map_err(|e| change_error(backend, &e));
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionDeleted(
                 backend, id, result,

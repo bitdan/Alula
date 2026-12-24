@@ -7,7 +7,7 @@ use super::{
     wording,
 };
 use crate::app::App;
-use winc_agent::chat::{Backend, Capability, Choice, FULL_AUTO, Input, SessionOptions, Settings};
+use alula_agent::chat::{Backend, Capability, Choice, FULL_AUTO, Input, SessionOptions, Settings};
 use winc_i18n::t;
 
 /// 登录 `backend` 的命令。设置里指定了程序时用它；路径里有空格时各种终端的写法不一样，只写程序名。

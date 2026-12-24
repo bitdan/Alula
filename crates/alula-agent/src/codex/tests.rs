@@ -523,7 +523,7 @@ fn unknown_server_requests_are_refused_and_errors_reported() {
 }
 
 /// 真的启动本机的 `codex app-server`，等到会话建立（不提问，不耗额度）。需要装好并登录 Codex：
-/// `cargo test -p winc-agent -- --ignored codex_starts`。
+/// `cargo test -p alula-agent -- --ignored codex_starts`。
 #[test]
 #[ignore = "需要本机的 codex"]
 fn codex_starts_and_opens_a_thread() {

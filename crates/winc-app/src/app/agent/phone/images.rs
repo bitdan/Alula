@@ -1,7 +1,7 @@
 //! 手机随消息发来的图片：存成文件，作为图片交给 Agent，和粘贴到输入框的图片（`chat::paste`）一样。
 //!
 //! 存在用户缓存目录下的 `phone`，名字由这里定。发出以后还留着：Codex 轮到这条消息时才读，Claude 也可能
-//! 再按路径打开它。留 7 天，和粘贴的图片相同；没有发出的由 `winc-remote` 马上删掉。
+//! 再按路径打开它。留 7 天，和粘贴的图片相同；没有发出的由 `alula-remote` 马上删掉。
 
 #![allow(
     clippy::disallowed_methods,
@@ -12,7 +12,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use winc_agent::chat::Input;
+use alula_agent::chat::Input;
 use winc_i18n::t;
 
 use crate::app::agent::chat::remote::Message;

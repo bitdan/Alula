@@ -1,14 +1,14 @@
-# 手机和平板 App（mobile/）的类型、代码检查和测试。测试要读 winc-remote 的约定和示例，发布工具用
+# 手机和平板 App（mobile/）的类型、代码检查和测试。测试要读 alula-remote 的约定和示例，发布工具用
 # release/common 里的签名代码，它们改了也要跑。
 name: Mobile
 
 on:
   pull_request:
     branches: [main]
-    paths: ["mobile/**", "crates/winc-remote/protocol/**", "release/common/update-signing.mjs", ".github/workflows/mobile*.yml"]
+    paths: ["mobile/**", "crates/alula-remote/protocol/**", "release/common/update-signing.mjs", ".github/workflows/mobile*.yml"]
   push:
     branches: [main]
-    paths: ["mobile/**", "crates/winc-remote/protocol/**", "release/common/update-signing.mjs", ".github/workflows/mobile*.yml"]
+    paths: ["mobile/**", "crates/alula-remote/protocol/**", "release/common/update-signing.mjs", ".github/workflows/mobile*.yml"]
   workflow_dispatch:
 
 permissions:

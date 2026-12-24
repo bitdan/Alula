@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::agent::chat::{ChatHit, handoff::MoreAction};
 use crate::app::snapshot::{blank_app, shoot_if_asked};
-use winc_agent::chat::{Approval, ApprovalKind, Backend, Decision, Event, Remember};
+use alula_agent::chat::{Approval, ApprovalKind, Backend, Decision, Event, Remember};
 use winc_config::Json;
 
 #[test]
@@ -53,7 +53,7 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
         ..Session::default()
     };
     assert!(!chat.offers_commands());
-    chat.apply(Event::Commands(vec![winc_agent::commands::SlashCommand {
+    chat.apply(Event::Commands(vec![alula_agent::commands::SlashCommand {
         name: "help".into(),
         description: String::new(),
         hint: String::new(),
@@ -139,8 +139,8 @@ fn cancel_clears_the_card_without_marking_the_turn_as_failed() {
 #[cfg(windows)]
 #[test]
 fn discard_uses_the_absolute_path_from_an_acp_diff() {
+    use alula_agent::chat::Chat;
     use std::{fs, path::Path, time::Duration};
-    use winc_agent::chat::Chat;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edited.txt");
@@ -265,8 +265,8 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
 #[cfg(windows)]
 #[test]
 fn picking_the_old_mode_again_cancels_a_pending_full_auto() {
+    use alula_agent::chat::Chat;
     use std::{fs, time::Duration};
-    use winc_agent::chat::Chat;
 
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("fake.cmd");

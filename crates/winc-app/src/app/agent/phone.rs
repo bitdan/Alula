@@ -1,6 +1,6 @@
 //! 手机远程：手机和平板查看、操作这台电脑上的 Agent 会话。
 //!
-//! 服务和约定在 `winc-remote`。整个进程只有一个服务，不跟某个窗口走：状态（[`Phone`]）在
+//! 服务和约定在 `alula-remote`。整个进程只有一个服务，不跟某个窗口走：状态（[`Phone`]）在
 //! [`super::hub::AgentHub`] 上，启动、送状态和处理请求在 `crate::winc::phone`，会话和约定之间的翻译在
 //! [`super::chat::phone`]。窗口里的设置项、「手机远程」卡片（[`panel`]）和状态栏只读 [`Phone`]，要做的事
 //! 用 [`PhoneAction`] 交给应用一层。
@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use winc_remote::{Access, Device, Failure, PairingLink, Reply, RequestKey, Server};
+use alula_remote::{Access, Device, Failure, PairingLink, Reply, RequestKey, Server};
 
 use address::NoAddress;
 

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use winc_agent::chat::{Backend, FULL_AUTO, Settings};
+use alula_agent::chat::{Backend, FULL_AUTO, Settings};
 use winc_i18n::t;
 
 use super::rewind::Before;

@@ -58,6 +58,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "alula-agent"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "tungstenite",
+ "winc-backend",
+ "winc-config",
+ "winc-core",
+ "winc-version",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "alula-remote"
+version = "0.0.0"
+dependencies = [
+ "data-encoding",
+ "getrandom 0.4.3",
+ "mio",
+ "snow",
+ "subtle",
+ "tungstenite",
+ "winc-config",
+ "zeroize",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3642,22 +3669,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "winc-agent"
-version = "0.0.0"
-dependencies = [
- "libc",
- "tungstenite",
- "winc-backend",
- "winc-config",
- "winc-core",
- "winc-version",
- "windows-sys 0.59.0",
-]
-
-[[package]]
 name = "winc-app"
 version = "0.0.0"
 dependencies = [
+ "alula-agent",
+ "alula-remote",
  "arboard",
  "block2 0.6.2",
  "cpui-icons",
@@ -3680,7 +3696,6 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
- "winc-agent",
  "winc-backend",
  "winc-config",
  "winc-core",
@@ -3692,7 +3707,6 @@ dependencies = [
  "winc-lsp",
  "winc-preview",
  "winc-pty",
- "winc-remote",
  "winc-search",
  "winc-syntax",
  "winc-theme",
@@ -3848,20 +3862,6 @@ dependencies = [
  "winc-emoji",
  "winc-version",
  "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "winc-remote"
-version = "0.0.0"
-dependencies = [
- "data-encoding",
- "getrandom 0.4.3",
- "mio",
- "snow",
- "subtle",
- "tungstenite",
- "winc-config",
- "zeroize",
 ]
 
 [[package]]

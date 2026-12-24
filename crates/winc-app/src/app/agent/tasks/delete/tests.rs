@@ -9,7 +9,7 @@ use crate::app::agent::tasks::{Line, TaskInfo};
 use crate::app::input::context_menu::MenuCommand;
 use crate::app::snapshot::shoot_if_asked;
 use crate::winc::{Winc, WindowKey};
-use winc_agent::chat::Event;
+use alula_agent::chat::Event;
 
 fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {
     let dir = tempfile::tempdir().unwrap();

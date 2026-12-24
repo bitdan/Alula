@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use winc_agent::chat::{Backend, Capability, Decision, Input, Settings};
+use alula_agent::chat::{Backend, Capability, Decision, Input, Settings};
 use winc_config::Json;
 use winc_i18n::t;
 
@@ -454,7 +454,7 @@ impl Session {
         launcher: &Launcher,
     ) -> Result<Done, Refused> {
         if self.dynamic_options() {
-            let has = |choices: &[winc_agent::chat::Choice], value: &Option<String>| {
+            let has = |choices: &[alula_agent::chat::Choice], value: &Option<String>| {
                 (value.as_ref()).is_none_or(|value| choices.iter().any(|c| c.value == *value))
             };
             let chat = self.chat.as_ref().ok_or(Refused::Unavailable)?;

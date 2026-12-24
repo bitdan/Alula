@@ -8,8 +8,8 @@
 //! 模型和思考强度在同一个菜单里：上面列模型，分隔线下一行「思考强度 高 ›」，点它在旁边弹出
 //! 强度的二级菜单。
 
+use alula_agent::chat::{Backend, Capability, ModelInfo, Settings};
 use cpui_render::Rect;
-use winc_agent::chat::{Backend, Capability, ModelInfo, Settings};
 use winc_i18n::t;
 
 use super::{ChatHit, Session, wording};
@@ -415,7 +415,7 @@ impl App {
                     && !item.disabled
                 {
                     let codex = Backend::Codex;
-                    if winc_agent::launch::resolve(
+                    if alula_agent::launch::resolve(
                         codex.program(),
                         self.agent_program(codex).as_deref(),
                     )

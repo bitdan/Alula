@@ -3,7 +3,7 @@
 //!
 //! 还有续上历史会话时把已有的消息放回对话里，样子和正在对话时一样。
 
-use winc_agent::chat::{Past, PlanStep, StepStatus};
+use alula_agent::chat::{Past, PlanStep, StepStatus};
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
@@ -170,7 +170,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use winc_agent::chat::{FileChange, ToolAction, ToolOutcome};
+    use alula_agent::chat::{FileChange, ToolAction, ToolOutcome};
 
     use super::*;
 
@@ -206,7 +206,7 @@ mod tests {
     fn a_resumed_conversation_folds_its_commands_like_a_live_one() {
         let mut app = crate::app::snapshot::blank_app(false);
         app.agent.chat.saved_loaded = true;
-        app.agent.chat.backend = winc_agent::chat::Backend::Codex;
+        app.agent.chat.backend = alula_agent::chat::Backend::Codex;
         let command = |command: &str, exit: i64, output: &str| Past::Tool {
             action: ToolAction::Command(command.into()),
             outcome: ToolOutcome {

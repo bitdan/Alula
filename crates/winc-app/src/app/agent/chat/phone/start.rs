@@ -4,10 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-use winc_agent::carry::Carried;
-use winc_agent::chat::{Access, Backend, Capability, ModelInfo};
+use alula_agent::carry::Carried;
+use alula_agent::chat::{Access, Backend, Capability, ModelInfo};
+use alula_remote as remote;
 use winc_i18n::t;
-use winc_remote as remote;
 
 use super::super::flow::Submission;
 use super::super::options::{MenuKind, effort_label};
@@ -157,7 +157,7 @@ impl Session {
             let effort = self.phone_effort().map(|id| effort_label(&id));
             return (self.model_label(), effort.unwrap_or_default());
         }
-        let name = |kind, choices: &[winc_agent::chat::Choice], value: &Option<String>| {
+        let name = |kind, choices: &[alula_agent::chat::Choice], value: &Option<String>| {
             let value = value.as_ref()?;
             let choice = choices.iter().find(|choice| choice.value == *value);
             Some(choice.map_or_else(|| value.clone(), |choice| acp::choice_text(kind, choice).0))
@@ -248,7 +248,7 @@ impl Session {
             .find(|b| b.key() == to)
             .ok_or(None)?;
         let from = self.known_session().ok_or(None)?;
-        let carried = winc_agent::carry::carry(self.backend, from, &self.dir, to).map_err(Some)?;
+        let carried = alula_agent::carry::carry(self.backend, from, &self.dir, to).map_err(Some)?;
         Ok(self.carried_as(to, &carried, self.access()))
     }
 

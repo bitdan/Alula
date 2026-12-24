@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use winc_agent::chat::{Backend, Settings};
+use alula_agent::chat::{Backend, Settings};
 use winc_config::Json;
 
 use super::Session;

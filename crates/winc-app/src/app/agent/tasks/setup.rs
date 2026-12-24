@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use winc_agent::chat::{Event, ToolAction, ToolOutcome};
+use alula_agent::chat::{Event, ToolAction, ToolOutcome};
 use winc_config::RunConfig;
 use winc_editor::format::Cancel;
 use winc_editor::shell::{BackgroundExit, Shell};

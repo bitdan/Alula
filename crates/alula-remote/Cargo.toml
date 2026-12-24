@@ -1,5 +1,5 @@
 [package]
-name = "winc-remote"
+name = "alula-remote"
 description = "远程控制：手机和平板查看 Agent 会话、答审批、继续提问。无 GUI 依赖。"
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ homepage.workspace = true
 [dependencies]
 # JSON 用 winc-config 自带的最小实现，不引入 serde。
 winc-config.workspace = true
-# 同步的 WebSocket：每个连接一个线程，与 winc-agent 相同。
+# 同步的 WebSocket：每个连接一个线程，与 alula-agent 相同。
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 # 等「socket 能读写」或「别的线程叫醒」，不是异步运行时。标准库做不到同时等这两件事，
 # 只能隔几十毫秒醒一次；Windows 上写超时以后连接也不能再用。本来就在依赖树里（notify）。

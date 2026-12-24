@@ -1,5 +1,5 @@
 [package]
-name = "winc-agent"
+name = "alula-agent"
 description = "Agent 接入：Claude Code 的 IDE 协议（锁文件、本地 WebSocket 上的 MCP）。无 GUI 依赖。"
 edition.workspace = true
 rust-version.workspace = true

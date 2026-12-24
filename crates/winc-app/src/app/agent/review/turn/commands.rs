@@ -10,7 +10,7 @@
 use std::sync::{Arc, mpsc};
 use std::time::{Instant, SystemTime};
 
-use winc_agent::chat::Event;
+use alula_agent::chat::Event;
 use winc_editor::folder_state::{Changed, FileState, FolderState};
 use winc_editor::git::Git;
 use winc_editor::writes::{Watch, same_file};

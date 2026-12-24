@@ -1,6 +1,6 @@
 # Alula 远程协议 v1
 
-手机、平板（App）和电脑上的 Alula 之间的通信约定。电脑端是 `winc-remote`，App 在
+手机、平板（App）和电脑上的 Alula 之间的通信约定。电脑端是 `alula-remote`，App 在
 [`mobile/`](../../../mobile/README.md)。
 
 `examples/` 是示例消息，每条写着名字、由谁发出（`app` 或 `computer`）和内容，两边的测试都要用。

@@ -1,6 +1,6 @@
 //! Agent 接入的界面一侧：在内置终端里运行的 Claude Code 通过 IDE 协议连上本窗口。
 //!
-//! 协议和网络在 `winc-agent` 里；这里只做界面要做的事：
+//! 协议和网络在 `alula-agent` 里；这里只做界面要做的事：
 //!
 //! - 按设置 `agent.enabled` 启动或停止本窗口的服务（[`App::sync_agent`]），把端口注入新开的终端
 //!   （[`terminal_env`]），`claude` 启动时就连上来；
@@ -28,7 +28,7 @@ pub(crate) use mount::{AgentFocus, AgentHover, AgentNotice};
 
 use std::path::{Path, PathBuf};
 
-use winc_agent::{Call, EditorTab, Options, Reply, Request, RequestKey, Selection, Server};
+use alula_agent::{Call, EditorTab, Options, Reply, Request, RequestKey, Selection, Server};
 use winc_editor::DocumentId;
 use winc_editor::diff_view::{DiffSide, DiffView};
 use winc_i18n::t;
@@ -513,10 +513,10 @@ impl App {
 }
 
 /// 字符位置 `at` 的行和列（列按 UTF-16 计，与 LSP 和 VS Code 一致）。
-fn position(rope: &ropey::Rope, at: usize) -> winc_agent::Position {
+fn position(rope: &ropey::Rope, at: usize) -> alula_agent::Position {
     let line = rope.char_to_line(at);
     let column = rope.char_to_utf16_cu(at) - rope.char_to_utf16_cu(rope.line_to_char(line));
-    winc_agent::Position {
+    alula_agent::Position {
         line: u32::try_from(line).unwrap_or(u32::MAX),
         character: u32::try_from(column).unwrap_or(u32::MAX),
     }

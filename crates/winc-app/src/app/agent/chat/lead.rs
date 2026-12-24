@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use winc_agent::chat::{Approval, ApprovalKind, Backend, Decision, Input, LeadNote, Remember};
+use alula_agent::chat::{Approval, ApprovalKind, Backend, Decision, Input, LeadNote, Remember};
 use winc_config::Json;
 use winc_i18n::t;
 

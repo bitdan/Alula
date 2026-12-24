@@ -128,11 +128,11 @@ cargo test --workspace --no-fail-fast
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-内部 crate 沿用 `winc-*` 的名字，便于合并上游。Alula 自己的部分主要在：
+来自上游的 crate 沿用 `winc-*` 的名字，便于合并上游；`alula-*` 是 Alula 自己的。Alula 自己的部分主要在：
 
 | 位置 | 内容 |
 | --- | --- |
-| `crates/winc-agent` | 与 Claude Code、Codex、Antigravity 通信，会话转换 |
+| `crates/alula-agent` | 与 Claude Code、Codex、Antigravity 通信，会话转换 |
 | `crates/winc-app/src/app/agent` | 聊天面板、会话视图、工作树任务 |
 | `mobile` | 安卓手机和 iPad 上的 App，见 [mobile/README.md](mobile/README.md) |
 | `crates/winc-version/src/product.rs` | 产品名、命令名和各链接 |

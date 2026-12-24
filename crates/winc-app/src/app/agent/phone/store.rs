@@ -1,4 +1,4 @@
-//! 手机远程的私钥和设备列表存在哪里（[`winc_remote::Storage`]）。
+//! 手机远程的私钥和设备列表存在哪里（[`alula_remote::Storage`]）。
 //!
 //! - Windows：用 DPAPI 加密后写进状态文件旁边单独的文件（`%LOCALAPPDATA%`，不随账户漫游）。便携版在
 //!   便携数据目录里，拿到别的电脑上解不开，由用户决定重置。
@@ -18,7 +18,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use winc_remote::{Storage, Zeroizing};
+use alula_remote::{Storage, Zeroizing};
 
 use super::images;
 

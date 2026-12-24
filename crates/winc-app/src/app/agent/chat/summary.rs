@@ -2,7 +2,7 @@
 //!
 //! 摘要由能保证不改文件的 Agent 写：原来的 Agent 能保证就由它写；Antigravity 拦不住写文件，额度
 //! 用完了的也写不了，这时由要换到的 Agent 写。写的时候不续上原会话，而是另开一个只读、不留记录的
-//! 会话（见 `winc_agent::oneshot::ask_read_only`），把对话的内容给它看，所以原会话里什么都不会
+//! 会话（见 `alula_agent::oneshot::ask_read_only`），把对话的内容给它看，所以原会话里什么都不会
 //! 多出来。
 //!
 //! 写好以后原会话停放起来，内容和进程都不动。摘要放在新会话的输入框上，随第一个问题发出；点标签
@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use winc_agent::chat::{Backend, Settings};
+use alula_agent::chat::{Backend, Settings};
 use winc_i18n::t;
 
 use super::handoff::{PendingCarry, carry_read_error};
@@ -139,10 +139,10 @@ impl App {
             let cancelled = || watch.strong_count() == 0;
             let written = (|| {
                 let items = if from == Backend::Antigravity {
-                    winc_agent::sessions::conversation(&id, &cwd, program.as_deref())
+                    alula_agent::sessions::conversation(&id, &cwd, program.as_deref())
                         .map_err(|e| carry_read_error(&e))
                 } else {
-                    winc_agent::carry::read(from, &id, &cwd)
+                    alula_agent::carry::read(from, &id, &cwd)
                 }
                 .map_err(Some)?;
                 request_summary(items, from, &writers, cancelled)
@@ -241,12 +241,12 @@ pub(crate) struct Written {
 
 /// 请 `writers` 总结 `items`（和 `from` 的对话），要放在后台线程上。
 pub(super) fn request_summary(
-    items: Vec<winc_agent::carry::Item>,
+    items: Vec<alula_agent::carry::Item>,
     from: Backend,
     writers: &[(Backend, OneShot)],
     cancelled: impl Fn() -> bool,
 ) -> Result<Written, Option<String>> {
-    let prompt = winc_agent::carry::summary_request(items, from)
+    let prompt = alula_agent::carry::summary_request(items, from)
         .ok_or_else(|| Some(t!("agent-chat-carry-empty").to_owned()))?;
     write_summary(writers, |agent| {
         agent.ask_read_only(prompt.clone(), TIMEOUT, &cancelled)

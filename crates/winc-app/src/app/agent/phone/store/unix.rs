@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use winc_remote::Zeroizing;
+use alula_remote::Zeroizing;
 
 fn file(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.bin"))

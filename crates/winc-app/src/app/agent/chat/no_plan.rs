@@ -1,9 +1,9 @@
-//! Codex 说它没有「规划」时（见 `winc_agent` 的 `codex::modes`）：各处的权限菜单不再列出它。
+//! Codex 说它没有「规划」时（见 `alula_agent` 的 `codex::modes`）：各处的权限菜单不再列出它。
 //!
 //! 正选着它的会话改用「只读」：两者发给 Codex 的审批策略和沙箱完全一样，只少了规划的协作方式，
 //! 不会放宽。只改这段会话，用户平时选的不动，换了支持的 Codex 又能用。
 
-use winc_agent::chat::Backend;
+use alula_agent::chat::Backend;
 use winc_i18n::t;
 
 use super::Session;
@@ -51,7 +51,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use winc_agent::chat::{Access, Event, Settings};
+    use alula_agent::chat::{Access, Event, Settings};
 
     use super::super::saved::{self, Saved};
     use super::*;

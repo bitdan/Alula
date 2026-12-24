@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use winc_agent::chat::{ApprovalKind, Chat, Event, Past};
+use alula_agent::chat::{ApprovalKind, Chat, Event, Past};
 
 use super::super::{Attachment, EntryKind, saved};
 use super::*;
@@ -488,10 +488,10 @@ fn held_messages_are_released_one_at_a_time_in_order() {
         assert_eq!(stage.op(Op::SendNext), Ok(Done::Sent));
         assert_eq!(stage.op(Op::SendNext), Err(Refused::Busy), "点了两下");
         stage.look(|s| {
-            s.approvals.push_back(winc_agent::chat::Approval {
+            s.approvals.push_back(alula_agent::chat::Approval {
                 id: Json::Number(1.0),
                 what: ApprovalKind::Plan,
-                remember: winc_agent::chat::Remember::No,
+                remember: alula_agent::chat::Remember::No,
                 decisions: vec![Decision::Allow],
             });
         });

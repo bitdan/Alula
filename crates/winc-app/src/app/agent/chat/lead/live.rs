@@ -2,8 +2,8 @@
 
 use super::super::Effect;
 use super::*;
+use alula_agent::chat::{Event, Settings};
 use std::time::{Duration, Instant};
-use winc_agent::chat::{Event, Settings};
 
 /// 一次验收的进程、计数和共同截止时间。
 struct Run {

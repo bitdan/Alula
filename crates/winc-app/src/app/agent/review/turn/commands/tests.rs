@@ -4,7 +4,7 @@ use std::fs;
 use std::process::Command;
 use std::time::Duration;
 
-use winc_agent::chat::FileChange;
+use alula_agent::chat::FileChange;
 
 use super::*;
 use crate::app::agent::AgentEvent;
@@ -422,9 +422,9 @@ fn renames_pair_by_content() {
 }
 
 /// 真实的 Agent 用命令改文件，走完整的界面代码，设了 `WINC_SNAPSHOT_DIR` 时留截图。
-fn live(backend: winc_agent::chat::Backend) {
+fn live(backend: alula_agent::chat::Backend) {
     use crate::app::agent::chat::{Strip, use_file_for_test};
-    use winc_agent::chat::Decision;
+    use alula_agent::chat::Decision;
 
     let dir = repo();
     let at = dir.path();
@@ -486,17 +486,17 @@ fn live(backend: winc_agent::chat::Backend) {
 #[test]
 #[ignore = "需要本机已登录的 claude，会用少量额度"]
 fn real_claude_commands_are_found() {
-    live(winc_agent::chat::Backend::Claude);
+    live(alula_agent::chat::Backend::Claude);
 }
 
 #[test]
 #[ignore = "需要本机已登录的 codex，会用少量额度"]
 fn real_codex_commands_are_found() {
-    live(winc_agent::chat::Backend::Codex);
+    live(alula_agent::chat::Backend::Codex);
 }
 
 #[test]
 #[ignore = "需要本机已登录的 agy，会用少量额度"]
 fn real_antigravity_commands_are_found() {
-    live(winc_agent::chat::Backend::Antigravity);
+    live(alula_agent::chat::Backend::Antigravity);
 }

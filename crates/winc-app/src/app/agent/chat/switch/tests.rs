@@ -259,7 +259,7 @@ fn searching_finds_sessions_of_every_project_and_agent() {
 
 #[test]
 fn cli_lists_what_the_agent_kept_itself_without_repeating() {
-    use winc_agent::chat::SessionInfo;
+    use alula_agent::chat::SessionInfo;
     let state = tempfile::tempdir().unwrap();
     use_file_for_test(Some(state.path().join("agent-chat.json")));
     let dir = tempfile::tempdir().unwrap();

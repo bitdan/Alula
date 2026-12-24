@@ -17,7 +17,7 @@ use std::sync::mpsc;
 
 use crate::app::agent::AgentEvent;
 use crate::app::terminal::run::AgentSetup;
-use winc_agent::chat::Chat;
+use alula_agent::chat::Chat;
 use winc_editor::format::Cancel;
 use winc_i18n::t;
 
@@ -306,7 +306,7 @@ impl Session {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     let lost = t!("agent-task-lost").to_owned();
                     if prep.made {
-                        Step::Done(winc_agent::chat::ToolOutcome {
+                        Step::Done(alula_agent::chat::ToolOutcome {
                             exit: None,
                             status: "failed".into(),
                             output: lost,
@@ -330,7 +330,7 @@ impl Session {
         program: Option<PathBuf>,
         resume: Option<&str>,
     ) -> Result<(), String> {
-        use winc_agent::chat::Capability;
+        use alula_agent::chat::Capability;
 
         let wake = self.commands_watch.share(wake);
         let backend = self.backend;
@@ -435,7 +435,7 @@ impl App {
         &mut self,
         prompt: &str,
         shown: String,
-        input: Vec<winc_agent::chat::Input>,
+        input: Vec<alula_agent::chat::Input>,
     ) -> bool {
         let Some(proxy) = self.link.proxy.clone() else {
             return false;
@@ -631,7 +631,7 @@ mod tests {
     }
 
     fn setup_done(exit: Option<i64>, status: &str) -> Step {
-        Step::Done(winc_agent::chat::ToolOutcome {
+        Step::Done(alula_agent::chat::ToolOutcome {
             exit,
             status: status.into(),
             output: String::new(),

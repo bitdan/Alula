@@ -2,7 +2,7 @@ import { MessageJoiner, splitMessage } from '../../src/protocol/framing';
 import { keyPairFrom, respond, type KeyPair, type Transport } from '../../src/protocol/noise';
 import { toBase64Url } from '../../src/protocol/bytes';
 
-/** Stands in for Alula on the desktop, written from crates/winc-remote/protocol/README.md. For tests and for trying the app. */
+/** Stands in for Alula on the desktop, written from crates/alula-remote/protocol/README.md. For tests and for trying the app. */
 
 export type FakeEntry = {
   id: string;

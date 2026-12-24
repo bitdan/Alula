@@ -8,7 +8,7 @@ use winc_i18n::t;
 use winc_layout::{AgentSetting, Setting};
 use winit::keyboard::{Key, NamedKey};
 
-use winc_remote::Access;
+use alula_remote::Access;
 
 use super::address::NoAddress;
 use super::{Pairing, PhoneAction, Problem, Status};

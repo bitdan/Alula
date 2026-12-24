@@ -1,8 +1,8 @@
 //! 用每轮独立的记录去重，不能从会话累计的改动反推本轮。
 
 use super::{Progress, Session, Worker, saved};
+use alula_agent::chat::{Backend, Event, Input};
 use std::time::Instant;
-use winc_agent::chat::{Backend, Event, Input};
 use winc_i18n::t;
 
 /// 从投递到结束的一轮，取走后不再重复报告。
@@ -340,10 +340,16 @@ impl Session {
                 self.end_worker(&outcome);
             }
             Event::InputRejected { .. }
-                if self.chat.as_ref().is_some_and(winc_agent::chat::Chat::busy) => {}
+                if self
+                    .chat
+                    .as_ref()
+                    .is_some_and(alula_agent::chat::Chat::busy) => {}
             Event::Error(e)
                 if !self.flow.opening
-                    && !self.chat.as_ref().is_some_and(winc_agent::chat::Chat::busy) =>
+                    && !self
+                        .chat
+                        .as_ref()
+                        .is_some_and(alula_agent::chat::Chat::busy) =>
             {
                 self.flow.in_turn = false;
                 self.end_worker(&format!("failed: {e}"));

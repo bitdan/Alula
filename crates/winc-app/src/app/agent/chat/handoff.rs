@@ -1,7 +1,7 @@
 //! 顶栏「⋯」菜单：指挥、改名、导出、审查、压缩、收藏、删除，以及「换 Agent 继续」——把当前会话写成另一个 Agent 自己的
-//! 新会话（见 `winc_agent::carry`），切过去续上它，历史原样带过去。
+//! 新会话（见 `alula_agent::carry`），切过去续上它，历史原样带过去。
 
-use winc_agent::chat::{Access, Backend, Capability, carried_mode};
+use alula_agent::chat::{Access, Backend, Capability, carried_mode};
 use winc_i18n::t;
 
 use super::options::{MenuItem, mode_label};
@@ -346,7 +346,7 @@ impl App {
         }
         // 输入框里的草稿和附件留着。
         let text = t!("agent-chat-review-prompt").to_owned();
-        let input = vec![winc_agent::chat::Input::Text(text.clone())];
+        let input = vec![alula_agent::chat::Input::Text(text.clone())];
         self.agent.chat.flow.question(text, input);
         self.agent.view.follow = true;
         self.flush_agent_queue();
@@ -369,7 +369,7 @@ impl App {
         let pending = PendingCarry::new(chat, &cwd, &id, to);
         if from.supports(Capability::CarryTarget) {
             // Claude、Codex 直接读本地文件，照旧在界面线程上做。
-            match winc_agent::carry::carry(from, &id, &cwd, to) {
+            match alula_agent::carry::carry(from, &id, &cwd, to) {
                 Ok(carried) => self.finish_carry(pending, from, Ok(carried)),
                 Err(error) => self.flash(t!("agent-chat-carry-failed", error = error)),
             }
@@ -386,7 +386,7 @@ impl App {
         );
         self.request_redraw();
         winc_editor::background::spawn_blocking(move || {
-            let read = winc_agent::sessions::conversation(&id, &cwd, program.as_deref())
+            let read = alula_agent::sessions::conversation(&id, &cwd, program.as_deref())
                 .map_err(|e| carry_read_error(&e));
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::CarryRead(
                 window,
@@ -401,12 +401,12 @@ impl App {
         &mut self,
         from: Option<crate::winc::WindowKey>,
         pending: PendingCarry,
-        read: Result<Vec<winc_agent::carry::Item>, String>,
+        read: Result<Vec<alula_agent::carry::Item>, String>,
     ) {
         let result = match self.take_carry(from, &pending) {
             Some(reason) => Err(reason.to_owned()),
             None => read.and_then(|items| {
-                winc_agent::carry::write_items(&items, &pending.cwd, pending.to)
+                alula_agent::carry::write_items(&items, &pending.cwd, pending.to)
                     .map_err(|e| carry_write_error(&e))
             }),
         };
@@ -448,7 +448,7 @@ impl App {
         &mut self,
         pending: PendingCarry,
         from: Backend,
-        carried: Result<winc_agent::carry::Carried, String>,
+        carried: Result<alula_agent::carry::Carried, String>,
     ) {
         let carried = match carried {
             Ok(carried) => carried,
@@ -472,7 +472,7 @@ impl App {
         to: Backend,
         before: Option<Access>,
         title: Option<String>,
-        carried: winc_agent::carry::Carried,
+        carried: alula_agent::carry::Carried,
     ) {
         self.new_agent_chat();
         let mode_note = self.agent.chat.limit_mode(before);
@@ -545,7 +545,7 @@ pub(super) fn carry_read_error(error: &std::io::Error) -> String {
             t!("agent-oneshot-timeout", agent = Backend::Antigravity.name())
         }
         std::io::ErrorKind::Unsupported => t!("agent-acp-incompatible").to_owned(),
-        _ if error.to_string() == winc_agent::sessions::EMPTY => {
+        _ if error.to_string() == alula_agent::sessions::EMPTY => {
             t!("agent-chat-carry-empty").to_owned()
         }
         _ => error.to_string(),
@@ -554,7 +554,7 @@ pub(super) fn carry_read_error(error: &std::io::Error) -> String {
 
 /// 写新会话文件失败时要提示的话。
 pub(super) fn carry_write_error(error: &str) -> String {
-    if error == winc_agent::sessions::EMPTY {
+    if error == alula_agent::sessions::EMPTY {
         t!("agent-chat-carry-empty").to_owned()
     } else {
         error.to_owned()

@@ -1,8 +1,8 @@
 //! 输入框上方的状态条（计划、子代理、改动各一个按钮，右边是看本轮改动的按钮）和展开后的计划、
 //! 子代理列表；改动列表还是 `draw_changes` 画的那张卡片。
 
+use alula_agent::chat::StepStatus;
 use cpui_render::{Font, Frame, Rect};
-use winc_agent::chat::StepStatus;
 use winc_i18n::t;
 
 use super::{PAD, ellipsize, hover_fill};

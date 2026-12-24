@@ -16,7 +16,7 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 别的都会得到一段普通回答。`;
 
 const CARDS: Record<string, Omit<FakeCard, 'id'>> = {
-  命令: { kind: 'command', command: 'cargo test -p winc-remote -- --nocapture', folder: 'F:/project/Winc', reason: '跑一遍连接层的测试', decisions: ['allow', 'allow_remember', 'deny'], remember: 'always' },
+  命令: { kind: 'command', command: 'cargo test -p alula-remote -- --nocapture', folder: 'F:/project/Winc', reason: '跑一遍连接层的测试', decisions: ['allow', 'allow_remember', 'deny'], remember: 'always' },
   文件: {
     kind: 'files',
     reason: '修正重连间隔',

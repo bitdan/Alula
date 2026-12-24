@@ -4,7 +4,7 @@
 //! 靠的是 Agent 给每一轮的编号，记在开始这一轮的提问上（[`super::Entry`] 的 `turn`）。途中追加的
 //! 提问、没有编号的老记录都没有入口。回退只去掉对话，改过的文件一律不动，所以先确认。
 
-use winc_agent::chat::Capability;
+use alula_agent::chat::Capability;
 use winc_i18n::t;
 
 use super::records::SessionCommand;

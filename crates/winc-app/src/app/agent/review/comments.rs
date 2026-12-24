@@ -6,8 +6,8 @@
 
 use std::path::PathBuf;
 
+use alula_agent::chat::Input;
 use cpui_render::Rect;
-use winc_agent::chat::Input;
 use winc_editor::DocumentId;
 use winc_editor::diff_view::{DiffView, LEFT, RIGHT};
 use winc_i18n::t;

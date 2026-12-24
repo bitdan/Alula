@@ -2,8 +2,8 @@
 //!
 //! 图标集里没有它们，按各家标志的样子自己画，小到 12 像素也能分清。
 
+use alula_agent::chat::Backend;
 use cpui_render::{ColorStop, FillRule, GradientShape, Path};
-use winc_agent::chat::Backend;
 
 use super::*;
 

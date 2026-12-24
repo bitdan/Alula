@@ -1,4 +1,4 @@
-//! 会话在手机上的样子，和手机上的操作对应成什么（约定见 `winc-remote` 的 `protocol/README.md`）。
+//! 会话在手机上的样子，和手机上的操作对应成什么（约定见 `alula-remote` 的 `protocol/README.md`）。
 //!
 //! 这里只在会话和约定之间翻译，不碰服务和窗口；服务由 `crate::winc::phone` 管。
 
@@ -7,12 +7,12 @@ pub(crate) mod start;
 use std::borrow::Cow;
 use std::time::Instant;
 
-use winc_agent::chat::{
+use alula_agent::chat::{
     Access, ApprovalKind, Backend, Capability, Decision, Permission, Remember, Settings,
 };
+use alula_remote as remote;
+use alula_remote::{Code, Failure};
 use winc_i18n::t;
-use winc_remote as remote;
-use winc_remote::{Code, Failure};
 
 use super::options::{MenuKind, mode_text};
 use super::question::Reply;

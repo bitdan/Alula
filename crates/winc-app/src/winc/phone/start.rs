@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use alula_remote::{Code, Failure, Reply, Start};
 use winc_i18n::t;
-use winc_remote::{Code, Failure, Reply, Start};
 
 use super::{Winc, forbidden};
 use crate::app::agent::chat::phone::start::{projects, start_options, started};
@@ -24,9 +24,9 @@ impl Winc {
     /// 新建对话时能选什么。
     pub(super) fn phone_start_options(&self) -> Reply {
         let app = self.windows.first().map(|slot| &slot.app);
-        let missing = |backend: winc_agent::chat::Backend| {
+        let missing = |backend: alula_agent::chat::Backend| {
             let custom = app.and_then(|app| app.agent_program(backend));
-            winc_agent::launch::resolve(backend.program(), custom.as_deref()).is_err()
+            alula_agent::launch::resolve(backend.program(), custom.as_deref()).is_err()
         };
         Reply::StartOptions(start_options(self.phone_folders(), missing))
     }
