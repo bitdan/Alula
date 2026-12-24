@@ -2,6 +2,7 @@ package io.github.bitdan.alula.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -9,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 
 /** The colors of Alula, the same as in the app before this one. */
 @Immutable
@@ -74,6 +76,11 @@ private val Dark = Palette(
     ok = Color(0xff7ecb91),
 )
 
+/** Material spreads its letters, which neither Chinese nor long texts need. */
+private val Letters = Typography().run {
+    copy(bodyLarge = bodyLarge.copy(letterSpacing = 0.sp), bodyMedium = bodyMedium.copy(letterSpacing = 0.sp), labelLarge = labelLarge.copy(letterSpacing = 0.sp))
+}
+
 private val LocalPalette = staticCompositionLocalOf { Light }
 
 val palette: Palette
@@ -96,5 +103,5 @@ fun AlulaTheme(content: @Composable () -> Unit) {
         outline = colors.border,
         error = colors.danger,
     )
-    CompositionLocalProvider(LocalPalette provides colors) { MaterialTheme(scheme, content = content) }
+    CompositionLocalProvider(LocalPalette provides colors) { MaterialTheme(scheme, typography = Letters, content = content) }
 }

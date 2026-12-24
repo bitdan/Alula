@@ -105,7 +105,8 @@ fun MainButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = 
 
 @Composable
 fun SideButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick, modifier, enabled, border = BorderStroke(1.dp, palette.border), contentPadding = Padding) { Text(label) }
+    val colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.text, disabledContentColor = palette.muted)
+    OutlinedButton(onClick, modifier, enabled, colors = colors, border = BorderStroke(1.dp, palette.border), contentPadding = Padding) { Text(label) }
 }
 
 @Composable
