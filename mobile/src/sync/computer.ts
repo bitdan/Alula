@@ -3,10 +3,11 @@ import { ConnectionLostError, Link, type LinkStatus, type Reply } from '../conne
 import { decodeEntries, decodeEntry, decodeFolders, decodeModelOptions, decodeStartOptions } from '../protocol/decode';
 import { MessageTooLongError } from '../protocol/framing';
 import type { KeyPair } from '../protocol/noise';
-import type { Access, CardAnswer, ComputerMessage, Entry, ErrorCode, Folders, Hello, ModelOptions, NewChat, Session, StartOptions } from '../protocol/types';
+import type { Access, CardAnswer, ComputerMessage, Entry, ErrorCode, Folders, Hello, ImageLimits, ModelOptions, NewChat, Session, StartOptions } from '../protocol/types';
 import type { Vault } from '../storage/vault';
 import { applyOlder, applyOpened, applyUpdate, trimConversation, type Conversation } from './conversation';
-import { afterReconnect, changeMessage, withoutConfirmed, type OutgoingMessage } from './outbox';
+import { ImageStore, uploadImage, type LocalImage, type PreparedImage } from './images';
+import { afterReconnect, changeMessage, needsUpload, nextToSend, withoutConfirmed, type OutgoingMessage } from './outbox';
 
 /** `key` stays the same when the computer restarts and gives the session a new `id`. */
 export type LocalSession = Session & {
@@ -23,9 +24,9 @@ export type ConversationView = {
 };
 
 /** What was typed but not sent. Quotes are kept apart from the text, so adding one never moves the cursor. */
-export type Draft = { text: string; quotes: readonly string[] };
+export type Draft = { text: string; quotes: readonly string[]; images: readonly LocalImage[] };
 
-const EMPTY_DRAFT: Draft = { text: '', quotes: [] };
+const EMPTY_DRAFT: Draft = { text: '', quotes: [], images: [] };
 
 export type ComputerState = {
   status: LinkStatus;
@@ -33,9 +34,13 @@ export type ComputerState = {
   access: Access;
   /** Someone is using Alula on the computer, so this device need not call for attention. */
   isPresent: boolean;
+  /** Null when the computer is too old to take images. */
+  imageLimits: ImageLimits | null;
   sessions: readonly LocalSession[];
   conversations: ReadonlyMap<string, ConversationView>;
   outbox: readonly OutgoingMessage[];
+  /** The message whose images are on their way, and how far they are, from 0 to 1. */
+  upload: { message: string; progress: number } | null;
   /** Cards with an answer on its way, and answered ones the computer has not taken away yet. */
   answeredCards: ReadonlySet<string>;
 };
@@ -77,6 +82,8 @@ const SAVE_DELAY_MS = 1500;
 const ACTION_RESENT_WITHIN_MS = 30000;
 /** A new session may be listed a moment after the answer that names it. */
 const LISTED_WITHIN_MS = 5000;
+/** The computer keeps images for a while only. Sending them again must end some time. */
+const MAX_IMAGE_LOSSES = 3;
 
 const ADDED_LATER = { project: null, model: null, effort: '', carry: [] } satisfies Partial<LocalSession>;
 
@@ -93,16 +100,24 @@ export class Computer {
   private actions = new Map<string, PendingAction>();
   private saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private isFlushing = false;
+  private readonly images: ImageStore;
+  /** How often the computer had lost the images of a message by the time it was sent. */
+  private lostImages = new Map<string, number>();
+  /** Images being stored, not in a draft yet. */
+  private incomingImages = new Set<string>();
 
   constructor(private readonly options: ComputerOptions) {
+    this.images = new ImageStore(options.vault);
     this.state = {
       status: 'connecting',
       name: options.name,
       access: 'read',
       isPresent: false,
+      imageLimits: null,
       sessions: [],
       conversations: new Map(),
       outbox: [],
+      upload: null,
       answeredCards: new Set(),
     };
     this.link = new Link({
@@ -126,15 +141,16 @@ export class Computer {
   /** Shows what this device remembers. Call before `start`. */
   async restore(): Promise<void> {
     const { vault } = this.options;
-    const [saved, outbox, drafts] = await Promise.all([vault.get('computer'), vault.get('outbox'), vault.get('drafts')]);
+    const [saved, outbox, drafts] = await Promise.all([vault.get('computer'), vault.get('outbox'), vault.get('drafts'), this.images.restore()]);
     if (saved) {
-      const { epoch, access, name, sessions } = saved as { epoch: string } & Pick<ComputerState, 'access' | 'name' | 'sessions'>;
+      const { epoch, access, name, sessions, imageLimits = null } = saved as { epoch: string } & Pick<ComputerState, 'access' | 'name' | 'sessions'> & Partial<Pick<ComputerState, 'imageLimits'>>;
       this.epoch = epoch;
       // Saved by an earlier version, a session may lack what was added since.
-      this.update({ access, name, sessions: sessions.map((session) => ({ ...ADDED_LATER, ...session })) });
+      this.update({ access, name, imageLimits, sessions: sessions.map((session) => ({ ...ADDED_LATER, ...session })) });
     }
     if (outbox) this.update({ outbox: (outbox as OutgoingMessage[]).filter((message) => message.state !== 'delivered') });
-    if (drafts) this.drafts = new Map(Object.entries(drafts as Record<string, Draft>));
+    if (drafts) this.drafts = new Map(Object.entries(drafts as Record<string, Draft>).map(([key, draft]) => [key, { ...EMPTY_DRAFT, ...draft }]));
+    this.dropUnusedImages();
   }
 
   start(channel?: Channel): void {
@@ -211,16 +227,41 @@ export class Computer {
 
   setDraft(key: string, change: Partial<Draft>): void {
     const draft = { ...this.getDraft(key), ...change };
-    if (draft.text || draft.quotes.length > 0) this.drafts.set(key, draft);
+    if (draft.text || draft.quotes.length > 0 || draft.images.length > 0) this.drafts.set(key, draft);
     else this.drafts.delete(key);
     this.saveSoon('drafts');
+    if (!change.images) return;
+    // Unlike the text, nobody else remembers these: the picker's copies are deleted.
+    void this.saveNow('drafts');
+    this.dropUnusedImages();
+    this.update({});
   }
 
-  sendMessage(sessionKey: string, text: string, when: OutgoingMessage['when'] = 'queue'): void {
+  /** Adds pictures to the draft, as many as one message may have. False when one could not be kept. */
+  async addImages(key: string, prepared: readonly PreparedImage[]): Promise<boolean> {
+    let isKept = true;
+    for (const { data, ...image } of prepared) {
+      const id = this.options.tools.createId();
+      this.incomingImages.add(id);
+      try {
+        await this.images.add(id, data);
+        const { images } = this.getDraft(key);
+        if (images.length < (this.state.imageLimits?.count ?? 0)) this.setDraft(key, { images: [...images, { id, ...image }] });
+      } catch {
+        isKept = false;
+      }
+      this.incomingImages.delete(id);
+    }
+    this.dropUnusedImages();
+    return isKept;
+  }
+
+  sendMessage(sessionKey: string, text: string, when: OutgoingMessage['when'] = 'queue', images: readonly LocalImage[] = []): void {
     const message: OutgoingMessage = {
       id: this.options.tools.createId(),
       sessionKey,
       text,
+      images,
       when,
       createdAt: Date.now(),
       state: 'waiting',
@@ -236,13 +277,15 @@ export class Computer {
   retryMessage(id: string): void {
     const message = this.state.outbox.find((candidate) => candidate.id === id);
     if (message?.state !== 'failed' && message?.state !== 'unsure') return;
+    // The new one first: its images are the same.
+    this.sendMessage(message.sessionKey, message.text, message.when, message.images);
     this.discardMessage(id);
-    this.sendMessage(message.sessionKey, message.text, message.when);
   }
 
   discardMessage(id: string): void {
     this.update({ outbox: this.state.outbox.filter((message) => message.id !== id) });
     this.saveNow('outbox');
+    this.dropUnusedImages();
     this.dropEmptyGone();
   }
 
@@ -340,6 +383,7 @@ export class Computer {
       status: 'online',
       access: hello.access,
       isPresent: hello.present,
+      imageLimits: hello.images,
       name: hello.computer.name || this.state.name,
       sessions: [...sessions, ...this.withUnsent(left)],
       conversations,
@@ -446,6 +490,7 @@ export class Computer {
     this.update({ conversations, outbox: this.state.outbox.filter((message) => !isGone(message)) });
     this.saveSoon('drafts');
     this.saveSoon('outbox');
+    this.dropUnusedImages();
   }
 
   private async requestOpen(key: string): Promise<void> {
@@ -493,6 +538,14 @@ export class Computer {
     if (outbox === this.state.outbox) return;
     this.update({ outbox });
     this.saveNow('outbox');
+    this.dropUnusedImages();
+  }
+
+  /** The computer has those of delivered messages. */
+  private dropUnusedImages(): void {
+    const unsent = this.state.outbox.filter(({ state }) => state !== 'delivered');
+    const lists = [...[...this.drafts.values()].map(({ images }) => images), ...unsent.map(({ images = [] }) => images)];
+    this.images.keepOnly(new Set([...this.incomingImages, ...lists.flatMap((images) => images.map(({ id }) => id))]));
   }
 
   private async flushOutbox(): Promise<void> {
@@ -500,11 +553,15 @@ export class Computer {
     this.isFlushing = true;
     try {
       for (;;) {
-        const message = this.state.outbox.find((candidate) => candidate.state === 'waiting');
+        const message = nextToSend(this.state.outbox, this.state.upload?.message ?? null, this.epoch);
         if (!message || !this.isOnline()) return;
         const session = this.session(message.sessionKey);
         if (!session) {
           this.changeOutgoing(message.id, { state: 'failed', failure: 'session_gone' });
+          continue;
+        }
+        if (needsUpload(message, this.epoch)) {
+          void this.uploadFor(message);
           continue;
         }
         // Saved as sent before it is sent: if the app dies in between, it must not go out twice.
@@ -517,12 +574,60 @@ export class Computer {
     }
   }
 
+  /** The message stays `waiting` meanwhile: a lost connection or a closed app only means starting over. */
+  private async uploadFor(message: OutgoingMessage): Promise<void> {
+    const { epoch } = this;
+    this.update({ upload: { message: message.id, progress: 0 } });
+    const failure = await this.uploadImages(message).catch(() => 'interrupted' as const);
+    this.update({ upload: null });
+    const isWaiting = this.state.outbox.some(({ id, state }) => id === message.id && state === 'waiting');
+    if (isWaiting && failure !== 'interrupted') {
+      if (failure) this.changeOutgoing(message.id, { state: 'failed', failure });
+      // Now it needs no upload any more, and is next in line.
+      else this.changeOutgoing(message.id, { epoch });
+      void this.saveNow('outbox');
+    }
+    // Interrupted, this does nothing until the next `hello`.
+    void this.flushOutbox();
+  }
+
+  /** What went wrong, or null. */
+  private async uploadImages(message: OutgoingMessage): Promise<OutgoingMessage['failure']> {
+    const { images = [] } = message;
+    const total = images.reduce((sum, { size }) => sum + size, 0);
+    let done = 0;
+    for (const image of images) {
+      const data = await this.images.read(image.id);
+      if (data === null) return 'image_lost';
+      const result = await uploadImage(image, data, {
+        put: (args) => this.link.request('image.put', args),
+        isCancelled: () => !this.state.outbox.some(({ id }) => id === message.id),
+        onProgress: (progress) => this.update({ upload: { message: message.id, progress: (done + progress * image.size) / total } }),
+      });
+      if (result === 'cancelled') return null;
+      if (result !== 'ok') return result === 'bad_request' ? 'image_refused' : result;
+      done += image.size;
+    }
+    return null;
+  }
+
   private deliver(message: OutgoingMessage, session: string): void {
-    const args = { session, text: message.text, when: message.when };
+    const images = message.images?.map(({ id }) => id) ?? [];
+    const args = { session, text: message.text, when: message.when, ...(images.length > 0 && { images }) };
     this.link.request('message.send', args, message.id).then(
       (reply) => {
+        const losses = this.lostImages.get(message.id) ?? 0;
+        if (!reply.ok && reply.error.code === 'image_missing' && losses < MAX_IMAGE_LOSSES) {
+          this.lostImages.set(message.id, losses + 1);
+          // Not carried out, so the same id may be used again once the images are back.
+          this.changeOutgoing(message.id, { state: 'waiting', epoch: null });
+          this.saveNow('outbox');
+          void this.flushOutbox();
+          return;
+        }
         this.changeOutgoing(message.id, reply.ok ? { state: 'delivered' } : { state: 'failed', failure: reply.error.code });
         this.saveNow('outbox');
+        this.dropUnusedImages();
       },
       (error: unknown) => {
         // A lost connection leaves it as sent; the next `hello` decides what to do with it.
@@ -627,9 +732,9 @@ export class Computer {
     if (name === 'outbox') return this.state.outbox;
     if (name === 'drafts') return Object.fromEntries(this.drafts);
     if (name === 'computer') {
-      const { access, name: computerName, sessions } = this.state;
+      const { access, name: computerName, sessions, imageLimits } = this.state;
       // Cards may be answered elsewhere while this device is away, so they are never shown from the cache.
-      return { epoch: this.epoch, access, name: computerName, sessions: sessions.map((session) => ({ ...session, cards: [] })) };
+      return { epoch: this.epoch, access, name: computerName, imageLimits, sessions: sessions.map((session) => ({ ...session, cards: [] })) };
     }
     const key = name.slice(CONVERSATION_PREFIX.length);
     const { conversation } = this.view(key);

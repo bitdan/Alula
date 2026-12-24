@@ -573,6 +573,10 @@ agent-phone-still-raised = { $count ->
 } it switched to full auto will stay that way. Lowering access doesn’t change them; revoking the device does.
 agent-phone-revoke-unsaved = The device was disconnected, but the change couldn’t be saved, so it can connect again after a restart: { $error }
 agent-phone-access-unsaved = The new access is in effect, but it couldn’t be saved and will change back after a restart: { $error }
+agent-phone-images = { $count ->
+    [one] 1 image
+   *[other] { $count } images
+}
 agent-phone-on-computer = Please handle this on the computer.
 agent-phone-status-on = Phone remote
 agent-phone-status-online = Phone remote: { $count }

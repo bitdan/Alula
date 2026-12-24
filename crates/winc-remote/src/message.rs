@@ -1,9 +1,11 @@
 //! App 发来的请求、答复和错误码（约定第 4、5、10 节）。
 
+use data_encoding::BASE64;
 use winc_config::Json;
 
 use crate::device::decode;
-use crate::limits::{ID_LEN, SECRET_LEN};
+use crate::images::Chunk;
+use crate::limits::{ID_LEN, IMAGE_COUNT, SECRET_LEN};
 use crate::options::Start;
 use crate::write::Object;
 
@@ -26,6 +28,8 @@ pub enum Code {
     NotFound,
     /// 卡片已经处理过。
     AlreadyHandled,
+    /// 消息里的图片没有或没传完。
+    ImageMissing,
     /// 现在做不了，例如这家 Agent 不能追加。
     NotPossible,
     /// 要在电脑上先确认。
@@ -36,7 +40,7 @@ pub enum Code {
 
 impl Code {
     /// 全部错误码。
-    pub const ALL: [Code; 11] = [
+    pub const ALL: [Code; 12] = [
         Code::BadRequest,
         Code::UnknownOp,
         Code::UnsupportedVersion,
@@ -45,6 +49,7 @@ impl Code {
         Code::Forbidden,
         Code::NotFound,
         Code::AlreadyHandled,
+        Code::ImageMissing,
         Code::NotPossible,
         Code::NeedsComputer,
         Code::Failed,
@@ -61,6 +66,7 @@ impl Code {
             Code::Forbidden => "forbidden",
             Code::NotFound => "not_found",
             Code::AlreadyHandled => "already_handled",
+            Code::ImageMissing => "image_missing",
             Code::NotPossible => "not_possible",
             Code::NeedsComputer => "needs_computer",
             Code::Failed => "failed",
@@ -213,7 +219,10 @@ pub(crate) enum Op {
         session: String,
         text: String,
         now: bool,
+        /// 传来的图片的编号。
+        images: Vec<String>,
     },
+    Image(Chunk),
     Stop {
         session: String,
     },
@@ -344,7 +353,16 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
                 "now" => true,
                 _ => return Err(bad("unknown when")),
             },
+            images: parse_images(args.get("images"))?,
         },
+        "image.put" => Op::Image(Chunk {
+            image: Some(text("image")?)
+                .filter(|id| is_image_id(id))
+                .ok_or_else(|| bad("wrong image"))?,
+            size: whole(args.get("size")).ok_or_else(|| bad("missing size"))?,
+            at: whole(args.get("at")).ok_or_else(|| bad("missing at"))?,
+            data: (BASE64.decode(text("data")?.as_bytes())).map_err(|_| bad("wrong data"))?,
+        }),
         "turn.stop" => Op::Stop {
             session: session()?,
         },
@@ -402,6 +420,31 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         },
         _ => return Err(Failure::new(Code::UnknownOp, "unknown op")),
     })
+}
+
+fn is_image_id(id: &str) -> bool {
+    (1..=ID_LEN).contains(&id.len())
+}
+
+/// 随消息发出的图片：编号都要对，不重复，不超过上限。
+fn parse_images(json: Option<&Json>) -> Result<Vec<String>, Failure> {
+    let list = match json {
+        None | Some(Json::Null) => return Ok(Vec::new()),
+        Some(json) => json.as_array().ok_or_else(|| bad("wrong images"))?,
+    };
+    if list.len() > IMAGE_COUNT {
+        return Err(bad("too many images"));
+    }
+    let mut ids: Vec<String> = Vec::with_capacity(list.len());
+    for id in list {
+        match id.as_str() {
+            Some(id) if is_image_id(id) && !ids.iter().any(|known| known == id) => {
+                ids.push(id.to_owned());
+            }
+            _ => return Err(bad("wrong images")),
+        }
+    }
+    Ok(ids)
 }
 
 fn parse_answer(json: &Json) -> Result<Answer, Failure> {

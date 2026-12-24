@@ -1,8 +1,9 @@
 //! 假的电脑：一个「界面线程」拿着服务和几段假会话，像真的调用方那样处理请求。
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -22,6 +23,8 @@ pub(super) struct Memory {
     pub(super) devices: Mutex<Option<String>>,
     /// 为真时存设备列表会失败。
     pub(super) broken: Mutex<bool>,
+    /// 存着的图片，和一共存过几张。
+    pub(super) images: Mutex<(BTreeMap<PathBuf, Vec<u8>>, usize)>,
 }
 
 impl Storage for Memory {
@@ -44,6 +47,21 @@ impl Storage for Memory {
         }
         *lock(&self.devices) = Some(devices.to_owned());
         Ok(())
+    }
+
+    fn save_image(&self, jpeg: &[u8]) -> io::Result<PathBuf> {
+        if *lock(&self.broken) {
+            return Err(io::Error::other("disk full"));
+        }
+        let mut images = lock(&self.images);
+        images.1 += 1;
+        let file = PathBuf::from(format!("{}.jpg", images.1));
+        images.0.insert(file.clone(), jpeg.to_vec());
+        Ok(file)
+    }
+
+    fn drop_image(&self, image: &Path) {
+        lock(&self.images).0.remove(image);
     }
 }
 
@@ -173,6 +191,10 @@ pub(super) struct Fake {
     pub(super) talks: HashMap<String, Talk>,
     /// 真正做过的事。
     pub(super) done: Vec<String>,
+    /// 随消息收到的图片。
+    pub(super) images: Vec<PathBuf>,
+    /// 为真时消息发不出去。
+    pub(super) refuse: bool,
     /// 为真时请求先不处理。
     pub(super) hold: bool,
     pub(super) held: Vec<Request>,
@@ -227,6 +249,7 @@ impl Fake {
         }
         self.done.push(format!("{call:?}"));
         let reply = match call {
+            Call::Send { .. } if self.refuse => Err(Failure::new(Code::Failed, "agent is gone")),
             Call::Send {
                 text, now, sent, ..
             } if self.session(&id).held && !now => {
@@ -249,8 +272,13 @@ impl Fake {
                 }
             }
             Call::Send {
-                text, now, sent, ..
+                text,
+                now,
+                sent,
+                images,
+                ..
             } => {
+                self.images.extend(images);
                 let mut asked = entry(EntryKind::User, text);
                 asked.sent = Some(sent.into());
                 self.talk(&id).push(asked);

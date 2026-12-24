@@ -58,6 +58,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
   const strings = useStrings();
   const list = useRef<LegendListRef>(null);
   const outbox = useComputer(computer, (state) => state.outbox);
+  const upload = useComputer(computer, (state) => state.upload);
   const isOnline = useComputer(computer, (state) => state.status === 'online');
   const rows = useMemo(
     () => buildRows(entries, outbox.filter((message) => message.sessionKey === sessionKey), session),
@@ -129,6 +130,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
           <OutgoingRow
             message={item.message}
             canSend={isOnline}
+            progress={upload?.message === item.message.id ? upload.progress : null}
             onRetry={(id) => computer.retryMessage(id)}
             onDiscard={(id) => computer.discardMessage(id)}
           />
@@ -138,7 +140,7 @@ function EntryList({ computer, sessionKey, session, onQuote, entries, more, isLo
         {item.type === 'card' && <CardView key={item.id} computer={computer} sessionKey={sessionKey} card={item.card} />}
       </View>
     ),
-    [computer, isOnline, sessionKey, showAll],
+    [computer, isOnline, sessionKey, showAll, upload],
   );
   const copy = (entry: Entry) => {
     setMenu(null);

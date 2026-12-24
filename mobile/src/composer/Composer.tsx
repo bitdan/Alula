@@ -1,15 +1,20 @@
-import { ArrowUp, ChevronDown, ShieldAlert, Square } from 'lucide-react-native';
+import { ArrowUp, Camera, ChevronDown, Images, Plus, ShieldAlert, Square } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { useStrings } from '../i18n/strings';
+import { canTakePhotos, type ImageSource } from '../platform/images';
 import type { ActionResult, Computer, LocalSession } from '../sync/computer';
+import { BottomSheet } from '../ui/BottomSheet';
 import { Button } from '../ui/Button';
+import { Group, GroupRow } from '../ui/Group';
 import { IconButton } from '../ui/IconButton';
 import { composeMessage, nameOfMode } from '../ui/model';
 import { useTheme } from '../ui/theme';
 import { useComputer } from '../ui/useComputer';
+import { ImageStrip } from './ImageStrip';
 import { submitBehaviorFor } from './keyPolicy';
+import { useAddImages } from './useAddImages';
 import { useKeyboardMode } from './useKeyboardMode';
 
 type ComposerProps = {
@@ -37,16 +42,20 @@ export function Composer({ computer, session, quotes, onQuotesChange, onSettings
   const isReadOnly = useComputer(computer, (state) => state.access === 'read');
   const isOnline = useComputer(computer, (state) => state.status === 'online');
   const isBusy = ['running', 'asking', 'preparing'].includes(session.state);
-  const canSend = hasText || quotes.length > 0;
-  const isExpanded = isFocused || canSend;
+  const { images, isAdding, canAdd, limit, hasRoom, add } = useAddImages(computer, session.key);
+  const [isChoosing, setIsChoosing] = useState(false);
+  // Not before the pictures just chosen are there: they belong to this message.
+  const canSend = !isAdding && (hasText || quotes.length > 0 || images.length > 0);
+  const isExpanded = isFocused || isAdding || canSend;
   const agent = strings.agents[session.agent] ?? session.agent;
   const modeName = nameOfMode(session) ?? (session.fullAuto ? strings.fullAuto : strings.mode);
 
   const send = (when: 'queue' | 'now') => {
-    const text = composeMessage(quotes, computer.getDraft(session.key).text);
-    if (!text) return;
-    computer.sendMessage(session.key, text, when);
-    computer.setDraft(session.key, { text: '' });
+    // Every message needs words.
+    const text = composeMessage(quotes, computer.getDraft(session.key).text) || (images.length > 0 ? strings.lookAtImages : '');
+    if (!text || isAdding) return;
+    computer.sendMessage(session.key, text, when, images);
+    computer.setDraft(session.key, { text: '', images: [] });
     onQuotesChange([]);
     input.current?.clear();
     setHasText(false);
@@ -55,6 +64,16 @@ export function Composer({ computer, session, quotes, onQuotesChange, onSettings
     const result = await action;
     if (result !== 'ok') Alert.alert(strings.errors[result]);
   };
+
+  const addFrom = (source: ImageSource) => {
+    setIsChoosing(false);
+    void add(source);
+  };
+  const openChoice = () => {
+    if (hasRoom) setIsChoosing(true);
+    else Alert.alert(strings.imageLimit(limit));
+  };
+  const addButton = canAdd && <IconButton icon={Plus} label={strings.addImages} disabled={isAdding} onPress={openChoice} />;
 
   const buttons = (
     <View style={styles.buttons}>
@@ -103,7 +122,13 @@ export function Composer({ computer, session, quotes, onQuotesChange, onSettings
         </View>
       ))}
       <View style={[styles.box, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+        <ImageStrip
+          images={images}
+          isAdding={isAdding}
+          onRemove={(id) => computer.setDraft(session.key, { images: images.filter((image) => image.id !== id) })}
+        />
         <View style={styles.line}>
+        {!isExpanded && addButton}
         <TextInput
           ref={input}
           accessibilityLabel={strings.messageLabel}
@@ -126,6 +151,7 @@ export function Composer({ computer, session, quotes, onQuotesChange, onSettings
         </View>
         {isExpanded && (
           <View style={styles.line}>
+            {addButton}
             <Pressable
               accessibilityLabel={`${strings.sessionSettings}: ${[agent, session.model, session.effort, modeName].filter(Boolean).join(', ')}`}
               accessibilityRole="button"
@@ -151,6 +177,16 @@ export function Composer({ computer, session, quotes, onQuotesChange, onSettings
           </Text>
         </Pressable>
       )}
+      {isChoosing && (
+        <BottomSheet title={strings.addImages} onClose={() => setIsChoosing(false)} closeLabel={strings.cancel}>
+          <ScrollView contentContainerStyle={styles.sources}>
+            <Group>
+              {canTakePhotos && <GroupRow icon={Camera} label={strings.takePhoto} onPress={() => addFrom('camera')} />}
+              <GroupRow icon={Images} label={strings.chooseImages} note={strings.imageNote(limit)} onPress={() => addFrom('library')} />
+            </Group>
+          </ScrollView>
+        </BottomSheet>
+      )}
     </View>
   );
 }
@@ -167,6 +203,7 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   input: { flex: 1, minHeight: 40, maxHeight: 180, paddingHorizontal: 12, paddingVertical: 8, fontSize: 16, lineHeight: 22 },
   hint: { fontSize: 12, lineHeight: 17, paddingHorizontal: 4 },
+  sources: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20 },
   quote: { flexDirection: 'row', alignItems: 'center', borderLeftWidth: 3, borderRadius: 6, paddingLeft: 10 },
   quoteText: { flex: 1, fontSize: 13, lineHeight: 18, paddingVertical: 4 },
 });

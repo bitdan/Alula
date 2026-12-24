@@ -122,6 +122,9 @@ export type EntriesUpdate = {
   append: readonly EntryAppend[];
 };
 
+/** What the computer takes with one message. */
+export type ImageLimits = { count: number; bytes: number };
+
 export type Hello = {
   protocol: number;
   epoch: string;
@@ -129,6 +132,8 @@ export type Hello = {
   computer: { name: string; version: string; platform: string };
   /** Someone is using Alula on the computer. */
   present: boolean;
+  /** Null from a computer too old to take images. */
+  images: ImageLimits | null;
   sessions: readonly Session[];
 };
 
@@ -141,6 +146,7 @@ export type ErrorCode =
   | 'forbidden'
   | 'not_found'
   | 'already_handled'
+  | 'image_missing'
   | 'not_possible'
   | 'needs_computer'
   | 'failed';

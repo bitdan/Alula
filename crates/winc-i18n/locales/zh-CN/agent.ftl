@@ -540,6 +540,7 @@ agent-phone-revoke-failed = 有会话的权限没能存下来，设备还没有�
 agent-phone-still-raised = 有 { $count } 段会话仍是全自动，是它以前打开的。降低权限不会切回，撤销设备会。
 agent-phone-revoke-unsaved = 设备已断开，但没能存下来，下次启动以后它又能连接：{ $error }
 agent-phone-access-unsaved = 权限已生效，但没能存下来，下次启动会变回原来的：{ $error }
+agent-phone-images = { $count } 张图片
 agent-phone-on-computer = 请到电脑上处理。
 agent-phone-status-on = 手机远程
 agent-phone-status-online = 手机远程：{ $count } 台

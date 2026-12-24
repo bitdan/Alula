@@ -10,6 +10,7 @@ mod desk;
 mod examples;
 mod flow;
 mod guard;
+mod images;
 mod mirror;
 mod replica;
 

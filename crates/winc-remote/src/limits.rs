@@ -87,5 +87,16 @@ pub(crate) const QUEUE_ITEMS: usize = 50;
 /// 排队的消息每条最多这么多字节。
 pub(crate) const QUEUE_TEXT: usize = 4 * 1024;
 
+/// 一条消息最多带这么多张图片；每台设备还没发出的也最多留这么多张。
+pub(crate) const IMAGE_COUNT: usize = 6;
+/// 一张图片最多这么多字节。三家 Agent 都收得下：Claude 限制 base64 以后 5 MB。
+pub(crate) const IMAGE_BYTES: usize = 2 * 1024 * 1024;
+/// 图片的长和宽最多这么多像素。
+pub(crate) const IMAGE_EDGE: u16 = 8192;
+/// `image.put` 的一块最多这么多字节。
+pub(crate) const IMAGE_CHUNK: usize = 256 * 1024;
+/// 传来的图片这么久没有动静就丢掉。
+pub(crate) const IMAGE_AGE: Duration = Duration::from_secs(10 * 60);
+
 /// 没有设备打开着的会话，最多留着这么多段的副本，重连时才能只补变过的。
 pub(crate) const IDLE_MIRRORS: usize = 16;

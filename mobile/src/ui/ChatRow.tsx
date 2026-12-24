@@ -1,6 +1,7 @@
 import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ImageStrip } from '../composer/ImageStrip';
 import { useStrings } from '../i18n/strings';
 import { CodeBlock, MarkdownView, StreamingMarkdown } from '../markdown/MarkdownView';
 import type { Entry, ToolDetail } from '../protocol/types';
@@ -134,19 +135,24 @@ function TurnSummary({ entry }: { entry: Entry }) {
   return <Text style={[styles.small, styles.summary, { color: theme.muted }]}>{parts.filter(Boolean).join(' · ')}</Text>;
 }
 
-type OutgoingRowProps = { message: OutgoingMessage; canSend: boolean; onRetry: (id: string) => void; onDiscard: (id: string) => void };
+/** `progress` of its images, while they are on their way. */
+type OutgoingRowProps = { message: OutgoingMessage; canSend: boolean; progress: number | null; onRetry: (id: string) => void; onDiscard: (id: string) => void };
 
 /** A message of this device that the conversation does not show yet. */
-export function OutgoingRow({ message, canSend, onRetry, onDiscard }: OutgoingRowProps) {
+export function OutgoingRow({ message, canSend, progress, onRetry, onDiscard }: OutgoingRowProps) {
   const theme = useTheme();
   const strings = useStrings();
   const needsUser = message.state === 'failed' || message.state === 'unsure';
+  // Pictures may take long enough to change one's mind.
+  const canCancel = message.state === 'waiting' && (message.images?.length ?? 0) > 0;
+  const status = message.state === 'waiting' && !canSend ? strings.sentOnceOnline : progress !== null ? strings.sendingImages(Math.round(progress * 100)) : strings.messageStates[message.state];
   const why = message.state === 'unsure' ? strings.unsureHint : message.failure ? strings.errors[message.failure] : '';
   return (
     <View style={styles.outgoing}>
+      {message.images && <ImageStrip images={message.images} />}
       <Bubble text={message.text} />
       <Text accessibilityLiveRegion="polite" style={[styles.small, { color: needsUser ? theme.danger : theme.muted }]}>
-        {message.state === 'waiting' && !canSend ? strings.sentOnceOnline : strings.messageStates[message.state]}
+        {status}
         {why && ` · ${why}`}
       </Text>
       {needsUser && (
@@ -155,6 +161,7 @@ export function OutgoingRow({ message, canSend, onRetry, onDiscard }: OutgoingRo
           <Button label={strings.delete} onPress={() => onDiscard(message.id)} />
         </View>
       )}
+      {canCancel && <Button label={strings.cancelSending} onPress={() => onDiscard(message.id)} />}
     </View>
   );
 }

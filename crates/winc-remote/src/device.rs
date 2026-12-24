@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::path::{Path, PathBuf};
 
 use data_encoding::BASE64URL_NOPAD;
 use winc_config::Json;
@@ -60,9 +61,9 @@ pub struct Device {
     pub online: bool,
 }
 
-/// 私钥和设备列表存在哪里，由调用方实现。
+/// 私钥、设备列表和收到的图片存在哪里，由调用方实现。
 ///
-/// 内容对调用方不透明，原样存取。会在界面线程和连接的线程上调用，不会同时调用两个。
+/// 私钥和设备列表对调用方不透明，原样存取。会在界面线程和连接的线程上调用，除了图片，不会同时调用两个。
 ///
 /// # Windows 上怎么存
 ///
@@ -109,6 +110,17 @@ pub trait Storage: Send + Sync {
     ///
     /// 没存下时返回错误。
     fn save_devices(&self, devices: &str) -> io::Result<()>;
+
+    /// 把随消息发来的一张图片存成文件，返回它在哪里。已经核对过是完整的 JPEG；文件名由调用方定，
+    /// 旧的也由调用方清理。在连接的线程上调用，几台设备可能同时发。
+    ///
+    /// # Errors
+    ///
+    /// 没存下时返回错误，消息不会发出。
+    fn save_image(&self, jpeg: &[u8]) -> io::Result<PathBuf>;
+
+    /// 消息没有发出，[`Storage::save_image`] 存下的这张用不到了。
+    fn drop_image(&self, image: &Path);
 }
 
 /// 配过对的设备，存下来的。
