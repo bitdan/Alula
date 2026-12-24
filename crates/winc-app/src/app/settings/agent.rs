@@ -36,7 +36,7 @@ impl App {
         }
     }
 
-    /// 切换 Agent 设置里的开关 `setting`。手机远程的服务由 `crate::winc::phone` 按配置启动和停止。
+    /// 切换 Agent 设置里的开关 `setting`。手机远程的服务由核心按配置启动和停止。
     pub(super) fn set_agent_switch(&mut self, setting: AgentSetting, on: bool) {
         match setting {
             AgentSetting::Tray => self.config.agent.tray = Some(on),

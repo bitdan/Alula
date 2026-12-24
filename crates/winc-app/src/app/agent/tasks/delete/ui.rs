@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use alula_agent::chat::Capability;
+use alula_host::host::Event;
 use winc_i18n::t;
 
 use super::{DeletePlace, DeleteTarget};
@@ -122,11 +123,11 @@ impl App {
         };
         winc_editor::background::spawn_blocking(move || {
             let result = job.run(program);
-            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionDeleted(
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Host(Event::Deleted(
                 job.backend,
                 job.session,
                 result,
-            )));
+            ))));
         });
     }
 }

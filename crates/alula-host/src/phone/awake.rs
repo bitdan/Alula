@@ -17,12 +17,12 @@ use portal::Request;
 #[cfg(windows)]
 use windows::Request;
 
-use crate::app::agent::chat::Session;
-use crate::app::agent::tasks::TaskState;
+use crate::chat::Session;
+use crate::tasks::TaskState;
 
 /// 向系统提的请求，丢弃时撤回。系统没接受时也留着，免得每个事件都再试一次。
 #[derive(Debug)]
-pub(crate) struct Awake {
+pub struct Awake {
     _request: Option<Request>,
 }
 

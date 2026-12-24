@@ -8,14 +8,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use alula_remote as remote;
 
-use crate::app::agent::chat::saved::dir_key;
+use crate::chat::saved::dir_key;
 
 /// 目录，和它所在的仓库的主工作树。
 type Found = (String, PathBuf);
 
 /// 查过的目录。
 #[derive(Debug, Default)]
-pub(crate) struct Homes {
+pub struct Homes {
     known: HashMap<String, remote::Project>,
     asked: HashSet<String>,
     found: Arc<Mutex<Vec<Found>>>,

@@ -1,9 +1,10 @@
 //! 从手机到会话整条走一遍：`alula-remote` 的加密客户端，真实的桥接，假的 `claude`。只听回环地址。
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alula_agent::chat::{Backend, Chat, Settings};
+use alula_remote::Access;
 use alula_remote::test_support::{Client, Phone as Handset, code, image_args, text};
 use winc_config::Json;
 
@@ -12,7 +13,6 @@ use winit::event::WindowEvent;
 use super::panel::PhoneHit;
 use super::*;
 use crate::app::App;
-use crate::app::agent::chat::phone::OnPhone;
 use crate::app::agent::chat::remote::Op;
 use crate::app::agent::chat::{
     Attachment, EntryKind, Record, Session, remember, saved, use_file_for_test,

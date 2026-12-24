@@ -3,6 +3,7 @@
 use alula_agent::chat::Backend;
 
 use super::*;
+use crate::app::agent::chat::remote::Refused;
 /// 没有界面的窗口。
 fn blank() -> App {
     App::for_test(Default::default(), Default::default())

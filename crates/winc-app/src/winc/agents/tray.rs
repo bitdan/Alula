@@ -1,6 +1,7 @@
 //! 托盘图标在应用这一层的事（见 `crate::app::agent::tray`）：窗口都关掉时放上，有窗口打开时去掉，
 //! 处理在图标上点的「打开」和「退出」。
 
+use alula_host::host::Host;
 use winc_i18n::t;
 
 use crate::app::agent::hub::NoticeKind;
@@ -46,7 +47,7 @@ impl Winc {
         };
         // 没有图标就没有办法回来：窗口重新打开，下次关闭照旧退出。
         if failed && self.reopen_closed() {
-            self.tell(NoticeKind::Warning, t!("agent-tray-failed").to_owned());
+            self.tell_agent_notice(NoticeKind::Warning, t!("agent-tray-failed").to_owned());
         }
     }
 
@@ -84,7 +85,7 @@ impl Winc {
                 // 有 Agent 没做完时要先问：把窗口照原样打开，在上面问，取消了就留在那里。
                 if self.shared.agents.borrow().active() > 0 {
                     self.return_from_tray();
-                    self.count_active_agents();
+                    Host::new(self).count_active();
                 }
                 if let Some(app) = self.active_editor_key().and_then(|key| self.by_key(key)) {
                     app.request_quit();

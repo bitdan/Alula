@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use alula_agent::chat::Input;
 use winc_i18n::t;
 
-use crate::app::agent::chat::remote::Message;
+use crate::chat::remote::Message;
 
 /// 图片保留的时间。
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);

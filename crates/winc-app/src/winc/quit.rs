@@ -135,19 +135,7 @@ impl Winc {
 
     /// 记下各窗口退出时的现场并写入磁盘。
     pub(super) fn record_exit(&mut self) {
-        // 写入期间原文件可能还在备份目录，等写回或回滚结束。
-        {
-            let mut hub = self.shared.agents.borrow_mut();
-            for s in self
-                .windows
-                .iter_mut()
-                .map(|slot| &mut slot.app.agent.chat)
-                .chain(hub.parked_mut())
-            {
-                crate::app::agent::chat::lead::Windows::default().advance(s, false, true);
-            }
-        }
-        self.stop_agents();
+        alula_host::host::Host::new(self).stop();
         // 当前窗口最后记现场：下次启动打开的是它的目录（`State::last`）。
         let active = self.active_key();
         self.windows.sort_by_key(|slot| Some(slot.key) == active);

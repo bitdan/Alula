@@ -6,7 +6,6 @@
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
 mod agents;
-mod phone;
 mod plugin_runs;
 mod plugin_watch;
 mod quit;
@@ -1363,7 +1362,9 @@ impl Winc {
         self.deliver_lsp();
         let wakes = self.windows.iter_mut().filter_map(|slot| slot.app.tick());
         let wake = wakes.chain(lsp).min();
-        wake.into_iter().chain(self.rest_agents()).min()
+        wake.into_iter()
+            .chain(alula_host::host::Host::new(self).tick())
+            .min()
     }
 }
 

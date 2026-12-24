@@ -2,7 +2,7 @@ use alula_agent::chat::{Access, Event, ToolAction, ToolOutcome, TurnUsage};
 use alula_remote::Conversation;
 
 use super::*;
-use crate::app::agent::chat::saved;
+use crate::chat::saved;
 
 fn session(backend: Backend) -> Session {
     Session {

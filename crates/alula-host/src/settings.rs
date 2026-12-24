@@ -10,9 +10,6 @@ use winc_config::{AgentConfig, Config};
 
 use crate::Tools;
 
-/// 手机远程默认的端口，和 `alula_remote::DEFAULT_PORT` 一样。
-pub const PHONE_PORT: u16 = 27866;
-
 /// 启动 Agent 要用的设置。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AgentSettings {
@@ -39,7 +36,8 @@ impl AgentSettings {
             programs: (Backend::ALL.iter())
                 .filter_map(|&backend| Some((backend, program(agent, backend)?)))
                 .collect(),
-            phone: (agent.phone == Some(true)).then(|| agent.phone_port.unwrap_or(PHONE_PORT)),
+            phone: (agent.phone == Some(true))
+                .then(|| agent.phone_port.unwrap_or(alula_remote::DEFAULT_PORT)),
             worktree_root: config.git_worktree_root.clone(),
             home,
             tools: Tools::new(config),

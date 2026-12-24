@@ -1,14 +1,13 @@
 //! 只有记录、没有打开的会话，也列给手机看。
 //!
 //! 每条记录做成一段没有进程的会话，编号在远程服务开着时不变。手机打开它、给它发消息时才停放到
-//! [`DeskHub`] 里续上，和在电脑上点开这条记录一样（见 `crate::winc::phone`）。
+//! [`AgentHub`] 里续上，和在电脑上点开这条记录一样。
 
 use alula_agent::chat::Backend;
 use alula_remote as remote;
 
-use crate::app::agent::chat::phone::OnPhone;
-use crate::app::agent::chat::{Session, saved};
-use crate::app::agent::hub::DeskHub;
+use crate::chat::{Session, saved};
+use crate::hub::AgentHub;
 
 /// 最多列出最近用过的几条。
 const MOST: usize = 100;
@@ -25,7 +24,7 @@ struct Row {
 
 /// 列给手机看的记录。
 #[derive(Debug, Default)]
-pub(crate) struct Shelf {
+pub struct Shelf {
     rows: Vec<Row>,
     /// 按哪一版记录、除去哪些会话列的；没变时不重新读文件。
     built: Option<(u64, Vec<RecordKey>)>,
@@ -71,7 +70,7 @@ impl Shelf {
     }
 }
 
-impl DeskHub {
+impl AgentHub {
     /// 正在后台永久删除的会话。
     pub(crate) fn being_deleted(&self) -> &[RecordKey] {
         &self.deleting
