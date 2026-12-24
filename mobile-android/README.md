@@ -2,7 +2,7 @@
 
 [Alula](../README.md) 的安卓原生 App，Kotlin + Jetpack Compose。它和 iOS 的 [`mobile-ios/`](../mobile-ios/README.md) 同步写，结构和命名一一对应；两端只共用[通信约定和示例](../crates/alula-remote/protocol/README.md)，不共用代码。
 
-**现状：还不能用。** 逻辑模块写好了，界面还只有一句话。平时用的还是 [`mobile/`](../mobile/README.md)，等原生版够用再替换它。
+**现状：能连上、能聊，还不能替换旧的。** 扫码或粘贴链接配对，看会话列表和对话，发消息、排队、马上追加、停止都有了。审批卡片、模型和权限选项、新建对话、发图片、通知和更新还没有，卡片只显示内容，要到电脑上处理。平时用的还是 [`mobile/`](../mobile/README.md)，等原生版够用再替换它。
 
 ## 结构
 
@@ -12,7 +12,7 @@
 | `connection/` | 选地址、配对、握手、心跳、重连；`Link` 让一台电脑一直连着 | `Logic/Sources/AlulaConnection` |
 | `sync/` | 会话和对话的副本、草稿、待发消息、多台电脑、列表的顺序 | `Logic/Sources/AlulaSync` |
 | `markdown/` | Markdown 解析和流式更新 | `Logic/Sources/AlulaMarkdown` |
-| `app/` | 应用本身，最低 Android 10 | `App/` |
+| `app/` | 应用本身，最低 Android 10。`platform/` 接系统（网络、加密存储、线程），`ui/` 是界面 | `App/` |
 | `app/src/sharedTest` | 和假电脑握手的测试代码，电脑上和设备上的测试都用它 | |
 | `gradle/libs.versions.toml` | 所有依赖的版本 | |
 
@@ -23,6 +23,34 @@
 两端的逻辑靠[行为用例](../crates/alula-remote/protocol/behavior/README.md)保持一致：断线、重连、重发这些规则写成一步一步的经过，两端的测试读同一份。
 
 包名是 `io.github.bitdan.alula.dev2`，能和正式版、现在的开发版同时装。换成正式包名是替换旧 App 那一步的事。
+
+## 界面
+
+Compose + Material 3，颜色和布局照现在的 App。宽度到 600dp 分两栏。
+
+- 一段回答按 Markdown 的块拆成很多项，列表只排屏幕上的；流式回答时只有最后一块在变。解析在后台线程。
+- 正在写的时候停在底部；用户往上滚就不再跟着走，回到底部又跟上。
+- 实体键盘的回车发送，Shift + 回车换行；输入法还在选字时回车不会发出去。屏幕键盘的回车是换行。
+
+## 存在手机上的内容
+
+都在 `noBackupFilesDir` 里，不进备份。每台电脑一把随机密钥（AES-256-GCM），密钥再用 Android Keystore 里取不出来的那把封住；解除配对先删密钥。日志不写密钥、配对码和对话内容。
+
+允许 `ws://` 明文连接：家里的地址没有人签发证书，而里面的内容已经用 Noise 加密，电脑的公钥在配对时就知道了。
+
+## 用到的库
+
+Release 包一共约 4 MB，四种架构都在里面。
+
+| 库 | 用在哪 | 授权 |
+| --- | --- | --- |
+| Jetpack Compose、Material 3、Activity | 界面 | Apache 2.0 |
+| OkHttp | WebSocket，系统没有自带的 | Apache 2.0 |
+| CameraX、ZXing core（原文件 0.6 MB，只留下读二维码的部分） | 扫码。不用 ML Kit：它要带模型，或者依赖 Google 服务 | Apache 2.0 |
+| kotlinx.serialization、kotlinx.coroutines | JSON、`StateFlow` | Apache 2.0 |
+| Bouncy Castle | 见下面 | 类似 MIT |
+
+`res/drawable` 里的图标照 [Lucide](https://lucide.dev/license) 画（ISC）。
 
 ## 加密
 

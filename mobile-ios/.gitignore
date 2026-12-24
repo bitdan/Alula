@@ -1,7 +1,8 @@
-.build/
-DerivedData/
+*.mobileprovision
+*.p12
+*.p8
 *.xcodeproj/
 .DS_Store
-*.p8
-*.p12
-*.mobileprovision
+.build/
+/App/Info.plist
+DerivedData/

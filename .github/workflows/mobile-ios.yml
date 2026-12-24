@@ -51,14 +51,36 @@ jobs:
           brew install xcodegen
           xcodegen generate
           xcodebuild build -project Alula.xcodeproj -scheme Alula -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO -quiet
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData -quiet
 
       # 中英文、深浅色各一次，没有 Mac 时也能看到样子。
       - name: Screenshots
         working-directory: mobile-ios
         run: ./tools/screenshots.sh DerivedData/Build/Products/Debug-iphonesimulator/Alula.app "$RUNNER_TEMP/screenshots"
 
+      # 假电脑用现在的 App 带的那个。照用户的样子配对、打开会话、发消息、断线重连，每一步留一张图。
+      - name: Chat with the fake computer
+        run: |
+          npm install --global pnpm@10.13.1
+          pnpm --dir mobile install --frozen-lockfile
+          pnpm --dir mobile fake > "$RUNNER_TEMP/fake.log" 2>&1 &
+          for _ in {1..30}; do
+            link="$(grep -o 'alula://pair.*' "$RUNNER_TEMP/fake.log" || true)"
+            if [[ -n "$link" ]]; then break; fi
+            sleep 1
+          done
+          if [[ -z "$link" ]]; then cat "$RUNNER_TEMP/fake.log"; exit 1; fi
+          device="$(xcrun simctl list devices available --json |
+            jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')"
+          cd mobile-ios
+          status=0
+          TEST_RUNNER_ALULA_FAKE_LINK="$link" xcodebuild test -project Alula.xcodeproj -scheme Alula \
+            -destination "id=$device" -derivedDataPath DerivedData -resultBundlePath "$RUNNER_TEMP/chat.xcresult" -quiet || status=$?
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/chat.xcresult" --output-path "$RUNNER_TEMP/screenshots/chat"
+          exit $status
+
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: mobile-ios-screenshots
           path: ${{ runner.temp }}/screenshots
