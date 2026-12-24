@@ -1,0 +1,354 @@
+import Testing
+
+@testable import AlulaProtocol
+
+/// Every example from the computer, and what it has to become in both apps.
+struct DecodingTests {
+    private static let usual = PermissionMode(id: "default", name: "默认", fullAuto: false)
+    private static let fullAuto = PermissionMode(id: "bypassPermissions", name: "全自动", fullAuto: true)
+    private static let session = Session(
+        id: "s7",
+        record: "claude:3f0c2a9e-0000-4000-8000-000000000001",
+        title: "修登录超时",
+        agent: "claude",
+        folder: "Winc",
+        project: nil,
+        branch: "fix/login",
+        state: .asking,
+        since: 1_798_012_800_000,
+        touched: 1_798_012_860_000,
+        mode: "default",
+        fullAuto: false,
+        modes: [PermissionMode(id: "plan", name: "规划", fullAuto: false), usual, fullAuto],
+        model: "Opus",
+        effort: "高",
+        carry: ["codex"],
+        canSteer: true,
+        queue: [QueuedMessage(text: "跑一下测试", sent: "req-queued", cut: nil)],
+        held: false,
+        cards: [],
+        muted: false
+    )
+
+    private static let asked = Entry(id: "e40", at: 40, rev: 107, kind: .user, text: "登录为什么会超时？", sent: "req-message-send")
+    private static let answered = Entry(id: "e41", at: 41, rev: 108, kind: .agent, text: "找到原因了：**重试**没有上限。")
+    private static let tested = Entry(
+        id: "e42", at: 42, rev: 109, kind: .tool, text: "",
+        tool: ToolDetail(
+            title: "$ cargo test", result: "退出码 0", state: .ok, detail: "test result: ok. 12 passed", format: .output, cut: nil
+        )
+    )
+    private static let finished = Entry(
+        id: "e43", at: 43, rev: 110, kind: .agent, text: "改好了。", took: 42000, tokens: Tokens(input: 18200, output: 640)
+    )
+    private static let built = buildFailure(detail: "error[E0308]: mismatched types", cut: 734003)
+    private static let high = Effort(id: "high", name: "高")
+    private static let project = Project(path: #"F:\project\Winc"#, name: "Winc")
+
+    private static func buildFailure(detail: String, cut: Int64?) -> Entry {
+        Entry(
+            id: "e39", at: 39, rev: 90, kind: .tool, text: "",
+            tool: ToolDetail(title: "$ cargo build", result: "退出码 101", state: .failed, detail: detail, format: .output, cut: cut)
+        )
+    }
+
+    private static func done(_ id: String) -> ComputerMessage {
+        .response(id: id, outcome: .success(.object([:])))
+    }
+
+    private static func failed(_ id: String, _ code: ErrorCode, min: Int64? = nil, max: Int64? = nil) -> ComputerMessage {
+        .response(id: id, outcome: .failure(RemoteError(code: code, min: min, max: max)))
+    }
+
+    private static func entries(
+        _ rev: Int64, gen: String = "g3", reset: Bool = false, more: Bool = false, entry: Entry? = nil, append: EntryAppend? = nil
+    ) -> ComputerMessage {
+        let update = EntriesUpdate(
+            gen: gen, rev: rev, reset: reset, more: more, entries: entry.map { [$0] } ?? [], append: append.map { [$0] } ?? []
+        )
+        return .entries(session: "s7", update: update)
+    }
+
+    private static func card(
+        _ content: CardContent, _ id: String, _ decisions: [Decision] = [], remember: Remember? = nil
+    ) -> ComputerMessage {
+        var session = Self.session
+        session.cards = [Card(id: id, decisions: decisions, remember: remember, content: content)]
+        return .sessions(changed: [session], removed: [])
+    }
+
+    private static func changed(removed: [String] = [], _ change: (inout Session) -> Void) -> ComputerMessage {
+        var session = Self.session
+        change(&session)
+        return .sessions(changed: [session], removed: removed)
+    }
+
+    /// Events, refusals and answers without content. In parts, or the compiler takes too long.
+    private static let messages = connection
+        .merging(conversation) { first, _ in first }
+        .merging(actions) { first, _ in first }
+        .merging(cards) { first, _ in first }
+
+    private static let connection: [String: ComputerMessage] = [
+        "配对失败": failed("req-pair", .pairFailed),
+        "没有共同的版本": failed("req-hello", .unsupportedVersion, min: 2, max: 3),
+        "没配对或已撤销": failed("req-hello", .notPaired),
+        "保持连接的答复": done("req-ping"),
+        "离开电脑了": .presentChanged(false),
+        "权限改了": .accessChanged(.fullAuto),
+        "断开：quit": .bye(.quit),
+        "断开：disabled": .bye(.disabled),
+        "断开：revoked": .bye(.revoked),
+        "断开：replaced": .bye(.replaced),
+    ]
+
+    private static let conversation: [String: ComputerMessage] = [
+        "流式回答：接在后面": entries(111, append: EntryAppend(id: "e43", base: 110, rev: 111, text: "再补一个测试。", detail: "")),
+        "新条目": entries(112, entry: Entry(id: "e44", at: 44, rev: 112, kind: .note, text: "已停止")),
+        "正在运行的工具": entries(113, entry: Entry(
+            id: "e45", at: 45, rev: 113, kind: .tool, text: "",
+            tool: ToolDetail(title: "$ cargo test", result: "", state: .running, detail: "Compiling\n", format: .output, cut: nil)
+        )),
+        "工具的输出也能接着送": entries(114, append: EntryAppend(id: "e45", base: 113, rev: 114, text: "", detail: "running 12 tests\n")),
+        "超过上限以后只有大小变": entries(115, append: EntryAppend(id: "e45", base: 114, rev: 115, text: "", detail: "", detailCut: 20480)),
+        "回退之后换了一串": entries(116, gen: "g4", reset: true, more: true, entry: Entry(
+            id: "e40", at: 40, rev: 116, kind: .user, text: "登录为什么会超时？", sent: "req-message-send"
+        )),
+        "不认识的条目按说明文字显示":
+            entries(117, gen: "g4", entry: Entry(id: "e41", at: 41, rev: 117, kind: .note, text: "新版本才有的内容")),
+        "关上了": done("req-session-close"),
+        "会话不在了": failed("req-session-open", .notFound),
+    ]
+
+    private static let actions: [String: ComputerMessage] = [
+        "这家 Agent 不能追加": failed("req-message-send", .notPossible),
+        "要在电脑上先确认": failed("req-message-send", .needsComputer),
+        "Agent 启动不了": failed("req-message-send", .failed),
+        "图片没传完或已经丢掉": failed("req-message-image", .imageMissing),
+        "停下了": done("req-turn-stop"),
+        "放行了": done("req-queue-next"),
+        "没有停着的消息": failed("req-queue-next", .notPossible),
+        "设备没有全自动的权限": failed("req-mode-set", .forbidden),
+        "换好了": done("req-model-set"),
+        "记下了": done("req-session-seen"),
+        "静音了": done("req-session-mute"),
+        "没有这个请求": failed("req-future", .unknownOp),
+        "参数不对": failed("req-turn-stop", .badRequest),
+    ]
+
+    private static let cards: [String: ComputerMessage] = [
+        "运行命令": card(
+            .command(command: "cargo test --workspace", folder: "F:/project/Winc", reason: ""),
+            "c12", [.allow, .allowRemember, .deny], remember: .always
+        ),
+        "改文件": card(
+            .files(reason: "", files: [
+                FileChange(path: "src/login.rs", change: .update, diff: "@@ -1 +1 @@\n-retry()\n+retry(3)\n", cut: nil),
+                FileChange(path: "src/big.rs", change: .add, diff: "@@ -0,0 +1 @@\n+…\n", cut: 90210),
+            ]),
+            "c13", [.allow, .allowRemember, .deny], remember: .session
+        ),
+        "额外权限": card(
+            .permissions(reason: "下载依赖", permissions: [
+                PermissionRequest(kind: "network", path: nil),
+                PermissionRequest(kind: "write", path: "C:/temp"),
+            ]),
+            "c14", [.allow, .deny, .cancel]
+        ),
+        "别的工具": card(.tool(name: "WebFetch", detail: "https://example.com"), "c15", [.allow, .deny]),
+        "交给 Codex": card(
+            .delegation(title: "补测试", text: "给登录重试补单元测试", folder: "F:/project/Winc", worktree: true, mode: "auto"),
+            "c16", [.allow, .deny]
+        ),
+        "计划": card(.plan(text: "1. 加上限\n2. 补测试"), "c17", [.allow, .deny]),
+        "提问": card(
+            .questions([
+                Question(
+                    header: "范围",
+                    question: "要改哪些？",
+                    options: [
+                        QuestionOption(label: "登录", description: "只改登录"),
+                        QuestionOption(label: "全部", description: ""),
+                    ],
+                    multi: true,
+                    other: true
+                ),
+            ]),
+            "c18"
+        ),
+        "放不下，只能在电脑上答": card(.computer(text: "内容太长，请到电脑上处理"), "c19"),
+        "不认识的卡片，不给按钮": card(.computer(text: ""), "c20"),
+        "答复生效": done("req-card-answer"),
+        "已经处理过": failed("req-card-answer", .alreadyHandled),
+        "停止以后，排队的消息停着": changed { session in
+            session.state = .idle
+            session.since = nil
+            session.held = true
+        },
+        "卡片没了，会话移除": changed(removed: ["s3"]) { session in
+            session.state = .running
+            session.queue = []
+        },
+    ]
+
+    /// Checks one answer that only the one who asked can read.
+    private typealias Check = (JSONValue?) -> Bool
+
+    private static func answer<T: Equatable>(_ expected: T, _ decode: @escaping (JSONValue?) -> T) -> Check {
+        { data in decode(data) == expected }
+    }
+
+    private static func hello() -> Hello {
+        var session = Self.session
+        session.state = .running
+        session.project = project
+        return Hello(
+            protocol: 1,
+            epoch: "b1f0",
+            access: .operate,
+            computer: ComputerInfo(name: "WORK-PC", version: "0.3.1030", platform: "windows"),
+            present: true,
+            images: ImageLimits(count: 6, bytes: 2_097_152),
+            sessions: [session]
+        )
+    }
+
+    private static func startOptions() -> StartOptions {
+        let opus = Model(id: "opus", name: "Opus", detail: "适合复杂的工作", efforts: [high])
+        let claude = AgentOptions(
+            id: "claude",
+            isMissing: false,
+            options: ModelOptions(models: [opus], model: "opus", effort: "high"),
+            modes: [usual, fullAuto],
+            mode: "default"
+        )
+        let antigravity = AgentOptions(
+            id: "antigravity", isMissing: true, options: ModelOptions(models: [], model: nil, effort: nil), modes: [], mode: ""
+        )
+        return StartOptions(projects: [project], agents: [claude, antigravity], agent: "claude", canUseWorktree: true)
+    }
+
+    private static func modelOptions() -> ModelOptions {
+        let opus = Model(id: "opus", name: "Opus", detail: "适合复杂的工作", efforts: [Effort(id: "medium", name: "中"), high])
+        let haiku = Model(id: "haiku", name: "Haiku", detail: "最快", efforts: [])
+        return ModelOptions(models: [opus, haiku], model: "opus", effort: "high")
+    }
+
+    private static func answers() -> [String: Check] {
+        let all = EntriesUpdate(gen: "g3", rev: 110, reset: true, more: true, entries: [asked, answered, tested, finished], append: [])
+        let changed = EntriesUpdate(gen: "g3", rev: 110, reset: false, more: false, entries: [tested, finished], append: [])
+        let full = buildFailure(detail: "error[E0308]: mismatched types\n（完整输出）", cut: nil)
+        let top = [Project(path: #"C:\Users\me"#, name: "me"), Project(path: #"F:\"#, name: "F:")]
+        var checks: [String: Check] = [:]
+        checks["配对成功"] = answer(.operate, decodePaired)
+        checks["打招呼的答复"] = answer(hello(), decodeHello)
+        checks["没有缓存，整段重来"] = answer(all, decodeEntries)
+        checks["只补变过的"] = answer(changed, decodeEntries)
+        checks["更早的条目，输出被截断"] = answer(EarlierEntries(entries: [built], more: false), decodeEarlier)
+        checks["全文"] = answer(full, decodeFullEntry)
+        checks["发消息的结果：sent"] = answer(.sent, decodeSentAs)
+        checks["发消息的结果：queued"] = answer(.queued, decodeSentAs)
+        checks["发消息的结果：held"] = answer(.held, decodeSentAs)
+        checks["发消息的结果：steered"] = answer(.steered, decodeSentAs)
+        checks["收下了，还差一些"] = answer(6, decodeHave)
+        checks["切换好了"] = answer("bypassPermissions", decodeModeSet)
+        checks["能换的模型"] = answer(modelOptions(), decodeModelOptions)
+        checks["新建时能选的"] = answer(startOptions(), decodeStartOptions)
+        checks["最上面一层"] = answer(Folders(path: nil, parent: nil, folders: top, more: false), decodeFolders)
+        checks["里面的文件夹"] =
+            answer(Folders(path: #"F:\project"#, parent: #"F:\"#, folders: [project], more: false), decodeFolders)
+        checks["建好了"] = answer("s8", decodeStarted)
+        checks["换好了，是新的一段"] = answer("s9", decodeStarted)
+        return checks
+    }
+
+    @Test func understandsEveryExample() throws {
+        let examples = try Examples.messages().filter { $0.from == "computer" }
+        let answers = Self.answers()
+        #expect(
+            examples.map(\.name).sorted() == (Array(Self.messages.keys) + Array(answers.keys)).sorted(),
+            "Examples without a test, or the other way round"
+        )
+        for example in examples {
+            let decoded = decodeMessage(example.message)
+            if let check = answers[example.name] {
+                guard case .response(let id, .success(let data)) = decoded else {
+                    Issue.record("\(example.name): \(decoded)")
+                    continue
+                }
+                #expect(id == JSONValue?(example.message).fields["id"].text)
+                #expect(check(data), "\(example.name): \(String(describing: data))")
+            } else {
+                #expect(decoded == Self.messages[example.name], "\(example.name)")
+            }
+        }
+    }
+
+    @Test func downgradesWhatItDoesNotKnow() throws {
+        #expect(try decodeMessage(json(#"{"t":"event","event":"new"}"#)) == .unknown)
+        #expect(try decodeMessage(json(#"{"t":"new"}"#)) == .unknown)
+        #expect(
+            try decodeMessage(json(#"{"t":"res","id":"1","ok":false,"error":{"code":"new_code"}}"#)) == Self.failed("1", .failed)
+        )
+        #expect(try decodeMessage(json(#"{"t":"event","event":"access","data":{"access":"root"}}"#)) == .accessChanged(.read))
+        #expect(try decodeMessage(json(#"{"t":"event","event":"bye","data":{"reason":"new"}}"#)) == .bye(nil))
+        #expect(try decodeSentAs(json(#"{"as":"new"}"#)) == .queued)
+
+        let entry = try decodeFullEntry(json(#"{"entry":{"kind":"tool","tool":{"state":"new","format":"new"}}}"#))
+        #expect(entry.tool == ToolDetail(title: "", result: "", state: .ok, detail: "", format: .output, cut: nil))
+
+        let changed = """
+            {"t":"event","event":"sessions","data":{"changed":[{"state":"new","cards":[
+            {"id":"c1","kind":"new","text":"x","decisions":["allow"],"remember":"always"},
+            {"id":"c2","kind":"files","files":[{"change":"new"}],"decisions":["new","deny"],"remember":"new"}]}]}}
+            """
+        guard case .sessions(let sessions, _) = try decodeMessage(json(changed)) else {
+            Issue.record("Not a sessions event")
+            return
+        }
+        let decoded = try #require(sessions.first)
+        #expect(decoded.state == .idle)
+        let file = FileChange(path: "", change: .update, diff: "", cut: nil)
+        #expect(decoded.cards == [
+            Card(id: "c1", decisions: [], remember: nil, content: .computer(text: "")),
+            Card(id: "c2", decisions: [.deny], remember: nil, content: .files(reason: "", files: [file])),
+        ])
+    }
+
+    @Test func knowsWhatAnOlderComputerCannotDo() throws {
+        let hello = try decodeHello(json(#"{"protocol":1,"sessions":[{"id":"s1"}]}"#))
+        #expect(hello.images == nil)
+        #expect(!hello.present)
+        let session = try #require(hello.sessions.first)
+        #expect(session.model == nil)
+        #expect(session.project == nil)
+        #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
+    }
+
+    @Test func neverFails() throws {
+        for text in ["null", "1", "\"x\"", "[]", "{}", #"{"t":1}"#] {
+            #expect(try decodeMessage(json(text)) == .unknown, "\(text)")
+        }
+        _ = try decodeMessage(
+            json(#"{"t":"event","event":"sessions","data":{"changed":[null,{"cards":[3],"queue":{},"can":1}],"removed":[1]}}"#)
+        )
+        _ = try decodeMessage(
+            json(#"{"t":"event","event":"entries","data":{"entries":[1,{"tool":2,"kind":"tool"}],"append":[null]}}"#)
+        )
+        for data in [nil, .null, .array([.number(1)]), .object([:])] as [JSONValue?] {
+            _ = (decodePaired(data), decodeHello(data), decodeEntries(data), decodeEarlier(data), decodeFullEntry(data))
+            _ = (decodeHave(data), decodeSentAs(data), decodeModeSet(data), decodeModelOptions(data))
+            _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data))
+        }
+    }
+
+    @Test func readsNumbersAlike() throws {
+        func have(_ number: String) throws -> Int64 { decodeHave(try json(#"{"have":\#(number)}"#)) }
+        #expect(try have("1798012860000") == 1_798_012_860_000)
+        #expect(try have("42.9") == 42)
+        #expect(try have("1.2e3") == 1200)
+        #expect(try have("1e300") == 0)
+        #expect(try have("\"5\"") == 0)
+        #expect(try have("true") == 0)
+    }
+}
