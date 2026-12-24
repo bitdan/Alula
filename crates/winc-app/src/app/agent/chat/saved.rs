@@ -19,8 +19,10 @@ use alula_agent::chat::{Backend, Settings};
 use winc_config::Json;
 
 use super::Session;
-use crate::app::App;
+use crate::app::agent::hub::AgentHub;
 use crate::app::agent::tasks::TaskInfo;
+
+mod ui;
 
 /// 现在写的格式。读到更新的版本时只读不写，免得旧版 Winc 把它覆盖成自己的格式。
 const VERSION: u64 = 2;
@@ -770,37 +772,19 @@ impl Session {
     }
 }
 
-impl App {
-    /// 第一次打开面板时读出记下来的选择。
-    pub(in crate::app::agent) fn load_agent_saved(&mut self) {
-        if self.agent.chat.saved_loaded {
-            return;
-        }
-        self.start_session_archive();
-        self.agent.chat.saved_loaded = true;
+impl AgentHub {
+    /// 目录 `dir` 最近的一段 `backend` 的会话，又没有正开着时。
+    pub(super) fn latest_record(&self, dir: &Path, backend: Backend) -> Option<Record> {
         let saved = Saved::load();
-        self.agent.chat.apply_saved(&saved);
-    }
-
-    /// 选择变了：写下来。
-    pub(super) fn save_agent_choices(&self) {
-        self.agent.chat.save_choices(true);
-    }
-
-    /// 这个目录最近的一段会话，Agent 是现在选的那个、又没有正开着时。
-    pub(in crate::app::agent) fn latest_agent_record(&self) -> Option<Record> {
-        let saved = Saved::load();
-        let dir = dir_key(&self.agent_cwd());
-        let backend = self.agent.chat.backend;
-        let hub = self.link.shared.agents.borrow();
+        let dir = dir_key(dir);
         saved
             .sessions_in(&dir)
             .find(|r| {
                 r.worker.is_none()
                     && !r.archived
                     && r.backend == backend
-                    && !hub.has_agent_session(backend, &r.session)
-                    && !hub.deleting(backend, &r.session)
+                    && !self.has_agent_session(backend, &r.session)
+                    && !self.deleting(backend, &r.session)
             })
             .cloned()
     }

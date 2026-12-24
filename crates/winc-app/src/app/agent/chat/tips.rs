@@ -3,6 +3,7 @@
 use cpui_render::Rect;
 use winc_i18n::t;
 
+use super::fault::FaultButtons;
 use super::{ChatHit, MenuKind};
 use crate::app::App;
 

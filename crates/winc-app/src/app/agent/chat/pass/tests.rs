@@ -1,12 +1,15 @@
 //! 从会话列表换 Agent：原会话不变、权限不放宽、忙着的不提供、离开后迟到的结果不生效。
 
+use std::sync::Arc;
+
 use super::super::handoff::carry_tests::Homes;
 use super::super::records::{SessionCommand, SessionTarget};
 use super::super::saved::use_file_for_test;
 use super::*;
+use crate::app::App;
 use crate::app::agent::hub::tests::opened;
-use crate::app::agent::tasks::{TaskCommand, TaskInfo, TaskState};
-use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+use crate::app::agent::tasks::{TaskCommand, TaskInfo, TaskRow, TaskState};
+use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;
 use crate::winc::{Winc, WindowKey};
 use alula_agent::chat::{Decision, Event, Settings};

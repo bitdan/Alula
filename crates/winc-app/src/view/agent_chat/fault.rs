@@ -5,7 +5,7 @@ use cpui_render::{Font, Frame, Rect};
 use super::{BAR, BUTTON_H, PAD, SMALL_LINE, baseline, ellipsize, wrap};
 use crate::app::App;
 use crate::app::agent::chat::ChatHit;
-use crate::app::agent::chat::fault::{Fault, FaultHit};
+use crate::app::agent::chat::fault::{Fault, FaultButtons, FaultHit};
 
 /// 卡片里的留白。
 const INSET: f32 = 10.0;

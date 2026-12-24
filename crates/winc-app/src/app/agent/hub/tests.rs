@@ -1,8 +1,11 @@
 //! 会话在窗口和进程之间交接。进程那几条用一个假的 `claude`：按固定的时刻送出两轮回答。
 
+use std::path::PathBuf;
+
 use super::*;
 use crate::app::agent::chat::EntryKind;
 use crate::app::snapshot::blank_app;
+use crate::app::{App, CloseRequest};
 use crate::winc::Winc;
 use alula_agent::chat::{
     Approval, ApprovalKind, Backend, Chat, Decision, Event, Remember, Settings,

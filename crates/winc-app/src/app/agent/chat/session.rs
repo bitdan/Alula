@@ -329,6 +329,12 @@ impl Session {
         });
     }
 
+    /// 新的版本号：段改过以后记上它，绘制时重新排。
+    pub(crate) fn bump_revision(&mut self) -> u64 {
+        self.next_revision += 1;
+        self.next_revision
+    }
+
     /// 接在 Agent 的回答后面；最后一段不是回答时另起一段。
     pub(super) fn append_answer(&mut self, text: &str) {
         self.next_revision += 1;

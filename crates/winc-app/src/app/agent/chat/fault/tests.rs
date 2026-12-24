@@ -1,6 +1,7 @@
 //! 事件里的错误文字取自真实程序的输出（Claude Code 2.1.353、codex-cli 0.179.0、agy 1.6.1，用
 //! 临时的空配置连本机的假接口）；各家原始消息怎么变成这些事件，见 `alula_agent::failure` 的测试。
 
+use super::super::{ChatHit, MenuKind};
 use super::*;
 use crate::app::agent::AgentHover;
 use crate::app::agent::chat::Strip;
