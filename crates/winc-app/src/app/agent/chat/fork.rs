@@ -15,15 +15,17 @@ use crate::app::agent::tasks::{TaskAction, TaskInfo, TaskRow, TaskState};
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Source {
     pub dir: PathBuf,
-    backend: Backend,
-    id: String,
-    title: String,
+    pub(super) backend: Backend,
+    pub(super) id: String,
+    pub(super) title: String,
     settings: Option<Settings>,
     /// 权限模式只属于原会话（换 Agent 时收紧的），分叉沿用，但不当成用户给这个 Agent 选的。
     own_mode: bool,
     /// 原会话的全自动是哪台设备开的，分叉跟着算它开的。
     raised_by: Option<String>,
-    task: Option<TaskInfo>,
+    pub(super) task: Option<TaskInfo>,
+    /// 不是分叉，是换到另一个 Agent，见 `pass`。
+    pub(super) pass: Option<super::pass::Order>,
     /// 从这条提问处分叉，只带走它之前的历史。
     before: Option<Before>,
 }
@@ -105,6 +107,22 @@ fn fork_title(title: &str) -> String {
     t!("agent-fork-title", title = title)
 }
 
+/// 要分叉的记录 `r`。
+pub(super) fn record_source(r: &Record) -> Source {
+    Source {
+        pass: None,
+        dir: r.dir.clone().into(),
+        backend: r.backend,
+        id: r.session.clone(),
+        title: r.name.as_ref().unwrap_or(&r.title).clone(),
+        settings: r.settings.as_deref().cloned(),
+        own_mode: r.own_mode,
+        raised_by: r.raised_by.clone(),
+        task: r.task.clone(),
+        before: None,
+    }
+}
+
 impl App {
     pub(in crate::app::agent) fn fork_task(&mut self, row: &TaskRow) {
         self.fork_row(row, None);
@@ -112,10 +130,17 @@ impl App {
 
     /// 分叉 `row`；`before` 是只到这条提问之前。
     pub(super) fn fork_row(&mut self, row: &TaskRow, before: Option<Before>) {
-        if !row.can_fork() {
-            return;
+        if let Some(source) = self.fork_source(row, before) {
+            self.route_fork(source);
         }
-        let Some(id) = &row.session else { return };
+    }
+
+    /// 要分叉的 `row`；正忙着的不能分叉。
+    pub(super) fn fork_source(&self, row: &TaskRow, before: Option<Before>) -> Option<Source> {
+        if !row.can_fork() {
+            return None;
+        }
+        let id = row.session.as_ref()?;
         let task = row
             .repo
             .as_ref()
@@ -125,7 +150,8 @@ impl App {
                 branch: branch.clone(),
                 base: row.base.clone().unwrap_or_default(),
             });
-        self.route_fork(Source {
+        Some(Source {
+            pass: None,
             dir: row.dir.clone(),
             backend: row.backend,
             id: id.clone(),
@@ -135,7 +161,7 @@ impl App {
             raised_by: self.agent_raiser(row.id),
             task,
             before,
-        });
+        })
     }
 
     /// 开着的会话 `id` 用着自己的权限模式。
@@ -151,21 +177,10 @@ impl App {
     }
 
     pub(super) fn fork_record(&mut self, r: &Record) {
-        let title = r.name.as_ref().unwrap_or(&r.title);
-        self.route_fork(Source {
-            dir: r.dir.clone().into(),
-            backend: r.backend,
-            id: r.session.clone(),
-            title: title.clone(),
-            settings: r.settings.as_deref().cloned(),
-            own_mode: r.own_mode,
-            raised_by: r.raised_by.clone(),
-            task: r.task.clone(),
-            before: None,
-        });
+        self.route_fork(record_source(r));
     }
 
-    fn route_fork(&mut self, source: Source) {
+    pub(super) fn route_fork(&mut self, source: Source) {
         if !self.session_dir_exists(&source.dir) {
             return;
         }
@@ -191,6 +206,11 @@ impl App {
     pub(crate) fn begin_fork(&mut self, source: Source) {
         self.sync_fork_folder();
         self.load_agent_saved();
+        let mut source = source;
+        if let Some(order) = source.pass.take() {
+            self.begin_pass(source, order);
+            return;
+        }
         let mut next = self.agent.chat.fresh();
         next.dir = source.dir;
         next.task = source.task;

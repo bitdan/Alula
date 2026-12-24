@@ -128,10 +128,13 @@ impl Winc {
     ) {
         (self.shared.agents.borrow_mut()).deleted(backend, id, result.is_ok());
         match result {
-            Ok(()) => self.tell(
-                NoticeKind::Info,
-                t!("agent-session-deleted", agent = backend.name()),
-            ),
+            Ok(()) => {
+                crate::app::agent::chat::handoff_file::forget(backend, id);
+                self.tell(
+                    NoticeKind::Info,
+                    t!("agent-session-deleted", agent = backend.name()),
+                );
+            }
             Err(error) => self.tell(
                 NoticeKind::Error,
                 t!("agent-session-delete-failed", error = error),

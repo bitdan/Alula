@@ -94,16 +94,17 @@ fn session_options_follow_the_server_and_offer_carry_out_only() {
         MoreAction::CarrySummary(Backend::Claude),
         MoreAction::Carry(Backend::Codex),
         MoreAction::CarrySummary(Backend::Codex),
+        MoreAction::HandoffFile,
         MoreAction::Delete,
     ];
     assert_eq!(chat.more_actions(), more);
-    // 换 Agent 的四种并成一行，点开才列出来。
+    // 换 Agent 的四种和存成文件并成一行，点开才列出来。
     let items = chat.more_items();
     let switch: Vec<_> = items.iter().filter(|i| i.submenu).collect();
-    assert_eq!(items.len(), more.len() - 3);
+    assert_eq!(items.len(), more.len() - 4);
     assert_eq!(switch.len(), 1);
     assert_eq!(switch[0].label, t!("agent-chat-carry-menu"));
-    assert_eq!(chat.carry_items().len(), 4);
+    assert_eq!(chat.carry_items().len(), 5);
     assert_eq!(chat.fresh().settings(), Settings::default());
     chat.stop();
     assert!(!chat.offers_commands());

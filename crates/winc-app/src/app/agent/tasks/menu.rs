@@ -19,6 +19,7 @@ use winc_i18n::t;
 
 use super::{DeleteTarget, Line, TaskAction, TaskHit, TaskRow, TaskState};
 use crate::app::agent::chat::{
+    pass::Pass,
     records::{SessionCommand, SessionTarget, open_in},
     saved,
 };
@@ -38,6 +39,8 @@ pub enum TaskCommand {
     Open,
     OpenWindow,
     Fork,
+    /// 换 Agent 继续、存成交接文件。
+    Pass(Pass),
     CopyId,
     Pin(bool),
     Unread(bool),
@@ -64,6 +67,7 @@ impl TaskCommand {
             TaskCommand::Open => t!("agent-task-menu-open"),
             TaskCommand::OpenWindow => SessionCommand::OpenWindow.label(),
             TaskCommand::Fork => SessionCommand::Fork.label(),
+            TaskCommand::Pass(pass) => pass.label(),
             TaskCommand::CopyId => SessionCommand::CopyId.label(),
             TaskCommand::Rename => t!("agent-task-menu-rename"),
             TaskCommand::Integrate => t!("agent-task-integrate"),
@@ -180,6 +184,7 @@ impl App {
         menu.extend([item(TaskCommand::Rename, true), MenuEntry::Separator]);
         if row.session.is_some() {
             menu.push(item(TaskCommand::Fork, row.can_fork()));
+            menu.extend(self.task_pass_menu(&row, |p| item(TaskCommand::Pass(p), true)));
             menu.extend([item(TaskCommand::CopyId, true), MenuEntry::Separator]);
         }
         if !row.integrating {
@@ -238,6 +243,7 @@ impl App {
             }
             TaskCommand::Stop | TaskCommand::Remove if row.integrating => return,
             TaskCommand::Fork => self.fork_task(&row),
+            TaskCommand::Pass(pass) => self.pass_task(&row, pass),
             TaskCommand::CopyId => {
                 if let Some(id) = row.session {
                     self.copy_session_id(id);

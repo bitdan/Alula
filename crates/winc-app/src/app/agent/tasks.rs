@@ -127,6 +127,8 @@ impl Session {
             worker: self.links.worker.clone(),
             window,
             dir: self.dir.clone(),
+            access: self.access(),
+            carrying: self.carrying.is_some(),
             title: self
                 .title()
                 .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
@@ -165,6 +167,10 @@ pub(crate) struct TaskRow {
     pub repo: Option<PathBuf>,
     pub backend: Backend,
     pub settings: Box<winc_agent::chat::Settings>,
+    /// 现在实际生效的权限有多宽；不知道时为 `None`。
+    pub access: Option<winc_agent::chat::Access>,
+    /// 正在读它的对话，准备换 Agent。
+    pub carrying: bool,
     /// Agent 的会话编号，正要续上的也算。
     pub session: Option<String>,
     pub state: TaskState,

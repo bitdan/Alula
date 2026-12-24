@@ -96,6 +96,8 @@ pub(crate) struct Session {
     pub(crate) carrying: Option<super::handoff::PendingCarry>,
     /// 正在请 Agent 写交接摘要；放掉它后台就停下，见 `summary`。
     pub(super) summing: Option<std::sync::Arc<()>>,
+    /// 正等着从别的会话接过来的对话，见 `pass`。
+    pub(in crate::app::agent) incoming: Option<Box<super::pass::Incoming>>,
     /// 这个会话最近一次上报的上下文用量。
     pub context: Option<Box<winc_agent::chat::ContextUsage>>,
     /// Agent 说的现在的权限模式。
@@ -167,6 +169,7 @@ impl Default for Session {
             session: None,
             carrying: None,
             summing: None,
+            incoming: None,
             context: None,
             agent_mode: None,
             own_mode: None,

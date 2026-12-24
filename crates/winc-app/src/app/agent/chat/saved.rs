@@ -54,6 +54,11 @@ fn file() -> Option<PathBuf> {
     TEST_FILE.with(|f| f.borrow().clone())
 }
 
+/// 存交接文件的目录，见 `handoff_file`。
+pub(super) fn handoffs_dir() -> Option<PathBuf> {
+    Some(file()?.parent()?.join("handoffs"))
+}
+
 /// 测试里把记录放到 `path`（`None` 时不读不写）。
 #[cfg(test)]
 pub(crate) fn use_file_for_test(path: Option<PathBuf>) {

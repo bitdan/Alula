@@ -12,13 +12,13 @@ use winc_agent::carry::Item;
 
 /// 把 Claude、Codex 的会话目录指到临时目录（测试专用的覆盖，不改环境），不碰用户真实的
 /// ~/.claude、~/.codex；释放时恢复。
-struct Homes {
+pub(in crate::app::agent::chat) struct Homes {
     claude: tempfile::TempDir,
     codex: tempfile::TempDir,
 }
 
 impl Homes {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let homes = Self {
             claude: tempfile::tempdir().unwrap(),
             codex: tempfile::tempdir().unwrap(),
@@ -31,7 +31,7 @@ impl Homes {
     }
 
     /// 临时的 Claude 目录里写出的会话文件数。
-    fn written(&self) -> usize {
+    pub fn written(&self) -> usize {
         std::fs::read_dir(self.claude.path().join("projects"))
             .into_iter()
             .flatten()

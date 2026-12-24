@@ -22,6 +22,7 @@ pub(crate) mod fold;
 mod footer;
 pub(crate) mod fork;
 pub(crate) mod handoff;
+pub(crate) mod handoff_file;
 pub(crate) mod lead;
 #[cfg(test)]
 mod look_tests;
@@ -30,6 +31,7 @@ mod menu_keys;
 mod models;
 mod options;
 mod panel;
+pub(crate) mod pass;
 mod paste;
 pub(crate) mod phone;
 mod plan;
@@ -272,6 +274,10 @@ impl App {
     /// 模型菜单和第一次提问就不用等 Agent 启动。
     pub(super) fn warm_agent_chat(&mut self) {
         if !self.agent_wanted() || self.agent.chat.chat.is_some() || self.agent.chat.flow.failed {
+            return;
+        }
+        // 正等着接过来的对话，读好了再启动。
+        if self.agent.chat.incoming.is_some() {
             return;
         }
         self.take_opened_by_phone();
@@ -590,6 +596,10 @@ impl App {
             self.agent.view.input.set_text("");
             self.agent.view.mention = None;
             self.open_cli_sessions();
+            return;
+        }
+        if self.agent.chat.incoming.is_some() {
+            self.flash(t!("agent-pass-wait"));
             return;
         }
         // Agent 在等问题的答案：写的就是答案。

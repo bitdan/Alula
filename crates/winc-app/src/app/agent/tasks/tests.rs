@@ -245,6 +245,8 @@ fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
         backend: Backend::Claude,
         session: None,
         settings: Default::default(),
+        access: None,
+        carrying: false,
         state,
         since: None,
         touched: None,

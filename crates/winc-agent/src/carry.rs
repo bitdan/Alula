@@ -19,7 +19,9 @@ use winc_config::Json;
 
 use crate::chat::Backend;
 
+mod file;
 mod summary;
+pub use file::handoff_file;
 pub use summary::summary_request;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -643,6 +645,15 @@ fn cut(mut s: String) -> String {
 }
 
 impl Call {
+    /// 只为改文件：编辑工具，或者 Codex 的补丁（直接交给工具或写在命令里）。
+    fn edits_files(&self) -> bool {
+        matches!(
+            self.name.as_str(),
+            "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch"
+        ) || self.input.contains("*** Begin Patch")
+            || self.shell.contains("*** Begin Patch")
+    }
+
     /// 对方没有这个工具时，写成 Agent 说的一段话。
     fn note(&self) -> String {
         let mut out = format!("[{}]\n", self.name);
