@@ -80,7 +80,7 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
         Rect::new(editor.x, editor.y - h, editor.w, editor.h + h)
     });
     [
-        (l.sidebar, p.sidebar_bg),
+        (app.sidebar_card(), p.sidebar_bg),
         (l.top_bar, p.editor_bg),
         // 拆分后编辑区只是前台窗格的那一块：底色铺满整个卡片。
         (content, p.editor_bg),
@@ -266,7 +266,10 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     if layout.sidebar.right() > 0.0 && (!partial || frame.damaged(layout.sidebar)) {
-        draw_sidebar(app, frame);
+        workspace::activity::draw_sidebar_beside(app, frame);
+    }
+    if !partial {
+        workspace::activity::draw_activity_bar(app, frame);
     }
     // 本帧没有绘制工具栏（侧栏收起或处于搜索视图）时，收起动画直接结束，不需要额外一帧。
     if !partial && app.hits.tree_tools.is_empty() && app.hits.tree_more.is_none() {
@@ -292,7 +295,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     if git_full {
         round_editor_corners(app, frame);
         if layout.sidebar.right() > 0.0 {
-            round_island(app, frame, layout.sidebar);
+            round_island(app, frame, app.sidebar_card());
         }
     }
     if !partial || frame.damaged(layout.git_panel) {
@@ -463,7 +466,7 @@ fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: 
     let l = &app.layout;
 
     if sidebar && l.sidebar.right() > 0.0 {
-        round_island(app, frame, l.sidebar);
+        round_island(app, frame, app.sidebar_card());
     }
     if editor {
         round_editor_corners(app, frame);

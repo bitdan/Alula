@@ -19,7 +19,9 @@ impl App {
         }
 
         let spilled = self.in_commit_overflow(x, y) || self.in_result_overflow(x, y);
-        let spilled = spilled || self.on_activity_tabs(x, y);
+        // 图标栏在侧栏外面，侧栏收起时也在。
+        let on_bar = self.on_activity_tabs(x, y);
+        let sidebar = if on_bar { self.layout.window } else { sidebar };
         if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled) {
             return None;
         }
@@ -513,13 +515,18 @@ impl App {
         }
 
         let spilled = self.in_commit_overflow(x, y) || self.in_result_overflow(x, y);
-        let spilled = spilled || self.on_activity_tabs(x, y);
+        // 图标栏在侧栏外面，侧栏收起时也在。
+        let on_bar = self.on_activity_tabs(x, y);
+        let sidebar = if on_bar { self.layout.window } else { sidebar };
         if sidebar.right() <= 0.0 || !(sidebar.contains(x, y) || spilled) {
             return false;
         }
 
         // 点击切换按钮：已在该页时也把焦点交给它（文件树或搜索输入框）。
         if let Some(view) = hit(&self.sidebar_tabs(), x, y) {
+            if self.close_activity_view(view) {
+                return true;
+            }
             match view {
                 SidebarView::Files => self.show_files(),
                 SidebarView::Search => self.show_global_search(false, None),
