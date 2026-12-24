@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -158,7 +159,12 @@ private fun MuteRow(isMuted: Boolean, enabled: Boolean, onChange: (Boolean) -> U
             Text(stringResource(R.string.mute), fontSize = 16.sp, lineHeight = 22.sp)
             Text(stringResource(R.string.mute_hint), color = palette.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Switch(isMuted, onCheckedChange = null, enabled = enabled)
+        val colors = SwitchDefaults.colors(
+            uncheckedThumbColor = palette.muted,
+            uncheckedTrackColor = palette.grouped,
+            uncheckedBorderColor = palette.muted,
+        )
+        Switch(isMuted, onCheckedChange = null, enabled = enabled, colors = colors)
     }
 }
 

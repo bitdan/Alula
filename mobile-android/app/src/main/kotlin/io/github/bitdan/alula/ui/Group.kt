@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -52,10 +51,8 @@ fun Sheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)? = null, cont
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = palette.grouped, contentColor = palette.text) {
         BackHandler(enabled = onBack != null) { onBack?.invoke() }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp)) {
-                if (onBack != null) SymbolButton(R.drawable.ic_back, stringResource(R.string.back), onClick = onBack)
-            }
-            Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (onBack != null) SymbolButton(R.drawable.ic_back, stringResource(R.string.back), onClick = onBack)
+            Text(title, Modifier.weight(1f).padding(start = if (onBack == null) 24.dp else 0.dp).semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             SymbolButton(R.drawable.ic_close, stringResource(R.string.close), onClick = onClose)
         }
         content()
@@ -94,17 +91,19 @@ fun GroupRow(
         Modifier.selectable(isChosen, enabled, role = Role.RadioButton, onClick = onClick)
     }
     val color = if (isWarning) palette.warning else palette.text
+    // Only the name fades: the note may say why it cannot be chosen.
+    val fade = Modifier.alpha(if (enabled || isChosen == true) 1f else 0.45f)
     Row(
-        action.fillMaxWidth().alpha(if (enabled || isChosen == true) 1f else 0.45f).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        action.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         Arrangement.spacedBy(10.dp),
         Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), color)
+        if (icon != null) Icon(painterResource(icon), null, fade.size(20.dp), color)
         Column(Modifier.weight(1f)) {
-            Text(label, color = color, fontSize = 16.sp, lineHeight = 22.sp)
+            Text(label, fade, color = color, fontSize = 16.sp, lineHeight = 22.sp)
             if (!note.isNullOrEmpty()) Text(note, color = palette.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        if (value != null) Text(value, Modifier.widthIn(max = 180.dp), color = palette.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (value != null) Text(value, fade.widthIn(max = 180.dp), color = palette.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (isChosen == null && value != null) Icon(painterResource(R.drawable.ic_folded), null, Modifier.size(18.dp), palette.muted)
         if (isChosen == true) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), palette.accent)
     }

@@ -56,6 +56,7 @@ import io.github.bitdan.alula.sync.ViewState
 import io.github.bitdan.alula.sync.buildRows
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -228,12 +229,16 @@ private class Follow(private val list: LazyListState, isFollowing: Boolean) {
 
     suspend fun watchUser() = snapshotFlow {
         when {
-            list.layoutInfo.totalItemsCount == 0 -> null
+            list.layoutInfo.totalItemsCount == 0 -> isFollowing
             !list.canScrollForward -> true
             list.isScrollInProgress && list.lastScrolledBackward -> false
             else -> null
         }
-    }.collect { if (it != null) isFollowing = it }
+    }.collectLatest { isAtEnd ->
+        // New content is followed at once. When the end stays out of sight, the user unfolded something to read it.
+        if (isAtEnd == null) delay(300)
+        isFollowing = isAtEnd == true
+    }
 }
 
 @Composable
