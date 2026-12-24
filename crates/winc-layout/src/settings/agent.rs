@@ -23,6 +23,8 @@ pub enum AgentSetting {
     Module,
     /// 会话闲置多少天后自动归档（`agent.autoArchiveDays`）。
     Archive,
+    /// 关掉最后一个窗口后留在托盘（`agent.stayInTray`），只在 Windows 上列出。
+    Tray,
     /// 手机远程的开关（`agent.phoneRemote`）。
     Phone,
     /// 手机远程的端口（`agent.phonePort`）。
@@ -45,6 +47,7 @@ impl AgentSetting {
         Some(match self {
             Self::Module => "agent.enabled",
             Self::Archive => "agent.autoArchiveDays",
+            Self::Tray => "agent.stayInTray",
             Self::Phone => "agent.phoneRemote",
             Self::PhonePort => "agent.phonePort",
             Self::PhonePair | Self::PhoneDevices => return None,
@@ -59,6 +62,7 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module"),
             Self::Archive => t!("settings-agent-archive"),
+            Self::Tray => t!("settings-agent-tray"),
             Self::Phone => t!("settings-agent-phone"),
             Self::PhonePort => t!("settings-agent-phone-port"),
             Self::PhonePair => t!("settings-agent-phone-pair"),
@@ -74,6 +78,7 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module-desc"),
             Self::Archive => t!("settings-agent-archive-desc"),
+            Self::Tray => t!("settings-agent-tray-desc"),
             Self::Phone => t!("settings-agent-phone-desc"),
             Self::PhonePort => t!("settings-agent-phone-port-desc"),
             Self::PhonePair => t!("settings-agent-phone-pair-desc"),
@@ -87,7 +92,7 @@ impl AgentSetting {
     /// 见 [`Setting::control`]。
     pub(super) fn control(self) -> SettingControl {
         match self {
-            Self::Module | Self::Phone => SettingControl::Switch,
+            Self::Module | Self::Tray | Self::Phone => SettingControl::Switch,
             Self::PhonePort => SettingControl::Stepper,
             Self::PhonePair | Self::PhoneDevices => SettingControl::Button,
             Self::Archive => SettingControl::Choice,
@@ -128,6 +133,7 @@ impl Setting {
     pub(super) fn matches_other_locale(self, query: &str) -> bool {
         let id = match self {
             Self::Agent(AgentSetting::Module) => "settings-agent-module",
+            Self::Agent(AgentSetting::Tray) => "settings-agent-tray",
             Self::Agent(AgentSetting::Archive) => "settings-agent-archive",
             Self::Agent(
                 AgentSetting::Phone
@@ -164,7 +170,11 @@ pub(super) fn sections() -> Vec<Section> {
     vec![
         group(
             t!("settings-group-agent-sessions"),
-            vec![Setting::Agent(AgentSetting::Archive)],
+            // 其他系统上没有可靠的托盘。
+            [Setting::Agent(AgentSetting::Archive)]
+                .into_iter()
+                .chain(cfg!(windows).then_some(Setting::Agent(AgentSetting::Tray)))
+                .collect(),
         ),
         group(
             t!("settings-group-agent-phone"),

@@ -337,6 +337,9 @@ agent-chat-left = { $count ->
     [one] 1 agent is still running in the background. Reopen its folder to see it
    *[other] { $count } agents are still running in the background. Reopen their folders to see them
 }
+agent-tray-open = Open Winc
+agent-tray-running = Winc is still running and phones can still connect. Click the tray icon, which may be under ^ in the taskbar, to reopen the window, or right-click it to quit
+agent-tray-failed = The system tray is not available, so the window stays open. Closing it again quits
 agent-chat-parked-asks = { $agent } in “{ $name }” is waiting for your reply
 agent-chat-parked-done = { $agent } in “{ $name }” finished its turn
 agent-chat-quit-confirm = { $count ->

@@ -61,3 +61,11 @@ fn a_project_cannot_open_the_computer_to_phones() {
         assert_eq!(config.agent.phone_port, None);
     }
 }
+
+#[test]
+fn staying_in_the_tray_can_be_turned_off() {
+    let (config, problems) = Config::parse(r#"{"agent":{"stayInTray":false}}"#);
+    assert!(problems.is_empty());
+    let config = Config::parse(&config.to_json()).0;
+    assert_eq!(config.agent.tray, Some(false));
+}

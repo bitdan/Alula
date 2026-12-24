@@ -12,6 +12,8 @@ pub struct AgentConfig {
     pub claude_path: Option<String>,
     /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。
     pub codex_path: Option<String>,
+    /// 关掉最后一个窗口后，有会话没做完或开着手机远程时留在托盘（Windows），默认开。
+    pub tray: Option<bool>,
     /// 手机远程的开关（见 `winc-remote`），默认关。
     pub phone: Option<bool>,
     /// 手机远程监听的端口，没写时用约定的默认端口。
@@ -63,6 +65,12 @@ pub(super) const AGENT: &[Field] = &[
             .map(|n| n.round() as u16);
         },
         write: |config| config.agent.archive_days.map(|n| Json::Number(n.into())),
+    },
+    Field {
+        key: "stayInTray",
+        hint: Hint::Bool,
+        read: |config, value, name, problems| config.agent.tray = read_bool(value, name, problems),
+        write: |config| config.agent.tray.map(Json::Bool),
     },
     Field {
         key: "phoneRemote",

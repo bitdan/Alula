@@ -24,6 +24,9 @@ pub enum AgentEvent {
     Request,
     /// 手机远程的服务有请求要处理，或者设备、配对的状态变了，由 `winc` 处理，见 [`super::phone`]。
     Phone,
+    /// 在托盘图标上点了「打开」或「退出」，由 `winc` 处理，见 [`super::tray`]。
+    #[cfg_attr(any(test, not(windows)), allow(dead_code, reason = "由系统的托盘发出"))]
+    Tray(super::tray::TrayAction),
     /// 确认框中确认了撤销设备、重置手机远程。
     PhoneConfirmed(super::phone::PhoneAction),
     /// 编号为参数的会话来了事件，由 `winc` 交给看着它的窗口，或者停放它的 `AgentHub`。
@@ -74,7 +77,7 @@ impl App {
         match event {
             AgentEvent::Request => self.poll_agent(),
             // 由 `Winc` 处理，不会送到窗口。
-            AgentEvent::Phone => {}
+            AgentEvent::Phone | AgentEvent::Tray(_) => {}
             AgentEvent::PhoneConfirmed(action) => self.ask_phone(action),
             AgentEvent::Session(_) => self.poll_agent_chat(),
             AgentEvent::Quit(ok) => self.agent_quit_confirmed(ok),

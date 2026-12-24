@@ -1,6 +1,8 @@
 //! 各窗口和停放的 Agent 会话（见 `crate::app::agent::hub`）在应用这一层的事：把事件交给会话现在的
 //! 主人、告诉用户后台的进展、结束闲着的进程。
 
+mod tray;
+
 use std::time::Instant;
 
 use winc_agent::chat::Backend;
@@ -27,6 +29,7 @@ impl Winc {
     ) {
         match event {
             AgentEvent::Phone => self.phone_event(),
+            AgentEvent::Tray(action) => self.tray_action(action),
             AgentEvent::Session(id) => self.agent_session(id),
             AgentEvent::SessionDeleted(backend, id, result) => {
                 self.agent_session_deleted(backend, &id, result);
@@ -61,10 +64,11 @@ impl Winc {
                 }
             }
         }
-        if let Some(news) = news.flatten()
-            && let Some(app) = (self.recent_editor_key(true)).and_then(|key| self.by_key(key))
-        {
-            app.tell_agent_news(id, news);
+        if let Some(news) = news.flatten() {
+            match (self.recent_editor_key(true)).and_then(|key| self.by_key(key)) {
+                Some(app) => app.tell_agent_news(id, news),
+                None => self.shared.agents.borrow_mut().tray.notify(&news.1),
+            }
         }
     }
 
@@ -145,6 +149,7 @@ impl Winc {
     /// 处理完一个事件后：做窗口在总览里点的事，刷新总览和没做完的会话数；刚关掉的窗口留下了
     /// 会话时说一声。
     pub(super) fn settle_agents(&mut self) {
+        self.settle_tray();
         let actions = self.shared.agents.borrow_mut().take_actions();
         for action in actions {
             self.task_action(action);
@@ -266,18 +271,20 @@ impl Winc {
                 slot.app.request_redraw();
             }
         }
-        let count = (self.windows.iter())
-            .filter(|slot| slot.app.agent_active())
-            .count();
-        let left = {
-            let mut hub = self.shared.agents.borrow_mut();
-            hub.set_in_windows(count);
-            hub.take_left()
-        };
+        self.count_active_agents();
+        let left = self.shared.agents.borrow_mut().take_left();
         if let Some(count) = left {
             self.tell(NoticeKind::Info, t!("agent-chat-left", count = count));
         }
         self.settle_phone();
+    }
+
+    /// 数一遍各窗口里没做完的会话。
+    pub(super) fn count_active_agents(&mut self) {
+        let count = (self.windows.iter())
+            .filter(|slot| slot.app.agent_active())
+            .count();
+        self.shared.agents.borrow_mut().set_in_windows(count);
     }
 
     /// 把用户改过的名字告诉 Agent，开始做排着的下一项同步（见 `crate::app::agent` 的 `sync`）。
@@ -411,10 +418,11 @@ impl Winc {
         }
     }
 
-    /// 在最近用过的编辑窗口里提示；都关着（macOS）时不提示。
+    /// 在最近用过的编辑窗口里提示；都关着时由托盘图标提示，没有图标（macOS）时不提示。
     pub(super) fn tell(&mut self, kind: NoticeKind, text: String) {
-        if let Some(app) = (self.recent_editor_key(true)).and_then(|key| self.by_key(key)) {
-            app.notify(kind, text);
+        match (self.recent_editor_key(true)).and_then(|key| self.by_key(key)) {
+            Some(app) => app.notify(kind, text),
+            None => self.shared.agents.borrow_mut().tray.notify(&text),
         }
     }
 

@@ -41,6 +41,11 @@ impl Winc {
         self.settle();
     }
 
+    /// 测试用：在托盘图标上点了 `action`。
+    pub(crate) fn tray_action_for_test(&mut self, action: crate::app::agent::tray::TrayAction) {
+        self.tray_action(action);
+    }
+
     /// 测试用：记下其他窗口开着的目录。
     pub(crate) fn remember_windows_for_test(&mut self) {
         self.remember_windows();

@@ -184,9 +184,12 @@ impl App {
         }
     }
 
-    /// 关闭最后一个窗口是否退出应用：macOS 以外的平台上总是退出，macOS 上按设置
-    /// `editor.quitOnLastWindowClose`。
+    /// 关闭最后一个窗口是否退出应用：macOS 以外的平台上退出，除非留在托盘（见
+    /// [`App::stays_in_tray`]）；macOS 上按设置 `editor.quitOnLastWindowClose`。
     fn last_window_quits(&self) -> bool {
+        if self.stays_in_tray() {
+            return false;
+        }
         !cfg!(target_os = "macos") || self.config.quit_on_last_window_close == Some(true)
     }
 
