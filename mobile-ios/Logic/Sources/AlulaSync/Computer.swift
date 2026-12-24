@@ -306,6 +306,13 @@ public final class Computer {
         dropUnusedImages()
     }
 
+    /// With its quotes and pictures.
+    public func deleteDraft(_ key: String) {
+        changeDraft(key) { $0 = Draft() }
+        saveNow(draftsFile)
+        dropUnusedImages()
+    }
+
     /// Sends the draft with `text` as it is now. Every message needs words: `forImages` stands in when there are only pictures.
     public func sendDraft(_ key: String, _ text: String, _ delivery: Delivery, forImages: String) {
         let draft = state.drafts[key] ?? Draft()

@@ -17,6 +17,10 @@ private func check(_ isTrue: Bool, _ problem: @autoclosure () -> String) throws(
     if !isTrue { throw Mismatch(problem()) }
 }
 
+private func list(of ids: [String]) -> JSONValue {
+    .array(ids.map(JSONValue.string))
+}
+
 func questionAnswer(_ value: JSONValue?) -> QuestionAnswer {
     QuestionAnswer(options: value.fields["options"].list.map { Int(JSONValue?($0).count) }, text: value.fields["text"].text)
 }
@@ -174,9 +178,9 @@ final class Script {
         case "mode": computer.setMode(session, step["mode"].text, onResult: report)
         case "model": computer.setModel(session, model: step["model"].textOrNil, effort: step["effort"].textOrNil, onResult: report)
         case "mute": computer.setMuted(session, step["muted"].flag, onResult: report)
-        case "model_options": computer.getModelOptions(session, onResult: reportAnswer(step) { names(of: $0.models.map(\.id)) })
-        case "start_options": computer.getStartOptions(onResult: reportAnswer(step) { names(of: $0.projects.map(\.path)) })
-        case "folders": computer.getFolders(step["path"].textOrNil, onResult: reportAnswer(step) { names(of: $0.folders.map(\.path)) })
+        case "model_options": computer.getModelOptions(session, onResult: reportAnswer(step) { list(of: $0.models.map(\.id)) })
+        case "start_options": computer.getStartOptions(onResult: reportAnswer(step) { list(of: $0.projects.map(\.path)) })
+        case "folders": computer.getFolders(step["path"].textOrNil, onResult: reportAnswer(step) { list(of: $0.folders.map(\.path)) })
         case "start":
             let chat = RemoteOperation.sessionStart(
                 project: step["project"].text, agent: step["agent"].text, text: step["text"].text, model: step["model"].textOrNil,
@@ -207,10 +211,6 @@ final class Script {
             case .failed(let result): results[name] = .string(describe(result))
             }
         }
-    }
-
-    private func names(of ids: [String]) -> JSONValue {
-        .array(ids.map(JSONValue.string))
     }
 
     private func cardAnswer(_ answer: [String: JSONValue]) -> CardAnswer {
@@ -309,7 +309,7 @@ final class Script {
         case "outbox": encodeOutbox(state.outbox)
         case "limits": state.imageLimits.map { .number(Double($0.count)) } ?? .null
         case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress)]) } ?? .null
-        case "answered": names(of: state.answeredCards.sorted())
+        case "answered": list(of: state.answeredCards.sorted())
         case "sessions": JSONValue?(encodeComputer(epoch: "", state)).fields["sessions"] ?? .null
         case "views": .object(state.conversations.mapValues { .string($0.state.rawValue) })
         case "entries": .object(state.conversations.mapValues { .array($0.conversation?.entries.map { .string($0.text) } ?? []) })

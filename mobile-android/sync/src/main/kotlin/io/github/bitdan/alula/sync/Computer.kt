@@ -300,6 +300,13 @@ public class Computer(
         dropUnusedImages()
     }
 
+    /** With its quotes and pictures. */
+    public fun deleteDraft(key: String) {
+        changeDraft(key) { Draft() }
+        saveNow(DRAFTS)
+        dropUnusedImages()
+    }
+
     /** Sends the draft with [text] as it is now. Every message needs words: [forImages] stands in when there are only pictures. */
     public fun sendDraft(key: String, text: String, delivery: Delivery, forImages: String) {
         val draft = state.value.drafts[key] ?: Draft()

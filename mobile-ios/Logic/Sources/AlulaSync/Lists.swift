@@ -83,7 +83,12 @@ public func groupSessions(_ sessions: [LocalSession]) -> SessionGroups {
 
 /// Whether every word of `query` is somewhere in what the list says about the session.
 public func matches(_ session: Session, _ query: String) -> Bool {
-    let all = [session.title, session.folder, session.project?.name, session.branch].compactMap { $0 }.joined(separator: "\n").lowercased()
+    matches(query, session.title, session.folder, session.project?.name ?? "", session.branch ?? "")
+}
+
+/// Whether every word of `query` is somewhere in `texts`.
+public func matches(_ query: String, _ texts: String...) -> Bool {
+    let all = texts.joined(separator: "\n").lowercased()
     return query.lowercased().split { " \t\n\u{3000}".contains($0) }.allSatisfy { all.contains($0) }
 }
 

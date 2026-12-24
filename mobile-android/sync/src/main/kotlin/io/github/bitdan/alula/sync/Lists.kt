@@ -71,8 +71,12 @@ public fun groupSessions(sessions: List<LocalSession>): SessionGroups {
 }
 
 /** Whether every word of [query] is somewhere in what the list says about the session. */
-public fun matches(session: Session, query: String): Boolean {
-    val all = listOfNotNull(session.title, session.folder, session.project?.name, session.branch).joinToString("\n").lowercase()
+public fun matches(session: Session, query: String): Boolean =
+    matches(query, session.title, session.folder, session.project?.name.orEmpty(), session.branch.orEmpty())
+
+/** Whether every word of [query] is somewhere in [texts]. */
+public fun matches(query: String, vararg texts: String): Boolean {
+    val all = texts.joinToString("\n").lowercase()
     return query.lowercase().split(' ', '\t', '\n', '\u3000').all { it in all }
 }
 
