@@ -12,7 +12,7 @@ use crate::chat::remote::{Message, Op, Refused};
 use crate::host::{Host, Shell};
 use crate::hub::NoticeKind;
 use crate::phone::folders::browsable;
-use crate::tasks::{NoTree, PhoneTree};
+use crate::tasks::{PhoneTree, Setup, TaskState};
 
 impl<S: Shell> Host<'_, S> {
     /// 新建对话时能选什么。
@@ -76,8 +76,15 @@ impl<S: Shell> Host<'_, S> {
         for op in ops {
             done = done.and_then(|()| self.op(id, op).map(drop));
         }
-        if let Some(tree) = tree {
-            done = done.and_then(|()| self.start_phone_tree(id, tree, &start.text, sent));
+        match tree {
+            Some((tree, None)) => {
+                done = done.and_then(|()| self.start_phone_tree(id, tree, &start.text, sent));
+            }
+            Some((tree, Some(setup))) => {
+                done =
+                    done.and_then(|()| self.ask_phone_setup(id, tree, &setup, &start.text, sent));
+            }
+            None => {}
         }
         if let Err(refused) = done {
             drop(self.hub().take_id(id));
@@ -88,16 +95,36 @@ impl<S: Shell> Host<'_, S> {
         Ok(Reply::Started(phone_id(id)))
     }
 
-    /// 能不能从目录 `project` 建工作树。
-    fn phone_tree(&mut self, project: &Path) -> Result<PhoneTree, Failure> {
+    /// 能不能从目录 `project` 建工作树；准备命令没同意过时一起返回它。
+    fn phone_tree(&mut self, project: &Path) -> Result<(PhoneTree, Option<Setup>), Failure> {
         let (_, settings, approvals) = (self.0.approvals())
             .ok_or_else(|| Failure::new(Code::NotPossible, "no settings yet"))?;
-        PhoneTree::find(project, settings, approvals).map_err(|why| match why {
-            NoTree::NotRepository => Failure::new(Code::NotPossible, "not a local repository"),
-            NoTree::SetupUnapproved => {
-                Failure::new(Code::NeedsComputer, "the setup command is not approved")
-            }
-        })
+        PhoneTree::find_or_ask(project, settings, approvals)
+            .map_err(|_| Failure::new(Code::NotPossible, "not a local repository"))
+    }
+
+    /// 停放着的会话 `id` 停在卡片上，问要不要运行 `setup`；同意以后的事见 `Host::settle`。
+    fn ask_phone_setup(
+        &mut self,
+        id: u64,
+        tree: PhoneTree,
+        setup: &Setup,
+        text: &str,
+        sent: String,
+    ) -> Result<(), Refused> {
+        if let Some(denied) = self.start_denied(id) {
+            return Err(denied);
+        }
+        let settings = self.0.lend().settings.clone();
+        let news = {
+            let mut hub = self.hub();
+            let session = hub.parked_mut().find(|s| s.id == id);
+            let session = session.ok_or(Refused::NoSession)?;
+            session.ask_setup(tree, setup, text, sent, &settings);
+            session.news_since(TaskState::Preparing)
+        };
+        self.0.parked_news(id, news);
+        Ok(())
     }
 
     /// 停放着的会话 `id` 在新工作树里开始：建好以后发出 `text`。

@@ -207,6 +207,17 @@ fn start(project: &Path, rest: &str) -> String {
     )
 }
 
+/// 等到会话 `id` 的卡片。
+fn card(client: &mut Client, id: &str) -> Json {
+    loop {
+        let data = client.event("sessions");
+        let session = (list(&data, "changed").iter()).find(|s| text(s, "id") == id);
+        if let Some([card]) = session.map(|s| list(s, "cards")) {
+            return card.clone();
+        }
+    }
+}
+
 #[test]
 fn a_phone_goes_all_the_way_with_the_real_program() {
     let machine = Machine::new();
@@ -230,13 +241,7 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
     assert!(machine.devices().contains("测试手机"));
     let asked = client.ok("session.start", &start(&machine.path("project"), ""));
     let id = text(&asked, "session").to_owned();
-    let card = loop {
-        let data = client.event("sessions");
-        let session = (list(&data, "changed").iter()).find(|s| text(s, "id") == id);
-        if let Some([card]) = session.map(|s| list(s, "cards")) {
-            break text(card, "id").to_owned();
-        }
-    };
+    let card = text(&card(&mut client, &id), "id").to_owned();
     let answer = format!(r#"{{"session":"{id}","card":"{card}","answer":{{"decision":"allow"}}}}"#);
     client.ok("card.answer", &answer);
     assert_eq!(client.err("card.answer", &answer), "already_handled");
@@ -255,7 +260,7 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
         std::thread::sleep(Duration::from_millis(50));
     }
 
-    // 准备命令没同意过，不建工作树也不运行。
+    // 准备命令没同意过，先在手机上问；拒绝就什么都不留下。
     let repo = machine.path("repo");
     std::fs::create_dir_all(repo.join(".winc")).unwrap();
     let setup = r#"{"configurations":[{"name":"agent-setup","command":"touch ran"}]}"#;
@@ -277,8 +282,47 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
         assert!(git.unwrap().success());
     }
     let tree = start(&repo, r#","worktree":true"#);
-    assert_eq!(client.err("session.start", &tree), "needs_computer");
-    assert!(!repo.join("ran").exists());
+    let ask = |client: &mut Client| {
+        let id = text(&client.ok("session.start", &tree), "session").to_owned();
+        let card = card(client, &id);
+        assert_eq!(text(&card, "kind"), "setup");
+        assert_eq!(text(&card, "command"), "touch ran");
+        (id, text(&card, "id").to_owned())
+    };
+    let decide = |(id, card): &(String, String), decision: &str| {
+        format!(r#"{{"session":"{id}","card":"{card}","answer":{{"decision":"{decision}"}}}}"#)
+    };
+    let trees = || {
+        let list = Command::new("git")
+            .current_dir(&repo)
+            .args(["worktree", "list"])
+            .output();
+        String::from_utf8(list.unwrap().stdout)
+            .unwrap()
+            .lines()
+            .count()
+    };
+    let asked = ask(&mut client);
+    client.ok("card.answer", &decide(&asked, "deny"));
+    assert_eq!(trees(), 1);
+
+    // 同意以后在新工作树里运行，再启动 Agent。
+    let asked = ask(&mut client);
+    client.ok("card.answer", &decide(&asked, "allow"));
+    let since = Instant::now();
+    while machine.agents().len() < 2 {
+        assert!(since.elapsed() < PATIENCE, "没有启动：{}", machine.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(trees(), 2);
+    assert!(!repo.join("ran").exists(), "不在主工作树里运行");
+    // 同意记下来了，再新建不问。
+    let state = machine.path("state/alula/state.json");
+    assert!(
+        std::fs::read_to_string(state)
+            .unwrap()
+            .contains("agent-setup")
+    );
 
     // 撤销以后马上断开，不能再连。
     let unknown = machine.ask(&["revoke", "没有这台"]);
@@ -305,7 +349,7 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
     let mut last = machine.pair("read");
     assert_eq!(last.client.err("session.start", &tree), "forbidden");
     let agents = machine.agents();
-    assert_eq!(agents.len(), 1);
+    assert_eq!(agents.len(), 2);
     assert!(kill("-0", &agents[0]), "还在运行");
     assert!(service.terminate().success());
     assert_eq!(last.client.bye(), "quit");

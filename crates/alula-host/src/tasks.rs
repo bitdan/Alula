@@ -391,6 +391,9 @@ impl Session {
 
     /// 停下正在回答的这一轮，排着的问题先不发。返回是否有东西停下了。
     pub fn interrupt_turn(&mut self) -> bool {
+        if self.stop_asking_setup() {
+            return true;
+        }
         self.mark_interrupted();
         if self.worker_running()
             && let Some(prep) = &mut self.prep
@@ -421,6 +424,7 @@ impl Session {
 }
 
 pub mod archive;
+pub(crate) mod consent;
 pub mod delete;
 pub mod list;
 pub mod new;

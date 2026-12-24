@@ -357,6 +357,7 @@ impl Session {
         if self.worker_running() && self.flow.opening {
             self.flow.waiting.pop_front();
         }
+        self.withdraw_setup();
         self.mark_interrupted();
         self.end_worker("interrupted");
         self.links.calls.clear();
@@ -789,6 +790,10 @@ impl Session {
             alula_agent::chat::ApprovalKind::Delegation { .. }
         ) {
             self.confirm_call(&approval.id, decision);
+            return true;
+        }
+        if matches!(approval.what, alula_agent::chat::ApprovalKind::Setup { .. }) {
+            self.answer_setup(decision == Decision::Allow);
             return true;
         }
         if !self

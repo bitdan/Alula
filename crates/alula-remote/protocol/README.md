@@ -274,7 +274,10 @@ App 收到不认识的权限时按 `read`。
 - `worktree` 为真时在新工作树里做：从 `project` 现在的分支新建一个分支和工作树，在那里启动 Agent，`project` 里没提交的
   改动不带过去。没有时在 `project` 里直接开始。
   - 答复时工作树还没建好：会话先是 `preparing`，消息在 `queue` 里，建好后自动发出，`branch` 可能跟着变。
-  - `project` 不在本机的 Git 仓库里时回 `not_possible`。仓库有准备命令、还没在电脑上同意过时回 `needs_computer`。都什么也不建。
+  - `project` 不在本机的 Git 仓库里时回 `not_possible`。什么也不建。
+  - 仓库有准备命令、还没有人同意过时，照样回新会话的编号，会话停在一张 `setup` 卡片上（`asking`），消息在 `queue` 里。
+    同意以后才建工作树、运行命令、启动 Agent；拒绝或停止（`turn.stop`）时会话整个移除，什么都不留下。电脑重启后还没答的会话和
+    卡片都没有了，命令没有运行过，要重新新建。旧的电脑版本不问，回 `needs_computer`，什么也不建。
   - 答复以后才失败的，会话变成 `failed`，消息和原因留在对话里，不会改在 `project` 里做。
 
 ### `session.carry`
@@ -378,12 +381,17 @@ App 收到不认识的权限时按 `read`。
 | `permissions` | `reason` `permissions`：`kind`（`network`、`read`、`write`）`path` |
 | `tool` | `name` `detail` |
 | `delegation` | `title` `text` `folder` `worktree` `mode` |
+| `setup` | `command` `folder` `repo` `env` |
 | `plan` | `text` |
 | `question` | `questions`：`header` `question` `options`（`label` `description`）`multi` `other` |
 
 - `decisions` 是 `allow`、`allow_remember`、`deny`、`cancel` 的子集，按显示顺序。`question` 没有。不认识的去掉，不给按钮。
 - `remember`：`session`（这次会话）或 `always`（以后都允许），按钮上要写清是哪一种。`plan` 的 `allow_remember`
   是批准计划，并且这次会话里改文件不再问。没有或不认识时，按钮照 `session` 写。
+- `setup` 是在新工作树里运行项目的准备命令（`.winc/run.json` 里的 `agent-setup`）。`command` 是命令全文，`folder` 是在哪个
+  目录运行，相对新工作树的根目录，`.` 是根目录本身，`repo` 是命令来自哪个仓库，`env` 是额外的环境变量，每项写成
+  「键=值」，可能是空的。四样都要让用户看到，同意的是全部内容。`decisions` 只有 `allow` 和 `deny`，没有 `remember`：同一份内容
+  同意过就不再问，改了一个字就重新问。答复时内容已经变了的，回 `already_handled`，换一张新卡片。会话是全自动时也要问。
 - `files` 里不认识的 `change` 按 `update`。`permissions` 里不认识的 `kind` 照原文显示。
 - **除了 `files` 的 `diff`，卡片的内容从不截断。** `diff` 每个文件最多 16 KiB，截断时 `cut` 是原来的字节数。
   一段会话的卡片加起来最多 1 MiB，放不下的以 `kind` 为 `computer` 送出，只有 `text`，不能在 App 上答。

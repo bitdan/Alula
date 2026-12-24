@@ -83,6 +83,14 @@ fn read_card(json: &Json) -> Card {
             worktree: flag(json, "worktree"),
             mode: string("mode"),
         },
+        "setup" => CardKind::Setup {
+            command: string("command"),
+            folder: string("folder"),
+            repo: string("repo"),
+            env: (items(json, "env").iter())
+                .map(|one| one.as_str().unwrap().to_owned())
+                .collect(),
+        },
         "plan" => CardKind::Plan {
             text: string("text"),
         },

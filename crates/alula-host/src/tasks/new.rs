@@ -56,6 +56,8 @@ pub struct Prep {
     /// 本轮已报告中断，继续收取建树结果，不再启动 Agent。
     pub(super) stopping: bool,
     pub(super) stop: Stop,
+    /// 准备命令没人同意过，还在问；这时什么都没开始。
+    pub(super) consent: Option<super::consent::Consent>,
 }
 
 impl Prep {
@@ -278,6 +280,7 @@ impl Session {
             skip: false,
             stopping: false,
             stop,
+            consent: None,
         });
         TreeJob {
             id: self.id,
@@ -361,7 +364,11 @@ impl Session {
     /// 处理后台送来的进展；准备好了就启动 Agent，排着的问题发出去。
     pub fn poll_prep(&mut self) -> Prepared {
         loop {
-            let Some(prep) = self.prep.as_ref().filter(|p| !p.stuck) else {
+            let Some(prep) = self
+                .prep
+                .as_ref()
+                .filter(|p| !p.stuck && p.consent.is_none())
+            else {
                 return Prepared::Not;
             };
             let step = match prep.steps.try_recv() {
@@ -489,6 +496,7 @@ mod tests {
             skip: false,
             stopping: false,
             stop: Stop::default(),
+            consent: None,
         });
         session.queue_for_test("fix it");
         (session, sender)

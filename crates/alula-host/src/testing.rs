@@ -78,7 +78,7 @@ impl SetupCommand for Script {
 /// 每个仓库都有同一条准备命令；同意过的内容记在 `approved`。
 #[derive(Debug)]
 pub(crate) struct Approvals {
-    command: RunConfig,
+    pub(crate) command: RunConfig,
     pub(crate) approved: Vec<RunConfig>,
 }
 

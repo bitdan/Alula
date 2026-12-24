@@ -433,6 +433,7 @@ agent-task-compare-dirty = 只比较了已提交的内容，没提交的改动�
 agent-task-rename-title = 重命名会话
 agent-task-rename-placeholder = 留空以使用第一个问题
 agent-task-setup-confirm = 要在新工作树里运行准备命令吗？
+agent-task-setup-repo = 仓库：{ $repo }
 agent-task-setup-confirm-detail = 此命令来自项目的 .winc/run.json（agent-setup），每次建好新工作树后运行，然后才启动 Agent。它将以当前用户的权限执行，请仅在信任此项目时运行。
 agent-task-setup-skip = 跳过
 agent-task-setup-running = 正在运行准备命令……

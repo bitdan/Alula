@@ -169,6 +169,17 @@ pub enum CardKind {
         /// 权限模式。
         mode: String,
     },
+    /// 在新工作树里运行项目的准备命令。
+    Setup {
+        /// 命令全文。
+        command: String,
+        /// 在哪个目录运行，相对新工作树的根目录。
+        folder: String,
+        /// 命令来自哪个仓库。
+        repo: String,
+        /// 额外的环境变量，每项写成「键=值」。
+        env: Vec<String>,
+    },
     /// 计划。
     Plan {
         /// 正文。
@@ -288,6 +299,7 @@ impl CardKind {
             CardKind::Permissions { .. } => "permissions",
             CardKind::Tool { .. } => "tool",
             CardKind::Delegation { .. } => "delegation",
+            CardKind::Setup { .. } => "setup",
             CardKind::Plan { .. } => "plan",
             CardKind::Question { .. } => "question",
             CardKind::Computer { .. } => "computer",
@@ -326,6 +338,16 @@ impl CardKind {
                 .text("folder", folder)
                 .flag("worktree", *worktree)
                 .text("mode", mode),
+            CardKind::Setup {
+                command,
+                folder,
+                repo,
+                env,
+            } => out
+                .text("command", command)
+                .text("folder", folder)
+                .text("repo", repo)
+                .texts("env", env.iter().map(String::as_str)),
             CardKind::Plan { text } | CardKind::Computer { text } => out.text("text", text),
             CardKind::Question { questions } => {
                 out.list("questions", questions.iter().map(Question::json))

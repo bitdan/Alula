@@ -1188,7 +1188,10 @@ fn draw_approval(
         ApprovalKind::Permissions { reason, .. }
         | ApprovalKind::Command { reason, .. }
         | ApprovalKind::Files { reason, .. } => reason.as_deref(),
-        ApprovalKind::Delegation { .. } | ApprovalKind::Tool { .. } | ApprovalKind::Plan => None,
+        ApprovalKind::Delegation { .. }
+        | ApprovalKind::Tool { .. }
+        | ApprovalKind::Setup { .. }
+        | ApprovalKind::Plan => None,
     };
     let mut detail = Vec::new();
     if let Some(reason) = reason {

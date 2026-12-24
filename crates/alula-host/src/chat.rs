@@ -151,6 +151,25 @@ pub fn approval_text(what: &ApprovalKind) -> String {
             folder = folder.as_str(),
             mode = mode.as_str()
         ),
+        ApprovalKind::Setup {
+            command,
+            folder,
+            repo,
+            env,
+        } => {
+            // 同意的是整份内容，一样都不能少。
+            let mut lines = vec![
+                t!("agent-task-setup-confirm").to_owned(),
+                t!("terminal-run-confirm-command", command = command.as_str()),
+                t!("terminal-run-confirm-cwd", cwd = folder.as_str()),
+            ];
+            lines.extend(env.iter().map(|(key, value)| {
+                let variable = format!("{key}={value}");
+                t!("terminal-run-confirm-env", variable = variable)
+            }));
+            lines.push(t!("agent-task-setup-repo", repo = repo.as_str()));
+            lines.join("\n")
+        }
         ApprovalKind::Plan => t!("agent-chat-ask-plan").to_owned(),
     }
 }

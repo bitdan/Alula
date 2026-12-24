@@ -448,6 +448,7 @@ agent-task-compare-dirty = Only committed changes are compared; see the commit v
 agent-task-rename-title = Rename Session
 agent-task-rename-placeholder = Leave empty to use the first question
 agent-task-setup-confirm = Run the setup command in the new worktree?
+agent-task-setup-repo = Repository: { $repo }
 agent-task-setup-confirm-detail = This command comes from the project’s .winc/run.json (agent-setup). It runs in every new worktree before the agent starts, with your user’s permissions. Only run it if you trust this project.
 agent-task-setup-skip = Skip
 agent-task-setup-running = Running the setup command…

@@ -12,6 +12,7 @@ use winc_config::Json;
 
 use super::*;
 use crate::chat::EntryKind;
+use crate::chat::phone::session_id as parse_id;
 use crate::phone::{Pairing, PhoneAction, Status};
 use crate::testing::{Approvals, git, repo};
 
@@ -502,32 +503,202 @@ fn full_auto_needs_the_access_for_it_and_ends_with_the_device() {
     assert_eq!(mode(&service).as_deref(), Some("default"));
 }
 
-#[test]
-fn a_setup_command_nobody_approved_is_refused() {
-    let mut service = Service::new(&[]);
+/// 有准备命令、没人同意过的仓库，和在它的新工作树里新建对话的参数。
+fn asking_for_a_tree(service: &Service) -> (PathBuf, String) {
     let repo = repo(service.dir.path());
     let start = service.start(&repo, r#""text":"Fix login","worktree":true"#);
-    let (_, mut client, _) = service.pair(Access::FullAuto);
-    let refused = service.serve(|| client.err("session.start", &start));
-    assert_eq!(refused, "needs_computer");
-    assert_eq!(service.shell.hub.parked().count(), 0, "什么都不留下");
-    assert_eq!(git(&repo, &["worktree", "list"]).lines().count(), 1);
-    assert!(service.shell.approvals.approved.is_empty());
+    (repo, start)
+}
 
-    // 设置还没填好时，同意过的也不做。
-    let (setup, _) = service.shell.approvals.unapproved(&repo).unwrap();
-    service.shell.approvals.approve(&repo, setup.config());
+/// 新建一段，等到问准备命令的卡片，返回会话和卡片。
+fn setup_card(client: &mut Client, start: &str) -> (String, Json) {
+    let id = text(&client.ok("session.start", start), "session").to_owned();
+    let card = next_setup(client, &id, "");
+    (id, card)
+}
+
+/// 会话 `id` 的下一张准备命令的卡片，不是编号为 `old` 的那张。
+fn next_setup(client: &mut Client, id: &str, old: &str) -> Json {
+    let session = until(client, id, |s| {
+        list(s, "cards")
+            .first()
+            .is_some_and(|c| text(c, "id") != old)
+    });
+    assert_eq!(text(&session, "state"), "asking");
+    let card = list(&session, "cards")[0].clone();
+    assert_eq!(text(&card, "kind"), "setup");
+    card
+}
+
+fn answer(id: &str, card: &Json, decision: &str) -> String {
+    let card = text(card, "id");
+    format!(r#"{{"session":"{id}","card":"{card}","answer":{{"decision":"{decision}"}}}}"#)
+}
+
+fn trees(repo: &Path) -> usize {
+    git(repo, &["worktree", "list"]).lines().count()
+}
+
+/// 没同意过的先问：同意以前什么都不建、不启动；断线后照原编号重答，也只运行一次。
+#[test]
+fn a_setup_command_runs_only_after_someone_allows_it() {
+    let mut service = Service::new(&[]);
+    let (repo, start) = asking_for_a_tree(&service);
+    let (phone, mut client, _) = service.pair(Access::FullAuto);
+
+    // 设置还没填好时不做，也不问。
     service.shell.ready = false;
     let refused = service.serve(|| client.err("session.start", &start));
     assert_eq!(refused, "not_possible");
-    assert_eq!(git(&repo, &["worktree", "list"]).lines().count(), 1);
-
-    // 都有了就在新工作树里运行，再启动 Agent。
+    assert_eq!(service.shell.hub.parked().count(), 0);
     service.shell.ready = true;
-    service.serve(|| client.ok("session.start", &start));
+
+    // 全自动的会话也要问。
+    let start = start.replace("default", "bypassPermissions");
+    let (id, card) = service.serve(|| {
+        let (id, card) = setup_card(&mut client, &start);
+        assert!(!text(&card, "command").is_empty());
+        assert_eq!(text(&card, "folder"), ".");
+        assert!(text(&card, "repo").ends_with("repo"));
+        assert_eq!(list(&card, "decisions").len(), 2, "没有「以后都允许」");
+        // 等的时候可以接着发，只是排着。
+        let more = format!(r#"{{"session":"{id}","text":"还有","when":"queue"}}"#);
+        assert_eq!(text(&client.ok("message.send", &more), "as"), "queued");
+        let forever = answer(&id, &card, "allow_remember");
+        assert_eq!(client.err("card.answer", &forever), "bad_request");
+        (id, card)
+    });
+    let waiting = service.shell.hub.parked().next().unwrap();
+    assert!(waiting.chat.is_none() && waiting.dir == repo);
+    assert_eq!(trees(&repo), 1);
+    assert!(service.shell.approvals.approved.is_empty());
+
+    let allow = answer(&id, &card, "allow");
+    let sent = client.id();
+    service.serve(|| {
+        client.send(&sent, "card.answer", &allow);
+        client.answer(&sent).unwrap();
+        client.drop_line();
+    });
     service.until(|s| s.shell.hub.parked().all(|session| session.chat.is_some()));
+    service.serve(|| {
+        let mut client = phone.dial();
+        client.hello();
+        client.send(&sent, "card.answer", &allow);
+        let again = client.answer(&sent).unwrap();
+        assert_eq!(again.get("ok"), Some(&Json::Bool(true)), "同一个请求");
+        assert_eq!(client.err("card.answer", &allow), "already_handled");
+    });
+    assert_eq!(trees(&repo), 2);
+    assert_eq!(service.shell.approvals.approved.len(), 1);
     let session = service.shell.hub.parked().next().unwrap();
     assert!(session.dir.join("ran").exists() && !repo.join("ran").exists());
+    let said = (session.entries.iter()).filter(|e| e.kind == EntryKind::User);
+    assert_eq!(said.map(|e| e.text.as_str()).next(), Some("Fix login"));
+
+    // 同意过的内容不再问。
+    service.serve(|| {
+        let mut client = phone.dial();
+        client.hello();
+        client.ok("session.start", &start.replace("Fix login", "Next"));
+    });
+    assert!(service.shell.hub.parked().all(|s| s.approvals.is_empty()));
+}
+
+#[test]
+fn refusing_the_setup_command_leaves_nothing() {
+    let mut service = Service::new(&[]);
+    let (repo, start) = asking_for_a_tree(&service);
+    let (_, mut client, _) = service.pair(Access::Operate);
+    let (_, mut reader, _) = service.pair(Access::Read);
+    service.serve(|| {
+        let (id, card) = setup_card(&mut client, &start);
+        let allow = answer(&id, &card, "allow");
+        assert_eq!(reader.err("card.answer", &allow), "forbidden");
+        client.ok("card.answer", &answer(&id, &card, "deny"));
+        // 会话没了，再答也不算。
+        assert!(["already_handled", "not_found"].contains(&&*client.err("card.answer", &allow)));
+    });
+    service.until(|s| s.shell.hub.parked().count() == 0);
+
+    // 停止和拒绝一样。
+    service.serve(|| {
+        let (id, _) = setup_card(&mut client, &start);
+        client.ok("turn.stop", &format!(r#"{{"session":"{id}"}}"#));
+    });
+    service.until(|s| s.shell.hub.parked().count() == 0);
+
+    // 没答就退出：没有留下记录，也没有运行过。
+    service.serve(|| setup_card(&mut client, &start));
+    service.host().stop();
+    assert!(saved::load_saved().is_empty());
+    assert_eq!(trees(&repo), 1);
+    assert_eq!(git(&repo, &["branch", "--list"]).lines().count(), 1);
+    assert!(service.shell.approvals.approved.is_empty());
+}
+
+/// 问着的时候命令变了：同意的不是现在这份，换一张卡片重问。
+#[test]
+fn a_changed_setup_command_is_asked_again() {
+    let mut service = Service::new(&[]);
+    let (repo, start) = asking_for_a_tree(&service);
+    let (_, mut client, _) = service.pair(Access::Operate);
+    let (id, card) = service.serve(|| setup_card(&mut client, &start));
+
+    // 只改了环境变量也算。
+    let command = &mut service.shell.approvals.command;
+    command.env.push(("CI".into(), "1".into()));
+    service.serve(|| {
+        let allow = answer(&id, &card, "allow");
+        assert_eq!(client.err("card.answer", &allow), "already_handled");
+        let next = next_setup(&mut client, &id, text(&card, "id"));
+        assert_eq!(list(&next, "env"), [Json::String("CI=1".into())]);
+    });
+    assert!(service.shell.approvals.approved.is_empty());
+
+    // 答复以后、动手以前又变了，同样不运行。
+    let session = service.shell.hub.parked_mut().next().unwrap();
+    assert!(session.approve(alula_agent::chat::Decision::Allow));
+    service.shell.approvals.command.args.push("x".into());
+    service.host().settle();
+    assert!(service.shell.approvals.approved.is_empty());
+    assert_eq!(trees(&repo), 1);
+    let session = service.shell.hub.parked().next().unwrap();
+    assert!(session.asking() && session.chat.is_none());
+    service.shell.approvals.command.args.clear();
+
+    // 没有窗口、设置也没有了的时候答不了，卡片留着。
+    let id_now = parse_id(&id).unwrap();
+    let op = |service: &mut Service| {
+        let card = service.shell.hub.parked().next().unwrap().approval_card();
+        let decision = alula_agent::chat::Decision::Allow;
+        let op = Op::Approve {
+            card: card.unwrap(),
+            decision,
+        };
+        service.host().op(id_now, op)
+    };
+    service.shell.ready = false;
+    assert!(op(&mut service).is_err());
+    service.shell.ready = true;
+    assert!(op(&mut service).is_err(), "内容又变回去了，换卡片");
+    assert!(op(&mut service).is_ok());
+    service.host().settle();
+    service.until(|s| s.shell.hub.parked().all(|session| session.chat.is_some()));
+    assert_eq!(trees(&repo), 2);
+}
+
+/// 问着的时候会话被停掉：排着的消息不会改在项目里发出去。
+#[test]
+fn a_session_that_stops_while_asking_starts_nothing() {
+    let mut service = Service::new(&[]);
+    let (_, start) = asking_for_a_tree(&service);
+    let (_, mut client, _) = service.pair(Access::Operate);
+    service.serve(|| setup_card(&mut client, &start));
+    let session = service.shell.hub.parked_mut().next().unwrap();
+    session.stop();
+    assert!(session.approvals.is_empty() && session.prep.is_none());
+    assert!(session.flow.waiting_for_test().is_empty());
 }
 
 /// 没有窗口时没人在用电脑；配对由发起的一方结束，收尾不会替它作废。

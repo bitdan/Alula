@@ -261,6 +261,19 @@ impl Session {
                 worktree: *worktree,
                 mode: mode.clone(),
             },
+            ApprovalKind::Setup {
+                command,
+                folder,
+                repo,
+                env,
+            } => remote::CardKind::Setup {
+                command: command.clone(),
+                folder: folder.clone(),
+                repo: repo.clone(),
+                env: (env.iter())
+                    .map(|(key, value)| format!("{key}={value}"))
+                    .collect(),
+            },
             ApprovalKind::Plan => self.plan_text(),
         }
     }

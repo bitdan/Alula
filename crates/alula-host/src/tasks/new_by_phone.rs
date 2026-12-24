@@ -1,7 +1,7 @@
 //! 手机上新建任务：在新工作树里让 Agent 干活，和窗口里的「新工作树」（见 [`super::new`]）走同一套准备。
 //!
 //! 不同的是仓库不一定开在窗口里：有哪些分支、现在在哪个分支上，要到后台读了才知道，所以分支名、目录和
-//! 基准也在后台定。准备命令只运行在电脑上同意过的；没同意过时什么都不建，要用户到电脑上处理。
+//! 基准也在后台定。准备命令只运行用户同意过的；没同意过时先停在卡片上问（见 [`super::consent`]），什么都不建。
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ use crate::{AgentSettings, Waker};
 pub enum NoTree {
     /// 不在本机的 Git 仓库里。
     NotRepository,
-    /// 准备命令还没在电脑上同意过。
+    /// 准备命令还没有同意过。
     SetupUnapproved,
 }
 
@@ -86,6 +86,22 @@ impl PhoneTree {
         settings: &AgentSettings,
         approvals: &impl SetupApprovals,
     ) -> Result<Self, NoTree> {
+        match Self::find_or_ask(project, settings, approvals)? {
+            (tree, None) => Ok(tree),
+            (_, Some(_)) => Err(NoTree::SetupUnapproved),
+        }
+    }
+
+    /// 同 [`PhoneTree::find`]，准备命令没同意过时一起返回它，要先问用户。
+    ///
+    /// # Errors
+    ///
+    /// 不在本机的 Git 仓库里时返回原因。
+    pub(crate) fn find_or_ask(
+        project: &Path,
+        settings: &AgentSettings,
+        approvals: &impl SetupApprovals,
+    ) -> Result<(Self, Option<Setup>), NoTree> {
         let local = |dir: &Path| {
             !winc_backend::is_remote(dir) && winc_editor::wsl::locate_here(dir).is_none()
         };
@@ -93,18 +109,26 @@ impl PhoneTree {
             .and_then(|from| Some((git::project_root(&from)?, from)))
             .map(|(repo, from)| (from, repo))
             .ok_or(NoTree::NotRepository)?;
-        if approvals.unapproved(&repo).is_some() {
-            return Err(NoTree::SetupUnapproved);
-        }
-        Ok(PhoneTree {
-            setup: approvals.approved(&repo),
+        let unapproved = approvals.unapproved(&repo).map(|(setup, _)| setup);
+        let setup = match unapproved {
+            Some(_) => None,
+            None => approvals.approved(&repo),
+        };
+        let tree = PhoneTree {
+            setup,
             place: Place {
                 from,
                 folder: settings.worktree_root.clone(),
                 home: settings.home.clone(),
             },
             repo,
-        })
+        };
+        Ok((tree, unapproved))
+    }
+
+    /// 主工作树的目录。
+    pub(super) fn repo(&self) -> &Path {
+        &self.repo
     }
 
     /// 在后台为 `session` 建工作树，建好后在那里启动 Agent，发出设备 `sent` 发来的 `text`。
@@ -116,16 +140,28 @@ impl PhoneTree {
         settings: &AgentSettings,
         waker: Option<Waker>,
     ) {
-        let job = self.begin(session, text, sent, settings, waker.clone());
+        let job = self.begin(session, text, settings, waker.clone());
+        session.queue_first(text, sent);
         job.spawn(settings, waker);
     }
 
-    /// `session` 变成工作树任务，排上设备 `sent` 发来的 `text`，返回要在后台建的工作树。
+    /// 同 [`PhoneTree::start`]，消息 `text` 已经排着了。
+    pub(super) fn resume(
+        self,
+        session: &mut Session,
+        text: &str,
+        settings: &AgentSettings,
+        waker: Option<Waker>,
+    ) {
+        let job = self.begin(session, text, settings, waker.clone());
+        job.spawn(settings, waker);
+    }
+
+    /// `session` 变成工作树任务，返回要在后台建的工作树。`text` 是第一条消息，由调用方排上。
     fn begin(
         self,
         session: &mut Session,
         text: &str,
-        sent: String,
         settings: &AgentSettings,
         waker: Option<Waker>,
     ) -> TreeJob {
@@ -141,7 +177,6 @@ impl PhoneTree {
         });
         let mut job = session.prepare_tree(waker, settings, text, dir, setup, None);
         job.phone = Some(place);
-        session.queue_first(text, sent);
         job
     }
 }
