@@ -2,10 +2,22 @@
 
 use std::time::Instant;
 
-use super::{AgentHub, Record, TaskRow, TaskState};
+use alula_agent::sessions::Change;
+
+use super::{AgentHub, Record, Session, TaskRow, TaskState};
 use crate::chat::saved;
 
 impl TaskRow {
+    /// 能归档：有编号、已停下，且不在 `here`（归档的窗口正在看的会话）以外的窗口里显示。
+    pub fn can_archive(&self, here: Option<u64>) -> bool {
+        self.session.is_some()
+            && !matches!(
+                self.state,
+                TaskState::Running | TaskState::Asking | TaskState::Preparing
+            )
+            && (self.window.is_none() || Some(self.id) == here)
+    }
+
     /// 记录 `r` 就是这一行的会话。
     pub fn matches(&self, r: &Record) -> bool {
         self.backend == r.backend && self.session.as_ref() == Some(&r.session)
@@ -28,7 +40,36 @@ impl Record {
     }
 }
 
+impl Session {
+    /// 把记录标成归档，返回它在 Agent 那边的编号；正忙着、没有编号或记录写不进时为 `None`。归档后由
+    /// 主人结束它的进程。
+    pub fn archive(&self) -> Option<String> {
+        if self.side || self.active() || self.task_state() == TaskState::Preparing {
+            return None;
+        }
+        let id = self.record_id()?.to_owned();
+        saved::edit(self.backend, &id, |r| r.archived = true).then_some(id)
+    }
+}
+
 impl AgentHub {
+    /// 用户归档停放着的 `row`：结束进程，告诉 Agent。返回是否归档了。
+    pub fn archive_parked(&mut self, row: &TaskRow) -> bool {
+        if !row.can_archive(None) {
+            return false;
+        }
+        let Some(at) = self.parked.iter().position(|s| s.id == row.id) else {
+            return false;
+        };
+        let Some(id) = self.parked[at].archive() else {
+            return false;
+        };
+        let mut old = self.parked.remove(at);
+        old.stop();
+        self.sync(old.backend, &id, Change::Archive(true));
+        true
+    }
+
     /// 各窗口共用一个时钟，避免重复读文件。
     pub fn check_archive_due(&mut self) -> bool {
         let Some((last, days)) = self.archive_check else {
@@ -53,9 +94,8 @@ impl AgentHub {
             if saved.protected(record) || !record.expired(now, days, &self.overview.sessions) {
                 continue;
             }
-            let same = |s: &super::Session| {
-                s.backend == record.backend && s.record_id() == Some(&record.session)
-            };
+            let same =
+                |s: &Session| s.backend == record.backend && s.record_id() == Some(&record.session);
             if self
                 .parked
                 .iter()

@@ -8,8 +8,10 @@
 use alula_agent::chat::Backend;
 use winc_i18n::t;
 
+use std::path::PathBuf;
+
 use super::{TaskRow, TaskState};
-use crate::chat::{Session, saved};
+use crate::chat::{Record, Session, saved};
 use crate::hub::{AgentHub, Notice, NoticeKind};
 
 /// 要删除的会话。
@@ -43,6 +45,38 @@ impl DeleteTarget {
     }
 }
 
+/// 能删除的会话在哪里。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeletePlace {
+    /// 窗口正在看。
+    Current,
+    /// 停放着，附编号。
+    Parked(u64),
+    /// 只有记录。
+    Saved,
+}
+
+/// 要在后台永久删除的会话，见 [`DeleteJob::run`]。
+#[derive(Debug)]
+pub struct DeleteJob {
+    /// 哪个 Agent。
+    pub backend: Backend,
+    /// Agent 的会话编号。
+    pub session: String,
+}
+
+impl DeleteJob {
+    /// 用 Agent 自己的接口永久删除，要在后台做；结果交给 [`AgentHub::session_deleted`]。
+    ///
+    /// # Errors
+    ///
+    /// 没删成时返回要告诉用户的原因。
+    pub fn run(&self, program: Option<PathBuf>) -> Result<(), String> {
+        alula_agent::sessions::delete(self.backend, &self.session, program.as_deref())
+            .map_err(|e| change_error(self.backend, &e))
+    }
+}
+
 impl Session {
     /// 没在回答、等答复、准备或收尾，可以删除。追问关掉就没了，不用删。
     pub fn can_delete(&self) -> bool {
@@ -55,6 +89,65 @@ impl Session {
 }
 
 impl AgentHub {
+    /// 现在能不能删除 `target`，能时返回它在哪里。`here` 是窗口正在看的会话，`records` 是会话记录。
+    pub fn delete_place(
+        &self,
+        target: &DeleteTarget,
+        here: Option<&Session>,
+        records: &[Record],
+    ) -> Option<DeletePlace> {
+        if let Some(id) = &target.session {
+            let record = (records.iter()).find(|r| r.backend == target.backend && r.session == *id);
+            if self.deleting(target.backend, id)
+                || record.is_some_and(|r| !self.can_remove_record(r))
+            {
+                return None;
+            }
+        }
+        if let Some(here) = here.filter(|s| target.is(s)) {
+            return here.can_delete().then_some(DeletePlace::Current);
+        }
+        if let Some(s) = self.parked().find(|s| target.is(s)) {
+            return s.can_delete().then_some(DeletePlace::Parked(s.id));
+        }
+        // 别的窗口正在看的，到那个窗口里删。
+        let elsewhere = self.overview().sessions.iter().any(|r| {
+            r.window.is_some()
+                && (Some(r.id) == target.id
+                    || (r.backend == target.backend
+                        && r.session.is_some()
+                        && r.session == target.session))
+        });
+        (!elsewhere && target.session.is_some()).then_some(DeletePlace::Saved)
+    }
+
+    /// 删除 `target`，`old` 是从它的主人那里取下来的会话。`forever` 时返回要在后台做的，做完以前记录
+    /// 留着；否则只从列表移除。
+    pub fn begin_delete(
+        &mut self,
+        target: &DeleteTarget,
+        old: Option<Session>,
+        forever: bool,
+    ) -> Option<DeleteJob> {
+        if let Some(mut old) = old {
+            old.stop();
+            // 永久删除可能失败，先保证列表里有它。
+            if forever
+                && let Some(id) = old.record_id()
+                && saved::pinned(old.backend, id).is_none()
+            {
+                saved::remember(&old, None);
+            }
+        }
+        let (backend, session) = (target.backend, target.session.clone()?);
+        if !forever {
+            self.deleted(backend, &session, true);
+            return None;
+        }
+        self.deleting.push((backend, session.clone()));
+        Some(DeleteJob { backend, session })
+    }
+
     /// 会话 `id` 正在后台永久删除。
     pub fn deleting(&self, backend: Backend, id: &str) -> bool {
         self.deleting.iter().any(|(b, s)| *b == backend && s == id)
