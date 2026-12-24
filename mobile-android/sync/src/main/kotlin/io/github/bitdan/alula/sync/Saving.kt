@@ -4,6 +4,7 @@ import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.ImageLimits
 import io.github.bitdan.alula.protocol.PermissionMode
 import io.github.bitdan.alula.protocol.ProtocolException
 import io.github.bitdan.alula.protocol.QueuedMessage
@@ -11,6 +12,7 @@ import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.decodeAccess
 import io.github.bitdan.alula.protocol.decodeEntry
+import io.github.bitdan.alula.protocol.decodeImageLimits
 import io.github.bitdan.alula.protocol.decodeSession
 import io.github.bitdan.alula.protocol.fields
 import io.github.bitdan.alula.protocol.flag
@@ -34,13 +36,20 @@ internal fun Store.readJson(name: String): JsonElement? = try {
 
 internal fun Store.writeJson(name: String, value: JsonElement) = write(name, value.toString().toByteArray())
 
-internal class SavedComputer(val epoch: String, val name: String, val access: Access, val sessions: List<LocalSession>)
+internal class SavedComputer(
+    val epoch: String,
+    val name: String,
+    val access: Access,
+    val imageLimits: ImageLimits?,
+    val sessions: List<LocalSession>,
+)
 
 /** Cards may be answered elsewhere while this device is away, so they are never shown from the cache. */
 internal fun encodeComputer(epoch: String, state: ComputerState): JsonElement = record(
     "epoch" to text(epoch),
     "name" to text(state.name),
     "access" to text(state.access.wire),
+    "images" to state.imageLimits?.let { record("count" to number(it.count), "bytes" to number(it.bytes)) },
     "sessions" to JsonArray(
         state.sessions.map { record("key" to text(it.key), "gone" to flag(it.isGone), "session" to encodeSession(it.session)) },
     ),
@@ -51,7 +60,7 @@ internal fun decodeComputer(value: JsonElement): SavedComputer {
     val sessions = saved["sessions"].list().map {
         LocalSession(it.fields()["key"].text(), decodeSession(it.fields()["session"]), it.fields()["gone"].flag())
     }
-    return SavedComputer(saved["epoch"].text(), saved["name"].text(), decodeAccess(saved["access"]), sessions)
+    return SavedComputer(saved["epoch"].text(), saved["name"].text(), decodeAccess(saved["access"]), decodeImageLimits(saved["images"]), sessions)
 }
 
 internal fun encodeOutbox(messages: List<OutgoingMessage>): JsonElement = JsonArray(
@@ -65,6 +74,8 @@ internal fun encodeOutbox(messages: List<OutgoingMessage>): JsonElement = JsonAr
             "state" to text(message.state.wire),
             "epoch" to text(message.epoch),
             "failure" to text(message.failure?.let(::nameOf)),
+            "images" to encodeImages(message.images),
+            "uploaded_to" to text(message.uploadedTo),
         )
     },
 )
@@ -80,6 +91,8 @@ internal fun decodeOutbox(value: JsonElement): List<OutgoingMessage> = value.lis
         state = SendState.entries.find { one -> one.wire == saved["state"].text() } ?: SendState.Unsure,
         epoch = saved["epoch"].textOrNull(),
         failure = saved["failure"].textOrNull()?.let(::failureNamed),
+        images = decodeImages(saved["images"]),
+        uploadedTo = saved["uploaded_to"].textOrNull(),
     )
 }
 
@@ -87,17 +100,37 @@ internal fun nameOf(failure: SendFailure): String = when (failure) {
     is SendFailure.Refused -> failure.code.wire
     SendFailure.SessionGone -> "session_gone"
     SendFailure.TooLong -> "too_long"
+    SendFailure.ImageRefused -> "image_refused"
+    SendFailure.ImageLost -> "image_lost"
 }
 
 private fun failureNamed(name: String): SendFailure = when (name) {
     "session_gone" -> SendFailure.SessionGone
     "too_long" -> SendFailure.TooLong
+    "image_refused" -> SendFailure.ImageRefused
+    "image_lost" -> SendFailure.ImageLost
     else -> SendFailure.Refused(ErrorCode.entries.find { it.wire == name } ?: ErrorCode.Failed)
 }
 
-internal fun encodeDrafts(drafts: Map<String, String>): JsonElement = JsonObject(drafts.mapValues { JsonPrimitive(it.value) })
+internal fun encodeDrafts(drafts: Map<String, Draft>): JsonElement = JsonObject(
+    drafts.mapValues { (_, draft) ->
+        record("text" to text(draft.text), "quotes" to JsonArray(draft.quotes.map(::JsonPrimitive)), "images" to encodeImages(draft.images))
+    },
+)
 
-internal fun decodeDrafts(value: JsonElement): Map<String, String> = value.fields().mapValues { it.value.text() }
+internal fun decodeDrafts(value: JsonElement): Map<String, Draft> = value.fields().mapValues {
+    val saved = it.value.fields()
+    Draft(saved["text"].text(), saved["quotes"].list().map { quote -> quote.text() }, decodeImages(saved["images"]))
+}
+
+private fun encodeImages(images: List<LocalImage>): JsonElement = JsonArray(
+    images.map { record("id" to text(it.id), "size" to number(it.size.toLong()), "thumbnail" to text(it.thumbnail)) },
+)
+
+private fun decodeImages(value: JsonElement?): List<LocalImage> = value.list().map {
+    val saved = it.fields()
+    LocalImage(saved["id"].text(), saved["size"].count().toInt(), saved["thumbnail"].text())
+}
 
 internal fun encodeConversation(conversation: Conversation): JsonElement = record(
     "gen" to text(conversation.gen),

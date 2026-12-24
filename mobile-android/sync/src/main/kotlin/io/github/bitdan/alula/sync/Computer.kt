@@ -9,21 +9,34 @@ import io.github.bitdan.alula.connection.LinkOptions
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.connection.Reply
 import io.github.bitdan.alula.protocol.Access
+import io.github.bitdan.alula.protocol.CardAnswer
+import io.github.bitdan.alula.protocol.CardContent
 import io.github.bitdan.alula.protocol.ComputerMessage
+import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.Folders
 import io.github.bitdan.alula.protocol.Hello
+import io.github.bitdan.alula.protocol.ImageLimits
 import io.github.bitdan.alula.protocol.KnownEntries
+import io.github.bitdan.alula.protocol.ModelOptions
 import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
+import io.github.bitdan.alula.protocol.StartOptions
 import io.github.bitdan.alula.protocol.decodeEarlier
 import io.github.bitdan.alula.protocol.decodeEntries
+import io.github.bitdan.alula.protocol.decodeFolders
 import io.github.bitdan.alula.protocol.decodeFullEntry
+import io.github.bitdan.alula.protocol.decodeModelOptions
+import io.github.bitdan.alula.protocol.decodeStartOptions
+import io.github.bitdan.alula.protocol.decodeStarted
+import java.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonElement
 
 /** [key] stays the same when the computer restarts and gives the session a new id. */
 public data class LocalSession(
@@ -57,10 +70,26 @@ public data class ComputerState(
     val sessions: List<LocalSession> = emptyList(),
     /** By session key, like [drafts]. */
     val conversations: Map<String, ConversationView> = emptyMap(),
-    /** What was typed but not sent. */
-    val drafts: Map<String, String> = emptyMap(),
+    val drafts: Map<String, Draft> = emptyMap(),
     val outbox: List<OutgoingMessage> = emptyList(),
+    /** Null when the computer is too old to take pictures. */
+    val imageLimits: ImageLimits? = null,
+    val upload: Upload? = null,
+    /** Cards answered here that the computer has not taken away yet. */
+    val answeredCards: Set<String> = emptySet(),
 )
+
+/** What was put together but not sent. */
+public data class Draft(
+    val text: String = "",
+    val quotes: List<String> = emptyList(),
+    val images: List<LocalImage> = emptyList(),
+) {
+    val isEmpty: Boolean get() = text.isEmpty() && quotes.isEmpty() && images.isEmpty()
+}
+
+/** The [message] whose pictures are on their way, and how far they are, from 0 to 1. */
+public data class Upload(val message: String, val progress: Double)
 
 public sealed interface ActionResult {
     public data object Done : ActionResult
@@ -74,20 +103,36 @@ public sealed interface ActionResult {
     public data class Refused(val code: ErrorCode) : ActionResult
 }
 
+/** What was asked for, or why it is not there. */
+public sealed interface Answer<out T> {
+    public data class Got<T>(val value: T) : Answer<T>
+
+    public data class Failed(val result: ActionResult) : Answer<Nothing>
+}
+
 private class PendingAction(
     val id: String,
-    val sessionKey: String,
+    /** Null for what does not belong to a session. */
+    val sessionKey: String?,
     val operation: (String) -> RemoteOperation,
     val epoch: String,
     val startedAt: Long,
-    val onResult: (ActionResult) -> Unit,
+    val onEnd: (ActionResult, JsonElement?) -> Unit,
 )
+
+private class Awaited(val session: String, val timer: Cancellable, val onListed: (String?) -> Unit)
 
 private const val CACHED_ENTRIES = 50
 private const val SAVE_DELAY = 1500L
 
 /** Resending an old "stop" could stop a later answer, so an action is given up after this long. */
 private const val ACTION_RESENT_WITHIN = 30_000L
+
+/** A new session may be listed a moment after the answer that names it. */
+private const val LISTED_WITHIN = 5000L
+
+/** The computer keeps pictures for a while only. Sending them again must end some time. */
+private const val MAX_IMAGE_LOSSES = 3
 
 private const val COMPUTER = "computer"
 private const val OUTBOX = "outbox"
@@ -118,6 +163,14 @@ public class Computer(
     private val openSessions = LinkedHashSet<String>()
     private val actions = LinkedHashMap<String, PendingAction>()
     private val saveTimers = LinkedHashMap<String, Cancellable>()
+    private val images = ImageStore(store)
+
+    /** How often the computer had lost the pictures of a message by the time it was sent. */
+    private val lostImages = HashMap<String, Int>()
+    private val awaited = mutableListOf<Awaited>()
+
+    /** Cards whose answer is still on its way. */
+    private val answering = HashSet<String>()
     private var isDestroyed = false
 
     public val state: StateFlow<ComputerState> = mutableState.asStateFlow()
@@ -126,11 +179,13 @@ public class Computer(
     public fun restore() {
         store.readJson(COMPUTER)?.let(::decodeComputer)?.let { saved ->
             epoch = saved.epoch
-            update { it.copy(name = saved.name, access = saved.access, sessions = saved.sessions) }
+            update { it.copy(name = saved.name, access = saved.access, imageLimits = saved.imageLimits, sessions = saved.sessions) }
         }
         val outbox = store.readJson(OUTBOX)?.let(::decodeOutbox).orEmpty().filter { it.state != SendState.Delivered }
         val drafts = store.readJson(DRAFTS)?.let(::decodeDrafts).orEmpty()
         update { it.copy(outbox = outbox, drafts = drafts) }
+        images.restore()
+        dropUnusedImages()
     }
 
     /** [channel] is a connection that pairing already opened. */
@@ -148,6 +203,7 @@ public class Computer(
         saveTimers.values.forEach(Cancellable::cancel)
         saveTimers.clear()
         actions.values.toList().forEach { finishAction(it, ActionResult.Lost) }
+        awaited.toList().forEach { stopWaiting(it, null) }
         openSessions.clear()
         update { it.copy(sessions = emptyList(), conversations = emptyMap(), drafts = emptyMap(), outbox = emptyList()) }
         store.destroy()
@@ -213,16 +269,58 @@ public class Computer(
 
     // --- Messages
 
-    public fun setDraft(key: String, text: String) {
-        if (isDestroyed) return
-        update { it.copy(drafts = if (text.isEmpty()) it.drafts - key else it.drafts + (key to text)) }
-        saveSoon(DRAFTS)
-        if (text.isEmpty()) dropEmptyGone()
+    public fun setDraft(key: String, text: String): Unit = changeDraft(key) { it.copy(text = text) }
+
+    public fun addQuote(key: String, text: String) {
+        if (text.isNotBlank()) changeDraft(key) { it.copy(quotes = it.quotes + text.trim()) }
     }
 
-    public fun sendMessage(key: String, text: String, delivery: Delivery = Delivery.Queue) {
+    public fun removeQuote(key: String, index: Int): Unit =
+        changeDraft(key) { it.copy(quotes = it.quotes.filterIndexed { other, _ -> other != index }) }
+
+    /** Adds pictures to the draft, as many as one message may have. False when one could not be kept. */
+    public fun addImages(key: String, prepared: List<PreparedImage>): Boolean {
+        if (isDestroyed) return false
+        val limit = state.value.imageLimits?.count ?: 0
+        var isKept = true
+        for (one in prepared) {
+            if (state.value.drafts[key]?.images.orEmpty().size >= limit) break
+            val image = LocalImage(tools.createId(), one.data.size, Base64.getEncoder().encodeToString(one.thumbnail))
+            if (images.add(image.id, one.data)) changeDraft(key) { it.copy(images = it.images + image) } else isKept = false
+        }
+        // Unlike the text, nobody else remembers these.
+        saveNow(DRAFTS)
+        dropUnusedImages()
+        return isKept
+    }
+
+    public fun removeImage(key: String, id: String) {
+        changeDraft(key) { draft -> draft.copy(images = draft.images.filter { it.id != id }) }
+        saveNow(DRAFTS)
+        dropUnusedImages()
+    }
+
+    /** Sends the draft with [text] as it is now. Every message needs words: [forImages] stands in when there are only pictures. */
+    public fun sendDraft(key: String, text: String, delivery: Delivery, forImages: String) {
+        val draft = state.value.drafts[key] ?: Draft()
+        val whole = composeMessage(draft.quotes, text).ifEmpty { if (draft.images.isEmpty()) return else forImages }
+        // The message is saved before the draft is gone.
+        sendMessage(key, whole, delivery, draft.images)
+        changeDraft(key) { Draft() }
+        saveNow(DRAFTS)
+    }
+
+    private fun changeDraft(key: String, change: (Draft) -> Draft) {
         if (isDestroyed) return
-        val message = OutgoingMessage(tools.createId(), key, text, delivery, tools.now())
+        val draft = change(state.value.drafts[key] ?: Draft())
+        update { it.copy(drafts = if (draft.isEmpty) it.drafts - key else it.drafts + (key to draft)) }
+        saveSoon(DRAFTS)
+        if (draft.isEmpty) dropEmptyGone()
+    }
+
+    public fun sendMessage(key: String, text: String, delivery: Delivery = Delivery.Queue, images: List<LocalImage> = emptyList()) {
+        if (isDestroyed) return
+        val message = OutgoingMessage(tools.createId(), key, text, delivery, tools.now(), images = images)
         update { it.copy(outbox = it.outbox + message) }
         saveNow(OUTBOX)
         flushOutbox()
@@ -233,22 +331,102 @@ public class Computer(
         val message = state.value.outbox.find { it.id == id } ?: return
         if (message.state != SendState.Failed && message.state != SendState.Unsure) return
         update { state -> state.copy(outbox = state.outbox.filter { it.id != id }) }
-        sendMessage(message.sessionKey, message.text, message.delivery)
+        sendMessage(message.sessionKey, message.text, message.delivery, message.images)
     }
 
     public fun discardMessage(id: String) {
         update { state -> state.copy(outbox = state.outbox.filter { it.id != id }) }
         saveNow(OUTBOX)
+        dropUnusedImages()
         dropEmptyGone()
     }
 
-    // --- Actions. Not kept while offline: a stop is meant for now, not for later.
+    // --- Actions. Not kept while offline: a stop or an approval is meant for now, not for later.
 
     public fun stopTurn(key: String, onResult: (ActionResult) -> Unit = {}): Unit = act(key, onResult, RemoteOperation::TurnStop)
 
     public fun sendNextQueued(key: String, onResult: (ActionResult) -> Unit = {}): Unit = act(key, onResult, RemoteOperation::QueueNext)
 
     public fun markSeen(key: String): Unit = act(key, {}, RemoteOperation::SessionSeen)
+
+    public fun setMuted(key: String, isMuted: Boolean, onResult: (ActionResult) -> Unit = {}): Unit =
+        act(key, onResult) { RemoteOperation.SessionMute(it, isMuted) }
+
+    public fun setMode(key: String, mode: String, onResult: (ActionResult) -> Unit = {}): Unit =
+        act(key, onResult) { RemoteOperation.ModeSet(it, mode) }
+
+    /** What is null stays as it is. */
+    public fun setModel(key: String, model: String?, effort: String?, onResult: (ActionResult) -> Unit = {}): Unit =
+        act(key, onResult) { RemoteOperation.ModelSet(it, model, effort) }
+
+    /** Once for each card, however often it is called: until the computer says no, the first answer counts. */
+    public fun answerCard(key: String, card: String, answer: CardAnswer, onResult: (ActionResult) -> Unit = {}) {
+        if (card in state.value.answeredCards) return
+        answering += card
+        update { it.copy(answeredCards = it.answeredCards + card) }
+        act(key, { result ->
+            answering -= card
+            // Someone answered it on the computer first. That is as good as done.
+            val isDone = result == ActionResult.Done || result == ActionResult.Refused(ErrorCode.AlreadyHandled)
+            // Some agents keep a plan open when it is refused without a comment, so it stays answerable.
+            val mayStay = answer.isPlainRefusal && session(key)?.cards.orEmpty().any { it.id == card && it.content is CardContent.Plan }
+            if (!isDone || mayStay) update { it.copy(answeredCards = it.answeredCards - card) }
+            onResult(if (isDone) ActionResult.Done else result)
+        }) { RemoteOperation.AnswerCard(it, card, answer) }
+    }
+
+    /** The result is the key of the new session, listed and ready to be opened. */
+    public fun startSession(chat: RemoteOperation.SessionStart, onResult: (Answer<String>) -> Unit): Unit =
+        perform(null, { chat }) { result, data -> started(result, data, onResult) }
+
+    /** Goes on with another agent, in a new session that has the history. */
+    public fun carrySession(key: String, agent: String, onResult: (Answer<String>) -> Unit): Unit =
+        perform(key, { RemoteOperation.SessionCarry(it, agent) }) { result, data -> started(result, data, onResult) }
+
+    private fun started(result: ActionResult, data: JsonElement?, onResult: (Answer<String>) -> Unit) {
+        if (result != ActionResult.Done) return onResult(Answer.Failed(result))
+        var waiting: Awaited? = null
+        val timer = tools.after(LISTED_WITHIN) { waiting?.let { stopWaiting(it, null) } }
+        waiting = Awaited(decodeStarted(data), timer) { key -> onResult(if (key == null) Answer.Failed(ActionResult.Lost) else Answer.Got(key)) }
+        awaited += waiting
+        checkAwaited()
+    }
+
+    private fun checkAwaited() = awaited.toList().forEach { one ->
+        state.value.sessions.find { it.session.id == one.session && !it.isGone }?.let { stopWaiting(one, it.key) }
+    }
+
+    private fun stopWaiting(one: Awaited, key: String?) {
+        if (!awaited.remove(one)) return
+        one.timer.cancel()
+        one.onListed(key)
+    }
+
+    // --- Questions. Asking again does no harm, so they are not repeated on the next connection.
+
+    public fun getModelOptions(key: String, onResult: (Answer<ModelOptions>) -> Unit) {
+        val session = session(key) ?: return onResult(Answer.Failed(ActionResult.Refused(ErrorCode.NotFound)))
+        ask(RemoteOperation.SessionOptions(session.id), onResult, ::decodeModelOptions)
+    }
+
+    public fun getStartOptions(onResult: (Answer<StartOptions>) -> Unit): Unit = ask(RemoteOperation.StartOptions, onResult, ::decodeStartOptions)
+
+    /** Without a path, the top: the home folder and the drives. */
+    public fun getFolders(path: String?, onResult: (Answer<Folders>) -> Unit): Unit = ask(RemoteOperation.FolderList(path), onResult, ::decodeFolders)
+
+    private fun <T> ask(operation: RemoteOperation, onResult: (Answer<T>) -> Unit, decode: (JsonElement?) -> T) {
+        if (!isOnline) return onResult(Answer.Failed(ActionResult.Offline))
+        link.request(operation) { reply ->
+            onResult(
+                when (reply) {
+                    is Reply.Success -> Answer.Got(decode(reply.data))
+                    is Reply.Failure -> Answer.Failed(ActionResult.Refused(reply.error.code))
+                    Reply.TooLong -> Answer.Failed(ActionResult.Refused(ErrorCode.BadRequest))
+                    Reply.Lost -> Answer.Failed(ActionResult.Lost)
+                },
+            )
+        }
+    }
 
     // --- Internals
 
@@ -284,6 +462,9 @@ public class Computer(
                 name = hello.computer.name.ifEmpty { state.name },
                 access = hello.access,
                 isPresent = hello.present,
+                imageLimits = hello.images,
+                // An answer still on its way is sent again below. Until then the card must not be answered twice.
+                answeredCards = answering.toSet(),
                 sessions = sessions + withUnsent(left),
                 conversations = state.conversations.mapValues { it.value.copy(state = ViewState.Cached, isLoadingEarlier = false) },
                 outbox = afterReconnect(state.outbox, hello.epoch, tools.now()),
@@ -295,6 +476,7 @@ public class Computer(
         saveNow(OUTBOX)
         openSessions.toList().forEach(::requestOpen)
         resendActions()
+        checkAwaited()
         flushOutbox()
     }
 
@@ -338,7 +520,9 @@ public class Computer(
             sessions += LocalSession(known.key, same)
         }
         incoming.values.mapTo(sessions) { LocalSession(newKey(it, epoch), it) }
-        update { it.copy(sessions = sessions + withUnsent(left)) }
+        val cards = sessions.flatMapTo(HashSet(answering)) { local -> local.session.cards.map { it.id } }
+        update { it.copy(sessions = sessions + withUnsent(left), answeredCards = it.answeredCards intersect cards) }
+        checkAwaited()
         confirmQueued(sessions)
         forget(left)
         renumbered.filter { it in openSessions }.forEach(::requestOpen)
@@ -421,14 +605,25 @@ public class Computer(
         if (state.value.outbox.none { it.id in ids }) return
         update { state -> state.copy(outbox = state.outbox.filter { it.id !in ids }) }
         saveNow(OUTBOX)
+        dropUnusedImages()
+    }
+
+    private fun dropUnusedImages() {
+        val unsent = state.value.outbox.filter { it.state != SendState.Delivered }.map { it.images }
+        images.keepOnly((state.value.drafts.values.map { it.images } + unsent).flatten().mapTo(HashSet()) { it.id })
     }
 
     private fun flushOutbox() {
         while (isOnline) {
-            val message = state.value.outbox.find { it.state == SendState.Waiting } ?: return
+            val message = nextToSend(state.value.outbox, state.value.upload?.message, epoch) ?: return
             val session = session(message.sessionKey)
             if (session == null) {
-                changeMessage(message.id) { it.copy(state = SendState.Failed, failure = SendFailure.SessionGone) }
+                fail(message.id, SendFailure.SessionGone)
+                continue
+            }
+            if (needsUpload(message, epoch)) {
+                update { it.copy(upload = Upload(message.id, 0.0)) }
+                uploadFrom(message, 0, epoch)
                 continue
             }
             // Saved as sent before it is sent: if the app dies in between, it must not go out twice.
@@ -437,16 +632,66 @@ public class Computer(
         }
     }
 
+    /** The message stays `Waiting` meanwhile: a lost connection or a closed app only means starting over. */
+    private fun uploadFrom(message: OutgoingMessage, index: Int, uploadedTo: String) {
+        val image = message.images.getOrNull(index)
+        if (image == null) {
+            // Now it needs no upload any more, and is next in line.
+            changeMessage(message.id) { it.copy(uploadedTo = uploadedTo) }
+            return uploadEnded()
+        }
+        val data = images.read(image.id)
+        if (data == null) {
+            fail(message.id, SendFailure.ImageLost)
+            return uploadEnded()
+        }
+        val before = message.images.take(index).sumOf { it.size }
+        val total = message.images.sumOf { it.size }.toDouble()
+        val request = { operation: RemoteOperation, onReply: (Reply) -> Unit -> link.request(operation, onReply = onReply) }
+        val isCancelled = { state.value.outbox.none { it.id == message.id } }
+        val onProgress = { sent: Int -> update { it.copy(upload = Upload(message.id, (before + sent) / total)) } }
+        ImageUpload(image.id, data, request, isCancelled, onProgress) { end ->
+            when (end) {
+                UploadEnd.Done -> uploadFrom(message, index + 1, uploadedTo)
+                UploadEnd.Cancelled -> uploadEnded()
+                // The next greeting starts it again.
+                UploadEnd.Interrupted -> update { it.copy(upload = null) }
+                is UploadEnd.Refused -> {
+                    fail(message.id, if (end.code == ErrorCode.BadRequest) SendFailure.ImageRefused else SendFailure.Refused(end.code))
+                    uploadEnded()
+                }
+            }
+        }.start()
+    }
+
+    private fun uploadEnded() {
+        update { it.copy(upload = null) }
+        flushOutbox()
+    }
+
     private fun deliver(message: OutgoingMessage, session: String) {
-        link.request(RemoteOperation.MessageSend(session, message.text, message.delivery), message.id) { reply ->
+        val operation = RemoteOperation.MessageSend(session, message.text, message.delivery, message.images.map { it.id })
+        link.request(operation, message.id) { reply ->
             when (reply) {
-                is Reply.Success -> changeMessage(message.id) { it.copy(state = SendState.Delivered) }
-                is Reply.Failure -> fail(message.id, SendFailure.Refused(reply.error.code))
+                is Reply.Success -> {
+                    changeMessage(message.id) { it.copy(state = SendState.Delivered) }
+                    dropUnusedImages()
+                }
+                is Reply.Failure -> refused(message.id, reply.error.code)
                 Reply.TooLong -> fail(message.id, SendFailure.TooLong)
                 // It stays as sent, and the next greeting decides what to do with it.
                 Reply.Lost -> Unit
             }
         }
+    }
+
+    private fun refused(id: String, code: ErrorCode) {
+        val losses = lostImages[id] ?: 0
+        if (code != ErrorCode.ImageMissing || losses >= MAX_IMAGE_LOSSES) return fail(id, SendFailure.Refused(code))
+        lostImages[id] = losses + 1
+        // Not carried out, so the same id may be used again once the pictures are back.
+        changeMessage(id) { it.copy(state = SendState.Waiting, epoch = null, uploadedTo = null) }
+        flushOutbox()
     }
 
     private fun fail(id: String, failure: SendFailure) = changeMessage(id) { it.copy(state = SendState.Failed, failure = failure) }
@@ -456,18 +701,22 @@ public class Computer(
         saveNow(OUTBOX)
     }
 
-    private fun act(key: String, onResult: (ActionResult) -> Unit, operation: (String) -> RemoteOperation) {
-        if (!isOnline) return onResult(ActionResult.Offline)
-        val action = PendingAction(tools.createId(), key, operation, epoch, tools.uptime(), onResult)
+    private fun act(key: String, onResult: (ActionResult) -> Unit, operation: (String) -> RemoteOperation) =
+        perform(key, operation) { result, _ -> onResult(result) }
+
+    /** [operation] gets the id of the session, or nothing when [key] is null. */
+    private fun perform(key: String?, operation: (String) -> RemoteOperation, onEnd: (ActionResult, JsonElement?) -> Unit) {
+        if (!isOnline) return onEnd(ActionResult.Offline, null)
+        val action = PendingAction(tools.createId(), key, operation, epoch, tools.uptime(), onEnd)
         actions[action.id] = action
         sendAction(action)
     }
 
     private fun sendAction(action: PendingAction) {
-        val session = session(action.sessionKey) ?: return finishAction(action, ActionResult.Refused(ErrorCode.NotFound))
-        link.request(action.operation(session.id), action.id) { reply ->
+        val session = action.sessionKey?.let { session(it) ?: return finishAction(action, ActionResult.Refused(ErrorCode.NotFound)) }
+        link.request(action.operation(session?.id.orEmpty()), action.id) { reply ->
             when (reply) {
-                is Reply.Success -> finishAction(action, ActionResult.Done)
+                is Reply.Success -> finishAction(action, ActionResult.Done, reply.data)
                 is Reply.Failure -> finishAction(action, ActionResult.Refused(reply.error.code))
                 Reply.TooLong -> finishAction(action, ActionResult.Refused(ErrorCode.BadRequest))
                 Reply.Lost -> tools.after(ACTION_RESENT_WITHIN) { finishAction(action, ActionResult.Lost) }
@@ -482,8 +731,8 @@ public class Computer(
         }
     }
 
-    private fun finishAction(action: PendingAction, result: ActionResult) {
-        if (actions.remove(action.id) != null) action.onResult(result)
+    private fun finishAction(action: PendingAction, result: ActionResult, data: JsonElement? = null) {
+        if (actions.remove(action.id) != null) action.onEnd(result, data)
     }
 
     // --- Saving
@@ -510,6 +759,9 @@ public class Computer(
         }
     }
 }
+
+private val CardAnswer.isPlainRefusal: Boolean
+    get() = this is CardAnswer.Decide && decision == Decision.Deny && feedback == null
 
 private val Reply.isNotFound: Boolean get() = this is Reply.Failure && error.code == ErrorCode.NotFound
 

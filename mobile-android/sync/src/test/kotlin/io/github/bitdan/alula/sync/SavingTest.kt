@@ -40,7 +40,8 @@ class SavingTest {
         val failures = listOf(null, SendFailure.SessionGone, SendFailure.TooLong, SendFailure.Refused(ErrorCode.Forbidden))
         val messages = failures.map { OutgoingMessage("id", "k", "文字", Delivery.Now, 1, SendState.Failed, "one", it) }
         assertEquals(messages, decodeOutbox(encodeOutbox(messages)))
-        assertEquals(mapOf("k" to "草稿"), decodeDrafts(encodeDrafts(mapOf("k" to "草稿"))))
+        val drafts = mapOf("k" to Draft("草稿", listOf("引用"), listOf(LocalImage("i", 3, "AQ=="))))
+        assertEquals(drafts, decodeDrafts(encodeDrafts(drafts)))
     }
 
     @Test

@@ -16,6 +16,10 @@ public enum SendFailure: Equatable, Sendable {
     case refused(ErrorCode)
     case sessionGone
     case tooLong
+    /// The computer does not take one of the pictures.
+    case imageRefused
+    /// This device can no longer read one of the pictures.
+    case imageLost
 }
 
 public struct OutgoingMessage: Equatable, Sendable {
@@ -30,6 +34,9 @@ public struct OutgoingMessage: Equatable, Sendable {
     /// The computer's `epoch` when the message left this device. Nil when it never did.
     public var epoch: String?
     public var failure: SendFailure?
+    public var images: [LocalImage] = []
+    /// The `epoch` of the computer that has all of `images`. It loses them when it restarts.
+    public var uploadedTo: String?
 }
 
 /// The computer remembers results for at least this long.
@@ -44,4 +51,21 @@ func afterReconnect(_ messages: [OutgoingMessage], epoch: String, now: Int64) ->
         next.state = canResend ? .waiting : .unsure
         return next
     }
+}
+
+/// The next message to send. Within a session the order is kept: nothing overtakes a message whose
+/// pictures are on their way, or wait for those of another one. Other sessions do not wait.
+func nextToSend(_ messages: [OutgoingMessage], uploading: String?, epoch: String) -> OutgoingMessage? {
+    var blocked: Set<String> = []
+    return messages.first { message in
+        if message.state != .waiting || blocked.contains(message.sessionKey) { return false }
+        let isReady = message.id != uploading && (uploading == nil || !needsUpload(message, epoch: epoch))
+        if !isReady { blocked.insert(message.sessionKey) }
+        return isReady
+    }
+}
+
+/// Not when it left before: then the computer had its pictures, and may even have carried it out.
+func needsUpload(_ message: OutgoingMessage, epoch: String) -> Bool {
+    !message.images.isEmpty && message.uploadedTo != epoch && message.epoch == nil
 }

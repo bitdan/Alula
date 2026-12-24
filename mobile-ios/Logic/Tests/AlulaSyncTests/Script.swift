@@ -1,6 +1,7 @@
 import AlulaConnection
 import AlulaProtocol
 import AlulaTestSupport
+import Foundation
 
 @testable import AlulaSync
 
@@ -14,6 +15,10 @@ struct Mismatch: Error, CustomStringConvertible {
 
 private func check(_ isTrue: Bool, _ problem: @autoclosure () -> String) throws(Mismatch) {
     if !isTrue { throw Mismatch(problem()) }
+}
+
+func questionAnswer(_ value: JSONValue?) -> QuestionAnswer {
+    QuestionAnswer(options: value.fields["options"].list.map { Int(JSONValue?($0).count) }, text: value.fields["text"].text)
 }
 
 /// Plays one script of protocol/behavior, see the README there.
@@ -94,7 +99,8 @@ final class Script {
         } else if step["request"] != nil {
             try takeRequest(step)
         } else if let known = step["answer"].textOrNil {
-            try newest().send(answer(to: names[known] ?? "", ["ok": .bool(true), "data": step["data"] ?? .null]))
+            guard let outcome = outcome(in: step) else { throw Mismatch("No answer") }
+            try newest().send(answer(to: names[known] ?? "", outcome))
         } else if step["no_requests"] != nil {
             try check(requests.isEmpty, "Still there: \(requests.map(\.op))")
         } else if step["different"] != nil {
@@ -149,12 +155,68 @@ final class Script {
             let text = String(repeating: step["text"].text, count: max(1, Int(step["times"].count)))
             try computer().sendMessage(session, text, step["when"].text == "now" ? .now : .queue)
         case "retry_message": try computer().retryMessage(names[step["message"].text] ?? "")
-        case "discard_message": try computer().discardMessage(names[step["message"].text] ?? "")
+        case "discard_message":
+            let index = step["index"].numberOrNil.map(Int.init)
+            let computer = try computer()
+            computer.discardMessage(index.map { computer.state.outbox[$0].id } ?? names[step["message"].text] ?? "")
         case "stop_turn": try computer().stopTurn(session, onResult: report)
         case "next_queued": try computer().sendNextQueued(session, onResult: report)
         case "seen": try computer().markSeen(session)
+        default: try choose(action, step, report)
+        }
+    }
+
+    private func choose(_ action: String, _ step: [String: JSONValue], _ report: @escaping @LogicActor (ActionResult) -> Void) throws {
+        let session = step["session"].text
+        let computer = try computer()
+        switch action {
+        case "answer_card": computer.answerCard(session, step["card"].text, cardAnswer(step["answer"].fields), onResult: report)
+        case "mode": computer.setMode(session, step["mode"].text, onResult: report)
+        case "model": computer.setModel(session, model: step["model"].textOrNil, effort: step["effort"].textOrNil, onResult: report)
+        case "mute": computer.setMuted(session, step["muted"].flag, onResult: report)
+        case "model_options": computer.getModelOptions(session, onResult: reportAnswer(step) { names(of: $0.models.map(\.id)) })
+        case "start_options": computer.getStartOptions(onResult: reportAnswer(step) { names(of: $0.projects.map(\.path)) })
+        case "folders": computer.getFolders(step["path"].textOrNil, onResult: reportAnswer(step) { names(of: $0.folders.map(\.path)) })
+        case "start":
+            let chat = RemoteOperation.sessionStart(
+                project: step["project"].text, agent: step["agent"].text, text: step["text"].text, model: step["model"].textOrNil,
+                worktree: step["worktree"].flag
+            )
+            computer.startSession(chat, onResult: reportAnswer(step) { .string($0) })
+        case "carry": computer.carrySession(session, step["agent"].text, onResult: reportAnswer(step) { .string($0) })
+        case "quote": computer.addQuote(session, step["text"].text)
+        case "remove_quote": computer.removeQuote(session, Int(step["index"].count))
+        case "add_images":
+            let prepared = step["sizes"].list.map { PreparedImage(data: image(of: Int(JSONValue?($0).count)), thumbnail: [1]) }
+            results[step["result"].text] = .bool(computer.addImages(session, prepared))
+            let kept = computer.state.drafts[session]?.images ?? []
+            for (index, name) in step["ids"].list.enumerated() { names[JSONValue?(name).text] = kept[index].id }
+        case "remove_image": computer.removeImage(session, names[step["image"].text] ?? "")
+        case "send_draft": computer.sendDraft(session, step["text"].text, .queue, forImages: step["for_images"].text)
         default: throw Mismatch("Unknown action")
         }
+    }
+
+    private func reportAnswer<Value>(
+        _ step: [String: JSONValue], _ write: @escaping @LogicActor (Value) -> JSONValue
+    ) -> @LogicActor (Answer<Value>) -> Void {
+        let name = step["result"].text
+        return { [unowned self] answer in
+            switch answer {
+            case .got(let value): results[name] = write(value)
+            case .failed(let result): results[name] = .string(describe(result))
+            }
+        }
+    }
+
+    private func names(of ids: [String]) -> JSONValue {
+        .array(ids.map(JSONValue.string))
+    }
+
+    private func cardAnswer(_ answer: [String: JSONValue]) -> CardAnswer {
+        if answer["skip"] != nil { return .skip }
+        if answer["answers"] != nil { return .answer(answer["answers"].list.map { questionAnswer($0) }) }
+        return .decide(Decision(rawValue: answer["decision"].text) ?? .cancel, feedback: answer["feedback"].textOrNil)
     }
 
     private func greet(_ changes: [String: JSONValue]) throws {
@@ -179,11 +241,24 @@ final class Script {
             try check(names[name, default: request.id] == request.id, "Another id: \(request.id)")
             names[name] = request.id
         }
-        if let data = step["data"] {
-            try request.from.send(answer(to: request.id, ["ok": .bool(true), "data": data]))
-        } else if let error = step["error"] {
-            try request.from.send(answer(to: request.id, ["ok": .bool(false), "error": error]))
-        }
+        if request.op == "image.put" { try checkChunk(request.args.fields) }
+        if let outcome = outcome(in: step) { try request.from.send(answer(to: request.id, outcome)) }
+    }
+
+    private func outcome(in step: [String: JSONValue]) -> [String: JSONValue]? {
+        if let data = step["data"] { return ["ok": .bool(true), "data": data] }
+        return step["error"].map { ["ok": .bool(false), "error": $0] }
+    }
+
+    private func image(of size: Int) -> [UInt8] {
+        (0..<size).map { UInt8($0 % 251) }
+    }
+
+    private func checkChunk(_ args: [String: JSONValue]) throws {
+        let at = Int(args["at"].count)
+        let size = Int(args["size"].count)
+        let expected = Data(image(of: size)[at..<min(at + 30 * 1024, size)])
+        try check(Data(base64Encoded: args["data"].text) == expected, "Another piece of the picture")
     }
 
     private func next(_ op: String) throws -> Request {
@@ -232,6 +307,9 @@ final class Script {
         case "present": .bool(state.isPresent)
         case "drafts": encodeDrafts(state.drafts)
         case "outbox": encodeOutbox(state.outbox)
+        case "limits": state.imageLimits.map { .number(Double($0.count)) } ?? .null
+        case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress)]) } ?? .null
+        case "answered": names(of: state.answeredCards.sorted())
         case "sessions": JSONValue?(encodeComputer(epoch: "", state)).fields["sessions"] ?? .null
         case "views": .object(state.conversations.mapValues { .string($0.state.rawValue) })
         case "entries": .object(state.conversations.mapValues { .array($0.conversation?.entries.map { .string($0.text) } ?? []) })

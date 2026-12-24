@@ -147,7 +147,7 @@ public func decodeAccess(_ value: JSONValue?) -> Access {
     known(value) ?? .read
 }
 
-private func decodeImageLimits(_ value: JSONValue?) -> ImageLimits? {
+public func decodeImageLimits(_ value: JSONValue?) -> ImageLimits? {
     let limits = ImageLimits(count: value.fields["count"].count, bytes: value.fields["bytes"].count)
     return limits.count > 0 && limits.bytes > 0 ? limits : nil
 }

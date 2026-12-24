@@ -1,0 +1,168 @@
+[
+  {"name": "分块传完再发，发到就删掉", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [100000], "ids": ["$a"], "result": "kept"},
+    {"expect": {"drafts": {"claude:1": {"images": [{"id": "$a", "size": 100000}]}}, "files": 6, "results": {"kept": true}}},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"expect": {"drafts": {}, "outbox": [{"state": "waiting"}], "upload": {"progress": 0}}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 0}, "data": {"have": 30720}},
+    {"expect": {"upload": {"progress": 0.3072}}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 30720}, "data": {"have": 61440}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 61440}, "data": {"have": 92160}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 92160}, "data": {"have": 100000}},
+    {"expect": {"upload": null}},
+    {"request": "message.send", "id": "$m", "args": {"text": "看这个", "images": ["$a"]}, "data": {"as": "sent"}},
+    {"expect": {"outbox": [{"state": "delivered"}], "files": 4}},
+    {"no_requests": true}
+  ]},
+  {"name": "只有图片时替用户写一句", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "  ", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "args": {"text": "请看图片。", "images": ["$a"]}}
+  ]},
+  {"name": "什么都没有时不发", "after": "pictures", "steps": [
+    {"app": "send_draft", "session": "claude:1", "text": " \n", "for_images": "请看图片。"},
+    {"no_requests": true},
+    {"expect": {"outbox": []}}
+  ]},
+  {"name": "引用放在前面", "after": "pictures", "steps": [
+    {"app": "quote", "session": "claude:1", "text": " 第一行\n第二行 "},
+    {"app": "quote", "session": "claude:1", "text": "别的"},
+    {"app": "quote", "session": "claude:1", "text": "  "},
+    {"app": "remove_quote", "session": "claude:1", "index": 1},
+    {"expect": {"drafts": {"claude:1": {"text": "", "quotes": ["第一行\n第二行"]}}}},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "message.send", "args": {"text": "> 第一行\n> 第二行\n\n看这个"}, "data": {"as": "sent"}},
+    {"expect": {"drafts": {}}}
+  ]},
+  {"name": "最多带这么多张，移除的马上删掉", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10, 20, 30], "ids": ["$a", "$b"], "result": "kept"},
+    {"expect": {"drafts": {"claude:1": {"images": [{"id": "$a"}, {"id": "$b"}]}}, "files": 7}},
+    {"app": "remove_image", "session": "claude:1", "image": "$a"},
+    {"expect": {"drafts": {"claude:1": {"images": [{"id": "$b"}]}}, "files": 6}},
+    {"app": "remove_image", "session": "claude:1", "image": "$b"},
+    {"expect": {"drafts": {}, "files": 4}}
+  ]},
+  {"name": "电脑版本旧，不能带图片", "after": "open", "steps": [
+    {"expect": {"limits": null}},
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": [], "result": "kept"},
+    {"expect": {"drafts": {}}}
+  ]},
+  {"name": "传到一半断线，从电脑已有的地方接着传", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [100000], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 0}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 30720}, "data": {"have": 61440}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 61440}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 92160}},
+    {"cut": true},
+    {"expect": {"outbox": [{"state": "waiting"}], "upload": null}},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "images": {"count": 2, "bytes": 2097152}}},
+    {"request": "session.open"},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 0}, "data": {"have": 61440}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 61440}, "data": {"have": 92160}},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 92160}, "data": {"have": 100000}},
+    {"request": "message.send", "args": {"images": ["$a"]}, "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
+  {"name": "电脑要求退回，等路上的都答复了再接着传", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [200000], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 200000, "at": 0}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$a", "size": 200000, "at": 30720}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$a", "size": 200000, "at": 61440}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$a", "size": 200000, "at": 92160}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$a", "size": 200000, "at": 122880}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$a", "size": 200000, "at": 30720}, "data": {"have": 61440}},
+    {"request": "image.put", "args": {"image": "$a", "size": 200000, "at": 61440}}
+  ]},
+  {"name": "App 中途被结束，图片还在，重新传", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}},
+    {"app": "restart"},
+    {"expect": {"outbox": [{"state": "waiting"}]}},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "images": {"count": 2, "bytes": 2097152}}},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "args": {"images": ["$a"]}, "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
+  {"name": "草稿里的图片也留着", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "restart"},
+    {"expect": {"drafts": {"claude:1": {"images": [{"id": "$a", "size": 10, "thumbnail": "AQ=="}]}}}}
+  ]},
+  {"name": "发出后断线，用原来的编号重发，不再传图片", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "id": "$m"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "images": {"count": 2, "bytes": 2097152}}},
+    {"request": "session.open"},
+    {"request": "message.send", "id": "$m", "args": {"images": ["$a"]}, "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
+  {"name": "电脑丢了图片，重传后用原来的编号发，试几次后放弃", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "id": "$m", "error": {"code": "image_missing", "message": ""}},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "id": "$m", "error": {"code": "image_missing", "message": ""}},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "id": "$m", "error": {"code": "image_missing", "message": ""}},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "id": "$m", "error": {"code": "image_missing", "message": ""}},
+    {"expect": {"outbox": [{"id": "$m", "state": "failed", "failure": "image_missing"}]}},
+    {"no_requests": true},
+    {"app": "retry_message", "session": "claude:1", "message": "$m"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "id": "$again", "data": {"as": "sent"}},
+    {"different": ["$m", "$again"]}
+  ]},
+  {"name": "传完以后电脑重启，再传一次", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s8", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "images": {"count": 2, "bytes": 2097152}, "epoch": "two"}},
+    {"request": "session.open"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "message.send", "args": {"session": "s8"}, "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
+  {"name": "电脑不收这张", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "error": {"code": "bad_request", "message": ""}},
+    {"expect": {"outbox": [{"state": "failed", "failure": "image_refused"}], "upload": null}},
+    {"no_requests": true}
+  ]},
+  {"name": "后面的消息排在图片之后，别的会话不等", "after": "pictures", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "record": "codex:9", "title": "另一段", "agent": "codex", "folder": "Winc"}], "removed": []}},
+    {"app": "add_images", "session": "claude:1", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"app": "send", "session": "claude:1", "text": "第二条"},
+    {"app": "send", "session": "codex:9", "text": "不等"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "id": "$p"},
+    {"request": "message.send", "args": {"session": "s2", "text": "不等"}, "data": {"as": "sent"}},
+    {"no_requests": true},
+    {"answer": "$p", "data": {"have": 10}},
+    {"request": "message.send", "args": {"text": "看这个"}, "data": {"as": "sent"}},
+    {"request": "message.send", "args": {"text": "第二条"}, "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
+  {"name": "传到一半取消，后面的照发", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [100000], "ids": ["$a"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "看这个", "for_images": "请看图片。"},
+    {"app": "send", "session": "claude:1", "text": "第二条"},
+    {"request": "image.put", "args": {"image": "$a", "size": 100000, "at": 0}, "id": "$p"},
+    {"app": "discard_message", "index": 0},
+    {"expect": {"files": 4}},
+    {"answer": "$p", "data": {"have": 30720}},
+    {"request": "message.send", "args": {"text": "第二条"}, "data": {"as": "sent"}},
+    {"no_requests": true},
+    {"expect": {"upload": null}}
+  ]}
+]

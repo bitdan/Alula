@@ -13,5 +13,14 @@
     {"app": "open", "session": "claude:1"},
     {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}]}},
     {"pass": 6000}
+  ],
+  "pictures": [
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"app": "pair", "addresses": ["192.168.1.5:27866"]},
+    {"request": "pair", "data": {"access": "operate"}},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "images": {"count": 2, "bytes": 2097152}}},
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}]}},
+    {"pass": 6000}
   ]
 }

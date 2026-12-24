@@ -125,21 +125,21 @@
   {"name": "在电脑上打开后换了编号，当成同一段", "after": "open", "steps": [
     {"app": "draft", "session": "claude:1", "text": "写到一半"},
     {"event": "sessions", "data": {"changed": [{"id": "s9", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": ["s1"]}},
-    {"expect": {"sessions": [{"key": "claude:1", "gone": false, "session": {"id": "s9"}}], "drafts": {"claude:1": "写到一半"}}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": false, "session": {"id": "s9"}}], "drafts": {"claude:1": {"text": "写到一半"}}}},
     {"request": "session.open", "data": {"gen": "g2", "rev": 2, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}, {"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "续上了"}]}, "args": {"session": "s9"}},
     {"expect": {"entries": {"claude:1": ["问题", "续上了"]}}}
   ]},
   {"name": "会话不在了，还有没发的就留着", "after": "open", "steps": [
     {"app": "draft", "session": "claude:1", "text": "还没发"},
     {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
-    {"expect": {"sessions": [{"key": "claude:1", "gone": true}], "drafts": {"claude:1": "还没发"}}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": true}], "drafts": {"claude:1": {"text": "还没发"}}}},
     {"app": "close", "session": "claude:1"},
     {"pass": 1500},
     {"app": "restart"},
     {"hello": {"sessions": []}},
     {"expect": {"sessions": [{"key": "claude:1", "gone": true}]}},
     {"event": "sessions", "data": {"changed": [{"id": "s7", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": []}},
-    {"expect": {"sessions": [{"key": "claude:1", "gone": false, "session": {"id": "s7"}}], "drafts": {"claude:1": "还没发"}}}
+    {"expect": {"sessions": [{"key": "claude:1", "gone": false, "session": {"id": "s7"}}], "drafts": {"claude:1": {"text": "还没发"}}}}
   ]},
   {"name": "会话不在了，没发的清掉以后就不留", "after": "open", "steps": [
     {"app": "draft", "session": "claude:1", "text": "不要了"},
