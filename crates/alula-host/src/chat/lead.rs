@@ -33,7 +33,9 @@ mod tools;
 /// 无冲突标记时选择的并入目标。
 #[derive(Clone, Debug)]
 pub enum AgentIntegrateTarget {
+    /// 开着的会话，按本进程里的编号。
     Live(u64),
+    /// 只有记录的会话。
     Saved(SessionTarget),
 }
 
@@ -71,11 +73,16 @@ pub struct Links {
     pub(super) calls: Vec<Call>,
     /// 用户允许本次会话直接派新任务，不跨重启、不适用于返工。
     pub trusted: bool,
+    /// 新工作树放在哪个目录下；没指定时按设置。
     pub parent: Option<PathBuf>,
+    /// 派活要用工作树时先算好的位置，或不能用的原因。
     pub plan: Option<Result<Plan, String>>,
+    /// 用户同意了、还没开始建的工作树。
     pub pending: Option<Plan>,
+    /// 正在做的并入。
     pub integration: Option<Box<integrate::Job>>,
     round: Option<Round>,
+    /// 等着交给指挥会话的报告：指挥会话的编号、显示的字和全文。
     pub reports: Vec<(String, String, String)>,
     notice: Option<String>,
     #[cfg(any(test, feature = "test-support"))]
@@ -85,24 +92,35 @@ pub struct Links {
 /// 随 Codex 会话保存的任务信息，编号只在所属指挥会话内有效。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Worker {
+    /// 指挥会话在 Agent 那边的编号。
     pub lead: String,
+    /// 在新工作树里做时，工作树的情况。
     pub tree: Option<Tree>,
+    /// 改动已经并入。
     pub integrated: bool,
+    /// 并入以后还没清理完的工作树。
     pub cleanup: Option<winc_editor::git::SnapshotCleanup>,
     /// 建树失败或取消，不能按当前目录的任务续聊。
     pub tree_failed: bool,
+    /// 任务编号。
     pub id: u32,
+    /// 任务的标题。
     pub title: String,
+    /// 返工过几次。
     pub used: u32,
     /// 这一组返工还剩几次，中断后即使有余额也要确认。
     pub left: u32,
+    /// 上一轮被中断。
     pub interrupted: bool,
+    /// 正在做。
     pub running: bool,
     /// 界面用的状态。
     pub state: Progress,
     /// 交回指挥会话的原始结果，含失败原因或额度重置时间。
     outcome: String,
+    /// 编辑工具报过的文件。
     pub files: Vec<String>,
+    /// 最近在做什么。
     pub last: String,
 }
 
@@ -198,6 +216,7 @@ impl Worker {
         }
     }
 
+    /// 答复 Claude 查询时的一段话；`asking` 是正等着用户答复。
     pub fn status(&self, asking: bool) -> String {
         let state = if asking {
             "waiting for the user"
@@ -220,10 +239,15 @@ impl Worker {
 /// 执行者保存的进度。等待审批从实时总览取。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
+    /// 正在做。
     Running,
+    /// 做完了。
     Done,
+    /// 失败了。
     Failed,
+    /// 被中断。
     Interrupted,
+    /// 额度用完了。
     Quota,
 }
 
@@ -345,6 +369,7 @@ impl Session {
         self.backend == Backend::Claude && !self.side && self.pending_fork().is_none()
     }
 
+    /// 按记录 `r` 恢复指挥开关、任务和报告。
     pub fn restore_links(&mut self, r: &Record) {
         self.links.leads = self.can_lead() && r.leads;
         self.links.announced = self.can_lead() && r.announced;
@@ -375,6 +400,7 @@ impl Session {
         s
     }
 
+    /// 收下 Claude 对指挥工具的一次调用，等统一处理。
     pub fn host_call(&mut self, id: Json, name: String, args: Json) {
         self.links.calls.push(Call {
             id,
@@ -395,6 +421,7 @@ impl Session {
         }
     }
 
+    /// 答复还没处理的调用：已取消。
     pub fn cancel_calls(&mut self) {
         for call in std::mem::take(&mut self.links.calls) {
             self.answer(&call.id, Err("Call cancelled".into()));
@@ -448,6 +475,7 @@ impl Session {
     }
 }
 
+/// 任务前面加的说明，告诉执行者它在替另一个 Agent 干活。
 pub const PREAMBLE: &str = "You are carrying out a task given by another agent acting for the user. Work only in this folder. Do not commit, push, switch branches, stash or reset. End with a report covering changes by file, decisions, exact check results, and anything not done or not verified.";
 
 impl Session {
@@ -481,6 +509,10 @@ impl Session {
     }
 
     /// 只有返工真正开始后才把按记录恢复的执行者放回后台。
+    ///
+    /// # Errors
+    ///
+    /// 这个指挥会话没有编号是 `id` 的任务时返回原因。
     pub fn saved_worker(&self, owner: &str, id: u32) -> Result<Session, String> {
         for record in saved::Saved::load().sessions {
             if record

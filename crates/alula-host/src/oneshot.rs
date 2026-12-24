@@ -9,8 +9,11 @@ use winc_i18n::t;
 
 /// 一次提问用的 Agent：面板里选的那个，连同它的模型、思考强度和程序路径。
 pub struct OneShot {
+    /// 问哪个 Agent。
     pub backend: Backend,
+    /// 用什么模型和思考强度。
     pub settings: Settings,
+    /// 指定的程序；没指定时在 PATH 里找。
     pub program: Option<PathBuf>,
 }
 
@@ -34,6 +37,10 @@ impl OneShot {
     }
 
     /// 问 `prompt`，返回回答；失败时返回要提示的原因。阻塞，在后台线程调用。
+    ///
+    /// # Errors
+    ///
+    /// 没有得到回答时返回要提示的原因。
     pub fn ask(
         &self,
         prompt: String,

@@ -1,9 +1,9 @@
 //! 「会话」总览：各窗口和停放着的 Agent 会话、终端里报告状态的 Agent。侧栏的「会话」视图把它们和
-//! 聊过的会话按项目列在一起（各行见 [`list`]，绘制在 `crate::view::agent_tasks`）。
+//! 聊过的会话按项目列在一起（各行见 [`list`]，绘制在 `winc_app::view::agent_tasks`）。
 //!
-//! 一个窗口看不到别的窗口，所以由 `crate::winc` 在每个事件处理完后把各处的会话汇总成
+//! 一个窗口看不到别的窗口，所以由 `winc_app::winc` 在每个事件处理完后把各处的会话汇总成
 //! [`Overview`] 放进 [`AgentHub`]；窗口里点了什么（打开某段会话、答复审批、跳到终端）也先记在
-//! Hub 上，由它交给会话现在的主人去做（见 `crate::winc::agents`）。
+//! Hub 上，由它交给会话现在的主人去做（见 `winc_app::winc::agents`）。
 //!
 //! 会话在获得焦点的窗口里显示过，就算看过：「出错」「已完成」回到「空闲」。
 
@@ -40,6 +40,7 @@ pub enum TaskState {
 }
 
 impl TaskRow {
+    /// 列表里显示的状态。
     pub fn state_label(&self) -> &'static str {
         if self.integrating {
             t!("agent-task-integrating")
@@ -152,13 +153,17 @@ impl Session {
 pub struct TaskRow {
     /// 指挥会话和侧栏共用的执行进度。
     pub integration_idle: bool,
+    /// 正在并入或清理。
     pub integrating: bool,
+    /// 是执行者时，它的任务。
     pub worker: Option<Box<super::chat::lead::Worker>>,
     /// 会话的编号。
     pub id: u64,
     /// 正在看它的窗口；停放着时为 `None`。
     pub window: Option<WindowId>,
+    /// 会话的目录。
     pub dir: PathBuf,
+    /// 显示的标题。
     pub title: String,
     /// 工作树任务的分支。
     pub branch: Option<String>,
@@ -166,7 +171,9 @@ pub struct TaskRow {
     pub base: Option<String>,
     /// 工作树任务的仓库。
     pub repo: Option<PathBuf>,
+    /// 哪个 Agent。
     pub backend: Backend,
+    /// 分叉时沿用的设置。
     pub settings: Box<alula_agent::chat::Settings>,
     /// 现在实际生效的权限有多宽；不知道时为 `None`。
     pub access: Option<alula_agent::chat::Access>,
@@ -174,9 +181,11 @@ pub struct TaskRow {
     pub carrying: bool,
     /// Agent 的会话编号，正要续上的也算。
     pub session: Option<String>,
+    /// 现在的状态。
     pub state: TaskState,
     /// 这一轮从什么时候开始的（运行中时）。
     pub since: Option<Instant>,
+    /// 最近一次有动静的时刻。
     pub touched: Option<Instant>,
     /// 能在卡片上直接答复的审批（运行命令、改文件）。
     pub card: Option<TaskCard>,
@@ -194,18 +203,24 @@ pub struct TaskCard {
 /// 终端里报告状态（OSC 7501）的 Agent。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TermRow {
+    /// 终端在哪个窗口。
     pub window: WindowId,
     /// 终端标签的编号。
     pub tab: u16,
+    /// 终端的目录。
     pub dir: PathBuf,
+    /// 终端标签的标题。
     pub title: String,
+    /// 它报告的状态。
     pub state: TaskState,
 }
 
 /// 各处的会话，汇总好的。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Overview {
+    /// 开着的和停放着的会话。
     pub sessions: Vec<TaskRow>,
+    /// 终端里的 Agent。
     pub terminals: Vec<TermRow>,
 }
 
@@ -239,6 +254,7 @@ impl Overview {
 
 /// 窗口里点了会话列表上的东西，交给会话的主人去做。
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum TaskAction {
     /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
     Show { id: u64, dir: PathBuf },

@@ -126,8 +126,10 @@ pub fn branch_name(prompt: &str, taken: impl Fn(&str) -> bool) -> String {
 
 /// 要在后台建的工作树，见 [`TreeJob::run`]。
 pub struct TreeJob {
+    /// 哪段会话的。
     pub id: u64,
     task: TaskInfo,
+    /// 工作树要建在哪里。
     pub dir: PathBuf,
     snapshot: Option<(PathBuf, PathBuf)>,
     /// 手机上要的：分支名和基准到后台再定。
@@ -343,6 +345,7 @@ impl Session {
         )
     }
 
+    /// 测试用：进展由测试送来，不真的建工作树。
     #[cfg(any(test, feature = "test-support"))]
     pub fn manual_prep(&mut self) -> (mpsc::Sender<Step>, Cancel) {
         let dir = self.dir.clone();
@@ -380,6 +383,10 @@ impl Session {
     }
 
     /// 在 `self.dir` 启动选中的 Agent，`resume` 是要续上的历史会话。失败时写进对话，返回要提示的话。
+    ///
+    /// # Errors
+    ///
+    /// 启动不了时返回错误。
     pub fn launch(
         &mut self,
         wake: Wake,

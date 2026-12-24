@@ -171,7 +171,9 @@ impl Records {
 /// 只有记录的会话：Agent 和它的会话编号。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionTarget {
+    /// 哪个 Agent。
     pub backend: Backend,
+    /// Agent 的会话编号。
     pub session: String,
 }
 

@@ -5,12 +5,17 @@ use crate::{AgentSettings, Waker};
 use std::path::Path;
 use winc_editor::git;
 
+/// 派活要用的新工作树：从哪里建、放在哪里。
 #[derive(Clone, Debug)]
 pub struct Plan {
+    /// 派活的会话所在的工作树。
     pub root: PathBuf,
     repo: PathBuf,
+    /// 新工作树放在这个目录下。
     pub parent: PathBuf,
+    /// 建好后运行的准备命令。
     pub setup: Option<Setup>,
+    /// 准备命令还没同意过时，问用户要写明的内容。
     pub detail: Option<String>,
     pub(crate) subdir: PathBuf,
 }
@@ -36,6 +41,10 @@ impl Session {
     }
 
     /// 本会话派的活要在新工作树里做时，从哪里建、放在哪里、运行什么准备命令。
+    ///
+    /// # Errors
+    ///
+    /// 这个目录不能用工作树时返回原因。
     pub fn tree_plan(
         &self,
         settings: &AgentSettings,
@@ -102,24 +111,35 @@ impl Session {
     }
 }
 
+/// 执行者的工作树。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
+    /// 工作树的根目录。
     pub root: PathBuf,
+    /// 并入到哪里；还没并入过时为 `None`。
     pub target: Option<PathBuf>,
+    /// 上次并入时冲突的文件。
     pub conflicts: Vec<PathBuf>,
+    /// 冲突的文件里没有冲突标记的；没查过时为 `None`。
     pub markerless: Option<Vec<PathBuf>>,
+    /// 冲突时执行者那一边的提交号。
     pub original: Option<String>,
     /// 冲突后已完成一轮，仍保留文件名供并入时检查标记。
     pub reworked: bool,
+    /// 执行者工作的目录，可能是根目录下面的一层。
     pub dir: PathBuf,
+    /// 仓库、分支和基准。
     pub task: TaskInfo,
 }
 
 /// 记录用户确认过的冲突文件版本。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Consent {
+    /// 要用户确认的文件。
     pub files: Vec<PathBuf>,
+    /// 见 [`Tree::original`]。
     pub original: Option<String>,
+    /// 基准快照的提交号。
     pub base: String,
 }
 
@@ -143,6 +163,7 @@ pub(super) fn git_show_commands(root: &Path, files: &[PathBuf], commit: Option<&
 }
 
 impl Tree {
+    /// 写进记录的样子。
     pub fn json(&self) -> Json {
         Json::object([
             ("root", Json::String(self.root.display().to_string())),
@@ -185,6 +206,7 @@ impl Tree {
             ("base", Json::String(self.task.base.clone())),
         ])
     }
+    /// 从记录里读；缺了必要的内容时为 `None`。
     pub fn parse(j: &Json) -> Option<Self> {
         let text = |k: &str| j.get(k)?.as_str().map(str::to_owned);
         Some(Self {
@@ -228,6 +250,7 @@ impl Tree {
             self.markerless.as_deref().unwrap_or(&self.conflicts)
         }
     }
+    /// 并入前要用户确认的文件；不用确认时为 `None`。
     pub fn consent(&self) -> Option<Consent> {
         let files = self.decision_files();
         (!files.is_empty()).then(|| Consent {
@@ -240,6 +263,10 @@ impl Tree {
 
 impl Worker {
     /// 测试用：在工作树 `root` 里做完了任务 `task` 的执行者。
+    ///
+    /// # Panics
+    ///
+    /// 内容写死在这里，不会读不出来。
     #[cfg(any(test, feature = "test-support"))]
     pub fn in_tree_for_test(root: &Path, task: &TaskInfo) -> Self {
         let text = |s: &str| Json::String(s.to_owned());
@@ -261,9 +288,11 @@ impl Worker {
         .unwrap()
     }
 
+    /// 见 [`Tree::consent`]。
     pub fn consent(&self) -> Option<Consent> {
         self.tree.as_ref()?.consent()
     }
+    /// 工作树的根目录；不在新工作树里做的为 `None`。
     pub fn tree_root(&self) -> Option<&Path> {
         self.tree.as_ref().map(|t| t.root.as_path())
     }
@@ -328,11 +357,13 @@ impl Worker {
 }
 
 impl Session {
+    /// 有派活的调用要用新工作树，要先算位置。
     pub fn needs_plan(&self) -> bool {
         self.links.calls.iter().any(|c| {
             !c.waiting && matches!(c.request(), Ok(Request::Delegate { worktree: true, .. }))
         })
     }
+    /// 是在新工作树里做的执行者。
     pub fn in_tree(&self) -> bool {
         self.links.worker.as_ref().is_some_and(|w| w.tree.is_some())
     }
@@ -347,6 +378,11 @@ impl Session {
         }
     }
 
+    /// 它的工作树还能接着用。
+    ///
+    /// # Errors
+    ///
+    /// 不能时返回要告诉 Claude 的原因。
     pub fn check_tree(&self) -> Result<(), String> {
         if self.links.pending.is_some() || self.prep.as_ref().is_some_and(|p| p.working()) {
             return Err("Worktree preparation has not finished yet. Wait for it to finish before requesting a follow-up.".into());

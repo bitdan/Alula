@@ -12,15 +12,20 @@ use crate::tasks::{TaskInfo, TaskRow, TaskState};
 /// 跨窗口只传分叉所需的内容，不带原会话的标记。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
+    /// 会话的目录。
     pub dir: PathBuf,
+    /// 原来的 Agent。
     pub backend: Backend,
+    /// 原会话在 Agent 那边的编号。
     pub id: String,
+    /// 原会话的标题。
     pub title: String,
     settings: Option<Settings>,
     /// 权限模式只属于原会话（换 Agent 时收紧的），分叉沿用，但不当成用户给这个 Agent 选的。
     own_mode: bool,
     /// 原会话的全自动是哪台设备开的，分叉跟着算它开的。
     raised_by: Option<String>,
+    /// 原会话是工作树任务时的仓库和分支。
     pub task: Option<TaskInfo>,
     /// 不是分叉，是换到另一个 Agent，见 `pass`。
     pub pass: Option<super::pass::Order>,
@@ -128,6 +133,7 @@ impl Session {
 }
 
 impl TaskRow {
+    /// 有会话编号，也没在做事，可以分叉。
     pub fn can_fork(&self) -> bool {
         self.session.is_some()
             && !matches!(
@@ -171,6 +177,7 @@ impl TaskRow {
     }
 }
 
+/// 从标题是 `title` 的会话分叉出来的叫什么。
 pub fn fork_title(title: &str) -> String {
     let suffix = t!("agent-fork-suffix");
     let title = title.trim_end_matches(suffix).trim_end();

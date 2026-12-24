@@ -46,6 +46,7 @@ pub fn fake_claude(dir: &Path) -> PathBuf {
     file
 }
 
+/// 对话里用户和 Agent 说过的话。
 pub fn says(session: &Session) -> Vec<(EntryKind, String)> {
     (session.entries.iter())
         .filter(|e| matches!(e.kind, EntryKind::User | EntryKind::Agent))

@@ -32,6 +32,7 @@ pub enum Pass {
 }
 
 impl Pass {
+    /// 菜单里的字。
     pub fn label(self) -> &'static str {
         match self {
             Pass::Full(Backend::Claude) => t!("agent-pass-full-claude"),
@@ -51,9 +52,10 @@ pub fn targets(backend: Backend) -> impl Iterator<Item = Backend> {
         .filter(move |to| *to != backend && to.supports(Capability::CarryTarget))
 }
 
-/// 跟着 [`Source`] 交给目标窗口的：怎么换。
+/// 跟着 [`Source`](super::fork::Source) 交给目标窗口的：怎么换。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Order {
+    /// 换到哪个 Agent。
     pub to: Backend,
     /// 摘要由谁写；带完整历史时为 `None`。
     pub writer: Option<Backend>,
@@ -64,10 +66,13 @@ pub struct Order {
 /// 正等着接过来的对话：记在新开的那段会话上。会话的 `summing` 放掉后台就停下。
 #[derive(Debug)]
 pub struct Incoming {
+    /// 原来的 Agent。
     pub from: Backend,
     /// 原会话在 Agent 那边的编号。
     pub source: String,
+    /// 原会话的标题。
     pub title: String,
+    /// 怎么换。
     pub order: Order,
     /// 权限和平时选的不一样时要说的话。
     pub note: Option<String>,
@@ -85,6 +90,10 @@ pub enum Passed {
 }
 
 /// 读出 `from` 的会话 `id`，要放在后台线程上。
+///
+/// # Errors
+///
+/// 读不出对话时返回原因。
 pub fn read(
     from: Backend,
     id: &str,
@@ -148,6 +157,10 @@ pub fn record_access(r: &Record) -> Option<Access> {
 }
 
 /// 请 `writers` 总结读出来的对话。
+///
+/// # Errors
+///
+/// 没写成时返回原因，取消时为 `None`。
 pub fn summary(
     items: Result<Vec<Item>, String>,
     from: Backend,

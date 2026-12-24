@@ -1,6 +1,6 @@
 //! 启动 Agent 要用的设置，不含窗口。
 //!
-//! 停放的会话、手机和后台同步用应用一层持有的那一份，配置变了时更新（见 `crate::winc::agents`）；
+//! 停放的会话、手机和后台同步用应用一层持有的那一份，配置变了时更新（见 `winc_app::winc::agents`）；
 //! 窗口自己的会话按窗口的配置当场取一份（`App::agent_settings`，见 [`ui`]）。
 
 use std::path::PathBuf;

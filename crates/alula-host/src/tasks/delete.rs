@@ -17,6 +17,7 @@ use crate::hub::AgentHub;
 pub struct DeleteTarget {
     /// 开着时是它的编号。
     pub id: Option<u64>,
+    /// 哪个 Agent。
     pub backend: Backend,
     /// Agent 的会话编号；还没有时对话只在内存里。
     pub session: Option<String>,
@@ -33,6 +34,7 @@ impl From<&TaskRow> for DeleteTarget {
 }
 
 impl DeleteTarget {
+    /// 要删的就是 `session`。
     pub fn is(&self, session: &Session) -> bool {
         self.id == Some(session.id)
             || (self.session.is_some()
@@ -53,6 +55,7 @@ impl Session {
 }
 
 impl AgentHub {
+    /// 会话 `id` 正在后台永久删除。
     pub fn deleting(&self, backend: Backend, id: &str) -> bool {
         self.deleting.iter().any(|(b, s)| *b == backend && s == id)
     }

@@ -1,8 +1,8 @@
 //! 按会话执行的操作：发消息、停止、答复审批、计划和问题、换权限模式。
 //!
 //! 只改会话，不读也不改窗口的输入框、附件和滚动位置，所以窗口里的和停放着的会话都能用。窗口自己
-//! 的按钮也走这里（[`App::run_agent_op`]），按编号的入口是 `Winc::agent_op`（见
-//! `crate::winc::agents`）。每个操作都返回做成了什么（[`Done`]）或为什么没做（[`Refused`]）。
+//! 的按钮也走这里（`App::run_agent_op`），按编号的入口是 `Winc::agent_op`（见
+//! `winc_app::winc::agents`）。每个操作都返回做成了什么（[`Done`]）或为什么没做（[`Refused`]）。
 //!
 //! 卡片上的请求用 [`Card`] 指明。两边同时答复时先到的算数，后到的得到 [`Refused::Handled`]，不会落到
 //! 后面的另一个请求上。
@@ -21,6 +21,7 @@ use crate::{AgentSettings, Waker};
 
 /// 对一段会话做的事。
 #[derive(Debug)]
+#[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum Op {
     /// 发一条消息：空闲时马上发，正在回答时排队，进程没在运行时先启动。
     Send(Message),
@@ -293,6 +294,10 @@ impl Session {
     }
 
     /// 按编号做 `op`：没有窗口接着处理，答复了卡片以后自己发出排着的消息。
+    ///
+    /// # Errors
+    ///
+    /// 没做时返回原因。
     pub fn run_by_id(&mut self, op: Op, launcher: &Launcher) -> Result<Done, Refused> {
         let on_card = op.on_card();
         self.keep_usual_mode(&op);
@@ -399,6 +404,10 @@ impl Session {
     }
 
     /// 进程没在运行时启动它，返回是否刚启动。还在准备工作树、等着并入的不启动，消息先排着。
+    ///
+    /// # Errors
+    ///
+    /// 启动不了时返回原因。
     pub fn ensure_open(&mut self, launcher: &Launcher) -> Result<bool, Refused> {
         if self.chat.is_some() || self.prep.is_some() || self.links.blocked {
             return Ok(false);

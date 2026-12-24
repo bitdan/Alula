@@ -1,6 +1,6 @@
 //! 停放的会话留着的草稿：没发出去的字和附件，只有数据，不含输入框。
 //!
-//! 光标、选区、撤销、输入历史和滚动量都留着，接回窗口时恢复成原来的输入框（见 `crate::field` 的
+//! 光标、选区、撤销、输入历史和滚动量都留着，接回窗口时恢复成原来的输入框（见 `winc_app::field` 的
 //! `kept`）。上一帧画出来的位置不留，下一帧重新量。
 
 use std::path::PathBuf;
@@ -9,6 +9,7 @@ use alula_agent::chat::Backend;
 
 /// 一个附件。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum Attachment {
     /// 选中的代码：文件、首末行（从 1 起）和代码。
     Selection {
@@ -58,12 +59,16 @@ pub struct DraftText {
 /// 某一时刻的字、光标和选区的另一端。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DraftStep {
+    /// 字。
     pub text: String,
+    /// 光标。
     pub caret: usize,
+    /// 选区的另一端；没有选区时和光标相同。
     pub anchor: usize,
 }
 
 impl DraftText {
+    /// 现在的字。
     pub fn text(&self) -> &str {
         &self.now.text
     }

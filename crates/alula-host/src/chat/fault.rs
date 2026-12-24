@@ -19,7 +19,7 @@ use super::{EntryKind, Session};
 /// 连着重试这么多次还没连上才出卡片：偶尔断一下不打扰。
 const RETRIES: u32 = 2;
 
-/// 卡片上能点的地方；「重置后自动继续」「打开终端登录」等沿用已有的 [`ChatHit`]。
+/// 卡片上能点的地方；「重置后自动继续」「打开终端登录」等沿用已有的 `ChatHit`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FaultHit {
     /// 重试，见模块说明。
@@ -95,6 +95,7 @@ pub struct Fault {
 pub struct Faults {
     /// 协议刚说的原因，属于紧接着的那个事件。
     cause: Option<Cause>,
+    /// 正显示的卡片。
     pub shown: Option<Fault>,
     /// 连着重试了几次。
     retries: u32,

@@ -3,6 +3,7 @@
 use super::*;
 use alula_agent::chat::Event;
 
+/// 编号是 `id` 的指挥会话，对工具调用的答复留着给测试看。
 pub fn lead(id: &str) -> Session {
     Session {
         session: Some(id.into()),
@@ -16,6 +17,11 @@ pub fn lead(id: &str) -> Session {
     }
 }
 
+/// 让 Claude 调用一次工具 `name`。
+///
+/// # Panics
+///
+/// 参数写死在这里，不会解析不了。
 pub fn call(s: &mut Session, name: &str) {
     let args = Json::parse(
         r#"{"place":"here","title":"修复","task":"task text","id":1,"message":"again",
@@ -29,6 +35,7 @@ pub fn call(s: &mut Session, name: &str) {
     });
 }
 
+/// 处理一遍指挥会话和停放着的执行者。
 pub fn run(h: &mut AgentHub, s: &mut Session) {
     let mut added = Vec::new();
     let mut live = std::iter::once(s).chain(h.parked.iter_mut()).collect();
@@ -36,10 +43,24 @@ pub fn run(h: &mut AgentHub, s: &mut Session) {
     h.parked.extend(added);
 }
 
+/// 最近一次答复。
+///
+/// # Errors
+///
+/// 工具调用被拒绝时返回答复里的原因。
+///
+/// # Panics
+///
+/// 还没有答复时。
 pub fn result(s: &mut Session) -> Result<String, String> {
     s.links.answers.as_mut().unwrap().pop().unwrap()
 }
 
+/// 派一个活并同意，之后的不再问。
+///
+/// # Panics
+///
+/// 没有派成时。
 pub fn start(h: &mut AgentHub, s: &mut Session) {
     call(s, "delegate");
     run(h, s);
@@ -48,6 +69,7 @@ pub fn start(h: &mut AgentHub, s: &mut Session) {
     assert!(result(s).unwrap().contains("Do not poll"));
 }
 
+/// 执行者做完了这一轮。
 pub fn finish(w: &mut Session) {
     w.flow.drop_waiting();
     w.apply(Event::TurnDone {

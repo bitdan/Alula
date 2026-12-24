@@ -20,8 +20,11 @@ const REMOVE_WAIT: Duration = Duration::from_secs(10 * 60);
 /// 等着被移除的工作树：会话编号、目录、什么时候开始等的。
 #[derive(Debug, Clone)]
 pub struct Removing {
+    /// 哪段会话。
     pub id: u64,
+    /// 正在移除的工作树。
     pub dir: PathBuf,
+    /// 什么时候开始等的。
     pub since: Instant,
 }
 
@@ -142,6 +145,10 @@ impl super::super::hub::AgentHub {
 }
 
 /// 工作树已经移除，删掉它的快照分支。
+///
+/// # Errors
+///
+/// 分支变了或删不掉时返回原因。
 pub fn delete_tree_branch(
     git: &Git,
     root: &Path,

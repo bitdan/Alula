@@ -5,8 +5,10 @@ use winc_i18n::t;
 
 use super::{COMMAND_LIMIT, Session, Tool, short_command, tools::clip_lines};
 
+/// 一条正在运行的命令。
 #[derive(Debug)]
 pub struct LiveCommand {
+    /// 它的工具块是对话里第几段。
     pub index: usize,
     // 展示时会去掉行尾的空白、截短行数，不能直接往展示的文本上追加。
     output: String,

@@ -35,6 +35,7 @@ use super::{TaskRow, TaskState, TermRow, WindowId};
 use crate::chat::Record;
 use crate::chat::records::Records;
 
+/// 「会话」视图的哪一页。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     /// 各项目未归档的会话。
@@ -48,6 +49,7 @@ pub enum Page {
 
 /// 视图里的一行。
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum Line {
     /// 「等你处理」的标题和个数。
     Asking(usize),
@@ -82,6 +84,7 @@ pub enum Line {
 /// 开着的会话那一行。
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveLine {
+    /// 会话。
     pub row: TaskRow,
     /// 本窗口正在看它。
     pub current: bool,
@@ -98,19 +101,24 @@ pub struct LiveLine {
 /// 只有记录的会话那一行。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedLine {
+    /// 记录。
     pub record: Record,
+    /// 不在自己的项目下面时写上项目名。
     pub project: Option<String>,
     /// 标题：名字、第一个问题，都没有时是「新会话」。
     pub title: String,
+    /// 本窗口正在看它。
     pub current: bool,
     /// 指挥会话在同一节里，缩进一层。
     pub nested: bool,
+    /// 点了在别的窗口打开。
     pub away: bool,
     /// 正在永久删除，点不开。
     pub deleting: bool,
 }
 
 impl SavedLine {
+    /// 标题下面的一句：正在删除、任务的状态，或项目名。
     pub fn detail_label(&self) -> Option<&str> {
         if self.deleting {
             return Some(t!("agent-session-deleting"));
@@ -125,11 +133,17 @@ impl SavedLine {
 /// 认一行用的：列表变了以后键盘还停在同一段会话上。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum LineKey {
+    /// 项目的标题，按目录认。
     Project(String),
+    /// 开着的会话，按本进程里的编号。
     Live(u64),
+    /// 终端里的 Agent，按窗口和标签的编号。
     Terminal(WindowId, u16),
+    /// 只有记录的会话。
     Saved(Backend, String),
+    /// 归档入口。
     Archived,
+    /// 返回会话列表的那一行。
     Back,
 }
 
@@ -169,6 +183,7 @@ impl Line {
 pub struct Words(Vec<String>);
 
 impl Words {
+    /// 把搜索框里的 `query` 拆成词，不分大小写。
     pub fn new(query: &str) -> Self {
         Words(query.split_whitespace().map(str::to_lowercase).collect())
     }
@@ -198,10 +213,15 @@ pub fn folder_key(dir: &Path) -> String {
 
 /// 一个项目下面的会话。
 pub struct Group {
+    /// 认项目用的写法，见 [`folder_key`]。
     pub key: String,
+    /// 项目名。
     pub name: String,
+    /// 开着的会话。
     pub live: Vec<LiveLine>,
+    /// 终端里的 Agent，和是不是在别的窗口。
     pub terminals: Vec<(TermRow, bool)>,
+    /// 只有记录的会话。
     pub saved: Vec<SavedLine>,
 }
 
@@ -209,7 +229,9 @@ pub struct Group {
 pub struct Groups<'a> {
     /// 工作树任务的目录属于哪个仓库：工作树已经不在时也认得。
     pub homes: Vec<(String, PathBuf)>,
+    /// 记录。
     pub records: &'a Records,
+    /// 分好的各组。
     pub list: Vec<Group>,
 }
 
@@ -358,6 +380,7 @@ pub fn push_pinned(groups: &mut Groups<'_>, lines: &mut Vec<Line>) {
 }
 
 impl Words {
+    /// 每个词都能在标题、项目名或分支名里找到。
     pub fn found(&self, name: &str, title: &str, branch: Option<&str>) -> bool {
         self.all_in(&format!("{title} {name} {}", branch.unwrap_or_default()))
     }

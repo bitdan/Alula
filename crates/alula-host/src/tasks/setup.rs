@@ -41,6 +41,7 @@ pub trait SetupCommand: std::fmt::Debug + Send + Sync {
     ) -> BackgroundOutput;
 }
 
+/// 会话和后台一起拿着的准备命令。
 pub type Setup = Arc<dyn SetupCommand>;
 
 /// 查和记用户同意过哪些准备命令。只有 [`SetupApprovals::approved`] 给出的可以不问就运行。
@@ -58,6 +59,7 @@ pub trait SetupApprovals {
 /// 后台准备工作树的进展。
 #[derive(Debug)]
 pub enum Step {
+    /// 基准快照记好了：分支名、快照的提交号和工作树的目录。
     Snapshot(String, String, PathBuf),
     /// 工作树建好了，附带要告诉用户的话（复制了几个文件，可能为空）。
     Made(String),
@@ -86,6 +88,7 @@ impl Drop for Stop {
 /// 准备命令现在怎样，面板据此给出按钮。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupState {
+    /// 正在运行。
     Running,
     /// 失败了，等用户选。
     Stuck,

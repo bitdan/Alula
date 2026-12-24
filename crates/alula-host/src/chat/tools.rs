@@ -48,6 +48,7 @@ pub struct SessionChange {
     pub original: Option<String>,
     /// 本次会话里加了几行、删了几行（各次改动的差异相加）。
     pub added: usize,
+    /// 删了几行。
     pub deleted: usize,
     /// 这个文件是本次会话新建的。
     pub created: bool,
@@ -62,11 +63,14 @@ pub struct SessionChange {
 /// 空文件、已删除的文件和无法读取的文件必须区分开。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileSnapshot {
+    /// 文件的内容。
     Text(String),
+    /// 文件不存在。
     Missing,
 }
 
 impl FileSnapshot {
+    /// `path` 现在的样子；读不了、不是普通文件时为 `None`。
     pub fn read(path: &Path) -> Option<Self> {
         match fs::symlink_metadata(path) {
             Ok(info) if info.is_file() => fs::read_to_string(path).ok().map(Self::Text),

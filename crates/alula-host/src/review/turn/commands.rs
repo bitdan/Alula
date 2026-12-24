@@ -1,7 +1,7 @@
 //! 命令改的文件也算进本轮改动：每一轮开始和结束时各看一次目录，比较出编辑工具没有报过的变化。
 //!
 //! 三家 Agent 共用，不看它们的协议，只看磁盘（[`FolderState`]）。本程序里用户的保存、别的会话的
-//! 编辑另有记录（[`writes`]），说得通的不算；剩下的多半是命令改的，但也可能是用户在别的程序里
+//! 编辑另有记录（`writes`），说得通的不算；剩下的多半是命令改的，但也可能是用户在别的程序里
 //! 改的，分不清，所以一律标成「可能由命令改动」，丢弃时另有规矩（见 `chat::tools::commands`）。
 //!
 //! 每一轮用一个后台线程：先记下开始时的样子，等这一轮结束再比较。没有用过工具的一轮不比较；记下
@@ -45,6 +45,7 @@ pub enum Guess {
 /// 命令可能改过的一个文件。
 #[derive(Debug)]
 pub struct Found {
+    /// 文件和改动前后的内容。
     pub change: Changed,
     /// 这一轮里编辑工具也改过它。
     pub own: bool,
@@ -74,6 +75,7 @@ pub struct CommandWatch {
     wake: Option<Arc<Wake>>,
     /// 和 `wake` 一起留下的 [`GIT`]。
     pub git: Option<FindGit>,
+    /// 正在跑的一轮。
     pub running: Option<Running>,
     /// 还在比较的各轮的结果，先开始的在前。
     pub reports: Vec<mpsc::Receiver<Report>>,

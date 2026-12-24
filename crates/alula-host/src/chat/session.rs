@@ -33,6 +33,7 @@ pub(crate) fn clean_name(name: &str) -> Option<String> {
 pub struct Session {
     /// 在本进程里的编号：Agent 的事件靠它找到会话，停下再启动、换窗口都不变。
     pub id: u64,
+    /// 指挥和执行的状态，见 `lead`。
     pub links: super::lead::Links,
     /// 选中的 Agent。
     pub backend: Backend,
@@ -62,11 +63,15 @@ pub struct Session {
     pub side: bool,
     /// 正在准备工作树。
     pub prep: Option<crate::tasks::Prep>,
+    /// 排队和打开的状态，见 `flow`。
     pub flow: flow::Flow,
     /// 出错诊断卡片，见 `fault`。
     pub faults: super::fault::Faults,
+    /// 要先登录才能用。
     pub login_required: bool,
+    /// Agent 在会话开始时给的选项，见 `acp`。
     pub options: alula_agent::chat::SessionOptions,
+    /// Agent 给会话起的标题。
     pub agent_title: Option<String>,
     /// 对话。
     pub entries: Vec<Entry>,
@@ -131,6 +136,7 @@ pub struct Session {
     pub plan: Vec<PlanStep>,
     /// 这次会话的子代理。
     pub agents: Vec<AgentRun>,
+    /// 下一次改动用的 `revision`。
     pub next_revision: u64,
 }
 
@@ -812,11 +818,13 @@ impl Session {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Session {
+    /// 测试用：排上一条只有文字的消息。
     pub fn queue_for_test(&mut self, text: &str) {
         let input = vec![alula_agent::chat::Input::Text(text.into())];
         self.flow.enqueue(text.into(), input);
     }
 
+    /// 测试用：在对话末尾加一段。
     pub fn push_for_test(&mut self, kind: EntryKind, text: &str) {
         self.push(kind, text);
     }

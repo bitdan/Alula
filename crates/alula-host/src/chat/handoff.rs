@@ -28,6 +28,7 @@ pub enum MoreAction {
     HandoffFile,
     /// 复制在终端里续上这个会话的命令。
     CopyResume,
+    /// 分叉这段会话。
     Fork,
     /// 收藏或取消收藏，看打开菜单时的记录。
     Pin,

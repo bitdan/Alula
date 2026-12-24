@@ -6,12 +6,14 @@ use super::{AgentHub, Record, TaskRow, TaskState};
 use crate::chat::saved;
 
 impl TaskRow {
+    /// 记录 `r` 就是这一行的会话。
     pub fn matches(&self, r: &Record) -> bool {
         self.backend == r.backend && self.session.as_ref() == Some(&r.session)
     }
 }
 
 impl Record {
+    /// 闲置满 `days` 天、可以自动归档；`rows` 里正开着或在做事的不算。
     pub fn expired(&self, now: u64, days: u16, rows: &[TaskRow]) -> bool {
         let last = self.updated.max(self.last_active);
         days > 0
@@ -39,6 +41,7 @@ impl AgentHub {
         self.archive_idle(days, saved::now())
     }
 
+    /// 归档闲置满 `days` 天的会话，返回是否归档了什么。
     pub fn archive_idle(&mut self, days: u16, now: u64) -> bool {
         let mut saved = saved::Saved::load();
         if saved.newer {

@@ -121,10 +121,15 @@ impl Session {
 pub struct Written {
     /// 谁写的。
     pub by: Backend,
+    /// 摘要。
     pub text: String,
 }
 
 /// 请 `writers` 总结 `items`（和 `from` 的对话），要放在后台线程上。
+///
+/// # Errors
+///
+/// 没写成时返回原因，取消时为 `None`。
 pub fn request_summary(
     items: Vec<alula_agent::carry::Item>,
     from: Backend,

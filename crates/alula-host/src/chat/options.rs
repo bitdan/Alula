@@ -39,12 +39,14 @@ pub struct MenuItem {
     pub submenu: bool,
     /// 上面画一条分隔线。
     pub separator: bool,
+    /// 现在不能选。
     pub disabled: bool,
     /// 名字前面画哪家 Agent 的图标。
     pub icon: Option<Backend>,
 }
 
 impl MenuItem {
+    /// 只有名字、说明和是否选中的一项。
     pub fn new(label: String, detail: String, checked: bool) -> Self {
         MenuItem {
             label,
@@ -80,6 +82,7 @@ impl Session {
         settings
     }
 
+    /// 现在这个 Agent 的设置，没有时先建一份。
     pub fn settings_mut(&mut self) -> &mut Settings {
         self.settings.entry(self.backend).or_default()
     }

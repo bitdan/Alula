@@ -19,14 +19,18 @@ use super::hub::AgentHub;
 /// 要同步的一项改动。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
+    /// 哪个 Agent。
     pub backend: Backend,
+    /// Agent 的会话编号。
     pub session: String,
+    /// 改名还是归档。
     pub change: Change,
 }
 
 /// 等着同步的改动。
 #[derive(Debug, Default)]
 pub struct Queue {
+    /// 排着的各项，先做的在前。
     pub waiting: VecDeque<Job>,
     /// 后台正在做一项。
     running: bool,
@@ -125,6 +129,7 @@ impl AgentHub {
 }
 
 impl Job {
+    /// 哪个 Agent，用来找它的程序。
     pub fn backend(&self) -> Backend {
         self.backend
     }

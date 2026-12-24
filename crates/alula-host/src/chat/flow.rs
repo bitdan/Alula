@@ -9,7 +9,9 @@ use super::{EntryKind, Session};
 /// 入队时固定选区、路径和图片，发出时活动文档可能已经变了。
 #[derive(Debug, Clone)]
 pub struct Submission {
+    /// 对话里显示的字。
     pub shown: String,
+    /// 发给 Agent 的内容。
     pub input: Vec<Input>,
     /// 见 [`super::Entry::sent`]。
     pub sent: Option<String>,
@@ -32,10 +34,13 @@ enum Delivery {
     SendOne,
 }
 
+/// 消息的排队、发送和会话的打开。
 #[derive(Debug, Default)]
 pub struct Flow {
+    /// 排着的消息，先发的在前。
     pub waiting: std::collections::VecDeque<Submission>,
     delivery: Delivery,
+    /// 正在打开会话，还不能发消息。
     pub opening: bool,
     /// 分叉来源不是本会话的编号，重启时只在尚未拿到新编号前使用。
     pub(crate) fork_source: Option<String>,
@@ -43,10 +48,13 @@ pub struct Flow {
     pub fork_before: Option<String>,
     /// 刚发出的提问是第几段，等着它那一轮的编号。
     pub(super) asking: Option<usize>,
+    /// 要续上的会话编号。
     pub resume: Option<String>,
+    /// 续上以后要把以前的对话读回来。
     pub restore_history: bool,
     /// `resume` 是打开面板时自动挑的（本目录最近的一段），不是用户选的：续不上就另起一段。
     pub auto_resume: bool,
+    /// 正在回答一轮。
     pub in_turn: bool,
     /// 这一轮开始的时刻，见 `footer`。
     pub(super) started: Option<std::time::Instant>,
@@ -56,6 +64,7 @@ pub struct Flow {
     pub(super) limit: Option<alula_agent::chat::RateLimit>,
     /// 勾了「重置后自动继续」：到点的 Unix 秒。
     pub continue_at: Option<u64>,
+    /// 上次没打开成。
     pub failed: bool,
     /// 最近发出的一条没能写进进程。
     pub(super) unsent: bool,
@@ -90,6 +99,7 @@ impl Flow {
             .map_or(Vec::new(), |next| next.input.clone())
     }
 
+    /// 排上一条，不改变是否暂停。
     pub fn enqueue(&mut self, shown: String, input: Vec<Input>) {
         self.waiting.push_back(Submission {
             shown,
@@ -105,6 +115,7 @@ impl Flow {
         }
     }
 
+    /// 排上用户主动问的一条。
     pub fn question(&mut self, shown: String, input: Vec<Input>) {
         self.asked(Submission {
             shown,
@@ -121,10 +132,12 @@ impl Flow {
         self.waiting.push_back(submission);
     }
 
+    /// 排着的消息会自己按顺序发出。
     pub fn automatic(&self) -> bool {
         self.delivery == Delivery::Automatic
     }
 
+    /// 取出现在可以发的下一条；停住了、还没打开或正在回答时为 `None`。
     pub fn take_next(&mut self) -> Option<Submission> {
         if self.opening
             || matches!(self.delivery, Delivery::Paused | Delivery::Restored)
@@ -140,6 +153,7 @@ impl Flow {
         Some(next)
     }
 
+    /// 排着几条、下一条是什么，一句话；没有时为 `None`。
     pub fn next_label(&self) -> Option<String> {
         let next = self.waiting.front()?;
         let text: String = next
@@ -157,6 +171,7 @@ impl Flow {
         ))
     }
 
+    /// 排着的消息停住了，现在可以放行。
     pub fn can_resume(&self) -> bool {
         self.held() && !self.opening && !self.failed
     }
@@ -171,10 +186,12 @@ impl Flow {
         self.delivery == Delivery::SendOne && !self.waiting.is_empty()
     }
 
+    /// 只放行下一条，发出后又停住。
     pub fn send_one(&mut self) {
         self.delivery = Delivery::SendOne;
     }
 
+    /// 去掉下一条，其余的先不发。
     pub fn remove_next(&mut self) {
         self.waiting.pop_front();
         if self.waiting.is_empty() || self.delivery == Delivery::SendOne {
@@ -187,6 +204,7 @@ impl Flow {
         self.delivery = Delivery::Automatic;
     }
 
+    /// 排着的消息先不发，等用户放行。
     pub fn pause(&mut self) {
         self.delivery = if self.waiting.is_empty() {
             Delivery::Automatic
@@ -195,6 +213,7 @@ impl Flow {
         };
     }
 
+    /// 进程停了：这一轮结束，排着的消息先不发。
     pub fn stop(&mut self) {
         self.in_turn = false;
         self.started = None;
@@ -216,6 +235,7 @@ impl Flow {
         self.turn
     }
 
+    /// 开始一轮；已经在一轮里时不另算。
     pub fn begin_turn(&mut self) {
         if !self.in_turn {
             self.turn += 1;
@@ -227,6 +247,7 @@ impl Flow {
 }
 
 impl Session {
+    /// 清掉只属于这段对话的状态，换成新的一段时用。
     pub fn reset_conversation(&mut self) {
         self.cancel_carry(t!("agent-chat-carry-stale-session"));
         self.links = Default::default();
@@ -292,6 +313,7 @@ impl Session {
         }
     }
 
+    /// Codex 的计划写好了，现在可以执行或修改。
     pub fn can_use_proposal(&self) -> bool {
         self.backend
             .supports(alula_agent::chat::Capability::Proposal)
@@ -317,6 +339,10 @@ impl Session {
     }
 
     /// 上次没打开成，再打开一次，续的还是那段会话。
+    ///
+    /// # Errors
+    ///
+    /// 启动不了时返回原因。
     pub fn retry_open(&mut self, launcher: &Launcher) -> Result<(), Refused> {
         let resume = self.flow.resume.clone();
         // 不把原会话的指令自动交给另一个会话，保留队列供用户确认。
@@ -346,6 +372,7 @@ impl Session {
         })
     }
 
+    /// 用 `send` 发出下一条，返回是否发了；没能写进进程的放回队伍并停住。
     pub fn send_next(
         &mut self,
         send: impl FnOnce(&Self, Vec<Input>, Option<alula_agent::chat::LeadNote>) -> bool,

@@ -1,8 +1,8 @@
 //! 审查 Agent 的改动：在差异里选中代码，就地追问（见 [`side`]），或者写意见（见
-//! [`comments`]）；看清这一轮改了什么（见 [`turn`]）。
+//! `comments`）；看清这一轮改了什么（见 [`turn`]）。
 //!
 //! 选中的代码记成一段 [`Quote`]（文件、哪一侧、第几行、原文）；紧挨着选区弹出一行输入框
-//! （[`ReviewInput`]），`Enter` 提交，焦点回到差异。绘制在 `crate::view::agent_review`。
+//! （`ReviewInput`），`Enter` 提交，焦点回到差异。绘制在 `winc_app::view::agent_review`。
 
 pub mod side;
 pub mod turn;
@@ -22,8 +22,9 @@ pub struct Quote {
     pub side: String,
     /// 首末行，从 1 起。
     pub first: usize,
+    /// 末行。
     pub last: usize,
-    /// 选中的原文，最多 [`CONTEXT_LIMIT`] 个字符。
+    /// 选中的原文，最多 [`CONTEXT_LIMIT`](crate::chat::CONTEXT_LIMIT) 个字符。
     pub text: String,
 }
 

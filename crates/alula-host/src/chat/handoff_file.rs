@@ -1,7 +1,7 @@
 //! 交接文件：把一段对话存成 Markdown，给 Alula 以外的 Agent 读。
 //!
 //! 放在本机状态目录的 `handoffs` 里（会话记录的旁边），不在用户的仓库里，不会弄脏 Git，也不随账户
-//! 漫游。一段会话只有一份，再存就覆盖；总共留最近的 [`KEEP`] 份。永久删除会话时一起删。
+//! 漫游。一段会话只有一份，再存就覆盖；总共留最近的 `KEEP` 份。永久删除会话时一起删。
 #![allow(
     clippy::disallowed_methods,
     reason = "只访问本机：交接文件在本机的用户目录里"
@@ -26,6 +26,10 @@ fn path(dir: &Path, backend: Backend, id: &str) -> PathBuf {
 }
 
 /// 把 `backend` 在目录 `cwd` 的会话 `id` 存下来，返回文件的路径。
+///
+/// # Errors
+///
+/// 没有内容可存，或者写不进文件时返回原因。
 pub fn save(
     backend: Backend,
     id: &str,
@@ -54,7 +58,7 @@ fn write(dir: &Path, path: &Path, text: &str) -> std::io::Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
-/// 只留最近的 [`KEEP`] 份，刚写的 `new` 一定留着。
+/// 只留最近的 `KEEP` 份，刚写的 `new` 一定留着。
 fn trim(dir: &Path, new: &Path) {
     let mut old: Vec<_> = (std::fs::read_dir(dir).into_iter().flatten().flatten())
         .map(|entry| entry.path())

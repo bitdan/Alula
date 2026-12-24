@@ -8,7 +8,9 @@ use std::{
 use winc_editor::git::{self, Integration as GitIntegration, PreparedIntegration, SnapshotCleanup};
 
 type Answer = Result<String, String>;
+/// 并入的结果写到哪里，由等着答复的调用持有。
 pub type Reply = Arc<OnceLock<Answer>>;
+/// 一次并入。
 #[derive(Debug)]
 pub struct Job {
     target: PathBuf,
@@ -19,11 +21,16 @@ pub struct Job {
     message: String,
 }
 
+/// 并入进行到哪一步。
 #[derive(Debug)]
 pub enum Phase {
+    /// 还没开始。
     New,
+    /// 在后台算要写的内容。
     Preparing(mpsc::Receiver<Result<PreparedIntegration, String>>),
+    /// 在后台写进目标目录。
     Writing(mpsc::Receiver<Result<GitIntegration, String>>),
+    /// 在后台清理工作树。
     Cleaning(mpsc::Receiver<Result<(), String>>),
 }
 
@@ -50,6 +57,7 @@ pub(super) fn locked(locks: &[PathBuf], dir: &Path) -> bool {
     locks.iter().any(|root| belongs(dir, root))
 }
 
+/// 列出文件名，最多 40 个。
 pub fn names(files: &[PathBuf]) -> String {
     files
         .iter()
@@ -72,11 +80,16 @@ impl Session {
         self.prep.is_none() && !self.active() && self.flow.waiting.is_empty() && !self.flow.opening
     }
 
+    /// 正在并入或清理。
     pub fn integrating(&self) -> bool {
         self.links.integration.is_some()
     }
 
     /// 同一目录前面还有并入时，下次再试。
+    ///
+    /// # Errors
+    ///
+    /// 现在不能并入时返回原因。
     pub fn begin_integration(
         &mut self,
         lead: Option<&Path>,
@@ -203,12 +216,18 @@ impl Session {
 /// 要在后台用 `git` 做的事，和它是哪段会话的：做完叫醒那段会话。
 type Work = (u64, Box<dyn FnOnce(Result<git::Git, String>) + Send>);
 
+/// 一次处理里，各窗口占着什么、要在后台做什么、要告诉用户什么。
 #[derive(Default)]
 pub struct Windows {
+    /// 各窗口里没保存的文件。
     pub dirty: Vec<PathBuf>,
+    /// 各窗口和终端正开着的目录。
     pub open: Vec<PathBuf>,
+    /// 要用 `Git` 在后台做的事。
     pub jobs: Vec<Work>,
+    /// 要告诉用户的话。
     pub notices: Vec<(NoticeKind, String)>,
+    /// 目标目录变了，各窗口要刷新。
     pub refresh: bool,
 }
 
@@ -278,6 +297,7 @@ impl Windows {
         rx
     }
 
+    /// 会话 `s` 刚排上的并入从这里开始。
     pub fn start(&mut self, s: &mut Session) {
         if let Some(j) = &mut s.links.integration
             && matches!(j.phase, Phase::New)
@@ -300,6 +320,7 @@ impl Windows {
         }
     }
 
+    /// 推进会话 `s` 的并入；`enabled` 是 Agent 开着，`quit` 是应用正在退出。
     pub fn advance(&mut self, s: &mut Session, enabled: bool, quit: bool) {
         let Some(mut j) = s.links.integration.take() else {
             return;

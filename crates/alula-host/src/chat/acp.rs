@@ -51,10 +51,12 @@ pub fn option_text(kind: OptionKind, choice: &Choice) -> (String, String) {
 }
 
 impl Session {
+    /// 选项由 Agent 在会话开始时给出，不是固定的。
     pub fn dynamic_options(&self) -> bool {
         self.backend.supports(Capability::SessionOptions)
     }
 
+    /// 忘掉 Agent 给的选项、标题和要登录的状态，换会话时用。
     pub fn reset_session_options(&mut self) {
         self.options = SessionOptions::default();
         self.agent_title = None;
@@ -94,6 +96,7 @@ impl Session {
         self.login_required = true;
     }
 
+    /// 菜单里可以列命令；选项由 Agent 给出时，要它真的给了命令。
     pub fn offers_commands(&self) -> bool {
         !self.dynamic_options()
             || self
@@ -102,6 +105,7 @@ impl Session {
                 .is_some_and(|(backend, items)| *backend == self.backend && !items.is_empty())
     }
 
+    /// 现在能选 `kind` 这种选项。
     pub fn offers_option(&self, kind: OptionKind) -> bool {
         // 追问不切换只读模式。
         if self.side && kind == OptionKind::Mode {
@@ -119,6 +123,7 @@ impl Session {
         }
     }
 
+    /// Agent 给的权限模式里现在这个的名字；没有时为 `None`。
     pub fn session_mode_label(&self) -> Option<String> {
         label(
             OptionKind::Mode,
@@ -157,6 +162,7 @@ impl Session {
         })
     }
 
+    /// `kind` 能选的各项；不能选时为 `None`。
     pub fn option_items(&self, kind: OptionKind) -> Option<Vec<MenuItem>> {
         let (choices, current) = self.choices(kind)?;
         let mut items: Vec<_> = choices
@@ -181,6 +187,7 @@ impl Session {
         Some(items)
     }
 
+    /// 选 `kind` 的第 `index` 项，返回是否选了。
     pub fn pick_option(&mut self, kind: OptionKind, index: usize) -> bool {
         let Some((choices, _)) = self.choices(kind) else {
             return false;

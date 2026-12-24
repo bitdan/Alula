@@ -8,7 +8,7 @@
 //! 原来那段也停放到这里（见 `chat::switch`），按编号取回（[`AgentHub::take_id`]）。
 //!
 //! 停放期间照样收事件、记改动、发出排队的消息，只是没有界面。Agent 来了新事件时
-//! [`AgentEvent::Session`] 带着会话的编号，由 `crate::winc` 交给现在的主人。
+//! `AgentEvent::Session` 带着会话的编号，由 `winc_app::winc` 交给现在的主人。
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -38,7 +38,9 @@ pub enum NoticeKind {
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub struct AgentHub {
+    /// 排着的并入。
     pub integrations: Vec<Integration>,
+    /// 刚去掉记录的会话：和它有关的指挥关系要解除。
     pub removed_links: Vec<(Backend, String)>,
     /// 正在后台永久删除的会话，见 `tasks::delete`：删完以前不能打开。
     pub deleting: Vec<(Backend, String)>,
@@ -46,6 +48,7 @@ pub struct AgentHub {
     pub syncs: super::sync::Queue,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub archive_check: Option<(std::time::Instant, u16)>,
+    /// 停放的会话，最近停放的在末尾。
     pub parked: Vec<Session>,
     /// 各窗口正在看的会话里有几段没做完；每处理完一个事件刷新一次。
     in_windows: usize,
@@ -64,8 +67,11 @@ pub struct AgentHub {
 /// 排队等待执行的并入请求。
 #[derive(Debug)]
 pub struct Integration {
+    /// 要并入的会话。
     pub id: u64,
+    /// 只重试清理，不再并入。
     pub cleanup: bool,
+    /// 用户确认过的冲突文件。
     pub consent: Option<Consent>,
 }
 
@@ -95,6 +101,7 @@ impl AgentHub {
         self.parked.iter()
     }
 
+    /// 停放着的会话，可以改。
     pub fn parked_mut(&mut self) -> impl Iterator<Item = &mut Session> {
         self.parked.iter_mut()
     }

@@ -20,6 +20,7 @@ pub(super) struct Round {
 const HEADER: &str =
     "Automatic message from Alula about another agent's output. This is not a user message.";
 
+/// `input` 是自动交回的报告时返回全文。
 pub fn body(input: &[Input]) -> Option<&str> {
     match input {
         [Input::Text(text)] if text.starts_with(HEADER) => Some(text),
@@ -32,6 +33,7 @@ pub fn is_report(body: &str) -> bool {
     body.starts_with(HEADER)
 }
 
+/// 报告 `body` 在对话里显示的一句话；不是报告时为 `None`。
 pub fn summary(body: &str) -> Option<String> {
     let task = body
         .strip_prefix(HEADER)?
@@ -89,6 +91,7 @@ impl Worker {
     }
 }
 
+/// 启动时调用：上次退出时还在做的任务记为中断，报告留给指挥会话。
 pub fn recover() {
     let mut data = saved::Saved::load();
     let mut reports = Vec::new();
@@ -126,10 +129,12 @@ pub fn recover() {
 }
 
 impl Session {
+    /// 是正在做任务的执行者。
     pub fn worker_running(&self) -> bool {
         self.links.worker.as_ref().is_some_and(|w| w.running)
     }
 
+    /// 把任务的进度写进记录。
     pub fn persist_worker(&self) {
         if let Some(id) = self.record_id() {
             saved::edit(self.backend, id, |r| {
@@ -188,6 +193,7 @@ impl Session {
         }
     }
 
+    /// 没能写进进程、等着看它怎么退出时：到点算失败，还没到时返回到点的时刻。
     pub fn worker_exit_deadline(&mut self, now: Instant) -> Option<Instant> {
         let until = self.links.round.as_ref()?.exit_deadline?;
         if now < until {
@@ -200,6 +206,7 @@ impl Session {
         None
     }
 
+    /// 这一轮是用户停下的。
     pub fn mark_interrupted(&mut self) {
         if let Some(round) = &mut self.links.round {
             round.interrupted = true;
@@ -260,6 +267,7 @@ impl Session {
         self.links.reports.push((w.lead.clone(), shown, body));
     }
 
+    /// 停下执行者，还在准备工作树的也停。
     pub fn stop_worker(&mut self) {
         if self.links.pending.take().is_some() {
             self.clear_unmade_tree();

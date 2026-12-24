@@ -77,16 +77,21 @@ fn backend_of(key: &str) -> Option<Backend> {
 /// 一段会话的记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
+    /// 启用了指挥工具。
     pub leads: bool,
     /// 最后一次成功送达的指挥开关。关掉后要补发一次关闭说明。
     pub announced: bool,
+    /// 最近分配的任务编号。
     pub last_task: u32,
+    /// 是执行者时，它的任务。
     pub worker: Option<Box<super::lead::Worker>>,
     /// Codex 启动后、返回会话编号前，先记在 Claude 这边。
     pub unopened: Vec<super::lead::Worker>,
+    /// 还没交给指挥会话的报告：显示的字和全文。
     pub reports: Vec<(String, String)>,
     /// 会话的目录（作为键的写法，见 [`dir_key`]）。
     pub dir: String,
+    /// 哪个 Agent。
     pub backend: Backend,
     /// Agent 的会话编号。
     pub session: String,
@@ -489,6 +494,7 @@ pub fn remember(session: &Session, replaces: Option<&str>) {
 }
 
 impl Record {
+    /// 有并入以后还没清理完的工作树。
     pub fn pending_cleanup(&self) -> bool {
         self.worker.as_ref().is_some_and(|w| w.cleanup.is_some())
             || self.unopened.iter().any(|w| w.cleanup.is_some())

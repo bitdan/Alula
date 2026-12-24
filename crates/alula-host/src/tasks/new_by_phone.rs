@@ -71,6 +71,7 @@ impl Place {
 pub struct PhoneTree {
     repo: PathBuf,
     place: Place,
+    /// 建好后运行的准备命令，只会是用户同意过的。
     pub setup: Option<Setup>,
 }
 
