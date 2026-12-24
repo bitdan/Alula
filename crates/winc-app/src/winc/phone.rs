@@ -23,11 +23,12 @@ use crate::app::UserEvent;
 use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::Session;
 use crate::app::agent::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session_id};
-use crate::app::agent::chat::remote::{Message, Op};
+use crate::app::agent::chat::remote::Op;
 use crate::app::agent::chat::{raised, take_back};
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::phone::address::{self, computer_name};
 use crate::app::agent::phone::awake::{self, Awake};
+use crate::app::agent::phone::images;
 use crate::app::agent::phone::store::Store;
 use crate::app::agent::phone::{Offer, Pairing, Phone, PhoneAction, Problem, Shown, Status};
 
@@ -149,6 +150,8 @@ impl Winc {
                 Ok(server) => {
                     phone.server = Some(Arc::new(server));
                     phone.status = Status::On;
+                    #[cfg(not(test))]
+                    images::clean_later();
                     None
                 }
                 Err(error) => {
@@ -407,17 +410,17 @@ impl Winc {
                 return Ok(Reply::Done);
             }
             Call::Send {
-                text, now, sent, ..
+                text,
+                now,
+                sent,
+                images,
+                ..
             } => {
                 // 不能追加的 Agent 上，操作会悄悄改成排队：约定要求说明做不了。
                 if now && !self.with_phone_session(&id, |session| session.can_steer())? {
                     return Err(Failure::new(Code::NotPossible, "this agent cannot steer"));
                 }
-                let message = Message {
-                    steer: now,
-                    sent: Some(sent),
-                    ..Message::plain(&text)
-                };
+                let message = images::message(&text, images, now, sent);
                 (Op::Send(message), None)
             }
             Call::Stop { .. } => (Op::Stop, None),

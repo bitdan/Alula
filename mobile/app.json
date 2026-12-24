@@ -28,16 +28,28 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scans the pairing code on your computer. 用来扫描电脑上的配对码。",
+          "cameraPermission": "Scans the pairing code on your computer and takes photos for the agent. 用来扫描电脑上的配对码，和拍照片发给 Agent。",
           "microphonePermission": false,
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Scans the pairing code on your computer and takes photos for the agent. 用来扫描电脑上的配对码，和拍照片发给 Agent。",
+          "photosPermission": "Sends the photos you choose to the agent on your computer. 把你选的照片发给电脑上的 Agent。",
+          "microphonePermission": false
         }
       ],
       "./plugins/withReleaseSigning"
     ],
     "android": {
       "package": "io.github.bitdan.alula",
-      "allowBackup": false
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     }
   }
 }

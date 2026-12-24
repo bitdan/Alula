@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use winc_agent::chat::{Backend, Chat, Settings};
 use winc_config::Json;
-use winc_remote::test_support::{Client, Phone as Handset, code, text};
+use winc_remote::test_support::{Client, Phone as Handset, code, image_args, text};
 
 use winit::event::WindowEvent;
 
@@ -372,6 +372,48 @@ fn messages_queue_hold_join_and_stop_from_the_phone() {
         assert_eq!(said, ["以前问的", "一", "加一句"]);
         let sent = desk.look(|s| s.entries.iter().filter(|e| e.sent.is_some()).count());
         assert_eq!(sent, 2);
+    }
+}
+
+/// 图片存成文件，随消息作为图片交给 Agent；对话里看得出带了几张，没发出去的不留下文件。
+#[test]
+fn images_from_the_phone_reach_the_agent_as_images() {
+    use winc_agent::chat::Input;
+    for parked in [false, true] {
+        let mut desk = Desk::new(parked, &[]);
+        let id = desk.session();
+        let (_, mut client, _) = desk.pair(Access::Operate);
+        let args = |text: &str, when: &str| {
+            format!(r#"{{"session":"{id}","text":"{text}","when":"{when}","images":["b","a"]}}"#)
+        };
+        desk.while_phone(|| {
+            let put = |client: &mut Client| {
+                for image in ["a", "b"] {
+                    client.ok("image.put", &image_args(image));
+                }
+            };
+            put(&mut client);
+            assert_eq!(
+                client.err("message.send", &args("早了", "now")),
+                "not_possible"
+            );
+            put(&mut client);
+            client.ok("message.send", &args("看图", "queue"));
+            put(&mut client);
+            client.ok("message.send", &args("再看", "queue"));
+        });
+        let note = winc_i18n::t!("agent-phone-images", count = 2);
+        let said = desk.look(|s| says(s));
+        assert_eq!(said.last().unwrap().1, format!("看图\n\n↳ {note}"));
+        let input = desk.look(|s| s.flow.waiting_input_for_test());
+        let [Input::Text(text), Input::Image(b), Input::Image(a)] = &input[..] else {
+            panic!("应该是文字和两张图片：{input:?}");
+        };
+        assert_eq!(text, "再看");
+        assert!(a != b && a.is_file() && b.is_file());
+        let folder = desk.state.path().join("phone");
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 4);
+        desk.draft_is_untouched();
     }
 }
 

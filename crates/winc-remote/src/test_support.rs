@@ -221,6 +221,14 @@ pub fn code(reply: &Json) -> String {
     text(error, "code").to_owned()
 }
 
+/// 一张能通过核对的小图片，用一条 `image.put` 传完的参数。
+pub fn image_args(image: &str) -> String {
+    let jpeg = crate::images::tiny_jpeg(4, 3);
+    let data = data_encoding::BASE64.encode(&jpeg);
+    let size = jpeg.len();
+    format!(r#"{{"image":"{image}","size":{size},"at":0,"data":"{data}"}}"#)
+}
+
 /// 一台测试用的手机：有自己的密钥，从配对链接认识电脑。
 pub struct Phone {
     me: Identity,

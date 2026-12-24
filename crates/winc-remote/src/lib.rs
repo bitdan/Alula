@@ -17,6 +17,7 @@
 mod conn;
 mod device;
 mod hub;
+mod images;
 mod limits;
 mod message;
 mod mirror;

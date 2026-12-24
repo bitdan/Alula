@@ -49,7 +49,7 @@ export type FakeSession = {
 };
 
 type Access = 'read' | 'operate' | 'full_auto';
-type Device = { key: string; access: Access; results: Map<string, object>; muted: Set<string> };
+type Device = { key: string; access: Access; results: Map<string, object>; muted: Set<string>; images: Map<string, { size: number; data: string }> };
 type Connection = {
   close: () => void;
   send: (message: object) => void;
@@ -119,6 +119,9 @@ function areValid(answers: { options: number[]; text: string }[], card: FakeCard
   );
 }
 
+/** Bytes that base64 stands for. */
+const sizeOf = (data: string) => (data.length / 4) * 3 - (/=*$/.exec(data)?.[0].length ?? 0);
+
 export class FakeComputer {
   readonly keys: KeyPair;
   secret: string;
@@ -137,6 +140,12 @@ export class FakeComputer {
   minProtocol = 1;
   /** Cannot store who switched to full auto. */
   failsFullAuto = false;
+  /** What it takes with one message. Null for a computer too old for images. */
+  imageLimits: { count: number; bytes: number } | null = { count: 6, bytes: 2 * 1024 * 1024 };
+  /** What came with messages, in base64. */
+  readonly received: string[][] = [];
+  /** Runs after each chunk of an image. */
+  onChunk: () => void = () => undefined;
   onMessage: (session: FakeSession, text: string) => void = () => undefined;
   /** Finishes the worktree that was asked for last, instead of after a while. */
   finishWorktree: () => void = () => undefined;
@@ -287,7 +296,10 @@ export class FakeComputer {
       // Read back from the agent's own record, which knows nothing about requests.
       entries: session.entries.map(({ sent: _, ...entry }) => entry),
     }));
-    for (const device of this.devices.values()) device.results.clear();
+    for (const device of this.devices.values()) {
+      device.results.clear();
+      device.images.clear();
+    }
   }
 
   goodbye(reason: string | null): void {
@@ -354,7 +366,7 @@ export class FakeComputer {
       if (this.isSecretUsed || args.secret !== this.secret) return refuse('pair_failed');
       this.isSecretUsed = true;
     }
-    const device = known ?? { key: deviceKey, access: 'operate' as const, results: new Map(), muted: new Set<string>() };
+    const device = known ?? { key: deviceKey, access: 'operate' as const, results: new Map(), muted: new Set<string>(), images: new Map() };
     this.devices.set(deviceKey, device);
     connection.device = device;
     return done({ access: device.access });
@@ -374,6 +386,7 @@ export class FakeComputer {
       access: connection.device?.access,
       computer: { name: 'FAKE-PC', version: '0.0.0', platform: 'windows' },
       present: this.isPresent,
+      ...(this.imageLimits && { images: this.imageLimits }),
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
@@ -395,6 +408,7 @@ export class FakeComputer {
       const parent = Object.keys(FOLDERS).find((candidate) => candidate !== '' && FOLDERS[candidate]?.includes(path ?? ''));
       return done({ path, parent, folders: folders.map(projectAt), more: false });
     }
+    if (request.op === 'image.put') return this.imageLimits ? this.putImage(device, args) : refuse('unknown_op');
     const session = this.sessions.find((candidate) => candidate.id === args.session);
     const operating = ['model.set', 'session.carry', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');
@@ -419,7 +433,16 @@ export class FakeComputer {
         return done({ entry: detail ? { ...entry, tool: { ...tool, detail } } : entry });
       }
       case 'message.send':
-        return this.receiveMessage(session, request.id, String(args.text), args.when === 'now');
+      {
+        // An older computer does not know the field, and sends the words alone.
+        const ids = this.imageLimits && Array.isArray(args.images) ? args.images.map(String) : [];
+        const images = ids.flatMap((id) => device.images.get(id) ?? []);
+        if (images.length < ids.length || images.some(({ size, data }) => sizeOf(data) < size)) return refuse('image_missing');
+        ids.forEach((id) => device.images.delete(id));
+        if (ids.length > 0) this.received.push(images.map(({ data }) => data));
+        const text = ids.length > 0 ? `${String(args.text)}\n\n↳ ${ids.length} 张图片` : String(args.text);
+        return this.receiveMessage(session, request.id, text, args.when === 'now');
+      }
       case 'turn.stop':
         this.setSession(session, { state: 'idle', since: undefined, held: session.queue.length > 0, cards: [] });
         this.addEntry(session, { kind: 'note', text: '已停止' });
@@ -523,6 +546,18 @@ export class FakeComputer {
       this.startTurn(session, text, sent);
     }
     return done({ session: session.id });
+  }
+
+  private putImage(device: Device, args: Record<string, unknown>): Outcome {
+    if (device.access === 'read') return refuse('forbidden');
+    const [id, size, at] = [String(args.image), Number(args.size), Number(args.at)];
+    if (size > (this.imageLimits?.bytes ?? 0)) return refuse('bad_request');
+    const image = device.images.get(id) ?? { size, data: '' };
+    if (at === sizeOf(image.data)) image.data += String(args.data);
+    device.images.set(id, image);
+    const have = sizeOf(image.data);
+    this.onChunk();
+    return done({ have });
   }
 
   private receiveMessage(session: FakeSession, sent: string, text: string, isNow: boolean): Outcome {

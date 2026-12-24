@@ -84,6 +84,14 @@ impl Flow {
             .collect()
     }
 
+    /// 排在最前面的一条要发出的内容。
+    #[cfg(test)]
+    pub(in crate::app::agent) fn waiting_input_for_test(&self) -> Vec<Input> {
+        self.waiting
+            .front()
+            .map_or(Vec::new(), |next| next.input.clone())
+    }
+
     pub(in crate::app::agent) fn enqueue(&mut self, shown: String, input: Vec<Input>) {
         self.waiting.push_back(Submission {
             shown,

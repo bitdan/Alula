@@ -11,6 +11,7 @@ import type {
   ErrorCode,
   Folders,
   Hello,
+  ImageLimits,
   ModelOptions,
   PermissionMode,
   Project,
@@ -53,6 +54,7 @@ const ERROR_CODES: readonly ErrorCode[] = [
   'forbidden',
   'not_found',
   'already_handled',
+  'image_missing',
   'not_possible',
   'needs_computer',
   'failed',
@@ -101,8 +103,15 @@ export function decodeHello(value: unknown): Hello {
     access: decodeAccess(data.access),
     computer: { name: text(computer.name), version: text(computer.version), platform: text(computer.platform) },
     present: data.present === true,
+    images: decodeImageLimits(data.images),
     sessions: list(data.sessions).map(decodeSession),
   };
+}
+
+function decodeImageLimits(value: unknown): ImageLimits | null {
+  const limits = fields(value);
+  const [images, bytes] = [count(limits.count), count(limits.bytes)];
+  return images > 0 && bytes > 0 ? { count: images, bytes } : null;
 }
 
 export function decodeEntries(value: unknown): EntriesUpdate {

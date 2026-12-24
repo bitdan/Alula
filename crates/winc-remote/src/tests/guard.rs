@@ -319,6 +319,7 @@ fn debug_output_keeps_secrets() {
             text: secret.to_owned(),
             now: true,
             sent: "id".to_owned(),
+            images: Vec::new(),
         },
         Call::Answer {
             session: "s1".to_owned(),

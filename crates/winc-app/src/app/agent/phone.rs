@@ -9,6 +9,7 @@ pub(crate) mod address;
 pub(crate) mod awake;
 pub(crate) mod folders;
 pub(crate) mod homes;
+pub(crate) mod images;
 pub(crate) mod panel;
 pub(crate) mod shelf;
 pub(crate) mod store;

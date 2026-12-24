@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use mio::Waker;
 
 use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, write_devices};
+use crate::images::Images;
 use crate::limits::*;
 use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
 use crate::mirror::{Batch, Conversation, Cursor, Mirror};
@@ -65,6 +67,8 @@ pub enum Call {
         now: bool,
         /// 原样填进由它产生的排队项或条目的 `sent`。
         sent: String,
+        /// 随消息发的图片，已经用 [`Storage::save_image`] 存成文件。答复失败时由服务删掉。
+        images: Vec<PathBuf>,
     },
     /// 停止回答。
     Stop {
@@ -163,6 +167,14 @@ impl std::fmt::Debug for Call {
 }
 
 impl Call {
+    /// 随消息发的图片。
+    fn images(&self) -> &[PathBuf] {
+        match self {
+            Call::Send { images, .. } => images,
+            _ => &[],
+        }
+    }
+
     /// 是哪段会话的；新建对话的不属于哪一段。
     pub fn session(&self) -> Option<&str> {
         match self {
@@ -418,6 +430,8 @@ struct State {
     chains: u64,
     devices: Vec<Paired>,
     history: HashMap<PublicKey, History>,
+    /// 传来还没随消息发出的图片。
+    images: HashMap<PublicKey, Images>,
     peers: HashMap<u64, Peer>,
     pairing: Option<Pairing>,
     queue: VecDeque<Queued>,
@@ -548,6 +562,14 @@ fn needs(access: Access) -> Failure {
     Failure::new(Code::Forbidden, what)
 }
 
+/// `hello` 里的 `images`。
+fn image_limits() -> String {
+    Object::new()
+        .number("count", IMAGE_COUNT as u64)
+        .number("bytes", IMAGE_BYTES as u64)
+        .done()
+}
+
 fn no_session() -> Failure {
     Failure::new(Code::NotFound, "no such session")
 }
@@ -555,6 +577,9 @@ fn no_session() -> Failure {
 fn no_entry() -> Failure {
     Failure::new(Code::NotFound, "no such entry, open the session again")
 }
+
+/// 要做的事、至少要有的权限和随消息发的图片。
+type Command = (Call, Access, Vec<Vec<u8>>);
 
 impl Hub {
     pub(crate) fn new(
@@ -803,6 +828,7 @@ impl Hub {
             };
             let key = state.devices.remove(found).key;
             state.history.remove(&key);
+            state.images.remove(&key);
             for peer in state.peers.values().filter(|p| p.key == Some(key)) {
                 peer.line.send(Note::Bye(Reason::Revoked));
             }
@@ -937,14 +963,27 @@ impl Hub {
                 .unwrap_or_else(|| Failure::new(Code::Failed, "conversation was not given"));
             return state.abandon(pending, &why);
         };
+        let unused = result.is_err();
         let reply = match result {
             Ok(reply) => success(&pending.id, &reply.json()),
             Err(why) => failure(&pending.id, &why),
         };
         state.finish(&pending.device, &pending.id, reply);
+        drop(state);
+        if unused {
+            self.drop_images(pending.call.images());
+        }
     }
 
     pub(crate) fn next_request(&self) -> Option<Request> {
+        let mut unused = Vec::new();
+        let next = self.next_allowed(&mut unused);
+        self.drop_images(&unused);
+        next
+    }
+
+    /// 下一个还能做的请求；做不了的那些带着的图片放进 `unused`。
+    fn next_allowed(&self, unused: &mut Vec<PathBuf>) -> Option<Request> {
         let mut state = self.state();
         while let Some(Queued { key, need }) = state.queue.pop_front() {
             let Some(pending) = state.pending.get(&key) else {
@@ -966,6 +1005,7 @@ impl Hub {
                 }
                 Some(why) => {
                     if let Some(pending) = state.pending.remove(&key) {
+                        unused.extend_from_slice(pending.call.images());
                         state.abandon(pending, &why);
                     }
                 }
@@ -1016,6 +1056,7 @@ impl Hub {
                 .text("access", access.name())
                 .raw("computer", &self.computer)
                 .flag("present", state.present)
+                .raw("images", &image_limits())
                 .list("sessions", sessions)
                 .done()
         };
@@ -1034,6 +1075,8 @@ impl Hub {
     ) -> Option<Handled> {
         let mut state = self.state();
         let access = state.access(key)?;
+        let now = Instant::now();
+        state.images.retain(|_, images| images.keep_fresh(now));
         let done = |data: &str| Some(Handled::Reply(success(id, data)));
         let refuse = |why: &Failure| Some(Handled::Reply(failure(id, why)));
         let call = match op {
@@ -1067,6 +1110,15 @@ impl Hub {
                 // 从现在起就算在看：交回来以后、答复以前的变化不能漏。
                 state.watch(&session, conn);
                 (Call::Load { session }, Want::Open(conn), Access::Read)
+            }
+            Op::Image(chunk) => {
+                if access < Access::Operate {
+                    return refuse(&needs(Access::Operate));
+                }
+                return match state.images.entry(*key).or_default().put(chunk, now) {
+                    Ok(have) => done(&Object::new().number("have", have).done()),
+                    Err(why) => refuse(&why),
+                };
             }
             Op::Options { session } => {
                 if !state.sessions.contains_key(&session) {
@@ -1103,7 +1155,24 @@ impl Hub {
                     return Some(known);
                 }
                 match self.command(&mut state, key, id, conn, access, op) {
-                    Ok(Some(call)) => call,
+                    Ok(Some((mut call, need, taken))) => {
+                        if let Call::Send { images, .. } = &mut call
+                            && !taken.is_empty()
+                        {
+                            // 写文件要放开锁。编号已经记下，这时重发的会等结果。
+                            drop(state);
+                            let saved = self.save_images(&taken);
+                            state = self.state();
+                            match saved {
+                                Ok(files) => *images = files,
+                                Err(why) => {
+                                    state.finish(key, id, failure(id, &why));
+                                    return Some(Handled::Wait);
+                                }
+                            }
+                        }
+                        (call, Want::Recorded, need)
+                    }
                     Ok(None) => {
                         drop(state);
                         self.save_mutes();
@@ -1128,7 +1197,8 @@ impl Hub {
         Some(Handled::Wait)
     }
 
-    /// 核对改变状态的请求，记下编号。已经在这里做完的（静音）返回 `None`。
+    /// 核对改变状态的请求，记下编号。返回要做的事、至少要有的权限和随消息发的图片；已经在这里做完的
+    /// （静音）返回 `None`。
     fn command(
         &self,
         state: &mut State,
@@ -1137,15 +1207,23 @@ impl Hub {
         conn: u64,
         access: Access,
         op: Op,
-    ) -> Result<Option<(Call, Want, Access)>, Failure> {
+    ) -> Result<Option<Command>, Failure> {
+        let mut wanted = Vec::new();
         let (call, need) = match op {
-            Op::Send { session, text, now } => {
+            Op::Send {
+                session,
+                text,
+                now,
+                images,
+            } => {
+                wanted = images;
                 let sent = id.to_owned();
                 let call = Call::Send {
                     session,
                     text,
                     now,
                     sent,
+                    images: Vec::new(),
                 };
                 (call, Access::Operate)
             }
@@ -1227,9 +1305,34 @@ impl Hub {
                 _ => {}
             }
         }
+        let images = match wanted.is_empty() {
+            true => Vec::new(),
+            false => state.images.entry(*key).or_default().take(&wanted)?,
+        };
         let history = state.history.entry(*key).or_default();
         history.start(id, conn, Instant::now());
-        Ok(Some((call, Want::Recorded, need)))
+        Ok(Some((call, need, images)))
+    }
+
+    /// 存下随消息发的图片；有一张没存下就都不要。
+    fn save_images(&self, images: &[Vec<u8>]) -> Result<Vec<PathBuf>, Failure> {
+        let mut files = Vec::with_capacity(images.len());
+        for image in images {
+            match self.storage.save_image(image) {
+                Ok(file) => files.push(file),
+                Err(_) => {
+                    self.drop_images(&files);
+                    return Err(Failure::new(Code::Failed, "could not save the images"));
+                }
+            }
+        }
+        Ok(files)
+    }
+
+    fn drop_images(&self, files: &[PathBuf]) {
+        for file in files {
+            self.storage.drop_image(file);
+        }
     }
 
     /// 存下静音。存不下只是重启以后要再设一次，不算失败。
