@@ -402,6 +402,8 @@ pub enum Event {
     Session(String),
     /// 能选的模型。
     Models(Vec<ModelInfo>),
+    /// Agent 支不支持「规划」模式。它没说清时不发，照旧当作支持。
+    PlanMode(bool),
     /// Agent 现在的权限模式。
     Mode(String),
     /// 没有选权限模式时，Agent 按自己的配置实际有多宽。Agent 没说清时不发。

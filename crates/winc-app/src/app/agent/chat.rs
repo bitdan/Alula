@@ -28,6 +28,7 @@ mod look_tests;
 mod mention;
 mod menu_keys;
 mod models;
+mod no_plan;
 mod options;
 mod panel;
 mod paste;

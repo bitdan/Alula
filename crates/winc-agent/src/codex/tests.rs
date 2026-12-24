@@ -314,7 +314,7 @@ fn steering_targets_only_the_active_turn_and_rejection_preserves_attachments() {
 fn opening_initializes_then_starts_a_thread() {
     let mut session = Session::default();
     let sent = session.opening(Path::new("F:/w"), None);
-    assert_eq!(sent.len(), 6);
+    assert_eq!(sent.len(), 7);
     assert!(sent[0].contains(r#""method":"initialize""#));
     assert!(sent[0].contains(r#""name":"alula""#));
     assert_eq!(sent[1], r#"{"method":"initialized"}"#);
@@ -327,6 +327,7 @@ fn opening_initializes_then_starts_a_thread() {
         sent[4]
     );
     assert!(sent[4].contains(r#""cwds":["F:/w"]"#));
+    assert!(sent[5].contains(r#""method":"collaborationMode/list""#));
     assert!(!sent.iter().any(|line| line.contains("jsonrpc")));
 }
 
