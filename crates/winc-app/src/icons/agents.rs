@@ -1,4 +1,4 @@
-//! 三家 Agent 的图标：Claude 的放射星芒、Codex 的花瓣框加提示符、Antigravity 的拱形。
+//! 三家 Agent 的图标：Claude 的放射星芒、Codex 的 `OpenAI` 花结、Antigravity 的拱形。
 //!
 //! 图标集里没有它们，按各家标志的样子自己画，小到 12 像素也能分清。
 
@@ -22,7 +22,7 @@ pub fn agent(
 ) {
     match backend {
         Backend::Claude => burst(frame, center, size / 2.0, clip),
-        Backend::Codex => blossom(frame, center, size / 2.0, ink, clip),
+        Backend::Codex => knot(frame, center, size / 2.0, ink, clip),
         Backend::Antigravity => arch(frame, center, size / 2.0, clip),
     }
 }
@@ -41,32 +41,56 @@ fn burst(frame: &mut Frame<'_>, (cx, cy): (f32, f32), r: f32, clip: Rect) {
     frame.stroke(&rays, width, CLAY, clip);
 }
 
-/// 六瓣的花形外框，里面是提示符 `>_`。
-fn blossom(frame: &mut Frame<'_>, (cx, cy): (f32, f32), r: f32, ink: Color, clip: Rect) {
-    let width = (r * 0.17).max(1.0);
-    // 外框的边线算在 `r` 以内。
-    let k = r - width / 2.0;
-    // 花瓣的圆心离中心多远、半径，以及每瓣从圆心看出去露在外面的半角。
-    let (away, petal, half) = (0.56 * k, 0.44 * k, 1.215);
-    let mut out = Strokes::<9>::new();
-    out.extend((0..6).map(|i| {
-        let angle = turn_angle(i as f32 / 6.0 - 0.25);
-        let (sin, cos) = angle.sin_cos();
-        let start = turn_angle((angle - half) / (2.0 * PI));
-        Stroke::Arc(
-            cx + away * cos,
-            cy + away * sin,
-            petal,
-            start,
-            start + 2.0 * half,
-        )
-    }));
-    let at = |x: f32, y: f32| (cx + x * k, cy + y * k);
-    let line = |a: (f32, f32), b: (f32, f32)| Stroke::Line(a.0, a.1, b.0, b.1);
-    out.push(line(at(-0.4, -0.3), at(-0.12, 0.0)));
-    out.push(line(at(-0.12, 0.0), at(-0.4, 0.3)));
-    out.push(line(at(0.08, 0.3), at(0.42, 0.3)));
-    frame.stroke(out.as_slice(), width, ink, clip);
+/// `OpenAI` 的花结：六段相扣的环绕中心各转 60°，中间留出六边形。
+///
+/// 轮廓取自官方标志，边长 24，原点移到中心。小尺寸也按原比例画：线再粗，环里的空就糊住了。
+fn knot(frame: &mut Frame<'_>, (cx, cy): (f32, f32), r: f32, ink: Color, clip: Rect) {
+    // 环的圆心、外沿和内沿的半径，以及内沿圆弧收尾的角度。
+    const LOOP: (f32, f32) = (1.254, 5.938);
+    const OUTER: f32 = 6.06;
+    const INNER: f32 = 4.4945;
+    const INNER_END: f32 = 2.265;
+
+    let k = r / 12.0;
+    let mut path = Path::new();
+    // 外沿：六段圆弧首尾相接。
+    for i in 0..6 {
+        let turn = i as f32 * PI / 3.0;
+        let center = turned(LOOP, turn);
+        let from = turn + PI / 10.0;
+        let center = (cx + center.0 * k, cy + center.1 * k);
+        path.arc(center, OUTER * k, from, from + PI * 2.0 / 3.0);
+    }
+    path.close();
+    // 每个环里的空。
+    for i in 0..6 {
+        let turn = i as f32 * PI / 3.0;
+        let at = |x: f32, y: f32| {
+            let (x, y) = turned((x, y), turn);
+            (cx + x * k, cy + y * k)
+        };
+        let (start, bend, end) = (at(3.298, 6.552), at(3.69, 6.328), at(3.69, 5.871));
+        let (inner, outer) = (at(3.69, -0.866), at(5.748, 0.325));
+        path.arc(at(LOOP.0, LOOP.1), INNER * k, turn, turn + INNER_END)
+            .line_to(start.0, start.1)
+            .quad_to(bend.0, bend.1, end.0, end.1)
+            .line_to(inner.0, inner.1)
+            .line_to(outer.0, outer.1)
+            .close();
+    }
+    // 中间的六边形。
+    for i in 0..6 {
+        let (x, y) = turned((0.0, 3.0), i as f32 * PI / 3.0);
+        path.line_to(cx + x * k, cy + y * k);
+    }
+    path.close();
+    frame.fill_path(&path, FillRule::EvenOdd, ink, clip);
+}
+
+/// `(x, y)` 绕原点转 `turn` 弧度。
+fn turned((x, y): (f32, f32), turn: f32) -> (f32, f32) {
+    let (sin, cos) = turn.sin_cos();
+    (x * cos - y * sin, x * sin + y * cos)
 }
 
 /// 两脚向外撇的拱形，从上到下由橙到蓝。
