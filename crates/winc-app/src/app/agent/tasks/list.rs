@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use alula_agent::chat::Backend;
 use winc_i18n::t;
 
-use super::{TaskRow, TaskState, TermRow, WindowKey};
+use super::{TaskRow, TaskState, TermRow, WindowId};
 use crate::app::agent::chat::Record;
 use crate::app::agent::chat::records::Records;
 
@@ -129,7 +129,7 @@ impl SavedLine {
 pub(crate) enum LineKey {
     Project(String),
     Live(u64),
-    Terminal(WindowKey, u16),
+    Terminal(WindowId, u16),
     Saved(Backend, String),
     Archived,
     Back,

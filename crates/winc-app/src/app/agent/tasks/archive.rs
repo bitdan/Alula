@@ -100,7 +100,7 @@ mod tests {
         let now = 86402;
         assert!(!r.expired(now, 0, &[]));
         assert!(!r.expired(now - 1, 1, &[]));
-        assert!(!r.expired(now, 1, &[chat.row(Some(key))]));
+        assert!(!r.expired(now, 1, &[chat.row(Some(key.into()))]));
         let mut row = chat.row(None);
         for state in [
             TaskState::Asking,
@@ -188,7 +188,7 @@ mod tests {
         chat.session = Some("x".into());
         chat.push_for_test(EntryKind::User, "hello");
         saved::remember(chat, None);
-        let row = chat.row(Some(key));
+        let row = chat.row(Some(key.into()));
         let other = w.add_detached(opened(dir.path()));
         assert!(!w.app(other).can_archive(&row));
         let app = w.app(key);

@@ -155,7 +155,7 @@ fn one_window_answers_an_approval_of_another_folder() {
     };
     assert_eq!(
         (row.id, row.state, row.window),
-        (id, TaskState::Asking, Some(a))
+        (id, TaskState::Asking, Some(a.into()))
     );
     assert_eq!(row.title, "装依赖");
     let card = row.card.clone().unwrap();

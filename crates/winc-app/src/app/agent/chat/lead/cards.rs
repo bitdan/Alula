@@ -4,6 +4,8 @@ use super::{Json, Progress, Session, t};
 
 mod ui;
 
+pub(crate) use ui::lead_badge;
+
 /// 对话里只保存插入位置。进度来自执行者，恢复后放在末尾。
 pub(crate) struct WorkCard {
     /// 指挥会话内的任务编号。

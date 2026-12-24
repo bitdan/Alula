@@ -18,8 +18,9 @@ use std::time::{Duration, Instant};
 use winc_i18n::t;
 
 use super::remove::{NoRemove, Removing, discard, removable};
-use super::{DeleteTarget, Line, TaskAction, TaskHit, TaskRow, TaskState};
+use super::{Line, TaskAction, TaskHit, TaskRow, TaskState};
 use crate::app::agent::chat::{
+    lead::integration_menu,
     pass::Pass,
     records::{SessionCommand, SessionTarget, open_in},
     saved,
@@ -98,16 +99,6 @@ impl TaskRow {
     }
 }
 
-impl From<&TaskRow> for DeleteTarget {
-    fn from(row: &TaskRow) -> Self {
-        Self {
-            id: Some(row.id),
-            backend: row.backend,
-            session: row.session.clone(),
-        }
-    }
-}
-
 impl App {
     /// 右键点在「会话」视图里的一段会话上；标题、终端和 Agent 自己的记录没有菜单。
     pub(in crate::app) fn agent_tasks_context_target(&self, x: f32, y: f32) -> Option<MenuTarget> {
@@ -149,7 +140,7 @@ impl App {
             return Vec::new();
         };
         let item = |command, on| MenuEntry::Item(MenuCommand::AgentTask(command), on);
-        let here = row.window.is_some() && row.window == self.link.key;
+        let here = row.window.is_some() && row.window == self.agent_window();
         let busy = matches!(row.state, TaskState::Running | TaskState::Asking)
             || row.worker.as_ref().is_some_and(|w| w.running) && row.state == TaskState::Preparing;
         let mut menu = vec![
@@ -181,7 +172,7 @@ impl App {
             menu.push(item(TaskCommand::Stop, busy));
         }
         if let Some(w) = row.worker.as_deref() {
-            menu.extend(w.integration_menu(row.integration_idle));
+            menu.extend(integration_menu(w, row.integration_idle));
         }
         if row.branch.is_some() {
             let (command, base) = row.comparison();

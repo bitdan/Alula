@@ -88,7 +88,7 @@ fn a_name_waits_until_the_session_exists_and_the_last_one_wins() {
 fn only_what_the_user_archives_is_synced_in_order() {
     let (_dir, mut winc, key) = setup(Backend::Codex);
     let app = winc.app(key);
-    let row = app.agent.chat.row(Some(key));
+    let row = app.agent.chat.row(Some(key.into()));
     app.archive_task(&row);
     assert_eq!(saved::archived(Backend::Codex, "one"), Some(true));
     assert_eq!(waiting(&mut winc, key), [Change::Archive(true)]);
@@ -161,7 +161,7 @@ fn agents_without_a_way_to_sync_are_left_alone() {
         let (_dir, mut winc, key) = setup(backend);
         let app = winc.app(key);
         app.agent.chat.rename("名字");
-        let row = app.agent.chat.row(Some(key));
+        let row = app.agent.chat.row(Some(key.into()));
         app.archive_task(&row);
         assert!(waiting(&mut winc, key).is_empty(), "{backend:?}");
         saved::use_file_for_test(None);

@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 use super::{AgentSettings, Waker};
 use crate::app::App;
+use crate::app::agent::tasks::WindowId;
+
+// 两边各写了一份，不能不一样。
+const _: () = assert!(super::PHONE_PORT == alula_remote::DEFAULT_PORT);
 
 impl App {
     /// 本窗口的会话用的设置。
@@ -16,6 +20,11 @@ impl App {
         if *home != self.git.home {
             home.clone_from(&self.git.home);
         }
+    }
+
+    /// 本窗口在会话列表里的编号。
+    pub(in crate::app::agent) fn agent_window(&self) -> Option<WindowId> {
+        self.link.key.map(Into::into)
     }
 
     /// 本窗口的会话叫醒主线程的办法；没有事件循环（测试中）时为 `None`。

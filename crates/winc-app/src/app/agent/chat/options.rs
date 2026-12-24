@@ -91,7 +91,7 @@ impl Session {
     /// Agent 的权限模式变了（例如批准计划后离开规划模式）：选过的跟着变，返回选项是否变了。
     pub(super) fn mode_changed(&mut self, mode: String) -> bool {
         self.agent_mode = Some(mode.clone());
-        if !super::phone::is_full_auto(self.backend, &mode) {
+        if !super::unasked::is_full_auto(self.backend, &mode) {
             self.raised_by = None;
         }
         if self.links.worker.is_some() {

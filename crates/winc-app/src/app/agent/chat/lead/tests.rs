@@ -818,7 +818,7 @@ fn delegation_frames() {
     let (x, y) = (r.x + r.w / 2., r.y + r.h / 2.);
     assert!(app.click_agent_chat(x, y));
     assert_eq!(app.agent.chat.id, id);
-    assert_eq!(app.agent.chat.lead_badge(), Some(ChatHit::BackToLead));
+    assert_eq!(lead_badge(&app.agent.chat), Some(ChatHit::BackToLead));
     saved::use_file_for_test(None);
 }
 

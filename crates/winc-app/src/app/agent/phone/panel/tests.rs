@@ -100,15 +100,16 @@ fn a_new_device_may_do_everything_and_a_new_code_follows_the_choice() {
     let mut app = blank_app(false);
     staged(&mut app, dir.path(), true);
     app.open_phone_panel(true);
-    let actions = |app: &App| app.link.shared.agents.borrow_mut().take_actions();
-    let pair = |access| TaskAction::Phone(PhoneAction::Pair(access));
+    let actions =
+        |app: &App| std::mem::take(&mut app.link.shared.agents.borrow_mut().phone_actions);
+    let pair = PhoneAction::Pair;
     assert_eq!(actions(&app), [pair(Access::FullAuto)]);
     app.press_phone(PhoneHit::PairAccess(Access::Operate));
     assert_eq!(actions(&app), [pair(Access::Operate)], "旧的二维码不能再用");
     app.press_phone(PhoneHit::PairAccess(Access::Operate));
     assert_eq!(actions(&app), []);
     app.phone_panel_key(&Key::Named(NamedKey::Escape));
-    assert_eq!(actions(&app), [TaskAction::Phone(PhoneAction::StopPairing)]);
+    assert_eq!(actions(&app), [PhoneAction::StopPairing]);
     // 再打开时又是默认的。
     app.open_phone_panel(true);
     assert_eq!(actions(&app), [pair(Access::FullAuto)]);
@@ -120,21 +121,22 @@ fn revoking_asks_first_and_access_changes_at_once() {
     let mut app = blank_app(false);
     staged(&mut app, dir.path(), false);
     app.open_phone_panel(false);
-    let actions = |app: &App| app.link.shared.agents.borrow_mut().take_actions();
-    assert_eq!(actions(&app), [TaskAction::Phone(PhoneAction::Look)]);
+    let actions =
+        |app: &App| std::mem::take(&mut app.link.shared.agents.borrow_mut().phone_actions);
+    assert_eq!(actions(&app), [PhoneAction::Look]);
     app.press_phone(PhoneHit::Revoke(0));
     assert_eq!(actions(&app), [], "还没确认");
     shoot_if_asked(&mut app, "phone-revoke");
     app.press_alert_for_test(t!("agent-phone-revoke"));
     let revoke = PhoneAction::Revoke("Pixel 9".to_owned());
-    assert_eq!(actions(&app), [TaskAction::Phone(revoke)]);
+    assert_eq!(actions(&app), [revoke]);
 
     // 已经由它开启的全自动降了权限也不变，卡片上有说明。
     app.press_phone(PhoneHit::DeviceAccess(0, Access::Operate));
     assert_eq!(actions(&app), [], "本来就是");
     app.press_phone(PhoneHit::DeviceAccess(0, Access::Read));
     let change = PhoneAction::Access("Pixel 9".to_owned(), Access::Read);
-    assert_eq!(actions(&app), [TaskAction::Phone(change)]);
+    assert_eq!(actions(&app), [change]);
 }
 
 #[test]

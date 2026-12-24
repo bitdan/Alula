@@ -1,4 +1,4 @@
-use alula_agent::chat::{Event, ToolAction, ToolOutcome, TurnUsage};
+use alula_agent::chat::{Access, Event, ToolAction, ToolOutcome, TurnUsage};
 use alula_remote::Conversation;
 
 use super::*;

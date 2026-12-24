@@ -10,11 +10,12 @@ use winc_i18n::t;
 use winit::application::ApplicationHandler;
 use winit::event_loop::ActiveEventLoop;
 
-use super::{Envelope, Recipient, Winc, WindowProxy};
+use super::{Envelope, Recipient, Winc, WindowKey, WindowProxy};
 use crate::app::agent::chat::Session;
+use crate::app::agent::chat::lead::{InWindow, Windows};
 use crate::app::agent::chat::remote::{Done, Launcher, Op, Refused};
 use crate::app::agent::hub::NoticeKind;
-use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction};
+use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction, WindowId};
 use crate::app::agent::{AgentEvent, AgentSettings, Waker};
 use crate::app::{App, UserEvent};
 
@@ -26,6 +27,18 @@ impl From<WindowProxy> for Waker {
                 let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Session(id)));
             }
         })
+    }
+}
+
+impl From<WindowKey> for WindowId {
+    fn from(key: WindowKey) -> Self {
+        Self(key.0)
+    }
+}
+
+impl From<WindowId> for WindowKey {
+    fn from(id: WindowId) -> Self {
+        Self(id.0)
     }
 }
 
@@ -214,6 +227,10 @@ impl Winc {
         for action in actions {
             self.task_action(action);
         }
+        let asked = std::mem::take(&mut self.shared.agents.borrow_mut().phone_actions);
+        for action in asked {
+            self.phone_action(action);
+        }
         self.sync_sessions();
         // 工作树已经移除的任务：会话不要了。
         let removed = self.shared.agents.borrow_mut().take_removed();
@@ -231,7 +248,7 @@ impl Winc {
         if let Some(slot) = self.windows.first() {
             slot.app.prepare_parked_calls(&self.agent_settings);
         }
-        let mut checks = crate::app::agent::chat::lead::Windows::default();
+        let mut checks = Windows::default();
         if !self.shared.agents.borrow().integrations.is_empty()
             || self
                 .windows
@@ -368,7 +385,6 @@ impl Winc {
     /// 做窗口在总览里点的事（见 `crate::app::agent::tasks`）。
     fn task_action(&mut self, action: TaskAction) {
         match action {
-            TaskAction::Phone(action) => self.phone_action(action),
             TaskAction::Show { id, dir } => {
                 let slot = (self.windows.iter_mut()).find(|slot| slot.app.shows_agent_dir(&dir));
                 match slot {
@@ -463,7 +479,7 @@ impl Winc {
                 }
             }
             TaskAction::Terminal { window, tab } => {
-                if let Some(app) = self.by_key(window) {
+                if let Some(app) = self.by_key(window.into()) {
                     app.show_terminal_by_id(tab);
                 }
             }
@@ -473,7 +489,7 @@ impl Winc {
     /// 在最近用过的编辑窗口里提示；都关着时由托盘图标提示，没有图标（macOS）时不提示。
     pub(super) fn tell(&mut self, kind: NoticeKind, text: String) {
         match (self.recent_editor_key(true)).and_then(|key| self.by_key(key)) {
-            Some(app) => app.notify(kind, text),
+            Some(app) => app.notify(kind.into(), text),
             None => self.shared.agents.borrow_mut().tray.notify(&text),
         }
     }

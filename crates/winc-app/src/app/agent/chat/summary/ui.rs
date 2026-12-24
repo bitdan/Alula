@@ -5,7 +5,7 @@ use std::sync::Arc;
 use alula_agent::chat::Backend;
 use winc_i18n::t;
 
-use super::{OneShot, Session, Written, request_summary};
+use super::{Written, request_summary};
 use crate::app::agent::chat::handoff::{PendingCarry, carry_read_error};
 use crate::app::agent::chat::{Attachment, EntryKind};
 use crate::app::agent::{AgentEvent, AgentFocus};
@@ -124,17 +124,5 @@ impl App {
         view.input.set_text(&text);
         self.set_focus(crate::app::Focus::Agent(AgentFocus::Input));
         self.request_redraw();
-    }
-}
-
-impl Session {
-    /// 同 [`Session::summary_writers_with`]，各 Agent 的程序按窗口的设置；给 `pass` 用。
-    pub(in crate::app::agent::chat) fn summary_writers(
-        &self,
-        app: &App,
-        by: Backend,
-        to: Backend,
-    ) -> Vec<(Backend, OneShot)> {
-        self.summary_writers_with(|by| app.agent_program(by), by, to)
     }
 }

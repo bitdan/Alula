@@ -18,7 +18,8 @@ use crate::app::agent::{AgentSettings, Waker};
 
 mod cards;
 mod integrate;
-pub(crate) use integrate::Windows;
+pub(in crate::app::agent) use integrate::integration_menu;
+pub(crate) use integrate::{InWindow, Windows};
 mod place;
 pub(crate) use place::Consent;
 pub(in crate::app::agent) use place::Plan;
@@ -38,7 +39,7 @@ pub(crate) enum AgentIntegrateTarget {
     Saved(SessionTarget),
 }
 
-pub(crate) use cards::WorkCard;
+pub(crate) use cards::{WorkCard, lead_badge};
 use report::Round;
 pub(in crate::app::agent) use report::recover;
 use tools::Request;

@@ -10,7 +10,7 @@ use winc_i18n::t;
 use super::fields::{AREA_LINE, draw_area_field, wrap_area_field};
 use super::ui_text_small;
 use crate::app::agent::AgentFocus;
-use crate::app::agent::chat::lead::{Progress, WorkCard};
+use crate::app::agent::chat::lead::{Progress, WorkCard, lead_badge};
 use crate::app::agent::chat::{
     ChatHit, ChatMenu, DelegationScroll, Entry, EntryKind, MenuItem, MenuKind, SessionMenus,
     approval_text, mode_label,
@@ -684,7 +684,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         hits.push((rect, hit));
         right = rect.x - 2.0;
     }
-    if let Some(hit) = chat.lead_badge() {
+    if let Some(hit) = lead_badge(chat) {
         let font = Font::ui(app.fonts.ui_small);
         let label = if hit == ChatHit::Lead {
             let full = t!("agent-lead-badge");

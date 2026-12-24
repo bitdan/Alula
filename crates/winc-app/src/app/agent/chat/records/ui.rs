@@ -9,8 +9,9 @@ use winc_i18n::t;
 
 use super::{Record, SessionTarget, find_projects, saved};
 use crate::app::agent::AgentEvent;
+use crate::app::agent::chat::lead::{AgentIntegrateTarget, integration_menu};
+use crate::app::agent::hub::Integration;
 use crate::app::agent::tasks::{Page, TaskAction};
-use crate::app::agent::{chat::lead::AgentIntegrateTarget, hub::Integration};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::{App, NoticeKind, UserEvent};
 
@@ -268,7 +269,7 @@ impl App {
         ]);
         if let Some(w) = r.worker.as_deref() {
             let live = hub.overview().sessions.iter().any(|row| row.matches(r));
-            menu.extend(w.integration_menu(!live));
+            menu.extend(integration_menu(w, !live));
             if w.tree_root().is_some() {
                 menu.push(MenuEntry::Item(
                     MenuCommand::AgentTask(crate::app::agent::tasks::TaskCommand::Remove),

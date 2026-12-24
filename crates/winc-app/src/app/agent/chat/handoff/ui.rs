@@ -22,7 +22,7 @@ impl App {
         let chat = &self.agent.chat;
         match action {
             MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
-                self.fork_task(&chat.row(self.link.key))
+                self.fork_task(&chat.row(self.agent_window()))
             }
             MoreAction::Lead => self.toggle_agent_leads(),
             MoreAction::Rename => self.ask_rename_task(chat.id),
@@ -38,7 +38,7 @@ impl App {
                 }
             }
             MoreAction::Delete => {
-                let row = chat.row(self.link.key);
+                let row = chat.row(self.agent_window());
                 self.ask_delete_session((&row).into(), &row.title, row.branch.is_some());
             }
             MoreAction::Pin => {

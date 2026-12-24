@@ -9,6 +9,9 @@ use winc_editor::git::{self, Integration as GitIntegration, PreparedIntegration,
 
 mod ui;
 
+pub(crate) use ui::InWindow;
+pub(in crate::app::agent) use ui::integration_menu;
+
 type Answer = Result<String, String>;
 pub(super) type Reply = Arc<OnceLock<Answer>>;
 #[derive(Debug)]

@@ -17,7 +17,10 @@ use super::chat::remote::{Card, Op};
 use super::chat::{EntryKind, Record, Session, approval_text};
 use super::hub::AgentHub;
 use super::hub::NoticeKind;
-use crate::winc::WindowKey;
+
+/// 窗口在本进程里的编号，由界面给；这里只用来分清是不是同一个窗口。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct WindowId(pub u32);
 
 /// 会话的状态，要紧的排在前面。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -99,12 +102,12 @@ impl Session {
     }
 
     /// 总览里的一行。
-    fn task_row(&self, window: Option<WindowKey>) -> Option<TaskRow> {
+    fn task_row(&self, window: Option<WindowId>) -> Option<TaskRow> {
         self.listed().then(|| self.row(window))
     }
 
     /// 列成一行；追问只在它自己的窗口里这样列。
-    pub(super) fn row(&self, window: Option<WindowKey>) -> TaskRow {
+    pub(super) fn row(&self, window: Option<WindowId>) -> TaskRow {
         let card = (self.approvals.front())
             .filter(|a| {
                 matches!(
@@ -154,7 +157,7 @@ pub(crate) struct TaskRow {
     /// 会话的编号。
     pub id: u64,
     /// 正在看它的窗口；停放着时为 `None`。
-    pub window: Option<WindowKey>,
+    pub window: Option<WindowId>,
     pub dir: PathBuf,
     pub title: String,
     /// 工作树任务的分支。
@@ -191,7 +194,7 @@ pub(crate) struct TaskCard {
 /// 终端里报告状态（OSC 7501）的 Agent。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TermRow {
-    pub window: WindowKey,
+    pub window: WindowId,
     /// 终端标签的编号。
     pub tab: u16,
     pub dir: PathBuf,
@@ -237,8 +240,6 @@ impl Overview {
 /// 窗口里点了会话列表上的东西，交给会话的主人去做。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TaskAction {
-    /// 手机远程的事。
-    Phone(super::phone::PhoneAction),
     /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
     Show { id: u64, dir: PathBuf },
     /// 答复会话 `id` 卡片上的审批。
@@ -248,7 +249,7 @@ pub(crate) enum TaskAction {
         decision: Decision,
     },
     /// 切到窗口 `window` 的终端标签 `tab`。
-    Terminal { window: WindowKey, tab: u16 },
+    Terminal { window: WindowId, tab: u16 },
     /// 停下会话 `id` 正在回答的这一轮。
     Stop { id: u64 },
     /// 结束会话 `id` 的进程，对话留着（移除工作树之前）。

@@ -46,7 +46,7 @@ impl App {
         }
         match command {
             SessionCommand::ForkHere => {
-                let row = self.agent.chat.row(self.link.key);
+                let row = self.agent.chat.row(self.agent_window());
                 self.fork_row(&row, Some(before));
             }
             SessionCommand::Revert => self.ask_revert(before),

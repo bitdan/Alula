@@ -12,6 +12,7 @@ use winit::event::WindowEvent;
 use super::panel::PhoneHit;
 use super::*;
 use crate::app::App;
+use crate::app::agent::chat::phone::OnPhone;
 use crate::app::agent::chat::remote::Op;
 use crate::app::agent::chat::{
     Attachment, EntryKind, Record, Session, remember, saved, use_file_for_test,
@@ -112,7 +113,7 @@ impl Desk {
         }
     }
 
-    fn hub<R>(&mut self, f: impl FnOnce(&mut crate::app::agent::hub::AgentHub) -> R) -> R {
+    fn hub<R>(&mut self, f: impl FnOnce(&mut crate::app::agent::hub::DeskHub) -> R) -> R {
         let shared = std::rc::Rc::clone(&self.winc.app(self.second).link.shared);
         f(&mut shared.agents.borrow_mut())
     }

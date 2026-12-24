@@ -17,24 +17,33 @@ use alula_agent::chat::Backend;
 
 use super::chat::lead::Consent;
 use super::chat::{Effect, Session};
-pub(crate) use crate::app::lifecycle::notice::NoticeKind;
 
 mod ui;
 
+pub(crate) use ui::DeskHub;
 pub(super) use ui::Place;
 
 /// 会话闲着、又没有窗口在看时，过这么久结束 Agent 的进程（每个约占 250 MB）。对话留着，再提问时
 /// 续上。不马上结束：Claude 可能还有后台命令，跑完会自己接着说。
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
+/// 要告诉用户的话有多要紧；怎么显示由界面决定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoticeKind {
+    /// 说明情况，不需要处理。
+    Info,
+    /// 操作完成。
+    Done,
+    /// 需要用户注意或处理，但操作没有失败。
+    Warning,
+    /// 操作失败。
+    Error,
+}
+
 /// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub(crate) struct AgentHub {
     pub(crate) integrations: Vec<Integration>,
-    /// 手机远程的状态，见 [`super::phone`]。
-    pub(crate) phone: super::phone::Phone,
-    /// 托盘图标，见 [`super::tray`]。
-    pub(crate) tray: super::tray::Tray,
     pub(in crate::app::agent) removed_links: Vec<(Backend, String)>,
     /// 正在后台永久删除的会话，见 `tasks::delete`：删完以前不能打开。
     pub(super) deleting: Vec<(Backend, String)>,

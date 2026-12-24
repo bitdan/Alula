@@ -140,7 +140,7 @@ impl App {
         let chat = next.id;
         let writers = order
             .writer
-            .map(|by| next.summary_writers(self, by, order.to));
+            .map(|by| next.summary_writers_with(|by| self.agent_program(by), by, order.to));
         next.incoming = Some(Box::new(Incoming {
             from: source.backend,
             source: source.id.clone(),

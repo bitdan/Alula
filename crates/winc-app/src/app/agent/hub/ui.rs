@@ -1,13 +1,40 @@
 //! 窗口这一侧：换目录时换会话、关窗口时停放、退出前的确认。
 
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use winc_i18n::t;
 
-use super::Session;
-use crate::app::agent::{AgentEvent, chat, tasks};
+use super::{AgentHub, Session};
+use crate::app::agent::{AgentEvent, chat, phone, tasks, tray};
 use crate::app::{App, CloseRequest, UserEvent};
+
+/// 各窗口共用的 [`AgentHub`]，连同只属于桌面的手机远程和托盘。
+#[derive(Debug, Default)]
+pub(crate) struct DeskHub {
+    hub: AgentHub,
+    /// 手机远程的状态，见 [`phone`]。
+    pub(crate) phone: phone::Phone,
+    /// 窗口里点了、要由应用一层做的手机远程的事。
+    pub(crate) phone_actions: Vec<phone::PhoneAction>,
+    /// 托盘图标，见 [`tray`]。
+    pub(crate) tray: tray::Tray,
+}
+
+impl Deref for DeskHub {
+    type Target = AgentHub;
+
+    fn deref(&self) -> &AgentHub {
+        &self.hub
+    }
+}
+
+impl DerefMut for DeskHub {
+    fn deref_mut(&mut self) -> &mut AgentHub {
+        &mut self.hub
+    }
+}
 
 /// 窗口上一次按哪个目录选的会话。
 #[derive(Debug, Default)]

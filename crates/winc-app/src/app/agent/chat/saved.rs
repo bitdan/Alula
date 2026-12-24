@@ -674,7 +674,7 @@ pub(crate) fn take_back(device: Option<&str>) -> std::io::Result<()> {
         let usual = usual.iter().find(|(b, _)| *b == record.backend);
         let usual = usual.and_then(|(_, settings)| settings.mode.clone());
         record.settings.get_or_insert_default().mode =
-            super::phone::safe_mode(record.backend, usual, false);
+            super::unasked::safe_mode(record.backend, usual, false);
         record.own_mode = true;
         record.raised_by = None;
         changed = true;

@@ -8,7 +8,7 @@
 use alula_agent::chat::Backend;
 use winc_i18n::t;
 
-use super::TaskState;
+use super::{TaskRow, TaskState};
 use crate::app::agent::chat::{Session, saved};
 use crate::app::agent::hub::AgentHub;
 
@@ -22,6 +22,16 @@ pub struct DeleteTarget {
     pub(in crate::app::agent) backend: Backend,
     /// Agent 的会话编号；还没有时对话只在内存里。
     pub(in crate::app::agent) session: Option<String>,
+}
+
+impl From<&TaskRow> for DeleteTarget {
+    fn from(row: &TaskRow) -> Self {
+        Self {
+            id: Some(row.id),
+            backend: row.backend,
+            session: row.session.clone(),
+        }
+    }
 }
 
 impl DeleteTarget {
