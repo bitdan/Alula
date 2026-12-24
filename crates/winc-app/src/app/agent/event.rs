@@ -64,6 +64,8 @@ pub enum AgentEvent {
         Option<WindowKey>,
         Box<(PendingCarry, Result<Vec<winc_agent::carry::Item>, String>)>,
     ),
+    /// 从会话列表换 Agent 继续、存交接文件，后台做完了，见 `agent::chat::pass`。
+    Passed(Box<super::chat::pass::Passed>),
     /// 换 Agent 继续：交接摘要写好了，或没写成的原因（取消时为 `None`），见 `agent::chat::summary`。
     CarrySummary(
         Option<WindowKey>,
@@ -101,6 +103,7 @@ impl App {
                 let (pending, items) = *read;
                 self.agent_carry_read(from, pending, items);
             }
+            AgentEvent::Passed(passed) => self.agent_passed(*passed),
             AgentEvent::CarrySummary(from, read) => {
                 let (pending, summary) = *read;
                 self.agent_carry_summary(from, pending, summary);

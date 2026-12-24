@@ -27,6 +27,8 @@ pub(crate) enum MoreAction {
     Carry(Backend),
     /// 先写一份交接摘要，只带着它换到另一个 Agent。
     CarrySummary(Backend),
+    /// 存成交接文件，给 Alula 以外的 Agent 读，见 `handoff_file`。
+    HandoffFile,
     /// 复制在终端里续上这个会话的命令。
     CopyResume,
     Fork,
@@ -39,9 +41,12 @@ pub(crate) enum MoreAction {
 }
 
 impl MoreAction {
-    /// 是换到另一个 Agent 的一种。
+    /// 在「换 Agent 继续」的二级菜单里。
     fn carries(self) -> bool {
-        matches!(self, Self::Carry(_) | Self::CarrySummary(_))
+        matches!(
+            self,
+            Self::Carry(_) | Self::CarrySummary(_) | Self::HandoffFile
+        )
     }
 
     /// 菜单里的第几组，组之间画分隔线：指挥、会话本身、对内容做的事、去别处继续、删除。
@@ -50,7 +55,11 @@ impl MoreAction {
             Self::Lead => 0,
             Self::Rename | Self::Pin | Self::Fork | Self::Export => 1,
             Self::Review | Self::Compact => 2,
-            Self::CarryMenu | Self::Carry(_) | Self::CarrySummary(_) | Self::CopyResume => 3,
+            Self::CarryMenu
+            | Self::Carry(_)
+            | Self::CarrySummary(_)
+            | Self::HandoffFile
+            | Self::CopyResume => 3,
             Self::Delete => 4,
         }
     }
@@ -64,7 +73,7 @@ impl Session {
     }
 
     /// 现在实际生效的权限有多宽；不知道时为 `None`。
-    pub(super) fn access(&self) -> Option<Access> {
+    pub(in crate::app::agent) fn access(&self) -> Option<Access> {
         let access = match self.mode() {
             Some(mode) => self.backend.access(&mode),
             None => self.configured,
@@ -151,6 +160,7 @@ impl Session {
                     .filter(|&&b| b != self.backend && b.supports(Capability::CarryTarget))
                     .flat_map(|&b| [MoreAction::Carry(b), MoreAction::CarrySummary(b)]),
             );
+            out.push(MoreAction::HandoffFile);
             if self.backend.supports(Capability::CarryTarget) {
                 out.push(MoreAction::CopyResume);
             }
@@ -194,6 +204,13 @@ impl Session {
                         t!("agent-chat-carry-brief", agent = to.name()),
                         t!("agent-chat-carry-summary-detail"),
                     ),
+                    MoreAction::HandoffFile => {
+                        let detail = t!("agent-handoff-file-detail").to_owned();
+                        let mut item =
+                            MenuItem::new(t!("agent-handoff-file").into(), detail, false);
+                        item.separator = true;
+                        return Some(item);
+                    }
                     _ => return None,
                 };
                 let mut item = MenuItem::new(label, detail.to_owned(), false);
@@ -232,9 +249,10 @@ impl Session {
                     MoreAction::Review => t!("agent-chat-review"),
                     MoreAction::Compact => t!("agent-chat-compact"),
                     // 单独的两种只在二级菜单里，见 `carry_items`。
-                    MoreAction::CarryMenu | MoreAction::Carry(_) | MoreAction::CarrySummary(_) => {
-                        t!("agent-chat-carry-menu")
-                    }
+                    MoreAction::CarryMenu
+                    | MoreAction::Carry(_)
+                    | MoreAction::CarrySummary(_)
+                    | MoreAction::HandoffFile => t!("agent-chat-carry-menu"),
                     MoreAction::Fork => t!("agent-session-fork"),
                     MoreAction::Pin => SessionCommand::Pin(pinned != Some(true)).label(),
                     MoreAction::Delete => SessionCommand::Delete.label(),
@@ -287,6 +305,12 @@ impl App {
             MoreAction::Review if !chat.busy() => self.review_agent_changes(),
             MoreAction::Carry(to) => self.carry_agent_chat(to),
             MoreAction::CarrySummary(to) => self.summarize_agent_chat(to),
+            MoreAction::HandoffFile => {
+                if let Some(id) = chat.known_session().map(str::to_owned) {
+                    let title = chat.title().unwrap_or_default();
+                    self.save_handoff(chat.backend, id, chat.dir.clone(), title);
+                }
+            }
             MoreAction::Delete => {
                 let row = chat.row(self.link.key);
                 self.ask_delete_session((&row).into(), &row.title, row.branch.is_some());
@@ -438,6 +462,18 @@ impl App {
         let before = self.agent.chat.access();
         let title = self.agent.chat.title();
         self.switch_agent(to);
+        self.enter_carried(from, to, before, title, carried);
+    }
+
+    /// 正看着的会话（已经是 `to` 的）从头续上写好的 `carried`；`before` 是换之前实际生效的权限。
+    pub(super) fn enter_carried(
+        &mut self,
+        from: Backend,
+        to: Backend,
+        before: Option<Access>,
+        title: Option<String>,
+        carried: winc_agent::carry::Carried,
+    ) {
         self.new_agent_chat();
         let mode_note = self.agent.chat.limit_mode(before);
         let started = self.start_agent_chat(Some(&carried.id));
@@ -445,21 +481,24 @@ impl App {
         // 会话文件已经写好，不等第一个问题就记下：没问就重启，也还用收紧后的权限。
         self.agent.chat.saved_title = title;
         saved::remember(&self.agent.chat, None);
+        let said = t!(
+            "agent-chat-carried",
+            from = from.name(),
+            to = to.name(),
+            command = carried.command
+        );
         if started {
             // 历史随后才读回来：等它显示完再说，免得被顶到最上面。
-            self.agent.chat.after_history = mode_note;
-        } else if let Some(note) = mode_note {
-            self.agent.chat.push(EntryKind::Note, note);
+            let chat = &mut self.agent.chat;
+            chat.after_history = Some(match mode_note {
+                Some(note) => format!("{note}\n\n{said}"),
+                None => said,
+            });
+        } else {
+            for note in mode_note.into_iter().chain([said]) {
+                self.agent.chat.push(EntryKind::Note, note);
+            }
         }
-        self.agent.chat.push(
-            EntryKind::Note,
-            t!(
-                "agent-chat-carried",
-                from = from.name(),
-                to = to.name(),
-                command = carried.command
-            ),
-        );
         self.request_redraw();
     }
 }
@@ -514,7 +553,7 @@ pub(super) fn carry_read_error(error: &std::io::Error) -> String {
 }
 
 /// 写新会话文件失败时要提示的话。
-fn carry_write_error(error: &str) -> String {
+pub(super) fn carry_write_error(error: &str) -> String {
     if error == winc_agent::sessions::EMPTY {
         t!("agent-chat-carry-empty").to_owned()
     } else {
@@ -543,6 +582,7 @@ mod tests {
                 MoreAction::CarrySummary(Backend::Claude),
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CarrySummary(Backend::Codex),
+                MoreAction::HandoffFile,
                 MoreAction::Delete
             ]
         );
@@ -601,6 +641,7 @@ mod tests {
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CarrySummary(Backend::Codex),
+                MoreAction::HandoffFile,
                 MoreAction::CopyResume,
                 MoreAction::Delete
             ]
@@ -623,6 +664,7 @@ mod tests {
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Claude),
                 MoreAction::CarrySummary(Backend::Claude),
+                MoreAction::HandoffFile,
                 MoreAction::CopyResume,
                 MoreAction::Delete
             ]
@@ -651,6 +693,7 @@ mod tests {
                 MoreAction::Compact,
                 MoreAction::Carry(Backend::Codex),
                 MoreAction::CarrySummary(Backend::Codex),
+                MoreAction::HandoffFile,
                 MoreAction::CopyResume,
                 MoreAction::Delete
             ]
@@ -667,4 +710,4 @@ mod tests {
 
 #[cfg(test)]
 #[path = "handoff/tests.rs"]
-mod carry_tests;
+pub(super) mod carry_tests;

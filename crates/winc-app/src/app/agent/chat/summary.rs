@@ -25,7 +25,7 @@ const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 impl Session {
     /// 换到 `to` 时由谁写摘要。
-    fn summary_writer(&self, to: Backend) -> Backend {
+    pub(super) fn summary_writer(&self, to: Backend) -> Backend {
         let spent = (self.limit_hit().and_then(|l| l.resets))
             .is_some_and(|resets| resets > super::saved::now());
         if self.backend == Backend::Antigravity || spent {
@@ -37,6 +37,9 @@ impl Session {
 
     /// 正在写摘要时，输入框上方那一行的字。
     pub(crate) fn summary_progress(&self) -> Option<String> {
+        if self.incoming.is_some() {
+            return self.incoming_progress();
+        }
         self.summing.as_ref()?;
         let to = self.carrying.as_ref()?.to;
         let by = self.summary_writer(to);
@@ -45,11 +48,63 @@ impl Session {
 
     /// 不再等换 Agent 的读取。正在写摘要时停下它，在对话里说明原因，也返回这句话。
     pub(in crate::app::agent) fn cancel_carry(&mut self, reason: &str) -> Option<String> {
+        if self.incoming.is_some() {
+            return self.cancel_incoming(reason);
+        }
         self.carrying = None;
         self.summing.take()?;
         let note = t!("agent-chat-summary-cancelled", reason = reason);
         self.push(EntryKind::Note, note.clone());
         Some(note)
+    }
+
+    /// 请谁写摘要，先请 `by`；Codex 在没配置沙箱的 Windows 上保证不了只读，改由要换到的 Agent 写。
+    pub(super) fn summary_writers(
+        &self,
+        app: &App,
+        by: Backend,
+        to: Backend,
+    ) -> Vec<(Backend, OneShot)> {
+        let writer = |by: Backend| {
+            let mut settings: Settings = self.settings.get(&by).cloned().unwrap_or_default();
+            settings.mode = None;
+            OneShot::new(by, settings, app.agent_program(by))
+        };
+        ([by, to].into_iter())
+            .take(if by == to { 1 } else { 2 })
+            .map(|b| (b, writer(b)))
+            .collect()
+    }
+
+    /// 新开的会话里说明从 `from` 换过来，摘要显示在对话里；`mode_note` 是权限的说明。
+    pub(super) fn receive_summary(
+        &mut self,
+        from: Backend,
+        written: &Written,
+        mode_note: Option<String>,
+    ) {
+        self.push(
+            EntryKind::Note,
+            t!(
+                "agent-chat-summarized",
+                from = from.name(),
+                to = self.backend.name(),
+                by = written.by.name()
+            ),
+        );
+        if let Some(note) = mode_note {
+            self.push(EntryKind::Note, note);
+        }
+        self.push_tool(Tool {
+            title: t!("agent-chat-summary-title").to_owned(),
+            result: String::new(),
+            ok: true,
+            detail: written.text.clone(),
+            diff: false,
+            file: None,
+            open: true,
+            thinking: false,
+        });
     }
 }
 
@@ -68,17 +123,7 @@ impl App {
         ) else {
             return;
         };
-        let writer = |by: Backend| {
-            let mut settings: Settings = chat.settings.get(&by).cloned().unwrap_or_default();
-            settings.mode = None;
-            OneShot::new(by, settings, self.agent_program(by))
-        };
-        let by = chat.summary_writer(to);
-        // Codex 在没配置沙箱的 Windows 上保证不了只读，改由要换到的 Agent 写。
-        let writers: Vec<(Backend, OneShot)> = ([by, to].into_iter())
-            .take(if by == to { 1 } else { 2 })
-            .map(|b| (b, writer(b)))
-            .collect();
+        let writers = chat.summary_writers(self, chat.summary_writer(to), to);
         let program = self.agent_program(from);
         let pending = PendingCarry::new(chat, &cwd, &id, to);
         let alive = Arc::new(());
@@ -100,11 +145,7 @@ impl App {
                     winc_agent::carry::read(from, &id, &cwd)
                 }
                 .map_err(Some)?;
-                let prompt = winc_agent::carry::summary_request(items, from)
-                    .ok_or_else(|| Some(t!("agent-chat-carry-empty").to_owned()))?;
-                write_summary(&writers, |agent| {
-                    agent.ask_read_only(prompt.clone(), TIMEOUT, cancelled)
-                })
+                request_summary(items, from, &writers, cancelled)
             })();
             let done = Box::new((pending, written));
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::CarrySummary(window, done)));
@@ -152,35 +193,19 @@ impl App {
         next.task = chat.task.clone();
         next.name = chat.title();
         let mode_note = next.limit_mode(before);
-        next.push(
-            EntryKind::Note,
-            t!(
-                "agent-chat-summarized",
-                from = from.name(),
-                to = to.name(),
-                by = written.by.name()
-            ),
-        );
-        if let Some(note) = mode_note {
-            next.push(EntryKind::Note, note);
-        }
-        next.push_tool(Tool {
-            title: t!("agent-chat-summary-title").to_owned(),
-            result: String::new(),
-            ok: true,
-            detail: written.text.clone(),
-            diff: false,
-            file: None,
-            open: true,
-            thinking: false,
-        });
+        next.receive_summary(from, &written, mode_note);
+        self.show_agent_session(next);
+        self.attach_summary(from, &written);
+    }
+
+    /// 摘要放进输入框的附件，启动新会话的 Agent。
+    pub(super) fn attach_summary(&mut self, from: Backend, written: &Written) {
         let text = t!(
             "agent-chat-summary-context",
             from = from.name(),
             by = written.by.name(),
-            summary = written.text
+            summary = written.text.as_str()
         );
-        self.show_agent_session(next);
         let view = &mut self.agent.view;
         view.attachments.push(Attachment::Summary { from, text });
         // 从摘要的开头看起。
@@ -212,6 +237,20 @@ pub(crate) struct Written {
     /// 谁写的。
     pub by: Backend,
     pub text: String,
+}
+
+/// 请 `writers` 总结 `items`（和 `from` 的对话），要放在后台线程上。
+pub(super) fn request_summary(
+    items: Vec<winc_agent::carry::Item>,
+    from: Backend,
+    writers: &[(Backend, OneShot)],
+    cancelled: impl Fn() -> bool,
+) -> Result<Written, Option<String>> {
+    let prompt = winc_agent::carry::summary_request(items, from)
+        .ok_or_else(|| Some(t!("agent-chat-carry-empty").to_owned()))?;
+    write_summary(writers, |agent| {
+        agent.ask_read_only(prompt.clone(), TIMEOUT, &cancelled)
+    })
 }
 
 /// 依次请 `writers` 写摘要：只有前一个保证不了只读时才换下一个。取消时错误为 `None`。

@@ -315,9 +315,14 @@ impl App {
         let draft = self.agent.view.replace_draft(next.draft.take());
         let mut old = std::mem::replace(&mut self.agent.chat, next);
         old.draft = draft;
+        // 等着接对话的空会话不等了，也就没有值得留下的。
+        let waiting = old.incoming.is_some();
         // 换 Agent 的读取和总结只属于原窗口：离开视野就作废，结果到达时只提示、不写不切。
         if let Some(note) = old.cancel_carry(t!("agent-chat-carry-stale-session")) {
             self.flash(note);
+        }
+        if waiting {
+            old.entries.clear();
         }
         old
     }

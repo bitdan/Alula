@@ -129,6 +129,8 @@ pub enum SessionCommand {
     Reveal,
     Terminal,
     Fork,
+    /// 换 Agent 继续、存成交接文件。
+    Pass(super::pass::Pass),
     CopyId,
     Pin(bool),
     Unread(bool),
@@ -147,6 +149,7 @@ impl SessionCommand {
             SessionCommand::Reveal => crate::system::reveal_label(),
             SessionCommand::Terminal => t!("settings-page-terminal"),
             SessionCommand::Fork => t!("agent-session-fork"),
+            SessionCommand::Pass(pass) => pass.label(),
             SessionCommand::ForkHere => t!("agent-chat-fork-here"),
             SessionCommand::Revert => t!("agent-chat-revert"),
             SessionCommand::CopyId => t!("agent-session-copy-id"),
@@ -412,6 +415,7 @@ impl App {
             menu.push(item(Unread(!r.unread)));
         }
         menu.extend([item(Rename), MenuEntry::Separator, item(Fork)]);
+        menu.extend(self.record_pass_menu(r, |p| item(Pass(p))));
         menu.extend([
             item(CopyId),
             MenuEntry::Separator,
@@ -502,6 +506,7 @@ impl App {
         match command {
             SessionCommand::Open | SessionCommand::OpenWindow => self.open_saved_session(&record),
             SessionCommand::Fork => self.fork_record(&record),
+            SessionCommand::Pass(pass) => self.pass_record(&record, pass),
             // 只在对话的菜单里。
             SessionCommand::ForkHere | SessionCommand::Revert => {}
             SessionCommand::CopyId => self.copy_session_id(record.session),

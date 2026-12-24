@@ -85,7 +85,7 @@ fn part(item: &Item, from: Backend) -> String {
 }
 
 /// 太长时留开头和结尾：结果里要紧的往往在最后。
-fn short(text: &str, max: usize) -> String {
+pub(super) fn short(text: &str, max: usize) -> String {
     let text = text.trim();
     if text.len() <= max {
         return text.to_owned();
@@ -102,7 +102,7 @@ fn short(text: &str, max: usize) -> String {
 }
 
 /// 拼起来不超过 `limit` 字节：放不下时留开头四分之一（目标多半在那里）和最近的，去掉中间。
-fn fit(parts: &[String], limit: usize) -> String {
+pub(super) fn fit(parts: &[String], limit: usize) -> String {
     let size = |part: &String| part.len() + 2;
     if parts.iter().map(size).sum::<usize>() <= limit {
         return parts.join("\n\n");
@@ -127,7 +127,7 @@ fn fit(parts: &[String], limit: usize) -> String {
 }
 
 /// 用工具改过的文件，按第一次改的顺序。用命令改的认不出来。
-fn changed_files(items: &[Item]) -> Vec<String> {
+pub(super) fn changed_files(items: &[Item]) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
     let mut add = |file: &str| {
         let file = file.trim();
@@ -154,7 +154,7 @@ fn changed_files(items: &[Item]) -> Vec<String> {
     files
 }
 
-fn called_files(call: &Call, add: &mut impl FnMut(&str)) {
+pub(super) fn called_files(call: &Call, add: &mut impl FnMut(&str)) {
     if matches!(
         call.name.as_str(),
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit"

@@ -15,6 +15,7 @@ impl Session {
     /// 是窗口刚打开、还什么都没做的一段：没说过话、没在干活，也没续上什么。
     fn untouched(&self) -> bool {
         self.entries.is_empty()
+            && self.incoming.is_none()
             && !self.active()
             && self.record_id().is_none()
             && self.pending_fork().is_none()
