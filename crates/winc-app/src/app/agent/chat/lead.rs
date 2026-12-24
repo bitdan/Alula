@@ -13,7 +13,6 @@ use winc_i18n::t;
 
 use super::records::SessionTarget;
 use super::{Record, Restore, Session, saved};
-use crate::app::App;
 use crate::app::agent::hub::AgentHub;
 use crate::app::agent::{AgentSettings, Waker};
 
@@ -30,6 +29,7 @@ pub(super) mod report;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod ui;
 
 /// 无冲突标记时选择的并入目标。
 #[derive(Clone, Debug)]
@@ -286,22 +286,6 @@ pub(super) struct Call {
     interrupted: bool,
     consent: Option<Decision>,
     setup: Option<winc_config::RunConfig>,
-}
-
-impl App {
-    /// 在空闲时切换指挥工具。
-    pub(crate) fn toggle_agent_leads(&mut self) {
-        let s = &mut self.agent.chat;
-        if !s.can_lead() {
-            return;
-        }
-        if s.active() || s.links.unfinished {
-            self.flash(t!("agent-lead-busy"));
-            return;
-        }
-        s.toggle_leads();
-        self.request_redraw();
-    }
 }
 
 impl Session {

@@ -8,23 +8,55 @@
 //! （窗口关掉以外的情况）时正在运行的命令跟着终止。
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use alula_agent::chat::{Event, ToolAction, ToolOutcome};
 use winc_config::RunConfig;
 use winc_editor::format::Cancel;
-use winc_editor::shell::{BackgroundExit, Shell};
+use winc_editor::shell::{BackgroundExit, BackgroundOutput, Shell};
 use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
 use super::new::Prepared;
-use crate::app::agent::{AgentEvent, Wake};
-use crate::app::lifecycle::alert::AlertButton;
-use crate::app::terminal::run::AgentSetup;
-use crate::app::{App, UserEvent};
+use crate::app::agent::{Wake, Waker};
+
+mod ui;
+pub(crate) use ui::SetupAnswer;
 
 /// 准备命令的工具块的编号。
 const BLOCK: &str = "agent-setup";
+
+/// 一条准备命令：运行什么、怎么运行。用哪个 shell、怎么拼命令行由实现它的一方决定。
+pub(crate) trait SetupCommand: std::fmt::Debug + Send + Sync {
+    /// 配置里的内容，记下用户同意时用。
+    fn config(&self) -> &RunConfig;
+
+    /// 显示用的命令行。
+    fn line(&self) -> String;
+
+    /// 在工作树 `dir` 里运行，等它结束。输出边到边交给 `output`；`cancel` 取消时连同子进程一起终止。
+    fn run(
+        &self,
+        tools: &Shell,
+        dir: &Path,
+        cancel: &Cancel,
+        output: Box<dyn Fn(String) + Send + Sync>,
+    ) -> BackgroundOutput;
+}
+
+pub(crate) type Setup = Arc<dyn SetupCommand>;
+
+/// 查和记用户同意过哪些准备命令。只有 [`SetupApprovals::approved`] 给出的可以不问就运行。
+pub(crate) trait SetupApprovals {
+    /// `repo` 的准备命令，用户同意过现在的内容时。
+    fn approved(&self, repo: &Path) -> Option<Setup>;
+
+    /// `repo` 有准备命令、但用户没同意过现在的内容时返回它和问用户时要写明的内容。
+    fn unapproved(&self, repo: &Path) -> Option<(Setup, String)>;
+
+    /// 用户同意运行 `repo` 的准备命令 `config`：记下来，内容不变时不再询问。
+    fn approve(&mut self, repo: &Path, config: &RunConfig);
+}
 
 /// 后台准备工作树的进展。
 #[derive(Debug)]
@@ -62,30 +94,22 @@ pub(crate) enum SetupState {
     Stuck,
 }
 
-/// 确认框里对准备命令的回答。
-#[derive(Debug, Clone)]
-pub(crate) struct SetupAnswer {
-    /// 为哪段会话问的。
-    id: u64,
-    repo: PathBuf,
-    config: RunConfig,
-    /// 同意运行；否则这次跳过它。
-    run: bool,
-    /// 是点「重试」时问的，不是发出问题时。
-    retry: bool,
-}
-
 /// 在工作树 `dir` 里运行准备命令，进展交给 `send`。
 pub(super) fn run_setup(
     shell: &Shell,
-    setup: &AgentSetup,
+    setup: &Setup,
     dir: &Path,
     cancel: &Cancel,
     send: impl Fn(Step) + Clone + Send + Sync + 'static,
 ) {
     send(Step::Command(setup.line()));
     let live = send.clone();
-    let done = setup.run(shell, dir, cancel, move |text| live(Step::Output(text)));
+    let done = setup.run(
+        shell,
+        dir,
+        cancel,
+        Box::new(move |text| live(Step::Output(text))),
+    );
     let (exit, status, output) = match done.exit {
         BackgroundExit::Code(code) => (Some(code.into()), "completed", String::new()),
         BackgroundExit::Cancelled => (None, "interrupted", String::new()),
@@ -249,96 +273,10 @@ impl Session {
             _ => {}
         }
     }
-}
 
-impl App {
-    /// `repo` 的准备命令还没同意过时弹出确认框，返回真：回答后由 [`App::agent_setup_answered`]
-    /// 接着做。`retry` 是点「重试」时问的。
-    pub(in crate::app::agent) fn ask_agent_setup(&mut self, repo: &Path, retry: bool) -> bool {
-        // 没有窗口（测试）时没法问，没同意过的不会运行。
-        if self.agent.view.skip_setup || self.window.handle.is_none() {
-            return false;
-        }
-        let Some((config, detail)) = self.unapproved_agent_setup(repo) else {
-            return false;
-        };
-        let answer = SetupAnswer {
-            id: self.agent.chat.id,
-            repo: repo.to_path_buf(),
-            config,
-            run: true,
-            retry,
-        };
-        let buttons = vec![
-            AlertButton::new(t!("terminal-run-confirm-action")),
-            AlertButton::new(t!("agent-task-setup-skip")),
-            AlertButton::cancel(t!("common-cancel")),
-        ];
-        let message = t!("agent-task-setup-confirm");
-        self.show_alert(message, &detail, buttons, None, move |index, _| {
-            (index < 2).then(|| {
-                let run = index == 0;
-                UserEvent::Agent(AgentEvent::Setup(Box::new(SetupAnswer {
-                    run,
-                    ..answer.clone()
-                })))
-            })
-        });
-        true
-    }
-
-    /// 回答了要不要运行准备命令：接着发出问题，或者重试。
-    pub(in crate::app) fn agent_setup_answered(&mut self, answer: SetupAnswer) {
-        if self.agent.chat.id != answer.id {
-            return;
-        }
-        if answer.run {
-            self.approve_agent_setup(&answer.repo, &answer.config);
-        }
-        self.agent.view.skip_setup = !answer.run;
-        if answer.retry {
-            self.retry_agent_setup();
-        } else {
-            self.send_agent_input(false);
-        }
-        self.agent.view.skip_setup = false;
-    }
-
-    fn setup_blocked(&mut self) -> bool {
-        if self.agent.chat.links.blocked && self.agent.chat.setup_state() == Some(SetupState::Stuck)
-        {
-            self.flash(t!("agent-lead-wait"));
-            return true;
-        }
-        false
-    }
-
-    /// 再运行一次失败的准备命令，用 `.winc/run.json` 里现在的内容；已经删掉它时直接启动 Agent。
-    pub(in crate::app::agent) fn retry_agent_setup(&mut self) {
-        if self.setup_blocked() {
-            return;
-        }
-        let chat = &self.agent.chat;
-        if chat.setup_state() != Some(SetupState::Stuck) {
-            return;
-        }
-        let Some(repo) = chat.task.as_ref().map(|t| t.repo.clone()) else {
-            return;
-        };
-        if self.ask_agent_setup(&repo, true) {
-            return;
-        }
-        let setup = (!self.agent.view.skip_setup)
-            .then(|| self.approved_agent_setup(&repo))
-            .flatten();
-        let Some(setup) = setup else {
-            self.skip_agent_setup();
-            return;
-        };
-        let chat = &mut self.agent.chat;
-        let Some(prep) = chat.prep.as_mut() else {
-            return;
-        };
+    /// 再运行一次失败的准备命令 `setup`；没有停在它上面时为 `None`。
+    pub(super) fn retry_setup(&mut self, setup: Setup, waker: Option<Waker>) -> Option<SetupJob> {
+        let prep = self.prep.as_mut()?;
         let (sender, steps) = mpsc::channel();
         prep.steps = steps;
         prep.stuck = false;
@@ -346,43 +284,43 @@ impl App {
         // 先算开始了，按钮不等后台送来第一步。
         prep.command = Some(setup.line());
         let cancel = prep.stop.0.clone();
-        chat.begin_worker();
-        let dir = chat
+        self.begin_worker();
+        let dir = self
             .links
             .worker
             .as_ref()
             .and_then(|w| w.tree_root())
-            .unwrap_or(&chat.dir)
+            .unwrap_or(&self.dir)
             .to_owned();
-        let id = chat.id;
-        chat.unseen = None;
-        self.agent.view.follow = true;
-        let wake = match self.agent_waker() {
-            Some(waker) => waker.session(id),
+        self.unseen = None;
+        let wake = match waker {
+            Some(waker) => waker.session(self.id),
             None => Box::new(|| {}),
         };
-        let send = sending(sender, wake);
-        let shell = self.format.formatter.shell().clone();
-        self.spawn_blocking_then(UserEvent::Agent(AgentEvent::Session(id)), move || {
-            run_setup(&shell, &setup, &dir, &cancel, send);
-        });
+        Some(SetupJob {
+            setup,
+            dir,
+            cancel,
+            sender,
+            wake,
+        })
     }
+}
 
-    /// 不等准备命令，启动 Agent。
-    pub(in crate::app::agent) fn skip_agent_setup(&mut self) {
-        if self.setup_blocked() {
-            return;
-        }
-        self.agent.chat.skip_setup();
-        self.agent.view.follow = true;
-        self.request_redraw();
-    }
+/// 要在后台再运行一次的准备命令。
+pub(super) struct SetupJob {
+    setup: Setup,
+    dir: PathBuf,
+    cancel: Cancel,
+    sender: mpsc::Sender<Step>,
+    wake: Wake,
+}
 
-    /// 准备命令失败后选「移除任务」。
-    pub(in crate::app::agent) fn remove_stuck_agent_task(&mut self) {
-        if let Some(row) = self.agent_task_row() {
-            self.remove_agent_task(&row);
-        }
+impl SetupJob {
+    /// 运行它，进展送给会话。
+    pub(super) fn run(self, shell: &Shell) {
+        let send = sending(self.sender, self.wake);
+        run_setup(shell, &self.setup, &self.dir, &self.cancel, send);
     }
 }
 

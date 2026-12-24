@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use winit::keyboard::{Key, NamedKey};
 
 use super::*;
+use crate::app::App;
 use crate::app::agent::chat::lead::Worker;
 use crate::app::agent::hub::tests::opened;
 use crate::app::agent::tasks::{TaskCommand, TaskInfo, TaskState};

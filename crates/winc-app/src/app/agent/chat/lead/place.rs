@@ -1,17 +1,18 @@
 //! 派活前核对仓库和准备命令，接受后由后台建树。
 use super::*;
-use crate::app::agent::tasks::TaskInfo;
+use crate::app::agent::tasks::{Setup, SetupApprovals, TaskInfo, TreeJob};
 use crate::app::agent::{AgentSettings, Waker};
-use crate::app::terminal::run::AgentSetup;
 use std::path::Path;
 use winc_editor::git;
+
+mod ui;
 
 #[derive(Clone, Debug)]
 pub(in crate::app::agent) struct Plan {
     pub root: PathBuf,
     repo: PathBuf,
     pub parent: PathBuf,
-    pub setup: Option<AgentSetup>,
+    pub setup: Option<Setup>,
     pub detail: Option<String>,
     pub subdir: PathBuf,
 }
@@ -23,7 +24,7 @@ fn local(dir: &Path) -> bool {
 impl Plan {
     pub(super) fn unapproved(&self) -> Option<&winc_config::RunConfig> {
         self.detail.as_ref()?;
-        Some(&self.setup.as_ref()?.config)
+        Some(self.setup.as_ref()?.config())
     }
 }
 
@@ -39,17 +40,20 @@ impl Session {
                 .map(|repo| git::worktree_parent(&git::worktree_anchor(&repo), folder, home));
         }
     }
-}
 
-impl App {
-    pub(super) fn tree_plan(&self, s: &Session, settings: &AgentSettings) -> Result<Plan, String> {
-        if !local(&s.dir) {
+    /// 本会话派的活要在新工作树里做时，从哪里建、放在哪里、运行什么准备命令。
+    fn tree_plan(
+        &self,
+        settings: &AgentSettings,
+        approvals: &impl SetupApprovals,
+    ) -> Result<Plan, String> {
+        if !local(&self.dir) {
             return Err("Remote and WSL folders cannot use worktrees. Use here.".into());
         }
         let missing = "Not a local Git repository. Use here.";
-        let root = git::find_root(&s.dir).ok_or(missing)?;
+        let root = git::find_root(&self.dir).ok_or(missing)?;
         let repo = git::project_root(&root).ok_or(missing)?;
-        let parent = s.links.parent.clone().unwrap_or_else(|| {
+        let parent = self.links.parent.clone().unwrap_or_else(|| {
             git::worktree_parent(
                 &git::worktree_anchor(&repo),
                 settings.worktree_root.as_deref(),
@@ -59,18 +63,12 @@ impl App {
         if !local(&parent) {
             return Err("Worktrees require a local destination. Use here.".into());
         }
-        let (setup, detail) = if let Some((config, detail)) = self.unapproved_agent_setup(&repo) {
-            (
-                Some(AgentSetup {
-                    config,
-                    shell: self.config.terminal_shell.clone(),
-                }),
-                Some(detail),
-            )
+        let (setup, detail) = if let Some((setup, detail)) = approvals.unapproved(&repo) {
+            (Some(setup), Some(detail))
         } else {
-            (self.approved_agent_setup(&repo), None)
+            (approvals.approved(&repo), None)
         };
-        let subdir = s
+        let subdir = self
             .dir
             .strip_prefix(&root)
             .map_err(|_| missing)?
@@ -85,65 +83,28 @@ impl App {
         })
     }
 
-    pub(crate) fn prepare_lead_calls(&mut self) {
-        if self.agent.chat.needs_plan() {
-            self.agent.chat.links.plan =
-                Some(self.tree_plan(&self.agent.chat, &self.agent_settings()));
+    /// 有要在新工作树里做的活等着派时，先算好放在哪里。
+    fn prepare_calls(&mut self, settings: &AgentSettings, approvals: &impl SetupApprovals) {
+        if self.needs_plan() {
+            self.links.plan = Some(self.tree_plan(settings, approvals));
         }
     }
 
-    // 先取出待办会话，启动后台工作时不借用会话表。
-    pub(crate) fn prepare_parked_calls(&self, settings: &AgentSettings) {
-        let plans: Vec<_> = self
-            .link
-            .shared
-            .agents
-            .borrow()
-            .parked()
-            .filter(|s| s.needs_plan())
-            .map(|s| (s.id, self.tree_plan(s, settings)))
-            .collect();
-        if !plans.is_empty() {
-            let mut hub = self.link.shared.agents.borrow_mut();
-            for (id, plan) in plans {
-                if let Some(s) = hub.parked_mut().find(|s| s.id == id) {
-                    s.links.plan = Some(plan);
-                }
-            }
-        }
-    }
-
-    pub(crate) fn start_delegated_trees(&mut self, settings: &AgentSettings, waker: Option<Waker>) {
-        let mut pending: Vec<_> = self
-            .link
-            .shared
-            .agents
-            .borrow_mut()
-            .parked
-            .extract_if(.., |s| s.links.pending.is_some())
-            .collect();
-        for s in &mut pending {
-            self.start_delegated_tree(s, settings, waker.clone());
-        }
-        self.link.shared.agents.borrow_mut().parked.extend(pending);
-    }
-
-    pub(super) fn start_delegated_tree(
+    /// 派下来的活接受了：返回要在后台建的工作树。没同意过的准备命令写在派活的审批里，接受就是同意。
+    fn start_delegated_tree(
         &mut self,
-        s: &mut Session,
         settings: &AgentSettings,
         waker: Option<Waker>,
-    ) {
-        let Some(plan) = s.links.pending.take() else {
-            return;
-        };
-        if !s.worker_running() {
-            return;
+        approvals: &mut impl SetupApprovals,
+    ) -> Option<TreeJob> {
+        let plan = self.links.pending.take()?;
+        if !self.worker_running() {
+            return None;
         }
         if let Some(config) = plan.unapproved() {
-            self.approve_agent_setup(&plan.repo, config);
+            approvals.approve(&plan.repo, config);
         }
-        self.prepare_worker_tree(s, plan, settings, waker);
+        Some(self.prepare_worker_tree(plan, settings, waker))
     }
 }
 
@@ -461,6 +422,13 @@ impl Session {
 }
 
 impl AgentHub {
+    /// 停放着的会话要派活时，先算好新工作树放在哪里。
+    fn prepare_calls(&mut self, settings: &AgentSettings, approvals: &impl SetupApprovals) {
+        for s in &mut self.parked {
+            s.prepare_calls(settings, approvals);
+        }
+    }
+
     /// 没拿到 Codex 编号就退出的工作树也能打开和移除，不自动发问。
     pub(in crate::app::agent) fn restore_unopened_trees(&mut self, session: &Session) {
         for record in saved::Saved::load().sessions {

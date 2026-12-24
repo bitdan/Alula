@@ -12,19 +12,20 @@
 //! 主人（窗口或 `AgentHub`）接着启动。建工作树失败时不留目录，问题放回输入框。不自动打开新窗口，
 //! 也不自动删已经建好的工作树。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc;
 
-use crate::app::agent::{AgentEvent, AgentSettings, Wake, Waker};
-use crate::app::terminal::run::AgentSetup;
+use crate::app::agent::{AgentSettings, Wake, Waker};
 use alula_agent::chat::Chat;
 use winc_editor::format::Cancel;
+use winc_editor::git::Git;
+use winc_editor::shell::Shell;
 use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
-use super::setup::{Step, Stop, run_setup, sending};
-use crate::app::App;
-use crate::app::UserEvent;
+use super::setup::{Setup, Step, Stop, run_setup, sending};
+
+mod ui;
 
 /// 会话是在哪个仓库的哪个分支上的工作树任务。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,26 +126,46 @@ pub(crate) fn branch_name(prompt: &str, taken: impl Fn(&str) -> bool) -> String 
     name
 }
 
-pub(super) struct TreeJob {
+/// 要在后台建的工作树，见 [`TreeJob::run`]。
+pub(in crate::app::agent) struct TreeJob {
     id: u64,
     task: TaskInfo,
     dir: PathBuf,
     snapshot: Option<(PathBuf, PathBuf)>,
     /// 手机上要的：分支名和基准到后台再定。
     pub(super) phone: Option<super::new_by_phone::Place>,
-    setup: Option<AgentSetup>,
+    setup: Option<Setup>,
     sender: mpsc::Sender<Step>,
     wake: Wake,
     cancel: Cancel,
 }
 
 impl TreeJob {
-    fn create(
-        &mut self,
-        git: &winc_editor::git::Git,
+    /// 建工作树，再在里面运行准备命令，进展送给会话。`target` 是交给 `git` 的目录，`globs` 是要复制的
+    /// 被忽略的文件。
+    pub(in crate::app::agent) fn run(
+        mut self,
+        git: Result<Git, String>,
+        shell: &Shell,
         target: &str,
         globs: &[String],
-    ) -> Result<String, String> {
+    ) {
+        let result = git.and_then(|git| self.create(&git, target, globs));
+        let send = sending(self.sender, self.wake);
+        match result {
+            Ok(summary) => send(Step::Made(summary)),
+            Err(error) => return send(Step::Failed(error)),
+        }
+        if self.cancel.is_cancelled() {
+            return;
+        }
+        match self.setup {
+            Some(setup) => run_setup(shell, &setup, &self.dir, &self.cancel, send),
+            None => send(Step::Ready),
+        }
+    }
+
+    fn create(&mut self, git: &Git, target: &str, globs: &[String]) -> Result<String, String> {
         let mut target = target.to_owned();
         if let Some(place) = self.phone.take() {
             (self.task, self.dir) = place.settle(git, &self.task, &self.cancel)?;
@@ -236,7 +257,7 @@ impl Session {
         program: Option<PathBuf>,
         prompt: &str,
         dir: PathBuf,
-        setup: Option<AgentSetup>,
+        setup: Option<Setup>,
         snapshot: Option<(PathBuf, PathBuf)>,
     ) -> TreeJob {
         let (sender, steps) = mpsc::channel();
@@ -271,6 +292,63 @@ impl Session {
             wake: wake(),
             cancel,
         }
+    }
+
+    /// 变成工作树任务 `task`，返回要在后台建的工作树；第一个问题由调用方接着排上。
+    pub(super) fn begin_tree_task(
+        &mut self,
+        waker: Option<Waker>,
+        program: Option<PathBuf>,
+        prompt: &str,
+        task: TaskInfo,
+        dir: PathBuf,
+        setup: Option<Setup>,
+    ) -> TreeJob {
+        // 打开面板时在主目录预先启动的 Agent 不要了：建好工作树后在那里另起。
+        if self.chat.take().is_some()
+            && let Some(id) = self.session.take()
+        {
+            crate::app::agent::chat::forget(self.backend, &id);
+        }
+        self.flow.opening = false;
+        self.flow.failed = false;
+        self.flow.resume = None;
+        self.dir.clone_from(&dir);
+        let creating = t!(
+            "agent-task-creating",
+            branch = task.branch.as_str(),
+            base = task.base.as_str()
+        );
+        self.task = Some(task);
+        let job = self.prepare_tree(waker, program, prompt, dir, setup, None);
+        self.saved_title = prompt.lines().next().map(str::to_owned);
+        self.push(EntryKind::Note, creating);
+        job
+    }
+
+    /// 按 `plan` 为派下来的活准备工作树。
+    pub(in crate::app::agent) fn prepare_worker_tree(
+        &mut self,
+        plan: super::super::chat::lead::Plan,
+        settings: &AgentSettings,
+        waker: Option<Waker>,
+    ) -> TreeJob {
+        let dir = self
+            .links
+            .worker
+            .as_ref()
+            .unwrap()
+            .tree_root()
+            .unwrap()
+            .to_owned();
+        self.prepare_tree(
+            waker,
+            settings.program(self.backend),
+            "",
+            dir,
+            plan.setup,
+            Some((plan.root, plan.subdir)),
+        )
     }
 
     #[cfg(test)]
@@ -378,176 +456,10 @@ impl Session {
     }
 }
 
-impl App {
-    /// 输入框下面能选「新工作树」：Agent 开着、本机目录在 Git 仓库里、这段会话还什么都没问过
-    /// （打开面板时预先启动的 Agent 不算；建工作树失败后留下的说明也不算，这样再发一次还是去建）。
-    pub(crate) fn agent_task_place_shown(&self) -> bool {
-        let chat = &self.agent.chat;
-        self.agent_wanted()
-            && self
-                .git
-                .root
-                .as_deref()
-                .is_some_and(|r| !winc_backend::is_remote(r))
-            && (chat.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error))
-            && !chat.busy()
-            && chat.prep.is_none()
-            && chat.pending_fork().is_none()
-            && chat.task.is_none()
-            && !chat.side
-            && chat.links.worker.is_none()
-    }
-
-    /// 选了「新工作树」，发出问题时建工作树（见本模块）。
-    pub(crate) fn agent_wants_worktree(&self) -> bool {
-        self.agent.view.new_worktree && self.agent_task_place_shown()
-    }
-
-    /// 主目录有没提交的改动：新工作树里看不到它们，菜单里写明。
-    pub(crate) fn agent_task_dirty(&self) -> bool {
-        self.git
-            .status
-            .as_ref()
-            .is_some_and(|s| !s.entries.is_empty())
-    }
-
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "只用于本机目录：远端仓库不显示「新工作树」"
-    )]
-    /// 把第一个问题 `prompt`（界面上显示 `shown`，发给 Agent 的是 `input`）变成工作树任务：
-    /// 后台建工作树，建好后启动 Agent 发出去。返回是否开始了。
-    pub(in crate::app::agent) fn start_agent_task(
-        &mut self,
-        prompt: &str,
-        shown: String,
-        input: Vec<alula_agent::chat::Input>,
-    ) -> bool {
-        let Some(waker) = self.agent_waker() else {
-            return false;
-        };
-        let Some(repo) = self.worktree_main_path().map(Path::to_path_buf) else {
-            return false;
-        };
-        // 基准：当前分支；分离的 `HEAD` 或还不知道时用 `HEAD`。
-        let base = match self.git.status.as_ref().and_then(|s| s.head.as_ref()) {
-            Some(winc_editor::git::Head::Branch(name)) => name.clone(),
-            _ => "HEAD".to_owned(),
-        };
-        let branches: Vec<String> = (self.git.branches.iter())
-            .filter(|b| !b.remote)
-            .map(|b| b.name.clone())
-            .collect();
-        let branch = branch_name(prompt, |name| {
-            branches.iter().any(|b| b == name)
-                || self.new_worktree_dir(name).is_some_and(|d| d.exists())
-        });
-        let Some(dir) = self.new_worktree_dir(&branch) else {
-            return false;
-        };
-        let program = self.agent_program(self.agent.chat.backend);
-        // 只运行同意过的；没同意过的在这之前已经问过了。
-        let setup = (!self.agent.view.skip_setup)
-            .then(|| self.approved_agent_setup(&repo))
-            .flatten();
-        let chat = &mut self.agent.chat;
-        // 打开面板时在主目录预先启动的 Agent 不要了：建好工作树后在那里另起。
-        if chat.chat.take().is_some()
-            && let Some(id) = chat.session.take()
-        {
-            crate::app::agent::chat::forget(chat.backend, &id);
-        }
-        chat.flow.opening = false;
-        chat.flow.failed = false;
-        chat.flow.resume = None;
-        chat.dir.clone_from(&dir);
-        chat.task = Some(TaskInfo {
-            repo: repo.clone(),
-            branch: branch.clone(),
-            base: base.clone(),
-        });
-        let job = chat.prepare_tree(Some(waker), program, prompt, dir, setup, None);
-        chat.saved_title = prompt.lines().next().map(str::to_owned);
-        chat.push(
-            EntryKind::Note,
-            t!(
-                "agent-task-creating",
-                branch = branch.as_str(),
-                base = base.as_str()
-            ),
-        );
-        chat.flow.enqueue(shown, input);
-        self.agent.view.new_worktree = false;
-
-        self.spawn_tree(job);
-        true
-    }
-
-    pub(in crate::app::agent) fn prepare_worker_tree(
-        &mut self,
-        s: &mut Session,
-        plan: super::super::chat::lead::Plan,
-        settings: &AgentSettings,
-        waker: Option<Waker>,
-    ) {
-        let dir = s
-            .links
-            .worker
-            .as_ref()
-            .unwrap()
-            .tree_root()
-            .unwrap()
-            .to_owned();
-        let job = s.prepare_tree(
-            waker,
-            settings.program(s.backend),
-            "",
-            dir,
-            plan.setup,
-            Some((plan.root, plan.subdir)),
-        );
-        self.spawn_tree(job);
-    }
-
-    pub(super) fn spawn_tree(&mut self, mut job: TreeJob) {
-        let shell = self.format.formatter.shell().clone();
-        let globs = self.config.git_worktree_copy.clone();
-        let target = self.git_path_arg(&job.dir);
-        self.spawn_git(UserEvent::Agent(AgentEvent::Session(job.id)), move |git| {
-            let result = git
-                .map_err(|e| crate::app::git::unusable(&e))
-                .and_then(|git| job.create(&git, &target, &globs));
-            let send = sending(job.sender, job.wake);
-            match result {
-                Ok(summary) => send(Step::Made(summary)),
-                Err(error) => return send(Step::Failed(error)),
-            }
-            if job.cancel.is_cancelled() {
-                return;
-            }
-            match job.setup {
-                Some(setup) => run_setup(&shell, &setup, &job.dir, &job.cancel, send),
-                None => send(Step::Ready),
-            }
-        });
-    }
-
-    /// 本窗口的会话准备好了没有；失败时把问题放回输入框（输入框空着时）。
-    pub(in crate::app::agent) fn poll_agent_prep(&mut self) {
-        let prepared = self.agent.chat.poll_prep();
-        if let Prepared::Failed(prompt) = prepared
-            && self.agent.view.input.text().trim().is_empty()
-        {
-            self.agent.view.input.set_text(&prompt);
-            let end = self.agent.view.input.text().chars().count();
-            self.agent.view.input.set_caret(end, false);
-            self.agent.view.new_worktree = true;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::app::agent::hub::tests::fake_claude;
     use crate::app::agent::tasks::TaskState;

@@ -5,7 +5,9 @@ use alula_agent::chat::{Approval, ApprovalKind, Event, Remember};
 use super::*;
 use crate::app::agent::hub::tests::opened;
 use crate::app::agent::{AgentFocus, AgentHover};
+use crate::app::{App, Focus, Hover};
 use crate::winc::Winc;
+use std::path::Path;
 
 fn command_approval() -> Event {
     Event::Approval(Approval {

@@ -7,16 +7,19 @@
 //! 每一轮用一个后台线程：先记下开始时的样子，等这一轮结束再比较。没有用过工具的一轮不比较；记下
 //! 样子之前就用了工具的（仓库太大），这一轮照旧只有编辑工具的改动。
 
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Instant, SystemTime};
 
 use alula_agent::chat::Event;
 use winc_editor::folder_state::{Changed, FileState, FolderState};
 use winc_editor::git::Git;
 use winc_editor::writes::{Watch, same_file};
+use winc_i18n::t;
 
 use super::*;
 use crate::app::agent::Wake;
+
+mod ui;
 
 /// 在后台取得 `git`，没有时为 `None`。
 type FindGit = Arc<dyn Fn() -> Option<Git> + Send + Sync>;
@@ -351,32 +354,6 @@ impl TurnFile {
             }
             None => guess.to_owned(),
         })
-    }
-}
-
-impl App {
-    /// 让各会话用本窗口的 `git`，见 [`GIT`]。
-    pub(crate) fn lend_git(&self) {
-        let (tool, shell) = (self.git.tool.clone(), self.format.formatter.shell().clone());
-        let program = self.config.git_path.clone();
-        let trust_all = self.config.git_trust_all_repositories == Some(true);
-        let find: FindGit = Arc::new(move || {
-            let git = tool.resolve(&shell, program.as_deref()).ok()?;
-            git.trust_all(trust_all);
-            Some(git)
-        });
-        *GIT.lock().unwrap_or_else(PoisonError::into_inner) = Some(find);
-    }
-
-    /// 本轮改动的差异里 `path` 那一段的说明：可能由命令改动、原来叫什么。
-    pub(crate) fn agent_turn_note(&self, path: &Path) -> Option<&str> {
-        self.combined_turn()?;
-        self.agent.review.turn_notes.get(path).map(String::as_str)
-    }
-
-    /// 文档 `id` 里标出的行可能是命令改的。
-    pub(crate) fn agent_marks_guessed(&self, id: DocumentId) -> bool {
-        self.agent.review.turn_marks.guessed.contains(&id)
     }
 }
 

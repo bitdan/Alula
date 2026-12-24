@@ -2,6 +2,7 @@
 
 use super::super::Effect;
 use super::*;
+use crate::app::App;
 use alula_agent::chat::{Event, Settings};
 use std::time::{Duration, Instant};
 

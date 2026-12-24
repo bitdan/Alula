@@ -5,169 +5,142 @@
 //! 删除」），工作树移除成功后再删分支。普通工作树任务不经过这里。
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use winc_editor::format::Cancel;
-use winc_editor::git::{Git, SnapshotBranch, WorktreeCheck};
+use winc_editor::git::{Git, SnapshotBranch, Worktree};
 use winc_i18n::t;
 
-use super::TaskRow;
-use crate::app::agent::AgentEvent;
-use crate::app::lifecycle::alert::AlertButton;
-use crate::app::{App, UserEvent};
+use super::{TaskRow, TaskState};
+use crate::app::agent::chat::saved;
 
-/// 移除进行到哪一步。
-#[derive(Debug, Default)]
-pub(super) struct Removal {
-    /// 刚请求移除的工作树和任务记录的分支，等移除前的检查。
-    asked: Option<(PathBuf, String)>,
-    checking: Option<Checking>,
-    /// 用户确认要删的分支，交给紧接着的移除操作。
-    delete: Option<SnapshotBranch>,
+mod ui;
+pub(super) use ui::Removal;
+
+/// 等工作树被移除最多等多久：用户在确认框里取消了，就不再看。
+const REMOVE_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// 等着被移除的工作树：会话编号、目录、什么时候开始等的。
+#[derive(Debug, Clone)]
+pub(crate) struct Removing {
+    pub id: u64,
+    pub dir: PathBuf,
+    pub since: Instant,
 }
 
-/// 检查完工作树，正在后台查分支。
-#[derive(Debug)]
-struct Checking {
-    root: PathBuf,
-    path: PathBuf,
-    branch: String,
-    check: WorktreeCheck,
-    found: mpsc::Receiver<Result<SnapshotBranch, String>>,
+/// 为什么不能移除任务的工作树。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoRemove {
+    /// 不在这个仓库的工作树里。
+    Elsewhere,
+    /// 锁住了。
+    Locked,
+    /// 是主工作树，或者正开着。
+    Main,
+    /// 里面还有会话没停下。
+    Busy,
 }
 
-impl Removal {
-    /// 要移除任务 `row` 的工作树了。
-    pub(super) fn expect(&mut self, row: &TaskRow) {
-        let root = row.worker.as_ref().and_then(|w| w.tree_root());
-        self.asked = root.map(Path::to_owned).zip(row.branch.clone());
+/// 任务 `row` 的工作树 `root` 能不能移除：`worktrees` 是仓库的各个工作树，主工作树在前，`current` 是正
+/// 开着的那个，`sessions` 是各处的会话。返回它是第几个，和要跟着结束的会话（`row` 在前）。
+///
+/// # Errors
+///
+/// 不能时返回原因。
+pub(super) fn removable(
+    row: &TaskRow,
+    root: &Path,
+    worktrees: &[Worktree],
+    current: Option<usize>,
+    sessions: &[TaskRow],
+) -> Result<(usize, Vec<TaskRow>), NoRemove> {
+    let worktree = (worktrees.iter()).position(|w| same_dir(&w.path, root));
+    let i = worktree.ok_or(NoRemove::Elsewhere)?;
+    if worktrees[i].locked {
+        return Err(NoRemove::Locked);
+    }
+    if i == 0 || current == Some(i) {
+        return Err(NoRemove::Main);
+    }
+    let mut related = vec![row.clone()];
+    related.extend(
+        sessions
+            .iter()
+            .filter(|s| s.id != row.id && same_dir(&s.dir, &row.dir))
+            .cloned(),
+    );
+    if related.iter().any(|r| {
+        matches!(
+            r.state,
+            TaskState::Running | TaskState::Asking | TaskState::Preparing
+        )
+    }) {
+        return Err(NoRemove::Busy);
+    }
+    Ok((i, related))
+}
+
+/// 会话不要了：结束进程，删掉记录。
+pub(super) fn discard(mut session: crate::app::agent::chat::Session) {
+    if session.chat.is_some() {
+        session.stop();
+    }
+    if let Some(id) = session.record_id() {
+        crate::app::agent::chat::forget(session.backend, id);
     }
 }
 
-impl App {
-    /// 移除工作树 `path` 前的检查做完了。是并行任务的就接过来：查好分支后弹自己的确认框，返回真。
-    pub(in crate::app) fn confirm_remove_agent_tree(
-        &mut self,
-        path: &Path,
-        check: WorktreeCheck,
-    ) -> bool {
-        let asked = self.agent.tasks.removal.asked.take();
-        let Some((dir, branch)) = asked.filter(|(dir, _)| winc_editor::same_folder(dir, path))
-        else {
-            return false;
-        };
-        let Some(root) = self.git.root.clone() else {
-            return false;
-        };
-        let (sender, found) = mpsc::channel();
-        self.agent.tasks.removal.checking = Some(Checking {
-            root: root.clone(),
-            path: path.to_owned(),
-            branch: branch.clone(),
-            check,
-            found,
-        });
-        self.spawn_git(UserEvent::Agent(AgentEvent::TreeChecked), move |git| {
-            let _ = sender.send(match git {
-                Ok(git) => git.snapshot_branch(&root, &dir, &branch, &Cancel::default()),
-                Err(e) => Err(crate::app::git::unusable(&e)),
-            });
-        });
-        true
+/// 两个目录是同一个（大小写、分隔符不同也算）。
+fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
+    winc_editor::same_folder(a, b)
+}
+
+impl super::super::hub::AgentHub {
+    /// 等着被移除、目录已经没了的工作树任务的会话编号；等太久的不再等。
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "只用于本机目录：远端仓库不能建工作树任务"
+    )]
+    pub(crate) fn take_removed(&mut self) -> Vec<u64> {
+        let now = Instant::now();
+        self.removing
+            .retain(|r| now.saturating_duration_since(r.since) < REMOVE_WAIT);
+        let (gone, left): (Vec<Removing>, Vec<Removing>) = std::mem::take(&mut self.removing)
+            .into_iter()
+            .partition(|r| !r.dir.exists());
+        self.removing = left;
+        let mut ids = Vec::new();
+        for r in gone {
+            saved::forget_dir(&r.dir);
+            ids.push(r.id);
+            ids.extend(
+                self.overview
+                    .sessions
+                    .iter()
+                    .filter(|s| same_dir(&s.dir, &r.dir))
+                    .map(|s| s.id),
+            );
+            ids.extend(
+                self.parked
+                    .iter()
+                    .filter(|s| same_dir(&s.dir, &r.dir))
+                    .map(|s| s.id),
+            );
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
-    /// 分支查好了：弹出确认框。
-    pub(in crate::app) fn agent_tree_checked(&mut self) {
-        let checking = &mut self.agent.tasks.removal.checking;
-        let Some(found) = checking.as_ref().and_then(|c| c.found.try_recv().ok()) else {
-            return;
-        };
-        let Some(c) = checking.take() else {
-            return;
-        };
-        // 查的时候换了目录：不再移除。
-        if self.git.root.as_ref() != Some(&c.root) {
-            return;
+    /// 停放着的会话 `id` 不要了（例如工作树没了）：去掉它。
+    pub(crate) fn drop_task(&mut self, id: u64) {
+        if let Some(at) = self
+            .parked
+            .iter()
+            .position(|s| s.id == id && !s.links.worker.as_ref().is_some_and(|w| w.integrated))
+        {
+            discard(self.parked.remove(at));
         }
-        let name = winc_editor::git::repo_name(&c.path);
-        let mut detail = t!("git-worktree-remove-confirm-detail").to_owned();
-        let mut add = |text: &str| {
-            detail.push_str("\n\n");
-            detail.push_str(text);
-        };
-        let (changed, untracked) = (c.check.changed, c.check.untracked);
-        let mut files = Vec::new();
-        if changed > 0 {
-            files.push(t!("git-worktree-modified-files", count = changed));
-        }
-        if untracked > 0 {
-            files.push(t!("git-worktree-untracked-files", count = untracked));
-        }
-        if !files.is_empty() {
-            let files = files.join(t!("git-worktree-files-separator"));
-            add(&t!("git-worktree-remove-uncommitted", files = files));
-        }
-        if c.check.unreachable > 0 {
-            let count = c.check.unreachable;
-            add(&t!("git-worktree-remove-unreachable", count = count));
-        }
-        let shown = c.branch.as_str();
-        match &found {
-            Err(e) => {
-                add(&t!(
-                    "agent-task-remove-branch-kept",
-                    branch = shown,
-                    reason = e.as_str()
-                ));
-            }
-            Ok(_) if c.check.merged => add(&t!("agent-task-remove-branch", branch = shown)),
-            Ok(_) => add(&t!("agent-task-remove-unmerged", branch = shown)),
-        }
-        let danger = |title| AlertButton {
-            destructive: true,
-            ..AlertButton::new(title)
-        };
-        // 第一个按钮绑 ↩：保留分支。有没提交的改动时「取消」在最前面，没有默认按钮。
-        let cancel = AlertButton::cancel(t!("common-cancel"));
-        let mut buttons = vec![danger(t!("agent-task-remove-keep-branch"))];
-        let branch = found.ok();
-        if branch.is_some() {
-            buttons.push(danger(t!("agent-task-remove-with-branch")));
-        }
-        let dirty = changed + untracked + c.check.unreachable > 0;
-        buttons.insert(if dirty { 0 } else { buttons.len() }, cancel);
-        let first = usize::from(dirty);
-        let message = t!("git-worktree-remove-confirm", name = name.as_str());
-        let path = c.path;
-        let shown = self.present_alert(&message, &detail, buttons, None, move |i, _| {
-            let branch = match i.checked_sub(first)? {
-                0 => None,
-                1 => Some(branch.clone()?),
-                _ => return None,
-            };
-            let event = AgentEvent::RemoveTree(path.clone(), branch);
-            Some(UserEvent::Agent(event))
-        });
-        if !shown {
-            self.flash(t!("git-worktree-close-dialog-first"));
-        }
-    }
-
-    /// 确认了：移除工作树 `path`，成功后再删 `branch`。
-    pub(in crate::app::agent) fn remove_agent_tree(
-        &mut self,
-        path: &Path,
-        branch: Option<SnapshotBranch>,
-    ) {
-        self.agent.tasks.removal.delete = branch;
-        self.remove_worktree_now(path, None);
-        // 没有开始移除（例如移到废纸篓失败）时不留给下一次。
-        self.agent.tasks.removal.delete = None;
-    }
-
-    /// 移除工作树后要一起删的快照分支。
-    pub(in crate::app) fn take_agent_tree_branch(&mut self) -> Option<SnapshotBranch> {
-        self.agent.tasks.removal.delete.take()
     }
 }
 
