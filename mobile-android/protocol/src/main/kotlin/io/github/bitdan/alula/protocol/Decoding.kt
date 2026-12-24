@@ -1,0 +1,279 @@
+package io.github.bitdan.alula.protocol
+
+import kotlinx.serialization.json.JsonElement
+
+// Turns what the computer sent into this app's types. A newer computer may send fields and kinds this
+// version does not know: unknown fields are dropped and unknown kinds become what the protocol says to
+// show instead. Nothing here throws.
+
+private inline fun <reified T> known(value: JsonElement?): T? where T : Enum<T>, T : Wire {
+    val name = value.textOrNull() ?: return null
+    return enumValues<T>().find { it.wire == name }
+}
+
+public fun decodeMessage(value: JsonElement): ComputerMessage {
+    val message = value.fields()
+    return when (message["t"].textOrNull()) {
+        "res" -> ComputerMessage.Response(
+            message["id"].text(),
+            if (message["ok"].flag()) Outcome.Success(message["data"]) else Outcome.Failure(decodeError(message["error"])),
+        )
+        "event" -> decodeEvent(message["event"].text(), message["data"])
+        else -> ComputerMessage.Unknown
+    }
+}
+
+private fun decodeEvent(event: String, value: JsonElement?): ComputerMessage {
+    val data = value.fields()
+    return when (event) {
+        "sessions" -> ComputerMessage.Sessions(data["changed"].list().map(::decodeSession), data["removed"].list().map { it.text() })
+        "entries" -> ComputerMessage.Entries(data["session"].text(), decodeEntries(value))
+        "access" -> ComputerMessage.AccessChanged(decodeAccess(data["access"]))
+        "present" -> ComputerMessage.PresentChanged(data["present"].flag())
+        "bye" -> ComputerMessage.Bye(known<ByeReason>(data["reason"]))
+        else -> ComputerMessage.Unknown
+    }
+}
+
+private fun decodeError(value: JsonElement?): RemoteError {
+    val error = value.fields()
+    return RemoteError(known<ErrorCode>(error["code"]) ?: ErrorCode.Failed, error["min"].numberOrNull(), error["max"].numberOrNull())
+}
+
+// --- What is in the answer to each request
+
+/** The answer to `pair`. */
+public fun decodePaired(data: JsonElement?): Access = decodeAccess(data.fields()["access"])
+
+public fun decodeHello(data: JsonElement?): Hello {
+    val hello = data.fields()
+    val computer = hello["computer"].fields()
+    return Hello(
+        protocol = hello["protocol"].count(),
+        epoch = hello["epoch"].text(),
+        access = decodeAccess(hello["access"]),
+        computer = ComputerInfo(computer["name"].text(), computer["version"].text(), computer["platform"].text()),
+        present = hello["present"].flag(),
+        images = decodeImageLimits(hello["images"]),
+        sessions = hello["sessions"].list().map(::decodeSession),
+    )
+}
+
+/** The answer to `session.open`, and what is in an `entries` event. */
+public fun decodeEntries(data: JsonElement?): EntriesUpdate {
+    val update = data.fields()
+    return EntriesUpdate(
+        gen = update["gen"].text(),
+        rev = update["rev"].count(),
+        reset = update["reset"].flag(),
+        more = update["more"].flag(),
+        entries = update["entries"].list().map(::decodeEntry),
+        append = update["append"].list().map(::decodeAppend),
+    )
+}
+
+/** The answer to `session.before`. */
+public fun decodeEarlier(data: JsonElement?): EarlierEntries =
+    EarlierEntries(data.fields()["entries"].list().map(::decodeEntry), data.fields()["more"].flag())
+
+/** The answer to `entry.get`. */
+public fun decodeFullEntry(data: JsonElement?): Entry = decodeEntry(data.fields()["entry"])
+
+/** The answer to `image.put`: how many bytes the computer has. */
+public fun decodeHave(data: JsonElement?): Long = data.fields()["have"].count()
+
+/** The answer to `message.send`. */
+public fun decodeSentAs(data: JsonElement?): SentAs = known<SentAs>(data.fields()["as"]) ?: SentAs.Queued
+
+/** The answer to `mode.set`. */
+public fun decodeModeSet(data: JsonElement?): String = data.fields()["mode"].text()
+
+/** The answer to `session.options`. */
+public fun decodeModelOptions(data: JsonElement?): ModelOptions {
+    val options = data.fields()
+    return ModelOptions(options["models"].list().map(::decodeModel), options["model"].textOrNull(), options["effort"].textOrNull())
+}
+
+public fun decodeStartOptions(data: JsonElement?): StartOptions {
+    val options = data.fields()
+    return StartOptions(
+        projects = options["projects"].list().map(::decodeProject),
+        agents = options["agents"].list().map(::decodeAgentOptions),
+        agent = options["agent"].text(),
+        canUseWorktree = options["worktree"].flag(),
+    )
+}
+
+public fun decodeFolders(data: JsonElement?): Folders {
+    val folders = data.fields()
+    return Folders(
+        path = folders["path"].textOrNull(),
+        parent = folders["parent"].textOrNull(),
+        folders = folders["folders"].list().map(::decodeProject),
+        more = folders["more"].flag(),
+    )
+}
+
+/** The answer to `session.start` and `session.carry`: the new session. */
+public fun decodeStarted(data: JsonElement?): String = data.fields()["session"].text()
+
+// --- Parts
+
+/** An access level this version does not know gets the least rights. */
+private fun decodeAccess(value: JsonElement?): Access = known<Access>(value) ?: Access.Read
+
+private fun decodeImageLimits(value: JsonElement?): ImageLimits? {
+    val limits = ImageLimits(value.fields()["count"].count(), value.fields()["bytes"].count())
+    return limits.takeIf { it.count > 0 && it.bytes > 0 }
+}
+
+private fun decodeSession(value: JsonElement): Session {
+    val session = value.fields()
+    return Session(
+        id = session["id"].text(),
+        record = session["record"].textOrNull(),
+        title = session["title"].text(),
+        agent = session["agent"].text(),
+        folder = session["folder"].text(),
+        project = session["project"]?.takeIf { it.fieldsOrNull() != null }?.let(::decodeProject),
+        branch = session["branch"].textOrNull(),
+        state = known<SessionState>(session["state"]) ?: SessionState.Idle,
+        since = session["since"].numberOrNull(),
+        touched = session["touched"].count(),
+        mode = session["mode"].text(),
+        fullAuto = session["full_auto"].flag(),
+        modes = session["modes"].list().map(::decodeMode),
+        model = session["model"].textOrNull(),
+        effort = session["effort"].text(),
+        carry = session["carry"].list().map { it.text() },
+        canSteer = session["can"].list().any { it.textOrNull() == "steer" },
+        queue = session["queue"].list().map(::decodeQueued),
+        held = session["held"].flag(),
+        cards = session["cards"].list().map(::decodeCard),
+        muted = session["muted"].flag(),
+    )
+}
+
+private fun decodeProject(value: JsonElement): Project = Project(value.fields()["path"].text(), value.fields()["name"].text())
+
+private fun decodeMode(value: JsonElement): PermissionMode {
+    val mode = value.fields()
+    return PermissionMode(mode["id"].text(), mode["name"].text(), mode["full_auto"].flag())
+}
+
+private fun decodeQueued(value: JsonElement): QueuedMessage {
+    val queued = value.fields()
+    return QueuedMessage(queued["text"].text(), queued["sent"].textOrNull(), queued["cut"].numberOrNull())
+}
+
+private fun decodeModel(value: JsonElement): Model {
+    val model = value.fields()
+    val efforts = model["efforts"].list().map { Effort(it.fields()["id"].text(), it.fields()["name"].text()) }
+    return Model(model["id"].text(), model["name"].text(), model["detail"].text(), efforts)
+}
+
+private fun decodeAgentOptions(value: JsonElement): AgentOptions {
+    val agent = value.fields()
+    return AgentOptions(
+        id = agent["id"].text(),
+        isMissing = agent["missing"].flag(),
+        options = decodeModelOptions(value),
+        modes = agent["modes"].list().map(::decodeMode),
+        mode = agent["mode"].text(),
+    )
+}
+
+private fun decodeEntry(value: JsonElement?): Entry {
+    val entry = value.fields()
+    val kind = known<EntryKind>(entry["kind"]) ?: EntryKind.Note
+    return Entry(
+        id = entry["id"].text(),
+        at = entry["at"].count(),
+        rev = entry["rev"].count(),
+        kind = kind,
+        text = entry["text"].text(),
+        cut = entry["cut"].numberOrNull(),
+        sent = entry["sent"].textOrNull(),
+        tool = if (kind == EntryKind.Tool) decodeTool(entry["tool"]) else null,
+        took = entry["took"].numberOrNull(),
+        tokens = entry["tokens"].fieldsOrNull()?.let { Tokens(it["input"].count(), it["output"].count()) },
+    )
+}
+
+private fun decodeTool(value: JsonElement?): ToolDetail {
+    val tool = value.fields()
+    return ToolDetail(
+        title = tool["title"].text(),
+        result = tool["result"].text(),
+        state = known<ToolState>(tool["state"]) ?: ToolState.Ok,
+        detail = tool["detail"].text(),
+        format = known<ToolFormat>(tool["format"]) ?: ToolFormat.Output,
+        cut = tool["cut"].numberOrNull(),
+    )
+}
+
+private fun decodeAppend(value: JsonElement): EntryAppend {
+    val append = value.fields()
+    return EntryAppend(
+        id = append["id"].text(),
+        base = append["base"].count(),
+        rev = append["rev"].count(),
+        text = append["text"].text(),
+        detail = append["detail"].text(),
+        cut = append["cut"].numberOrNull(),
+        detailCut = append["detail_cut"].numberOrNull(),
+    )
+}
+
+private fun decodeCard(value: JsonElement): Card {
+    val card = value.fields()
+    val content = decodeCardContent(card)
+    val canDecide = content !is CardContent.Questions && content !is CardContent.Computer
+    return Card(
+        id = card["id"].text(),
+        decisions = if (canDecide) card["decisions"].list().mapNotNull { known<Decision>(it) } else emptyList(),
+        remember = if (canDecide) known<Remember>(card["remember"]) else null,
+        content = content,
+    )
+}
+
+private fun decodeCardContent(card: Map<String, JsonElement>): CardContent {
+    val text = card["text"].text()
+    val reason = card["reason"].text()
+    val folder = card["folder"].text()
+    return when (card["kind"].textOrNull()) {
+        "command" -> CardContent.Command(card["command"].text(), folder, reason)
+        "files" -> CardContent.Files(reason, card["files"].list().map(::decodeFileChange))
+        "permissions" -> CardContent.Permissions(
+            reason,
+            card["permissions"].list().map { PermissionRequest(it.fields()["kind"].text(), it.fields()["path"].textOrNull()) },
+        )
+        "tool" -> CardContent.Tool(card["name"].text(), card["detail"].text())
+        "delegation" -> CardContent.Delegation(card["title"].text(), text, folder, card["worktree"].flag(), card["mode"].text())
+        "plan" -> CardContent.Plan(text)
+        "question" -> CardContent.Questions(card["questions"].list().map(::decodeQuestion))
+        "computer" -> CardContent.Computer(text)
+        else -> CardContent.Computer("")
+    }
+}
+
+private fun decodeFileChange(value: JsonElement): FileChange {
+    val file = value.fields()
+    return FileChange(
+        path = file["path"].text(),
+        change = known<ChangeKind>(file["change"]) ?: ChangeKind.Update,
+        diff = file["diff"].text(),
+        cut = file["cut"].numberOrNull(),
+    )
+}
+
+private fun decodeQuestion(value: JsonElement): Question {
+    val question = value.fields()
+    return Question(
+        header = question["header"].text(),
+        question = question["question"].text(),
+        options = question["options"].list().map { QuestionOption(it.fields()["label"].text(), it.fields()["description"].text()) },
+        multi = question["multi"].flag(),
+        other = question["other"].flag(),
+    )
+}

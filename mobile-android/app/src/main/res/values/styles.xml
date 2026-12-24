@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only what shows before Compose draws. -->
+    <style name="Alula" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
