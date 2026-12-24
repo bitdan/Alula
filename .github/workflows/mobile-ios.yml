@@ -35,7 +35,8 @@ jobs:
 
   app:
     name: mobile-ios app
-    runs-on: macos-26
+    # 用 Intel 的：ARM 的机器常常排不到，等 15 分钟就被取消。
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
