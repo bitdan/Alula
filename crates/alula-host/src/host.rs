@@ -548,3 +548,6 @@ pub(crate) fn blank() -> Session {
     session.restore = crate::chat::Restore::Nothing;
     session
 }
+
+#[cfg(test)]
+mod tests;
