@@ -13,7 +13,6 @@ use crate::app::agent::AgentEvent;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, UserEvent};
-use crate::field::TextField;
 
 /// 分叉到哪条提问之前。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,15 +23,14 @@ pub(crate) struct Before {
     pub question: String,
 }
 
-/// `question` 放回输入框，写到一半的草稿接在后面。
-fn put_back(input: &mut TextField, question: &str) {
-    let draft = input.text().trim();
-    let text = if draft.is_empty() {
+/// `question` 放回输入框以后的字，写到一半的草稿 `draft` 接在后面。
+fn put_back(draft: &str, question: &str) -> String {
+    let draft = draft.trim();
+    if draft.is_empty() {
         question.to_owned()
     } else {
         format!("{}\n\n{draft}", question.trim_end())
-    };
-    input.set_text(&text);
+    }
 }
 
 impl Session {
@@ -95,8 +93,8 @@ impl Session {
 
     /// 没有窗口在看时，提问放回留着的草稿里。
     pub(in crate::app::agent) fn put_back(&mut self, question: &str) {
-        let draft = (self.draft).get_or_insert_with(|| (TextField::multiline(), Vec::new()));
-        put_back(&mut draft.0, question);
+        let (draft, _) = self.draft.get_or_insert_default();
+        draft.set_text(&put_back(draft.text(), question));
     }
 }
 
@@ -185,7 +183,8 @@ impl App {
         let view = &mut self.agent.view;
         view.forget_conversation();
         view.sel = None;
-        put_back(&mut view.input, question);
+        let text = put_back(view.input.text(), question);
+        view.input.set_text(&text);
         self.reset_blink();
     }
 }

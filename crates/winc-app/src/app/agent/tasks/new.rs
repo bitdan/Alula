@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use crate::app::agent::AgentEvent;
+use crate::app::agent::{AgentEvent, AgentSettings, Wake, Waker};
 use crate::app::terminal::run::AgentSetup;
 use alula_agent::chat::Chat;
 use winc_editor::format::Cancel;
@@ -25,7 +25,6 @@ use super::super::chat::{EntryKind, Session};
 use super::setup::{Step, Stop, run_setup, sending};
 use crate::app::App;
 use crate::app::UserEvent;
-use crate::winc::WindowProxy;
 
 /// 会话是在哪个仓库的哪个分支上的工作树任务。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,19 +35,6 @@ pub(crate) struct TaskInfo {
     pub branch: String,
     /// 从哪个分支（或提交）建的。
     pub base: String,
-}
-
-/// 有事件时唤醒主线程。
-pub(crate) type Wake = Box<dyn Fn() + Send + Sync>;
-
-/// 发 `AgentEvent::Session(id)` 唤醒主线程。
-pub(crate) fn wake_session(proxy: WindowProxy, id: u64) -> Wake {
-    let proxy = std::sync::Mutex::new(proxy);
-    Box::new(move || {
-        if let Ok(proxy) = proxy.lock() {
-            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Session(id)));
-        }
-    })
 }
 
 /// 正在准备的工作树。
@@ -246,7 +232,7 @@ impl TreeJob {
 impl Session {
     pub(super) fn prepare_tree(
         &mut self,
-        proxy: Option<WindowProxy>,
+        waker: Option<Waker>,
         program: Option<PathBuf>,
         prompt: &str,
         dir: PathBuf,
@@ -255,8 +241,8 @@ impl Session {
     ) -> TreeJob {
         let (sender, steps) = mpsc::channel();
         let wake = || -> Wake {
-            match proxy.clone() {
-                Some(p) => wake_session(p, self.id),
+            match &waker {
+                Some(waker) => waker.session(self.id),
                 None => Box::new(|| {}),
             }
         };
@@ -437,7 +423,7 @@ impl App {
         shown: String,
         input: Vec<alula_agent::chat::Input>,
     ) -> bool {
-        let Some(proxy) = self.link.proxy.clone() else {
+        let Some(waker) = self.agent_waker() else {
             return false;
         };
         let Some(repo) = self.worktree_main_path().map(Path::to_path_buf) else {
@@ -480,7 +466,7 @@ impl App {
             branch: branch.clone(),
             base: base.clone(),
         });
-        let job = chat.prepare_tree(Some(proxy), program, prompt, dir, setup, None);
+        let job = chat.prepare_tree(Some(waker), program, prompt, dir, setup, None);
         chat.saved_title = prompt.lines().next().map(str::to_owned);
         chat.push(
             EntryKind::Note,
@@ -501,7 +487,8 @@ impl App {
         &mut self,
         s: &mut Session,
         plan: super::super::chat::lead::Plan,
-        proxy: Option<WindowProxy>,
+        settings: &AgentSettings,
+        waker: Option<Waker>,
     ) {
         let dir = s
             .links
@@ -512,8 +499,8 @@ impl App {
             .unwrap()
             .to_owned();
         let job = s.prepare_tree(
-            proxy,
-            self.agent_program(s.backend),
+            waker,
+            settings.program(s.backend),
             "",
             dir,
             plan.setup,

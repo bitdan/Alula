@@ -12,8 +12,8 @@ use winc_i18n::t;
 use super::super::chat::Session;
 use super::new::{TaskInfo, branch_name};
 use crate::app::App;
+use crate::app::agent::{AgentSettings, Waker};
 use crate::app::terminal::run::AgentSetup;
-use crate::winc::WindowProxy;
 
 /// 为什么不能在这里建工作树。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,12 +76,16 @@ pub(crate) struct PhoneTree {
 }
 
 impl App {
-    /// 能不能从目录 `project` 建工作树。
+    /// 能不能从目录 `project` 建工作树，建的话按 `settings` 放。
     ///
     /// # Errors
     ///
     /// 不能时返回原因。
-    pub(crate) fn phone_tree(&self, project: &Path) -> Result<PhoneTree, NoTree> {
+    pub(crate) fn phone_tree(
+        &self,
+        project: &Path,
+        settings: &AgentSettings,
+    ) -> Result<PhoneTree, NoTree> {
         let local = |dir: &Path| {
             !winc_backend::is_remote(dir) && winc_editor::wsl::locate_here(dir).is_none()
         };
@@ -96,8 +100,8 @@ impl App {
             setup: self.approved_agent_setup(&repo),
             place: Place {
                 from,
-                folder: self.config.git_worktree_root.clone(),
-                home: self.git.home.clone(),
+                folder: settings.worktree_root.clone(),
+                home: settings.home.clone(),
             },
             repo,
         })
@@ -110,7 +114,8 @@ impl App {
         tree: PhoneTree,
         text: &str,
         sent: String,
-        proxy: Option<WindowProxy>,
+        settings: &AgentSettings,
+        waker: Option<Waker>,
     ) {
         let PhoneTree { repo, place, setup } = tree;
         // 先按没有重名的显示，后台定下来以后再改。
@@ -122,8 +127,8 @@ impl App {
             branch,
             base: "HEAD".to_owned(),
         });
-        let program = self.agent_program(session.backend);
-        let mut job = session.prepare_tree(proxy, program, text, dir, setup, None);
+        let program = settings.program(session.backend);
+        let mut job = session.prepare_tree(waker, program, text, dir, setup, None);
         job.phone = Some(place);
         session.queue_first(text, sent);
         self.spawn_tree(job);

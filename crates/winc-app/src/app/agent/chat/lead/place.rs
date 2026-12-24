@@ -1,6 +1,7 @@
 //! 派活前核对仓库和准备命令，接受后由后台建树。
 use super::*;
 use crate::app::agent::tasks::TaskInfo;
+use crate::app::agent::{AgentSettings, Waker};
 use crate::app::terminal::run::AgentSetup;
 use std::path::Path;
 use winc_editor::git;
@@ -41,7 +42,7 @@ impl Session {
 }
 
 impl App {
-    pub(super) fn tree_plan(&self, s: &Session) -> Result<Plan, String> {
+    pub(super) fn tree_plan(&self, s: &Session, settings: &AgentSettings) -> Result<Plan, String> {
         if !local(&s.dir) {
             return Err("Remote and WSL folders cannot use worktrees. Use here.".into());
         }
@@ -51,8 +52,8 @@ impl App {
         let parent = s.links.parent.clone().unwrap_or_else(|| {
             git::worktree_parent(
                 &git::worktree_anchor(&repo),
-                self.config.git_worktree_root.as_deref(),
-                self.git.home.as_deref(),
+                settings.worktree_root.as_deref(),
+                settings.home.as_deref(),
             )
         });
         if !local(&parent) {
@@ -86,12 +87,13 @@ impl App {
 
     pub(crate) fn prepare_lead_calls(&mut self) {
         if self.agent.chat.needs_plan() {
-            self.agent.chat.links.plan = Some(self.tree_plan(&self.agent.chat));
+            self.agent.chat.links.plan =
+                Some(self.tree_plan(&self.agent.chat, &self.agent_settings()));
         }
     }
 
     // 先取出待办会话，启动后台工作时不借用会话表。
-    pub(crate) fn prepare_parked_calls(&self) {
+    pub(crate) fn prepare_parked_calls(&self, settings: &AgentSettings) {
         let plans: Vec<_> = self
             .link
             .shared
@@ -99,7 +101,7 @@ impl App {
             .borrow()
             .parked()
             .filter(|s| s.needs_plan())
-            .map(|s| (s.id, self.tree_plan(s)))
+            .map(|s| (s.id, self.tree_plan(s, settings)))
             .collect();
         if !plans.is_empty() {
             let mut hub = self.link.shared.agents.borrow_mut();
@@ -111,7 +113,7 @@ impl App {
         }
     }
 
-    pub(crate) fn start_delegated_trees(&mut self, proxy: Option<WindowProxy>) {
+    pub(crate) fn start_delegated_trees(&mut self, settings: &AgentSettings, waker: Option<Waker>) {
         let mut pending: Vec<_> = self
             .link
             .shared
@@ -121,12 +123,17 @@ impl App {
             .extract_if(.., |s| s.links.pending.is_some())
             .collect();
         for s in &mut pending {
-            self.start_delegated_tree(s, proxy.clone());
+            self.start_delegated_tree(s, settings, waker.clone());
         }
         self.link.shared.agents.borrow_mut().parked.extend(pending);
     }
 
-    pub(super) fn start_delegated_tree(&mut self, s: &mut Session, proxy: Option<WindowProxy>) {
+    pub(super) fn start_delegated_tree(
+        &mut self,
+        s: &mut Session,
+        settings: &AgentSettings,
+        waker: Option<Waker>,
+    ) {
         let Some(plan) = s.links.pending.take() else {
             return;
         };
@@ -136,7 +143,7 @@ impl App {
         if let Some(config) = plan.unapproved() {
             self.approve_agent_setup(&plan.repo, config);
         }
-        self.prepare_worker_tree(s, plan, proxy);
+        self.prepare_worker_tree(s, plan, settings, waker);
     }
 }
 

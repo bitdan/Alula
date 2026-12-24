@@ -19,12 +19,16 @@ pub(in crate::app) mod oneshot;
 pub(crate) mod phone;
 pub(crate) mod quota;
 pub(crate) mod review;
+mod settings;
 mod sync;
 pub(crate) mod tasks;
 pub(crate) mod tray;
+mod wake;
 
 pub(crate) use event::AgentEvent;
 pub(crate) use mount::{AgentFocus, AgentHover, AgentNotice};
+pub(crate) use settings::AgentSettings;
+pub(crate) use wake::{Wake, Waker};
 
 use std::path::{Path, PathBuf};
 

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use alula_agent::chat::{ApprovalKind, Chat, Event, Past};
+use alula_agent::chat::{ApprovalKind, Backend, Chat, Event, Past};
 
 use super::super::{Attachment, EntryKind, saved};
 use super::*;
@@ -139,8 +139,8 @@ fn start(dir: &Path, lines: &[String]) -> Chat {
 /// 用假的 `claude` 启动的 [`Launcher`]。
 fn launcher(program: PathBuf) -> Launcher {
     Launcher {
-        wake: Some(Box::new(|_| Box::new(|| {}))),
-        programs: vec![(Backend::Claude, Some(program))],
+        waker: Some(Waker::new(|_| {})),
+        settings: AgentSettings::with_program(Backend::Claude, program),
         follow_record: true,
         ..Launcher::default()
     }

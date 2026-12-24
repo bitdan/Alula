@@ -10,15 +10,77 @@ use winc_i18n::t;
 use winit::application::ApplicationHandler;
 use winit::event_loop::ActiveEventLoop;
 
-use super::{Recipient, Winc};
-use crate::app::UserEvent;
-use crate::app::agent::AgentEvent;
+use super::{Envelope, Recipient, Winc, WindowProxy};
 use crate::app::agent::chat::Session;
-use crate::app::agent::chat::remote::{Done, Op, Refused};
+use crate::app::agent::chat::remote::{Done, Launcher, Op, Refused};
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::tasks::{COMPARE_WAIT, Overview, TaskAction};
+use crate::app::agent::{AgentEvent, AgentSettings, Waker};
+use crate::app::{App, UserEvent};
+
+impl From<WindowProxy> for Waker {
+    fn from(proxy: WindowProxy) -> Self {
+        let proxy = std::sync::Mutex::new(proxy);
+        Waker::new(move |id| {
+            if let Ok(proxy) = proxy.lock() {
+                let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Session(id)));
+            }
+        })
+    }
+}
 
 impl Winc {
+    // ---- 启动设置 ----
+
+    /// 加入第一个窗口 `app` 时取它的设置；之后的窗口和它的配置一样，改了时见
+    /// [`Winc::adopt_agent_settings`]。
+    pub(super) fn first_agent_settings(&mut self, app: &App) {
+        if self.windows.is_empty() {
+            self.agent_settings = app.agent_settings();
+        }
+    }
+
+    /// 某个窗口改了设置，`config` 是改后的配置。
+    pub(super) fn adopt_agent_settings(&mut self, config: &winc_config::Config) {
+        let home = self.agent_settings.home.take();
+        self.agent_settings = AgentSettings::new(config, home);
+    }
+
+    /// 用户目录不是设置，是窗口读仓库时查出来的，跟着第一个窗口走；没有窗口时当作都没设置。
+    fn refresh_agent_home(&mut self) {
+        match self.windows.first() {
+            Some(slot) => slot.app.copy_git_home(&mut self.agent_settings.home),
+            None => self.agent_settings = AgentSettings::default(),
+        }
+    }
+
+    /// Agent 开着，且有事件循环（测试中没有）。
+    fn agents_wanted(&self) -> bool {
+        self.agent_settings.enabled && self.proxy.is_some()
+    }
+
+    /// 手机远程应该开在哪个端口上；关着时为 `None`。
+    pub(super) fn phone_port_wanted(&self) -> Option<u16> {
+        (self.agent_settings.phone_port()).filter(|_| self.agents_wanted())
+    }
+
+    /// 停放的会话叫醒主线程的办法。
+    pub(super) fn agent_waker(&self) -> Option<Waker> {
+        let inner = self.proxy.clone()?;
+        let to = Recipient::Active;
+        Some(WindowProxy { to, inner }.into())
+    }
+
+    /// 启动停放着的会话用的；`denied` 是现在不许启动的原因。
+    fn parked_launcher(&self, denied: Option<Refused>) -> Launcher {
+        if let Some(slot) = self.windows.first() {
+            slot.app.lend_git();
+        }
+        Launcher::parked(self.agent_settings.clone(), self.agent_waker(), denied)
+    }
+
+    // ---- 会话 ----
+
     /// 分派 Agent 的事件：会话的交给它现在的主人，删除的结果由应用一层处理（发起的窗口关掉了
     /// 也要更新列表），其余交给收件的窗口 `to`；那个窗口已经关掉时丢弃。
     pub(super) fn agent_event(
@@ -80,9 +142,7 @@ impl Winc {
     pub(crate) fn agent_op(&mut self, id: u64, op: Op) -> Result<Done, Refused> {
         let denied = self.agent_start_denied(id);
         let window = (self.windows.iter()).position(|slot| slot.app.agent.chat.id == id);
-        let launcher = (self.windows.first())
-            .map(|slot| slot.app.parked_agent_launcher(denied.clone()))
-            .unwrap_or_default();
+        let launcher = self.parked_launcher(denied.clone());
         let started = match window {
             Some(at) => (self.windows[at].app).open_agent_by_id(&op, denied.clone())?,
             None => (self.shared.agents.borrow_mut()).open_parked(id, &op, &launcher)?,
@@ -104,9 +164,7 @@ impl Winc {
     /// 启动不了时返回原因。
     pub(super) fn warm_agent_session(&mut self, id: u64) -> Result<(), Refused> {
         let denied = self.agent_start_denied(id);
-        let launcher = (self.windows.first())
-            .map(|slot| slot.app.parked_agent_launcher(denied))
-            .unwrap_or_default();
+        let launcher = self.parked_launcher(denied);
         (self.shared.agents.borrow_mut()).warm_parked(id, &launcher)?;
         self.agent_session(id);
         Ok(())
@@ -117,9 +175,7 @@ impl Winc {
         if self.shared.agents.borrow().is_removing(id) {
             return Some(Refused::Unavailable);
         }
-        let enabled = self.quitting.is_none()
-            && !self.left_screen
-            && self.windows.iter().any(|slot| slot.app.agent_wanted());
+        let enabled = self.quitting.is_none() && !self.left_screen && self.agents_wanted();
         (!enabled).then_some(Refused::Off)
     }
 
@@ -152,6 +208,7 @@ impl Winc {
     /// 处理完一个事件后：做窗口在总览里点的事，刷新总览和没做完的会话数；刚关掉的窗口留下了
     /// 会话时说一声。
     pub(super) fn settle_agents(&mut self) {
+        self.refresh_agent_home();
         self.settle_tray();
         let actions = self.shared.agents.borrow_mut().take_actions();
         for action in actions {
@@ -166,25 +223,13 @@ impl Winc {
                 self.shared.agents.borrow_mut().drop_task(id);
             }
         }
-        let proxy = self.proxy.clone().map(|inner| super::WindowProxy {
-            to: super::Recipient::Active,
-            inner,
-        });
-        let program = |backend| {
-            self.windows
-                .first()
-                .and_then(|slot| slot.app.agent_program(backend))
-        };
-        let claude = program(alula_agent::chat::Backend::Claude);
-        let codex = program(alula_agent::chat::Backend::Codex);
-        let enabled = self.quitting.is_none()
-            && !self.left_screen
-            && self.windows.iter().any(|slot| slot.app.agent_wanted());
+        let waker = self.agent_waker();
+        let enabled = self.quitting.is_none() && !self.left_screen && self.agents_wanted();
         for slot in &mut self.windows {
             slot.app.prepare_lead_calls();
         }
         if let Some(slot) = self.windows.first() {
-            slot.app.prepare_parked_calls();
+            slot.app.prepare_parked_calls(&self.agent_settings);
         }
         let mut checks = crate::app::agent::chat::lead::Windows::default();
         if !self.shared.agents.borrow().integrations.is_empty()
@@ -229,9 +274,8 @@ impl Winc {
         let notices = self.shared.agents.borrow_mut().settle_leads(
             self.windows.iter_mut().map(|slot| &mut slot.app.agent.chat),
             enabled,
-            proxy.clone(),
-            claude,
-            codex,
+            &self.agent_settings,
+            waker.clone(),
         );
         {
             let mut hub = self.shared.agents.borrow_mut();
@@ -254,7 +298,7 @@ impl Winc {
         }
         if let Some(slot) = self.windows.first_mut() {
             checks.dispatch(&mut slot.app);
-            slot.app.start_delegated_trees(proxy);
+            (slot.app).start_delegated_trees(&self.agent_settings, waker);
         }
         for notice in notices {
             self.tell(NoticeKind::Warning, notice);
@@ -311,9 +355,14 @@ impl Winc {
             return;
         };
         drop(hub);
-        let program = (self.windows.first()).and_then(|slot| slot.app.agent_program(job.backend()));
-        let to = super::Recipient::Active;
-        job.run(program, super::WindowProxy { to, inner });
+        let program = self.agent_settings.program(job.backend());
+        job.run(program, move |job, result| {
+            let event = AgentEvent::SessionSynced(Box::new(job), result);
+            let _ = inner.send_event(Envelope {
+                to: Recipient::Active,
+                event: UserEvent::Agent(event),
+            });
+        });
     }
 
     /// 做窗口在总览里点的事（见 `crate::app::agent::tasks`）。
@@ -433,7 +482,7 @@ impl Winc {
     pub(super) fn rest_agents(&mut self) -> Option<Instant> {
         let now = Instant::now();
         let mut hub = self.shared.agents.borrow_mut();
-        if !self.windows.iter().any(|slot| slot.app.agent_wanted()) {
+        if !self.agents_wanted() {
             hub.stop_all();
         }
         let windows = (self.windows.iter_mut()).filter_map(|slot| slot.app.rest_agent(now));
@@ -452,3 +501,6 @@ impl Winc {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

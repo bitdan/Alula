@@ -23,9 +23,8 @@ impl Winc {
 
     /// 新建对话时能选什么。
     pub(super) fn phone_start_options(&self) -> Reply {
-        let app = self.windows.first().map(|slot| &slot.app);
         let missing = |backend: alula_agent::chat::Backend| {
-            let custom = app.and_then(|app| app.agent_program(backend));
+            let custom = self.agent_settings.program(backend);
             alula_agent::launch::resolve(backend.program(), custom.as_deref()).is_err()
         };
         Reply::StartOptions(start_options(self.phone_folders(), missing))
@@ -98,12 +97,13 @@ impl Winc {
         let app = (self.windows.first())
             .map(|slot| &slot.app)
             .ok_or_else(|| Failure::new(Code::NotPossible, "no window"))?;
-        app.phone_tree(project).map_err(|why| match why {
-            NoTree::NotRepository => Failure::new(Code::NotPossible, "not a local repository"),
-            NoTree::SetupUnapproved => {
-                Failure::new(Code::NeedsComputer, "the setup command is not approved")
-            }
-        })
+        app.phone_tree(project, &self.agent_settings)
+            .map_err(|why| match why {
+                NoTree::NotRepository => Failure::new(Code::NotPossible, "not a local repository"),
+                NoTree::SetupUnapproved => {
+                    Failure::new(Code::NeedsComputer, "the setup command is not approved")
+                }
+            })
     }
 
     /// 停放着的会话 `id` 在新工作树里开始：建好以后发出 `text`。
@@ -117,14 +117,12 @@ impl Winc {
         if let Some(denied) = self.agent_start_denied(id) {
             return Err(denied);
         }
-        let proxy = self.proxy.clone().map(|inner| crate::winc::WindowProxy {
-            to: crate::winc::Recipient::Active,
-            inner,
-        });
+        let waker = self.agent_waker();
         let app = &mut self.windows.first_mut().ok_or(Refused::Off)?.app;
         let session = self.shared.agents.borrow_mut().take_id(id);
         let mut session = session.ok_or(Refused::NoSession)?;
-        app.start_phone_tree(&mut session, tree, text, sent, proxy);
+        let settings = &self.agent_settings;
+        app.start_phone_tree(&mut session, tree, text, sent, settings, waker);
         self.shared.agents.borrow_mut().hold_started(session);
         Ok(())
     }

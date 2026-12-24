@@ -460,6 +460,8 @@ pub struct Winc {
     next_key: u32,
     /// 各窗口共用的状态，每个 [`App`] 都持有同一个副本的引用。
     shared: Rc<Shared>,
+    /// 停放的 Agent 会话、手机和后台同步用的设置，见 `agents`。
+    agent_settings: crate::app::agent::AgentSettings,
     /// 新建窗口用的配置和文件位置；不能新建窗口时为 `None`。
     template: Option<Template>,
     /// 用户主题目录的监视；不能新建窗口或无法监视时为 `None`。
@@ -497,6 +499,7 @@ impl Winc {
             activations: 0,
             next_key: 0,
             shared: Rc::default(),
+            agent_settings: Default::default(),
             template,
             theme_watcher: None,
             theme_problems: Vec::new(),
@@ -599,6 +602,7 @@ impl Winc {
         app.ask_on_quit = Arc::clone(&self.shared.ask_on_quit);
         (app.clipboard).share_writes(Arc::clone(&self.shared.clipboard_writes));
         self.active.get_or_insert(key);
+        self.first_agent_settings(&app);
         let config_rev = app.store.config_rev;
         self.windows.push(Slot {
             key,
@@ -793,6 +797,7 @@ impl Winc {
             return;
         };
         let config = self.windows[from].app.config.clone();
+        self.adopt_agent_settings(&config);
         // 一并同步配置文件的内容：该窗口写入失败时，未写入的项在之后任一窗口写回时仍算作修改。
         let saved = self.windows[from].app.store.saved_config.clone();
         for (i, slot) in self.windows.iter_mut().enumerate() {
