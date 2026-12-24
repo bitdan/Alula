@@ -57,9 +57,9 @@ private func parseBlocks(_ lines: [Text], depth: Int) -> [Block] {
         let line = lines[at]
         if line.isBlank {
             at += 1
-        } else if let fence = fence(of: line) {
+        } else if let fence = openingFence(of: line) {
             let end = lines.indices.dropFirst(at + 1).first { closes(lines[$0], fence) } ?? lines.count
-            let indent = indent(of: line)
+            let indent = indentation(of: line)
             let code = lines[(at + 1)..<end].map { string(withoutIndent($0, indent)) }.joined(separator: "\n")
             let language = line.trimmed.dropFirst(fence.count).trimmed.prefix { $0 != " " }
             blocks.append(.code(language: string(language), code))
@@ -84,30 +84,30 @@ private func parseBlocks(_ lines: [Text], depth: Int) -> [Block] {
             }
             blocks.append(.quote(parseBlocks(inside, depth: depth + 1)))
             at = end
-        } else if let first = marker(of: line), depth < maxDepth {
+        } else if let first = listMarker(of: line), depth < maxDepth {
             var items: [Item] = []
             var next: Marker? = first
             while let marker = next {
                 let end = endOfItem(lines, at, marker)
                 items.append(parseItem(Array(lines[at..<end]), marker, depth))
                 at = end
-                next = at < lines.count && !isRule(lines[at]) ? AlulaMarkdown.marker(of: lines[at]) : nil
+                next = at < lines.count && !isRule(lines[at]) ? listMarker(of: lines[at]) : nil
                 if let found = next, (found.number == nil) != (first.number == nil) { next = nil }
             }
             blocks.append(.items(start: first.number, items))
         } else if isTable(lines, at) {
-            let columns = cells(of: line).count
+            let columns = tableCells(of: line).count
             var end = at + 2
             while end < lines.count && !lines[end].isBlank && !startsBlock(lines, end) { end += 1 }
             let rows = ([line] + lines[(at + 2)..<end]).map { row in
-                let cells = cells(of: row)
+                let cells = tableCells(of: row)
                 return (0..<columns).map { parseSpans($0 < cells.count ? cells[$0] : []) }
             }
             blocks.append(.table(rows))
             at = end
-        } else if indent(of: line) >= 4 {
+        } else if indentation(of: line) >= 4 {
             var end = at
-            while end < lines.count && (lines[end].isBlank || indent(of: lines[end]) >= 4) { end += 1 }
+            while end < lines.count && (lines[end].isBlank || indentation(of: lines[end]) >= 4) { end += 1 }
             let code = Text(lines[at..<end].map { withoutIndent($0, 4) }.joined(separator: ["\n"]))
             blocks.append(.code(language: "", string(code.trimmingEnd(isSpace))))
             at = end
@@ -146,11 +146,11 @@ private func endOfItem(_ lines: [Text], _ start: Int, _ marker: Marker) -> Int {
     while end < lines.count {
         if lines[end].isBlank {
             guard let next = lines.indices.dropFirst(end).first(where: { !lines[$0].isBlank }) else { return end }
-            if indent(of: lines[next]) < marker.contentIndent {
-                return AlulaMarkdown.marker(of: lines[next]) != nil ? next : end
+            if indentation(of: lines[next]) < marker.contentIndent {
+                return listMarker(of: lines[next]) != nil ? next : end
             }
             end = next
-        } else if indent(of: lines[end]) < marker.contentIndent && !isLazy(lines, end) {
+        } else if indentation(of: lines[end]) < marker.contentIndent && !isLazy(lines, end) {
             return end
         }
         end += 1
@@ -160,18 +160,18 @@ private func endOfItem(_ lines: [Text], _ start: Int, _ marker: Marker) -> Int {
 
 /// Goes on with the paragraph of the line above, although a mark or an indent is missing.
 private func isLazy(_ lines: [Text], _ index: Int) -> Bool {
-    !lines[index].isBlank && !lines[index - 1].isBlank && !startsBlock(lines, index) && fence(of: lines[index - 1]) == nil
+    !lines[index].isBlank && !lines[index - 1].isBlank && !startsBlock(lines, index) && openingFence(of: lines[index - 1]) == nil
 }
 
 /// Whether a line ends the paragraph above it.
 private func startsBlock(_ lines: [Text], _ index: Int) -> Bool {
     let line = lines[index]
     // Otherwise a line that happens to begin with a year would start a list.
-    if let marker = marker(of: line), !marker.isEmpty, (marker.number ?? 1) == 1 { return true }
-    return fence(of: line) != nil || headingLevel(line) > 0 || isRule(line) || isQuote(line) || isTable(lines, index)
+    if let marker = listMarker(of: line), !marker.isEmpty, (marker.number ?? 1) == 1 { return true }
+    return openingFence(of: line) != nil || headingLevel(line) > 0 || isRule(line) || isQuote(line) || isTable(lines, index)
 }
 
-private func indent(of line: Text) -> Int {
+private func indentation(of line: Text) -> Int {
     var indent = 0
     for character in line {
         if character == " " { indent += 1 } else if character == "\t" { indent += 4 - indent % 4 } else { break }
@@ -191,20 +191,20 @@ private func withoutIndent(_ line: Text, _ indent: Int) -> Text {
 }
 
 /// The marks that open a block of code, or nil.
-func fence(of line: Text) -> Text? {
+func openingFence(of line: Text) -> Text? {
     let text = line.trimmingStart
-    guard indent(of: line) <= 3, let mark = text.first, mark == "`" || mark == "~" else { return nil }
+    guard indentation(of: line) <= 3, let mark = text.first, mark == "`" || mark == "~" else { return nil }
     let fence = text.prefix { $0 == mark }
     return fence.count >= 3 && (mark == "~" || !text.dropFirst(fence.count).contains("`")) ? fence : nil
 }
 
 func closes(_ line: Text, _ fence: Text) -> Bool {
     let text = line.trimmed
-    return indent(of: line) <= 3 && text.count >= fence.count && text.allSatisfy { $0 == fence.first }
+    return indentation(of: line) <= 3 && text.count >= fence.count && text.allSatisfy { $0 == fence.first }
 }
 
 private func headingLevel(_ line: Text) -> Int {
-    if indent(of: line) > 3 { return 0 }
+    if indentation(of: line) > 3 { return 0 }
     let text = line.trimmingStart
     let level = text.prefix { $0 == "#" }.count
     return (1...6).contains(level) && (text.dropFirst(level).first.map(isSpace) ?? true) ? level : 0
@@ -213,24 +213,24 @@ private func headingLevel(_ line: Text) -> Int {
 /// A line of `===` or `---` makes a heading of the paragraph above it. Fewer marks may be an item that is still being written.
 private func underlineLevel(_ line: Text) -> Int {
     let text = line.trimmed
-    if indent(of: line) > 3 || text.count < 3 { return 0 }
+    if indentation(of: line) > 3 || text.count < 3 { return 0 }
     if text.allSatisfy({ $0 == "=" }) { return 1 }
     return text.allSatisfy { $0 == "-" } ? 2 : 0
 }
 
 private func isRule(_ line: Text) -> Bool {
-    if indent(of: line) > 3 { return false }
+    if indentation(of: line) > 3 { return false }
     let marks = line.filter { !isSpace($0) }
     guard marks.count >= 3, let mark = marks.first, mark == "-" || mark == "*" || mark == "_" else { return false }
     return marks.allSatisfy { $0 == mark }
 }
 
 private func isQuote(_ line: Text) -> Bool {
-    indent(of: line) <= 3 && line.trimmingStart.first == ">"
+    indentation(of: line) <= 3 && line.trimmingStart.first == ">"
 }
 
-private func marker(of line: Text) -> Marker? {
-    let indent = indent(of: line)
+private func listMarker(of line: Text) -> Marker? {
+    let indent = indentation(of: line)
     let text = line.trimmingStart
     guard indent <= 3, let first = text.first else { return nil }
     let digits = text.prefix { ("0"..."9").contains($0) }
@@ -245,7 +245,7 @@ private func marker(of line: Text) -> Marker? {
     }
     let rest = text.dropFirst(length)
     if let next = rest.first, !isSpace(next) { return nil }
-    let spaces = AlulaMarkdown.indent(of: rest)
+    let spaces = indentation(of: rest)
     // More than four spaces after the mark are the indent of code inside the item.
     let gap = rest.isBlank || spaces > 4 ? 1 : spaces
     return Marker(number: Int(string(digits)), contentIndent: indent + length + gap, isEmpty: rest.isBlank)
@@ -256,8 +256,8 @@ private func isTable(_ lines: [Text], _ index: Int) -> Bool {
     let separator = lines[index + 1]
     let allowed: [Unicode.Scalar] = ["|", "-", ":", " ", "\t"]
     guard separator.contains("-"), separator.allSatisfy(allowed.contains) else { return false }
-    let marks = cells(of: separator)
-    return marks.count == cells(of: lines[index]).count && marks.allSatisfy { cell in
+    let marks = tableCells(of: separator)
+    return marks.count == tableCells(of: lines[index]).count && marks.allSatisfy { cell in
         var dashes = cell
         if dashes.first == ":" { dashes = dashes.dropFirst() }
         if dashes.last == ":" { dashes = dashes.dropLast() }
@@ -265,7 +265,7 @@ private func isTable(_ lines: [Text], _ index: Int) -> Bool {
     }
 }
 
-private func cells(of row: Text) -> [Text] {
+private func tableCells(of row: Text) -> [Text] {
     var rest = row.trimmed
     if rest.first == "|" { rest = rest.dropFirst() }
     var cells: [[Unicode.Scalar]] = [[]]

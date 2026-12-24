@@ -18,7 +18,7 @@ struct NoiseTests {
         vector[side].fields[name].text
     }
 
-    private func handshake() throws -> Handshake {
+    private func newHandshake() throws -> Handshake {
         let ephemeral = try KeyPair(privateKey: hex(field("app", "ephemeral_private")))
         return try Handshake(local: app, ephemeral: ephemeral, remotePublicKey: computer.publicKey)
     }
@@ -58,25 +58,25 @@ struct NoiseTests {
     }
 
     @Test func refusesAChangedOrShortenedHandshake() throws {
-        let answer = try respond(handshake()).answer
+        let answer = try respond(newHandshake()).answer
         for index in [0, 31, 32, 40, answer.count - 1] {
             var changed = answer
             changed[index] ^= 1
-            #expect(throws: ProtocolError.decryptionFailed) { try handshake().finish(changed) }
+            #expect(throws: ProtocolError.decryptionFailed) { try newHandshake().finish(changed) }
         }
-        #expect(throws: ProtocolError.handshakeFailed) { try handshake().finish(answer.dropLast()) }
-        #expect(throws: ProtocolError.handshakeFailed) { try handshake().finish(answer + [0]) }
-        #expect(throws: ProtocolError.handshakeFailed) { try handshake().finish([]) }
-        #expect(throws: ProtocolError.badKey) { try handshake().finish([UInt8](repeating: 0, count: answer.count)) }
+        #expect(throws: ProtocolError.handshakeFailed) { try newHandshake().finish(answer.dropLast()) }
+        #expect(throws: ProtocolError.handshakeFailed) { try newHandshake().finish(answer + [0]) }
+        #expect(throws: ProtocolError.handshakeFailed) { try newHandshake().finish([]) }
+        #expect(throws: ProtocolError.badKey) { try newHandshake().finish([UInt8](repeating: 0, count: answer.count)) }
     }
 
     @Test func refusesAnotherComputerAndASecondAnswer() throws {
         let stranger = try randomKeyPair()
         #expect(throws: ProtocolError.decryptionFailed) {
-            try Responder(local: stranger, ephemeral: randomKeyPair(), message: handshake().message)
+            try Responder(local: stranger, ephemeral: randomKeyPair(), message: newHandshake().message)
         }
         let toStranger = try Handshake(local: app, ephemeral: randomKeyPair(), remotePublicKey: stranger.publicKey)
-        let foreign = try respond(handshake()).answer
+        let foreign = try respond(newHandshake()).answer
         #expect(throws: ProtocolError.decryptionFailed) { try toStranger.finish(foreign) }
         let handshake = try self.handshake()
         let answer = try respond(handshake).answer

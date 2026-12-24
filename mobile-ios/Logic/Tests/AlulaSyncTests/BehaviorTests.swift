@@ -15,7 +15,7 @@ struct BehaviorTests {
 
     static func cases(_ file: String) -> [Case] {
         // A file that cannot be read has no cases, which the count below notices.
-        (JSONValue?(try? readBehavior(file))).list.map(Case.init)
+        (try? readBehavior(file)).list.map(Case.init)
     }
 
     @Test(arguments: ["connection", "messages", "sessions"])

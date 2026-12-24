@@ -129,7 +129,7 @@ private func parsePieces(_ whole: Text, link: String?, depth: Int) -> [Piece] {
             continue
         case "[", "!":
             let open = character == "[" ? index : index + 1
-            if source.at(open) == "[", link == nil, depth == 0, let target = target(source, after: source.closing[open]) {
+            if source.at(open) == "[", link == nil, depth == 0, let target = readTarget(source, after: source.closing[open]) {
                 endPlain()
                 let label = text[(open + 1)..<source.closing[open]]
                 pieces += parsePieces(label.isBlank ? Text(target.url.unicodeScalars) : label, link: target.url, depth: depth + 1)
@@ -159,7 +159,7 @@ private func parsePieces(_ whole: Text, link: String?, depth: Int) -> [Piece] {
                 continue
             }
         case "&":
-            if let (meaning, length) = entity(source, index) {
+            if let (meaning, length) = readEntity(source, index) {
                 plain.append(meaning)
                 index += length
                 continue
@@ -239,7 +239,7 @@ private func pairMarks(_ pieces: inout [Piece]) {
 private let maxUrl = 2000
 
 /// Reads `(url "title")` behind the bracket at `bracket`.
-private func target(_ source: Source, after bracket: Int) -> (url: String, end: Int)? {
+private func readTarget(_ source: Source, after bracket: Int) -> (url: String, end: Int)? {
     if bracket < 0 || source.at(bracket + 1) != "(" { return nil }
     var index = bracket + 2
     while source.at(index) == " " { index += 1 }
@@ -305,7 +305,7 @@ private func lineBreak(_ source: Source, _ index: Int) -> Int {
 private let entities: [String: Unicode.Scalar] = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{a0}"]
 
 /// What an entity stands for, and its length.
-private func entity(_ source: Source, _ index: Int) -> (Unicode.Scalar, Int)? {
+private func readEntity(_ source: Source, _ index: Int) -> (Unicode.Scalar, Int)? {
     guard let end = ((index + 2)...(index + 10)).first(where: { source.at($0) == ";" }) else { return nil }
     let name = string(source.text[(index + 1)..<end])
     let length = end + 1 - index

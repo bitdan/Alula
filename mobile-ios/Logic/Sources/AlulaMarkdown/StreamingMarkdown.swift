@@ -45,7 +45,7 @@ public struct StreamingMarkdown: Sendable {
                 guard let isBoundary = nextLineStartsBlock(end + 1) else { return }
                 if isBoundary { close(end + 1) }
             } else {
-                fence = AlulaMarkdown.fence(of: line)
+                fence = openingFence(of: line)
             }
             scanned = end + 1
         }
