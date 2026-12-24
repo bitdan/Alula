@@ -296,6 +296,33 @@ fn a_phone_pairs_reads_and_follows_the_answer() {
 }
 
 #[test]
+fn the_computer_stays_awake_only_while_a_session_is_running() {
+    for parked in [false, true] {
+        let done = r#"{"type":"result","subtype":"success","is_error":false}"#;
+        let script = [None, None, None, None, Some(done.to_owned())];
+        let mut desk = Desk::new(parked, &script);
+        let ask = format!(
+            r#"{{"session":"{}","text":"问","when":"queue"}}"#,
+            desk.session()
+        );
+        let awake = |desk: &mut Desk| desk.hub(|hub| hub.phone.awake.is_some());
+        let (_, mut client, _) = desk.pair(Access::Operate);
+        assert!(!awake(&mut desk), "都闲着");
+        desk.while_phone(|| client.ok("message.send", &ask));
+        assert!(awake(&mut desk), "在回答");
+        desk.wait(|s| !s.busy());
+        desk.catch_up();
+        assert!(!awake(&mut desk), "答完了");
+
+        desk.while_phone(|| client.ok("message.send", &ask));
+        assert!(awake(&mut desk), "又在回答");
+        desk.winc.close_phone_for_test();
+        assert!(desk.look(|s| s.busy()));
+        assert!(!awake(&mut desk), "手机远程关掉了");
+    }
+}
+
+#[test]
 fn messages_queue_hold_join_and_stop_from_the_phone() {
     for parked in [false, true] {
         let mut desk = Desk::new(parked, &[]);

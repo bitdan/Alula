@@ -27,6 +27,7 @@ use crate::app::agent::chat::remote::{Message, Op};
 use crate::app::agent::chat::{raised, take_back};
 use crate::app::agent::hub::NoticeKind;
 use crate::app::agent::phone::address::{self, computer_name};
+use crate::app::agent::phone::awake::{self, Awake};
 use crate::app::agent::phone::store::Store;
 use crate::app::agent::phone::{Offer, Pairing, Phone, PhoneAction, Problem, Shown, Status};
 
@@ -104,6 +105,20 @@ impl Winc {
             self.phone_action(PhoneAction::StopPairing);
         }
         self.publish_phone(false);
+        self.keep_awake();
+    }
+
+    /// 服务开着、有会话没做完时不让电脑休眠，都做完了就撤回。
+    fn keep_awake(&self) {
+        let hub = &mut *self.shared.agents.borrow_mut();
+        let needed = hub.phone.server.is_some()
+            && (self.windows.iter())
+                .map(|slot| &slot.app.agent.chat)
+                .chain(hub.parked())
+                .any(awake::needs);
+        if needed != hub.phone.awake.is_some() {
+            hub.phone.awake = needed.then(Awake::new);
+        }
     }
 
     /// 叫醒界面线程的办法；还没来取时不重复叫。
