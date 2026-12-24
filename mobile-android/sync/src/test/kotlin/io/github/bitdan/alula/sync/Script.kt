@@ -3,8 +3,12 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.connection.Cancellable
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.connection.PairResult
+import io.github.bitdan.alula.protocol.CardAnswer
+import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.Platform
+import io.github.bitdan.alula.protocol.QuestionAnswer
+import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.fields
 import io.github.bitdan.alula.protocol.flag
@@ -14,14 +18,21 @@ import io.github.bitdan.alula.protocol.text
 import io.github.bitdan.alula.protocol.textOrNull
 import io.github.bitdan.alula.protocol.toBase64Url
 import java.io.File
+import java.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 fun readBehavior(file: String): JsonElement = Json.parseToJsonElement(File(System.getProperty("alula.behavior"), "$file.json").readText())
+
+private fun JsonElement.numberOrNull(): Double? = (this as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+
+internal fun questionAnswer(value: JsonElement): QuestionAnswer =
+    QuestionAnswer(value.fields()["options"].list().map { it.count().toInt() }, value.fields()["text"].text())
 
 /** Plays one script of protocol/behavior, see the README there. */
 class Script(script: JsonElement) {
@@ -83,8 +94,7 @@ class Script(script: JsonElement) {
             "hello" -> greet(step["hello"].fields())
             "request" -> takeRequest(step)
             "answer" -> {
-                val outcome = JsonObject(mapOf("ok" to JsonPrimitive(true), "data" to step.getValue("data")))
-                world.connections.last().send(answerTo(names.getValue(step["answer"].text()), outcome))
+                world.connections.last().send(answerTo(names.getValue(step["answer"].text()), checkNotNull(outcomeIn(step))))
             }
             "no_requests" -> check(requests.isEmpty()) { "Still there: ${requests.map { it.op }}" }
             "different" -> check(step["different"].list().map { names.getValue(it.text()) }.let { it.toSet().size == it.size })
@@ -126,12 +136,55 @@ class Script(script: JsonElement) {
                 computer.sendMessage(session, text, if (step["when"].text() == "now") Delivery.Now else Delivery.Queue)
             }
             "retry_message" -> computer.retryMessage(names.getValue(step["message"].text()))
-            "discard_message" -> computer.discardMessage(names.getValue(step["message"].text()))
+            "discard_message" -> {
+                val index = step["index"]?.let { computer.state.value.outbox[it.count().toInt()].id }
+                computer.discardMessage(index ?: names.getValue(step["message"].text()))
+            }
             "stop_turn" -> computer.stopTurn(session, report)
             "next_queued" -> computer.sendNextQueued(session, report)
             "seen" -> computer.markSeen(session)
+            "answer_card" -> computer.answerCard(session, step["card"].text(), answerIn(step["answer"].fields()), report)
+            "mode" -> computer.setMode(session, step["mode"].text(), report)
+            "model" -> computer.setModel(session, step["model"].textOrNull(), step["effort"].textOrNull(), report)
+            "mute" -> computer.setMuted(session, step["muted"].flag(), report)
+            "model_options" -> computer.getModelOptions(session, reportAnswer(step) { options -> namesOf(options.models.map { it.id }) })
+            "start_options" -> computer.getStartOptions(reportAnswer(step) { options -> namesOf(options.projects.map { it.path }) })
+            "folders" -> computer.getFolders(step["path"].textOrNull(), reportAnswer(step) { all -> namesOf(all.folders.map { it.path }) })
+            "start" -> {
+                val chat = RemoteOperation.SessionStart(
+                    step["project"].text(), step["agent"].text(), step["text"].text(), step["model"].textOrNull(),
+                    worktree = step["worktree"].flag(),
+                )
+                computer.startSession(chat, reportAnswer(step, ::JsonPrimitive))
+            }
+            "carry" -> computer.carrySession(session, step["agent"].text(), reportAnswer(step, ::JsonPrimitive))
+            "quote" -> computer.addQuote(session, step["text"].text())
+            "remove_quote" -> computer.removeQuote(session, step["index"].count().toInt())
+            "add_images" -> {
+                val prepared = step["sizes"].list().map { PreparedImage(imageOf(it.count().toInt()), byteArrayOf(1)) }
+                results[step["result"].text()] = JsonPrimitive(computer.addImages(session, prepared))
+                val kept = computer.state.value.drafts[session]?.images.orEmpty()
+                step["ids"].list().forEachIndexed { index, name -> names[name.text()] = kept[index].id }
+            }
+            "remove_image" -> computer.removeImage(session, names.getValue(step["image"].text()))
+            "send_draft" -> computer.sendDraft(session, step["text"].text(), Delivery.Queue, step["for_images"].text())
             else -> error("Unknown action")
         }
+    }
+
+    private fun <T> reportAnswer(step: Map<String, JsonElement>, describe: (T) -> JsonElement): (Answer<T>) -> Unit = { answer ->
+        results[step["result"].text()] = when (answer) {
+            is Answer.Got -> describe(answer.value)
+            is Answer.Failed -> JsonPrimitive(describe(answer.result))
+        }
+    }
+
+    private fun namesOf(ids: List<String>) = JsonArray(ids.map(::JsonPrimitive))
+
+    private fun answerIn(answer: Map<String, JsonElement>): CardAnswer = when {
+        "skip" in answer -> CardAnswer.Skip
+        "answers" in answer -> CardAnswer.Answer(answer["answers"].list().map { questionAnswer(it) })
+        else -> CardAnswer.Decide(Decision.entries.first { it.wire == answer["decision"].text() }, answer["feedback"].textOrNull())
     }
 
     private fun greet(changes: Map<String, JsonElement>) {
@@ -145,12 +198,23 @@ class Script(script: JsonElement) {
         val request = next(step["request"].text())
         step["args"]?.let { compare("args", it, request.args ?: JsonNull) }
         step["id"].textOrNull()?.let { name -> check(names.getOrPut(name) { request.id } == request.id) { "Another id: ${request.id}" } }
-        val answer = when {
-            "data" in step -> JsonObject(mapOf("ok" to JsonPrimitive(true), "data" to step.getValue("data")))
-            "error" in step -> JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to step.getValue("error")))
-            else -> return
-        }
-        request.from.send(answerTo(request.id, answer))
+        if (request.op == "image.put") checkChunk(request.args.fields())
+        outcomeIn(step)?.let { request.from.send(answerTo(request.id, it)) }
+    }
+
+    private fun outcomeIn(step: Map<String, JsonElement>): JsonObject? = when {
+        "data" in step -> JsonObject(mapOf("ok" to JsonPrimitive(true), "data" to step.getValue("data")))
+        "error" in step -> JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to step.getValue("error")))
+        else -> null
+    }
+
+    private fun imageOf(size: Int) = ByteArray(size) { (it % 251).toByte() }
+
+    private fun checkChunk(args: Map<String, JsonElement>) {
+        val at = args["at"].count().toInt()
+        val size = args["size"].count().toInt()
+        val expected = imageOf(size).copyOfRange(at, minOf(at + 30 * 1024, size))
+        check(Base64.getDecoder().decode(args["data"].text()).contentEquals(expected)) { "Another piece of the picture" }
     }
 
     private fun next(op: String): Request {
@@ -187,6 +251,9 @@ class Script(script: JsonElement) {
             "present" -> JsonPrimitive(state.isPresent)
             "drafts" -> encodeDrafts(state.drafts)
             "outbox" -> encodeOutbox(state.outbox)
+            "limits" -> JsonPrimitive(state.imageLimits?.count)
+            "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress)) } ?: JsonNull
+            "answered" -> namesOf(state.answeredCards.sorted())
             "sessions" -> encodeComputer("", state).fields().getValue("sessions")
             "views" -> JsonObject(state.conversations.mapValues { JsonPrimitive(it.value.state.name.lowercase()) })
             "entries" -> JsonObject(
@@ -206,7 +273,8 @@ class Script(script: JsonElement) {
                 expected.zip(actual).forEachIndexed { index, (one, other) -> compare("$where[$index]", one, other) }
             else -> {
                 val known = names[expected.textOrNull()]?.let(::JsonPrimitive) ?: expected
-                check(known == actual) { "$where should be $known but is $actual" }
+                val isSameNumber = known.numberOrNull() != null && known.numberOrNull() == actual.numberOrNull()
+                check(known == actual || isSameNumber) { "$where should be $known but is $actual" }
             }
         }
     }

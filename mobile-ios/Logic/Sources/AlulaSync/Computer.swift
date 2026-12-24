@@ -1,5 +1,6 @@
 import AlulaConnection
 import AlulaProtocol
+import Foundation
 
 /// `key` stays the same when the computer restarts and gives the session a new id.
 public struct LocalSession: Equatable, Sendable, Identifiable {
@@ -34,9 +35,34 @@ public struct ComputerState: Equatable, Sendable {
     public var sessions: [LocalSession] = []
     /// By session key, like `drafts`.
     public var conversations: [String: ConversationView] = [:]
-    /// What was typed but not sent.
-    public var drafts: [String: String] = [:]
+    public var drafts: [String: Draft] = [:]
     public var outbox: [OutgoingMessage] = []
+    /// Nil when the computer is too old to take pictures.
+    public var imageLimits: ImageLimits?
+    public var upload: Upload?
+    /// Cards answered here that the computer has not taken away yet.
+    public var answeredCards: Set<String> = []
+}
+
+/// What was put together but not sent.
+public struct Draft: Equatable, Sendable {
+    public var text = ""
+    public var quotes: [String] = []
+    public var images: [LocalImage] = []
+
+    public init(text: String = "", quotes: [String] = [], images: [LocalImage] = []) {
+        self.text = text
+        self.quotes = quotes
+        self.images = images
+    }
+
+    public var isEmpty: Bool { text.isEmpty && quotes.isEmpty && images.isEmpty }
+}
+
+/// The message whose pictures are on their way, and how far they are, from 0 to 1.
+public struct Upload: Equatable, Sendable {
+    public var message: String
+    public var progress: Double
 }
 
 public enum ActionResult: Equatable, Sendable {
@@ -48,13 +74,29 @@ public enum ActionResult: Equatable, Sendable {
     case refused(ErrorCode)
 }
 
+/// What was asked for, or why it is not there.
+public enum Answer<Value: Sendable>: Sendable {
+    case got(Value)
+    case failed(ActionResult)
+}
+
+extension Answer: Equatable where Value: Equatable {}
+
 private struct PendingAction {
     let id: String
-    let sessionKey: String
+    /// Nil for what does not belong to a session.
+    let sessionKey: String?
     let operation: @Sendable (String) -> RemoteOperation
     let epoch: String
     let startedAt: Int64
-    let onResult: @LogicActor (ActionResult) -> Void
+    let onEnd: @LogicActor (ActionResult, JSONValue?) -> Void
+}
+
+private struct Awaited {
+    let id: String
+    let session: String
+    let timer: any Cancellable
+    let onListed: @LogicActor (String?) -> Void
 }
 
 private let cachedEntries = 50
@@ -62,6 +104,12 @@ private let saveDelay: Int64 = 1500
 
 /// Resending an old "stop" could stop a later answer, so an action is given up after this long.
 private let actionResentWithin: Int64 = 30000
+
+/// A new session may be listed a moment after the answer that names it.
+private let listedWithin: Int64 = 5000
+
+/// The computer keeps pictures for a while only. Sending them again must end some time.
+private let maxImageLosses = 3
 
 private let computerFile = "computer"
 private let outboxFile = "outbox"
@@ -80,6 +128,12 @@ public final class Computer {
     private var openSessions: [String] = []
     private var actions: [PendingAction] = []
     private var saveTimers: [String: any Cancellable] = [:]
+    private let images: ImageStore
+    /// How often the computer had lost the pictures of a message by the time it was sent.
+    private var lostImages: [String: Int] = [:]
+    private var awaited: [Awaited] = []
+    /// Cards whose answer is still on its way.
+    private var answering: Set<String> = []
     private var isDestroyed = false
     private var isShowing = false
 
@@ -99,6 +153,7 @@ public final class Computer {
         self.store = store
         self.tools = tools
         self.onRevoked = onRevoked
+        images = ImageStore(store)
         link = Link(options: options, tools: tools)
         state.name = name
         link.listen(self)
@@ -123,10 +178,13 @@ public final class Computer {
             epoch = saved.epoch
             state.name = saved.name
             state.access = saved.access
+            state.imageLimits = saved.imageLimits
             state.sessions = saved.sessions
         }
         state.outbox = decodeOutbox(store.readJson(outboxFile)).filter { $0.state != .delivered }
         state.drafts = decodeDrafts(store.readJson(draftsFile))
+        images.restore()
+        dropUnusedImages()
     }
 
     /// `channel` is a connection that pairing already opened.
@@ -146,6 +204,7 @@ public final class Computer {
         saveTimers.values.forEach { $0.cancel() }
         saveTimers = [:]
         actions.forEach { finishAction($0.id, .lost) }
+        awaited.forEach { stopWaiting($0.id, nil) }
         openSessions = []
         state.sessions = []
         state.conversations = [:]
@@ -220,15 +279,71 @@ public final class Computer {
     // MARK: Messages
 
     public func setDraft(_ key: String, _ text: String) {
-        if isDestroyed { return }
-        state.drafts[key] = text.isEmpty ? nil : text
-        saveSoon(draftsFile)
-        if text.isEmpty { dropEmptyGone() }
+        changeDraft(key) { $0.text = text }
     }
 
-    public func sendMessage(_ key: String, _ text: String, _ delivery: Delivery = .queue) {
+    public func addQuote(_ key: String, _ text: String) {
+        if !isBlank(text) { changeDraft(key) { $0.quotes.append(trimmed(text)) } }
+    }
+
+    public func removeQuote(_ key: String, _ index: Int) {
+        changeDraft(key) { if $0.quotes.indices.contains(index) { $0.quotes.remove(at: index) } }
+    }
+
+    /// Adds pictures to the draft, as many as one message may have. False when one could not be kept.
+    public func addImages(_ key: String, _ prepared: [PreparedImage]) -> Bool {
+        if isDestroyed { return false }
+        let limit = Int(state.imageLimits?.count ?? 0)
+        var isKept = true
+        for one in prepared {
+            if (state.drafts[key]?.images.count ?? 0) >= limit { break }
+            let image = LocalImage(id: tools.createId(), size: one.data.count, thumbnail: Data(one.thumbnail).base64EncodedString())
+            if images.add(image.id, one.data) { changeDraft(key) { $0.images.append(image) } } else { isKept = false }
+        }
+        // Unlike the text, nobody else remembers these.
+        saveNow(draftsFile)
+        dropUnusedImages()
+        return isKept
+    }
+
+    public func removeImage(_ key: String, _ id: String) {
+        changeDraft(key) { draft in draft.images.removeAll { $0.id == id } }
+        saveNow(draftsFile)
+        dropUnusedImages()
+    }
+
+    /// With its quotes and pictures.
+    public func deleteDraft(_ key: String) {
+        changeDraft(key) { $0 = Draft() }
+        saveNow(draftsFile)
+        dropUnusedImages()
+    }
+
+    /// Sends the draft with `text` as it is now. Every message needs words: `forImages` stands in when there are only pictures.
+    public func sendDraft(_ key: String, _ text: String, _ delivery: Delivery, forImages: String) {
+        let draft = state.drafts[key] ?? Draft()
+        let whole = composeMessage(draft.quotes, text)
+        if whole.isEmpty && draft.images.isEmpty { return }
+        // The message is saved before the draft is gone.
+        sendMessage(key, whole.isEmpty ? forImages : whole, delivery, images: draft.images)
+        changeDraft(key) { $0 = Draft() }
+        saveNow(draftsFile)
+    }
+
+    private func changeDraft(_ key: String, _ change: (inout Draft) -> Void) {
         if isDestroyed { return }
-        state.outbox.append(OutgoingMessage(id: tools.createId(), sessionKey: key, text: text, delivery: delivery, createdAt: tools.now()))
+        var draft = state.drafts[key] ?? Draft()
+        change(&draft)
+        state.drafts[key] = draft.isEmpty ? nil : draft
+        saveSoon(draftsFile)
+        if draft.isEmpty { dropEmptyGone() }
+    }
+
+    public func sendMessage(_ key: String, _ text: String, _ delivery: Delivery = .queue, images: [LocalImage] = []) {
+        if isDestroyed { return }
+        state.outbox.append(
+            OutgoingMessage(id: tools.createId(), sessionKey: key, text: text, delivery: delivery, createdAt: tools.now(), images: images)
+        )
         saveNow(outboxFile)
         flushOutbox()
     }
@@ -237,16 +352,17 @@ public final class Computer {
     public func retryMessage(_ id: String) {
         guard let message = state.outbox.first(where: { $0.id == id }), message.state == .failed || message.state == .unsure else { return }
         state.outbox.removeAll { $0.id == id }
-        sendMessage(message.sessionKey, message.text, message.delivery)
+        sendMessage(message.sessionKey, message.text, message.delivery, images: message.images)
     }
 
     public func discardMessage(_ id: String) {
         state.outbox.removeAll { $0.id == id }
         saveNow(outboxFile)
+        dropUnusedImages()
         dropEmptyGone()
     }
 
-    // MARK: Actions. Not kept while offline: a stop is meant for now, not for later.
+    // MARK: Actions. Not kept while offline: a stop or an approval is meant for now, not for later.
 
     public func stopTurn(_ key: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
         act(key, onResult) { .turnStop(session: $0) }
@@ -258,6 +374,105 @@ public final class Computer {
 
     public func markSeen(_ key: String) {
         act(key, { _ in }) { .sessionSeen(session: $0) }
+    }
+
+    public func setMuted(_ key: String, _ isMuted: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        act(key, onResult) { .sessionMute(session: $0, muted: isMuted) }
+    }
+
+    public func setMode(_ key: String, _ mode: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        act(key, onResult) { .modeSet(session: $0, mode: mode) }
+    }
+
+    /// What is nil stays as it is.
+    public func setModel(
+        _ key: String, model: String? = nil, effort: String? = nil, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }
+    ) {
+        act(key, onResult) { .modelSet(session: $0, model: model, effort: effort) }
+    }
+
+    /// Once for each card, however often it is called: until the computer says no, the first answer counts.
+    public func answerCard(
+        _ key: String, _ card: String, _ answer: CardAnswer, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }
+    ) {
+        if state.answeredCards.contains(card) { return }
+        answering.insert(card)
+        state.answeredCards.insert(card)
+        act(key, { [weak self] result in
+            guard let self else { return }
+            answering.remove(card)
+            // Someone answered it on the computer first. That is as good as done.
+            let isDone = result == .done || result == .refused(.alreadyHandled)
+            // Some agents keep a plan open when it is refused without a comment, so it stays answerable.
+            let mayStay = answer.isPlainRefusal && session(key)?.cards.contains { $0.id == card && $0.content.isPlan } == true
+            if !isDone || mayStay { state.answeredCards.remove(card) }
+            onResult(isDone ? .done : result)
+        }) { .answerCard(session: $0, card: card, answer: answer) }
+    }
+
+    /// `chat` comes from `NewChat.start`. The result is the key of the new session, listed and ready to be opened.
+    public func startSession(_ chat: RemoteOperation, onResult: @escaping @LogicActor (Answer<String>) -> Void) {
+        perform(nil, { _ in chat }) { [weak self] result, data in self?.started(result, data, onResult) }
+    }
+
+    /// Goes on with another agent, in a new session that has the history.
+    public func carrySession(_ key: String, _ agent: String, onResult: @escaping @LogicActor (Answer<String>) -> Void) {
+        perform(key, { .sessionCarry(session: $0, agent: agent) }) { [weak self] result, data in self?.started(result, data, onResult) }
+    }
+
+    private func started(_ result: ActionResult, _ data: JSONValue?, _ onResult: @escaping @LogicActor (Answer<String>) -> Void) {
+        if result != .done { return onResult(.failed(result)) }
+        let id = tools.createId()
+        let timer = tools.after(listedWithin) { [weak self] in self?.stopWaiting(id, nil) }
+        awaited.append(Awaited(id: id, session: decodeStarted(data), timer: timer) { key in
+            onResult(key.map { .got($0) } ?? .failed(.lost))
+        })
+        checkAwaited()
+    }
+
+    private func checkAwaited() {
+        for one in awaited {
+            if let local = state.sessions.first(where: { $0.session.id == one.session && !$0.isGone }) { stopWaiting(one.id, local.key) }
+        }
+    }
+
+    private func stopWaiting(_ id: String, _ key: String?) {
+        guard let index = awaited.firstIndex(where: { $0.id == id }) else { return }
+        let one = awaited.remove(at: index)
+        one.timer.cancel()
+        one.onListed(key)
+    }
+
+    // MARK: Questions. Asking again does no harm, so they are not repeated on the next connection.
+
+    public func getModelOptions(_ key: String, onResult: @escaping @LogicActor (Answer<ModelOptions>) -> Void) {
+        guard let session = session(key) else { return onResult(.failed(.refused(.notFound))) }
+        ask(.sessionOptions(session: session.id), onResult, decodeModelOptions)
+    }
+
+    public func getStartOptions(onResult: @escaping @LogicActor (Answer<StartOptions>) -> Void) {
+        ask(.startOptions, onResult, decodeStartOptions)
+    }
+
+    /// Without a path, the top: the home folder and the drives.
+    public func getFolders(_ path: String?, onResult: @escaping @LogicActor (Answer<Folders>) -> Void) {
+        ask(.folderList(path: path), onResult, decodeFolders)
+    }
+
+    private func ask<Value>(
+        _ operation: RemoteOperation,
+        _ onResult: @escaping @LogicActor (Answer<Value>) -> Void,
+        _ decode: @escaping @Sendable (JSONValue?) -> Value
+    ) {
+        guard isOnline else { return onResult(.failed(.offline)) }
+        link.request(operation) { reply in
+            switch reply {
+            case .success(let data): onResult(.got(decode(data)))
+            case .failure(let error): onResult(.failed(.refused(error.code)))
+            case .tooLong: onResult(.failed(.refused(.badRequest)))
+            case .lost: onResult(.failed(.lost))
+            }
+        }
     }
 
     // MARK: Internals
@@ -295,6 +510,9 @@ public final class Computer {
         if !hello.computer.name.isEmpty { next.name = hello.computer.name }
         next.access = hello.access
         next.isPresent = hello.present
+        next.imageLimits = hello.images
+        // An answer still on its way is sent again below. Until then the card must not be answered twice.
+        next.answeredCards = answering
         next.sessions = sessions + withUnsent(left)
         for key in next.conversations.keys {
             next.conversations[key]?.state = .cached
@@ -308,6 +526,7 @@ public final class Computer {
         saveNow(outboxFile)
         openSessions.forEach(requestOpen)
         resendActions()
+        checkAwaited()
         flushOutbox()
     }
 
@@ -333,6 +552,8 @@ public final class Computer {
         }
         sessions += incoming.map { LocalSession(key: newKey($0, epoch: epoch), session: $0) }
         state.sessions = sessions + withUnsent(left)
+        state.answeredCards.formIntersection(answering.union(sessions.flatMap { $0.session.cards.map(\.id) }))
+        checkAwaited()
         confirmQueued(sessions)
         forget(left)
         renumbered.filter(openSessions.contains).forEach(requestOpen)
@@ -429,12 +650,23 @@ public final class Computer {
         if !state.outbox.contains(where: { ids.contains($0.id) }) { return }
         state.outbox.removeAll { ids.contains($0.id) }
         saveNow(outboxFile)
+        dropUnusedImages()
+    }
+
+    private func dropUnusedImages() {
+        let unsent = state.outbox.filter { $0.state != .delivered }.flatMap(\.images)
+        images.keepOnly(Set((state.drafts.values.flatMap(\.images) + unsent).map(\.id)))
     }
 
     private func flushOutbox() {
-        while isOnline, let message = state.outbox.first(where: { $0.state == .waiting }) {
+        while isOnline, let message = nextToSend(state.outbox, uploading: state.upload?.message, epoch: epoch) {
             guard let session = session(message.sessionKey) else {
                 fail(message.id, .sessionGone)
+                continue
+            }
+            if needsUpload(message, epoch: epoch) {
+                state.upload = Upload(message: message.id, progress: 0)
+                upload(message, from: 0, to: epoch)
                 continue
             }
             // Saved as sent before it is sent: if the app dies in between, it must not go out twice.
@@ -446,16 +678,74 @@ public final class Computer {
         }
     }
 
+    /// The message stays `waiting` meanwhile: a lost connection or a closed app only means starting over.
+    private func upload(_ message: OutgoingMessage, from index: Int, to uploadedTo: String) {
+        guard index < message.images.count else {
+            // Now it needs no upload any more, and is next in line.
+            changeMessage(message.id) { $0.uploadedTo = uploadedTo }
+            return uploadEnded()
+        }
+        let image = message.images[index]
+        guard let data = images.read(image.id) else {
+            fail(message.id, .imageLost)
+            return uploadEnded()
+        }
+        let before = message.images[..<index].reduce(0) { $0 + $1.size }
+        let total = Double(message.images.reduce(0) { $0 + $1.size })
+        ImageUpload(
+            id: image.id,
+            data: data,
+            request: { [link] in link.request($0, onReply: $1) },
+            isCancelled: { [weak self] in self?.state.outbox.contains { $0.id == message.id } != true },
+            onProgress: { [weak self] in self?.state.upload = Upload(message: message.id, progress: Double(before + $0) / total) },
+            onEnd: { [weak self] end in
+                guard let self else { return }
+                switch end {
+                case .done: upload(message, from: index + 1, to: uploadedTo)
+                case .cancelled: uploadEnded()
+                // The next greeting starts it again.
+                case .interrupted: state.upload = nil
+                case .refused(let code):
+                    fail(message.id, code == .badRequest ? .imageRefused : .refused(code))
+                    uploadEnded()
+                }
+            }
+        ).start()
+    }
+
+    private func uploadEnded() {
+        state.upload = nil
+        flushOutbox()
+    }
+
     private func deliver(_ message: OutgoingMessage, _ session: String) {
-        link.request(.messageSend(session: session, text: message.text, delivery: message.delivery), id: message.id) { [weak self] reply in
+        let operation = RemoteOperation.messageSend(
+            session: session, text: message.text, delivery: message.delivery, images: message.images.map(\.id)
+        )
+        link.request(operation, id: message.id) { [weak self] reply in
             switch reply {
-            case .success: self?.changeMessage(message.id) { $0.state = .delivered }
-            case .failure(let error): self?.fail(message.id, .refused(error.code))
+            case .success:
+                self?.changeMessage(message.id) { $0.state = .delivered }
+                self?.dropUnusedImages()
+            case .failure(let error): self?.refused(message.id, error.code)
             case .tooLong: self?.fail(message.id, .tooLong)
             // It stays as sent, and the next greeting decides what to do with it.
             case .lost: break
             }
         }
+    }
+
+    private func refused(_ id: String, _ code: ErrorCode) {
+        let losses = lostImages[id] ?? 0
+        if code != .imageMissing || losses >= maxImageLosses { return fail(id, .refused(code)) }
+        lostImages[id] = losses + 1
+        // Not carried out, so the same id may be used again once the pictures are back.
+        changeMessage(id) {
+            $0.state = .waiting
+            $0.epoch = nil
+            $0.uploadedTo = nil
+        }
+        flushOutbox()
     }
 
     private func fail(_ id: String, _ failure: SendFailure) {
@@ -475,20 +765,30 @@ public final class Computer {
         _ onResult: @escaping @LogicActor (ActionResult) -> Void,
         _ operation: @escaping @Sendable (String) -> RemoteOperation
     ) {
-        guard isOnline else { return onResult(.offline) }
+        perform(key, operation) { result, _ in onResult(result) }
+    }
+
+    /// `operation` gets the id of the session, or nothing when `key` is nil.
+    private func perform(
+        _ key: String?,
+        _ operation: @escaping @Sendable (String) -> RemoteOperation,
+        _ onEnd: @escaping @LogicActor (ActionResult, JSONValue?) -> Void
+    ) {
+        guard isOnline else { return onEnd(.offline, nil) }
         let action = PendingAction(
-            id: tools.createId(), sessionKey: key, operation: operation, epoch: epoch, startedAt: tools.uptime(), onResult: onResult
+            id: tools.createId(), sessionKey: key, operation: operation, epoch: epoch, startedAt: tools.uptime(), onEnd: onEnd
         )
         actions.append(action)
         sendAction(action)
     }
 
     private func sendAction(_ action: PendingAction) {
-        guard let session = session(action.sessionKey) else { return finishAction(action.id, .refused(.notFound)) }
-        link.request(action.operation(session.id), id: action.id) { [weak self] reply in
+        let session = action.sessionKey.flatMap { session($0) }
+        if action.sessionKey != nil && session == nil { return finishAction(action.id, .refused(.notFound)) }
+        link.request(action.operation(session?.id ?? ""), id: action.id) { [weak self] reply in
             guard let self else { return }
             switch reply {
-            case .success: finishAction(action.id, .done)
+            case .success(let data): finishAction(action.id, .done, data)
             case .failure(let error): finishAction(action.id, .refused(error.code))
             case .tooLong: finishAction(action.id, .refused(.badRequest))
             case .lost: _ = tools.after(actionResentWithin) { [weak self] in self?.finishAction(action.id, .lost) }
@@ -503,9 +803,9 @@ public final class Computer {
         }
     }
 
-    private func finishAction(_ id: String, _ result: ActionResult) {
+    private func finishAction(_ id: String, _ result: ActionResult, _ data: JSONValue? = nil) {
         guard let index = actions.firstIndex(where: { $0.id == id }) else { return }
-        actions.remove(at: index).onResult(result)
+        actions.remove(at: index).onEnd(result, data)
     }
 
     // MARK: Saving
@@ -564,6 +864,16 @@ extension Computer: LinkEvents {
         case .response, .bye, .unknown:
             break
         }
+    }
+}
+
+private extension CardAnswer {
+    var isPlainRefusal: Bool { self == .decide(.deny, feedback: nil) }
+}
+
+private extension CardContent {
+    var isPlan: Bool {
+        if case .plan = self { true } else { false }
     }
 }
 

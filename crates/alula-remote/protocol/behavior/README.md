@@ -8,13 +8,16 @@
 | `connection.json` | 配对、选地址、心跳、重连、连接状态 | `BehaviorTest(s)` |
 | `messages.json` | 发消息不丢不重、草稿、停止和放行 | 同上 |
 | `sessions.json` | 会话列表、对话的增量和分页、本地缓存 | 同上 |
+| `actions.json` | 答复卡片、换选项、新建对话、换 Agent | 同上 |
+| `images.json` | 引用和图片：分块传、断线续传、什么时候删 | 同上 |
 | `setups.json` | 上面几个文件共用的开头 | 同上 |
+| `choices.json` | 提问的答法、引用的写法、能选哪些模式、新建时先选什么 | `ChoicesTest(s)` |
 | `lists.json` | 分组、搜索、行的顺序、时间和数字的写法 | `ListsTest(s)` |
 | `markdown.json` | Markdown 解析成什么 | `MarkdownTest(s)` |
 
 ## 一步一步的用例
 
-前三个文件里，每条用例有 `name`、`after`（先做 `setups.json` 里的哪一段，可以没有）和 `steps`。App 是真的，外面的世界是假的：
+`connection`、`messages`、`sessions`、`actions`、`images` 里，每条用例有 `name`、`after`（先做 `setups.json` 里的哪一段，可以没有）和 `steps`。App 是真的，外面的世界是假的：
 
 - 网络没有延迟。每一步以后，已经发出的都送到，两边都处理完。
 - 时间只在 `pass` 时前进。
@@ -31,7 +34,7 @@
 | `{"event": "…", "data": {}}` | 电脑发出事件 |
 | `{"hello": {}}` | 下一个请求必须是 `hello`，成功。写出的字段换掉平时的：`epoch` 是 `one`，权限是 `operate`，电脑叫 `PC`，没有会话 |
 | `{"request": op, "args": {}, "id": "$名字", "data": {}}` | 下一个请求必须是它，`args` 里写出的都要对上。`data` 是成功的答复，`error` 是出错的答复，都没有就不答复 |
-| `{"answer": "$名字", "data": {}}` | 现在才答复前面的请求 |
+| `{"answer": "$名字", "data": {}}` | 现在才答复前面的请求，`error` 是出错的答复 |
 | `{"no_requests": true}` | 没有还没处理的请求 |
 | `{"different": ["$甲", "$乙"]}` | 两个请求的编号不同 |
 | `{"ignore_pings": true}` | 从现在起不回答 `ping` |
@@ -42,7 +45,10 @@
 **`app` 能做的事**：`pair`（`addresses`）、`cancel_pairing`、`restart`（系统直接结束 App，用户再打开）、`foreground`、
 `background`（`kept`：系统允许留在后台）、`network`（`on`）、`retry`、`open`、`close`、`earlier`（往前翻）、`fetch`
 （取全文）、`draft`、`send`（`when`，`times` 是把文字重复几遍）、`retry_message`、`discard_message`、`stop_turn`、
-`next_queued`、`seen`。
+`next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
+`model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`quote`、`remove_quote`（`index`）、`add_images`
+（`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`send_draft`（`for_images`：只有图片时的文字）。
+`discard_message` 也可以用 `index` 说第几条。图片的第 n 个字节是 n 除以 251 的余数，`image.put` 的内容由测试核对。
 
 **`expect` 能看的**：对象里只比较写出的字段，列表要一样长。
 
@@ -51,8 +57,9 @@
 | `status` | `connecting` `online` `reconnecting` `no_network` `unreachable` `quit` `disabled` `replaced` `revoked` `update_app` `update_computer` |
 | `computers` `removed_by` | 配对过的电脑的名字；刚把这台设备撤销的那台 |
 | `name` `access` `present` `drafts` `outbox` `sessions` | 这台电脑的状态。`sessions` 里 `key` 是 App 自己的编号，`gone` 是已经不在电脑上 |
+| `limits` `upload` `answered` | 能带多少图片；正在传的消息和进度；已经答过、还没消失的卡片 |
 | `views` `entries` `more` | 各段对话：手里的是 `cached`、`opening`、`current` 还是 `missing`；各条的文字；前面还有没有 |
-| `results` | 有答复的操作的结果，按 `result` 里起的名字。配对的叫 `pair` |
+| `results` | 有答复的操作的结果，按 `result` 里起的名字。配对的叫 `pair`；问选项的是各项的 `id` 或 `path`；新建的是新会话的 `key` |
 | `pings` | 上次看过以后收到的 `ping` 的参数 |
 | `attempts` `connections` | 一共打开过几次网络连接；现在握过手的有几个 |
 | `files` | 这台电脑在手机上存了几个文件 |

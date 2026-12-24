@@ -7,13 +7,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To scan the pairing code that Alula shows on your computer."
+            "value" : "To scan the pairing code that Alula shows on your computer, and to take photos for a message."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用来扫描电脑上 Alula 显示的配对码。"
+            "value" : "用来扫描电脑上 Alula 显示的配对码，以及给消息拍照。"
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To confirm switching a session to full auto."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用来确认把会话切到全自动。"
           }
         }
       }

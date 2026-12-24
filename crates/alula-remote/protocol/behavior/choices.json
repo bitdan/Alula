@@ -1,0 +1,51 @@
+{
+  "options": [
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": false, "other": true}, {"options": [], "text": ""}, 0, {"options": [0], "text": ""}],
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": false, "other": true}, {"options": [0], "text": ""}, 1, {"options": [1], "text": ""}],
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": false, "other": true}, {"options": [0], "text": ""}, 0, {"options": [], "text": ""}],
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": false, "other": true}, {"options": [], "text": "自己写"}, 1, {"options": [1], "text": ""}],
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": true, "other": true}, {"options": [1], "text": "也要"}, 0, {"options": [0, 1], "text": "也要"}],
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": true, "other": true}, {"options": [0, 1], "text": ""}, 1, {"options": [0], "text": ""}]
+  ],
+  "written": [
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": false, "other": true}, {"options": [0], "text": ""}, "别的", {"options": [], "text": "别的"}],
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": false, "other": true}, {"options": [0], "text": ""}, " ", {"options": [0], "text": " "}],
+    [{"question": "?", "options": [{"label": "甲"}, {"label": "乙"}], "multi": true, "other": true}, {"options": [0], "text": ""}, "别的", {"options": [0], "text": "别的"}]
+  ],
+  "answered": [
+    [{"options": [], "text": ""}, false],
+    [{"options": [], "text": " \n"}, false],
+    [{"options": [0], "text": ""}, true],
+    [{"options": [], "text": "好"}, true]
+  ],
+  "messages": [
+    [[], "  你好 \n", "你好"],
+    [["甲\n\n乙"], "问", "> 甲\n> \n> 乙\n\n问"],
+    [["甲", "乙"], "", "> 甲\n\n> 乙"],
+    [[], "  ", ""]
+  ],
+  "allowed": [
+    ["read", false, false],
+    ["operate", false, true],
+    ["operate", true, false],
+    ["full_auto", true, true]
+  ],
+  "folders": [
+    ["F:\\project\\Winc\\", "Winc"],
+    ["/home/me", "me"],
+    ["/", "/"],
+    ["F:\\", "F:"]
+  ],
+  "start_options": {"projects": [{"path": "F:/a", "name": "a"}, {"path": "F:/b", "name": "b"}], "agent": "codex", "worktree": true, "agents": [{"id": "claude", "missing": false, "models": [{"id": "opus", "name": "Opus", "efforts": [{"id": "high", "name": "高"}]}, {"id": "haiku", "name": "Haiku", "efforts": []}], "model": "opus", "effort": "high", "modes": [{"id": "default", "name": "默认", "full_auto": false}, {"id": "full", "name": "全自动", "full_auto": true}], "mode": "full"}, {"id": "codex", "missing": false, "models": [], "modes": [], "mode": ""}, {"id": "antigravity", "missing": true, "models": [], "modes": [], "mode": ""}]},
+  "first": [
+    {"start": {}, "access": "operate", "choice": {"project": "F:/a", "agent": "codex", "model": null, "effort": null, "mode": null}},
+    {"start": {"folder": "b", "agent": "claude"}, "access": "operate", "choice": {"project": "F:/b", "agent": "claude", "model": "opus", "effort": "high", "mode": "default"}},
+    {"start": {"project": {"path": "F:/c", "name": "c"}, "agent": "claude"}, "access": "full_auto", "choice": {"project": "F:/c", "agent": "claude", "mode": "full"}},
+    {"start": {"folder": "没有", "agent": "antigravity"}, "access": "operate", "choice": {"project": "F:/a", "agent": "codex"}}
+  ],
+  "models": [
+    ["opus", "high"],
+    ["haiku", null],
+    ["没有", null]
+  ]
+}

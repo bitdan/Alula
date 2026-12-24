@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -49,6 +48,7 @@ import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.sync.LocalSession
+import io.github.bitdan.alula.sync.NewChatStart
 import io.github.bitdan.alula.sync.PairedComputer
 import io.github.bitdan.alula.sync.ProjectGroup
 import io.github.bitdan.alula.sync.groupSessions
@@ -72,6 +72,8 @@ fun SessionList(
     selectedKey: String?,
     showsStatus: Boolean,
     onSelect: (String) -> Unit,
+    /** Null when this device may only read. */
+    onNewChat: ((NewChatStart) -> Unit)?,
     onSettings: () -> Unit,
 ) {
     val sessions by selected.computer.state.watch { it.sessions }
@@ -87,7 +89,7 @@ fun SessionList(
     val waitingTitle = stringResource(R.string.waiting_for_you)
 
     Column {
-        Header(selected, isOnline, onSettings)
+        Header(selected, isOnline, onNewChat?.let { { it(NewChatStart()) } }, onSettings)
         if (showsStatus) StatusBanner(selected.computer)
         LazyColumn(Modifier.weight(1f), memory.scroll, PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             if (groups.waiting.isEmpty() && groups.projects.isEmpty() && (query.isNotEmpty() || isOnline)) {
@@ -105,16 +107,16 @@ fun SessionList(
                 val place = selected.id to group.key
                 // Like on the computer: the project in use is open, and searching looks into all of them.
                 val isOpen = query.isNotEmpty() || (memory.isOpen[place] ?: (index == 0))
-                item(key = "project/${group.key}") { ProjectHeader(group, isOpen) { memory.isOpen[place] = !isOpen } }
+                item(key = "project/${group.key}") { ProjectHeader(group, isOpen, onNewChat) { memory.isOpen[place] = !isOpen } }
                 rows(group.sessions.filter { isOpen || it.session.isActive || it.key == selectedKey }, now, selectedKey, isInProject = true, onSelect)
             }
         }
-        SearchBox(memory.query)
+        SearchBox(memory.query, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
     }
 }
 
 @Composable
-private fun Header(selected: PairedComputer, isOnline: Boolean, onSettings: () -> Unit) {
+private fun Header(selected: PairedComputer, isOnline: Boolean, onNewChat: (() -> Unit)?, onSettings: () -> Unit) {
     val name by selected.computer.state.watch { it.name }
     Row(Modifier.padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable(onClickLabel = stringResource(R.string.computers), role = Role.Button, onClick = onSettings)) {
@@ -124,6 +126,7 @@ private fun Header(selected: PairedComputer, isOnline: Boolean, onSettings: () -
                 Text(name.ifEmpty { selected.addresses.first() }, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (onNewChat != null) SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat), onClick = onNewChat)
         SymbolButton(R.drawable.ic_settings, stringResource(R.string.settings), onClick = onSettings)
     }
 }
@@ -142,15 +145,23 @@ private fun LazyListScope.rows(sessions: List<LocalSession>, now: Long, selected
 }
 
 @Composable
-private fun ProjectHeader(group: ProjectGroup, isOpen: Boolean, onToggle: () -> Unit) {
+private fun ProjectHeader(group: ProjectGroup, isOpen: Boolean, onNewChat: ((NewChatStart) -> Unit)?, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 6.dp).clickable(role = Role.Button, onClick = onToggle).heightIn(min = 48.dp).padding(horizontal = 6.dp),
         Arrangement.spacedBy(6.dp),
         Alignment.CenterVertically,
     ) {
         Icon(painterResource(if (isOpen) R.drawable.ic_unfolded else R.drawable.ic_folded), null, Modifier.size(18.dp), palette.muted)
-        Text(group.name, Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(group.sessions.size.toString(), color = palette.muted, fontSize = 13.sp)
+        Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Text(group.name, Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(group.sessions.size.toString(), color = palette.muted, fontSize = 13.sp)
+        }
+        if (onNewChat != null) {
+            SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat_in, group.name)) {
+                val latest = group.sessions.first().session
+                onNewChat(NewChatStart(latest.project, group.name, latest.agent))
+            }
+        }
     }
 }
 
@@ -195,18 +206,4 @@ private fun SessionRow(local: LocalSession, now: Long, isInProject: Boolean, isS
 fun placeOf(session: Session, isInProject: Boolean = false): String {
     val folder = session.folder.takeUnless { isInProject && it == (session.project?.name ?: it) }
     return listOfNotNull(agentName(session.agent), folder, session.branch).filter { it.isNotEmpty() }.joinToString(" · ")
-}
-
-@Composable
-private fun SearchBox(query: TextFieldState) {
-    val label = stringResource(R.string.search)
-    Row(
-        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().clip(CircleShape).background(palette.surface).heightIn(min = 48.dp).padding(start = 14.dp),
-        Arrangement.spacedBy(8.dp),
-        Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_search), null, Modifier.size(18.dp), palette.muted)
-        PlainField(query, label, Modifier.weight(1f).padding(vertical = 8.dp), label)
-        if (query.text.isNotEmpty()) SymbolButton(R.drawable.ic_close, stringResource(R.string.clear)) { query.clearText() }
-    }
 }

@@ -43,6 +43,11 @@ public struct ModelOptions: Equatable, Sendable {
 public struct Project: Equatable, Sendable {
     public var path: String
     public var name: String
+
+    public init(path: String, name: String) {
+        self.path = path
+        self.name = name
+    }
 }
 
 /// Folders in a folder. The top, with the home folder and the drives, has no `path`.

@@ -122,7 +122,7 @@ public fun decodeStarted(data: JsonElement?): String = data.fields()["session"].
 /** An access level this version does not know gets the least rights. */
 public fun decodeAccess(value: JsonElement?): Access = known<Access>(value) ?: Access.Read
 
-private fun decodeImageLimits(value: JsonElement?): ImageLimits? {
+public fun decodeImageLimits(value: JsonElement?): ImageLimits? {
     val limits = ImageLimits(value.fields()["count"].count(), value.fields()["bytes"].count())
     return limits.takeIf { it.count > 0 && it.bytes > 0 }
 }

@@ -141,7 +141,7 @@
     {"app": "draft", "session": "claude:1", "text": "写到一半"},
     {"pass": 1500},
     {"app": "restart"},
-    {"expect": {"drafts": {"claude:1": "写到一半"}}},
+    {"expect": {"drafts": {"claude:1": {"text": "写到一半"}}}},
     {"app": "draft", "session": "claude:1", "text": ""},
     {"pass": 1500},
     {"app": "restart"},
@@ -151,7 +151,7 @@
     {"app": "draft", "session": "claude:1", "text": "写到一半"},
     {"app": "background"},
     {"app": "restart"},
-    {"expect": {"drafts": {"claude:1": "写到一半"}}}
+    {"expect": {"drafts": {"claude:1": {"text": "写到一半"}}}}
   ]},
   {"name": "停止和放行下一条", "after": "open", "steps": [
     {"app": "stop_turn", "session": "claude:1", "result": "stop"},

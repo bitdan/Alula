@@ -25,6 +25,12 @@ public sealed interface SendFailure {
     public data object SessionGone : SendFailure
 
     public data object TooLong : SendFailure
+
+    /** The computer does not take one of the pictures. */
+    public data object ImageRefused : SendFailure
+
+    /** This device can no longer read one of the pictures. */
+    public data object ImageLost : SendFailure
 }
 
 public data class OutgoingMessage(
@@ -39,6 +45,9 @@ public data class OutgoingMessage(
     /** The computer's `epoch` when the message left this device. Null when it never did. */
     val epoch: String? = null,
     val failure: SendFailure? = null,
+    val images: List<LocalImage> = emptyList(),
+    /** The `epoch` of the computer that has all of [images]. It loses them when it restarts. */
+    val uploadedTo: String? = null,
 )
 
 /** The computer remembers results for at least this long. */
@@ -51,3 +60,21 @@ internal fun afterReconnect(messages: List<OutgoingMessage>, epoch: String, now:
     val canResend = message.epoch == epoch && now - message.createdAt < RESULT_KEPT
     message.copy(state = if (canResend) SendState.Waiting else SendState.Unsure)
 }
+
+/**
+ * The next message to send. Within a session the order is kept: nothing overtakes a message whose
+ * pictures are on their way, or wait for those of another one. Other sessions do not wait.
+ */
+internal fun nextToSend(messages: List<OutgoingMessage>, uploading: String?, epoch: String): OutgoingMessage? {
+    val blocked = HashSet<String>()
+    return messages.find { message ->
+        if (message.state != SendState.Waiting || message.sessionKey in blocked) return@find false
+        val isReady = message.id != uploading && (uploading == null || !needsUpload(message, epoch))
+        if (!isReady) blocked += message.sessionKey
+        isReady
+    }
+}
+
+/** Not when it left before: then the computer had its pictures, and may even have carried it out. */
+internal fun needsUpload(message: OutgoingMessage, epoch: String): Boolean =
+    message.images.isNotEmpty() && message.uploadedTo != epoch && message.epoch == null

@@ -3,6 +3,9 @@ import AlulaSync
 import SwiftUI
 
 struct ItemActions {
+    let queue: LogicQueue
+    let computer: Computer
+    let sessionKey: String
     let showAll: @MainActor (Entry) async -> Void
     let retry: @MainActor (String) -> Void
     let discard: @MainActor (String) -> Void
@@ -31,7 +34,7 @@ struct ItemView: View {
             let parts = [took.map { describeTook(($0 + 500) / 1000) }, tokens.map { describe($0) }]
             Text(parts.compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Color.appMuted)
         case .outgoing(let message): OutgoingView(message: message, isOnline: isOnline, actions: actions)
-        case .asked(let card): CardView(card: card)
+        case .asked(let card): CardView(queue: actions.queue, computer: actions.computer, sessionKey: actions.sessionKey, card: card)
         case .working(let since): WorkingView(since: since)
         case .preparing: Text("preparing_worktree").font(.footnote).foregroundStyle(Color.appMuted)
         }
@@ -86,7 +89,7 @@ private struct ToolView: View {
             if isOpen {
                 VStack(alignment: .leading, spacing: 4) {
                     if tool.format == .diff && !tool.detail.isEmpty {
-                        DiffView(lines: diff)
+                        DiffView(text: tool.detail)
                     } else {
                         let title = text(tool.format == .thinking ? "thinking" : "output")
                         CodeView(text: tool.detail.isEmpty ? text("no_output") : tool.detail, title: title, canCopy: !tool.detail.isEmpty)
@@ -100,11 +103,6 @@ private struct ToolView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.appBorder))
     }
 
-    private var diff: [String] {
-        let lines = tool.detail.components(separatedBy: "\n")
-        return lines.last == "" ? lines.dropLast() : lines
-    }
-
     private var stateColor: Color {
         switch tool.state {
         case .running: .appMuted
@@ -115,9 +113,14 @@ private struct ToolView: View {
 }
 
 /// Color is not the only sign: every line keeps its + or -.
-private struct DiffView: View {
-    let lines: [String]
+struct DiffView: View {
+    private let lines: [String]
     @State private var isWhole = false
+
+    init(text: String) {
+        let lines = text.components(separatedBy: "\n")
+        self.lines = lines.last == "" ? lines.dropLast() : lines
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -178,8 +181,9 @@ private struct OutgoingView: View {
     var body: some View {
         let needsUser = message.state == .failed || message.state == .unsure
         VStack(alignment: .trailing, spacing: 4) {
+            if !message.images.isEmpty { ImageStrip(images: message.images).frame(maxWidth: CGFloat(message.images.count) * 80) }
             Bubble(text: message.text)
-            Text(describe(message, isOnline: isOnline)).font(.caption).foregroundStyle(needsUser ? Color.appDanger : .appMuted)
+            Text(progress.map { text("sending_images", Int($0 * 100)) } ?? describe(message, isOnline: isOnline)).font(.caption).foregroundStyle(needsUser ? Color.appDanger : .appMuted)
             if needsUser {
                 HStack(spacing: 20) {
                     Button("resend") { actions.retry(message.id) }
@@ -187,43 +191,17 @@ private struct OutgoingView: View {
                 }
                 .font(.footnote.weight(.semibold))
                 .frame(minHeight: 32)
+            } else if message.state == .waiting && !message.images.isEmpty {
+                Button("cancel") { actions.discard(message.id) }.font(.footnote.weight(.semibold)).frame(minHeight: 32)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
-}
 
-/// Only says what is asked. Answering from here comes later, so nothing may look like a button.
-private struct CardView: View {
-    let card: Card
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title(of: card.content)).font(.subheadline.weight(.semibold))
-            switch card.content {
-            case .command(let command, _, _): code(command)
-            case .files(_, let files): code(files.map(\.path).joined(separator: "\n"))
-            case .permissions(let reason, _): plain(reason)
-            case .tool(let name, _): code(name)
-            case .delegation(let title, _, _, _, _): plain(title)
-            case .plan: EmptyView()
-            case .questions(let questions): plain(questions.map(\.question).joined(separator: "\n"))
-            case .computer(let text): plain(text)
-            }
-            Text("on_computer").font(.footnote).foregroundStyle(Color.appWarning)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appCard, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.appAccent))
-    }
-
-    @ViewBuilder private func plain(_ text: String) -> some View {
-        if !text.isEmpty { Text(text).font(.subheadline) }
-    }
-
-    private func code(_ text: String) -> some View {
-        Text(text).font(.footnote.monospaced()).lineLimit(6)
+    /// Of its pictures, while they are on their way.
+    private var progress: Double? {
+        let upload = actions.computer.observed.upload
+        return upload?.message == message.id ? upload?.progress : nil
     }
 }
 

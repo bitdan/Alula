@@ -19,6 +19,7 @@ struct SavedComputer {
     var epoch: String
     var name: String
     var access: Access
+    var imageLimits: ImageLimits?
     var sessions: [LocalSession]
 }
 
@@ -28,6 +29,7 @@ func encodeComputer(epoch: String, _ state: ComputerState) -> JSONValue {
         "epoch": .string(epoch),
         "name": .string(state.name),
         "access": .string(state.access.rawValue),
+        "images": state.imageLimits.map { record(["count": number($0.count), "bytes": number($0.bytes)]) },
         "sessions": .array(state.sessions.map {
             record(["key": .string($0.key), "gone": .bool($0.isGone), "session": encodeSession($0.session)])
         }),
@@ -41,7 +43,11 @@ func decodeComputer(_ value: JSONValue?) -> SavedComputer {
         return LocalSession(key: local["key"].text, session: decodeSession(local["session"]), isGone: local["gone"].flag)
     }
     return SavedComputer(
-        epoch: saved["epoch"].text, name: saved["name"].text, access: decodeAccess(saved["access"]), sessions: sessions
+        epoch: saved["epoch"].text,
+        name: saved["name"].text,
+        access: decodeAccess(saved["access"]),
+        imageLimits: decodeImageLimits(saved["images"]),
+        sessions: sessions
     )
 }
 
@@ -56,6 +62,8 @@ func encodeOutbox(_ messages: [OutgoingMessage]) -> JSONValue {
             "state": .string(message.state.rawValue),
             "epoch": text(message.epoch),
             "failure": text(message.failure.map(name(of:))),
+            "images": encodeImages(message.images),
+            "uploaded_to": text(message.uploadedTo),
         ])
     })
 }
@@ -71,7 +79,9 @@ func decodeOutbox(_ value: JSONValue?) -> [OutgoingMessage] {
             createdAt: saved["created"].count,
             state: SendState(rawValue: saved["state"].text) ?? .unsure,
             epoch: saved["epoch"].textOrNil,
-            failure: saved["failure"].textOrNil.map(failure(named:))
+            failure: saved["failure"].textOrNil.map(failure(named:)),
+            images: decodeImages(saved["images"]),
+            uploadedTo: saved["uploaded_to"].textOrNil
         )
     }
 }
@@ -81,6 +91,8 @@ func name(of failure: SendFailure) -> String {
     case .refused(let code): code.rawValue
     case .sessionGone: "session_gone"
     case .tooLong: "too_long"
+    case .imageRefused: "image_refused"
+    case .imageLost: "image_lost"
     }
 }
 
@@ -88,16 +100,39 @@ private func failure(named name: String) -> SendFailure {
     switch name {
     case "session_gone": .sessionGone
     case "too_long": .tooLong
+    case "image_refused": .imageRefused
+    case "image_lost": .imageLost
     default: .refused(ErrorCode(rawValue: name) ?? .failed)
     }
 }
 
-func encodeDrafts(_ drafts: [String: String]) -> JSONValue {
-    .object(drafts.mapValues(JSONValue.string))
+func encodeDrafts(_ drafts: [String: Draft]) -> JSONValue {
+    .object(drafts.mapValues { draft in
+        record([
+            "text": .string(draft.text),
+            "quotes": .array(draft.quotes.map(JSONValue.string)),
+            "images": encodeImages(draft.images),
+        ])
+    })
 }
 
-func decodeDrafts(_ value: JSONValue?) -> [String: String] {
-    value.fields.mapValues { JSONValue?($0).text }
+func decodeDrafts(_ value: JSONValue?) -> [String: Draft] {
+    value.fields.mapValues { item in
+        let saved = JSONValue?(item).fields
+        let quotes = saved["quotes"].list.map { JSONValue?($0).text }
+        return Draft(text: saved["text"].text, quotes: quotes, images: decodeImages(saved["images"]))
+    }
+}
+
+private func encodeImages(_ images: [LocalImage]) -> JSONValue {
+    .array(images.map { record(["id": .string($0.id), "size": number(Int64($0.size)), "thumbnail": .string($0.thumbnail)]) })
+}
+
+private func decodeImages(_ value: JSONValue?) -> [LocalImage] {
+    value.list.map { item in
+        let saved = JSONValue?(item).fields
+        return LocalImage(id: saved["id"].text, size: Int(saved["size"].count), thumbnail: saved["thumbnail"].text)
+    }
 }
 
 func encodeConversation(_ conversation: Conversation) -> JSONValue {

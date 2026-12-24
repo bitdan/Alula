@@ -41,7 +41,8 @@ struct SavingTests {
             OutgoingMessage(id: "id", sessionKey: "k", text: "文字", delivery: .now, createdAt: 1, state: .failed, epoch: "one", failure: $0)
         }
         #expect(decodeOutbox(encodeOutbox(messages)) == messages)
-        #expect(decodeDrafts(encodeDrafts(["k": "草稿"])) == ["k": "草稿"])
+        let drafts = ["k": Draft(text: "草稿", quotes: ["引用"], images: [LocalImage(id: "i", size: 3, thumbnail: "AQ==")])]
+        #expect(decodeDrafts(encodeDrafts(drafts)) == drafts)
     }
 
     @Test @LogicActor func treatsDamagedFilesAsNone() {

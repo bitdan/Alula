@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,7 +90,7 @@ private fun BlockView(block: Block, depth: Int) {
 @Composable
 private fun ItemView(mark: String, item: Item, depth: Int) {
     Row {
-        Text(mark, Modifier.alignByBaseline().widthIn(min = 20.dp).padding(end = 6.dp), color = palette.muted, style = MessageStyle)
+        DisableSelection { Text(mark, Modifier.alignByBaseline().widthIn(min = 20.dp).padding(end = 6.dp), color = palette.muted, style = MessageStyle) }
         Box(Modifier.weight(1f).alignByBaseline()) { MarkdownView(item.blocks, depth + 1) }
     }
 }
@@ -127,9 +128,11 @@ private fun styled(spans: List<Span>, colors: Palette): AnnotatedString = buildA
 fun CodeView(text: String, title: String, canCopy: Boolean = true) {
     val copy = rememberCopy()
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.code)) {
-        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), color = palette.muted, fontSize = 12.sp, maxLines = 1)
-            if (canCopy) SymbolButton(R.drawable.ic_copy, stringResource(R.string.copy)) { copy(text) }
+        DisableSelection {
+            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), color = palette.muted, fontSize = 12.sp, maxLines = 1)
+                if (canCopy) SymbolButton(R.drawable.ic_copy, stringResource(R.string.copy)) { copy(text) }
+            }
         }
         Text(
             text,

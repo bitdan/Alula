@@ -1,0 +1,170 @@
+[
+  {"name": "批准以后，同一张卡片不再答复第二次", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "deny"}, "result": "two"},
+    {"expect": {"answered": ["c1"]}},
+    {"request": "card.answer", "args": {"session": "s1", "card": "c1", "answer": {"decision": "allow"}}, "data": {}},
+    {"no_requests": true},
+    {"expect": {"results": {"one": "done"}, "answered": ["c1"]}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running", "cards": []}], "removed": []}},
+    {"expect": {"answered": [], "sessions": [{"session": {"state": "running"}}]}}
+  ]},
+  {"name": "另一边先答了，也算办好了", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},
+    {"request": "card.answer", "id": "$c"},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "running", "cards": []}], "removed": []}},
+    {"expect": {"answered": ["c1"]}},
+    {"answer": "$c", "error": {"code": "already_handled", "message": ""}},
+    {"expect": {"results": {"one": "done"}}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "idle", "cards": []}], "removed": []}},
+    {"expect": {"answered": []}}
+  ]},
+  {"name": "答复时断线，重连后用原来的编号再问一次，期间不能重答", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},
+    {"request": "card.answer", "id": "$c"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}]}},
+    {"request": "session.open"},
+    {"expect": {"answered": ["c1"]}},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "deny"}, "result": "two"},
+    {"request": "card.answer", "id": "$c", "args": {"answer": {"decision": "allow"}}, "data": {}},
+    {"no_requests": true},
+    {"expect": {"results": {"one": "done"}}}
+  ]},
+  {"name": "断线太久，答复作废，不会晚到", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},
+    {"request": "card.answer"},
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"pass": 30000},
+    {"expect": {"results": {"one": "lost"}, "answered": []}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"app": "retry"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}]}},
+    {"request": "session.open"},
+    {"no_requests": true},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "deny"}, "result": "two"},
+    {"request": "card.answer", "args": {"answer": {"decision": "deny"}}, "data": {}},
+    {"expect": {"results": {"two": "done"}}}
+  ]},
+  {"name": "电脑重启过，旧的答复不再发", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},
+    {"request": "card.answer"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s8", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "epoch": "two"}},
+    {"request": "session.open"},
+    {"expect": {"results": {"one": "lost"}, "answered": []}},
+    {"no_requests": true}
+  ]},
+  {"name": "没连上时不能答复，也不留到以后", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},
+    {"expect": {"results": {"one": "offline"}, "answered": []}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"app": "retry"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}]}},
+    {"request": "session.open"},
+    {"no_requests": true}
+  ]},
+  {"name": "电脑没收下答复，可以重新答", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},
+    {"request": "card.answer", "error": {"code": "forbidden", "message": ""}},
+    {"expect": {"results": {"one": "forbidden"}, "answered": []}}
+  ]},
+  {"name": "退回计划没写意见，计划可能还等着", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c2", "kind": "plan", "text": "先改接口", "decisions": ["allow", "deny"]}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c2", "answer": {"decision": "deny"}, "result": "one"},
+    {"request": "card.answer", "data": {}},
+    {"expect": {"results": {"one": "done"}, "answered": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "c2", "answer": {"decision": "deny", "feedback": "先写测试"}, "result": "two"},
+    {"request": "card.answer", "args": {"answer": {"decision": "deny", "feedback": "先写测试"}}, "data": {}},
+    {"expect": {"results": {"two": "done"}, "answered": ["c2"]}}
+  ]},
+  {"name": "回答和跳过提问", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "q1", "kind": "questions", "questions": []}, {"id": "q2", "kind": "questions", "questions": []}]}], "removed": []}},
+    {"app": "answer_card", "session": "claude:1", "card": "q1", "answer": {"answers": [{"options": [0, 2], "text": ""}, {"options": [], "text": "都行"}]}},
+    {"request": "card.answer", "args": {"card": "q1", "answer": {"answers": [{"options": [0, 2], "text": ""}, {"options": [], "text": "都行"}]}}, "data": {}},
+    {"app": "answer_card", "session": "claude:1", "card": "q2", "answer": {"skip": true}},
+    {"request": "card.answer", "args": {"card": "q2", "answer": {"skip": true}}, "data": {}},
+    {"no_requests": true}
+  ]},
+  {"name": "换权限模式、模型和静音", "after": "open", "steps": [
+    {"app": "mode", "session": "claude:1", "mode": "plan", "result": "mode"},
+    {"request": "mode.set", "args": {"session": "s1", "mode": "plan"}, "data": {"mode": "plan"}},
+    {"app": "mode", "session": "claude:1", "mode": "bypassPermissions", "result": "full"},
+    {"request": "mode.set", "error": {"code": "forbidden", "message": ""}},
+    {"app": "model", "session": "claude:1", "model": "opus", "result": "model"},
+    {"request": "model.set", "args": {"model": "opus"}, "data": {}},
+    {"app": "model", "session": "claude:1", "effort": "high", "result": "effort"},
+    {"request": "model.set", "args": {"effort": "high"}, "data": {}},
+    {"app": "mute", "session": "claude:1", "muted": true, "result": "mute"},
+    {"request": "session.mute", "args": {"muted": true}, "data": {}},
+    {"expect": {"results": {"mode": "done", "full": "forbidden", "model": "done", "effort": "done", "mute": "done"}}}
+  ]},
+  {"name": "问有哪些选项", "after": "open", "steps": [
+    {"app": "model_options", "session": "claude:1", "result": "models"},
+    {"request": "session.options", "args": {"session": "s1"}, "data": {"models": [{"id": "opus", "name": "Opus", "detail": "", "efforts": []}], "model": "opus"}},
+    {"app": "start_options", "result": "start"},
+    {"request": "start.options", "data": {"projects": [{"path": "F:/project/Winc", "name": "Winc"}], "agents": [], "agent": "claude"}},
+    {"app": "folders", "result": "top"},
+    {"request": "folder.list", "data": {"folders": [{"path": "F:/", "name": "F:"}], "more": false}},
+    {"app": "folders", "path": "F:/", "result": "gone"},
+    {"request": "folder.list", "args": {"path": "F:/"}, "error": {"code": "not_found", "message": ""}},
+    {"app": "start_options", "result": "broken"},
+    {"request": "start.options"},
+    {"cut": true},
+    {"expect": {"results": {"models": ["opus"], "start": ["F:/project/Winc"], "top": ["F:/"], "gone": "not_found", "broken": "lost"}}}
+  ]},
+  {"name": "新建对话，会话先到、答复后到", "after": "online", "steps": [
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "model": "gpt", "worktree": true, "result": "new"},
+    {"request": "session.start", "id": "$n", "args": {"project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "model": "gpt", "worktree": true}},
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "record": "codex:9", "title": "看看日志", "agent": "codex", "folder": "Winc"}], "removed": []}},
+    {"expect": {"results": {}}},
+    {"answer": "$n", "data": {"session": "s2"}},
+    {"expect": {"results": {"new": "codex:9"}}}
+  ]},
+  {"name": "新建对话，答复先到，等它列出来", "after": "online", "steps": [
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "result": "new"},
+    {"request": "session.start", "data": {"session": "s2"}},
+    {"pass": 4000},
+    {"expect": {"results": {"new": null}}},
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "title": "看看日志", "agent": "codex", "folder": "Winc"}], "removed": []}},
+    {"expect": {"results": {"new": "one/s2"}}}
+  ]},
+  {"name": "新建对话，一直没列出来", "after": "online", "steps": [
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "result": "new"},
+    {"request": "session.start", "data": {"session": "s2"}},
+    {"pass": 5000},
+    {"expect": {"results": {"new": "lost"}}}
+  ]},
+  {"name": "新建时答复丢了，只新建一次", "after": "online", "steps": [
+    {"pass": 6000},
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "result": "new"},
+    {"request": "session.start", "id": "$n"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}, {"id": "s2", "record": "codex:9", "title": "看看日志", "agent": "codex", "folder": "Winc"}]}},
+    {"request": "session.start", "id": "$n", "data": {"session": "s2"}},
+    {"no_requests": true},
+    {"expect": {"results": {"new": "codex:9"}}}
+  ]},
+  {"name": "新建不了时说原因", "after": "online", "steps": [
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "worktree": true, "result": "new"},
+    {"request": "session.start", "error": {"code": "needs_computer", "message": ""}},
+    {"expect": {"results": {"new": "needs_computer"}}}
+  ]},
+  {"name": "带着历史换到另一家", "after": "open", "steps": [
+    {"app": "carry", "session": "claude:1", "agent": "codex", "result": "new"},
+    {"request": "session.carry", "args": {"session": "s1", "agent": "codex"}, "id": "$n"},
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "record": "codex:9", "title": "修登录超时", "agent": "codex", "folder": "Winc"}], "removed": []}},
+    {"answer": "$n", "data": {"session": "s2"}},
+    {"expect": {"results": {"new": "codex:9"}}}
+  ]}
+]
