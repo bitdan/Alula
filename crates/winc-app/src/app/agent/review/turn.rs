@@ -7,9 +7,10 @@
 //! Agent 写过的行跟着文字走：记下它最近一次写完的内容和其中写过的行，文字再变时逐行对过去，用户
 //! 后来改过的行对不上，就不再算 Agent 的。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use winc_core::Lines;
 use winc_core::diff::{LineHunk, line_hunks};
@@ -20,6 +21,8 @@ use winc_i18n::t;
 use crate::app::agent::chat::Session;
 use crate::app::git::combined::{TurnSection, TurnSource};
 use crate::app::{App, Focus};
+
+pub(in crate::app::agent) mod commands;
 
 /// 超过这么多字节的文件不标行（取自调参）：每次编辑都要重新比较一遍。
 const MARK_LIMIT: usize = 2 * 1024 * 1024;
@@ -51,6 +54,10 @@ struct TurnFile {
     lines: Vec<usize>,
     /// `text` 里 Agent 删掉过几行的地方：在第几行之前，升序。
     cuts: Vec<usize>,
+    /// 是不是比较目录得来的，见 [`commands`]。
+    guess: commands::Guess,
+    /// 改名前的路径。
+    from: Option<PathBuf>,
 }
 
 /// 改动记给哪一轮的哪个文件。
@@ -174,6 +181,8 @@ impl Session {
                     text: None,
                     lines: Vec::new(),
                     cuts: Vec::new(),
+                    guess: Default::default(),
+                    from: None,
                 });
                 let Some(last) = turn.files.last_mut() else {
                     return;
@@ -202,6 +211,8 @@ pub(super) struct TurnMarks {
     docs: HashMap<DocumentId, Marks>,
     /// 各文件作为文档路径的写法：换算要访问磁盘，每个文件只算一次。
     paths: HashMap<PathBuf, PathBuf>,
+    /// 标出的行可能是命令改的那些文档。
+    guessed: HashSet<DocumentId>,
 }
 
 impl App {
@@ -239,6 +250,9 @@ impl App {
                     let kept = old.docs.remove(&doc.id).filter(|(was, _)| *was == key);
                     let entry = kept.unwrap_or_else(|| (key, file.marks(&rope.to_string())));
                     marks.docs.insert(doc.id, entry);
+                    if file.guess != Default::default() {
+                        marks.guessed.insert(doc.id);
+                    }
                 }
                 marks.paths.insert(file.path.clone(), path);
             }
@@ -317,6 +331,7 @@ impl App {
 
     /// 「查看本轮改动」：各文件在这一轮开始时和现在的内容，依次排在合并差异标签里。
     pub(in crate::app) fn open_agent_turn(&mut self) {
+        self.note_turn_files();
         let Some((source, sections)) = self.turn_sections() else {
             self.flash(t!("agent-turn-none"));
             return;
@@ -333,8 +348,19 @@ impl App {
         if now.is_some_and(|(id, revision)| id == shown.session && revision != shown.revision)
             && let Some((source, sections)) = self.turn_sections()
         {
+            self.note_turn_files();
             self.update_turn_changes(source, sections);
         }
+    }
+
+    /// 记下各段段头上的说明。
+    fn note_turn_files(&mut self) {
+        let notes = self.with_main_session(|chat| {
+            (chat.turn.files.iter())
+                .filter_map(|f| Some((self.editor.document_path(&f.path), f.note()?)))
+                .collect()
+        });
+        self.agent.review.turn_notes = notes.unwrap_or_default();
     }
 
     /// 本轮改过的各文件的差异；这段会话还没改过文件时为 `None`。
@@ -396,6 +422,8 @@ mod tests {
             text: None,
             lines: Vec::new(),
             cuts: Vec::new(),
+            guess: Default::default(),
+            from: None,
         }
     }
 

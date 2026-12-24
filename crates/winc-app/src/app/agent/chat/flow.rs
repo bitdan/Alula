@@ -225,6 +225,7 @@ impl Session {
         self.cancel_carry(t!("agent-chat-carry-stale-session"));
         self.links = Default::default();
         self.flow = Flow::default();
+        self.commands_watch.reset();
         self.reset_faults();
         self.reset_session_options();
         self.changes.clear();
@@ -274,6 +275,7 @@ impl Session {
 
     pub(super) fn finish_turn(&mut self, status: &str) {
         self.flow.in_turn = false;
+        self.commands_watch.end();
         self.flow.asking = None;
         self.record_took();
         if status != "completed" {
@@ -352,6 +354,7 @@ impl Session {
         self.fault_asked(&submission);
         self.begin_worker();
         self.flow.begin_turn();
+        self.watch_turn();
         self.flow.asking = None;
         let report = super::lead::report::body(&submission.input).map(str::to_owned);
         if let Some(text) = &report {

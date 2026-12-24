@@ -2406,8 +2406,20 @@ fn draw_changes(
         let counts = format!("+{} −{}", change.added, change.deleted);
         let w = frame.measure(small, &counts);
         frame.text(small, (right - w - 4.0, base), &counts, p.text_muted, card);
+        right -= w + 12.0;
+        // 可能是命令改的：写在行数前面；放不下时文件名前加一个问号。
+        let guessed = change.doubt != Default::default();
+        let guess = t!("agent-turn-guess");
+        let guess_w = frame.measure(small, guess);
+        let roomy = right - guess_w - (row.x + 20.0) >= 110.0;
+        if guessed && roomy {
+            frame.text(small, (right - guess_w, base), guess, p.warning, card);
+            right -= guess_w + 8.0;
+        } else if guessed {
+            frame.text(small, (row.x + 8.0, base), "?", p.warning, card);
+        }
         let name = app.agent.chat.display_path(&change.path);
-        let room = (right - w - 12.0 - (row.x + 20.0)).max(0.0);
+        let room = (right - (row.x + 20.0)).max(0.0);
         let name = ellipsize(frame, small, &name, room);
         let ink = if change.created { p.git_added } else { p.text };
         frame.text(small, (row.x + 20.0, base), &name, ink, card);

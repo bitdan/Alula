@@ -121,6 +121,9 @@ pub(crate) struct Session {
     pub changes: Vec<tools::SessionChange>,
     /// 最近一次改过文件的那一轮里的改动。
     pub turn: crate::app::agent::review::turn::Turn,
+    /// 找这一轮里命令改的文件。
+    pub(in crate::app::agent) commands_watch:
+        crate::app::agent::review::turn::commands::CommandWatch,
     /// Agent 现在的计划。
     pub plan: Vec<PlanStep>,
     /// 这次会话的子代理。
@@ -178,6 +181,7 @@ impl Default for Session {
             commands: None,
             changes: Vec::new(),
             turn: Default::default(),
+            commands_watch: Default::default(),
             plan: Vec::new(),
             agents: Vec::new(),
             next_revision: 0,
@@ -341,6 +345,7 @@ impl Session {
         self.links.reminded = false;
         self.finish_commands();
         self.flow.stop();
+        self.commands_watch.end();
         for agent in &mut self.agents {
             agent.done.get_or_insert(false);
         }
@@ -361,6 +366,7 @@ impl Session {
     pub(in crate::app::agent) fn apply(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = Vec::new();
         let fault = self.note_fault(&event);
+        self.commands_watch.saw(&event);
         self.worker_event(&event);
         self.touched = Some(Instant::now());
         match &event {
@@ -483,7 +489,10 @@ impl Session {
             Event::Mode(mode) => self.agent_mode = Some(mode),
             Event::ConfiguredAccess(access) => self.configured = Some(access),
             Event::Effort(effort) => self.agent_effort = Some(effort),
-            Event::TurnStarted => self.flow.begin_turn(),
+            Event::TurnStarted => {
+                self.flow.begin_turn();
+                self.watch_turn();
+            }
             Event::Text(text) => self.append_answer(&text),
             Event::Thinking(text) => self.think(&text),
             Event::ThinkingDone => self.thought(),

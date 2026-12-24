@@ -717,6 +717,10 @@ impl App {
         if !self.agent.chat.flow.waiting.is_empty() {
             self.flush_agent_queue();
         }
+        if self.agent.chat.take_command_edits() {
+            self.agent.view.refs.forget_missing();
+            self.agent.view.confirm_discard = false;
+        }
         self.refresh_agent_turn();
         if let Some(news) = self.agent.chat.news_since(before) {
             self.tell_agent_news(self.agent.chat.id, news);

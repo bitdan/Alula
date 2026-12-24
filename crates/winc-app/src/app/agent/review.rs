@@ -82,6 +82,8 @@ pub(crate) struct Review {
     next_comment: u64,
     /// 各文档里本轮 Agent 改过的行，见 [`turn`]。
     turn_marks: turn::TurnMarks,
+    /// 本轮改动的差异里各文件段头上的说明，见 [`turn::commands`]。
+    turn_notes: std::collections::HashMap<PathBuf, String>,
     /// 上一帧画出的浮在差异上的卡片，和上面能点的地方。
     pub cards: Vec<Rect>,
     pub hits: Vec<(Rect, ReviewHit)>,

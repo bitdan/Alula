@@ -100,7 +100,18 @@ impl Screen<'_> {
             } else {
                 Rect::new(x, row.y, 3.0, self.lh * row.breaks.rows() as f32)
             };
-            frame.rect_clipped(bar, 0.0, self.app.palette.ansi[5], self.gutter);
+            let ink = self.app.palette.ansi[5];
+            if range.is_empty() || !self.app.agent_marks_guessed(self.doc.id) {
+                frame.rect_clipped(bar, 0.0, ink, self.gutter);
+                continue;
+            }
+            // 可能是命令改的：画成虚线，和确定的分得开。
+            let mut y = bar.y;
+            while y < bar.bottom() {
+                let dash = Rect::new(bar.x, y, bar.w, 3.0).intersect(bar);
+                frame.rect_clipped(dash, 0.0, ink, self.gutter);
+                y += 6.0;
+            }
         }
     }
 

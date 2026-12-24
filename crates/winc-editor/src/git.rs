@@ -40,6 +40,7 @@ pub use remote::{
 pub use snapshot::{Integration, PreparedIntegration, SnapshotBranch, SnapshotCleanup};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, SyncSettings, Synced, TransferPreview};
 pub use web::{Forge, WebRepo};
+mod dirty;
 mod discover;
 pub use discover::{
     are_repositories, find_repositories, find_root, is_repository, nested_repositories,
