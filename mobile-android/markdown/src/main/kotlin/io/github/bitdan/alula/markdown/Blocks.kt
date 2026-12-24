@@ -139,7 +139,7 @@ private fun endOfItem(lines: List<String>, start: Int, marker: Marker): Int {
             val next = (end until lines.size).find { !lines[it].isBlank() } ?: return end
             if (indentOf(lines[next]) < marker.contentIndent) return if (markerOf(lines[next]) != null) next else end
             end = next
-        } else if (indentOf(lines[end]) < marker.contentIndent && !isLazy(lines, end)) {
+        } else if (indentOf(lines[end]) < marker.contentIndent && (markerOf(lines[end]) != null || !isLazy(lines, end))) {
             return end
         }
         end += 1

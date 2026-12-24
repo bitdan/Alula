@@ -150,7 +150,7 @@ private func endOfItem(_ lines: [Text], _ start: Int, _ marker: Marker) -> Int {
                 return listMarker(of: lines[next]) != nil ? next : end
             }
             end = next
-        } else if indentation(of: lines[end]) < marker.contentIndent && !isLazy(lines, end) {
+        } else if indentation(of: lines[end]) < marker.contentIndent && (listMarker(of: lines[end]) != nil || !isLazy(lines, end)) {
             return end
         }
         end += 1
