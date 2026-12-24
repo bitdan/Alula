@@ -12,7 +12,8 @@ use winc_i18n::t;
 use super::Session;
 use super::flow::Submission;
 use super::saved::now;
-use crate::app::App;
+
+mod ui;
 
 /// 重置以后再等这么多秒。
 const MARGIN: u64 = 30;
@@ -73,14 +74,6 @@ impl Session {
             self.send_waiting();
         }
         Some(None)
-    }
-}
-
-impl App {
-    /// 点了「重置后自动继续」。
-    pub(super) fn toggle_agent_auto_resume(&mut self) {
-        self.agent.chat.toggle_auto_resume();
-        self.request_redraw();
     }
 }
 

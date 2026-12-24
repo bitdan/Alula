@@ -15,7 +15,8 @@ use winc_i18n::t;
 
 use super::chat::{Session, clean_name, saved};
 use super::hub::AgentHub;
-use crate::app::App;
+
+mod ui;
 
 /// 要同步的一项改动。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,14 +94,6 @@ impl Session {
         let id = self.record_id()?.to_owned();
         self.name_unsent = false;
         Some((id, title))
-    }
-}
-
-impl App {
-    /// 用户归档（`on`）或取消归档了 `backend` 的会话 `id`。
-    pub(super) fn sync_archive(&mut self, backend: Backend, id: &str, on: bool) {
-        let mut hub = self.link.shared.agents.borrow_mut();
-        hub.sync(backend, id, Change::Archive(on));
     }
 }
 

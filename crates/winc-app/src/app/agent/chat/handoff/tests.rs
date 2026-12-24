@@ -5,6 +5,7 @@
 )]
 
 use super::*;
+use crate::app::App;
 use crate::app::agent::chat::saved;
 use crate::app::agent::hub::tests::opened;
 use crate::winc::Winc;
