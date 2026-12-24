@@ -138,6 +138,8 @@ export class FakeComputer {
   /** Cannot store who switched to full auto. */
   failsFullAuto = false;
   onMessage: (session: FakeSession, text: string) => void = () => undefined;
+  /** Finishes the worktree that was asked for last, instead of after a while. */
+  finishWorktree: () => void = () => undefined;
   onAnswer: (session: FakeSession, card: FakeCard, answer: Record<string, unknown>) => void = () => undefined;
   private counter = 0;
 
@@ -383,7 +385,7 @@ export class FakeComputer {
     }
     if (request.op === 'start.options' || request.op === 'session.start') {
       if (device.access === 'read') return refuse('forbidden');
-      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude' });
+      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true });
     }
     if (request.op === 'folder.list') {
       if (device.access === 'read') return refuse('forbidden');
@@ -494,6 +496,7 @@ export class FakeComputer {
     const mode = MODES.find((candidate) => candidate.id === (args.mode ?? 'default'));
     if (!mode || !AGENTS.some((agent) => agent.id === args.agent)) return refuse('bad_request');
     if (mode.full_auto && device.access !== 'full_auto') return refuse('forbidden');
+    if (args.worktree === true && project.name === 'unused') return refuse('not_possible');
     const effort = EFFORTS.find((candidate) => candidate.id === args.effort)?.name ?? '';
     const id = this.nextId('s');
     const session = this.addSession({
@@ -507,7 +510,18 @@ export class FakeComputer {
       model: String(args.model ?? 'Opus'),
       effort,
     });
-    this.startTurn(session, String(args.text), sent);
+    const text = String(args.text);
+    if (args.worktree === true) {
+      this.setSession(session, { state: 'preparing', branch: 'agent/task', queue: [{ text, sent }] });
+      this.finishWorktree = () => {
+        if (session.state !== 'preparing') return;
+        this.setSession(session, { queue: [] });
+        this.startTurn(session, text, sent);
+      };
+      setTimeout(this.finishWorktree, 3000);
+    } else {
+      this.startTurn(session, text, sent);
+    }
     return done({ session: session.id });
   }
 

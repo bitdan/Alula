@@ -18,10 +18,10 @@ export type Folders = { path: string | null; parent: string | null; folders: rea
 
 export type AgentOptions = ModelOptions & { id: string; isMissing: boolean; modes: readonly PermissionMode[]; mode: string };
 
-export type StartOptions = { projects: readonly Project[]; agents: readonly AgentOptions[]; agent: string };
+export type StartOptions = { projects: readonly Project[]; agents: readonly AgentOptions[]; agent: string; canUseWorktree: boolean };
 
 /** What is left out is as usual on the computer. */
-export type NewChat = { project: string; agent: string; text: string; model?: string; effort?: string; mode?: string };
+export type NewChat = { project: string; agent: string; text: string; model?: string; effort?: string; mode?: string; worktree?: true };
 
 export type QueuedMessage = { text: string; sent: string | null; cut: number | null };
 

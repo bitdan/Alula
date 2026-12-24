@@ -23,4 +23,10 @@ export function WorkingRow({ since }: { since: number | null }) {
   );
 }
 
+/** Says that the computer is still making the worktree. */
+export function PreparingRow() {
+  const theme = useTheme();
+  return <Text style={[styles.text, { color: theme.muted }]}>{useStrings().preparingWorktree}</Text>;
+}
+
 const styles = StyleSheet.create({ text: { fontSize: 13, lineHeight: 20 } });

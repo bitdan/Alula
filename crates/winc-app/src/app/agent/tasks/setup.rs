@@ -203,7 +203,11 @@ impl Session {
                 self.end_worker(&format!(
                     "worktree preparation failed: {reason}. You can use here."
                 ));
-                self.push(EntryKind::Error, t!("agent-task-failed", error = error));
+                let message = match self.keep_unsent() {
+                    true => t!("agent-task-failed-phone", error = error),
+                    false => t!("agent-task-failed", error = error),
+                };
+                self.push(EntryKind::Error, message);
                 self.flow.drop_waiting();
                 self.task = None;
                 self.saved_title = None;

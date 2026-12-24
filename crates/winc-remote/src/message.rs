@@ -382,6 +382,11 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             effort: maybe("effort")?,
             mode: maybe("mode")?,
             text: words()?,
+            // 写错了不能当成没有：那样会直接在项目里开始。
+            worktree: match args.get("worktree") {
+                None | Some(Json::Null) => false,
+                Some(flag) => flag.as_bool().ok_or_else(|| bad("wrong worktree"))?,
+            },
         }),
         "session.carry" => Op::Carry {
             session: session()?,

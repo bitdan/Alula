@@ -631,6 +631,21 @@ describe('starting and changing sessions', () => {
     expect(await settled(computer.getFolders('Z:\\'))).toBe('not_found');
   });
 
+  it('starts in a new worktree, and shows the message while that is made', async () => {
+    const { computer, state } = await connected();
+    expect((await settled(computer.getStartOptions()))?.canUseWorktree).toBe(true);
+    const chat = { project: 'F:\\project\\Winc', agent: 'claude', text: '修登录超时', worktree: true as const };
+    const started = await settled(computer.startSession(chat), 2000);
+    if (started?.result !== 'ok') throw new Error(started?.result);
+    const session = () => state().sessions.find(({ key }) => key === started.key);
+    expect(session()).toMatchObject({ state: 'preparing', branch: 'agent/task', queue: [{ text: '修登录超时' }] });
+    fake.finishWorktree();
+    await pass();
+    expect(session()).toMatchObject({ state: 'running', queue: [] });
+    const outside = { ...chat, project: 'F:\\project\\unused' };
+    expect(await settled(computer.startSession(outside))).toEqual({ result: 'not_possible' });
+  });
+
   it('says why a session was not started', async () => {
     const { computer } = await connected();
     const chat = { project: 'F:\\project\\Winc', agent: 'claude', text: 'x' };

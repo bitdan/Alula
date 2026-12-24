@@ -139,11 +139,13 @@ pub(crate) fn branch_name(prompt: &str, taken: impl Fn(&str) -> bool) -> String 
     name
 }
 
-struct TreeJob {
+pub(super) struct TreeJob {
     id: u64,
     task: TaskInfo,
     dir: PathBuf,
     snapshot: Option<(PathBuf, PathBuf)>,
+    /// 手机上要的：分支名和基准到后台再定。
+    pub(super) phone: Option<super::new_by_phone::Place>,
     setup: Option<AgentSetup>,
     sender: mpsc::Sender<Step>,
     wake: Wake,
@@ -152,11 +154,20 @@ struct TreeJob {
 
 impl TreeJob {
     fn create(
-        &self,
+        &mut self,
         git: &winc_editor::git::Git,
         target: &str,
         globs: &[String],
     ) -> Result<String, String> {
+        let mut target = target.to_owned();
+        if let Some(place) = self.phone.take() {
+            (self.task, self.dir) = place.settle(git, &self.task, &self.cancel)?;
+            let TaskInfo { branch, base, .. } = self.task.clone();
+            let _ = (self.sender).send(Step::Snapshot(branch, base, self.dir.clone()));
+            (self.wake)();
+            // 只用于本机的仓库，不用换算路径。
+            target = self.dir.display().to_string();
+        }
         let TaskInfo { repo, branch, base } = &self.task;
         let dir = &self.dir;
         let source = if let Some((root, subdir)) = &self.snapshot {
@@ -218,7 +229,7 @@ impl TreeJob {
                     "-b",
                     branch,
                     "--end-of-options",
-                    target,
+                    &target,
                     base,
                 ],
             )?;
@@ -233,7 +244,7 @@ impl TreeJob {
 }
 
 impl Session {
-    fn prepare_tree(
+    pub(super) fn prepare_tree(
         &mut self,
         proxy: Option<WindowProxy>,
         program: Option<PathBuf>,
@@ -268,6 +279,7 @@ impl Session {
             task: self.task.clone().unwrap(),
             dir,
             snapshot,
+            phone: None,
             setup,
             sender,
             wake: wake(),
@@ -509,7 +521,7 @@ impl App {
         self.spawn_tree(job);
     }
 
-    fn spawn_tree(&mut self, job: TreeJob) {
+    pub(super) fn spawn_tree(&mut self, mut job: TreeJob) {
         let shell = self.format.formatter.shell().clone();
         let globs = self.config.git_worktree_copy.clone();
         let target = self.git_path_arg(&job.dir);

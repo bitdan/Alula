@@ -150,7 +150,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | `model.set` | 改 | `operate` | `session` `model`? `effort`? | |
 | `start.options` | | `operate` | | 见「选项」 |
 | `folder.list` | | `operate` | `path`? | 见下 |
-| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? | `session` |
+| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.seen` | 改 | `read` | `session` | |
 | `session.mute` | 改 | `read` | `session` `muted` | |
@@ -203,12 +203,14 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 {"projects": [{"path": "F:\\project\\Winc", "name": "Winc"}],
  "agents": [{"id": "claude", "missing": false, "models": [], "model": "opus", "effort": "high",
              "modes": [{"id": "default", "name": "默认", "full_auto": false}], "mode": "default"}],
- "agent": "claude"}
+ "agent": "claude", "worktree": true}
 ```
 
 - `projects` 是电脑上开着的和以前用过的文件夹，最近用过的在前，最多 50 个。`agent` 是平时用的那家，各家的 `model`、
   `effort` 和 `mode` 也是平时用的。
 - `missing` 为真时电脑上没装这家 Agent，不能选。
+- `worktree` 为真时，`session.start` 能选在新工作树里做。电脑版本旧时没有，这时 App 不能给出这个选项：旧版会忽略
+  `worktree`，直接在 `project` 里开始。
 - `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。
 
 ### `folder.list`
@@ -238,6 +240,11 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 - 没有的 `model`、`effort`、`mode` 用平时的。结果是全自动时要有 `full_auto` 权限，否则回 `forbidden`，什么都不建。
 - 由它产生的条目带着 `sent`，是这个请求的 `id`，和 `message.send` 一样。
 - 启动不了时回 `failed`，不留下空的会话。
+- `worktree` 为真时在新工作树里做：从 `project` 现在的分支新建一个分支和工作树，在那里启动 Agent，`project` 里没提交的
+  改动不带过去。没有时在 `project` 里直接开始。
+  - 答复时工作树还没建好：会话先是 `preparing`，消息在 `queue` 里，建好后自动发出，`branch` 可能跟着变。
+  - `project` 不在本机的 Git 仓库里时回 `not_possible`。仓库有准备命令、还没在电脑上同意过时回 `needs_computer`。都什么也不建。
+  - 答复以后才失败的，会话变成 `failed`，消息和原因留在对话里，不会改在 `project` 里做。
 
 ### `session.carry`
 

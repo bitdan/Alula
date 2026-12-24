@@ -368,7 +368,9 @@ agent-task-creating = Creating a worktree from { $base } on branch { $branch }â€
 agent-task-ready = Worktree ready: { $dir }
 agent-task-failed = Could not create the worktree: { $error }
     Your prompt is back in the input box.
+agent-task-failed-phone = Not started, because the worktree could not be created: { $error }
 agent-task-lost = The background job ended unexpectedly
+agent-task-no-commit = This repository has no commits yet. Commit once, then use a new worktree
 agent-task-menu-open = Open
 agent-session-open-in = Open in
 agent-session-fork = Fork

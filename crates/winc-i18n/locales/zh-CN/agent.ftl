@@ -353,7 +353,9 @@ agent-task-creating = 正在从 { $base } 建工作树，分支 { $branch }…�
 agent-task-ready = 工作树建好了：{ $dir }
 agent-task-failed = 建工作树失败：{ $error }
     问题已放回输入框，可以改了再发。
+agent-task-failed-phone = 建工作树失败，没有开始：{ $error }
 agent-task-lost = 后台任务意外结束
+agent-task-no-commit = 这个仓库还没有提交，先提交一次再用新工作树
 agent-task-menu-open = 打开
 agent-session-open-in = 打开方式
 agent-session-fork = 分叉

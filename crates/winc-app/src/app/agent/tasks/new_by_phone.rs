@@ -1,0 +1,134 @@
+//! 手机上新建任务：在新工作树里让 Agent 干活，和窗口里的「新工作树」（见 [`super::new`]）走同一套准备。
+//!
+//! 不同的是仓库不一定开在窗口里：有哪些分支、现在在哪个分支上，要到后台读了才知道，所以分支名、目录和
+//! 基准也在后台定。准备命令只运行在电脑上同意过的；没同意过时什么都不建，要用户到电脑上处理。
+
+use std::path::{Path, PathBuf};
+
+use winc_editor::format::Cancel;
+use winc_editor::git::{self, Git, Head};
+use winc_i18n::t;
+
+use super::super::chat::Session;
+use super::new::{TaskInfo, branch_name};
+use crate::app::App;
+use crate::app::terminal::run::AgentSetup;
+use crate::winc::WindowProxy;
+
+/// 为什么不能在这里建工作树。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoTree {
+    /// 不在本机的 Git 仓库里。
+    NotRepository,
+    /// 准备命令还没在电脑上同意过。
+    SetupUnapproved,
+}
+
+/// 新工作树从哪里来、放在哪里。
+#[derive(Debug, Clone)]
+pub(super) struct Place {
+    /// 用户选的目录所在的工作树：新分支从它现在的分支开始。
+    from: PathBuf,
+    /// 设置里放工作树的目录，和用户目录。
+    folder: Option<String>,
+    home: Option<PathBuf>,
+}
+
+impl Place {
+    /// 定下分支名、基准和目录。要读仓库，在后台做。
+    pub(super) fn settle(
+        &self,
+        git: &Git,
+        task: &TaskInfo,
+        cancel: &Cancel,
+    ) -> Result<(TaskInfo, PathBuf), String> {
+        let status = git.status(&self.from, cancel)?;
+        let base = match (status.head, status.oid) {
+            (_, None) => return Err(t!("agent-task-no-commit").to_owned()),
+            (Some(Head::Branch(name)), _) => name,
+            (_, Some(oid)) => oid,
+        };
+        let branches = git.branches(&self.from, cancel)?;
+        let taken =
+            |name: &str| (branches.iter()).any(|b| !b.remote && b.name.eq_ignore_ascii_case(name));
+        let mut branch = task.branch.clone();
+        let mut n = 2;
+        while taken(&branch) {
+            branch = format!("{}-{n}", task.branch);
+            n += 1;
+        }
+        let dir = self.dir(&task.repo, &branch);
+        let repo = task.repo.clone();
+        Ok((TaskInfo { repo, branch, base }, dir))
+    }
+
+    fn dir(&self, repo: &Path, branch: &str) -> PathBuf {
+        git::worktree_dir(repo, self.folder.as_deref(), self.home.as_deref(), branch)
+    }
+}
+
+/// 核对过、可以开始的任务。
+#[derive(Debug)]
+pub(crate) struct PhoneTree {
+    repo: PathBuf,
+    place: Place,
+    setup: Option<AgentSetup>,
+}
+
+impl App {
+    /// 能不能从目录 `project` 建工作树。
+    ///
+    /// # Errors
+    ///
+    /// 不能时返回原因。
+    pub(crate) fn phone_tree(&self, project: &Path) -> Result<PhoneTree, NoTree> {
+        let local = |dir: &Path| {
+            !winc_backend::is_remote(dir) && winc_editor::wsl::locate_here(dir).is_none()
+        };
+        let (from, repo) = (local(project).then(|| git::find_root(project)).flatten())
+            .and_then(|from| Some((git::project_root(&from)?, from)))
+            .map(|(repo, from)| (from, repo))
+            .ok_or(NoTree::NotRepository)?;
+        if self.unapproved_agent_setup(&repo).is_some() {
+            return Err(NoTree::SetupUnapproved);
+        }
+        Ok(PhoneTree {
+            setup: self.approved_agent_setup(&repo),
+            place: Place {
+                from,
+                folder: self.config.git_worktree_root.clone(),
+                home: self.git.home.clone(),
+            },
+            repo,
+        })
+    }
+
+    /// 在后台为 `session` 建工作树，建好后在那里启动 Agent，发出设备 `sent` 发来的 `text`。
+    pub(crate) fn start_phone_tree(
+        &mut self,
+        session: &mut Session,
+        tree: PhoneTree,
+        text: &str,
+        sent: String,
+        proxy: Option<WindowProxy>,
+    ) {
+        let PhoneTree { repo, place, setup } = tree;
+        // 先按没有重名的显示，后台定下来以后再改。
+        let branch = branch_name(text, |_| false);
+        let dir = place.dir(&repo, &branch);
+        session.dir.clone_from(&dir);
+        session.task = Some(TaskInfo {
+            repo,
+            branch,
+            base: "HEAD".to_owned(),
+        });
+        let program = self.agent_program(session.backend);
+        let mut job = session.prepare_tree(proxy, program, text, dir, setup, None);
+        job.phone = Some(place);
+        session.queue_first(text, sent);
+        self.spawn_tree(job);
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -856,6 +856,7 @@ mod delete;
 pub(super) mod list;
 mod menu;
 mod new;
+mod new_by_phone;
 mod remove;
 mod setup;
 
@@ -865,6 +866,7 @@ pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
 pub(crate) use new::{Prep, Prepared, TaskInfo, Wake, branch_name, wake_session};
+pub(crate) use new_by_phone::{NoTree, PhoneTree};
 pub(in crate::app) use remove::delete_tree_branch;
 #[cfg(test)]
 pub(in crate::app::agent) use setup::Step;
