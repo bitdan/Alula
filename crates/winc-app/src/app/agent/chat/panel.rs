@@ -4,11 +4,9 @@
 
 use cpui_render::Rect;
 
+use super::draft::Draft;
 use super::{Attachment, ChatHit, ChatMenu, ChatPoint, ChatRun, Strip, mention};
 use crate::field::TextField;
-
-/// 没发出去的内容：输入框和附件。
-pub(crate) type Draft = (TextField, Vec<Attachment>);
 
 /// 滚动只属于当前审批。
 #[derive(Debug, Clone)]
@@ -124,7 +122,7 @@ impl ChatView {
     /// 换成看另一段会话：输入框和附件换成它的草稿，属于上一段的显示状态都清掉（面板开在哪里
     /// 不变）。返回换下来的草稿，空的为 `None`。
     pub(in crate::app::agent) fn replace_draft(&mut self, next: Option<Draft>) -> Option<Draft> {
-        let (input, attachments) = next.unwrap_or_else(|| (TextField::multiline(), Vec::new()));
+        let (input, attachments) = next.unwrap_or_default();
         let old = std::mem::replace(
             self,
             Self {
@@ -134,13 +132,13 @@ impl ChatView {
                 transcript: self.transcript,
                 area: self.area,
                 button: self.button,
-                input,
+                input: input.into(),
                 attachments,
                 ..Self::default()
             },
         );
-        let draft = (old.input, old.attachments);
-        (!draft.0.text().is_empty() || !draft.1.is_empty()).then_some(draft)
+        let kept = !old.input.text().is_empty() || !old.attachments.is_empty();
+        kept.then(|| (old.input.into(), old.attachments))
     }
 
     /// 换了一段对话：收起属于上一段的列表和确认。

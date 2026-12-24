@@ -15,7 +15,7 @@ use alula_agent::commands::SlashCommand;
 use alula_agent::failure::redact;
 use winc_i18n::t;
 
-use super::panel::Draft;
+use super::draft::Draft;
 use super::{AgentRun, Asking, Entry, EntryKind, activity, approval_text, flow, tools};
 
 /// 会话的名字最多这么多字符。

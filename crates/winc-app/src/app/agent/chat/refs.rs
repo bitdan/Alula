@@ -296,12 +296,12 @@ impl App {
                 .collect()
         };
         // 测试里没有事件循环，当场查。
-        let Some(proxy) = self.link.proxy.clone() else {
+        let Some(waker) = self.agent_waker() else {
             let found = find();
             self.agent.view.refs.known.extend(found);
             return;
         };
-        let wake = crate::app::agent::tasks::wake_session(proxy, self.agent.chat.id);
+        let wake = waker.session(self.agent.chat.id);
         let (sender, receiver) = mpsc::channel();
         self.agent.view.refs.checking = Some(receiver);
         std::thread::spawn(move || {

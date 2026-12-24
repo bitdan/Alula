@@ -15,8 +15,7 @@ use super::records::SessionTarget;
 use super::{Record, Restore, Session, saved};
 use crate::app::App;
 use crate::app::agent::hub::AgentHub;
-use crate::app::agent::tasks::wake_session;
-use crate::winc::WindowProxy;
+use crate::app::agent::{AgentSettings, Waker};
 
 mod cards;
 mod integrate;
@@ -781,9 +780,8 @@ impl AgentHub {
         &mut self,
         windows: impl Iterator<Item = &'a mut Session>,
         enabled: bool,
-        proxy: Option<WindowProxy>,
-        claude: Option<PathBuf>,
-        codex: Option<PathBuf>,
+        settings: &AgentSettings,
+        waker: Option<Waker>,
     ) -> Vec<String> {
         let mut live: Vec<_> = windows.collect();
         live.extend(self.parked.iter_mut());
@@ -800,21 +798,18 @@ impl AgentHub {
         }
         let mut added = Vec::new();
         let start = |s: &mut Session| {
-            let Some(proxy) = proxy.clone() else {
+            let Some(waker) = &waker else {
                 return false;
             };
-            let program = if s.backend == Backend::Codex {
-                &codex
+            // 指挥的只有 Claude，执行的只有 Codex。
+            let program = settings.program(if s.backend == Backend::Codex {
+                Backend::Codex
             } else {
-                &claude
-            };
+                Backend::Claude
+            });
             let resume = s.record_id().map(str::to_owned);
-            s.launch(
-                wake_session(proxy, s.id),
-                program.clone(),
-                resume.as_deref(),
-            )
-            .is_ok()
+            s.launch(waker.session(s.id), program, resume.as_deref())
+                .is_ok()
         };
         for (backend, id) in self.removed_links.drain(..) {
             for s in &mut live {

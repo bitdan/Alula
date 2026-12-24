@@ -17,8 +17,8 @@ use winc_editor::shell::{BackgroundExit, Shell};
 use winc_i18n::t;
 
 use super::super::chat::{EntryKind, Session};
-use super::new::{Prepared, wake_session};
-use crate::app::agent::AgentEvent;
+use super::new::Prepared;
+use crate::app::agent::{AgentEvent, Wake};
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::terminal::run::AgentSetup;
 use crate::app::{App, UserEvent};
@@ -357,8 +357,8 @@ impl App {
         let id = chat.id;
         chat.unseen = None;
         self.agent.view.follow = true;
-        let wake = match self.link.proxy.clone() {
-            Some(proxy) => wake_session(proxy, id),
+        let wake = match self.agent_waker() {
+            Some(waker) => waker.session(id),
             None => Box::new(|| {}),
         };
         let send = sending(sender, wake);
@@ -389,7 +389,7 @@ impl App {
 /// 把进展送到 `sender`，再唤醒主线程。
 pub(super) fn sending(
     sender: mpsc::Sender<Step>,
-    wake: super::new::Wake,
+    wake: Wake,
 ) -> impl Fn(Step) + Clone + Send + Sync + 'static {
     let wake = std::sync::Arc::new(wake);
     move |step| {

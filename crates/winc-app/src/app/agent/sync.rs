@@ -13,11 +13,9 @@ use alula_agent::chat::{Backend, Capability};
 use alula_agent::sessions::Change;
 use winc_i18n::t;
 
-use super::AgentEvent;
 use super::chat::{Session, clean_name, saved};
 use super::hub::AgentHub;
-use crate::app::{App, UserEvent};
-use crate::winc::WindowProxy;
+use crate::app::App;
 
 /// 要同步的一项改动。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,17 +138,18 @@ impl Job {
         self.backend
     }
 
-    /// 在后台做这一项，做完把结果发给 `proxy`。
-    pub(crate) fn run(self, program: Option<PathBuf>, proxy: WindowProxy) {
+    /// 在后台做这一项，做完在那个线程上把它和结果交给 `done`。
+    pub(crate) fn run(
+        self,
+        program: Option<PathBuf>,
+        done: impl FnOnce(Self, Result<(), String>) + Send + 'static,
+    ) {
         winc_editor::background::spawn_blocking(move || {
             let (backend, change) = (self.backend, &self.change);
             let result =
                 alula_agent::sessions::change(backend, &self.session, change, program.as_deref())
                     .map_err(|e| super::tasks::change_error(backend, &e));
-            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::SessionSynced(
-                Box::new(self),
-                result,
-            )));
+            done(self, result);
         });
     }
 }

@@ -102,7 +102,8 @@ impl Run {
         self.starts = starts.get();
         for s in &mut added {
             if s.links.pending.is_some() {
-                App::for_test(Default::default(), Default::default()).start_delegated_tree(s, None);
+                let mut app = App::for_test(Default::default(), Default::default());
+                app.start_delegated_tree(s, &app.agent_settings(), None);
             }
         }
         self.sessions.extend(added);
@@ -212,7 +213,7 @@ fn start(dir: &tempfile::TempDir, file: &str, contents: &str, leads: bool, secon
     };
     lead.links.leads = leads;
     let app = App::for_test(Default::default(), Default::default());
-    let plan = app.tree_plan(&lead).unwrap();
+    let plan = app.tree_plan(&lead, &app.agent_settings()).unwrap();
     lead.links.parent = Some(plan.parent.clone());
     lead.links.plan = Some(Ok(plan));
     lead.settings.insert(

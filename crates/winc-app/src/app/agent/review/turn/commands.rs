@@ -16,7 +16,7 @@ use winc_editor::git::Git;
 use winc_editor::writes::{Watch, same_file};
 
 use super::*;
-use crate::app::agent::tasks::Wake;
+use crate::app::agent::Wake;
 
 /// 在后台取得 `git`，没有时为 `None`。
 type FindGit = Arc<dyn Fn() -> Option<Git> + Send + Sync>;
@@ -356,7 +356,7 @@ impl TurnFile {
 
 impl App {
     /// 让各会话用本窗口的 `git`，见 [`GIT`]。
-    pub(in crate::app::agent) fn lend_git(&self) {
+    pub(crate) fn lend_git(&self) {
         let (tool, shell) = (self.git.tool.clone(), self.format.formatter.shell().clone());
         let program = self.config.git_path.clone();
         let trust_all = self.config.git_trust_all_repositories == Some(true);

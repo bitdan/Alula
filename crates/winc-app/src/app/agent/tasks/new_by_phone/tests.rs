@@ -23,10 +23,12 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// 在 `project` 里照手机要的开始，等到准备有了结果。
 fn begin(app: &mut App, project: &Path) -> (Session, Prepared) {
-    let tree = app.phone_tree(project).unwrap();
+    let settings = app.agent_settings();
+    let tree = app.phone_tree(project, &settings).unwrap();
     let mut session = Session::default();
     session.dir = project.to_path_buf();
-    app.start_phone_tree(&mut session, tree, "Fix login\n细节", "sent-1".into(), None);
+    let (text, sent) = ("Fix login\n细节", "sent-1".into());
+    app.start_phone_tree(&mut session, tree, text, sent, &settings, None);
     assert!(session.listed(), "手机马上看得到");
     let since = Instant::now();
     loop {
@@ -103,19 +105,32 @@ fn nothing_is_made_outside_a_repository_or_with_an_unapproved_command() {
     let tmp = tempfile::tempdir().unwrap();
     let mut app = opened(tmp.path());
     assert_eq!(
-        app.phone_tree(tmp.path()).unwrap_err(),
+        app.phone_tree(tmp.path(), &app.agent_settings())
+            .unwrap_err(),
         NoTree::NotRepository
     );
     git(tmp.path(), &["init", "-q"]);
-    assert!(app.phone_tree(tmp.path()).unwrap().setup.is_none());
+    assert!(
+        app.phone_tree(tmp.path(), &app.agent_settings())
+            .unwrap()
+            .setup
+            .is_none()
+    );
     std::fs::create_dir(tmp.path().join(".winc")).unwrap();
     let run = r#"{"configurations":[{"name":"agent-setup","command":"echo hi"}]}"#;
     std::fs::write(tmp.path().join(".winc/run.json"), run).unwrap();
-    let refused = app.phone_tree(tmp.path()).unwrap_err();
+    let refused = app
+        .phone_tree(tmp.path(), &app.agent_settings())
+        .unwrap_err();
     assert_eq!(refused, NoTree::SetupUnapproved);
     // 在电脑上同意过就能用了。
     let repo = git::project_root(tmp.path()).unwrap();
     let (config, _) = app.unapproved_agent_setup(&repo).unwrap();
     app.approve_agent_setup(&repo, &config);
-    assert!(app.phone_tree(tmp.path()).unwrap().setup.is_some());
+    assert!(
+        app.phone_tree(tmp.path(), &app.agent_settings())
+            .unwrap()
+            .setup
+            .is_some()
+    );
 }

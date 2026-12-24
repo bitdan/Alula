@@ -396,7 +396,7 @@ fn restart_rebind_remove_and_preferences() {
     assert_eq!(h.parked[0].record_id(), Some("thread"));
     saved::forget(Backend::Codex, "thread");
     h.removed_links.push((Backend::Codex, "thread".into()));
-    h.settle_leads(std::iter::once(&mut s), true, None, None, None);
+    h.settle_leads(std::iter::once(&mut s), true, &Default::default(), None);
     call(&mut s, "status");
     run(&mut h, &mut s);
     assert!(result(&mut s).is_err());
@@ -589,7 +589,7 @@ fn disabled_or_quitting_only_queues_reports() {
         h.parked[0].stop();
         call(&mut s, "delegate");
         h.set_quitting(quitting);
-        h.settle_leads(std::iter::once(&mut s), quitting, None, None, None);
+        h.settle_leads(std::iter::once(&mut s), quitting, &Default::default(), None);
         assert_eq!(h.parked.len(), 1);
         assert_eq!(s.flow.waiting.len(), 1);
         assert!(s.flow.can_resume());
@@ -1126,7 +1126,7 @@ fn project() -> (tempfile::TempDir, App, Session) {
     let mut s = lead("first");
     s.dir = repo.join("src");
     s.links.trusted = true;
-    s.links.plan = Some(app.tree_plan(&s));
+    s.links.plan = Some(app.tree_plan(&s, &app.agent_settings()));
     (tmp, app, s)
 }
 
@@ -1144,7 +1144,7 @@ fn parallel_limit_rechecks_across_leads_and_allows_here() {
     let mut h = AgentHub::default();
     let mut other = lead("second");
     other.dir.clone_from(&s.dir);
-    other.links.plan = Some(app.tree_plan(&other));
+    other.links.plan = Some(app.tree_plan(&other, &app.agent_settings()));
     tree_call(&mut other);
     run(&mut h, &mut other);
     assert!(other.asking());
@@ -1180,7 +1180,7 @@ fn dirty_tree_setup_consent_retry_and_saved_follow_up() {
         r#"{"configurations":[{"name":"agent-setup","command":"exit 17"}]}"#,
     )
     .unwrap();
-    s.links.plan = Some(app.tree_plan(&s));
+    s.links.plan = Some(app.tree_plan(&s, &app.agent_settings()));
     let mut h = AgentHub::default();
     tree_call(&mut s);
     run(&mut h, &mut s);
@@ -1197,7 +1197,7 @@ fn dirty_tree_setup_consent_retry_and_saved_follow_up() {
     let first = w.task.as_ref().unwrap().branch.clone();
     assert!(first.starts_with("agent/fix-login"));
     git_at(&repo, &["branch", &first]);
-    app.start_delegated_tree(&mut w, None);
+    app.start_delegated_tree(&mut w, &app.agent_settings(), None);
     assert_eq!(w.task_state(), TaskState::Preparing);
     assert!(app.approved_agent_setup(&repo).is_some());
     w.poll_prep();
@@ -1277,7 +1277,7 @@ fn preparation_failure_stop_and_restart_report_once() {
             )
             .unwrap();
         }
-        app.start_delegated_tree(w, None);
+        app.start_delegated_tree(w, &app.agent_settings(), None);
         assert!(w.active());
         match how {
             "restart" => {
@@ -1336,7 +1336,7 @@ fn parked_lead_uses_linked_tree_and_keeps_worker_nested() {
     s.links.plan = None;
     tree_call(&mut s);
     app.link.shared.agents.borrow_mut().park(s);
-    app.prepare_parked_calls();
+    app.prepare_parked_calls(&app.agent_settings());
     {
         let mut h = app.link.shared.agents.borrow_mut();
         let mut added = vec![];
@@ -1345,7 +1345,7 @@ fn parked_lead_uses_linked_tree_and_keeps_worker_nested() {
         });
         h.parked.extend(added);
     }
-    app.start_delegated_trees(None);
+    app.start_delegated_trees(&app.agent_settings(), None);
     let mut hub = app.link.shared.agents.borrow_mut();
     assert_eq!(hub.parked.len(), 2);
     let w = &mut hub.parked[1];
@@ -1392,21 +1392,21 @@ fn refuses_invalid_repository_and_cleans_failed_add() {
     let (tmp, mut app, mut s) = project();
     let mut h = AgentHub::default();
     s.dir = tmp.path().to_owned();
-    s.links.plan = Some(app.tree_plan(&s));
+    s.links.plan = Some(app.tree_plan(&s, &app.agent_settings()));
     tree_call(&mut s);
     run(&mut h, &mut s);
     assert!(result(&mut s).unwrap_err().contains("here"));
     assert!(h.parked.is_empty());
     let repo = tmp.path().join("repo");
     s.dir = repo.clone();
-    let plan = app.tree_plan(&s).unwrap();
+    let plan = app.tree_plan(&s, &app.agent_settings()).unwrap();
     std::fs::write(&plan.parent, "occupied").unwrap();
     s.links.plan = Some(Ok(plan));
     tree_call(&mut s);
     run(&mut h, &mut s);
     let w = &mut h.parked[0];
     let target = w.dir.clone();
-    app.start_delegated_tree(w, None);
+    app.start_delegated_tree(w, &app.agent_settings(), None);
     w.poll_prep();
     assert!(!w.active() && w.task.is_none() && !target.exists());
     assert!(!w.in_tree());
@@ -1583,7 +1583,7 @@ fn ready_tree(app: &mut App, h: &mut AgentHub, s: &mut Session) -> PathBuf {
     result(s).unwrap();
     let n = h.parked.len();
     let w = h.parked.last_mut().unwrap();
-    app.start_delegated_tree(w, None);
+    app.start_delegated_tree(w, &app.agent_settings(), None);
     w.poll_prep();
     w.check_tree().unwrap();
     w.session = Some(format!("thread{n}"));
@@ -1772,7 +1772,7 @@ fn integration_linked_old_record_restart_and_cleanup() {
         ],
     );
     s.dir = linked.join("src");
-    s.links.plan = Some(app.tree_plan(&s));
+    s.links.plan = Some(app.tree_plan(&s, &app.agent_settings()));
     let mut h = AgentHub::default();
     let dir = ready_tree(&mut app, &mut h, &mut s);
     let w = &mut h.parked[0];
@@ -1890,7 +1890,7 @@ fn integration_busy_checkout_and_queue() {
     run(&mut h, &mut s);
     assert!(result(&mut s).unwrap_err().contains("preparation"));
     let w = &mut h.parked[0];
-    app.start_delegated_tree(w, None);
+    app.start_delegated_tree(w, &app.agent_settings(), None);
     w.poll_prep();
     w.flow.drop_waiting();
     w.flow.failed = false;

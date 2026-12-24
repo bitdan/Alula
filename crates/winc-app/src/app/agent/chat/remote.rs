@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use alula_agent::chat::{Backend, Capability, Decision, Input, Settings};
+use alula_agent::chat::{Capability, Decision, Input, Settings};
 use winc_config::Json;
 use winc_i18n::t;
 
@@ -18,7 +18,7 @@ use super::question::Reply;
 use super::{Asking, Restore, Session};
 use crate::app::App;
 use crate::app::agent::hub::AgentHub;
-use crate::app::agent::tasks::{Wake, wake_session};
+use crate::app::agent::{AgentSettings, Waker};
 use crate::app::lifecycle::notice::NoticeKind;
 
 /// 对一段会话做的事。
@@ -175,17 +175,15 @@ pub(crate) enum Refused {
     Unsaved,
 }
 
-/// 启动会话的进程要用的东西，从窗口取出来，会话自己不碰窗口。
+/// 启动会话的进程要用的东西，会话自己不碰窗口。
 #[derive(Default)]
 pub(crate) struct Launcher {
-    /// 按会话编号做出唤醒主线程的函数；没有时不能启动。
-    pub(super) wake: Option<Box<dyn Fn(u64) -> Wake>>,
-    /// 设置里指定的各 Agent 的程序。
-    pub(super) programs: Vec<(Backend, Option<PathBuf>)>,
+    /// 唤醒主线程的办法；没有时不能启动。
+    pub(super) waker: Option<Waker>,
+    /// 各 Agent 的程序和放新工作树的目录。
+    pub(super) settings: AgentSettings,
     /// 窗口打开的目录；停放着的会话留在自己的目录里，为 `None`。
     cwd: Option<PathBuf>,
-    /// 放新工作树的目录设置和用户目录，见 [`Session::configure_lead`]。
-    worktrees: (Option<String>, Option<PathBuf>),
     /// 续上会话记录里的那段对话。窗口自己的按钮不用：打开面板时已经续过了。
     pub(super) follow_record: bool,
     /// 选的权限模式也记成这个 Agent 平时用的。只有窗口自己的菜单和按钮这样，按编号的只改那一段
@@ -196,8 +194,24 @@ pub(crate) struct Launcher {
 }
 
 impl Launcher {
-    /// 现在能启动 `session` 的进程时，返回做唤醒函数的函数。
-    fn ready(&self, session: &Session) -> Result<&dyn Fn(u64) -> Wake, Refused> {
+    /// 停放着的会话用的；`denied` 是现在不许启动的原因。
+    pub(crate) fn parked(
+        settings: AgentSettings,
+        waker: Option<Waker>,
+        denied: Option<Refused>,
+    ) -> Self {
+        Self {
+            waker,
+            settings,
+            cwd: None,
+            follow_record: true,
+            usual: false,
+            denied,
+        }
+    }
+
+    /// 现在能启动 `session` 的进程时，返回唤醒主线程的办法。
+    fn ready(&self, session: &Session) -> Result<&Waker, Refused> {
         if let Some(denied) = &self.denied {
             return Err(denied.clone());
         }
@@ -208,7 +222,7 @@ impl Launcher {
         {
             return Err(Refused::Unavailable);
         }
-        self.wake.as_deref().ok_or(Refused::Off)
+        self.waker.as_ref().ok_or(Refused::Off)
     }
 
     /// 启动 `session` 的进程，`resume` 是要续上的历史会话。
@@ -217,22 +231,20 @@ impl Launcher {
     ///
     /// 不能启动时返回原因；启动失败的话已经写进对话。
     pub(super) fn start(&self, session: &mut Session, resume: Option<&str>) -> Result<(), Refused> {
-        let wake = self.ready(session)?;
+        let waker = self.ready(session)?;
         if session.task.is_none()
             && session.links.worker.is_none()
             && let Some(cwd) = &self.cwd
         {
             session.dir.clone_from(cwd);
         }
-        let program = (self.programs.iter())
-            .find(|(backend, _)| *backend == session.backend)
-            .and_then(|(_, program)| program.clone());
-        let (root, home) = &self.worktrees;
-        session.configure_lead(root.as_deref(), home.as_deref());
+        let settings = &self.settings;
+        let program = settings.program(session.backend);
+        session.configure_lead(settings.worktree_root.as_deref(), settings.home.as_deref());
         let follow = self.follow_record && !session.side && session.pending_fork().is_none();
         let resume = (resume.or_else(|| session.record_id().filter(|_| follow))).map(str::to_owned);
         session
-            .launch(wake(session.id), program, resume.as_deref())
+            .launch(waker.session(session.id), program, resume.as_deref())
             .map_err(Refused::NotStarted)?;
         if follow {
             // 续的就是选的那段，续不上时不能悄悄另起一段。
@@ -678,30 +690,13 @@ impl AgentHub {
 impl App {
     fn agent_launcher(&self) -> Launcher {
         self.lend_git();
-        let proxy = self.link.proxy.clone();
         Launcher {
-            wake: proxy.map(|proxy| {
-                Box::new(move |id| wake_session(proxy.clone(), id)) as Box<dyn Fn(u64) -> Wake>
-            }),
-            programs: (Backend::ALL.iter())
-                .map(|&backend| (backend, self.agent_program(backend)))
-                .collect(),
+            waker: self.agent_waker(),
+            settings: self.agent_settings(),
             cwd: Some(self.agent_cwd()),
-            worktrees: (self.config.git_worktree_root.clone(), self.git.home.clone()),
             follow_record: false,
             usual: true,
             denied: None,
-        }
-    }
-
-    /// 停放着的会话用的；`denied` 是现在不许启动的原因。
-    pub(crate) fn parked_agent_launcher(&self, denied: Option<Refused>) -> Launcher {
-        Launcher {
-            cwd: None,
-            follow_record: true,
-            usual: false,
-            denied,
-            ..self.agent_launcher()
         }
     }
 

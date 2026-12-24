@@ -15,6 +15,7 @@ mod activity;
 mod add;
 mod attach;
 mod context;
+pub(crate) mod draft;
 pub(crate) mod fault;
 pub(crate) mod find;
 mod flow;
@@ -672,14 +673,7 @@ impl App {
 
     /// 设置里指定的 `backend` 的程序；没指定时为 `None`（在 PATH 里找）。
     pub(crate) fn agent_program(&self, backend: Backend) -> Option<std::path::PathBuf> {
-        let program = match backend {
-            Backend::Claude => &self.config.agent.claude_path,
-            Backend::Codex => &self.config.agent.codex_path,
-            Backend::Antigravity => &self.config.agent.antigravity_path,
-        };
-        (program.as_deref().map(str::trim))
-            .filter(|p| !p.is_empty())
-            .map(std::path::PathBuf::from)
+        crate::app::agent::settings::program(&self.config.agent, backend)
     }
 
     /// 把 Agent 的一个事件交给会话，再做它要窗口做的事。

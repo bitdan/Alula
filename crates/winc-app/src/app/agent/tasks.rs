@@ -871,7 +871,7 @@ pub(in crate::app::agent) use delete::change_error;
 pub(crate) use list::{Line, LineKey, LiveLine, Page, SavedLine};
 pub use menu::TaskCommand;
 pub(crate) use menu::{COMPARE_WAIT, Removing};
-pub(crate) use new::{Prep, Prepared, TaskInfo, Wake, branch_name, wake_session};
+pub(crate) use new::{Prep, Prepared, TaskInfo, branch_name};
 pub(crate) use new_by_phone::{NoTree, PhoneTree};
 pub(in crate::app) use remove::delete_tree_branch;
 #[cfg(test)]

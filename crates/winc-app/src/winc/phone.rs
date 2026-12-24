@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use alula_remote::{
-    Access, Call, Code, DEFAULT_PORT, Failure, Options, PairingLink, Reason, Reply, Request, Server,
+    Access, Call, Code, Failure, Options, PairingLink, Reason, Reply, Request, Server,
 };
 use winc_i18n::t;
 use winit::event::WindowEvent;
@@ -68,9 +68,7 @@ impl Winc {
         if self.shared.agents.borrow().phone.test.is_some() {
             return Some(0);
         }
-        let slot = (self.windows.iter())
-            .find(|slot| slot.app.agent_wanted() && slot.app.config.agent.phone == Some(true))?;
-        Some(slot.app.config.agent.phone_port.unwrap_or(DEFAULT_PORT))
+        self.phone_port_wanted()
     }
 
     fn phone_store(&self) -> Option<Store> {
