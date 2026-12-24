@@ -1,0 +1,67 @@
+# 安卓原生 App（mobile-android/）的编译、检查和测试。测试要读 alula-remote 的约定和示例。
+name: Mobile Android
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["mobile-android/**", "crates/alula-remote/protocol/**", ".github/workflows/mobile-android.yml"]
+  push:
+    branches: [main]
+    paths: ["mobile-android/**", "crates/alula-remote/protocol/**", ".github/workflows/mobile-android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: mobile-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: |
+            mobile-android/**/*.gradle.kts
+            mobile-android/gradle/libs.versions.toml
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # 握手测试要一台假电脑，用现在的 App 带的那个。每次启动密钥都不一样，链接从它的输出里取。
+      - name: Start the fake computer
+        working-directory: mobile
+        run: |
+          npm install --global pnpm@10.13.1
+          pnpm install --frozen-lockfile
+          pnpm fake > "$RUNNER_TEMP/fake.log" 2>&1 &
+          for _ in {1..30}; do
+            link="$(grep -o 'alula://pair.*' "$RUNNER_TEMP/fake.log" || true)"
+            if [[ -n "$link" ]]; then break; fi
+            sleep 1
+          done
+          if [[ -z "$link" ]]; then cat "$RUNNER_TEMP/fake.log"; exit 1; fi
+          echo "ALULA_FAKE_LINK=$link" >> "$GITHUB_ENV"
+
+      - name: Build, lint and test
+        working-directory: mobile-android
+        run: |
+          ./gradlew --no-daemon --console=plain :protocol:test :app:testDebugUnitTest :app:lintDebug \
+            :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+          ls -l app/build/outputs/apk/*/*.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-android
+          path: mobile-android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14

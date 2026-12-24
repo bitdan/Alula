@@ -1,0 +1,65 @@
+# iOS 原生 App（mobile-ios/）：逻辑包在 Linux 上编译和测试，整个工程在 macOS 上编译，并截一张启动后的图。
+# 测试要读 alula-remote 的约定和示例。
+name: Mobile iOS
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["mobile-ios/**", "crates/alula-remote/protocol/**", ".github/workflows/mobile-ios.yml"]
+  push:
+    branches: [main]
+    paths: ["mobile-ios/**", "crates/alula-remote/protocol/**", ".github/workflows/mobile-ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  logic:
+    name: mobile-ios logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # Swift 是机器自带的。
+      - name: Test
+        working-directory: mobile-ios/Logic
+        run: |
+          swift --version
+          swift test -Xswiftc -warnings-as-errors
+
+  app:
+    name: mobile-ios app
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # 和 Linux 上是同一套测试，这里用的是系统的 CryptoKit。
+      - name: Test with CryptoKit
+        working-directory: mobile-ios/Logic
+        run: swift test
+
+      - name: Build
+        working-directory: mobile-ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build -project Alula.xcodeproj -scheme Alula -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO -quiet
+
+      # 中英文、深浅色各一次，没有 Mac 时也能看到样子。
+      - name: Screenshots
+        working-directory: mobile-ios
+        run: ./tools/screenshots.sh DerivedData/Build/Products/Debug-iphonesimulator/Alula.app "$RUNNER_TEMP/screenshots"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-ios-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 30
