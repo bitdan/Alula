@@ -10,7 +10,7 @@ use winc_config::Json;
 
 use winit::event::WindowEvent;
 
-use super::panel::PhoneHit;
+use super::panel::{PhoneHit, PhoneLight};
 use super::*;
 use crate::app::App;
 use crate::app::agent::chat::remote::Op;
@@ -657,8 +657,9 @@ fn turning_it_off_says_goodbye_and_paired_devices_come_back() {
     let mut desk = Desk::new(false, &[]);
     let (_, mut client, _) = desk.pair(Access::Operate);
     let first = desk.first;
-    let shown = |desk: &mut Desk| desk.winc.app(first).phone_status().map(|(text, _)| text);
-    assert!(shown(&mut desk).unwrap().contains('1'));
+    let shown = |desk: &mut Desk| desk.winc.app(first).phone_status();
+    assert_eq!(shown(&mut desk), Some(PhoneLight::Online));
+    assert!(desk.winc.app(first).phone_status_tip().contains('1'));
     desk.winc.close_phone_for_test();
     assert_eq!(desk.while_phone(|| client.bye()), "disabled");
     assert_eq!(shown(&mut desk), None);

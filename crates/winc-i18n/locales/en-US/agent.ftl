@@ -579,11 +579,8 @@ agent-phone-images = { $count ->
    *[other] { $count } images
 }
 agent-phone-on-computer = Please handle this on the computer.
-agent-phone-status-on = Phone remote
-agent-phone-status-online = Phone remote: { $count }
-agent-phone-status-failed = Phone remote not started
 agent-phone-tip-on = Phone remote is on; no devices are connected
-agent-phone-tip-online = Phone remote: { $names } connected
+agent-phone-tip-online = Phone remote: { $count } connected ({ $names })
 
 ## Changes of the current turn
 agent-turn-title = Agent Changes This Turn
