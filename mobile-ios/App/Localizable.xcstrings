@@ -477,6 +477,23 @@
         }
       }
     },
+    "answer_not_here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The beginning is not loaded yet. Scroll up, then copy again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开头还没加载，往上翻一点再复制"
+          }
+        }
+      }
+    },
     "answer_sent" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1038,6 +1055,23 @@
         }
       }
     },
+    "copy_answer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the whole answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制整段回答"
+          }
+        }
+      }
+    },
     "copy_draft" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1527,6 +1561,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打不开这个文件夹。"
+          }
+        }
+      }
+    },
+    "fork_here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fork from here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从这里分叉"
           }
         }
       }

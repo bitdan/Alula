@@ -26,6 +26,9 @@
     <string name="diagnosis">Connection check</string>
     <string name="check_again">Check again</string>
     <string name="copy_report">Copy results</string>
+    <string name="copy_answer">Copy the whole answer</string>
+    <string name="fork_here">Fork from here</string>
+    <string name="answer_not_here">The beginning is not loaded yet. Scroll up, then copy again.</string>
     <string name="copied">Copied</string>
     <string name="verdict_checking">Checking every address…</string>
     <string name="verdict_connected">Connected to this computer</string>

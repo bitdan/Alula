@@ -66,7 +66,7 @@ export function startDemo(fake: FakeComputer): void {
       tool: { title: '$ cargo test', result: '12 passed', state: 'ok', detail, format: 'output', ...(isCut ? { cut: 200_000 } : {}) },
     });
     if (isCut) long.full.set(tool.id, Array.from({ length: 6000 }, (_, line) => `line ${line}: running the whole suite again`).join('\n'));
-    fake.addEntry(long, { kind: 'agent', text: makeReply(random, 1 + (index % 3)), took: 42_000, tokens: { input: 18_200, output: 640 } });
+    fake.addEntry(long, { kind: 'agent', text: makeReply(random, 1 + (index % 3)), took: 42_000, tokens: { input: 18_200, output: 640 }, ended: Date.now() - (200 - index) * 60_000 });
   }
   const asking = fake.addSession({ id: 'asking', record: 'codex:1', title: '清理旧的日志文件', agent: 'codex', can: [], touched: Date.now() - 3_600_000 });
   fake.addEntry(asking, { kind: 'user', text: '把三十天前的日志删掉' });
@@ -149,7 +149,7 @@ function stream(fake: FakeComputer, session: FakeSession, answer: string): void 
       return;
     }
     clearInterval(timer);
-    fake.changeEntry(current, entry, { text, took: Date.now() - startedAt, tokens: { input: 18_200, output: 640 } });
+    fake.changeEntry(current, entry, { text, took: Date.now() - startedAt, ended: Date.now(), tokens: { input: 18_200, output: 640 } });
     const [next, ...queue] = current.queue;
     fake.setSession(current, { state: 'done', since: undefined, queue: current.held ? current.queue : queue });
     if (next && !current.held) fake.startTurn(current, next.text, next.sent);

@@ -168,6 +168,13 @@ fn read_session(json: &Json) -> Session {
         steer: items(json, "can")
             .iter()
             .any(|c| c.as_str() == Some("steer")),
+        fork: (items(json, "can").iter())
+            .find_map(|c| match c.as_str()? {
+                "fork" => Some(Fork::Any),
+                "fork_last" => Some(Fork::Last),
+                _ => None,
+            })
+            .unwrap_or(Fork::No),
         queue: (items(json, "queue").iter())
             .map(|queued| Queued {
                 text: owned(queued, "text"),
@@ -269,6 +276,7 @@ fn read_entry(json: &Json) -> Entry<'static> {
         took: number(json, "took"),
         tokens: (json.get("tokens"))
             .map(|t| (number(t, "input").unwrap(), number(t, "output").unwrap())),
+        ended: number(json, "ended"),
     }
 }
 

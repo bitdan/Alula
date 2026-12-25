@@ -169,7 +169,7 @@ private func encodeSession(_ session: Session) -> JSONValue {
         "model": text(session.model),
         "effort": .string(session.effort),
         "carry": .array(session.carry.map(JSONValue.string)),
-        "can": .array(session.canSteer ? [.string("steer")] : []),
+        "can": .array([session.canSteer ? "steer" : "", session.fork.rawValue].filter { !$0.isEmpty }.map(JSONValue.string)),
         "queue": .array(session.queue.map(encodeQueued)),
         "held": .bool(session.held),
         "muted": .bool(session.muted),
@@ -197,6 +197,7 @@ private func encodeEntry(_ entry: Entry) -> JSONValue {
         "tool": entry.tool.map(encodeTool),
         "took": number(entry.took),
         "tokens": entry.tokens.map { record(["input": number($0.input), "output": number($0.output)]) },
+        "ended": number(entry.ended),
     ]
     return record(fields)
 }

@@ -261,6 +261,11 @@ pub(crate) enum Op {
         session: String,
         agent: String,
     },
+    Fork {
+        session: String,
+        chain: String,
+        entry: String,
+    },
     Seen {
         session: String,
     },
@@ -419,6 +424,11 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "session.carry" => Op::Carry {
             session: session()?,
             agent: text("agent")?,
+        },
+        "session.fork" => Op::Fork {
+            session: session()?,
+            chain: text("gen")?,
+            entry: text("entry")?,
         },
         "session.seen" => Op::Seen {
             session: session()?,

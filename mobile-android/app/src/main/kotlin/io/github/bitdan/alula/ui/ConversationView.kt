@@ -46,14 +46,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.protocol.Entry
+import io.github.bitdan.alula.protocol.ForkScope
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
+import io.github.bitdan.alula.sync.Answer
 import io.github.bitdan.alula.sync.Computer
 import io.github.bitdan.alula.sync.ConversationView
 import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.OutgoingMessage
 import io.github.bitdan.alula.sync.ViewState
+import io.github.bitdan.alula.sync.answersOf
 import io.github.bitdan.alula.sync.buildRows
+import io.github.bitdan.alula.sync.forkable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -75,7 +79,7 @@ private class Anchor(val key: Any, val offset: Int)
 private val anchors = HashMap<String, Anchor>()
 
 @Composable
-fun ConversationView(computer: Computer, sessionKey: String, local: LocalSession?, isOnline: Boolean, canQuote: Boolean) {
+fun ConversationView(computer: Computer, sessionKey: String, local: LocalSession?, isOnline: Boolean, canQuote: Boolean, onOpen: (String) -> Unit) {
     val view by computer.state.watch { it.conversations[sessionKey] }
     val outgoing by computer.state.watch { state -> state.outbox.filter { it.sessionKey == sessionKey } }
     val entries = view?.conversation?.entries
@@ -88,7 +92,7 @@ fun ConversationView(computer: Computer, sessionKey: String, local: LocalSession
         entries != null && !isReadingBack || outgoing.isNotEmpty() -> when {
             shown == null -> Unit
             shown.isEmpty() -> Placeholder(R.string.empty_conversation)
-            else -> Items(computer, sessionKey, view, shown, isOnline, canQuote)
+            else -> Items(computer, sessionKey, view, session, shown, isOnline, canQuote, onOpen)
         }
         view?.state == ViewState.Missing -> Placeholder(R.string.missing)
         isOnline -> Placeholder(R.string.loading)
@@ -119,7 +123,16 @@ private fun Placeholder(text: Int) {
 }
 
 @Composable
-private fun Items(computer: Computer, sessionKey: String, view: ConversationView?, items: List<ChatItem>, isOnline: Boolean, canQuote: Boolean) {
+private fun Items(
+    computer: Computer,
+    sessionKey: String,
+    view: ConversationView?,
+    session: Session?,
+    items: List<ChatItem>,
+    isOnline: Boolean,
+    canQuote: Boolean,
+    onOpen: (String) -> Unit,
+) {
     val logic = LocalLogic.current
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
@@ -146,6 +159,13 @@ private fun Items(computer: Computer, sessionKey: String, view: ConversationView
     LaunchedEffect(follow) { follow.watchUser() }
     LoadEarlier(list, view) { logic.post { computer.loadEarlier(sessionKey) } }
 
+    val entries by rememberUpdatedState(view?.conversation?.entries.orEmpty())
+    val open by rememberUpdatedState(onOpen)
+    val copy by rememberUpdatedState(rememberCopy())
+    var isForking by remember { mutableStateOf(false) }
+    val forkable = remember(entries, session?.fork) { forkable(entries, session?.fork ?: ForkScope.None) }
+    val isBusy = session?.state == SessionState.Running || session?.state == SessionState.Asking || session?.state == SessionState.Preparing
+    val fork = if (isOnline && !isBusy && !isForking) ForkState.Enabled else ForkState.Disabled
     val actions = remember(computer, sessionKey) {
         ItemActions(
             computer,
@@ -156,6 +176,33 @@ private fun Items(computer: Computer, sessionKey: String, view: ConversationView
             },
             retry = { logic.post { computer.retryMessage(it) } },
             discard = { logic.post { computer.discardMessage(it) } },
+            copyAnswer = { last ->
+                scope.launch {
+                    val answers = answersOf(entries, last.id)
+                    // What the computer cut is asked for in full.
+                    val texts = answers.orEmpty().map { if (it.cut == null) it else logic.ask<Entry?> { result -> computer.fetchEntry(sessionKey, it.id, result) } }
+                    when {
+                        answers == null -> notice(R.string.answer_not_here)
+                        null in texts -> notice(R.string.load_failed)
+                        else -> copy(texts.joinToString("\n\n") { it?.text.orEmpty().trim() })
+                    }
+                }
+            },
+            fork = { last ->
+                if (!isForking) {
+                    isForking = true
+                    scope.launch {
+                        try {
+                            when (val answer = logic.ask<Answer<String>> { computer.forkSession(sessionKey, last.id, it) }) {
+                                is Answer.Failed -> describe(answer.result)?.let(notice)
+                                is Answer.Got -> open(answer.value)
+                            }
+                        } finally {
+                            isForking = false
+                        }
+                    }
+                }
+            },
         )
     }
     val selection = remember { SelectionState() }
@@ -181,7 +228,11 @@ private fun Items(computer: Computer, sessionKey: String, view: ConversationView
             ) {
                 items(items, ChatItem::key, { it::class }) { item ->
                     val space = if (item is ChatItem.Answer) 6.dp else 8.dp
-                    Box(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = space)) { ItemView(item, isOnline, actions) }
+                    Box(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = space)) {
+                        // Whoever may only read can not quote either.
+                        val canFork = canQuote && item is ChatItem.Summary && item.entry.id in forkable
+                        ItemView(item, isOnline, actions, if (canFork) fork else ForkState.Hidden)
+                    }
                 }
             }
         }

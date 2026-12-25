@@ -28,6 +28,7 @@ class DecodingTest {
         effort = "高",
         carry = listOf("codex"),
         canSteer = true,
+        fork = ForkScope.Any,
         queue = listOf(QueuedMessage("跑一下测试", "req-queued", null)),
         held = false,
         cards = emptyList(),
@@ -40,7 +41,7 @@ class DecodingTest {
         "e42", 42, 109, EntryKind.Tool, "", null, null,
         ToolDetail("$ cargo test", "退出码 0", ToolState.Ok, "test result: ok. 12 passed", ToolFormat.Output, null), null, null,
     )
-    private val finished = Entry("e43", 43, 110, EntryKind.Agent, "改好了。", null, null, null, 42000, Tokens(18200, 640))
+    private val finished = Entry("e43", 43, 110, EntryKind.Agent, "改好了。", null, null, null, 42000, Tokens(18200, 640), 1798012860000)
     private val built = Entry(
         "e39", 39, 90, EntryKind.Tool, "", null, null,
         ToolDetail("$ cargo build", "退出码 101", ToolState.Failed, "error[E0308]: mismatched types", ToolFormat.Output, 734003), null, null,
@@ -230,6 +231,7 @@ class DecodingTest {
         "里面的文件夹" to Answer(Folders("F:\\project", "F:\\", listOf(project), false), ::decodeFolders),
         "建好了" to Answer("s8", ::decodeStarted),
         "换好了，是新的一段" to Answer("s9", ::decodeStarted),
+        "分叉好了" to Answer("s10", ::decodeStarted),
     )
 
     @Test

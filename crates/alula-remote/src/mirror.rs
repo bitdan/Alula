@@ -53,6 +53,8 @@ pub struct Entry<'a> {
     pub took: Option<u64>,
     /// 这一轮用掉的 token：输入、输出。
     pub tokens: Option<(u64, u64)>,
+    /// 是一轮的最后一段回答：答完的时间，Unix 毫秒，不知道时是 0。
+    pub ended: Option<u64>,
 }
 
 /// 工具块。
@@ -207,6 +209,7 @@ pub(crate) struct Shown {
     tool: Option<ShownTool>,
     took: Option<u64>,
     tokens: Option<(u64, u64)>,
+    ended: Option<u64>,
     /// 写成 JSON 大约多少字节。
     weight: usize,
 }
@@ -241,6 +244,7 @@ impl Shown {
             tool,
             took: entry.took,
             tokens: entry.tokens,
+            ended: entry.ended,
         }
     }
 
@@ -258,7 +262,7 @@ impl Shown {
         };
         tool && self.kind == entry.kind
             && self.sent.as_deref() == entry.sent.as_deref()
-            && (self.took, self.tokens) == (entry.took, entry.tokens)
+            && (self.took, self.tokens, self.ended) == (entry.took, entry.tokens, entry.ended)
             && self.text.grows_to(&entry.text)
     }
 
@@ -293,6 +297,7 @@ struct Written<'a> {
     tool: Option<WrittenTool<'a>>,
     took: Option<u64>,
     tokens: Option<(u64, u64)>,
+    ended: Option<u64>,
 }
 
 impl Written<'_> {
@@ -319,7 +324,7 @@ impl Written<'_> {
             Some(tool) => out.raw("tool", &tool),
             None => out,
         };
-        let out = out.maybe_number("took", self.took);
+        let out = (out.maybe_number("took", self.took)).maybe_number("ended", self.ended);
         match self.tokens {
             Some((input, output)) => {
                 let tokens = Object::new()
@@ -369,6 +374,7 @@ impl Item {
             }),
             took: shown.took,
             tokens: shown.tokens,
+            ended: shown.ended,
         }
         .json()
     }
@@ -739,6 +745,7 @@ impl Mirror {
             tool,
             took: entry.took,
             tokens: entry.tokens,
+            ended: entry.ended,
         }
         .json()
     }

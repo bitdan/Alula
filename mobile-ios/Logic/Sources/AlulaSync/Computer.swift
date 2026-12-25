@@ -482,6 +482,12 @@ public final class Computer {
         perform(key, { .sessionCarry(session: $0, agent: agent) }) { [weak self] result, data in self?.started(result, data, onResult) }
     }
 
+    /// Leaves this session as it is, and opens a new one with everything up to `entry`, the last answer of a turn.
+    public func forkSession(_ key: String, _ entry: String, onResult: @escaping @LogicActor (Answer<String>) -> Void) {
+        guard let gen = view(key).conversation?.gen else { return onResult(.failed(.refused(.notFound))) }
+        perform(key, { .sessionFork(session: $0, gen: gen, entry: entry) }) { [weak self] result, data in self?.started(result, data, onResult) }
+    }
+
     private func started(_ result: ActionResult, _ data: JSONValue?, _ onResult: @escaping @LogicActor (Answer<String>) -> Void) {
         if result != .done { return onResult(.failed(result)) }
         let id = tools.createId()

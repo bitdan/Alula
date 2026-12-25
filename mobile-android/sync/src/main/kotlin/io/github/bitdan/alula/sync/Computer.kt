@@ -443,6 +443,12 @@ public class Computer(
     public fun carrySession(key: String, agent: String, onResult: (Answer<String>) -> Unit): Unit =
         perform(key, { RemoteOperation.SessionCarry(it, agent) }) { result, data -> started(result, data, onResult) }
 
+    /** Leaves this session as it is, and opens a new one with everything up to [entry], the last answer of a turn. */
+    public fun forkSession(key: String, entry: String, onResult: (Answer<String>) -> Unit) {
+        val gen = view(key).conversation?.gen ?: return onResult(Answer.Failed(ActionResult.Refused(ErrorCode.NotFound)))
+        perform(key, { RemoteOperation.SessionFork(it, gen, entry) }) { result, data -> started(result, data, onResult) }
+    }
+
     private fun started(result: ActionResult, data: JsonElement?, onResult: (Answer<String>) -> Unit) {
         if (result != ActionResult.Done) return onResult(Answer.Failed(result))
         var waiting: Awaited? = null

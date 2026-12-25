@@ -24,6 +24,7 @@ struct DecodingTests {
         effort: "高",
         carry: ["codex"],
         canSteer: true,
+        fork: .any,
         queue: [QueuedMessage(text: "跑一下测试", sent: "req-queued", cut: nil)],
         held: false,
         cards: [],
@@ -39,7 +40,7 @@ struct DecodingTests {
         )
     )
     private static let finished = Entry(
-        id: "e43", at: 43, rev: 110, kind: .agent, text: "改好了。", took: 42000, tokens: Tokens(input: 18200, output: 640)
+        id: "e43", at: 43, rev: 110, kind: .agent, text: "改好了。", took: 42000, tokens: Tokens(input: 18200, output: 640), ended: 1798012860000
     )
     private static let built = buildFailure(detail: "error[E0308]: mismatched types", cut: 734003)
     private static let high = Effort(id: "high", name: "高")
@@ -274,6 +275,7 @@ struct DecodingTests {
             answer(Folders(path: #"F:\project"#, parent: #"F:\"#, folders: [project], more: false), decodeFolders)
         checks["建好了"] = answer("s8", decodeStarted)
         checks["换好了，是新的一段"] = answer("s9", decodeStarted)
+        checks["分叉好了"] = answer("s10", decodeStarted)
         return checks
     }
 

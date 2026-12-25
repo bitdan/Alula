@@ -74,7 +74,7 @@ fun ChatPane(
     Column {
         Header(local, onShowList) { isChoosing = true }
         StatusBanner(computer, onDiagnose)
-        Box(Modifier.weight(1f)) { ConversationView(computer, sessionKey, local, isOnline, canQuote = access != Access.Read && local?.isGone == false) }
+        Box(Modifier.weight(1f)) { ConversationView(computer, sessionKey, local, isOnline, canQuote = access != Access.Read && local?.isGone == false, onOpen) }
         val live = local?.takeUnless { it.isGone }
         when {
             local == null -> Unit

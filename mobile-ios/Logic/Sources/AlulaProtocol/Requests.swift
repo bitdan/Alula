@@ -74,6 +74,8 @@ public enum RemoteOperation: Equatable, Sendable {
         images: [String] = []
     )
     case sessionCarry(session: String, agent: String)
+    /// `entry` is the last answer of a turn.
+    case sessionFork(session: String, gen: String, entry: String)
     case sessionSeen(session: String)
     case sessionMute(session: String, muted: Bool)
 }
@@ -148,6 +150,8 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ])
     case .sessionCarry(let session, let agent):
         ("session.carry", ["session": text(session), "agent": text(agent)])
+    case .sessionFork(let session, let gen, let entry):
+        ("session.fork", ["session": text(session), "gen": text(gen), "entry": text(entry)])
     case .sessionSeen(let session):
         ("session.seen", ["session": text(session)])
     case .sessionMute(let session, let muted):

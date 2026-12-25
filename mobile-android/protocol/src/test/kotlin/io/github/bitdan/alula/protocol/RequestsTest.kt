@@ -35,6 +35,7 @@ class RequestsTest {
         "在新工作树里新建" to RemoteOperation.SessionStart("F:\\project\\Winc", "claude", "修登录超时", worktree = true),
         "新建时带图片" to RemoteOperation.SessionStart("F:\\project\\Winc", "claude", "照这张图改", images = listOf("img-1", "img-2")),
         "带着历史换到另一家" to RemoteOperation.SessionCarry("s7", "codex"),
+        "从一轮的末尾分叉" to RemoteOperation.SessionFork("s7", "g3", "e43"),
         "看过了" to RemoteOperation.SessionSeen("s7"),
         "静音" to RemoteOperation.SessionMute("s7", true),
         "允许" to answer("c12", CardAnswer.Decide(Decision.Allow)),

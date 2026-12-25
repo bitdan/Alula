@@ -13,7 +13,7 @@
 | `notices.json` | 什么时候提醒、什么时候撤回 | 同上 |
 | `setups.json` | 上面几个文件共用的开头 | 同上 |
 | `choices.json` | 提问的答法、引用的写法、能选哪些模式、新建时先选什么 | `ChoicesTest(s)` |
-| `lists.json` | 分组、搜索、行的顺序、时间和数字的写法 | `ListsTest(s)` |
+| `lists.json` | 分组、搜索、行的顺序、一轮的回答、时间和数字的写法 | `ListsTest(s)` |
 | `markdown.json` | Markdown 解析成什么 | `MarkdownTest(s)` |
 
 ## 一步一步的用例
@@ -47,7 +47,7 @@
 `background`（`kept`：系统允许留在后台）、`network`（`on`）、`retry`、`open`、`close`、`earlier`（往前翻）、`fetch`
 （取全文）、`draft`、`send`（`when`，`times` 是把文字重复几遍）、`retry_message`、`discard_message`、`stop_turn`、
 `next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
-`model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`quote`、`remove_quote`（`index`）、`add_images`
+`model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`fork`（`entry`）、`quote`、`remove_quote`（`index`）、`add_images`
 （`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`delete_draft`、`send_draft`（`for_images`：只有图片时的文字）、
 `look_at`（眼前只有这一段会话；不写 `session` 是会话列表，什么都看得到）、`open_notice`（点了那段会话的提醒）、`opened`
 （那段会话已经到眼前）、`settings`（`stays_connected`、`notifies_done`）、`forget`（解除配对）。

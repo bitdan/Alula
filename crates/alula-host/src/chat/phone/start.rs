@@ -186,6 +186,28 @@ impl Session {
             .collect()
     }
 
+    /// 设备能从哪几轮分叉。哪一轮实际能不能停，分叉时再看。
+    pub(crate) fn phone_fork(&self) -> remote::Fork {
+        if self.side || self.links.worker.is_some() || self.record_id().is_none() {
+            return remote::Fork::No;
+        }
+        let any = [Capability::ForkAtAnswer, Capability::ForkAtQuestion];
+        if any.into_iter().any(|c| self.backend.supports(c)) {
+            remote::Fork::Any
+        } else {
+            remote::Fork::Last
+        }
+    }
+
+    /// 从第 `at` 段回答处分叉出的一段，还没有启动；这一段不变。现在不能分叉、停不到那里时为 `None`。
+    pub(crate) fn forked_after(&self, at: usize) -> Option<Session> {
+        let start = self.fork_after(at).filter(|_| self.can_rewind_now())?;
+        let raiser = self.raiser().map(str::to_owned);
+        let row = self.row(None);
+        let source = row.fork_source(Some(start), self.own_mode.is_some(), raiser)?;
+        Some(self.forked(source))
+    }
+
     /// 新建时按 `mode`（没选时是平时的）开始，是不是什么都不问。
     pub(crate) fn starts_unasked(&self, mode: Option<&str>) -> bool {
         match mode {

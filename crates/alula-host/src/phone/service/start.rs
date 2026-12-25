@@ -134,6 +134,18 @@ impl<S: Shell> Host<'_, S> {
         Ok(())
     }
 
+    /// 从会话 `id` 的第 `at` 段回答处分叉，另开一段。
+    pub(super) fn phone_fork(&mut self, id: &str, at: usize) -> Result<Reply, Failure> {
+        let next = self.with_phone_session(id, |session| session.forked_after(at))?;
+        let next =
+            next.ok_or_else(|| Failure::new(Code::NotPossible, "cannot fork from there now"))?;
+        let id = self.hub().hold_started(next);
+        // 启动不了时原因写在对话里，可以在那里重试。
+        let _ = self.warm(id);
+        self.publish_phone(true);
+        Ok(Reply::Started(phone_id(id)))
+    }
+
     /// 带着历史把会话 `id` 换到另一家，另开一段。
     pub(super) fn phone_carry(&mut self, id: &str, agent: &str) -> Result<Reply, Failure> {
         let carried = self.with_phone_session(id, |session| session.carried(agent))?;

@@ -93,12 +93,35 @@ pub struct Session {
     pub carry: Vec<String>,
     /// 能在途中追加。
     pub steer: bool,
+    /// 能从哪几轮的末尾分叉，见 [`crate::Call::Fork`]。
+    pub fork: Fork,
     /// 排队的消息。
     pub queue: Vec<Queued>,
     /// `queue` 里的消息停着，要用户一条一条放行（见 [`crate::Call::SendNext`]）才会发；没有排队的消息时为假。
     pub held: bool,
     /// 等着答复的卡片。
     pub cards: Vec<Card>,
+}
+
+/// 能从哪几轮的末尾分叉。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fork {
+    /// 不能。
+    No,
+    /// 只能从最后一轮。
+    Last,
+    /// 任意一轮。
+    Any,
+}
+
+impl Fork {
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Fork::No => None,
+            Fork::Last => Some("fork_last"),
+            Fork::Any => Some("fork"),
+        }
+    }
 }
 
 /// 等用户答复的一张卡片。
@@ -514,7 +537,12 @@ impl Published {
             .text("model", &session.model)
             .text("effort", &session.effort)
             .texts("carry", session.carry.iter().map(String::as_str))
-            .texts("can", session.steer.then_some("steer"))
+            .texts(
+                "can",
+                [session.steer.then_some("steer"), session.fork.name()]
+                    .into_iter()
+                    .flatten(),
+            )
             .unfinished();
         let queue = (session.queue.iter().take(QUEUE_ITEMS))
             .map(|queued| {

@@ -17,11 +17,11 @@ use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, wri
 use crate::images::Images;
 use crate::limits::*;
 use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
-use crate::mirror::{Batch, Conversation, Cursor, Mirror};
+use crate::mirror::{Batch, Conversation, Cursor, Mirror, entry_at};
 use crate::noise::{Identity, PublicKey, random};
 use crate::options::{Folders, ModelOptions, Start, StartOptions};
 use crate::pairing::{Pairing, PairingLink};
-use crate::session::{Published, Session};
+use crate::session::{Fork, Published, Session};
 use crate::via::Via;
 use crate::write::{Object, quote_into};
 
@@ -138,6 +138,13 @@ pub enum Call {
         /// 换到哪家，已经核对过在 [`Session::carry`] 里。
         agent: String,
     },
+    /// 从一轮的末尾分叉，另开一段。答复 [`Reply::Started`]；停不到那里时是 [`Code::NotPossible`]。
+    Fork {
+        /// 会话编号。
+        session: String,
+        /// 第几个条目，核对过还在。
+        at: usize,
+    },
     /// 用户在设备上看过这段会话了。
     Seen {
         /// 会话编号。
@@ -161,6 +168,7 @@ impl std::fmt::Debug for Call {
             Call::Folders { .. } => "Folders",
             Call::Start { .. } => "Start",
             Call::Carry { .. } => "Carry",
+            Call::Fork { .. } => "Fork",
             Call::Seen { .. } => "Seen",
         };
         f.debug_struct(name)
@@ -190,6 +198,7 @@ impl Call {
             | Call::Options { session }
             | Call::SetModel { session, .. }
             | Call::Carry { session, .. }
+            | Call::Fork { session, .. }
             | Call::Seen { session } => Some(session),
             Call::StartOptions | Call::Folders { .. } | Call::Start { .. } => None,
         }
@@ -1368,6 +1377,20 @@ impl Hub {
                 (call, Access::Operate)
             }
             Op::Carry { session, agent } => (Call::Carry { session, agent }, Access::Operate),
+            Op::Fork {
+                session,
+                chain,
+                entry,
+            } => {
+                if access < Access::Operate {
+                    return Err(needs(Access::Operate));
+                }
+                let mirror = state.mirrors.get(&session);
+                let at = (mirror.and_then(|m| m.find(&chain, &entry)))
+                    .and_then(|_| entry_at(&entry))
+                    .ok_or_else(no_entry)?;
+                (Call::Fork { session, at }, Access::Operate)
+            }
             Op::Mute { session, muted } => {
                 let published = state.sessions.get(&session).ok_or_else(no_session)?;
                 let name = published.mute_key().to_owned();
@@ -1400,6 +1423,9 @@ impl Hub {
                 Call::Carry { agent, .. } if !published.session.carry.contains(agent) => {
                     let what = "cannot continue with that agent now";
                     return Err(Failure::new(Code::NotPossible, what));
+                }
+                Call::Fork { .. } if published.session.fork == Fork::No => {
+                    return Err(Failure::new(Code::NotPossible, "cannot fork this session"));
                 }
                 _ => {}
             }

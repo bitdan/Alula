@@ -117,7 +117,7 @@ public fun decodeFolders(data: JsonElement?): Folders {
     )
 }
 
-/** The answer to `session.start` and `session.carry`: the new session. */
+/** The answer to `session.start`, `session.carry` and `session.fork`: the new session. */
 public fun decodeStarted(data: JsonElement?): String = data.fields()["session"].text()
 
 // --- Parts
@@ -154,6 +154,7 @@ public fun decodeSession(value: JsonElement?): Session {
         effort = session["effort"].text(),
         carry = session["carry"].list().map { it.text() },
         canSteer = session["can"].list().any { it.textOrNull() == "steer" },
+        fork = session["can"].list().firstNotNullOfOrNull { known<ForkScope>(it) } ?: ForkScope.None,
         queue = session["queue"].list().map(::decodeQueued),
         held = session["held"].flag(),
         cards = session["cards"].list().map(::decodeCard),
@@ -205,6 +206,7 @@ public fun decodeEntry(value: JsonElement?): Entry {
         tool = if (kind == EntryKind.Tool) decodeTool(entry["tool"]) else null,
         took = entry["took"].numberOrNull(),
         tokens = entry["tokens"].fieldsOrNull()?.let { Tokens(it["input"].count(), it["output"].count()) },
+        ended = entry["ended"].numberOrNull(),
     )
 }
 
