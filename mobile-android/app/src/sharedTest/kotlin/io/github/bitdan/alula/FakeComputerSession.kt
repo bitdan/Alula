@@ -29,7 +29,7 @@ import okio.ByteString
 import okio.ByteString.Companion.toByteString
 
 /**
- * Pairs with the fake computer of mobile/tools/fakeComputer over a real socket and asks for its first
+ * Pairs with the fake computer of mobile-tools/fakeComputer over a real socket and asks for its first
  * state. Only for tests: the real connection, with timeouts and several addresses, is another module.
  */
 class FakeComputerSession(link: String) : WebSocketListener() {

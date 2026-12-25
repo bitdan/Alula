@@ -1,0 +1,45 @@
+# 假电脑和发布工具（mobile-tools/）的类型检查和测试。测试要读 alula-remote 的示例和安卓的版本说明，
+# 发布工具用 release/common 里的签名代码，它们改了也要跑。
+name: Mobile tools
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["mobile-tools/**", "mobile-android/version.txt", "mobile-android/release-notes.json", "crates/alula-remote/protocol/**", "release/common/update-signing.mjs", ".github/workflows/mobile*.yml"]
+  push:
+    branches: [main]
+    paths: ["mobile-tools/**", "mobile-android/version.txt", "mobile-android/release-notes.json", "crates/alula-remote/protocol/**", "release/common/update-signing.mjs", ".github/workflows/mobile*.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: mobile-tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile-tools
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install
+        run: |
+          npm install --global pnpm@10.13.1
+          pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test

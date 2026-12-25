@@ -3,27 +3,59 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// The only place for the version. The code is made of it: 1.2.3 is 1002003, as mobile-tools/release/version.ts checks.
+val version = providers.fileContents(rootProject.layout.projectDirectory.file("version.txt")).asText.get().trim()
+val (major, minor, patch) = version.split('.').map(String::toInt)
+
+val updateKey = providers.environmentVariable("ALULA_UPDATE_PUBLIC_KEY").getOrElse("")
+val keystore = providers.environmentVariable("ALULA_KEYSTORE_FILE").orNull
+
+// Android refuses an update signed with another key than the installed app.
+if (updateKey.isNotEmpty() && keystore == null) {
+    throw GradleException("ALULA_UPDATE_PUBLIC_KEY is set, so this build would update itself. It must be signed with the release key: set ALULA_KEYSTORE_FILE and ALULA_KEYSTORE_PASSWORD.")
+}
+
 android {
     namespace = "io.github.bitdan.alula"
     compileSdk = 37
 
     defaultConfig {
-        // The released app is io.github.bitdan.alula, still built from mobile/. This one goes next to it.
-        applicationId = "io.github.bitdan.alula.dev2"
+        applicationId = "io.github.bitdan.alula"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = major * 1_000_000 + minor * 1000 + patch
+        versionName = version
+        manifestPlaceholders["appName"] = "Alula"
         // Only release builds get the key. Without it the app never looks for updates.
-        buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"${providers.environmentVariable("ALULA_UPDATE_PUBLIC_KEY").getOrElse("")}\"")
+        buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"$updateKey\"")
         val updates = providers.environmentVariable("ALULA_UPDATE_URL")
             .getOrElse("https://github.com/bitdan/Alula/releases/download/mobile-latest/mobile-update.json")
         buildConfigField("String", "UPDATE_URL", "\"$updates\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystore != null) {
+            create("alula") {
+                val password = providers.environmentVariable("ALULA_KEYSTORE_PASSWORD").orNull ?: throw GradleException("ALULA_KEYSTORE_PASSWORD is not set")
+                storeFile = file(keystore)
+                storePassword = password
+                keyAlias = "alula"
+                // PKCS12 has one password for the store and its keys.
+                keyPassword = password
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Goes next to the released app.
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appName"] = "Alula Dev"
+        }
         release {
+            // Without the release key the APK is not signed.
+            signingConfig = signingConfigs.findByName("alula")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))

@@ -135,7 +135,7 @@ The crates from upstream keep their `winc-*` names to make merging easier; `alul
 | `crates/alula-agent` | Communication with Claude Code, Codex and Antigravity, and converting sessions between them |
 | `crates/alula-host` | The agent core: sessions, approvals, records and worktree tasks, without any UI |
 | `crates/winc-app/src/app/agent` | The chat panel, the sessions view and worktree tasks |
-| `mobile` | The app for Android phones and iPad, see [mobile/README.md](mobile/README.md) (in Chinese) |
+| `mobile-android`, `mobile-ios` | The apps for Android and iOS, see [mobile-android](mobile-android/README.md) and [mobile-ios](mobile-ios/README.md) (in Chinese) |
 | `crates/winc-version/src/product.rs` | The product name, command name and links |
 
 For the other crates, see [Winc’s README](https://github.com/DEEIX-AI/Winc/blob/dev/README.md#development).
@@ -151,4 +151,4 @@ Thanks to [Chenyme, DEEIX AI and everyone who contributed to Winc](https://githu
 
 ## License
 
-Like Winc, Alula is licensed under the [GNU General Public License v3.0 or later](LICENSE). Winc is copyright Chenyme and DEEIX AI; see [NOTICE](NOTICE) for the statement of changes and third-party notices. The app in `mobile` is licensed separately under [MIT](mobile/LICENSE).
+Like Winc, Alula is licensed under the [GNU General Public License v3.0 or later](LICENSE). Winc is copyright Chenyme and DEEIX AI; see [NOTICE](NOTICE) for the statement of changes and third-party notices. The apps in `mobile-android` and `mobile-ios`, and `mobile-tools`, are licensed separately under [MIT](mobile-android/LICENSE).

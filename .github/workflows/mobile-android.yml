@@ -38,9 +38,9 @@ jobs:
         with:
           node-version: 24
 
-      # 握手测试要一台假电脑，用现在的 App 带的那个。每次启动密钥都不一样，链接从它的输出里取。
+      # 握手测试要一台假电脑，用 mobile-tools 里的。每次启动密钥都不一样，链接从它的输出里取。
       - name: Start the fake computer
-        working-directory: mobile
+        working-directory: mobile-tools
         run: |
           npm install --global pnpm@10.13.1
           pnpm install --frozen-lockfile

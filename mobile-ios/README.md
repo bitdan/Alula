@@ -2,11 +2,11 @@
 
 [Alula](../README.md) 的 iOS、iPadOS 原生 App，Swift + SwiftUI。它和安卓的 [`mobile-android/`](../mobile-android/README.md) 同步写，结构和命名一一对应；两端只共用[通信约定和示例](../crates/alula-remote/protocol/README.md)，不共用代码。
 
-**现状：未在真机上调试。** 和安卓到了同一步，见[功能对照](#功能对照)。平时用的还是 [`mobile/`](../mobile/README.md)。没有 Mac，所以只靠 CI：能编译、逻辑测试能过、在模拟器里和假电脑走一遍主要流程。拿不准的见[等 Mac 时调](#等-mac-时调)。
+**现状：未在真机上调试。** 和安卓到了同一步，见[功能](#功能)。没有 Mac，所以只靠 CI：能编译、逻辑测试能过、在模拟器里和假电脑走一遍主要流程。拿不准的见[等 Mac 时调](#等-mac-时调)。
 
-## 功能对照
+## 功能
 
-以现在的 [`mobile/`](../mobile/README.md) 为准。已写：逻辑测试通过；配对、会话列表和对话在 CI 的模拟器里看过，其余界面和真机都没试。
+已写：逻辑测试通过；配对、会话列表和对话在 CI 的模拟器里看过，其余界面和真机都没试。
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
@@ -105,4 +105,4 @@ open Alula.xcodeproj
 
 ## 许可证
 
-这个目录里的代码用 [MIT](LICENSE)，仓库的其他部分用 [GPL](../LICENSE)。不要把其他部分的代码复制进来；`mobile/` 和 `mobile-android/` 也是 MIT，可以参照。
+这个目录里的代码用 [MIT](LICENSE)，仓库的其他部分用 [GPL](../LICENSE)。不要把其他部分的代码复制进来；`mobile-android/` 和 `mobile-tools/` 也是 MIT，可以参照。
