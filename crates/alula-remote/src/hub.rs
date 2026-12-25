@@ -846,7 +846,7 @@ impl Hub {
             let Some(device) = state.devices.iter_mut().find(|d| d.key == *key) else {
                 return;
             };
-            device.seen = Some(now);
+            device.seen = Some(crate::device::later_seen(device.seen, now));
             let last = state.seen_saved.get(key).copied().unwrap_or(0);
             now.abs_diff(last) >= SEEN_INTERVAL.as_millis() as u64
         };

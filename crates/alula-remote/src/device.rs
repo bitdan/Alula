@@ -8,7 +8,7 @@ use data_encoding::BASE64URL_NOPAD;
 use winc_config::Json;
 use zeroize::Zeroizing;
 
-use crate::limits::{MAX_MUTED, NAME_CHARS};
+use crate::limits::{MAX_MUTED, NAME_CHARS, SEEN_INTERVAL};
 use crate::noise::PublicKey;
 use crate::via::Via;
 use crate::write::Object;
@@ -224,4 +224,26 @@ pub(crate) fn read_devices(text: &str) -> io::Result<Vec<Paired>> {
         .iter()
         .map(|item| device(item).ok_or_else(bad))
         .collect()
+}
+
+/// 设备又在线时该记下的时间。系统时钟被小幅往回调时不变小；差得多就是以前的时钟不对，按现在的。
+pub(crate) fn later_seen(before: Option<u64>, now: u64) -> u64 {
+    match before {
+        Some(before) if before.abs_diff(now) < SEEN_INTERVAL.as_millis() as u64 => before.max(now),
+        _ => now,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_step_back_of_the_clock_does_not_count() {
+        let hour = 60 * 60 * 1000;
+        assert_eq!(later_seen(None, hour), hour);
+        assert_eq!(later_seen(Some(hour), hour + 5), hour + 5);
+        assert_eq!(later_seen(Some(hour), hour - 5), hour);
+        assert_eq!(later_seen(Some(24 * hour), hour), hour);
+    }
 }
