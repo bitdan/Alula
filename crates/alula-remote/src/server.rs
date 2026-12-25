@@ -120,6 +120,7 @@ impl Server {
         self.hub.stop(reason);
         let _ = self.waker.wake();
         let _ = accept.join();
+        self.hub.save_seen();
     }
 
     /// 开始配对，返回画成二维码的链接；以前的一次性密码作废。`addresses` 是「主机:端口」，按推荐

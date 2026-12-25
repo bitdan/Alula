@@ -701,3 +701,33 @@ fn a_revoked_device_is_always_told_why() {
         assert!(told, "第 {round} 次没说原因");
     }
 }
+
+#[test]
+fn the_computer_remembers_how_and_when_a_device_was_here() {
+    let desk = with_talk(0);
+    let (_, mut client) = desk.pair(Access::Read);
+    let device = |desk: &Desk| desk.run(|server, _| server.devices().remove(0));
+    // 旧的 App 不说连的是哪个地址，来源又是回环：不乱写。
+    client.hello();
+    assert_eq!(device(&desk).via, None);
+    let args = r#"{"protocol":1,"app":"test","address":"100.101.2.3:27866"}"#;
+    client.ok("hello", args);
+    let now = device(&desk);
+    assert_eq!((now.online, now.via), (true, Some(Via::Tailscale)));
+    assert!(now.seen.unwrap() >= now.paired);
+    client.drop_line();
+    let gone = loop {
+        let device = device(&desk);
+        if !device.online {
+            break device;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!(gone.via, None);
+    // 停止时存下最后的时间。
+    let storage = desk.storage.clone();
+    drop(desk);
+    let saved = crate::hub::lock(&storage.devices).clone().unwrap();
+    let saved = crate::device::read_devices(&saved).unwrap();
+    assert!(saved[0].seen >= now.seen);
+}

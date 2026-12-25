@@ -29,6 +29,8 @@ public struct ConversationView: Equatable, Sendable {
 public struct ComputerState: Equatable, Sendable {
     public var status = LinkStatus.connecting
     public var name = ""
+    /// The address in use. Nil while there is no connection.
+    public var address: String?
     public var access = Access.read
     /// Someone is using Alula on the computer, so this device need not call for attention.
     public var isPresent = false
@@ -125,8 +127,6 @@ public final class Computer {
     private let onRevoked: @LogicActor () -> Void
     private let link: Link
     private var epoch = ""
-    /// The address of the latest connection.
-    private var reachedAt = ""
     private var openSessions: [String] = []
     private var actions: [PendingAction] = []
     private var saveTimers: [String: any Cancellable] = [:]
@@ -511,7 +511,7 @@ public final class Computer {
         change(&state.conversations[key, default: ConversationView()])
     }
 
-    private func greeted(_ hello: Hello) {
+    private func greeted(_ hello: Hello, at address: String) {
         let isSameRun = hello.epoch == epoch
         let previous = state.sessions
         let sessions = hello.sessions.map { session in
@@ -526,6 +526,7 @@ public final class Computer {
         // Online first: opening and sending below depend on it.
         var next = state
         next.status = .online
+        next.address = address
         if !hello.computer.name.isEmpty { next.name = hello.computer.name }
         next.access = hello.access
         next.isPresent = hello.present
@@ -859,13 +860,15 @@ public final class Computer {
 
 extension Computer: LinkEvents {
     public func online(_ hello: Hello, at address: String) {
-        reachedAt = address
         onAddresses { afterGreeting($0, reachedAt: address, listed: hello.addresses) }
-        greeted(hello)
+        greeted(hello, at: address)
     }
 
     public func offline(_ status: LinkStatus) {
-        state.status = status
+        var next = state
+        next.status = status
+        next.address = nil
+        state = next
         if status == .revoked { onRevoked() }
     }
 
@@ -882,7 +885,7 @@ extension Computer: LinkEvents {
                 requestOpen(key)
             }
         case .addressesChanged(let addresses):
-            let reachedAt = reachedAt
+            let reachedAt = state.address ?? ""
             onAddresses { afterListing($0, reachedAt: reachedAt, listed: addresses) }
         case .presentChanged(let present):
             state.isPresent = present

@@ -317,7 +317,14 @@ impl<S: Shell> Host<'_, S> {
         (self.hub().phone.woken).store(false, Ordering::Release);
         if let Some(server) = self.phone_server() {
             let addresses = (self.hub().phone.watch.as_ref()).and_then(Watch::take);
-            server.set_addresses(addresses.unwrap_or_default());
+            if let Some(found) = addresses {
+                // 一个也没找到多半是暂时断网：不告诉手机，它存着的留着。
+                if let Ok(found) = &found {
+                    server.set_addresses(found.iter().map(|a| a.text.clone()).collect());
+                }
+                self.hub().phone.addresses = Some(found);
+                self.0.redraw();
+            }
             self.answer_browsed(&server);
             while let Some(request) = server.try_recv() {
                 self.phone_request(&server, request);
@@ -517,7 +524,8 @@ impl<S: Shell> Host<'_, S> {
         };
         let addresses = match self.phone_loopback() {
             true => Ok(vec![format!("127.0.0.1:{}", server.port())]),
-            false => address::find(server.port(), self.0.lend().settings.phone_tailscale),
+            false => address::find(server.port(), self.0.lend().settings.phone_tailscale)
+                .map(|found| found.into_iter().map(|a| a.text).collect()),
         };
         let pairing = match addresses {
             Err(why) => {

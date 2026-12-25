@@ -22,6 +22,7 @@ use crate::noise::{Identity, PublicKey, random};
 use crate::options::{Folders, ModelOptions, Start, StartOptions};
 use crate::pairing::{Pairing, PairingLink};
 use crate::session::{Published, Session};
+use crate::via::Via;
 use crate::write::{Object, quote_into};
 
 /// 电脑主动断开的原因。
@@ -348,6 +349,8 @@ struct Peer {
     key: Option<PublicKey>,
     /// 打过招呼了。
     greeted: bool,
+    /// 经过哪里，打招呼时才知道。
+    via: Option<Via>,
 }
 
 /// 一个改变状态的请求的结果。
@@ -431,6 +434,8 @@ struct State {
     watching: HashMap<String, Vec<u64>>,
     chains: u64,
     devices: Vec<Paired>,
+    /// 各设备最近在线的时间，上次存盘时是多少。
+    seen_saved: HashMap<PublicKey, u64>,
     history: HashMap<PublicKey, History>,
     /// 传来还没随消息发出的图片。
     images: HashMap<PublicKey, Images>,
@@ -555,6 +560,11 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// 现在的 Unix 毫秒。
+fn unix_now() -> u64 {
+    (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |d| d.as_millis() as u64)
+}
+
 fn not_paired() -> Failure {
     Failure::new(Code::NotPaired, "unknown device")
 }
@@ -623,6 +633,9 @@ impl Hub {
             .done();
         Ok(Self {
             state: Mutex::new(State {
+                seen_saved: (devices.iter())
+                    .filter_map(|d| Some((d.key, d.seen?)))
+                    .collect(),
                 devices,
                 ..State::default()
             }),
@@ -678,6 +691,7 @@ impl Hub {
                 line,
                 key: None,
                 greeted: false,
+                via: None,
             },
         );
         Some(conn)
@@ -685,7 +699,7 @@ impl Hub {
 
     /// 连接断开了。
     pub(crate) fn leave(&self, conn: u64) {
-        let greeted = {
+        let gone = {
             let mut state = self.state();
             let sessions: Vec<String> = (state.watching.iter())
                 .filter(|(_, conns)| conns.contains(&conn))
@@ -694,9 +708,12 @@ impl Hub {
             for session in sessions {
                 while state.unwatch(&session, conn) {}
             }
-            state.peers.remove(&conn).is_some_and(|peer| peer.greeted)
+            (state.peers.remove(&conn)).filter(|peer| peer.greeted)
         };
-        if greeted {
+        if let Some(peer) = gone {
+            if let Some(key) = peer.key {
+                self.saw(&key);
+            }
             (self.wake)();
         }
     }
@@ -776,8 +793,8 @@ impl Hub {
                 },
                 platform: clean_name(platform),
                 access,
-                paired: (SystemTime::now().duration_since(UNIX_EPOCH))
-                    .map_or(0, |d| d.as_millis() as u64),
+                paired: unix_now(),
+                seen: None,
                 muted: VecDeque::new(),
             });
             (access, devices)
@@ -798,13 +815,19 @@ impl Hub {
     pub(crate) fn devices(&self) -> Vec<Device> {
         let state = self.state();
         (state.devices.iter())
-            .map(|device| Device {
-                id: encode_key(&device.key),
-                name: device.name.clone(),
-                platform: device.platform.clone(),
-                access: device.access,
-                paired: device.paired,
-                online: (state.peers.values()).any(|p| p.greeted && p.key == Some(device.key)),
+            .map(|device| {
+                let mut peers = state.peers.values();
+                let peer = peers.find(|p| p.greeted && p.key == Some(device.key));
+                Device {
+                    id: encode_key(&device.key),
+                    name: device.name.clone(),
+                    platform: device.platform.clone(),
+                    access: device.access,
+                    paired: device.paired,
+                    online: peer.is_some(),
+                    via: peer.and_then(|p| p.via),
+                    seen: device.seen,
+                }
             })
             .collect()
     }
@@ -813,6 +836,36 @@ impl Hub {
     fn save(&self) -> io::Result<()> {
         let devices = write_devices(&self.state().devices);
         self.storage.save_devices(&devices)
+    }
+
+    /// 设备 `key` 刚才在线。不是每次都存盘：手机会反复断开重连。
+    fn saw(&self, key: &PublicKey) {
+        let now = unix_now();
+        let due = {
+            let mut state = self.state();
+            let Some(device) = state.devices.iter_mut().find(|d| d.key == *key) else {
+                return;
+            };
+            device.seen = Some(now);
+            let last = state.seen_saved.get(key).copied().unwrap_or(0);
+            now.abs_diff(last) >= SEEN_INTERVAL.as_millis() as u64
+        };
+        if due {
+            self.save_seen();
+        }
+    }
+
+    /// 最近在线的时间有没存盘的就存下。没存下也不要紧：只是显示的时间旧一些，下次再存。
+    pub(crate) fn save_seen(&self) {
+        let _saving = lock(&self.saving);
+        let seen: HashMap<PublicKey, u64> = {
+            let state = self.state();
+            let seen = state.devices.iter().filter_map(|d| Some((d.key, d.seen?)));
+            seen.collect()
+        };
+        if self.state().seen_saved != seen && self.save().is_ok() {
+            self.state().seen_saved = seen;
+        }
     }
 
     pub(crate) fn set_access(&self, device: &str, access: Access) -> io::Result<()> {
@@ -1045,7 +1098,15 @@ impl Hub {
     // ---- 连接线程用的 ----
 
     /// 打招呼：返回答复的内容，同一台设备的旧连接让位。设备没配对时返回 `None`。
-    pub(crate) fn hello(&self, conn: u64, key: &PublicKey, view: &mut View) -> Option<String> {
+    ///
+    /// `address` 是它自己说的、连的是哪个地址，没核对过。
+    pub(crate) fn hello(
+        &self,
+        conn: u64,
+        key: &PublicKey,
+        address: Option<&str>,
+        view: &mut View,
+    ) -> Option<String> {
         let data = {
             let mut state = self.state();
             let access = state.access(key)?;
@@ -1057,6 +1118,7 @@ impl Hub {
             }
             if let Some(peer) = state.peers.get_mut(&conn) {
                 peer.greeted = true;
+                peer.via = Via::guess(address, peer.ip);
             }
             view.known.clear();
             let mut size = 0;
@@ -1089,6 +1151,7 @@ impl Hub {
                 .list("sessions", sessions)
                 .done()
         };
+        self.saw(key);
         (self.wake)();
         Some(data)
     }

@@ -217,7 +217,7 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
             override fun closed() = lost(channel)
         })
         startPingDeadline(PING_TIMEOUT * 2)
-        request(RemoteOperation.Hello(PROTOCOL_VERSION, options.appVersion)) { reply ->
+        request(RemoteOperation.Hello(PROTOCOL_VERSION, options.appVersion, channel.address)) { reply ->
             when (reply) {
                 is Reply.Success -> greeted(decodeHello(reply.data), channel.address)
                 is Reply.Failure -> refused(reply.error)

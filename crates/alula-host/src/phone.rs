@@ -22,8 +22,8 @@ use alula_remote::{Access, Device, Failure, PairingLink, Reply, RequestKey, Serv
 
 use winc_i18n::t;
 
-use address::NoAddress;
 use address::watch::Watch;
+use address::{LocalAddress, NoAddress};
 
 /// 服务没能启动的原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +170,8 @@ pub struct Phone {
     pub(crate) homes: homes::Homes,
     /// 看着本机的地址，变了告诉各设备；没开服务或只听回环地址时没有。
     pub(crate) watch: Option<Watch>,
+    /// 本机的地址，或者为什么没有；还没读到，或只听回环地址时没有。
+    pub addresses: Option<Result<Vec<LocalAddress>, NoAddress>>,
     /// 后台读好、还没答复的文件夹。
     pub(crate) listed: Arc<Mutex<Vec<Listed>>>,
     /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
@@ -201,6 +203,7 @@ impl Default for Phone {
             shelf: shelf::Shelf::default(),
             homes: homes::Homes::default(),
             watch: None,
+            addresses: None,
             listed: Arc::default(),
             base: (Instant::now(), millis),
             #[cfg(any(test, feature = "test-support"))]

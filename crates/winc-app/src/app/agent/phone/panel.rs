@@ -28,6 +28,8 @@ pub(crate) enum PhoneHit {
     /// 显示二维码，或换一个。
     Pair,
     Copy,
+    /// 复制这台电脑的这个地址。
+    CopyAddress(String),
     /// 配上以后给的权限。
     PairAccess(Access),
     /// 改第几台设备的权限。
@@ -49,6 +51,8 @@ pub(crate) struct Panel {
     pub access: Access,
     /// 链接已经复制。
     pub copied: bool,
+    /// 刚复制的是这台电脑的哪个地址。
+    pub copied_address: Option<String>,
 }
 
 /// 各档权限的名字，按从小到大。
@@ -211,6 +215,12 @@ impl App {
                 }
             }
             PhoneHit::Copy => self.copy_phone_link(),
+            PhoneHit::CopyAddress(address) => {
+                let copied = self.clipboard.set_text(address.clone(), false);
+                if let Some(panel) = &mut self.overlays.phone {
+                    panel.copied_address = copied.then_some(address);
+                }
+            }
             PhoneHit::DeviceAccess(at, access) => {
                 if let Some(device) = device(self, at).filter(|d| d.access != access) {
                     self.ask_phone(PhoneAction::Access(device.id, access));

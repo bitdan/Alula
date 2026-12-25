@@ -227,7 +227,7 @@ public final class Link {
         ))
         startPingDeadline(pingTimeout * 2)
         let address = channel.address
-        request(.hello(protocol: protocolVersion, app: options.appVersion)) { [weak self] reply in
+        request(.hello(protocol: protocolVersion, app: options.appVersion, address: address)) { [weak self] reply in
             switch reply {
             case .success(let data): self?.greeted(decodeHello(data), at: address)
             case .failure(let error): self?.refused(error)

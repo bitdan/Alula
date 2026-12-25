@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 use crate::limits::{MAX_MUTED, NAME_CHARS};
 use crate::noise::PublicKey;
+use crate::via::Via;
 use crate::write::Object;
 
 /// 设备能做什么，后面的包含前面的。
@@ -59,6 +60,10 @@ pub struct Device {
     pub paired: u64,
     /// 现在连着。
     pub online: bool,
+    /// 连着时经过哪里；没连着或分不出时为 `None`。
+    pub via: Option<Via>,
+    /// 最近一次在线，Unix 毫秒；没连着过，或以前的版本没记时为 `None`。
+    pub seen: Option<u64>,
 }
 
 /// 私钥、设备列表和收到的图片存在哪里，由调用方实现。
@@ -131,6 +136,8 @@ pub(crate) struct Paired {
     pub(crate) platform: String,
     pub(crate) access: Access,
     pub(crate) paired: u64,
+    /// 最近一次在线，Unix 毫秒。
+    pub(crate) seen: Option<u64>,
     /// 静音的会话：有 `record` 的记它，没有的记这次启动里的编号。
     pub(crate) muted: VecDeque<String>,
 }
@@ -187,6 +194,7 @@ pub(crate) fn write_devices(devices: &[Paired]) -> String {
             .text("platform", &device.platform)
             .text("access", device.access.name())
             .number("paired", device.paired)
+            .maybe_number("seen", device.seen)
             .texts("muted", device.muted.iter().map(String::as_str))
             .done()
     });
@@ -206,6 +214,7 @@ pub(crate) fn read_devices(text: &str) -> io::Result<Vec<Paired>> {
             platform: text("platform")?,
             access: Access::parse(&text("access")?),
             paired: item.get("paired")?.as_number()? as u64,
+            seen: (item.get("seen").and_then(Json::as_number)).map(|at| at as u64),
             muted: (item.get("muted")?.as_array()?.iter())
                 .filter_map(|s| s.as_str().map(str::to_owned))
                 .collect(),

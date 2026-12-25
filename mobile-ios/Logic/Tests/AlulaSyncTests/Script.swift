@@ -355,6 +355,7 @@ final class Script {
     private func look(_ what: String, _ state: ComputerState) throws -> JSONValue {
         switch what {
         case "status": .string(state.status.rawValue)
+        case "in_use": state.address.map(JSONValue.string) ?? .null
         case "name": .string(state.name)
         case "access": .string(state.access.rawValue)
         case "present": .bool(state.isPresent)

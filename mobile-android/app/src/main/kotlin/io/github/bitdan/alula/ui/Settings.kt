@@ -18,11 +18,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.protocol.SessionState
+import io.github.bitdan.alula.sync.KnownAddress
 import io.github.bitdan.alula.sync.PairedComputer
 import io.github.bitdan.alula.sync.PairedComputers
 import io.github.bitdan.alula.sync.PairedState
@@ -61,6 +63,7 @@ private fun ComputerRow(item: PairedComputer, isSelected: Boolean, onSelect: () 
     val name by item.computer.state.watch { it.name.ifEmpty { item.addresses.first() } }
     val status by item.computer.state.watch { it.status }
     val waiting by item.computer.state.watch { state -> state.sessions.count { it.session.state == SessionState.Asking } }
+    val inUse by item.computer.state.watch { it.address }
     var isAsking by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -76,6 +79,12 @@ private fun ComputerRow(item: PairedComputer, isSelected: Boolean, onSelect: () 
         }
         PlainButton(stringResource(R.string.remove_computer)) { isAsking = true }
     }
+    Column(Modifier.padding(start = 48.dp, bottom = 6.dp)) {
+        // The one in use comes first.
+        for (address in item.knownAddresses.sortedByDescending { it.address == inUse }) {
+            AddressRow(address, isInUse = address.address == inUse)
+        }
+    }
     if (isAsking) {
         AlertDialog(
             onDismissRequest = { isAsking = false },
@@ -90,5 +99,23 @@ private fun ComputerRow(item: PairedComputer, isSelected: Boolean, onSelect: () 
             text = { Text(stringResource(R.string.remove_confirm, name)) },
             containerColor = palette.surface,
         )
+    }
+}
+
+@Composable
+private fun AddressRow(known: KnownAddress, isInUse: Boolean) {
+    val copy = rememberCopy()
+    val kind = if (known.isTailscale) "Tailscale" else stringResource(R.string.address_lan)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+            Text(
+                if (isInUse) stringResource(R.string.address_in_use, kind) else kind,
+                color = if (isInUse) palette.accent else palette.muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            Text(known.address, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        SymbolButton(R.drawable.ic_copy, stringResource(R.string.copy_address, known.address)) { copy(known.address) }
     }
 }

@@ -1,4 +1,4 @@
-//! 在后台看着本机的地址，变了就说一声，由服务告诉各手机：换了地址不用重新配对。
+//! 在后台看着本机的地址，变了就说一声：由服务告诉各手机，换了地址不用重新配对；也显示在卡片上。
 //!
 //! 读网卡可能要等系统，不能放在界面线程或连接线程上。各系统的通知方式都不一样，这里隔一会儿读一次。
 
@@ -7,7 +7,10 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use super::find;
+use super::{LocalAddress, NoAddress, find};
+
+/// 本机的地址，或者为什么没有。
+pub(crate) type Found = Result<Vec<LocalAddress>, NoAddress>;
 
 /// 隔这么久读一次。
 const INTERVAL: Duration = Duration::from_secs(10);
@@ -18,7 +21,7 @@ pub(crate) struct Watch {
     /// 用户填写的 Tailscale 地址。
     tailscale: Option<IpAddr>,
     changed: Sender<Option<IpAddr>>,
-    found: Arc<Mutex<Option<Vec<String>>>>,
+    found: Arc<Mutex<Option<Found>>>,
 }
 
 impl Watch {
@@ -30,17 +33,15 @@ impl Watch {
         wake: impl Fn() + Send + 'static,
     ) -> Option<Self> {
         let (changed, changes) = mpsc::channel();
-        let found = Arc::<Mutex<Option<Vec<String>>>>::default();
+        let found = Arc::<Mutex<Option<Found>>>::default();
         let out = Arc::clone(&found);
         let watch = move || {
-            let (mut tailscale, mut last) = (tailscale, Vec::new());
+            let (mut tailscale, mut last) = (tailscale, None);
             loop {
-                // 一个也没找到多半是暂时断网：不说，手机上的留着。
-                if let Ok(now) = find(port, tailscale)
-                    && now != last
-                {
+                let now = Some(find(port, tailscale));
+                if now != last {
                     last.clone_from(&now);
-                    *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+                    *out.lock().unwrap_or_else(PoisonError::into_inner) = now;
                     wake();
                 }
                 match changes.recv_timeout(INTERVAL) {
@@ -67,7 +68,7 @@ impl Watch {
     }
 
     /// 上次取走以后变了的话，现在的地址。
-    pub(crate) fn take(&self) -> Option<Vec<String>> {
+    pub(crate) fn take(&self) -> Option<Found> {
         (self.found.lock().unwrap_or_else(PoisonError::into_inner)).take()
     }
 }
@@ -84,7 +85,8 @@ mod tests {
         let mut watch = Watch::start(27866, start, move || wake.send(()).unwrap()).unwrap();
         let next = |watch: &Watch| {
             woken.recv_timeout(Duration::from_secs(30)).unwrap();
-            watch.take().unwrap()
+            let found = watch.take().unwrap().unwrap();
+            found.into_iter().map(|a| a.text).collect::<Vec<_>>()
         };
         assert!(next(&watch).contains(&"100.101.2.3:27866".to_owned()));
         assert_eq!(watch.take(), None);

@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
-use alula_remote::{Device, Options, Server};
+use alula_remote::{Device, Options, Server, Via};
 
 use super::*;
 use crate::app::agent::phone::Offer;
+use crate::app::agent::phone::address::{LocalAddress, NoAddress};
 use crate::app::agent::phone::store::Store;
 use crate::app::snapshot::{blank_app, shoot_if_asked, shoot_sized};
 use crate::winc::Winc;
@@ -18,6 +19,8 @@ fn device(name: &str, access: Access, online: bool) -> Device {
         access,
         paired: 0,
         online,
+        via: online.then_some(Via::Tailscale),
+        seen: Some(1_798_012_800_000),
     }
 }
 
@@ -56,11 +59,24 @@ fn staged(app: &mut App, dir: &std::path::Path, pairing: bool) {
             false,
         ),
     ];
+    let address = |text: &str, via, manual| LocalAddress {
+        text: text.to_owned(),
+        via,
+        manual,
+    };
+    phone.addresses = Some(Ok(vec![
+        address("192.168.1.20:27866", Via::Lan, false),
+        address("100.101.2.3:27866", Via::Tailscale, true),
+        address(LONG, Via::Tailscale, false),
+    ]));
     phone.raised.insert("Pixel 9".to_owned(), 2);
     if pairing {
         phone.pairing = Pairing::Waiting(Box::new(offer));
     }
 }
+
+/// 最长的一种地址。
+const LONG: &str = "[fd7a:115c:a1e0:ab12:4843:cd96:6265:e618]:27866";
 
 fn hits(app: &App) -> Vec<(Rect, PhoneHit)> {
     app.overlays.phone.as_ref().unwrap().hits.clone()
@@ -92,6 +108,23 @@ fn the_card_fits_wide_and_narrow_windows_in_both_themes() {
         let last = (hits(&app).into_iter()).find(|(_, hit)| *hit == PhoneHit::Revoke(1));
         assert!(last.unwrap().0.h > 0.0, "{name}");
     }
+}
+
+#[test]
+fn addresses_can_be_copied_or_say_why_there_are_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    staged(&mut app, dir.path(), false);
+    app.open_phone_panel(false);
+    let copy = PhoneHit::CopyAddress(LONG.to_owned());
+    shoot_sized(&mut app, (900.0, 900.0), "phone-addresses");
+    assert!(hits(&app).iter().any(|(_, hit)| *hit == copy));
+    app.press_phone(copy);
+    assert_eq!(app.clipboard_text().as_deref(), Some(LONG));
+    app.link.shared.agents.borrow_mut().phone.addresses = Some(Err(NoAddress::Offline));
+    shoot_sized(&mut app, (900.0, 900.0), "phone-no-address");
+    let copies = |hit: &PhoneHit| matches!(hit, PhoneHit::CopyAddress(_));
+    assert!(!hits(&app).iter().any(|(_, hit)| copies(hit)));
 }
 
 #[test]

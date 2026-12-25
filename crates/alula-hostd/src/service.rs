@@ -428,6 +428,8 @@ mod tests {
             access: Access::Read,
             paired: 0,
             online: false,
+            via: None,
+            seen: None,
         };
         let devices = [
             device("abcdef1", "phone"),

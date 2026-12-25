@@ -8,7 +8,7 @@ import org.junit.Test
 class RequestsTest {
     private val requests: Map<String, RemoteOperation> = mapOf(
         "配对" to RemoteOperation.Pair("AAECAwQFBgcICQoLDA0ODw", "我的平板", Platform.Ios),
-        "打招呼" to RemoteOperation.Hello(1, "0.1.0"),
+        "打招呼" to RemoteOperation.Hello(1, "0.1.0", "100.101.2.3:27866"),
         "保持连接" to RemoteOperation.Ping(),
         "在后台保持连接" to RemoteOperation.Ping(background = true),
         "第一次打开会话" to RemoteOperation.SessionOpen("s7"),

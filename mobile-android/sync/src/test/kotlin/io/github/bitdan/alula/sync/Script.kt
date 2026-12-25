@@ -285,6 +285,7 @@ class Script(script: JsonElement) {
                 "notifies_done" to JsonPrimitive(paired.settings.notifiesDone),
             )
             "status" -> JsonPrimitive(describe(state.status))
+            "in_use" -> JsonPrimitive(state.address)
             "name" -> JsonPrimitive(state.name)
             "access" -> JsonPrimitive(state.access.wire)
             "present" -> JsonPrimitive(state.isPresent)

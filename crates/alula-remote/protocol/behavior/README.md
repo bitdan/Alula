@@ -59,7 +59,7 @@
 |---|---|
 | `status` | `connecting` `online` `reconnecting` `no_network` `unreachable` `quit` `disabled` `replaced` `revoked` `update_app` `update_computer` |
 | `computers` `removed_by` | 配对过的电脑的名字；刚把这台设备撤销的那台 |
-| `addresses` | 存着的这台电脑的地址，按存着的次序 |
+| `addresses` `in_use` | 存着的这台电脑的地址，按存着的次序；现在连着用的是哪个，没连着时为空 |
 | `name` `access` `present` `drafts` `outbox` `sessions` | 这台电脑的状态。`sessions` 里 `key` 是 App 自己的编号，`gone` 是已经不在电脑上 |
 | `limits` `upload` `answered` | 能带多少图片；正在传的消息和进度；已经答过、还没消失的卡片 |
 | `views` `entries` `more` | 各段对话：手里的是 `cached`、`opening`、`current` 还是 `missing`；各条的文字；前面还有没有 |

@@ -397,6 +397,24 @@
     {"hello": {"addresses": ["192.168.1.9:27866"]}},
     {"expect": {"addresses": ["192.168.1.9:27866", "192.168.1.5:27866", "100.64.0.5:27866"]}}
   ]},
+  {"name": "说得出现在用的是哪个地址，也告诉电脑", "steps": [
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"host": "100.64.0.5:27866", "is": "silent"},
+    {"app": "pair", "addresses": ["192.168.1.5:27866", "100.64.0.5:27866"]},
+    {"request": "pair", "data": {"access": "operate"}},
+    {"expect": {"in_use": null}},
+    {"request": "hello", "args": {"address": "192.168.1.5:27866"}, "data": {"protocol": 1, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
+    {"expect": {"in_use": "192.168.1.5:27866", "status": "online"}},
+    {"pass": 6000},
+    {"host": "192.168.1.5:27866", "is": "silent"},
+    {"host": "100.64.0.5:27866", "is": "answering"},
+    {"cut": true},
+    {"expect": {"in_use": null, "addresses": ["192.168.1.5:27866", "100.64.0.5:27866"]}},
+    {"request": "hello", "args": {"address": "100.64.0.5:27866"}, "data": {"protocol": 1, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
+    {"expect": {"in_use": "100.64.0.5:27866", "addresses": ["192.168.1.5:27866", "100.64.0.5:27866"]}},
+    {"event": "bye", "data": {"reason": "replaced"}},
+    {"expect": {"in_use": null}}
+  ]},
   {"name": "旧的电脑没有地址列表，存着的不变", "steps": [
     {"host": "192.168.1.5:27866", "is": "answering"},
     {"host": "100.64.0.5:27866", "is": "silent"},

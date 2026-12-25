@@ -28,6 +28,7 @@ mod server;
 mod session;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+mod via;
 mod write;
 
 pub use device::{Access, Device, Storage};
@@ -43,6 +44,7 @@ pub use session::{
     Session, State,
 };
 /// [`Storage::load_key`] 返回的私钥用它清零。
+pub use via::Via;
 pub use zeroize::Zeroizing;
 
 /// 支持的协议版本。
