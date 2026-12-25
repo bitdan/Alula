@@ -2,11 +2,9 @@
 # 测试要读 alula-remote 的约定和示例。
 name: Mobile iOS
 
+# 合并到 main 时不再跑：同样的改动在 PR 里跑过，Mac 机器又常常分不到。要在 main 上看就手动运行。
 on:
   pull_request:
-    branches: [main]
-    paths: ["mobile-ios/**", "crates/alula-remote/protocol/**", ".github/workflows/mobile-ios.yml"]
-  push:
     branches: [main]
     paths: ["mobile-ios/**", "crates/alula-remote/protocol/**", ".github/workflows/mobile-ios.yml"]
   workflow_dispatch:
