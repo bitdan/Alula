@@ -39,6 +39,7 @@ mod context;
 mod fault;
 mod find;
 mod markdown;
+mod phone_status;
 mod quota;
 mod side;
 mod status;

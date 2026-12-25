@@ -5,6 +5,7 @@ use std::sync::Arc;
 use alula_remote::{Device, Options, Server};
 
 use super::*;
+use crate::app::StatusItem;
 use crate::app::agent::phone::Offer;
 use crate::app::agent::phone::store::Store;
 use crate::app::snapshot::{blank_app, shoot_if_asked, shoot_sized};
@@ -197,6 +198,76 @@ fn settings_and_the_status_bar_lead_to_the_card() {
             app.settings_open_menu(Setting::Agent(setting));
             assert!(app.phone_panel_open(), "{setting:?}");
             app.phone_panel_key(&Key::Named(NamedKey::Escape));
+        }
+    }
+}
+
+/// 状态栏上的手机图标：各种状态、深浅两套主题都画一遍，悬停时有提示，窄窗口里放不下就不画。
+#[test]
+fn the_status_icon_tells_the_states_apart() {
+    use crate::app::Hover;
+    use crate::app::agent::phone::Problem;
+
+    let dir = tempfile::tempdir().unwrap();
+    let on_bar = |app: &App| {
+        (app.hits.status.iter())
+            .find(|(_, item)| *item == StatusItem::Agent)
+            .map(|(rect, _)| *rect)
+    };
+    for dark in [false, true] {
+        let theme = if dark { "-dark" } else { "" };
+        let mut app = blank_app(dark);
+        staged(&mut app, dir.path(), false);
+        let names = ["Pixel 9", "客厅里那台名字特别特别长的旧平板电脑"];
+        for (state, light, said) in [
+            ("idle", PhoneLight::Idle, vec![]),
+            ("online", PhoneLight::Online, vec!["2", names[0], names[1]]),
+            ("failed", PhoneLight::Failed, vec!["27866"]),
+        ] {
+            {
+                let mut hub = app.link.shared.agents.borrow_mut();
+                let phone = &mut hub.phone;
+                for device in &mut phone.devices {
+                    device.online = light == PhoneLight::Online;
+                }
+                if light == PhoneLight::Failed {
+                    phone.status = Status::Failed(Problem::PortInUse);
+                    phone.tried = Some(27866);
+                }
+            }
+            assert_eq!(app.phone_status(), Some(light));
+            app.pointer.hover = Hover::None;
+            shoot_if_asked(&mut app, &format!("phone-status-{state}{theme}"));
+            let rect = on_bar(&app).unwrap();
+            app.on_mouse_move(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            assert_eq!(app.pointer.hover, Hover::Status(StatusItem::Agent));
+            assert!(app.pointer.hover.has_tooltip());
+            let tip = app.phone_status_tip();
+            assert!(said.iter().all(|part| tip.contains(part)), "{tip}");
+            app.overlays.tooltip.since =
+                std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5));
+            shoot_if_asked(&mut app, &format!("phone-status-{state}-tip{theme}"));
+        }
+        // 从宽到窄，都不越出状态栏，也不和别的按钮叠在一起。
+        app.pointer.hover = Hover::None;
+        for width in [500.0, 380.0, 200.0, 60.0] {
+            shoot_sized(
+                &mut app,
+                (width, 420.0),
+                &format!("phone-status-w{width}{theme}"),
+            );
+            let Some(rect) = on_bar(&app) else {
+                continue;
+            };
+            assert!(rect.x >= app.layout.status.x, "{width}: {rect:?}");
+            let others = (app.hits.status.iter())
+                .filter(|(_, item)| *item != StatusItem::Agent)
+                .map(|(rect, _)| *rect)
+                .chain(app.hits.status_buttons.iter().map(|hit| hit.0));
+            for other in others {
+                let apart = other.right() <= rect.x || other.x >= rect.right();
+                assert!(apart, "{width}: {rect:?} {other:?}");
+            }
         }
     }
 }

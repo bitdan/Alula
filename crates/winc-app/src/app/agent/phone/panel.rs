@@ -12,8 +12,8 @@ use alula_remote::Access;
 
 use super::{Pairing, PhoneAction, Status};
 use crate::app::App;
+use crate::app::UserEvent;
 use crate::app::agent::AgentEvent;
-use crate::app::{StatusItem, UserEvent};
 
 /// 卡片上能点的地方。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +49,17 @@ pub(crate) struct Panel {
     pub access: Access,
     /// 链接已经复制。
     pub copied: bool,
+}
+
+/// 状态栏上手机图标的样子。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PhoneLight {
+    /// 开着，没有设备在线。
+    Idle,
+    /// 有设备在线。
+    Online,
+    /// 没能启动。
+    Failed,
 }
 
 /// 各档权限的名字，按从小到大。
@@ -243,16 +254,15 @@ impl App {
         }
     }
 
-    /// 状态栏上手机远程的文字；关着时不显示。
-    pub(crate) fn phone_status(&self) -> Option<(String, StatusItem)> {
+    /// 状态栏上的手机图标画成什么样；关着时不显示。
+    pub(crate) fn phone_status(&self) -> Option<PhoneLight> {
         let hub = self.link.shared.agents.borrow();
-        let text = match (&hub.phone.status, hub.phone.online()) {
-            (Status::Off, _) => return None,
-            (Status::Failed(_), _) => t!("agent-phone-status-failed").to_owned(),
-            (Status::On, 0) => t!("agent-phone-status-on").to_owned(),
-            (Status::On, count) => t!("agent-phone-status-online", count = count),
-        };
-        Some((text, StatusItem::Agent))
+        match (&hub.phone.status, hub.phone.online()) {
+            (Status::Off, _) => None,
+            (Status::Failed(_), _) => Some(PhoneLight::Failed),
+            (Status::On, 0) => Some(PhoneLight::Idle),
+            (Status::On, _) => Some(PhoneLight::Online),
+        }
     }
 
     /// 状态栏上手机远程的悬停提示：连着哪几台，或者出了什么事。
@@ -268,7 +278,11 @@ impl App {
             .collect();
         match online.is_empty() {
             true => t!("agent-phone-tip-on").to_owned(),
-            false => t!("agent-phone-tip-online", names = online.join("、")),
+            false => t!(
+                "agent-phone-tip-online",
+                count = online.len(),
+                names = online.join(t!("workspace-list-separator"))
+            ),
         }
     }
 }

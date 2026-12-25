@@ -7,7 +7,7 @@ use crate::app::{App, StatusItem, StatusKey, StatusMotion};
 use crate::view::status::draw_group;
 
 /// Agent 报过额度时，在状态栏右侧画各种额度用了多少，快用完时带警告记号和多久后重置；手机远程开着时
-/// 画连着几台设备。
+/// 在它右边画手机图标。
 /// 参数与 [`draw_group`] 的相同。
 pub(in crate::view) fn draw_quota(
     frame: &mut Frame<'_>,
@@ -18,6 +18,7 @@ pub(in crate::view) fn draw_quota(
     right: &mut f32,
     hits: &mut Vec<(Rect, StatusItem)>,
 ) {
+    super::phone_status::draw(frame, app, bar, right, hits);
     let mut items = Vec::new();
     if app.config.agent_enabled == Some(true) {
         let backend = app.agent.chat.backend;
@@ -26,10 +27,7 @@ pub(in crate::view) fn draw_quota(
             items.push((StatusKey::AgentQuota, text, None));
         }
     }
-    if let Some((text, item)) = app.phone_status() {
-        items.push((StatusKey::AgentPhone, text, Some(item)));
-    }
-    let keys = [StatusKey::AgentQuota, StatusKey::AgentPhone];
+    let keys = [StatusKey::AgentQuota];
     draw_group(
         frame, app, motion, animate, &keys, items, 1.0, bar, right, hits,
     );

@@ -543,11 +543,8 @@ agent-phone-revoke-unsaved = 设备已断开，但没能存下来，下次启动
 agent-phone-access-unsaved = 权限已生效，但没能存下来，下次启动会变回原来的：{ $error }
 agent-phone-images = { $count } 张图片
 agent-phone-on-computer = 请到电脑上处理。
-agent-phone-status-on = 手机远程
-agent-phone-status-online = 手机远程：{ $count } 台
-agent-phone-status-failed = 手机远程未启动
 agent-phone-tip-on = 手机远程开着，没有设备连接
-agent-phone-tip-online = 手机远程：{ $names } 正连着
+agent-phone-tip-online = 手机远程：{ $count } 台设备在线（{ $names }）
 
 ## 本轮改动
 agent-turn-title = Agent 本轮的改动
