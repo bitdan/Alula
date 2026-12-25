@@ -1,10 +1,18 @@
 package io.github.bitdan.alula.platform
 
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.OsConstants
 import io.github.bitdan.alula.connection.Cancellable
+import io.github.bitdan.alula.connection.CloseReason
 import io.github.bitdan.alula.connection.ConnectionTools
 import io.github.bitdan.alula.connection.Socket
 import io.github.bitdan.alula.connection.SocketEvents
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.net.UnknownServiceException
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -33,7 +41,7 @@ class AndroidConnectionTools(private val thread: LogicThread, private val timers
             Request.Builder().url(url).build()
         } catch (_: IllegalArgumentException) {
             // Some IPv6 addresses cannot be written in a URL. The others are tried all the same.
-            thread.post(events::closed)
+            thread.post { events.closed(CloseReason.Unreached) }
             return NoSocket
         }
         val listener = Listener(events)
@@ -69,10 +77,13 @@ class AndroidConnectionTools(private val thread: LogicThread, private val timers
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(NORMAL_CLOSE, null)
-            thread.post(events::closed)
+            thread.post { events.closed(CloseReason.Ended) }
         }
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = thread.post(events::closed)
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            val reason = if (response != null) CloseReason.NoWebSocket else reasonOf(t)
+            thread.post { events.closed(reason) }
+        }
     }
 
     private class OpenSocket(private val socket: WebSocket, private val listener: Listener) : Socket {
@@ -84,6 +95,17 @@ class AndroidConnectionTools(private val thread: LogicThread, private val timers
         override fun close() {
             if (listener.isOpen) socket.close(NORMAL_CLOSE, null) else socket.cancel()
         }
+    }
+
+    /** Only connecting itself fails with one of these exceptions. */
+    private fun reasonOf(failure: Throwable): CloseReason = when (failure) {
+        is ConnectException -> {
+            // The system uses this exception for more than its name says.
+            val errno = generateSequence<Throwable>(failure) { it.cause }.filterIsInstance<ErrnoException>().firstOrNull()?.errno
+            if (errno == OsConstants.ECONNREFUSED) CloseReason.Refused else CloseReason.Unreached
+        }
+        is SocketTimeoutException, is NoRouteToHostException, is UnknownHostException, is UnknownServiceException -> CloseReason.Unreached
+        else -> CloseReason.Ended
     }
 
     private object NoSocket : Socket {

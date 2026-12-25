@@ -68,7 +68,7 @@ public class Channel internal constructor(
 }
 
 /** One address, from opening the socket until it proved to be the computer. */
-private class Attempt(
+internal class Attempt(
     private val address: String,
     private val computerKey: ByteArray,
     private val device: KeyPair,
@@ -78,17 +78,26 @@ private class Attempt(
     private var handshake: Handshake? = null
     private var channel: Channel? = null
     private var isOver = false
-    private val timeout = tools.after(HANDSHAKE_TIMEOUT) { fail() }
+    private val started = tools.uptime()
+
+    /** Set before [onDone] is called without a channel. */
+    var failure = ProbeOutcome.Silent
+        private set
+
+    /** Milliseconds since the start. */
+    val took: Long get() = tools.uptime() - started
+
+    private val timeout = tools.after(HANDSHAKE_TIMEOUT) { fail(ProbeOutcome.Silent) }
     private val socket = tools.openSocket("ws://$address/v1", this)
 
     override fun opened() {
         if (isOver || handshake != null) return
         try {
-            val started = Handshake(device, KeyPair.from(tools.randomBytes(32)), computerKey)
-            handshake = started
-            socket.send(started.message)
+            val first = Handshake(device, KeyPair.from(tools.randomBytes(32)), computerKey)
+            handshake = first
+            socket.send(first.message)
         } catch (_: ProtocolException) {
-            fail()
+            fail(ProbeOutcome.Stranger)
         }
     }
 
@@ -100,14 +109,14 @@ private class Attempt(
         } catch (_: ProtocolException) {
             null
         }
-        if (opened == null) return fail()
+        if (opened == null) return fail(ProbeOutcome.Stranger)
         isOver = true
         timeout.cancel()
         channel = Channel(address, socket, opened).also { onDone(this, it) }
     }
 
-    override fun closed() {
-        channel?.close() ?: fail()
+    override fun closed(reason: CloseReason) {
+        channel?.close() ?: fail(judge(reason, hasOpened = handshake != null, took))
     }
 
     /** Without telling anyone. */
@@ -118,8 +127,9 @@ private class Attempt(
         socket.close()
     }
 
-    private fun fail() {
+    private fun fail(why: ProbeOutcome) {
         if (isOver) return
+        failure = why
         cancel()
         onDone(this, null)
     }

@@ -16,8 +16,23 @@ public interface SocketEvents {
     /** Null stands for a text message, which the protocol does not have. */
     public fun received(data: ByteArray?)
 
-    /** Also when it never opened. */
-    public fun closed()
+    /** Also when it never opened, which is when [reason] says something. */
+    public fun closed(reason: CloseReason)
+}
+
+/** How far a socket came that never opened. */
+public enum class CloseReason {
+    /** The other side said that nothing listens on this port. */
+    Refused,
+
+    /** There was no connection: no answer in time, or no way there. */
+    Unreached,
+
+    /** Something answered, but not as a WebSocket. */
+    NoWebSocket,
+
+    /** There was a connection, and it ended without an answer. Also for a socket that did open. */
+    Ended,
 }
 
 public fun interface Cancellable {

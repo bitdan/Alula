@@ -15,6 +15,7 @@ struct ShellView: View {
     @State private var sessionKey: String?
     @State private var column: NavigationSplitViewColumn
     @State private var isSettingsOpen = false
+    @State private var isDiagnosing = false
     @State private var newChat: NewChatRequest?
     /// Where the user was reading, by session. Nothing is kept for those that follow the end.
     @State private var anchors: [String: String] = [:]
@@ -37,6 +38,8 @@ struct ShellView: View {
                 isSettingsOpen = true
             } onNewChat: {
                 newChat = NewChatRequest(start: $0)
+            } onDiagnose: {
+                isDiagnosing = true
             }
                 .navigationSplitViewColumnWidth(min: 220, ideal: 320, max: 340)
         } detail: {
@@ -45,6 +48,8 @@ struct ShellView: View {
                     open($0)
                 } onNewChat: {
                     newChat = NewChatRequest(start: $0)
+                } onDiagnose: {
+                    isDiagnosing = true
                 }
                     // Everything in there belongs to one session.
                     .id(sessionKey)
@@ -68,12 +73,19 @@ struct ShellView: View {
         .onChange(of: state.isOpening, initial: true) {
             guard state.isOpening else { return }
             isSettingsOpen = false
+            isDiagnosing = false
             newChat = nil
             if let key = state.lastSessions[selected.id], isKnown(key) { open(key) } else { column = .sidebar }
             queue.post { [paired] in paired.sessionOpened() }
         }
         .sheet(item: $newChat) { request in
             NewChatView(queue: queue, computer: selected.computer, start: request.start) { open($0) }
+        }
+        .sheet(isPresented: $isDiagnosing) {
+            NavigationStack {
+                DiagnosisView(queue: queue, paired: paired, id: selected.id)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("close") { isDiagnosing = false } } }
+            }
         }
         .sheet(isPresented: $isSettingsOpen) {
             SettingsView(queue: queue, paired: paired, selectedId: selected.id) {
@@ -113,16 +125,34 @@ struct ShellView: View {
 struct StatusBanner: View {
     let queue: LogicQueue
     let computer: Computer
+    let onDiagnose: () -> Void
 
     var body: some View {
         let status = computer.observed.status
         if status != .online {
             let canRetry = status != .connecting && status != .reconnecting && status != .revoked
-            HStack {
-                Text(describe(status)).font(.footnote).foregroundStyle(canRetry ? Color.appText : .appMuted)
-                Spacer()
-                if canRetry { Button("retry") { queue.post { computer.retryNow() } }.font(.footnote.weight(.semibold)) }
+            // Where the way to the computer may be the problem. The others already say what is wrong.
+            let canDiagnose = canRetry && status != .replaced && status != .updateApp && status != .updateComputer
+            let words = Text(describe(status)).font(.footnote).foregroundStyle(canRetry ? Color.appText : .appMuted)
+            let buttons = HStack(spacing: 20) {
+                if canDiagnose { Button("diagnose", action: onDiagnose) }
+                if canRetry { Button("retry") { queue.post { computer.retryNow() } } }
             }
+            .font(.footnote.weight(.semibold))
+            .fixedSize()
+            // The buttons go below what is too long to stand next to them.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    words.fixedSize()
+                    Spacer()
+                    buttons
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    words
+                    buttons.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .padding(.vertical, 8)
             .padding(.horizontal, 16)
             .frame(minHeight: 40)
             .background(Color.appCard)

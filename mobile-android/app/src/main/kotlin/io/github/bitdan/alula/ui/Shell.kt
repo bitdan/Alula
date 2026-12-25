@@ -50,6 +50,7 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
     val shownKey = sessionKey?.takeIf { isKnown }
     var isListOpen by rememberSaveable { mutableStateOf(shownKey == null) }
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var isDiagnosing by rememberSaveable { mutableStateOf(false) }
     val listMemory = remember { SessionListMemory() }
     val canStart by computer.state.watch { it.access != Access.Read }
     var newChat by remember { mutableStateOf<NewChatStart?>(null) }
@@ -63,6 +64,7 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
         if (!state.isOpening) return@LaunchedEffect
         isListOpen = false
         isSettingsOpen = false
+        isDiagnosing = false
         newChat = null
         logic.post(paired::sessionOpened)
     }
@@ -92,6 +94,7 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
                         onSelect = open,
                         onNewChat = { start: NewChatStart -> newChat = start }.takeIf { canStart },
                         onSettings = { isSettingsOpen = true },
+                        onDiagnose = { isDiagnosing = true },
                     )
                 }
                 if (hasTwoPanes) VerticalDivider(color = palette.border)
@@ -115,6 +118,7 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
                                 onShowList = if (hasTwoPanes) null else ({ isListOpen = true }),
                                 onOpen = open,
                                 onNewChat = { newChat = it },
+                                onDiagnose = { isDiagnosing = true },
                             )
                         }
                     }
@@ -123,5 +127,9 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
         }
     }
     newChat?.let { start -> NewChatSheet(computer, start, onClose = { newChat = null }, onOpen = open) }
+    if (isDiagnosing) {
+        val close = { isDiagnosing = false }
+        Sheet(stringResource(R.string.diagnosis), close) { DiagnosisPage(paired, selected) }
+    }
     if (isSettingsOpen) Settings(paired, state, selected, onAddComputer, onClose = { isSettingsOpen = false })
 }

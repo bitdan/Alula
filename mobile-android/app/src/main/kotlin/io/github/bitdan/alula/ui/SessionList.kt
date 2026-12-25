@@ -75,6 +75,7 @@ fun SessionList(
     /** Null when this device may only read. */
     onNewChat: ((NewChatStart) -> Unit)?,
     onSettings: () -> Unit,
+    onDiagnose: () -> Unit,
 ) {
     val sessions by selected.computer.state.watch { it.sessions }
     val isOnline by selected.computer.state.watch { it.status == LinkStatus.Online }
@@ -90,7 +91,7 @@ fun SessionList(
 
     Column {
         Header(selected, isOnline, onSettings)
-        if (showsStatus) StatusBanner(selected.computer)
+        if (showsStatus) StatusBanner(selected.computer, onDiagnose)
         val updater = LocalUpdater.current
         LazyColumn(Modifier.weight(1f), memory.scroll, PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             if (updater != null) item(key = "update") { UpdateCard(updater, Modifier.padding(vertical = 6.dp), isBrief = true) }

@@ -4,7 +4,10 @@ import io.github.bitdan.alula.connection.Cancellable
 import io.github.bitdan.alula.connection.ConnectionTools
 import io.github.bitdan.alula.connection.LinkOptions
 import io.github.bitdan.alula.connection.PairResult
+import io.github.bitdan.alula.connection.ProbeOutcome
+import io.github.bitdan.alula.connection.ProbeResult
 import io.github.bitdan.alula.connection.pairWith
+import io.github.bitdan.alula.connection.probe
 import io.github.bitdan.alula.protocol.KeyPair
 import io.github.bitdan.alula.protocol.PairingLink
 import io.github.bitdan.alula.protocol.Platform
@@ -172,6 +175,17 @@ public class PairedComputers(
         state.value.computers.forEach { it.computer.setNetwork(hasNetwork) }
     }
 
+    /** Whether the computer answers at [address]. Null when it is not paired, and [onResult] is never called then. */
+    internal fun probe(id: String, address: String, onResult: (ProbeResult) -> Unit): Cancellable? {
+        val computerKey = fromBase64Url(id) ?: return null
+        val device = loaded?.device ?: return null
+        if (!hasNetwork) return tools.after(0) { onResult(ProbeResult(ProbeOutcome.NoNetwork, 0)) }
+        return probe(address, computerKey, device, tools) { result ->
+            // The network may have gone meanwhile. Then it is not the address that failed.
+            onResult(if (hasNetwork || result.outcome == ProbeOutcome.Works) result else result.copy(outcome = ProbeOutcome.NoNetwork))
+        }
+    }
+
     /** Null when what was saved is damaged. */
     private fun create(loaded: Loaded, id: String, name: String, addresses: List<KnownAddress>): PairedComputer? {
         val computerKey = fromBase64Url(id)?.takeIf { it.size == 32 } ?: return null
@@ -192,7 +206,7 @@ public class PairedComputers(
         return paired
     }
 
-    private fun changeAddresses(id: String, change: (List<KnownAddress>) -> List<KnownAddress>) {
+    internal fun changeAddresses(id: String, change: (List<KnownAddress>) -> List<KnownAddress>) {
         val paired = state.value.computers.find { it.id == id } ?: return
         val addresses = change(paired.knownAddresses)
         if (addresses == paired.knownAddresses) return

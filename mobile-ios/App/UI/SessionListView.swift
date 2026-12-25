@@ -8,6 +8,7 @@ struct SessionListView: View {
     @Binding var sessionKey: String?
     let onSettings: () -> Void
     let onNewChat: (NewChatStart) -> Void
+    let onDiagnose: () -> Void
     @State private var query = ""
     /// Whether a project is open.
     @State private var isOpen: [String: Bool] = [:]
@@ -37,7 +38,7 @@ struct SessionListView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color.appGrouped)
-        .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: selected.computer) }
+        .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: selected.computer, onDiagnose: onDiagnose) }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
         .navigationTitle("sessions")
         .toolbar {

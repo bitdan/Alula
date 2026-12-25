@@ -18,7 +18,7 @@ public enum class AddressSource(internal val wire: String) {
     /** From a pairing link, or from the computer itself. */
     Computer("computer"),
 
-    /** Written by the user, so only the user takes it away. Nothing makes these yet. */
+    /** Written by the user, so only the user takes it away. */
     User("user"),
 }
 

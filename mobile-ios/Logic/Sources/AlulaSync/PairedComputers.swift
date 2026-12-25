@@ -201,6 +201,18 @@ public final class PairedComputers {
         state.computers.forEach { $0.computer.setNetwork(hasNetwork) }
     }
 
+    /// Whether the computer answers at `address`. Nil when it is not paired, and `onResult` is never called then.
+    func probe(_ id: String, _ address: String, onResult: @escaping @LogicActor (ProbeResult) -> Void) -> (any Cancellable)? {
+        guard let computerKey = fromBase64Url(id), let device = loaded?.device else { return nil }
+        if !hasNetwork { return tools.after(0) { onResult(ProbeResult(outcome: .noNetwork, took: 0)) } }
+        return AlulaConnection.probe(address, computerKey: computerKey, device: device, tools: tools) { [weak self] result in
+            var result = result
+            // The network may have gone meanwhile. Then it is not the address that failed.
+            if self?.hasNetwork == false && result.outcome != .works { result.outcome = .noNetwork }
+            onResult(result)
+        }
+    }
+
     /// Nil when what was saved is damaged.
     private func create(_ device: KeyPair, id: String, name: String, addresses: [KnownAddress]) -> PairedComputer? {
         guard let computerKey = fromBase64Url(id), computerKey.count == 32 else { return nil }
@@ -224,7 +236,7 @@ public final class PairedComputers {
         return paired
     }
 
-    private func changeAddresses(_ id: String, _ change: ([KnownAddress]) -> [KnownAddress]) {
+    func changeAddresses(_ id: String, _ change: ([KnownAddress]) -> [KnownAddress]) {
         guard let index = state.computers.firstIndex(where: { $0.id == id }) else { return }
         let paired = state.computers[index]
         let addresses = change(paired.knownAddresses)

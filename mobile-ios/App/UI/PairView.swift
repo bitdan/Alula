@@ -140,7 +140,7 @@ private struct ConfirmView: View {
     }
 }
 
-private struct ErrorText: View {
+struct ErrorText: View {
     let key: String
 
     var body: some View {
@@ -148,7 +148,7 @@ private struct ErrorText: View {
     }
 }
 
-private struct FieldFrame: ViewModifier {
+struct FieldFrame: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(12)

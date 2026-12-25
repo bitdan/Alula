@@ -7,8 +7,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,14 +14,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -39,9 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -164,14 +158,3 @@ private fun Title(text: Int) = Text(stringResource(text), Modifier.semantics { h
 
 @Composable
 private fun Label(text: Int) = Text(stringResource(text), Modifier.padding(top = 8.dp), color = palette.muted, fontSize = 13.sp)
-
-@Composable
-private fun ErrorText(text: Int) =
-    Text(stringResource(text), Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = palette.danger, fontSize = 15.sp, lineHeight = 22.sp)
-
-@Composable
-private fun Field(state: TextFieldState, label: Int, placeholder: String = "", options: KeyboardOptions = KeyboardOptions.Default) {
-    val shape = RoundedCornerShape(10.dp)
-    val frame = Modifier.fillMaxWidth().background(palette.card, shape).border(1.dp, palette.border, shape).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 12.dp)
-    PlainField(state, stringResource(label), frame, placeholder, options = options)
-}

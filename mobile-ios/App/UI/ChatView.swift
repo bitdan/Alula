@@ -11,6 +11,7 @@ struct ChatView: View {
     /// Goes to another session.
     let onOpen: (String) -> Void
     let onNewChat: (NewChatStart) -> Void
+    let onDiagnose: () -> Void
     @State private var isChoosing = false
     /// Where to go once the options are gone: the system shows only one sheet at a time.
     @State private var next: (() -> Void)?
@@ -20,7 +21,7 @@ struct ChatView: View {
         let local = computer.observed.sessions.first { $0.key == sessionKey }
         let isUnseen = local?.session.state == .done && computer.observed.status == .online && phase == .active
         ConversationPane(queue: queue, computer: computer, sessionKey: sessionKey, local: local, anchor: $anchor)
-            .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: computer) }
+            .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: computer, onDiagnose: onDiagnose) }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom(local).background(Color.appBackground) }
             .background(Color.appBackground)
             .navigationBarTitleDisplayMode(.inline)

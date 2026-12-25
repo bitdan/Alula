@@ -6,7 +6,7 @@ import AlulaProtocol
 public enum AddressSource: String, Sendable {
     /// From a pairing link, or from the computer itself.
     case computer
-    /// Written by the user, so only the user takes it away. Nothing makes these yet.
+    /// Written by the user, so only the user takes it away.
     case user
 }
 
