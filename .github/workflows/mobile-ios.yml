@@ -40,6 +40,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 新机器上第一次启动模拟器要几分钟，所以先让它在后台启动。截图和对话测试共用这一个，中间不关。
+      - name: Start the simulator
+        run: |
+          device="$(xcrun simctl list devices available --json |
+            jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')"
+          xcrun simctl boot "$device"
+          echo "SIMULATOR=$device" >> "$GITHUB_ENV"
+
       # 和 Linux 上是同一套测试，这里用的是系统的 CryptoKit。
       - name: Test with CryptoKit
         working-directory: mobile-ios/Logic
@@ -56,7 +64,7 @@ jobs:
       # 中英文、深浅色各一次，没有 Mac 时也能看到样子。
       - name: Screenshots
         working-directory: mobile-ios
-        run: ./tools/screenshots.sh DerivedData/Build/Products/Debug-iphonesimulator/Alula.app "$RUNNER_TEMP/screenshots"
+        run: ./tools/screenshots.sh "$SIMULATOR" DerivedData/Build/Products/Debug-iphonesimulator/Alula.app "$RUNNER_TEMP/screenshots"
 
       # 假电脑用 mobile-tools 里的。照用户的样子配对、打开会话、发消息、断线重连，每一步留一张图。
       - name: Chat with the fake computer
@@ -70,12 +78,10 @@ jobs:
             sleep 1
           done
           if [[ -z "$link" ]]; then cat "$RUNNER_TEMP/fake.log"; exit 1; fi
-          device="$(xcrun simctl list devices available --json |
-            jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')"
           cd mobile-ios
           status=0
           TEST_RUNNER_ALULA_FAKE_LINK="$link" xcodebuild test -project Alula.xcodeproj -scheme Alula \
-            -destination "id=$device" -derivedDataPath DerivedData -resultBundlePath "$RUNNER_TEMP/chat.xcresult" -quiet || status=$?
+            -destination "id=$SIMULATOR" -derivedDataPath DerivedData -resultBundlePath "$RUNNER_TEMP/chat.xcresult" -quiet || status=$?
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/chat.xcresult" --output-path "$RUNNER_TEMP/screenshots/chat"
           exit $status
 
