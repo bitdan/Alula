@@ -138,11 +138,18 @@ test("a record describes the files it was made from", (t) => {
 
 test("only settings that shape the release build count", () => {
   const base = '[workspace]\nresolver = "3"\n[workspace.dependencies]\na = "1"\n[workspace.lints.rust]\nx = "deny"\n[profile.dev]\ndebug = 1\n[profile.dev.package."*"]\nopt-level = 2\n[profile.release]\nlto = "fat"\n';
-  const kept = buildSettings(base);
+  const names = new Set(["winc-server", "libc"]);
+  const settings = (manifest) => buildSettings(manifest, names);
+  const kept = settings(base);
   assert.equal(kept, '[workspace]\nresolver = "3"\n[profile.release]\nlto = "fat"');
-  assert.equal(buildSettings(base.replace('a = "1"', 'a = "2"\n# note').replaceAll("\n", "\r\n")), kept);
-  assert.notEqual(buildSettings(base.replace('"fat"', '"thin"')), kept);
-  assert.notEqual(buildSettings(`${base}[patch.crates-io]\na = { path = "a" }\n`), kept);
+  assert.equal(settings(base.replace('a = "1"', 'a = "2"\n# note').replaceAll("\n", "\r\n")), kept);
+  assert.notEqual(settings(base.replace('"fat"', '"thin"')), kept);
+  assert.notEqual(settings(`${base}[patch.crates-io]\na = { path = "a" }\n`), kept);
+  // 单个包的设置：只有服务程序用到的包才算，拿不准是哪个包的都算。
+  const own = (name) => settings(`${base}[profile.release.package.${name}]\nopt-level = "s"\n`);
+  assert.equal(own("alula-host"), kept);
+  assert.equal(own('"alula-host"'), kept);
+  for (const name of ["winc-server", '"libc"', '"*"', '"libc@0.2.1"', "alula-host.other"]) assert.notEqual(own(name), kept);
 });
 
 test("the workflow job that builds the servers counts, the rest does not", () => {

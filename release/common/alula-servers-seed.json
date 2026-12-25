@@ -2,7 +2,7 @@
   "tag": "alula-v0.3.1030-1",
   "inputs": {
     "format": "1",
-    "Cargo.toml": "909ef5e67b2fe0657ff24331fa1f8467fff406fc48d7e3df2b8663144c8d776b",
+    "Cargo.toml": "ede5a93fff0c5d483e7bf925296b7444a22f0b8781938e1105fabd2aa7694817",
     ".cargo, rust-toolchain.toml": "bb89342b98884d7343f777832b6ffed439bab3a667d726c87295c57a6190a6f2",
     "xtask": "6c7041a4f50aec4073a2da6458fa9918a712514256c9e70bc69e422c1f1669c8",
     ".github/workflows/alula-build.yml": "c5ceb259717a7b4f094992b6b6b6872c8a9a4963f9655d9397930d0a45b0d551",
