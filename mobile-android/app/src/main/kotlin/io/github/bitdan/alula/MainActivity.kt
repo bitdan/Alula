@@ -9,7 +9,8 @@ import androidx.activity.enableEdgeToEdge
 import io.github.bitdan.alula.platform.takePlace
 import io.github.bitdan.alula.ui.Root
 
-class MainActivity : ComponentActivity() {
+/** Open for DevActivity, which only debug builds have. */
+open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

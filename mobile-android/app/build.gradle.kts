@@ -1,3 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -98,6 +102,46 @@ android {
 kotlin {
     compilerOptions {
         allWarningsAsErrors = true
+    }
+}
+
+/** Puts the debug build on the device and opens it where the user was. With `-t`, again after every change. */
+@DisableCachingByDefault(because = "It changes the device.")
+abstract class DevTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apk: DirectoryProperty
+
+    @get:Internal
+    abstract val adb: RegularFileProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun run() {
+        // In the background the app saves where the user is; installing ends it without asking.
+        adb("shell", "input", "keyevent", "HOME")
+        adb("install", "-r", apk.asFileTree.matching { include("*.apk") }.singleFile.path)
+        adb("shell", "am", "start", "-n", "io.github.bitdan.alula.dev/io.github.bitdan.alula.DevActivity")
+    }
+
+    /** With more than one device, adb takes the one in ANDROID_SERIAL. */
+    private fun adb(vararg args: String) {
+        exec.exec { commandLine(listOf(adb.get().asFile.path) + args) }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        tasks.register<DevTask>("dev") {
+            group = "install"
+            description = "Installs the debug build and opens it where the user was."
+            apk = variant.artifacts.get(SingleArtifact.APK)
+            adb = sdkComponents.adb
+            // The device may have changed since: always install.
+            outputs.upToDateWhen { false }
+        }
     }
 }
 
