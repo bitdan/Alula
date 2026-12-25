@@ -3,6 +3,7 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.ForkScope
 import io.github.bitdan.alula.protocol.count
+import io.github.bitdan.alula.protocol.decodeAccess
 import io.github.bitdan.alula.protocol.decodeEntry
 import io.github.bitdan.alula.protocol.decodeSession
 import io.github.bitdan.alula.protocol.fields
@@ -23,8 +24,18 @@ class ListsTest {
     fun groupsSessions() = cases["groups"].list().map { it.fields() }.forEach { case ->
         val groups = groupSessions(case["sessions"].list().map(::decodeSession).map { LocalSession(it.id, it) })
         assertEquals(case["waiting"].list().map { it.text() }, groups.waiting.map { it.key })
+        assertEquals(case["pinned"].list().map { it.text() }, groups.pinned.map { it.key })
         val expected = case["projects"].list().map { it.list()[0].text() to it.list()[1].list().map { id -> id.text() } }
         assertEquals(case["name"].text(), expected, groups.projects.map { it.name to it.sessions.map { session -> session.key } })
+    }
+
+    @Test
+    fun offersWhatCanBeDone() {
+        for (case in cases["active"].list().map { it.list() }) assertEquals(case[1].flag(), decodeSession(case[0]).isActive)
+        for (case in cases["menus"].list().map { it.fields() }) {
+            val actions = actionsFor(decodeSession(case["session"]), decodeAccess(case["access"]), case["in_view"].flag())
+            assertEquals(case["name"].text(), case["actions"].list().map { it.text() }, actions.map { it.id })
+        }
     }
 
     @Test

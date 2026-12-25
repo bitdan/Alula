@@ -54,11 +54,12 @@ public struct ProjectGroup: Equatable, Sendable, Identifiable {
 
 public struct SessionGroups: Equatable, Sendable {
     public var waiting: [LocalSession] = []
+    public var pinned: [LocalSession] = []
     public var projects: [ProjectGroup] = []
 }
 
-/// What waits for the user is listed apart and only there. The projects used last come first, and so do
-/// the sessions in them.
+/// What waits for the user is listed apart and only there, then what is pinned, also only there. The
+/// projects used last come first, and so do the sessions in them.
 public func groupSessions(_ sessions: [LocalSession]) -> SessionGroups {
     var groups = SessionGroups()
     // Unlike on Android, sorting does not promise to keep the order of what is equal.
@@ -69,6 +70,10 @@ public func groupSessions(_ sessions: [LocalSession]) -> SessionGroups {
         let session = local.session
         if session.state == .asking || !session.cards.isEmpty {
             groups.waiting.append(local)
+            continue
+        }
+        if session.pinned {
+            groups.pinned.append(local)
             continue
         }
         let key = session.project?.path ?? session.folder
@@ -94,13 +99,47 @@ public func matches(_ query: String, _ texts: String...) -> Bool {
 
 public extension Session {
     /// Listed even when its project is folded: something happens in it, or the user has not seen what did.
-    var isActive: Bool { state != .idle }
+    var isActive: Bool { state != .idle || unread }
+
+    /// Something to look at: the agent is done, or the user wants to come back to it.
+    var isUnseen: Bool { state == .done || unread }
 
     /// Nil when the computer does not say, or says something that contradicts `fullAuto`: it also reports
     /// full auto when it is not sure, and that must not be hidden behind a harmless name.
     var modeName: String? {
         modes.first { $0.id == mode }.flatMap { $0.fullAuto == fullAuto ? $0.name : nil }
     }
+}
+
+/// What the menu of a session offers. The raw value is its name in the shared tests.
+public enum SessionAction: String, Sendable {
+    case pin
+    case unpin
+    case markUnread = "mark_unread"
+    case markSeen = "mark_seen"
+    case rename
+    case fork
+    case mute
+    case unmute
+    case archive
+    case delete
+}
+
+/// In the order of the menu. `isInView`: marked unread, it would be seen again at once.
+public func actionsFor(_ session: Session, access: Access, isInView: Bool = false) -> [SessionAction] {
+    let abilities = access == .read ? [] : session.abilities
+    var actions: [SessionAction] = []
+    if abilities.contains(.pin) { actions.append(session.pinned ? .unpin : .pin) }
+    if abilities.contains(.unread) {
+        if session.isUnseen { actions.append(.markSeen) } else if !isInView { actions.append(.markUnread) }
+    }
+    if abilities.contains(.rename) { actions.append(.rename) }
+    if abilities.contains(.forkAll) { actions.append(.fork) }
+    // Only for this device, which may always do that.
+    actions.append(session.muted ? .unmute : .mute)
+    if abilities.contains(.archive) { actions.append(.archive) }
+    if abilities.contains(.delete) { actions.append(.delete) }
+    return actions
 }
 
 /// The answers of the turn that ends with `id`. Nil when its beginning is not here yet: half an answer is worse than none.

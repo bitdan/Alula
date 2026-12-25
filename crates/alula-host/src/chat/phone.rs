@@ -82,7 +82,7 @@ impl Session {
         let (model, effort) = self.phone_model();
         remote::Session {
             id: phone_id(self.id),
-            record: (self.record_id()).map(|id| format!("{}:{id}", self.backend.key())),
+            record: (self.record_id()).map(|id| record_out(self.backend, id)),
             title: (self.title()).unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
             agent: self.backend.key().to_owned(),
             folder: winc_editor::display_name(place).into_owned(),
@@ -107,6 +107,10 @@ impl Session {
             carry: self.phone_carry(),
             steer: self.can_steer(),
             fork: self.phone_fork(),
+            // 要看记录和别的会话，由 `crate::phone` 填。
+            can: Vec::new(),
+            pinned: false,
+            unread: false,
             queue: waiting
                 .map(|next| remote::Queued {
                     text: next.shown.clone(),
@@ -344,9 +348,16 @@ impl Session {
         self.login_required || self.setup_state() == Some(SetupState::Stuck)
     }
 
-    /// 用户在手机上看过了。
+    /// 用户在手机上看过了，手动标的未读也清掉。
     pub(crate) fn seen_on_phone(&mut self) {
         self.unseen = None;
+        if let Some(id) = self.record_id() {
+            super::saved::edit(self.backend, id, |r| {
+                if r.unread {
+                    r.set_unread(false);
+                }
+            });
+        }
     }
 }
 
@@ -358,6 +369,18 @@ pub(crate) fn phone_id(id: u64) -> String {
 /// [`phone_id`] 的反面。
 pub(crate) fn session_id(id: &str) -> Option<u64> {
     id.strip_prefix('s')?.parse().ok()
+}
+
+/// 会话记录在约定里的编号。
+pub(crate) fn record_out(backend: Backend, id: &str) -> String {
+    format!("{}:{id}", backend.key())
+}
+
+/// [`record_out`] 的反面。
+pub(crate) fn record_in(name: &str) -> Option<(Backend, String)> {
+    let (agent, id) = name.split_once(':')?;
+    let backend = Backend::ALL.into_iter().find(|b| b.key() == agent)?;
+    Some((backend, id.to_owned()))
 }
 
 /// 约定里的模式编号是哪个权限模式。

@@ -2,6 +2,8 @@
 //!
 //! [`Service`] 的主循环就是后台服务该写的那样，见 [`super`]。
 
+mod manage;
+
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -13,6 +15,7 @@ use winc_config::Json;
 use super::*;
 use crate::chat::EntryKind;
 use crate::chat::phone::session_id as parse_id;
+use crate::hub::NoticeKind;
 use crate::phone::{Pairing, PhoneAction, Status};
 use crate::testing::{Approvals, git, repo};
 

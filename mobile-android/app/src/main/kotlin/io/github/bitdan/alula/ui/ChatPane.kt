@@ -34,13 +34,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Access
-import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.sync.Computer
 import io.github.bitdan.alula.sync.ComputerState
 import io.github.bitdan.alula.sync.Draft
 import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.NewChatStart
+import io.github.bitdan.alula.sync.SessionAction
 import io.github.bitdan.alula.sync.composeMessage
+import io.github.bitdan.alula.sync.isUnseen
 
 fun ComputerState.find(sessionKey: String?): LocalSession? = sessions.find { it.key == sessionKey }
 
@@ -53,6 +54,7 @@ fun ChatPane(
     /** Goes to another session. */
     onOpen: (String) -> Unit,
     onNewChat: (NewChatStart) -> Unit,
+    onAction: (LocalSession, SessionAction) -> Unit,
     onDiagnose: () -> Unit,
 ) {
     val logic = LocalLogic.current
@@ -65,7 +67,7 @@ fun ChatPane(
         onDispose { logic.post { computer.closeSession(sessionKey) } }
     }
     val lifecycle = LocalLifecycleOwner.current
-    val isUnseen = local?.session?.state == SessionState.Done && isOnline
+    val isUnseen = local?.session?.isUnseen == true && isOnline
     LaunchedEffect(lifecycle, isUnseen) {
         if (isUnseen) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { logic.post { computer.markSeen(sessionKey) } }
     }
@@ -86,10 +88,11 @@ fun ChatPane(
             else -> Composer(computer, sessionKey, live.session, isOnline) { isChoosing = true }
         }
     }
-    val session = local?.takeUnless { it.isGone }?.session
-    if (isChoosing && session != null) {
+    val live = local?.takeUnless { it.isGone }
+    if (isChoosing && live != null) {
+        val session = live.session
         val newChat = { agent: String -> onNewChat(NewChatStart(session.project, session.folder, agent)) }
-        SessionOptions(computer, sessionKey, session, isOnline, onClose = { isChoosing = false }, onOpen = onOpen, onNewChat = newChat)
+        SessionOptions(computer, sessionKey, session, isOnline, onClose = { isChoosing = false }, onOpen = onOpen, onNewChat = newChat) { onAction(live, it) }
     }
 }
 

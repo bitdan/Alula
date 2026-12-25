@@ -172,7 +172,7 @@ fun describe(local: LocalSession, now: Long, resources: Resources): String = whe
         SessionState.Preparing -> resources.getString(R.string.state_preparing)
         SessionState.Running -> resources.getString(R.string.state_running)
         SessionState.Done -> resources.getString(R.string.state_done)
-        SessionState.Idle -> agoText(local.session.touched, now, resources)
+        SessionState.Idle -> if (local.session.unread) resources.getString(R.string.unread) else agoText(local.session.touched, now, resources)
     }
 }
 

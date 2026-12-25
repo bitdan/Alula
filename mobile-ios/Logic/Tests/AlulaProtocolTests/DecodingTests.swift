@@ -28,7 +28,9 @@ struct DecodingTests {
         queue: [QueuedMessage(text: "跑一下测试", sent: "req-queued", cut: nil)],
         held: false,
         cards: [],
-        muted: false
+        muted: false,
+        abilities: [.forkAll, .pin, .rename, .archive, .delete],
+        pinned: true
     )
 
     private static let asked = Entry(id: "e40", at: 40, rev: 107, kind: .user, text: "登录为什么会超时？", sent: "req-message-send")
@@ -134,6 +136,9 @@ struct DecodingTests {
         "换好了": done("req-model-set"),
         "记下了": done("req-session-seen"),
         "静音了": done("req-session-mute"),
+        "收藏了": done("req-session-pin"),
+        "正在回答，不能归档": failed("req-session-archive", .notPossible),
+        "没删成": failed("req-session-delete-2", .failed),
         "没有这个请求": failed("req-future", .unknownOp),
         "参数不对": failed("req-turn-stop", .badRequest),
     ]
@@ -224,8 +229,21 @@ struct DecodingTests {
             addresses: ["192.168.1.20:27866", "[fd00::5]:27866"],
             present: true,
             images: ImageLimits(count: 6, bytes: 2_097_152),
-            sessions: [session]
+            sessions: [session],
+            canSeeArchive: true
         )
+    }
+
+    private static func archive() -> Archive {
+        let dependencies = ArchivedSession(
+            record: "claude:9a1b2c3d-0000-4000-8000-000000000002", title: "升级依赖", agent: "claude", folder: "Winc",
+            project: project, branch: "chore/deps", touched: 1_797_012_860_000, abilities: [.delete]
+        )
+        let manual = ArchivedSession(
+            record: "codex:77e0", title: "写说明", agent: "codex", folder: "site",
+            project: Project(path: #"F:\project\site"#, name: "site"), branch: nil, touched: 0, abilities: [.delete, .deleteForever]
+        )
+        return Archive(sessions: [dependencies, manual], more: false)
     }
 
     private static func startOptions() -> StartOptions {
@@ -276,6 +294,8 @@ struct DecodingTests {
         checks["建好了"] = answer("s8", decodeStarted)
         checks["换好了，是新的一段"] = answer("s9", decodeStarted)
         checks["分叉好了"] = answer("s10", decodeStarted)
+        checks["已归档的"] = answer(archive(), decodeArchive)
+        checks["回到列表里了"] = answer("s11", decodeStarted)
         return checks
     }
 
@@ -340,6 +360,8 @@ struct DecodingTests {
         let session = try #require(hello.sessions.first)
         #expect(session.model == nil)
         #expect(session.project == nil)
+        #expect(session.abilities.isEmpty)
+        #expect(!hello.canSeeArchive)
         #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
         let agents = decodeStartOptions(try json(#"{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}"#)).agents
         #expect(agents.map(\.help) == ["npm i -g codex", "", ""])
@@ -355,10 +377,11 @@ struct DecodingTests {
         _ = try decodeMessage(
             json(#"{"t":"event","event":"entries","data":{"entries":[1,{"tool":2,"kind":"tool"}],"append":[null]}}"#)
         )
+        _ = decodeArchive(try json(#"{"sessions":[null,{"record":1,"project":[],"can":[2,"new"]}],"more":1}"#))
         for data in [nil, .null, .array([.number(1)]), .object([:])] as [JSONValue?] {
             _ = (decodePaired(data), decodeHello(data), decodeEntries(data), decodeEarlier(data), decodeFullEntry(data))
             _ = (decodeHave(data), decodeSentAs(data), decodeModeSet(data), decodeModelOptions(data))
-            _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data))
+            _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data), decodeArchive(data))
         }
     }
 

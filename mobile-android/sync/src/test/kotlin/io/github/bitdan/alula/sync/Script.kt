@@ -187,6 +187,15 @@ class Script(script: JsonElement) {
                 computer.startSession(chat, reportAnswer(step, ::JsonPrimitive))
             }
             "fork" -> computer.forkSession(session, step["entry"].text(), reportAnswer(step, ::JsonPrimitive))
+            "fork_all" -> computer.forkWhole(session, reportAnswer(step, ::JsonPrimitive))
+            "pin" -> computer.setPinned(session, step["pinned"].flag(), report)
+            "unread" -> computer.setUnread(session, step["unread"].flag(), report)
+            "rename" -> computer.renameSession(session, step["name"].text(), report)
+            "archive" -> computer.archiveSession(session, report)
+            "delete" -> computer.deleteSession(session, step["forever"].flag(), report)
+            "archive_list" -> computer.getArchive(reportAnswer(step) { archive -> namesOf(archive.sessions.map { it.record }) })
+            "restore" -> computer.restoreArchived(step["record"].text(), reportAnswer(step, ::JsonPrimitive))
+            "delete_archived" -> computer.deleteArchived(step["record"].text(), step["forever"].flag(), report)
             "carry" -> computer.carrySession(session, step["agent"].text(), reportAnswer(step, ::JsonPrimitive))
             "quote" -> computer.addQuote(session, step["text"].text())
             "remove_quote" -> computer.removeQuote(session, step["index"].count().toInt())
@@ -294,6 +303,7 @@ class Script(script: JsonElement) {
             "drafts" -> encodeDrafts(state.drafts)
             "outbox" -> encodeOutbox(state.outbox)
             "limits" -> JsonPrimitive(state.imageLimits?.count)
+            "archive" -> JsonPrimitive(state.canSeeArchive)
             "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress)) } ?: JsonNull
             "answered" -> namesOf(state.answeredCards.sorted())
             "sessions" -> encodeComputer("", state).fields().getValue("sessions")

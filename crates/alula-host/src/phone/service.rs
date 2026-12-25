@@ -4,6 +4,7 @@
 //! 服务的线程不碰会话：它只发一个事件叫醒主线程（[`Event::Phone`]），请求在这里取、在这里答。
 
 mod browse;
+mod manage;
 mod start;
 
 use std::io::{self, ErrorKind};
@@ -257,17 +258,23 @@ impl<S: Shell> Host<'_, S> {
             .chain(hub.being_deleted().iter().cloned())
             .collect();
         hub.phone.shelf.refresh(live);
+        hub.phone.records.refresh();
+        let records = std::mem::take(&mut hub.phone.records);
         let mut known = std::mem::take(&mut hub.phone.shown);
         let mut homes = std::mem::take(&mut hub.phone.homes);
-        let sessions: Vec<&Session> = (windows.iter())
-            .map(|session| &**session)
-            .chain(hub.parked())
-            .filter(|session| session.listed())
+        let sessions: Vec<(&Session, bool)> = (windows.iter())
+            .map(|session| (&**session, true))
+            .chain(hub.parked().map(|session| (session, false)))
+            .filter(|(session, _)| session.listed())
             .collect();
         let mut shown = std::collections::HashMap::with_capacity(sessions.len());
         let mut views: Vec<_> = (sessions.iter())
-            .map(|session| {
+            .map(|(session, watched)| {
                 let mut view = session.phone_view(&|at| Phone::millis(base, at));
+                let record = session.record_key().and_then(|key| records.get(&key));
+                view.can = hub.can_manage(session, *watched, record);
+                view.pinned = record.is_some_and(|r| r.pinned);
+                view.unread = record.is_some_and(|r| r.unread);
                 if let Some(old) = known.get(&session.id)
                     && view.touched.saturating_sub(old.touched) < TOUCHED
                 {
@@ -278,15 +285,21 @@ impl<S: Shell> Host<'_, S> {
                 shown.insert(session.id, Shown { touched, talk });
                 view
             })
-            .chain(hub.phone.shelf.views())
+            .chain(hub.phone.shelf.views().map(|(key, mut view)| {
+                if let Some(record) = records.get(key) {
+                    view.can = hub.can_manage_record(record);
+                    (view.pinned, view.unread) = (record.pinned, record.unread);
+                }
+                view
+            }))
             .collect();
-        let new = homes.place(&mut views);
+        let new = homes.place(views.iter_mut().filter_map(|view| view.project.as_mut()));
         if !new.is_empty() {
             let wake = waker(post, Arc::clone(&hub.phone.woken));
             homes.look_up(new, wake);
         }
         server.set_sessions(views);
-        for session in sessions {
+        for (session, _) in sessions {
             // 没有新内容的不用比较。
             let old = known.remove(&session.id).map(|old| old.talk);
             if old != Some(session.talk_stamp()) {
@@ -294,6 +307,16 @@ impl<S: Shell> Host<'_, S> {
             }
         }
         (hub.phone.shown, hub.phone.homes) = (shown, homes);
+        hub.phone.records = records;
+    }
+
+    /// 把 `projects` 从目录换成仓库；没查过的在后台查，查到了下次用。
+    fn place_phone<'a>(&mut self, projects: impl Iterator<Item = &'a mut alula_remote::Project>) {
+        let new = self.hub().phone.homes.place(projects);
+        if !new.is_empty() {
+            let wake = self.phone_waker();
+            self.hub().phone.homes.look_up(new, wake);
+        }
     }
 
     /// 每次等待事件之前：到点了就把攒着的变化送出去，返回下一次要来的时刻。
@@ -372,6 +395,9 @@ impl<S: Shell> Host<'_, S> {
 
     fn phone_request(&mut self, server: &Server, request: Request) {
         let Request { key, device, call } = request;
+        let Some((key, call)) = self.phone_manage(server, key, call) else {
+            return;
+        };
         self.open_record(&call);
         if let Call::Load { session } = &call {
             // 找到了就在里面答复；没找到时编号还在，另外答复。
@@ -416,13 +442,19 @@ impl<S: Shell> Host<'_, S> {
                 return self.phone_start(start, first, device, full_auto);
             }
             Call::Carry { agent, .. } => return self.phone_carry(&id, &agent),
-            Call::Fork { at, .. } => return self.phone_fork(&id, at),
+            Call::Fork { at: Some(at), .. } => return self.phone_fork(&id, at),
             Call::Options { .. } => {
                 let options = self.with_phone_session(&id, |s| s.phone_options())?;
                 return Ok(Reply::Options(options));
             }
             Call::SetModel { model, effort, .. } => (Op::Model { model, effort }, None),
-            Call::Load { .. } | Call::Folders { .. } => {
+            Call::Load { .. }
+            | Call::Folders { .. }
+            | Call::Fork { .. }
+            | Call::Manage { .. }
+            | Call::Archived
+            | Call::Restore { .. }
+            | Call::DeleteArchived { .. } => {
                 return Err(Failure::new(Code::Failed, "not an operation"));
             }
             Call::Seen { .. } => {

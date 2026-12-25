@@ -1,5 +1,7 @@
 package io.github.bitdan.alula.sync
 
+import io.github.bitdan.alula.protocol.Ability
+import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Card
 import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.EntryKind
@@ -70,20 +72,21 @@ public fun forkable(entries: List<Entry>, scope: ForkScope): Set<String> = when 
 /** [key] is the path of the project, or the name of the folder when the computer is too old to say more. */
 public data class ProjectGroup(val key: String, val name: String, val sessions: List<LocalSession>)
 
-public data class SessionGroups(val waiting: List<LocalSession>, val projects: List<ProjectGroup>)
+public data class SessionGroups(val waiting: List<LocalSession>, val pinned: List<LocalSession>, val projects: List<ProjectGroup>)
 
 /**
- * What waits for the user is listed apart and only there. The projects used last come first, and so do
- * the sessions in them.
+ * What waits for the user is listed apart and only there, then what is pinned, also only there. The
+ * projects used last come first, and so do the sessions in them.
  */
 public fun groupSessions(sessions: List<LocalSession>): SessionGroups {
     val (waiting, others) = sessions.sortedByDescending { it.session.touched }
         .partition { it.session.state == SessionState.Asking || it.session.cards.isNotEmpty() }
-    val projects = others.groupBy { it.session.project?.path ?: it.session.folder }.map { (key, inProject) ->
+    val (pinned, usual) = others.partition { it.session.pinned }
+    val projects = usual.groupBy { it.session.project?.path ?: it.session.folder }.map { (key, inProject) ->
         val first = inProject.first().session
         ProjectGroup(key, first.project?.name ?: first.folder, inProject)
     }
-    return SessionGroups(waiting, projects)
+    return SessionGroups(waiting, pinned, projects)
 }
 
 /** Whether every word of [query] is somewhere in what the list says about the session. */
@@ -97,7 +100,40 @@ public fun matches(query: String, vararg texts: String): Boolean {
 }
 
 /** Listed even when its project is folded: something happens in it, or the user has not seen what did. */
-public val Session.isActive: Boolean get() = state != SessionState.Idle
+public val Session.isActive: Boolean get() = state != SessionState.Idle || unread
+
+/** Something to look at: the agent is done, or the user wants to come back to it. */
+public val Session.isUnseen: Boolean get() = state == SessionState.Done || unread
+
+/** What the menu of a session offers. [id] is its name in the shared tests. */
+public enum class SessionAction(public val id: String) {
+    Pin("pin"),
+    Unpin("unpin"),
+    MarkUnread("mark_unread"),
+    MarkSeen("mark_seen"),
+    Rename("rename"),
+    Fork("fork"),
+    Mute("mute"),
+    Unmute("unmute"),
+    Archive("archive"),
+    Delete("delete"),
+}
+
+/** In the order of the menu. [isInView]: marked unread, it would be seen again at once. */
+public fun actionsFor(session: Session, access: Access, isInView: Boolean = false): List<SessionAction> = buildList {
+    val mayChange = access != Access.Read
+    fun can(ability: Ability) = mayChange && ability in session.abilities
+    if (can(Ability.Pin)) add(if (session.pinned) SessionAction.Unpin else SessionAction.Pin)
+    if (can(Ability.Unread)) {
+        if (session.isUnseen) add(SessionAction.MarkSeen) else if (!isInView) add(SessionAction.MarkUnread)
+    }
+    if (can(Ability.Rename)) add(SessionAction.Rename)
+    if (can(Ability.ForkAll)) add(SessionAction.Fork)
+    // Only for this device, which may always do that.
+    add(if (session.muted) SessionAction.Unmute else SessionAction.Mute)
+    if (can(Ability.Archive)) add(SessionAction.Archive)
+    if (can(Ability.Delete)) add(SessionAction.Delete)
+}
 
 /**
  * Null when the computer does not say, or says something that contradicts `fullAuto`: it also reports

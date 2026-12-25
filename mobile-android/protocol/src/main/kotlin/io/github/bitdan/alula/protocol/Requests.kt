@@ -85,8 +85,26 @@ public sealed interface RemoteOperation {
 
     public data class SessionCarry(val session: String, val agent: String) : RemoteOperation
 
-    /** [entry] is the last answer of a turn. */
-    public data class SessionFork(val session: String, val gen: String, val entry: String) : RemoteOperation
+    /** [entry] is the last answer of a turn. Without it and [gen] it is the whole session. */
+    public data class SessionFork(val session: String, val gen: String? = null, val entry: String? = null) : RemoteOperation
+
+    public data class SessionPin(val session: String, val pinned: Boolean) : RemoteOperation
+
+    public data class SessionUnread(val session: String, val unread: Boolean) : RemoteOperation
+
+    /** An empty [name] brings back the title it had by itself. */
+    public data class SessionRename(val session: String, val name: String) : RemoteOperation
+
+    public data class SessionArchive(val session: String) : RemoteOperation
+
+    /** [forever]: also what the agent keeps of it. */
+    public data class SessionDelete(val session: String, val forever: Boolean) : RemoteOperation
+
+    public data object ArchiveList : RemoteOperation
+
+    public data class ArchiveRestore(val record: String) : RemoteOperation
+
+    public data class ArchiveDelete(val record: String, val forever: Boolean) : RemoteOperation
 
     public data class SessionSeen(val session: String) : RemoteOperation
 
@@ -142,6 +160,14 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         )
         is RemoteOperation.SessionCarry -> "session.carry" to record("session" to text(session), "agent" to text(agent))
         is RemoteOperation.SessionFork -> "session.fork" to record("session" to text(session), "gen" to text(gen), "entry" to text(entry))
+        is RemoteOperation.SessionPin -> "session.pin" to record("session" to text(session), "pinned" to JsonPrimitive(pinned))
+        is RemoteOperation.SessionUnread -> "session.unread" to record("session" to text(session), "unread" to JsonPrimitive(unread))
+        is RemoteOperation.SessionRename -> "session.rename" to record("session" to text(session), "name" to text(name))
+        is RemoteOperation.SessionArchive -> "session.archive" to record("session" to text(session))
+        is RemoteOperation.SessionDelete -> "session.delete" to record("session" to text(session), "forever" to JsonPrimitive(forever))
+        is RemoteOperation.ArchiveList -> "archive.list" to record()
+        is RemoteOperation.ArchiveRestore -> "archive.restore" to record("record" to text(record))
+        is RemoteOperation.ArchiveDelete -> "archive.delete" to record("record" to text(record), "forever" to JsonPrimitive(forever))
         is RemoteOperation.SessionSeen -> "session.seen" to record("session" to text(session))
         is RemoteOperation.SessionMute -> "session.mute" to record("session" to text(session), "muted" to JsonPrimitive(muted))
     }

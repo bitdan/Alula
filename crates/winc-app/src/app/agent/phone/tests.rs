@@ -10,6 +10,8 @@ use winc_config::Json;
 
 use winit::event::WindowEvent;
 
+mod manage;
+
 use super::panel::{PhoneHit, PhoneLight};
 use super::*;
 use crate::app::App;

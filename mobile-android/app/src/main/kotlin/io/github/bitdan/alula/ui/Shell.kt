@@ -53,11 +53,15 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
     var isDiagnosing by rememberSaveable { mutableStateOf(false) }
     val listMemory = remember { SessionListMemory() }
     val canStart by computer.state.watch { it.access != Access.Read }
+    var isArchiveOpen by rememberSaveable { mutableStateOf(false) }
     var newChat by remember { mutableStateOf<NewChatStart?>(null) }
     val open = { key: String ->
         logic.post { paired.rememberSession(selected.id, key) }
         isListOpen = false
+        isArchiveOpen = false
     }
+
+    val actions = rememberSessionActions(computer, open, onLeave = { key -> if (key == shownKey) isListOpen = true })
 
     AskToNotify(state.settings)
     LaunchedEffect(state.isOpening) {
@@ -65,6 +69,7 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
         isListOpen = false
         isSettingsOpen = false
         isDiagnosing = false
+        isArchiveOpen = false
         newChat = null
         logic.post(paired::sessionOpened)
     }
@@ -92,6 +97,8 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
                         // The conversation next to it says so already.
                         showsStatus = !hasTwoPanes || shownKey == null,
                         onSelect = open,
+                        onAction = actions::choose,
+                        onArchive = { isArchiveOpen = true },
                         onNewChat = { start: NewChatStart -> newChat = start }.takeIf { canStart },
                         onSettings = { isSettingsOpen = true },
                         onDiagnose = { isDiagnosing = true },
@@ -118,6 +125,7 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
                                 onShowList = if (hasTwoPanes) null else ({ isListOpen = true }),
                                 onOpen = open,
                                 onNewChat = { newChat = it },
+                                onAction = actions::choose,
                                 onDiagnose = { isDiagnosing = true },
                             )
                         }
@@ -127,6 +135,10 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
         }
     }
     newChat?.let { start -> NewChatSheet(computer, start, onClose = { newChat = null }, onOpen = open) }
+    if (isArchiveOpen) {
+        val close = { isArchiveOpen = false }
+        Sheet(stringResource(R.string.archived), close) { ArchivePage(computer, actions) }
+    }
     if (isDiagnosing) {
         val close = { isDiagnosing = false }
         Sheet(stringResource(R.string.diagnosis), close) { DiagnosisPage(paired, selected) }

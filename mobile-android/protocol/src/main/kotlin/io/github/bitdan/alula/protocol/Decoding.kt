@@ -58,6 +58,7 @@ public fun decodeHello(data: JsonElement?): Hello {
         present = hello["present"].flag(),
         images = decodeImageLimits(hello["images"]),
         sessions = hello["sessions"].list().map(::decodeSession),
+        canSeeArchive = hello["archive"].flag(),
     )
 }
 
@@ -117,7 +118,11 @@ public fun decodeFolders(data: JsonElement?): Folders {
     )
 }
 
-/** The answer to `session.start`, `session.carry` and `session.fork`: the new session. */
+/** The answer to `archive.list`. */
+public fun decodeArchive(data: JsonElement?): Archive =
+    Archive(data.fields()["sessions"].list().map(::decodeArchived), data.fields()["more"].flag())
+
+/** The answer to `session.start`, `session.carry`, `session.fork` and `archive.restore`: the session that is listed now. */
 public fun decodeStarted(data: JsonElement?): String = data.fields()["session"].text()
 
 // --- Parts
@@ -142,7 +147,7 @@ public fun decodeSession(value: JsonElement?): Session {
         title = session["title"].text(),
         agent = session["agent"].text(),
         folder = session["folder"].text(),
-        project = session["project"]?.takeIf { it.fieldsOrNull() != null }?.let(::decodeProject),
+        project = decodeProjectOrNull(session["project"]),
         branch = session["branch"].textOrNull(),
         state = known<SessionState>(session["state"]) ?: SessionState.Idle,
         since = session["since"].numberOrNull(),
@@ -159,8 +164,29 @@ public fun decodeSession(value: JsonElement?): Session {
         held = session["held"].flag(),
         cards = session["cards"].list().map(::decodeCard),
         muted = session["muted"].flag(),
+        abilities = decodeAbilities(session["can"]),
+        pinned = session["pinned"].flag(),
+        unread = session["unread"].flag(),
     )
 }
+
+private fun decodeArchived(value: JsonElement): ArchivedSession {
+    val session = value.fields()
+    return ArchivedSession(
+        record = session["record"].text(),
+        title = session["title"].text(),
+        agent = session["agent"].text(),
+        folder = session["folder"].text(),
+        project = decodeProjectOrNull(session["project"]),
+        branch = session["branch"].textOrNull(),
+        touched = session["touched"].count(),
+        abilities = decodeAbilities(session["can"]),
+    )
+}
+
+private fun decodeAbilities(value: JsonElement?): Set<Ability> = value.list().mapNotNullTo(LinkedHashSet()) { known<Ability>(it) }
+
+private fun decodeProjectOrNull(value: JsonElement?): Project? = value?.takeIf { it.fieldsOrNull() != null }?.let(::decodeProject)
 
 private fun decodeProject(value: JsonElement): Project = Project(value.fields()["path"].text(), value.fields()["name"].text())
 

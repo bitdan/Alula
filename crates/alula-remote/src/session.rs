@@ -1,6 +1,7 @@
 //! 会话和卡片（约定第 7 节）：调用方给的样子，和写成 JSON 的样子。
 
 use crate::limits::{CARD_DIFF, CARDS, LINE, QUEUE_ITEMS, QUEUE_TEXT};
+use crate::manage::Can;
 use crate::message::{Answer, Code, Decision, Failure};
 use crate::options::Project;
 use crate::write::{Object, clip, clip_line};
@@ -95,6 +96,12 @@ pub struct Session {
     pub steer: bool,
     /// 能从哪几轮的末尾分叉，见 [`crate::Call::Fork`]。
     pub fork: Fork,
+    /// 现在能做的别的事。
+    pub can: Vec<Can>,
+    /// 收藏了。
+    pub pinned: bool,
+    /// 用户标为未读。
+    pub unread: bool,
     /// 排队的消息。
     pub queue: Vec<Queued>,
     /// `queue` 里的消息停着，要用户一条一条放行（见 [`crate::Call::SendNext`]）才会发；没有排队的消息时为假。
@@ -541,8 +548,11 @@ impl Published {
                 "can",
                 [session.steer.then_some("steer"), session.fork.name()]
                     .into_iter()
-                    .flatten(),
+                    .flatten()
+                    .chain(session.can.iter().map(|can| can.name())),
             )
+            .flag("pinned", session.pinned)
+            .flag("unread", session.unread)
             .unfinished();
         let queue = (session.queue.iter().take(QUEUE_ITEMS))
             .map(|queued| {

@@ -11,7 +11,7 @@ private enum Page: Hashable {
 
 private let agents = ["claude", "codex", "antigravity"]
 
-/// Agent, model, effort and permissions of a session.
+/// Agent, model, effort and permissions of a session, and what the menu in the list offers.
 struct SessionOptionsView: View {
     let queue: LogicQueue
     let computer: Computer
@@ -21,6 +21,8 @@ struct SessionOptionsView: View {
     let onOpen: (String) -> Void
     /// The history cannot go along: start an empty one with this agent.
     let onNewChat: (String) -> Void
+    /// Closes this first, too: it may ask something.
+    let onAction: (SessionAction) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var pages: [Page] = []
     @State private var options: ModelOptions?
@@ -69,6 +71,21 @@ struct SessionOptionsView: View {
             Toggle("mute", isOn: Binding { session.muted } set: { isMuted in run { await act { $0.setMuted($1, isMuted, onResult: $2) } } })
         } footer: {
             Text("mute_hint")
+        }
+        manage
+    }
+
+    /// The menu of the list again, for whoever does not know about it. Muting has its own switch, and what is on the screen counts as seen.
+    @ViewBuilder private var manage: some View {
+        let offered = actionsFor(session, access: computer.observed.access, isInView: true).filter { ![.mute, .unmute, .markSeen].contains($0) }
+        if !offered.isEmpty {
+            Section {
+                ForEach(offered, id: \.self) { action in
+                    Button(name(of: action)) { onAction(action) }.foregroundStyle(action == .delete ? Color.appDanger : .appText)
+                }
+            } footer: {
+                if [.running, .asking, .preparing].contains(session.state) && !offered.contains(.delete) { Text("stop_first") }
+            }
         }
     }
 

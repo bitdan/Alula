@@ -175,6 +175,39 @@ public struct Session: Equatable, Sendable {
     public var held: Bool
     public var cards: [Card]
     public var muted: Bool
+    /// None from a computer too old to say.
+    public var abilities: Set<Ability> = []
+    public var pinned = false
+    /// The user marked it on purpose, unlike `SessionState.done`.
+    public var unread = false
+}
+
+/// What can be done with a whole session right now.
+public enum Ability: String, Sendable, CaseIterable {
+    case forkAll = "fork_all"
+    case pin
+    case unread
+    case rename
+    case archive
+    case delete
+    case deleteForever = "delete_forever"
+}
+
+/// Has no session id: `record` names it.
+public struct ArchivedSession: Equatable, Sendable {
+    public var record: String
+    public var title: String
+    public var agent: String
+    public var folder: String
+    public var project: Project?
+    public var branch: String?
+    public var touched: Int64
+    public var abilities: Set<Ability>
+}
+
+public struct Archive: Equatable, Sendable {
+    public var sessions: [ArchivedSession]
+    public var more: Bool
 }
 
 public enum EntryKind: String, Sendable {
@@ -291,6 +324,8 @@ public struct Hello: Equatable, Sendable {
     /// Nil from a computer too old to take images.
     public var images: ImageLimits?
     public var sessions: [Session]
+    /// False from a computer too old to list what is archived.
+    public var canSeeArchive = false
 }
 
 public enum ErrorCode: String, Sendable {

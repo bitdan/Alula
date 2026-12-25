@@ -157,6 +157,12 @@ pub trait Shell {
         false
     }
 
+    /// 窗口正在看的会话 `id` 在手机上归档或删除了：换成新的一段，写到一半的草稿留在窗口里，把原来的交出来。没有窗口在看时
+    /// 为 `None`。
+    fn take_shown(&mut self, _id: u64) -> Option<Session> {
+        None
+    }
+
     /// 窗口正在看的会话要派活时，先算好新工作树放在哪里。
     fn prepare_calls(&mut self) {}
 
@@ -231,8 +237,10 @@ impl<'a, S: Shell> Host<'a, S> {
             Event::Session(id) => self.session(id),
             Event::Phone => self.phone_event(),
             Event::Deleted(backend, id, result) => {
+                let ok = result.is_ok();
                 let done = self.hub().session_deleted(backend, &id, result);
                 self.tell_all([done]);
+                self.phone_deleted(&(backend, id), ok);
                 self.0.redraw();
             }
             Event::Synced(job, result) => {

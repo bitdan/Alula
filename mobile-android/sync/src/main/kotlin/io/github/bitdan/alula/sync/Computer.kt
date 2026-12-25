@@ -9,6 +9,7 @@ import io.github.bitdan.alula.connection.LinkOptions
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.connection.Reply
 import io.github.bitdan.alula.protocol.Access
+import io.github.bitdan.alula.protocol.Archive
 import io.github.bitdan.alula.protocol.CardAnswer
 import io.github.bitdan.alula.protocol.CardContent
 import io.github.bitdan.alula.protocol.ComputerMessage
@@ -25,6 +26,7 @@ import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.StartOptions
+import io.github.bitdan.alula.protocol.decodeArchive
 import io.github.bitdan.alula.protocol.decodeEarlier
 import io.github.bitdan.alula.protocol.decodeEntries
 import io.github.bitdan.alula.protocol.decodeFolders
@@ -76,6 +78,8 @@ public data class ComputerState(
     val outbox: List<OutgoingMessage> = emptyList(),
     /** Null when the computer is too old to take pictures. */
     val imageLimits: ImageLimits? = null,
+    /** False when the computer is too old to list what is archived. */
+    val canSeeArchive: Boolean = false,
     val upload: Upload? = null,
     /** Cards answered here that the computer has not taken away yet. */
     val answeredCards: Set<String> = emptySet(),
@@ -449,6 +453,72 @@ public class Computer(
         perform(key, { RemoteOperation.SessionFork(it, gen, entry) }) { result, data -> started(result, data, onResult) }
     }
 
+    /** Like [forkSession] after its last answer, but the session need not be open. */
+    public fun forkWhole(key: String, onResult: (Answer<String>) -> Unit): Unit =
+        perform(key, { RemoteOperation.SessionFork(it) }) { result, data -> started(result, data, onResult) }
+
+    // --- Managing sessions. What is archived has no key: its record names it.
+
+    public fun setPinned(key: String, isPinned: Boolean, onResult: (ActionResult) -> Unit = {}): Unit =
+        act(key, onResult) { RemoteOperation.SessionPin(it, isPinned) }
+
+    public fun setUnread(key: String, isUnread: Boolean, onResult: (ActionResult) -> Unit = {}): Unit =
+        act(key, onResult) { RemoteOperation.SessionUnread(it, isUnread) }
+
+    /** An empty name brings back the title it had by itself. */
+    public fun renameSession(key: String, name: String, onResult: (ActionResult) -> Unit = {}): Unit =
+        act(key, onResult) { RemoteOperation.SessionRename(it, name) }
+
+    /** What was not sent stays, for when it is brought back. */
+    public fun archiveSession(key: String, onResult: (ActionResult) -> Unit = {}): Unit = act(key, { result ->
+        val end = doneWhenGone(result)
+        if (end == ActionResult.Done) leave(key)
+        onResult(end)
+    }, RemoteOperation::SessionArchive)
+
+    /** Also drops what was not sent. [forever]: the agent's own copy goes as well. */
+    public fun deleteSession(key: String, forever: Boolean, onResult: (ActionResult) -> Unit = {}): Unit = act(key, { result ->
+        val end = doneWhenGone(result)
+        if (end == ActionResult.Done) {
+            dropUnsent(key)
+            leave(key)
+        }
+        onResult(end)
+    }) { RemoteOperation.SessionDelete(it, forever) }
+
+    public fun getArchive(onResult: (Answer<Archive>) -> Unit): Unit = ask(RemoteOperation.ArchiveList, onResult, ::decodeArchive)
+
+    /** The result is the key of the session, listed again. */
+    public fun restoreArchived(record: String, onResult: (Answer<String>) -> Unit): Unit =
+        perform(null, { RemoteOperation.ArchiveRestore(record) }) { result, data -> started(result, data, onResult) }
+
+    public fun deleteArchived(record: String, forever: Boolean, onResult: (ActionResult) -> Unit = {}): Unit =
+        perform(null, { RemoteOperation.ArchiveDelete(record, forever) }) { result, _ ->
+            val end = doneWhenGone(result)
+            if (end == ActionResult.Done) {
+                state.value.sessions.filter { it.isGone && it.session.record == record }.forEach { dropUnsent(it.key) }
+                dropEmptyGone()
+            }
+            onResult(end)
+        }
+
+    /** Someone was faster, or the first try did arrive. */
+    private fun doneWhenGone(result: ActionResult) = if (result == ActionResult.Refused(ErrorCode.NotFound)) ActionResult.Done else result
+
+    private fun dropUnsent(key: String) {
+        update { state -> state.copy(drafts = state.drafts - key, outbox = state.outbox.filter { it.sessionKey != key }) }
+        saveNow(DRAFTS)
+        saveNow(OUTBOX)
+        dropUnusedImages()
+    }
+
+    /** The user is done with it, so it does not stay open to say that it is gone. The computer may take it off the list later. */
+    private fun leave(key: String) {
+        openSessions -= key
+        if (session(key) == null) update { it.copy(conversations = it.conversations - key) } else changeView(key) { it.copy(state = ViewState.Cached) }
+        dropEmptyGone()
+    }
+
     private fun started(result: ActionResult, data: JsonElement?, onResult: (Answer<String>) -> Unit) {
         if (result != ActionResult.Done) return onResult(Answer.Failed(result))
         var waiting: Awaited? = null
@@ -531,6 +601,7 @@ public class Computer(
                 access = hello.access,
                 isPresent = hello.present,
                 imageLimits = hello.images,
+                canSeeArchive = hello.canSeeArchive,
                 // An answer still on its way is sent again below. Until then the card must not be answered twice.
                 answeredCards = answering.toSet(),
                 sessions = sessions + withUnsent(left),
@@ -572,7 +643,7 @@ public class Computer(
         val incoming = changed.associateByTo(LinkedHashMap()) { it.id }
         val sessions = mutableListOf<LocalSession>()
         val left = mutableListOf<LocalSession>()
-        val renumbered = mutableListOf<String>()
+        val reopened = mutableListOf<String>()
         for (known in state.value.sessions) {
             if (!known.isGone && known.session.id !in removed) {
                 sessions += incoming.remove(known.session.id)?.let { LocalSession(known.key, it) } ?: known
@@ -585,16 +656,21 @@ public class Computer(
                 continue
             }
             incoming.remove(same.id)
-            renumbered += known.key
+            reopened += known.key
             sessions += LocalSession(known.key, same)
         }
-        incoming.values.mapTo(sessions) { LocalSession(newKey(it, epoch), it) }
+        for (session in incoming.values) {
+            val key = newKey(session, epoch)
+            // Back after all, for example because deleting it failed.
+            if (key in openSessions) reopened += key
+            sessions += LocalSession(key, session)
+        }
         val cards = sessions.flatMapTo(HashSet(answering)) { local -> local.session.cards.map { it.id } }
         update { it.copy(sessions = sessions + withUnsent(left), answeredCards = it.answeredCards intersect cards) }
         checkAwaited()
         confirmQueued(sessions)
         forget(left)
-        renumbered.filter { it in openSessions }.forEach(::requestOpen)
+        reopened.filter { it in openSessions }.forEach(::requestOpen)
         saveSoon(COMPUTER)
     }
 

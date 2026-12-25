@@ -6,6 +6,7 @@ use winc_config::Json;
 use crate::device::decode;
 use crate::images::Chunk;
 use crate::limits::{ID_LEN, IMAGE_COUNT, SECRET_LEN};
+use crate::manage::Manage;
 use crate::options::Start;
 use crate::write::Object;
 
@@ -261,10 +262,23 @@ pub(crate) enum Op {
         session: String,
         agent: String,
     },
+    /// 没有 `at` 是整段。
     Fork {
         session: String,
-        chain: String,
-        entry: String,
+        /// 哪一串的哪一条。
+        at: Option<(String, String)>,
+    },
+    Manage {
+        session: String,
+        what: Manage,
+    },
+    Archived,
+    Restore {
+        record: String,
+    },
+    DeleteArchived {
+        record: String,
+        forever: bool,
     },
     Seen {
         session: String,
@@ -318,6 +332,13 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
     let maybe = |key: &str| match args.get(key) {
         None | Some(Json::Null) => Ok(None),
         Some(_) => text(key).map(Some),
+    };
+    let switch = |key: &str| {
+        (args.get(key).and_then(Json::as_bool)).ok_or_else(|| bad(&format!("missing {key}")))
+    };
+    let manage = |what| {
+        let session = session()?;
+        Ok(Op::Manage { session, what })
     };
     let words = || match text("text")? {
         text if text.trim().is_empty() => Err(bad("empty text")),
@@ -427,16 +448,34 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         },
         "session.fork" => Op::Fork {
             session: session()?,
-            chain: text("gen")?,
-            entry: text("entry")?,
+            // 只有一半不能当成没有：那样会分叉整段。
+            at: match (maybe("gen")?, maybe("entry")?) {
+                (None, None) => None,
+                (Some(chain), Some(entry)) => Some((chain, entry)),
+                _ => return Err(bad("gen and entry go together")),
+            },
+        },
+        "session.pin" => manage(Manage::Pin(switch("pinned")?))?,
+        "session.unread" => manage(Manage::Unread(switch("unread")?))?,
+        "session.rename" => manage(Manage::Rename(text("name")?))?,
+        "session.archive" => manage(Manage::Archive)?,
+        "session.delete" => manage(Manage::Delete {
+            forever: switch("forever")?,
+        })?,
+        "archive.list" => Op::Archived,
+        "archive.restore" => Op::Restore {
+            record: text("record")?,
+        },
+        "archive.delete" => Op::DeleteArchived {
+            record: text("record")?,
+            forever: switch("forever")?,
         },
         "session.seen" => Op::Seen {
             session: session()?,
         },
         "session.mute" => Op::Mute {
             session: session()?,
-            muted: (args.get("muted").and_then(Json::as_bool))
-                .ok_or_else(|| bad("missing muted"))?,
+            muted: switch("muted")?,
         },
         _ => return Err(Failure::new(Code::UnknownOp, "unknown op")),
     })

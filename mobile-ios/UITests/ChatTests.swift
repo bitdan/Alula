@@ -25,6 +25,7 @@ final class ChatTests: XCTestCase {
         XCTAssert(session.waitForExistence(timeout: 20))
         keepPicture("2-sessions")
         checkAddresses()
+        checkManaging(session)
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
@@ -53,6 +54,27 @@ final class ChatTests: XCTestCase {
         sleep(8)
         XCTAssertEqual(sent.count, 1)
         keepPicture("5-after-break")
+    }
+
+    private func checkManaging(_ session: XCUIElement) {
+        session.press(forDuration: 1)
+        let rename = app.buttons["重命名"]
+        XCTAssert(rename.waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["删除会话"].exists)
+        keepPicture("2-menu")
+        rename.tap()
+        XCTAssert(app.alerts["重命名会话"].waitForExistence(timeout: 5))
+        keepPicture("2-rename")
+        app.alerts.buttons["取消"].tap()
+
+        let archived = app.buttons["已归档"]
+        for _ in 0..<4 where !archived.isHittable { app.swipeUp() }
+        archived.tap()
+        XCTAssert(app.navigationBars["已归档"].waitForExistence(timeout: 5))
+        keepPicture("2-archive")
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        for _ in 0..<4 where !session.isHittable { app.swipeDown() }
     }
 
     private func checkAddresses() {

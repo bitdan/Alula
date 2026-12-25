@@ -168,6 +168,9 @@ pub(super) fn session(id: &str) -> Session {
         carry: vec!["codex".to_owned()],
         steer: true,
         fork: Fork::Any,
+        can: vec![Can::ForkAll, Can::Pin, Can::Rename, Can::Delete],
+        pinned: false,
+        unread: false,
         queue: Vec::new(),
         held: false,
         cards: Vec::new(),
@@ -324,7 +327,15 @@ impl Fake {
                 Ok(Reply::Done)
             }
             Call::Carry { agent, .. } => Ok(Reply::Started(agent)),
-            Call::Fork { at, .. } => Ok(Reply::Started(format!("fork{at}"))),
+            Call::Fork { at, .. } => Ok(Reply::Started(match at {
+                Some(at) => format!("fork{at}"),
+                None => "fork".to_owned(),
+            })),
+            Call::Restore { record } => Ok(Reply::Started(record)),
+            Call::Archived => Ok(Reply::Archive(Archive {
+                sessions: Vec::new(),
+                more: false,
+            })),
             _ => Ok(Reply::Done),
         };
         server.reply(key, reply);

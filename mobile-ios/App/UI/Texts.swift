@@ -128,7 +128,7 @@ func describe(_ local: LocalSession, now: Date) -> String {
     case .done: return text("state_done")
     case .idle: break
     }
-    return describeAgo(local.session.touched, now: now)
+    return local.session.unread ? text("unread") : describeAgo(local.session.touched, now: now)
 }
 
 /// Empty when `time` is not known.
