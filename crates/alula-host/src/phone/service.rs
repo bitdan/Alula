@@ -416,6 +416,7 @@ impl<S: Shell> Host<'_, S> {
                 return self.phone_start(start, first, device, full_auto);
             }
             Call::Carry { agent, .. } => return self.phone_carry(&id, &agent),
+            Call::Fork { at, .. } => return self.phone_fork(&id, at),
             Call::Options { .. } => {
                 let options = self.with_phone_session(&id, |s| s.phone_options())?;
                 return Ok(Reply::Options(options));

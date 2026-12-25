@@ -1,6 +1,7 @@
 package io.github.bitdan.alula.sync
 
 import io.github.bitdan.alula.protocol.Delivery
+import io.github.bitdan.alula.protocol.ForkScope
 import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.decodeEntry
 import io.github.bitdan.alula.protocol.decodeSession
@@ -9,6 +10,7 @@ import io.github.bitdan.alula.protocol.flag
 import io.github.bitdan.alula.protocol.list
 import io.github.bitdan.alula.protocol.text
 import io.github.bitdan.alula.protocol.textOrNull
+import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +40,19 @@ class ListsTest {
         val outgoing = case["outgoing"].list().map { OutgoingMessage(it.text(), "s", "", Delivery.Queue, 0) }
         val rows = buildRows(case["entries"].list().map(::decodeEntry), outgoing, decodeSession(case["session"]))
         assertEquals(case["rows"].list().map { it.text() }, rows.map { if (it is Row.Said && it.isLive) "${it.id} live" else it.id })
+    }
+
+    @Test
+    fun findsTheAnswersOfATurn() = cases["answers"].list().map { it.fields() }.forEach { case ->
+        val entries = case["entries"].list().map(::decodeEntry)
+        for ((id, expected) in case["answers"].fields()) {
+            val ids = expected.takeIf { it != JsonNull }?.list()?.map { it.text() }
+            assertEquals(case["name"].text(), ids, answersOf(entries, id)?.map { it.id })
+        }
+        for (scope in listOf(ForkScope.Any, ForkScope.Last)) {
+            assertEquals(case["name"].text(), case[scope.wire].list().map { it.text() }.toSet(), forkable(entries, scope))
+        }
+        assertEquals(emptySet<String>(), forkable(entries, ForkScope.None))
     }
 
     @Test

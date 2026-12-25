@@ -40,8 +40,8 @@ pub use options::{Agent, Effort, Folders, Model, ModelOptions, Project, Start, S
 pub use pairing::PairingLink;
 pub use server::{Options, Server};
 pub use session::{
-    Card, CardFile, CardKind, Change, Mode, Permission, Question, QuestionOption, Queued, Remember,
-    Session, State,
+    Card, CardFile, CardKind, Change, Fork, Mode, Permission, Question, QuestionOption, Queued,
+    Remember, Session, State,
 };
 /// [`Storage::load_key`] 返回的私钥用它清零。
 pub use via::Via;

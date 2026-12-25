@@ -128,13 +128,18 @@ func describe(_ local: LocalSession, now: Date) -> String {
     case .done: return text("state_done")
     case .idle: break
     }
-    switch timeAgo(local.session.touched, now: Int64(now.timeIntervalSince1970 * 1000)) {
+    return describeAgo(local.session.touched, now: now)
+}
+
+/// Empty when `time` is not known.
+func describeAgo(_ time: Int64, now: Date) -> String {
+    switch timeAgo(time, now: Int64(now.timeIntervalSince1970 * 1000)) {
     case .unknown: return ""
     case .now: return text("ago_now")
     case .minutes(let count): return text("ago_minutes", count)
     case .hours(let count): return text("ago_hours", count)
     case .days(let count): return text("ago_days", count)
-    case .earlier: return Date(timeIntervalSince1970: Double(local.session.touched) / 1000).formatted(date: .numeric, time: .omitted)
+    case .earlier: return Date(timeIntervalSince1970: Double(time) / 1000).formatted(date: .numeric, time: .omitted)
     }
 }
 

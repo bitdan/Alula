@@ -13,6 +13,8 @@ struct ConversationPane: View {
     let sessionKey: String
     let local: LocalSession?
     @Binding var anchor: String?
+    /// Goes to another session.
+    let onOpen: (String) -> Void
     /// Nil until they were made for the first time.
     @State private var items: [ChatItem]?
     @State private var builder = ChatItems()
@@ -34,7 +36,10 @@ struct ConversationPane: View {
                     if items.isEmpty {
                         placeholder("empty_conversation")
                     } else {
-                        ItemList(queue: queue, computer: computer, sessionKey: sessionKey, view: view, items: items, isOnline: isOnline, canQuote: canQuote, anchor: $anchor)
+                        ItemList(
+                            queue: queue, computer: computer, sessionKey: sessionKey, view: view, session: session,
+                            items: items, isOnline: isOnline, canQuote: canQuote, anchor: $anchor, onOpen: onOpen
+                        )
                     }
                 }
             } else {
@@ -70,28 +75,33 @@ private struct ItemList: View {
     let computer: Computer
     let sessionKey: String
     let view: ConversationView?
+    let session: Session?
     let items: [ChatItem]
     let isOnline: Bool
     let canQuote: Bool
     @Binding var anchor: String?
+    let onOpen: (String) -> Void
     /// The item at the bottom of the screen. The list keeps it there while others change above and below
     /// it, so staying at `endId` means following what is written.
     @State private var position: String?
     @State private var whole: Entry?
     @State private var selecting: Message?
     @State private var notice: Notice?
+    @State private var isForking = false
 
     init(
-        queue: LogicQueue, computer: Computer, sessionKey: String, view: ConversationView?,
-        items: [ChatItem], isOnline: Bool, canQuote: Bool, anchor: Binding<String?>
+        queue: LogicQueue, computer: Computer, sessionKey: String, view: ConversationView?, session: Session?,
+        items: [ChatItem], isOnline: Bool, canQuote: Bool, anchor: Binding<String?>, onOpen: @escaping (String) -> Void
     ) {
         self.queue = queue
         self.computer = computer
         self.sessionKey = sessionKey
         self.view = view
+        self.session = session
         self.items = items
         self.isOnline = isOnline
         self.canQuote = canQuote
+        self.onOpen = onOpen
         _anchor = anchor
         let last = anchor.wrappedValue
         _position = State(initialValue: items.contains { $0.id == last } ? last : endId)
@@ -99,10 +109,12 @@ private struct ItemList: View {
 
     var body: some View {
         let isFollowing = position == nil || position == endId
+        // Whoever may only read can not quote either.
+        let places: Set<String> = canQuote ? forkable(view?.conversation?.entries ?? [], session?.fork ?? .nowhere) : []
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(items) { item in
-                    ItemView(content: item.content, isOnline: isOnline, actions: actions)
+                    ItemView(content: item.content, isOnline: isOnline, actions: actions, fork: forkState(of: item, places))
                         .frame(maxWidth: 820, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
@@ -178,6 +190,43 @@ private struct ItemList: View {
             queue.post { computer.retryMessage(id) }
         } discard: { [queue, computer] id in
             queue.post { computer.discardMessage(id) }
+        } copyAnswer: { last in
+            Task { await copyAnswer(last) }
+        } fork: { last in
+            Task { await fork(last) }
+        }
+    }
+
+    private func forkState(of item: ChatItem, _ places: Set<String>) -> ForkState {
+        guard case .summary(let entry) = item.content, places.contains(entry.id) else { return .hidden }
+        let isBusy = session?.state == .running || session?.state == .asking || session?.state == .preparing
+        return isOnline && !isBusy && !isForking ? .enabled : .disabled
+    }
+
+    private func copyAnswer(_ last: Entry) async {
+        guard let said = answers(of: last.id, in: view?.conversation?.entries ?? []) else { return notice = Notice(id: "answer_not_here") }
+        var texts: [String] = []
+        for answer in said {
+            var whole = answer
+            // What the computer cut is asked for in full.
+            if answer.cut != nil {
+                let full: Entry? = await queue.ask { [computer, sessionKey] in computer.fetchEntry(sessionKey, answer.id, onResult: $0) }
+                guard let full else { return notice = Notice(id: "load_failed") }
+                whole = full
+            }
+            texts.append(whole.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        UIPasteboard.general.string = texts.joined(separator: "\n\n")
+    }
+
+    private func fork(_ last: Entry) async {
+        if isForking { return }
+        isForking = true
+        defer { isForking = false }
+        let answer: Answer<String> = await queue.ask { [computer, sessionKey] in computer.forkSession(sessionKey, last.id, onResult: $0) }
+        switch answer {
+        case .got(let key): onOpen(key)
+        case .failed(let result): notice = describe(result)
         }
     }
 }

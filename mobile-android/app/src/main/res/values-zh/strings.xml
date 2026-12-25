@@ -26,6 +26,9 @@
     <string name="diagnosis">连接诊断</string>
     <string name="check_again">重新检测</string>
     <string name="copy_report">复制诊断结果</string>
+    <string name="copy_answer">复制整段回答</string>
+    <string name="fork_here">从这里分叉</string>
+    <string name="answer_not_here">开头还没加载，往上翻一点再复制</string>
     <string name="copied">已复制</string>
     <string name="verdict_checking">正在检测每个地址…</string>
     <string name="verdict_connected">已经连上这台电脑</string>

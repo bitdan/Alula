@@ -35,6 +35,7 @@ struct RequestsTests {
         "在新工作树里新建": .sessionStart(project: #"F:\project\Winc"#, agent: "claude", text: "修登录超时", worktree: true),
         "新建时带图片": .sessionStart(project: #"F:\project\Winc"#, agent: "claude", text: "照这张图改", images: ["img-1", "img-2"]),
         "带着历史换到另一家": .sessionCarry(session: "s7", agent: "codex"),
+        "从一轮的末尾分叉": .sessionFork(session: "s7", gen: "g3", entry: "e43"),
         "看过了": .sessionSeen(session: "s7"),
         "静音": .sessionMute(session: "s7", muted: true),
         "允许": .answerCard(session: "s7", card: "c12", answer: .decide(.allow)),

@@ -20,7 +20,7 @@ struct ChatView: View {
     var body: some View {
         let local = computer.observed.sessions.first { $0.key == sessionKey }
         let isUnseen = local?.session.state == .done && computer.observed.status == .online && phase == .active
-        ConversationPane(queue: queue, computer: computer, sessionKey: sessionKey, local: local, anchor: $anchor)
+        ConversationPane(queue: queue, computer: computer, sessionKey: sessionKey, local: local, anchor: $anchor, onOpen: onOpen)
             .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: computer, onDiagnose: onDiagnose) }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom(local).background(Color.appBackground) }
             .background(Color.appBackground)

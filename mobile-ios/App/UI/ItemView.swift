@@ -9,7 +9,13 @@ struct ItemActions {
     let showAll: @MainActor (Entry) async -> Void
     let retry: @MainActor (String) -> Void
     let discard: @MainActor (String) -> Void
+    /// Copies all answers of the turn that ends with this one.
+    let copyAnswer: @MainActor (Entry) -> Void
+    let fork: @MainActor (Entry) -> Void
 }
+
+/// Whether a session can be forked after an answer: not at all, not at the moment, or now.
+enum ForkState { case hidden, disabled, enabled }
 
 /// A longer diff starts folded.
 private let diffLines = 16
@@ -18,6 +24,7 @@ struct ItemView: View {
     let content: ChatItem.Content
     let isOnline: Bool
     let actions: ItemActions
+    var fork = ForkState.hidden
 
     var body: some View {
         switch content {
@@ -30,14 +37,41 @@ struct ItemView: View {
         case .remark(let text, let isError): Text(text).font(.subheadline).foregroundStyle(isError ? Color.appDanger : .appMuted)
         case .tool(let entry, let tool): ToolView(entry: entry, tool: tool, actions: actions)
         case .cut(let entry): ShowAll(entry: entry, actions: actions)
-        case .summary(let took, let tokens):
-            let parts = [took.map { describeTook(($0 + 500) / 1000) }, tokens.map { describe($0) }]
-            Text(parts.compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Color.appMuted)
+        case .summary(let entry): SummaryView(entry: entry, actions: actions, fork: fork)
         case .outgoing(let message): OutgoingView(message: message, isOnline: isOnline, actions: actions)
         case .asked(let card): CardView(queue: actions.queue, computer: actions.computer, sessionKey: actions.sessionKey, card: card)
         case .working(let since): WorkingView(since: since)
         case .preparing: Text("preparing_worktree").font(.footnote).foregroundStyle(Color.appMuted)
         }
+    }
+}
+
+/// Below the last answer of a turn: what can be done with it, what it took and when it was given.
+private struct SummaryView: View {
+    let entry: Entry
+    let actions: ItemActions
+    let fork: ForkState
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { actions.copyAnswer(entry) } label: { symbol("square.on.square") }.accessibilityLabel("copy_answer")
+            if fork != .hidden {
+                Button { actions.fork(entry) } label: { symbol("arrow.triangle.branch") }.accessibilityLabel("fork_here").disabled(fork == .disabled)
+            }
+            TimelineView(.periodic(from: .now, by: 60)) { time in
+                let ago = entry.ended.map { describeAgo($0, now: time.date) } ?? ""
+                let parts = [entry.took.map { describeTook(($0 + 500) / 1000) }, entry.tokens.map { describe($0) }, ago.isEmpty ? nil : ago]
+                Text(parts.compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Color.appMuted)
+            }
+        }
+        .buttonStyle(.borderless)
+        .tint(Color.appMuted)
+        // The signs line up with the text above, not their larger touch areas.
+        .padding(.leading, -14)
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).font(.footnote).frame(width: 44, height: 44).contentShape(.rect)
     }
 }
 

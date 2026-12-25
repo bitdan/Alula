@@ -67,6 +67,27 @@
       "rows": ["preparing"]
     }
   ],
+  "answers": [
+    {
+      "name": "一轮的回答到它的提问为止，只有最后一轮之后没有别的",
+      "entries": [
+        {"id": "e0", "at": 0, "kind": "user", "text": "一"}, {"id": "e1", "at": 1, "kind": "agent", "text": "先看看"},
+        {"id": "e2", "at": 2, "kind": "tool", "tool": {}}, {"id": "e3", "at": 3, "kind": "agent", "text": "好了", "ended": 0},
+        {"id": "e4", "at": 4, "kind": "user", "text": "二"}, {"id": "e5", "at": 5, "kind": "agent", "text": "也好了", "ended": 9},
+        {"id": "e6", "at": 6, "kind": "note", "text": "已续上"}
+      ],
+      "answers": {"e3": ["e1", "e3"], "e5": ["e5"]},
+      "fork": ["e3", "e5"],
+      "fork_last": ["e5"]
+    },
+    {
+      "name": "开头还没加载的不算，以免只复制一半",
+      "entries": [{"id": "e8", "at": 8, "kind": "agent", "text": "后一半", "ended": 9}, {"id": "e9", "at": 9, "kind": "user", "text": "三"}],
+      "answers": {"e8": null},
+      "fork": ["e8"],
+      "fork_last": []
+    }
+  ],
   "ago": [
     [0, "unknown"], [-300000, "now"], [30000, "now"], [3540000, "59 minutes"], [3600000, "1 hours"], [86340000, "23 hours"],
     [86400000, "1 days"], [604740000, "6 days"], [604800000, "earlier"]

@@ -15,13 +15,13 @@ class SavingTest {
         Json.parseToJsonElement(
             """{"id": "s7", "record": "claude:3f0c", "title": "修登录", "agent": "claude", "folder": "Winc", "project": {"path": "F:\\Winc", "name": "Winc"},
             "branch": "fix", "state": "running", "since": 5, "touched": 6, "mode": "default", "full_auto": true,
-            "modes": [{"id": "default", "name": "默认", "full_auto": true}], "model": "Opus", "effort": "高", "carry": ["codex"], "can": ["steer"],
+            "modes": [{"id": "default", "name": "默认", "full_auto": true}], "model": "Opus", "effort": "高", "carry": ["codex"], "can": ["steer", "fork_last"],
             "queue": [{"text": "跑一下", "sent": "x", "cut": 9}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true}""",
         ),
     )
     private val entry = decodeEntry(
         Json.parseToJsonElement(
-            """{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6},
+            """{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6}, "ended": 8,
             "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7}}""",
         ),
     )

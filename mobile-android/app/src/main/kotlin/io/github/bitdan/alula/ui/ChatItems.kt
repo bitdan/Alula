@@ -5,7 +5,6 @@ import io.github.bitdan.alula.markdown.StreamingMarkdown
 import io.github.bitdan.alula.protocol.Card
 import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.EntryKind
-import io.github.bitdan.alula.protocol.Tokens
 import io.github.bitdan.alula.sync.OutgoingMessage
 import io.github.bitdan.alula.sync.Row
 
@@ -28,7 +27,8 @@ sealed interface ChatItem {
     /** The text above was cut by the computer. */
     data class Cut(override val key: String, val entry: Entry) : ChatItem
 
-    data class Summary(override val key: String, /** Milliseconds. */ val took: Long?, val tokens: Tokens?) : ChatItem
+    /** Below the last answer of a turn. */
+    data class Summary(override val key: String, val entry: Entry) : ChatItem
 
     data class Outgoing(override val key: String, val message: OutgoingMessage) : ChatItem
 
@@ -79,6 +79,6 @@ class ChatItems {
             EntryKind.Tool -> add(ChatItem.Tool(id, entry))
         }
         if (entry.cut != null && !row.isLive) add(ChatItem.Cut("$id/cut", entry))
-        if (entry.took != null || entry.tokens != null) add(ChatItem.Summary("$id/summary", entry.took, entry.tokens))
+        if (entry.took != null || entry.tokens != null || entry.ended != null) add(ChatItem.Summary("$id/summary", entry))
     }
 }

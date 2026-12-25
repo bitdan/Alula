@@ -133,11 +133,15 @@ public data class Session(
     /** Agents that can take over with the history, as a new session. */
     val carry: List<String>,
     val canSteer: Boolean,
+    val fork: ForkScope,
     val queue: List<QueuedMessage>,
     val held: Boolean,
     val cards: List<Card>,
     val muted: Boolean,
 )
+
+/** After which answers a session can be forked. */
+public enum class ForkScope(override val wire: String) : Wire { None(""), Last("fork_last"), Any("fork") }
 
 public enum class EntryKind(override val wire: String) : Wire {
     User("user"),
@@ -174,6 +178,8 @@ public data class Entry(
     val tool: ToolDetail?,
     val took: Long?,
     val tokens: Tokens?,
+    /** The last answer of a turn: when it was given in Unix milliseconds, 0 when not known. */
+    val ended: Long? = null,
 )
 
 public data class EntryAppend(

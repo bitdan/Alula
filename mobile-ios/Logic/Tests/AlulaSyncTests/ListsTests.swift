@@ -51,6 +51,21 @@ struct ListsTests {
         }
     }
 
+    @Test func findsTheAnswersOfATurn() {
+        for value in items(cases["answers"]) {
+            let one = value.fields
+            let entries = items(one["entries"]).map(decodeEntry)
+            for (id, expected) in one["answers"].fields {
+                let ids = expected == .null ? nil : items(expected).map(\.text)
+                #expect(answers(of: id, in: entries)?.map(\.id) == ids, "\(one["name"].text)")
+            }
+            for scope in [ForkScope.any, .last] {
+                #expect(forkable(entries, scope) == Set(items(one[scope.rawValue]).map(\.text)), "\(one["name"].text)")
+            }
+            #expect(forkable(entries, .nowhere).isEmpty)
+        }
+    }
+
     @Test func writesTimesAndCounts() {
         let now: Int64 = 1_798_000_000_000
         for one in items(cases["ago"]).map({ items($0) }) {

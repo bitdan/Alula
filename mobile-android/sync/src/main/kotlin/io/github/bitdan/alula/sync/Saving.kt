@@ -161,7 +161,7 @@ private fun encodeSession(session: Session): JsonElement = record(
     "model" to text(session.model),
     "effort" to text(session.effort),
     "carry" to JsonArray(session.carry.map(::JsonPrimitive)),
-    "can" to JsonArray(if (session.canSteer) listOf(JsonPrimitive("steer")) else emptyList()),
+    "can" to JsonArray(listOfNotNull("steer".takeIf { session.canSteer }, session.fork.wire.ifEmpty { null }).map(::JsonPrimitive)),
     "queue" to JsonArray(session.queue.map(::encodeQueued)),
     "held" to flag(session.held),
     "muted" to flag(session.muted),
@@ -193,6 +193,7 @@ private fun encodeEntry(entry: Entry): JsonElement = record(
     },
     "took" to number(entry.took),
     "tokens" to entry.tokens?.let { record("input" to number(it.input), "output" to number(it.output)) },
+    "ended" to number(entry.ended),
 )
 
 internal fun record(vararg fields: Pair<String, JsonElement?>): JsonObject =

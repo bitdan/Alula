@@ -12,6 +12,7 @@ export type FakeEntry = {
   text: string;
   sent?: string;
   took?: number;
+  ended?: number;
   cut?: number;
   tokens?: { input: number; output: number };
   tool?: { title: string; result: string; state: string; detail: string; format: string; cut?: number };
@@ -99,7 +100,7 @@ const AGENTS = [
   { ...usual, id: 'codex' },
   { id: 'antigravity', missing: true, models: [], modes: [], mode: '' },
 ];
-const CHANGING = ['model.set', 'session.start', 'session.carry', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute'];
+const CHANGING = ['model.set', 'session.start', 'session.carry', 'session.fork', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute'];
 const PAGE = 50;
 
 const done = (data: object = {}): Outcome => ({ ok: true, data });
@@ -226,7 +227,7 @@ export class FakeComputer {
       model: 'Opus',
       effort: '中',
       carry: ['codex'],
-      can: ['steer'],
+      can: ['steer', 'fork'],
       queue: [],
       held: false,
       cards: [],
@@ -421,7 +422,7 @@ export class FakeComputer {
     }
     if (request.op === 'image.put') return this.imageLimits ? this.putImage(device, args) : refuse('unknown_op');
     const session = this.sessions.find((candidate) => candidate.id === args.session);
-    const operating = ['model.set', 'session.carry', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
+    const operating = ['model.set', 'session.carry', 'session.fork', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');
     if (!session) return refuse('not_found');
     switch (request.op) {
@@ -508,6 +509,16 @@ export class FakeComputer {
         const id = this.nextId('s');
         const next = this.addSession({ id, record: `${agent}:${id}`, title, folder, project, agent, carry: ['claude'] });
         for (const { kind, text } of session.entries.filter((entry) => entry.text)) this.addEntry(next, { kind, text });
+        return done({ session: next.id });
+      }
+      case 'session.fork': {
+        const last = session.entries.findIndex((entry) => entry.id === args.entry);
+        if (args.gen !== session.gen || last < 0) return refuse('not_found');
+        if (!session.can.includes('fork') || session.entries[last]?.ended === undefined || session.state === 'running') return refuse('not_possible');
+        const { title, folder, project, agent } = session;
+        const id = this.nextId('s');
+        const next = this.addSession({ id, record: `${agent}:${id}`, title: `${title}（分叉）`, folder, project, agent });
+        for (const { kind, text, tool, took, tokens, ended } of session.entries.slice(0, last + 1)) this.addEntry(next, { kind, text, tool, took, tokens, ended });
         return done({ session: next.id });
       }
       case 'session.seen':

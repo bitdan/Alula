@@ -135,7 +135,7 @@ public func decodeFolders(_ data: JSONValue?) -> Folders {
     )
 }
 
-/// The answer to `session.start` and `session.carry`: the new session.
+/// The answer to `session.start`, `session.carry` and `session.fork`: the new session.
 public func decodeStarted(_ data: JSONValue?) -> String {
     data.fields["session"].text
 }
@@ -186,6 +186,7 @@ public func decodeSession(_ value: JSONValue?) -> Session {
         effort: session["effort"].text,
         carry: session["carry"].list.map(decodeText),
         canSteer: session["can"].list.contains(.string("steer")),
+        fork: session["can"].list.compactMap { ForkScope(rawValue: JSONValue?($0).text) }.first ?? .nowhere,
         queue: session["queue"].list.map(decodeQueued),
         held: session["held"].flag,
         cards: session["cards"].list.map(decodeCard),
@@ -246,7 +247,8 @@ public func decodeEntry(_ value: JSONValue?) -> Entry {
         sent: entry["sent"].textOrNil,
         tool: kind == .tool ? decodeTool(entry["tool"]) : nil,
         took: entry["took"].numberOrNil,
-        tokens: entry["tokens"].fieldsOrNil.map { Tokens(input: $0["input"].count, output: $0["output"].count) }
+        tokens: entry["tokens"].fieldsOrNil.map { Tokens(input: $0["input"].count, output: $0["output"].count) },
+        ended: entry["ended"].numberOrNil
     )
 }
 

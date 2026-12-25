@@ -106,6 +106,7 @@ impl Session {
             effort,
             carry: self.phone_carry(),
             steer: self.can_steer(),
+            fork: self.phone_fork(),
             queue: waiting
                 .map(|next| remote::Queued {
                     text: next.shown.clone(),
@@ -458,6 +459,7 @@ impl remote::Conversation for Talk<'_> {
             tool: (entry.tool.as_deref()).map(|tool| self.tool(at, tool)),
             took: took(entry),
             tokens: entry.tokens.as_ref().map(|t| (t.input, t.output)),
+            ended: (entry.end.as_ref()).map(|end| end.at.unwrap_or_default() * 1000),
         }
     }
 }

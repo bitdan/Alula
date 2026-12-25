@@ -80,6 +80,7 @@ pub(super) fn entry(kind: EntryKind, text: impl Into<String>) -> Entry<'static> 
         tool: None,
         took: None,
         tokens: None,
+        ended: None,
     }
 }
 
@@ -137,6 +138,7 @@ impl Conversation for Talk {
             tool,
             took: entry.took,
             tokens: entry.tokens,
+            ended: entry.ended,
         }
     }
 }
@@ -165,6 +167,7 @@ pub(super) fn session(id: &str) -> Session {
         effort: String::new(),
         carry: vec!["codex".to_owned()],
         steer: true,
+        fork: Fork::Any,
         queue: Vec::new(),
         held: false,
         cards: Vec::new(),
@@ -321,6 +324,7 @@ impl Fake {
                 Ok(Reply::Done)
             }
             Call::Carry { agent, .. } => Ok(Reply::Started(agent)),
+            Call::Fork { at, .. } => Ok(Reply::Started(format!("fork{at}"))),
             _ => Ok(Reply::Done),
         };
         server.reply(key, reply);

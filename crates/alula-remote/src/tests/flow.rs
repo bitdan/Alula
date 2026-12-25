@@ -634,6 +634,34 @@ fn a_new_session_is_started_once_and_can_be_opened_right_away() {
 }
 
 #[test]
+fn forking_names_an_entry_that_is_still_there() {
+    let desk = Desk::new();
+    desk.change(|app| app.sessions = vec![session("s1")]);
+    desk.change(|app| app.talk("s1").say("好了"));
+    let (_, mut viewer) = desk.join(Access::Read);
+    let (_, mut client) = desk.join(Access::Operate);
+    let chain = |client: &mut super::client::Client| {
+        text(&client.ok("session.open", r#"{"session":"s1"}"#), "gen").to_owned()
+    };
+    let args = |chain: &str, entry: &str| {
+        format!(r#"{{"session":"s1","gen":"{chain}","entry":"{entry}"}}"#)
+    };
+    let now = chain(&mut viewer);
+    assert_eq!(viewer.err("session.fork", &args(&now, "e0")), "forbidden");
+    let now = chain(&mut client);
+    let forked = client.ok("session.fork", &args(&now, "e0"));
+    assert_eq!(text(&forked, "session"), "fork0");
+    for (chain, entry) in [("old", "e0"), (now.as_str(), "e9")] {
+        assert_eq!(client.err("session.fork", &args(chain, entry)), "not_found");
+    }
+    desk.change(|app| app.sessions[0].fork = Fork::No);
+    assert_eq!(
+        client.err("session.fork", &args(&now, "e0")),
+        "not_possible"
+    );
+}
+
+#[test]
 fn models_and_agents_are_changed_only_with_enough_access() {
     let desk = Desk::new();
     desk.change(|app| app.sessions = vec![session("s1")]);

@@ -186,6 +186,7 @@ class Script(script: JsonElement) {
                 )
                 computer.startSession(chat, reportAnswer(step, ::JsonPrimitive))
             }
+            "fork" -> computer.forkSession(session, step["entry"].text(), reportAnswer(step, ::JsonPrimitive))
             "carry" -> computer.carrySession(session, step["agent"].text(), reportAnswer(step, ::JsonPrimitive))
             "quote" -> computer.addQuote(session, step["text"].text())
             "remove_quote" -> computer.removeQuote(session, step["index"].count().toInt())

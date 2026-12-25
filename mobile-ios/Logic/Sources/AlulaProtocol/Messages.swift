@@ -170,6 +170,7 @@ public struct Session: Equatable, Sendable {
     /// Agents that can take over with the history, as a new session.
     public var carry: [String]
     public var canSteer: Bool
+    public var fork: ForkScope
     public var queue: [QueuedMessage]
     public var held: Bool
     public var cards: [Card]
@@ -206,6 +207,14 @@ public struct ToolDetail: Equatable, Sendable {
     public var cut: Int64?
 }
 
+/// After which answers a session can be forked.
+public enum ForkScope: String, Sendable {
+    /// Not `none`, which would read like a missing value.
+    case nowhere = ""
+    case last = "fork_last"
+    case any = "fork"
+}
+
 public struct Tokens: Equatable, Sendable {
     public var input: Int64
     public var output: Int64
@@ -222,6 +231,8 @@ public struct Entry: Equatable, Sendable {
     public var tool: ToolDetail?
     public var took: Int64?
     public var tokens: Tokens?
+    /// The last answer of a turn: when it was given in Unix milliseconds, 0 when not known.
+    public var ended: Int64?
 }
 
 public struct EntryAppend: Equatable, Sendable {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -71,17 +73,23 @@ class ItemActions(
     val showAll: suspend (Entry) -> Unit,
     val retry: (String) -> Unit,
     val discard: (String) -> Unit,
+    /** Copies all answers of the turn that ends with this one. */
+    val copyAnswer: (Entry) -> Unit,
+    val fork: (Entry) -> Unit,
 )
+
+/** Whether a session can be forked after an answer: not at all, not at the moment, or now. */
+enum class ForkState { Hidden, Disabled, Enabled }
 
 /** A longer diff starts folded. */
 private const val DIFF_LINES = 16
 
 @Composable
-fun ItemView(item: ChatItem, isOnline: Boolean, actions: ItemActions) {
+fun ItemView(item: ChatItem, isOnline: Boolean, actions: ItemActions, fork: ForkState = ForkState.Hidden) {
     when (item) {
         is ChatItem.Question, is ChatItem.Answer, is ChatItem.Remark, is ChatItem.Tool, is ChatItem.Asked -> Content(item, actions)
         // Words of the app, which nobody wants in what they copy.
-        else -> DisableSelection { Around(item, isOnline, actions) }
+        else -> DisableSelection { Around(item, isOnline, actions, fork) }
     }
 }
 
@@ -105,10 +113,10 @@ private fun Content(item: ChatItem, actions: ItemActions) {
 }
 
 @Composable
-private fun Around(item: ChatItem, isOnline: Boolean, actions: ItemActions) {
+private fun Around(item: ChatItem, isOnline: Boolean, actions: ItemActions, fork: ForkState) {
     when (item) {
         is ChatItem.Cut -> ShowAll(item.entry, actions)
-        is ChatItem.Summary -> Small(listOfNotNull(item.took?.let { tookText((it + 500) / 1000) }, item.tokens?.let { tokensText(it) }).joinToString(" · "))
+        is ChatItem.Summary -> SummaryView(item.entry, actions, fork)
         is ChatItem.Outgoing -> OutgoingView(item.message, isOnline, actions)
         is ChatItem.Working -> WorkingView(item.since)
         is ChatItem.Preparing -> Text(stringResource(R.string.preparing_worktree), color = palette.muted, fontSize = 13.sp, lineHeight = 20.sp)
@@ -118,6 +126,31 @@ private fun Around(item: ChatItem, isOnline: Boolean, actions: ItemActions) {
 
 @Composable
 private fun Small(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp)
+
+/** Below the last answer of a turn: what can be done with it, what it took and when it was given. */
+@Composable
+private fun SummaryView(entry: Entry, actions: ItemActions, fork: ForkState) {
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    val resources = LocalResources.current
+    val parts = listOfNotNull(
+        entry.took?.let { tookText((it + 500) / 1000) },
+        entry.tokens?.let { tokensText(it) },
+        entry.ended?.let { agoText(it, now, resources).ifEmpty { null } },
+    )
+    // The signs line up with the text above, not their larger touch areas.
+    Row(Modifier.offset(x = (-14).dp), verticalAlignment = Alignment.CenterVertically) {
+        SymbolButton(R.drawable.ic_copy, stringResource(R.string.copy_answer), isQuiet = true) { actions.copyAnswer(entry) }
+        if (fork != ForkState.Hidden) {
+            SymbolButton(R.drawable.ic_fork, stringResource(R.string.fork_here), isQuiet = true, enabled = fork == ForkState.Enabled) { actions.fork(entry) }
+        }
+        Small(parts.joinToString(" · "))
+    }
+}
 
 @Composable
 private fun Bubble(text: String) {

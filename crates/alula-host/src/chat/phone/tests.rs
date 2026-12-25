@@ -214,3 +214,45 @@ fn a_carried_session_takes_its_history_when_it_starts() {
     assert_eq!(saved::load_saved()[0].session, "new", "没启动成也留着");
     saved::use_file_for_test(None);
 }
+
+/// 手机上从一轮的末尾分叉：停在那一轮，原来的不变；正在回答、停不到时不分叉。
+#[test]
+fn the_phone_forks_after_an_answer_it_can_stop_at() {
+    use alula_agent::chat::{Cut, Past, TurnEnd};
+    let ended = |id: &str| {
+        Past::Ended(TurnEnd {
+            at: Some(7),
+            took: None,
+            id: Some(id.into()),
+        })
+    };
+    let mut from = session(Backend::Claude);
+    from.apply(Event::Session("one".into()));
+    from.apply(Event::History(vec![
+        Past::User("一".into()),
+        Past::Assistant("答一".into()),
+        ended("a"),
+        Past::User("二".into()),
+        Past::Assistant("答二".into()),
+        ended("b"),
+    ]));
+    let at = (from.entries.iter())
+        .position(|e| e.text == "答一")
+        .unwrap();
+    assert_eq!(from.phone_fork(), remote::Fork::Any);
+    use remote::Conversation;
+    assert_eq!(super::Talk(&from).entry(at).ended, Some(7000));
+
+    let next = from.forked_after(at).unwrap();
+    assert_eq!(next.pending_fork(), Some("one"));
+    assert_eq!(next.flow.fork_cut, Some(Cut::After("a".into())));
+    assert!(next.listed() && next.id != from.id);
+    assert!(from.forked_after(at - 1).is_none(), "不是一轮的末尾");
+    assert!(from.forked_after(999).is_none());
+    from.flow.in_turn = true;
+    assert!(from.forked_after(at).is_none(), "正在回答");
+    from.flow.in_turn = false;
+    from.backend = Backend::Antigravity;
+    assert_eq!(from.phone_fork(), remote::Fork::Last);
+    assert!(from.forked_after(at).is_none(), "它只能从最后一轮");
+}

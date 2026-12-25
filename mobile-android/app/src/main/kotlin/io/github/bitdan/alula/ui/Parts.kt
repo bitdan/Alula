@@ -87,6 +87,7 @@ fun SymbolButton(
     label: String,
     modifier: Modifier = Modifier,
     isFilled: Boolean = false,
+    isQuiet: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -98,7 +99,10 @@ fun SymbolButton(
             disabledContentColor = palette.muted,
         )
     } else {
-        IconButtonDefaults.iconButtonColors(contentColor = palette.text, disabledContentColor = palette.muted)
+        IconButtonDefaults.iconButtonColors(
+            contentColor = if (isQuiet) palette.muted else palette.text,
+            disabledContentColor = if (isQuiet) palette.border else palette.muted,
+        )
     }
     IconButton(onClick, modifier, enabled, colors) { Icon(painterResource(icon), label, Modifier.size(20.dp)) }
 }

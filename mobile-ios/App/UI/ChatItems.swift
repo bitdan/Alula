@@ -12,8 +12,8 @@ struct ChatItem: Identifiable, Sendable {
         case tool(Entry, ToolDetail)
         /// The text above was cut by the computer.
         case cut(Entry)
-        /// `took` in milliseconds.
-        case summary(took: Int64?, tokens: Tokens?)
+        /// Below the last answer of a turn.
+        case summary(Entry)
         case outgoing(OutgoingMessage)
         case asked(Card)
         case working(since: Int64?)
@@ -78,7 +78,7 @@ actor ChatItems {
             if let tool = entry.tool { add(entry.id, .tool(entry, tool)) }
         }
         if entry.cut != nil && !isLive { add("\(entry.id)/cut", .cut(entry)) }
-        if entry.took != nil || entry.tokens != nil { add("\(entry.id)/summary", .summary(took: entry.took, tokens: entry.tokens)) }
+        if entry.took != nil || entry.tokens != nil || entry.ended != nil { add("\(entry.id)/summary", .summary(entry)) }
         return items
     }
 }

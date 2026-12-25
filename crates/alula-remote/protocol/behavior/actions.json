@@ -167,6 +167,18 @@
     {"answer": "$n", "data": {"session": "s2"}},
     {"expect": {"results": {"new": "codex:9"}}}
   ]},
+  {"name": "从一轮的末尾分叉", "after": "open", "steps": [
+    {"app": "fork", "session": "claude:1", "entry": "e1", "result": "new"},
+    {"request": "session.fork", "args": {"session": "s1", "entry": "e1"}, "id": "$n"},
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "title": "修登录超时（分叉）", "agent": "claude", "folder": "Winc"}], "removed": []}},
+    {"answer": "$n", "data": {"session": "s2"}},
+    {"expect": {"results": {"new": "one/s2"}}}
+  ]},
+  {"name": "停不到那一轮时说原因", "after": "open", "steps": [
+    {"app": "fork", "session": "claude:1", "entry": "e1", "result": "new"},
+    {"request": "session.fork", "error": {"code": "not_possible", "message": ""}},
+    {"expect": {"results": {"new": "not_possible"}}}
+  ]},
   {"name": "同意准备命令以后，还是这段会话", "after": "online", "steps": [
     {"pass": 6000},
     {"app": "start", "project": "F:/project/Winc", "agent": "claude", "text": "修登录", "worktree": true, "result": "new"},

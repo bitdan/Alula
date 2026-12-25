@@ -31,9 +31,9 @@ public func buildRows(_ entries: [Entry], outgoing: [OutgoingMessage], session: 
     var rows: [Row] = []
     for (index, entry) in entries.enumerated() {
         // An empty note only separates. It may still carry what the turn took.
-        if entry.kind == .note && entry.text.isEmpty && entry.took == nil && entry.tokens == nil { continue }
+        if entry.kind == .note && entry.text.isEmpty && entry.took == nil && entry.tokens == nil && entry.ended == nil { continue }
         let isLast = index == entries.count - 1
-        rows.append(.said(entry, isLive: isWorking && isLast && entry.kind == .agent && entry.took == nil))
+        rows.append(.said(entry, isLive: isWorking && isLast && entry.kind == .agent && entry.took == nil && entry.ended == nil))
     }
     rows += outgoing.map(Row.outgoing)
     guard let session else { return rows }
@@ -100,6 +100,26 @@ public extension Session {
     /// full auto when it is not sure, and that must not be hidden behind a harmless name.
     var modeName: String? {
         modes.first { $0.id == mode }.flatMap { $0.fullAuto == fullAuto ? $0.name : nil }
+    }
+}
+
+/// The answers of the turn that ends with `id`. Nil when its beginning is not here yet: half an answer is worse than none.
+public func answers(of id: String, in entries: [Entry]) -> [Entry]? {
+    guard let last = entries.firstIndex(where: { $0.id == id }) else { return nil }
+    let turn = entries[...last]
+    let asked = turn.lastIndex { $0.kind == .user }
+    if asked == nil && turn[0].at > 0 { return nil }
+    return turn[(asked.map { $0 + 1 } ?? 0)...].filter { $0.kind == .agent && !isBlank($0.text) }
+}
+
+/// The answers that a session can be forked after.
+public func forkable(_ entries: [Entry], _ scope: ForkScope) -> Set<String> {
+    switch scope {
+    case .nowhere: return []
+    case .any: return Set(entries.filter { $0.ended != nil }.map(\.id))
+    case .last:
+        guard let last = entries.last(where: { $0.ended != nil || $0.kind == .user }), last.ended != nil else { return [] }
+        return [last.id]
     }
 }
 

@@ -3,6 +3,7 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.protocol.Card
 import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.EntryKind
+import io.github.bitdan.alula.protocol.ForkScope
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
 
@@ -42,13 +43,28 @@ public fun buildRows(entries: List<Entry>, outgoing: List<OutgoingMessage>, sess
     val last = entries.lastOrNull()
     for (entry in entries) {
         // An empty note only separates. It may still carry what the turn took.
-        if (entry.kind == EntryKind.Note && entry.text.isEmpty() && entry.took == null && entry.tokens == null) continue
-        add(Row.Said(entry, isLive = isWorking && entry === last && entry.kind == EntryKind.Agent && entry.took == null))
+        if (entry.kind == EntryKind.Note && entry.text.isEmpty() && entry.took == null && entry.tokens == null && entry.ended == null) continue
+        add(Row.Said(entry, isLive = isWorking && entry === last && entry.kind == EntryKind.Agent && entry.took == null && entry.ended == null))
     }
     outgoing.mapTo(this) { Row.Outgoing(it) }
     session?.cards?.mapTo(this) { Row.Asked(it) }
     if (session?.state == SessionState.Running && session.cards.isEmpty()) add(Row.Working(session.since))
     if (session?.state == SessionState.Preparing) add(Row.Preparing)
+}
+
+/** The answers of the turn that ends with [id]. Null when its beginning is not here yet: half an answer is worse than none. */
+public fun answersOf(entries: List<Entry>, id: String): List<Entry>? {
+    val turn = entries.takeWhile { it.id != id } + (entries.find { it.id == id } ?: return null)
+    val asked = turn.indexOfLast { it.kind == EntryKind.User }
+    if (asked < 0 && turn.first().at > 0) return null
+    return turn.drop(asked + 1).filter { it.kind == EntryKind.Agent && it.text.isNotBlank() }
+}
+
+/** The answers that a session can be forked after. */
+public fun forkable(entries: List<Entry>, scope: ForkScope): Set<String> = when (scope) {
+    ForkScope.None -> emptySet()
+    ForkScope.Any -> entries.filter { it.ended != null }.mapTo(HashSet()) { it.id }
+    ForkScope.Last -> setOfNotNull(entries.lastOrNull { it.ended != null || it.kind == EntryKind.User }?.takeIf { it.ended != null }?.id)
 }
 
 /** [key] is the path of the project, or the name of the folder when the computer is too old to say more. */

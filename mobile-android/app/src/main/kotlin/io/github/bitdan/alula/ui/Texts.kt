@@ -172,15 +172,18 @@ fun describe(local: LocalSession, now: Long, resources: Resources): String = whe
         SessionState.Preparing -> resources.getString(R.string.state_preparing)
         SessionState.Running -> resources.getString(R.string.state_running)
         SessionState.Done -> resources.getString(R.string.state_done)
-        SessionState.Idle -> when (val ago = timeAgo(local.session.touched, now)) {
-            Ago.Unknown -> ""
-            Ago.Now -> resources.getString(R.string.ago_now)
-            is Ago.Minutes -> resources.getString(R.string.ago_minutes, ago.count)
-            is Ago.Hours -> resources.getString(R.string.ago_hours, ago.count)
-            is Ago.Days -> resources.getString(R.string.ago_days, ago.count)
-            Ago.Earlier -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(local.session.touched))
-        }
+        SessionState.Idle -> agoText(local.session.touched, now, resources)
     }
+}
+
+/** Empty when [time] is not known. */
+fun agoText(time: Long, now: Long, resources: Resources): String = when (val ago = timeAgo(time, now)) {
+    Ago.Unknown -> ""
+    Ago.Now -> resources.getString(R.string.ago_now)
+    is Ago.Minutes -> resources.getString(R.string.ago_minutes, ago.count)
+    is Ago.Hours -> resources.getString(R.string.ago_hours, ago.count)
+    is Ago.Days -> resources.getString(R.string.ago_days, ago.count)
+    Ago.Earlier -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(time))
 }
 
 @Composable

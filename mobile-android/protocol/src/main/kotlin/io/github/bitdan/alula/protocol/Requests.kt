@@ -85,6 +85,9 @@ public sealed interface RemoteOperation {
 
     public data class SessionCarry(val session: String, val agent: String) : RemoteOperation
 
+    /** [entry] is the last answer of a turn. */
+    public data class SessionFork(val session: String, val gen: String, val entry: String) : RemoteOperation
+
     public data class SessionSeen(val session: String) : RemoteOperation
 
     public data class SessionMute(val session: String, val muted: Boolean) : RemoteOperation
@@ -138,6 +141,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
             "images" to idsOrLeftOut(images),
         )
         is RemoteOperation.SessionCarry -> "session.carry" to record("session" to text(session), "agent" to text(agent))
+        is RemoteOperation.SessionFork -> "session.fork" to record("session" to text(session), "gen" to text(gen), "entry" to text(entry))
         is RemoteOperation.SessionSeen -> "session.seen" to record("session" to text(session))
         is RemoteOperation.SessionMute -> "session.mute" to record("session" to text(session), "muted" to JsonPrimitive(muted))
     }

@@ -38,6 +38,8 @@
   {"name": "建好了", "from": "computer", "message": {"t": "res", "id": "req-session-start", "ok": true, "data": {"session": "s8"}}},
   {"name": "带着历史换到另一家", "from": "app", "message": {"t": "req", "id": "req-session-carry", "op": "session.carry", "args": {"session": "s7", "agent": "codex"}}},
   {"name": "换好了，是新的一段", "from": "computer", "message": {"t": "res", "id": "req-session-carry", "ok": true, "data": {"session": "s9"}}},
+  {"name": "从一轮的末尾分叉", "from": "app", "message": {"t": "req", "id": "req-session-fork", "op": "session.fork", "args": {"session": "s7", "gen": "g3", "entry": "e43"}}},
+  {"name": "分叉好了", "from": "computer", "message": {"t": "res", "id": "req-session-fork", "ok": true, "data": {"session": "s10"}}},
   {"name": "看过了", "from": "app", "message": {"t": "req", "id": "req-session-seen", "op": "session.seen", "args": {"session": "s7"}}},
   {"name": "记下了", "from": "computer", "message": {"t": "res", "id": "req-session-seen", "ok": true, "data": {}}},
   {"name": "静音", "from": "app", "message": {"t": "req", "id": "req-session-mute", "op": "session.mute", "args": {"session": "s7", "muted": true}}},

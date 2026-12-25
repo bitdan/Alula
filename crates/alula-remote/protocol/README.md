@@ -175,6 +175,7 @@ App 收到不认识的权限时按 `read`。
 | `folder.list` | | `operate` | `path`? | 见下 |
 | `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
+| `session.fork` | 改 | `operate` | `session` `gen` `entry` | `session` |
 | `session.seen` | 改 | `read` | `session` | |
 | `session.mute` | 改 | `read` | `session` `muted` | |
 
@@ -311,6 +312,15 @@ App 收到不认识的权限时按 `read`。
 带着历史换到另一家 Agent：另开一段，原来的不变，回新会话的编号。`agent` 只能是会话的 `carry` 里有的，否则回
 `not_possible`。权限不会比原来的宽。
 
+### `session.fork`
+
+从一轮的末尾分叉：另开一段，带着到这一轮为止的对话，原来的不变，回新会话的编号。`entry` 是带 `ended` 的条目，要先打开过这段
+会话。
+
+- `gen` 对不上或条目不在了时回 `not_found`。
+- 正在回答、停不到这一轮（会话的 `can` 里没有，或那一轮已经压缩）时回 `not_possible`，什么都不建。
+- 权限和原来的一样。
+
 ### `queue.next`
 
 放行停着的队列里最前面的一条，后面的仍停着，要再放行，和电脑上的「发送下一条」相同。没有停着的消息、正在回答或
@@ -365,7 +375,7 @@ App 收到不认识的权限时按 `read`。
  "mode": "default", "full_auto": false,
  "modes": [{"id": "default", "name": "默认", "full_auto": false}],
  "model": "Opus", "effort": "高", "carry": ["codex"],
- "can": ["steer"], "queue": [{"text": "跑一下测试", "sent": "0d5c…"}], "held": false, "cards": [], "muted": false}
+ "can": ["steer", "fork"], "queue": [{"text": "跑一下测试", "sent": "0d5c…"}], "held": false, "cards": [], "muted": false}
 ```
 
 - `id` 只在一个 `epoch` 里有效。`record` 跨启动不变，会话还没有记录时没有这一项。`epoch` 变了以后，
@@ -382,7 +392,7 @@ App 收到不认识的权限时按 `read`。
 - `model`、`effort` 是显示用的名字，不知道时是空的；电脑版本旧时没有 `model`，App 不显示换模型和新建对话。
 - `carry`：现在能带着历史换到哪几家 Agent（`session.carry`）；正在回答时是空的。
 - `since`：这一轮的开始时间，只在运行中有。`branch`：只有工作树任务有。
-- `can`：这家 Agent 会的，现在只有 `steer`（途中追加）。`queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
+- `can`：这家 Agent 会的。`steer`：途中追加。`fork`：从任意一轮的末尾分叉（`session.fork`）；`fork_last`：只能从最后一轮。`queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
   每条 `text` 最多 4 KiB，截断时 `cut` 是原来的字节数。`title` 最多 4 KiB，截断时以「…」结尾。
 - `held` 为真时，`queue` 里的消息停着：停止回答、换权限模式或一轮失败以后，电脑等用户确认才继续发。App 要说明
   「已暂停」，并给出「发送下一条」的按钮（`queue.next`），不能一直显示「排队中」。没有排队的消息时总是假。
@@ -439,6 +449,8 @@ App 收到不认识的权限时按 `read`。
 - `tool.state`：`running`、`ok`、`failed`，不认识的按 `ok`。`tool.format`：`output`、`diff`、`thinking`，不认识的按
   `output`。
 - `took`（毫秒）和 `tokens`（`input`、`output`）只在一轮的最后一条上有。
+- `ended` 说明这一条是一轮的最后一段回答，值是答完的时间（Unix 毫秒），不知道时是 0。App 在它下面放复制和分叉的按钮。电脑版本
+  旧时没有。
 - `text` 最多 64 KiB，`tool.detail` 最多 16 KiB，按字符边界截断。截断时 `cut` 是原来的字节数：`text` 的写在
   条目上，`detail` 的写在 `tool` 里。`tool.title` 和 `tool.result` 各最多 4 KiB，截断时以「…」结尾。
 - 全文用 `entry.get` 取，写成 JSON 后超过 2 MiB 时仍会截断。App 把全文另外放，不要换掉手里的条目：
