@@ -1191,40 +1191,6 @@
         }
       }
     },
-    "full_auto_confirm" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to full auto?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切到全自动？"
-          }
-        }
-      }
-    },
-    "full_auto_confirm_hint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The agent then edits files and runs commands without asking, in this session only."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agent 改文件、运行命令都不再问，只对这段会话生效。"
-          }
-        }
-      }
-    },
     "full_auto_needs_access" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1238,23 +1204,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台设备没有切到全自动的权限，要在电脑上打开。"
-          }
-        }
-      }
-    },
-    "full_auto_no_lock" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Full auto has to be confirmed with the screen lock, and this device has none. Set one up in the system settings first."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切到全自动要用锁屏密码、指纹或面容确认，这台设备还没有设置锁屏。请先在系统设置里设置。"
           }
         }
       }

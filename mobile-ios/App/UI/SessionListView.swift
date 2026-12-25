@@ -48,8 +48,14 @@ struct SessionListView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if canStart { ToolbarItem(placement: .topBarTrailing) { Button("new_chat", systemImage: "square.and.pencil") { onNewChat(NewChatStart()) } } }
             ToolbarItem(placement: .topBarTrailing) { Button("settings", systemImage: "gearshape", action: onSettings) }
+            // At the bottom, where a thumb reaches it.
+            if canStart {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Spacer()
+                    Button("new_chat", systemImage: "square.and.pencil") { onNewChat(NewChatStart()) }
+                }
+            }
         }
     }
 

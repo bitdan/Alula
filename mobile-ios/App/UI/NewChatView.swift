@@ -171,9 +171,6 @@ struct NewChatView: View {
         isStarting = true
         Task {
             defer { isStarting = false }
-            if mode?.fullAuto == true {
-                guard await confirmFullAuto($notice) else { return }
-            }
             let answer: Answer<String> = await queue.ask { [computer] in computer.startSession(operation, onResult: $0) }
             switch answer {
             case .got(let key):

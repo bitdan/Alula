@@ -54,7 +54,6 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
     val logic = LocalLogic.current
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
-    val confirmFullAuto = rememberFullAutoCheck(notice)
     val access by computer.state.watch { it.access }
     val isOnline by computer.state.watch { it.status == LinkStatus.Online }
     var page by remember { mutableStateOf(ChatPage.Main) }
@@ -87,8 +86,6 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
         scope.launch {
             try {
                 val operation = choice?.start(text.text.trim().toString()) ?: return@launch
-                val mode = known?.agents?.find { it.id == choice.agent }?.modes?.find { it.id == choice.mode }
-                if (mode?.fullAuto == true && !confirmFullAuto()) return@launch
                 when (val answer = logic.ask<Answer<String>> { computer.startSession(operation, it) }) {
                     is Answer.Failed -> whyNotStarted(answer.result, choice.isWorktree)?.let(notice)
                     is Answer.Got -> {

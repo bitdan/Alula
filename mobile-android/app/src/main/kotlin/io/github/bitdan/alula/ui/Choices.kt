@@ -3,15 +3,8 @@ package io.github.bitdan.alula.ui
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import io.github.bitdan.alula.R
-import io.github.bitdan.alula.platform.OwnerCheck
-import io.github.bitdan.alula.platform.checkOwner
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Effort
 import io.github.bitdan.alula.protocol.Model
@@ -68,19 +61,4 @@ fun ModelChoices(models: List<Model>, current: String?, enabled: Boolean, onChoo
 @Composable
 fun EffortChoices(efforts: List<Effort>, current: String?, enabled: Boolean, onChoose: (Effort) -> Unit) = Group {
     GroupRows(efforts) { GroupRow(it.name, isChosen = it.id == current, enabled = enabled) { onChoose(it) } }
-}
-
-/** Whoever holds the phone may not be its owner, so full auto needs a fingerprint, a face or the screen lock. */
-@Composable
-fun rememberFullAutoCheck(notice: (Int) -> Unit): suspend () -> Boolean {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val tell by rememberUpdatedState(notice)
-    return remember(context, resources) {
-        {
-            val result = checkOwner(context, resources.getString(R.string.full_auto_confirm), resources.getString(R.string.full_auto_confirm_hint))
-            if (result == OwnerCheck.NoScreenLock) tell(R.string.full_auto_no_lock)
-            result == OwnerCheck.Confirmed
-        }
-    }
 }
