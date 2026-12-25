@@ -144,13 +144,24 @@ fn choose(adapters: &[Adapter]) -> Result<Vec<IpAddr>, NoAddress> {
     }
 }
 
-/// 手机可能连得上的地址，写成「主机:端口」。
+/// 在 `adapters` 之外加上用户填写的 Tailscale 地址 `tailscale`：代理软件内置的 Tailscale 没有网卡。
+fn with_tailscale(mut adapters: Vec<Adapter>, tailscale: Option<IpAddr>) -> Vec<Adapter> {
+    adapters.extend(tailscale.map(|ip| Adapter {
+        name: "Tailscale".to_owned(),
+        up: true,
+        gateway: false,
+        ips: vec![ip],
+    }));
+    adapters
+}
+
+/// 手机可能连得上的地址，写成「主机:端口」；`tailscale` 是用户填写的 Tailscale 地址。
 ///
 /// # Errors
 ///
 /// 一个也没有时返回原因。
-pub(crate) fn find(port: u16) -> Result<Vec<String>, NoAddress> {
-    let ips = choose(&imp::adapters())?;
+pub(crate) fn find(port: u16, tailscale: Option<IpAddr>) -> Result<Vec<String>, NoAddress> {
+    let ips = choose(&with_tailscale(imp::adapters(), tailscale))?;
     Ok((ips.into_iter())
         .map(|ip| SocketAddr::new(ip, port).to_string())
         .collect())
@@ -232,6 +243,17 @@ mod tests {
         // 100.128 起已经不是 Tailscale 的。
         let public = adapter("eth0", true, &["203.0.113.7", "100.128.0.1"]);
         assert_eq!(none(&[public]), NoAddress::OnlyPublic);
+    }
+
+    #[test]
+    fn a_tailscale_address_the_user_wrote_is_added_once() {
+        let ip = Some("100.101.2.3".parse().unwrap());
+        let wlan = adapter("WLAN", true, &["192.168.1.20"]);
+        let both = ["192.168.1.20", "100.101.2.3"];
+        assert_eq!(chosen(&with_tailscale(vec![wlan.clone()], ip)), both);
+        let official = adapter("Tailscale", false, &["100.101.2.3"]);
+        assert_eq!(chosen(&with_tailscale(vec![wlan, official], ip)), both);
+        assert_eq!(chosen(&with_tailscale(Vec::new(), ip)), ["100.101.2.3"]);
     }
 
     #[test]

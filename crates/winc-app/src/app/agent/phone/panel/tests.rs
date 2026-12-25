@@ -179,6 +179,19 @@ fn settings_and_the_status_bar_lead_to_the_card() {
         assert_eq!(app.config.agent.phone_port, Some(27867));
         app.settings_adjust(port, false);
         assert_eq!(app.config.agent.phone_port, None, "回到默认的不写");
+        let tailscale = Setting::Agent(AgentSetting::PhoneTailscale);
+        let mut write = |text: &str| {
+            app.settings_start_editing(tailscale);
+            app.settings.editing.as_mut().unwrap().1.set_text(text);
+            app.settings_commit_field();
+            let shown = app.settings.error.is_some();
+            app.settings_cancel_field();
+            (app.config.agent.phone_tailscale.clone(), shown)
+        };
+        let written = Some("100.101.2.3".to_owned());
+        assert_eq!(write(" 100.101.2.3 "), (written.clone(), false));
+        assert_eq!(write("192.168.1.2"), (written, true), "不对时不改");
+        assert_eq!(write(""), (None, false), "清空就是不填");
         shoot_if_asked(&mut app, name);
         for setting in [AgentSetting::PhonePair, AgentSetting::PhoneDevices] {
             app.settings_open_menu(Setting::Agent(setting));

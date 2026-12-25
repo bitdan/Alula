@@ -88,6 +88,8 @@ alula-host revoke <设备>            # 撤销，马上断开
 
 端口默认是 27866，可以在 `config.json` 里用 `agent.phonePort` 修改；改了以后要重新配对。
 
+用代理软件内置的 Tailscale 时，`alula-host` 找不到这台机器的 Tailscale 地址，要在 `config.json` 里用 `agent.phoneTailscaleAddress` 写上（不带端口），重启服务后再配对。
+
 ## 更新
 
 不会自动更新。照上面下载、核对新版本，换掉程序，再在方便的时候重启。重启会中断正在进行的回答：
