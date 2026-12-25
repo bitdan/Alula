@@ -63,6 +63,24 @@ fn a_project_cannot_open_the_computer_to_phones() {
 }
 
 #[test]
+fn only_an_address_tailscale_assigns_is_accepted() {
+    let read = |json: &str, project| {
+        let (config, problems) = Config::parse_at(Path::new("config.json"), json, project);
+        (config.unwrap().agent.phone_tailscale, problems.is_empty())
+    };
+    let json = |text: &str| format!(r#"{{"agent":{{"phoneTailscaleAddress":"{text}"}}}}"#);
+    for text in ["100.64.0.1", "100.127.255.254", "fd7a:115c:a1e0::1"] {
+        assert_eq!(read(&json(text), false), (Some(text.to_owned()), true));
+        assert_eq!(read(&json(text), true), (None, false), "项目不能改");
+        let saved = Config::parse(&json(text)).0.to_json();
+        assert_eq!(read(&saved, false).0.as_deref(), Some(text));
+    }
+    for text in ["", "192.168.1.2", "100.128.0.1", "100.87.75.20:27866", "pc"] {
+        assert_eq!(read(&json(text), false), (None, false), "{text}");
+    }
+}
+
+#[test]
 fn staying_in_the_tray_can_be_turned_off() {
     let (config, problems) = Config::parse(r#"{"agent":{"stayInTray":false}}"#);
     assert!(problems.is_empty());

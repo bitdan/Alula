@@ -3,9 +3,10 @@
 use super::*;
 use winc_layout::AgentSetting;
 
-/// Agent 程序路径 `setting` 在配置中的值；不是路径的设置项不是文本，不会走到这里。
+/// 填写的 Agent 设置 `setting`（程序路径、Tailscale 地址）在配置中的值；其余设置项不是文本，不会走到这里。
 pub(super) fn path_mut(config: &mut Config, setting: AgentSetting) -> &mut Option<String> {
     match setting {
+        AgentSetting::PhoneTailscale => &mut config.agent.phone_tailscale,
         AgentSetting::CodexPath => &mut config.agent.codex_path,
         AgentSetting::AntigravityPath => &mut config.agent.antigravity_path,
         _ => &mut config.agent.claude_path,
@@ -13,10 +14,14 @@ pub(super) fn path_mut(config: &mut Config, setting: AgentSetting) -> &mut Optio
 }
 
 impl App {
-    /// Agent 程序路径 `setting` 的输入框内容：填写的路径，以及没填写时的提示。
+    /// 填写的 Agent 设置 `setting` 的输入框内容：填写的文字，以及没填写时的提示。
     pub(crate) fn agent_path_field(&self, setting: AgentSetting) -> (Option<String>, &'static str) {
         let config = &self.config.agent;
         let (path, auto) = match setting {
+            AgentSetting::PhoneTailscale => (
+                &config.phone_tailscale,
+                t!("settings-agent-phone-tailscale-auto"),
+            ),
             AgentSetting::CodexPath => (&config.codex_path, t!("settings-agent-codex-auto")),
             AgentSetting::AntigravityPath => (
                 &config.antigravity_path,
@@ -60,6 +65,19 @@ impl App {
         let range = winc_config::AgentConfig::PHONE_PORT_RANGE;
         let next = super::stepper::step(f32::from(self.phone_port()), up, range) as u16;
         self.config.agent.phone_port = (next != alula_remote::DEFAULT_PORT).then_some(next);
+    }
+
+    /// 填写的 `value` 不是 Tailscale 地址时在 `setting` 一行说明原因并返回真，配置不变；其余设置项
+    /// 不检查。
+    pub(super) fn rejects_agent_text(&mut self, setting: Setting, value: Option<&str>) -> bool {
+        let wrong = setting == Setting::Agent(AgentSetting::PhoneTailscale)
+            && value.is_some_and(|v| winc_config::AgentConfig::tailscale_address(v).is_none());
+        if wrong {
+            let text = t!("settings-agent-phone-tailscale-invalid").to_owned();
+            self.settings.error = Some((setting, text));
+            self.request_redraw();
+        }
+        wrong
     }
 
     /// 点了 Agent 设置项 `setting` 的按钮或菜单，它在 `control`。

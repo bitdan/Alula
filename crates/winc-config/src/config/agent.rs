@@ -1,5 +1,7 @@
 //! 配置文件中 `agent` 一节：各 Agent 的程序路径、会话的归档，以及读写规则。
 
+use std::net::IpAddr;
+
 use super::fields::{read_bool, read_number, read_string};
 use super::*;
 
@@ -18,6 +20,8 @@ pub struct AgentConfig {
     pub phone: Option<bool>,
     /// 手机远程监听的端口，没写时用约定的默认端口。
     pub phone_port: Option<u16>,
+    /// 这台电脑的 Tailscale 地址：代理软件内置的 Tailscale 没有网卡，找不到它的地址，由用户填写。
+    pub phone_tailscale: Option<String>,
     /// 用户指定的 Antigravity 程序或启动脚本；未设置时在 `PATH` 中查找 `agy`。
     pub antigravity_path: Option<String>,
 }
@@ -25,6 +29,16 @@ pub struct AgentConfig {
 impl AgentConfig {
     /// 手机远程能用的端口：1024 以下的在有的系统上要管理员权限。
     pub const PHONE_PORT_RANGE: std::ops::RangeInclusive<f32> = 1024.0..=65535.0;
+
+    /// 把 `text` 读成 Tailscale 分配的地址（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`）；不是时为 `None`。
+    pub fn tailscale_address(text: &str) -> Option<IpAddr> {
+        let ip: IpAddr = text.trim().parse().ok()?;
+        let assigned = match ip {
+            IpAddr::V4(ip) => matches!(ip.octets(), [100, 64..=127, ..]),
+            IpAddr::V6(ip) => matches!(ip.segments(), [0xfd7a, 0x115c, 0xa1e0, ..]),
+        };
+        assigned.then_some(ip)
+    }
 }
 
 /// 程序路径的 [`Field`]：键名和 [`AgentConfig`] 中对应的字段。
@@ -92,6 +106,21 @@ pub(super) const AGENT: &[Field] = &[
             .map(|n| n.round() as u16);
         },
         write: |config| config.agent.phone_port.map(|n| Json::Number(n.into())),
+    },
+    Field {
+        key: "phoneTailscaleAddress",
+        hint: Hint::String,
+        read: |config, value, name, problems| {
+            let text = read_string(value, name, problems);
+            config.agent.phone_tailscale = text.filter(|text| {
+                let valid = AgentConfig::tailscale_address(text).is_some();
+                if !valid {
+                    problems.push(t!("config-agent-tailscale-invalid", name = name));
+                }
+                valid
+            });
+        },
+        write: |config| config.agent.phone_tailscale.clone().map(Json::String),
     },
     path_field!("claudePath", claude_path),
     path_field!("codexPath", codex_path),

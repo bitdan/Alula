@@ -29,6 +29,8 @@ pub enum AgentSetting {
     Phone,
     /// 手机远程的端口（`agent.phonePort`）。
     PhonePort,
+    /// 这台电脑的 Tailscale 地址（`agent.phoneTailscaleAddress`），写进配对二维码。
+    PhoneTailscale,
     /// 「连接新设备」按钮。
     PhonePair,
     /// 「管理」已配对的设备的按钮。
@@ -50,6 +52,7 @@ impl AgentSetting {
             Self::Tray => "agent.stayInTray",
             Self::Phone => "agent.phoneRemote",
             Self::PhonePort => "agent.phonePort",
+            Self::PhoneTailscale => "agent.phoneTailscaleAddress",
             Self::PhonePair | Self::PhoneDevices => return None,
             Self::ClaudePath => "agent.claudePath",
             Self::CodexPath => "agent.codexPath",
@@ -65,6 +68,7 @@ impl AgentSetting {
             Self::Tray => t!("settings-agent-tray"),
             Self::Phone => t!("settings-agent-phone"),
             Self::PhonePort => t!("settings-agent-phone-port"),
+            Self::PhoneTailscale => t!("settings-agent-phone-tailscale"),
             Self::PhonePair => t!("settings-agent-phone-pair"),
             Self::PhoneDevices => t!("settings-agent-phone-devices"),
             Self::ClaudePath => t!("settings-agent-claude"),
@@ -81,6 +85,7 @@ impl AgentSetting {
             Self::Tray => t!("settings-agent-tray-desc"),
             Self::Phone => t!("settings-agent-phone-desc"),
             Self::PhonePort => t!("settings-agent-phone-port-desc"),
+            Self::PhoneTailscale => t!("settings-agent-phone-tailscale-desc"),
             Self::PhonePair => t!("settings-agent-phone-pair-desc"),
             Self::PhoneDevices => t!("settings-agent-phone-devices-desc"),
             Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => {
@@ -96,7 +101,9 @@ impl AgentSetting {
             Self::PhonePort => SettingControl::Stepper,
             Self::PhonePair | Self::PhoneDevices => SettingControl::Button,
             Self::Archive => SettingControl::Choice,
-            Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => SettingControl::Command,
+            Self::PhoneTailscale | Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => {
+                SettingControl::Command
+            }
         }
     }
 
@@ -119,7 +126,7 @@ impl AgentSetting {
 }
 
 impl Setting {
-    /// 是否为 Agent 命令行程序的路径。
+    /// 是否为 Agent 填写的文本：命令行程序的路径，或 Tailscale 地址。
     pub(super) fn is_agent_path(self) -> bool {
         matches!(self, Self::Agent(agent) if agent.control() == SettingControl::Command)
     }
@@ -138,6 +145,7 @@ impl Setting {
             Self::Agent(
                 AgentSetting::Phone
                 | AgentSetting::PhonePort
+                | AgentSetting::PhoneTailscale
                 | AgentSetting::PhonePair
                 | AgentSetting::PhoneDevices,
             ) => "settings-group-agent-phone",
@@ -181,6 +189,7 @@ pub(super) fn sections() -> Vec<Section> {
             vec![
                 Setting::Agent(AgentSetting::Phone),
                 Setting::Agent(AgentSetting::PhonePort),
+                Setting::Agent(AgentSetting::PhoneTailscale),
                 Setting::Agent(AgentSetting::PhonePair),
                 Setting::Agent(AgentSetting::PhoneDevices),
             ],

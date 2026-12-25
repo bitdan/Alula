@@ -23,6 +23,10 @@ fn the_settings_come_from_the_config_alone() {
     assert_eq!(port(&config), Some(alula_remote::DEFAULT_PORT));
     config.agent.phone_port = Some(4000);
     assert_eq!(port(&config), Some(4000));
+    let tailscale = |config: &Config| AgentSettings::new(config, None).phone_tailscale;
+    assert_eq!(tailscale(&config), None);
+    config.agent.phone_tailscale = Some("100.101.2.3".into());
+    assert_eq!(tailscale(&config), "100.101.2.3".parse().ok());
     config.agent.phone = None;
     assert_eq!(port(&config), None);
 }

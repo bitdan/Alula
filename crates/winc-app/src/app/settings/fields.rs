@@ -136,6 +136,7 @@ impl App {
                 self.set_focus(Focus::Settings);
                 self.set_terminal_shell(value);
             }
+            None if self.rejects_agent_text(setting, value.as_deref()) => {}
             // 地址无效时留在输入框中并说明原因，配置不变。
             None if setting == Setting::Proxy => {
                 if value

@@ -497,7 +497,7 @@ impl<S: Shell> Host<'_, S> {
         };
         let addresses = match self.phone_loopback() {
             true => Ok(vec![format!("127.0.0.1:{}", server.port())]),
-            false => address::find(server.port()),
+            false => address::find(server.port(), self.0.lend().settings.phone_tailscale),
         };
         let pairing = match addresses {
             Err(why) => {

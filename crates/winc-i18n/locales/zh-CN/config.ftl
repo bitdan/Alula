@@ -45,6 +45,7 @@ config-smooth-caret-invalid = { $name } 的值只能是 off、snappy 或 gliding
 config-open-worktree-invalid = { $name } 的值只能是 ask、newWindow 或 currentWindow，已忽略
 config-pull-invalid = { $name } 的值只能是 config、merge 或 rebase，已忽略
 config-forge-invalid = { $name } 的值只能是 github、gitlab、bitbucket、gitea 或 forgejo，已忽略
+config-agent-tailscale-invalid = { $name } 不是 Tailscale 地址，未使用
 config-proxy-invalid = { $name } 不是有效的代理地址，未使用
 config-ai-protocol-invalid = { $name } 的值只能是 chatCompletions、responses、messages 或 interactions，已忽略
 config-ai-header-invalid = { $name } 不是有效的请求头，已忽略
