@@ -96,7 +96,13 @@ Release 包一共约 4 MB，四种架构都在里面。
 | kotlinx.serialization、kotlinx.coroutines | JSON、`StateFlow` | Apache 2.0 |
 | Bouncy Castle | 见下面 | 类似 MIT |
 
-`res/drawable` 里的图标照 [Lucide](https://lucide.dev/license) 画（ISC）。
+`res/drawable` 里 `ic_` 开头的图标照 [Lucide](https://lucide.dev/license) 画（ISC）。
+
+## 应用图标
+
+和 iOS、桌面版是同一个图形：[`icon.svg`](../crates/winc-app/assets/icon.svg) 里的三片羽毛。它是 Alula 自己画的，这里按 MIT 授权。
+
+`launcher_foreground.xml` 是前景，`launcher_background.xml` 是背景，`launcher_monochrome.xml` 给 Android 13 的主题图标用，颜色在 `res/color`。羽毛要留在中间直径 66dp 的圆里，桌面才不会切到。最低 Android 10，不需要各种密度的旧图标。改图形时，这里的前景、单色图和 [iOS 的](../mobile-ios/README.md#应用图标)一起改。
 
 ## 加密
 
