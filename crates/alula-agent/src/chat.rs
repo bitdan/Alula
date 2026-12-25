@@ -22,12 +22,16 @@ use std::thread;
 use winc_config::Json;
 
 mod access;
+mod background;
 mod capabilities;
 pub mod context;
 mod cut;
 mod tokens;
 pub use crate::acp::{Choice, FULL_AUTO, SessionOptions};
 pub use access::{Access, carried_mode};
+#[cfg(test)]
+pub(crate) use background::live;
+pub use background::{Background, BackgroundEnd, BackgroundKind};
 pub use capabilities::Capability;
 pub use context::ContextUsage;
 pub use cut::{Cut, TurnEnd};
@@ -529,6 +533,8 @@ pub enum Event {
         /// 结束时是否成功。
         done: Option<bool>,
     },
+    /// 后台任务的进展。
+    Background(Background),
     /// 这个目录下的历史会话，新的在前；见 [`crate::sessions`]。
     Sessions(Vec<SessionInfo>),
     /// 会话已永久删除，见 [`crate::sessions::delete`]。
@@ -715,6 +721,10 @@ pub(crate) trait Protocol: Send {
     }
     /// 打断正在进行的一轮。
     fn interrupt(&mut self) -> Vec<String>;
+    /// 停止后台任务 `id`；它不在运行或没有办法停止时为 `None`。
+    fn stop_background(&mut self, _id: &str) -> Option<String> {
+        None
+    }
     /// 主动查询上下文用量；由服务端推送的协议无须查询。
     fn request_context_usage(&mut self) -> Option<String> {
         None

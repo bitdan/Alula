@@ -43,7 +43,7 @@ impl Session {
 
     pub(super) fn control_answer(&mut self, response: Option<&Json>, out: &mut Handled) {
         let Some(reply) = response else { return };
-        if self.withdrawn(reply, out) {
+        if self.withdrawn(reply, out) || self.task_stopped(reply, out) {
             return;
         }
         let id = field(reply, "request_id");

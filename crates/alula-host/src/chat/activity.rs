@@ -101,9 +101,34 @@ impl Session {
         }
     }
 
+    /// 命令 `id` 已经收到的输出。
+    pub(super) fn command_so_far(&self, id: &str) -> Option<String> {
+        self.live_commands.get(id).map(|live| live.output.clone())
+    }
+
+    /// 这一轮结束了：留在后台的命令还没完，完了再更新它的工具块。
+    pub(super) fn finish_turn_commands(&mut self) {
+        self.interrupt_commands(|chat, id| !chat.in_background(id));
+    }
+
+    /// 命令 `id` 没有了，也没报完成。
+    pub(super) fn lose_command(&mut self, id: &str) {
+        self.interrupt_commands(|_, live| live == id);
+    }
+
     /// 中断、进程退出等情况可能缺少结束通知，保留已经收到的输出。
     pub fn finish_commands(&mut self) {
-        for (_, live) in self.live_commands.drain() {
+        self.interrupt_commands(|_, _| true);
+    }
+
+    /// 编号符合 `which` 的命令标成中断。
+    fn interrupt_commands(&mut self, which: impl Fn(&Self, &str) -> bool) {
+        let live = std::mem::take(&mut self.live_commands);
+        for (id, live) in live {
+            if !which(self, &id) {
+                self.live_commands.insert(id, live);
+                continue;
+            }
             if let Some(entry) = self.entries.get_mut(live.index)
                 && let Some(tool) = entry.tool.as_mut()
             {

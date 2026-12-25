@@ -1,4 +1,4 @@
-//! 输入框上方的状态条（计划、子代理、改动各一个按钮，右边是看本轮改动的按钮）和展开后的计划、
+//! 输入框上方的状态条（计划、子代理、后台任务、改动各一个按钮，右边是看本轮改动的按钮）和展开后的计划、
 //! 子代理列表；改动列表还是 `draw_changes` 画的那张卡片。
 
 use alula_agent::chat::StepStatus;
@@ -69,6 +69,7 @@ pub(super) fn draw_strip(
         let running = match item {
             Strip::Agents => chat.agents.iter().any(|a| a.done.is_none()),
             Strip::Plan => chat.plan.iter().any(|s| s.status == StepStatus::Active),
+            Strip::Background => chat.background.running().next().is_some(),
             Strip::Changes => false,
         };
         let ink = if running { p.accent } else { p.text_muted };
@@ -155,7 +156,8 @@ pub(super) fn draw_list(
                 Some(false) => (Mark::Failed, a.title.clone(), false),
             })
             .collect(),
-        Strip::Changes => return bottom,
+        // 另有自己的样子。
+        Strip::Background | Strip::Changes => return bottom,
     };
     let shown = rows.len().min(ROWS);
     let h = shown as f32 * ROW_H + 8.0;

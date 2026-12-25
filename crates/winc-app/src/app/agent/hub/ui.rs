@@ -117,7 +117,7 @@ impl App {
     pub(in crate::app) fn leave_agent_session(&mut self) {
         self.note_left();
         self.drop_side_session();
-        let active = self.agent.chat.active();
+        let active = self.agent.chat.has_work();
         let fresh = self.agent.chat.fresh();
         self.show_agent_session(fresh);
         self.agent.place = Place::default();

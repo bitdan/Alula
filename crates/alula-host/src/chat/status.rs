@@ -1,4 +1,4 @@
-//! 输入框上方的状态条：计划（Agent 的待办）、子代理、本次会话的改动，各一个按钮，没有内容的不
+//! 输入框上方的状态条：计划（Agent 的待办）、子代理、后台任务、本次会话的改动，各一个按钮，没有内容的不
 //! 显示；点一个按钮在状态条上方展开它的列表，同一时间只展开一个。
 //!
 //! 还有续上历史会话时把已有的消息放回对话里，样子和正在对话时一样。
@@ -15,6 +15,8 @@ pub enum Strip {
     Plan,
     /// 子代理。
     Agents,
+    /// 后台任务，见 [`super::background`]。
+    Background,
     /// 改动。
     Changes,
 }
@@ -40,6 +42,9 @@ impl Session {
         if !self.agents.is_empty() {
             out.push(Strip::Agents);
         }
+        if !self.background.is_empty() {
+            out.push(Strip::Background);
+        }
         if !self.changes.is_empty() {
             out.push(Strip::Changes);
         }
@@ -63,6 +68,13 @@ impl Session {
                     t!("agent-strip-agents", count = self.agents.len())
                 }
             }
+            Strip::Background => match self.background.running().count() {
+                0 => t!(
+                    "agent-strip-background",
+                    count = self.background.finished().count()
+                ),
+                running => t!("agent-strip-background-running", count = running),
+            },
             Strip::Changes => {
                 let (added, deleted) =
                     (self.changes.iter()).fold((0, 0), |(a, d), c| (a + c.added, d + c.deleted));

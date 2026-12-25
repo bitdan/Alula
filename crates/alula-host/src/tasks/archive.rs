@@ -99,7 +99,7 @@ impl AgentHub {
             if self
                 .parked
                 .iter()
-                .any(|s| same(s) && (s.side || s.active() || s.task_state() != TaskState::Idle))
+                .any(|s| same(s) && (s.side || s.has_work() || s.task_state() != TaskState::Idle))
             {
                 continue;
             }

@@ -259,6 +259,7 @@ impl Session {
         self.reset_session_options();
         self.changes.clear();
         self.plan.clear();
+        self.background = Default::default();
         self.agents.clear();
         self.session = None;
         self.context = None;

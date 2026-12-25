@@ -3,6 +3,7 @@
 use cpui_render::Rect;
 use winc_i18n::t;
 
+use super::background::BackgroundHit;
 use super::fault::FaultButtons;
 use super::{ChatHit, MenuKind};
 use crate::app::App;
@@ -12,6 +13,7 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
     matches!(
         hit,
         ChatHit::New
+            | ChatHit::Background(BackgroundHit::Stop(_) | BackgroundHit::Clear)
             | ChatHit::Lead
             | ChatHit::BackToLead
             | ChatHit::Title
@@ -56,6 +58,7 @@ impl App {
         let text = match hit {
             ChatHit::Lead => t!("agent-lead-detail").into(),
             ChatHit::BackToLead => t!("agent-lead-back").into(),
+            ChatHit::Background(_) => Self::agent_background_tip(hit)?.to_owned(),
             ChatHit::New => t!("agent-chat-tip-new").to_owned(),
             ChatHit::Title => t!("agent-task-rename-title").to_owned(),
             ChatHit::History => t!("agent-chat-tip-sessions").to_owned(),
