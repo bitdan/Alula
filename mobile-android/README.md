@@ -132,6 +132,16 @@ Release 包一共约 4 MB，四种架构都在里面。
 
 APK 在 `app/build/outputs/apk/debug`，用 `adb install -r` 装上。电脑内存紧时加上 `--max-workers=3`，编译和模拟器不要同时跑。
 
+### 边改边看
+
+```powershell
+.\gradlew.bat -t :app:dev
+```
+
+让它一直开着。每次保存代码，它就编译、装上、重新打开，停在原来的页面和滚动位置，2026-12-25 在 MuMu 上每次约 8 秒；第一次要几十秒。按 Ctrl+C 结束。接着几台设备时，用环境变量 `ANDROID_SERIAL` 选一台。
+
+App 每次都会重启，页面靠 `DevActivity` 存下来再还原，只有开发版有。从桌面图标打开的不会存，所以要用这个命令打开的那个窗口。编译出错时 App 不变，改好再保存就行。
+
 ### 和假电脑握手
 
 `HandshakeTest` 用真的网络连 [`mobile-tools/fakeComputer`](../mobile-tools/README.md#假电脑)：配对、加密握手、收到第一份状态。没有给链接时它会跳过。先在 `mobile-tools/` 里运行 `pnpm fake`，再把打印出的链接交给测试（链接用一次就失效，重跑要重启假电脑）：
