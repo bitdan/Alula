@@ -135,13 +135,6 @@ struct SearchRow: View {
     }
 }
 
-/// Whoever holds the phone may not be its owner, so full auto needs a face, a fingerprint or the passcode.
-func confirmFullAuto(_ notice: Binding<Notice?>) async -> Bool {
-    let result = await checkOwner(reason: text("full_auto_confirm_hint"))
-    if result == .noPasscode { notice.wrappedValue = Notice(id: "full_auto_no_lock") }
-    return result == .confirmed
-}
-
 /// With words, not only a sign: whoever sees it has to know that nothing will ask first.
 struct FullAutoMark: View {
     var body: some View {

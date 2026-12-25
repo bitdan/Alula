@@ -103,9 +103,6 @@ struct SessionOptionsView: View {
     private func choose(_ mode: PermissionMode) {
         if mode.id == session.mode { return }
         run {
-            if mode.fullAuto {
-                guard await confirmFullAuto($notice) else { return }
-            }
             let result: ActionResult = await queue.ask { [computer, sessionKey] in computer.setMode(sessionKey, mode.id, onResult: $0) }
             notice = result == .refused(.failed) ? Notice(id: "mode_not_changed") : describe(result)
         }

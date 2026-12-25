@@ -38,7 +38,6 @@ fun SessionOptions(
     val logic = LocalLogic.current
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
-    val confirmFullAuto = rememberFullAutoCheck(notice)
     val access by computer.state.watch { it.access }
     var page by remember { mutableStateOf(Page.Main) }
     var isChanging by remember { mutableStateOf(false) }
@@ -66,10 +65,8 @@ fun SessionOptions(
     val chooseMode = { mode: PermissionMode ->
         if (mode.id != session.mode) {
             run {
-                if (!mode.fullAuto || confirmFullAuto()) {
-                    val result = logic.ask<ActionResult> { computer.setMode(sessionKey, mode.id, it) }
-                    if (result == ActionResult.Refused(ErrorCode.Failed)) notice(R.string.mode_not_changed) else describe(result)?.let(notice)
-                }
+                val result = logic.ask<ActionResult> { computer.setMode(sessionKey, mode.id, it) }
+                if (result == ActionResult.Refused(ErrorCode.Failed)) notice(R.string.mode_not_changed) else describe(result)?.let(notice)
             }
         }
     }

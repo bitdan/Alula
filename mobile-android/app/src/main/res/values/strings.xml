@@ -168,9 +168,6 @@
     <string name="mode_auto">Edits files in the project, asks beyond that</string>
     <string name="mode_config">As set up in Codex on the computer</string>
     <string name="full_auto_needs_access">This device may not switch to full auto. Allow it on the computer first.</string>
-    <string name="full_auto_confirm">Switch to full auto?</string>
-    <string name="full_auto_confirm_hint">The agent then edits files and runs commands without asking, in this session only.</string>
-    <string name="full_auto_no_lock">Full auto has to be confirmed with the screen lock, and this device has none. Set one up in the system settings first.</string>
     <string name="new_chat">New chat</string>
     <string name="new_chat_in">New chat in %1$s</string>
     <string name="new_chat_placeholder">What should the agent do?</string>

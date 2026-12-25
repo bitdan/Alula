@@ -40,7 +40,6 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Alula
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSCameraUsageDescription: To scan the pairing code that Alula shows on your computer, and to take photos for a message.
-        INFOPLIST_KEY_NSFaceIDUsageDescription: To confirm switching a session to full auto.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To connect to Alula on your computer in the same network.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: >-
           UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown

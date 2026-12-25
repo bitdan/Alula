@@ -167,9 +167,6 @@
     <string name="mode_auto">可以改项目里的文件，超出范围先问</string>
     <string name="mode_config">按电脑上 Codex 自己的配置</string>
     <string name="full_auto_needs_access">这台设备没有切到全自动的权限，要在电脑上打开。</string>
-    <string name="full_auto_confirm">切到全自动？</string>
-    <string name="full_auto_confirm_hint">Agent 改文件、运行命令都不再问，只对这段会话生效。</string>
-    <string name="full_auto_no_lock">切到全自动要用锁屏密码、指纹或面容确认，这台设备还没有设置锁屏。请先在系统设置里设置。</string>
     <string name="new_chat">新对话</string>
     <string name="new_chat_in">在 %1$s 开新对话</string>
     <string name="new_chat_placeholder">想让 Agent 做什么？</string>
