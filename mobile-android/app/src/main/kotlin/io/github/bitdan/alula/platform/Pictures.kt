@@ -50,6 +50,8 @@ private fun decode(context: Context, uri: Uri): Bitmap =
         decoder.setTargetSize(scaled(info.size.width, scale), scaled(info.size.height, scale))
         decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        // A file with a damaged end still shows in the album, so it is taken as far as it can be read.
+        decoder.setOnPartialImageListener { true }
     }
 
 /** Draws the pixels anew, so nothing else of the file is left: no place, time or camera. */
