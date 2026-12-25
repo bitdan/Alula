@@ -1,8 +1,8 @@
 //! 手机可能连得上的本机地址，写进配对二维码，按最可能连上的在前。
 //!
 //! App 会同时去连这些地址，谁先通就用谁，所以次序只影响显示，以及超过 8 个时留下哪几个。去掉明显
-//! 连不上的：没接通的网卡，只在本机有用的虚拟网卡（Hyper-V、WSL、Docker、虚拟机），没分到地址时
-//! 自动取的 `169.254`、`fe80::`，和远程服务本来就不接受的公网地址。
+//! 连不上的：没接通的网卡，只在本机有用的虚拟网卡（Hyper-V、WSL、Docker、虚拟机、代理软件），没分到
+//! 地址时自动取的 `169.254`、`fe80::`，和远程服务本来就不接受的公网地址。
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -86,6 +86,15 @@ fn is_virtual(name: &str) -> bool {
     VIRTUAL.iter().any(|v| name.contains(v)) || VIRTUAL_PREFIX.iter().any(|v| name.starts_with(v))
 }
 
+/// 是代理软件（Clash、sing-box 等）建的网卡：名字随软件变，只能看地址。`198.18.0.0/15` 是留给测试的
+/// 网段，`fdfe:dcba:9876::` 是它们默认的 IPv6 地址，正常的局域网都不会用。
+fn is_proxy(adapter: &Adapter) -> bool {
+    adapter.ips.iter().any(|ip| match ip {
+        IpAddr::V4(ip) => matches!(ip.octets(), [198, 18 | 19, ..]),
+        IpAddr::V6(ip) => matches!(ip.segments(), [0xfdfe, 0xdcba, 0x9876, ..]),
+    })
+}
+
 /// 地址的种类，越靠前越可能连上；`None` 是不能用的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rank {
@@ -134,8 +143,10 @@ fn choose(adapters: &[Adapter]) -> Result<Vec<IpAddr>, NoAddress> {
     for adapter in adapters.iter().filter(|a| a.up) {
         // Hyper-V 的外部交换机接管了真网卡的地址，它有网关，要留下。
         let hidden = !adapter.gateway && is_virtual(&adapter.name);
+        let proxy = is_proxy(adapter);
         for &ip in adapter.ips.iter().filter(|ip| !is_local(**ip)) {
             match rank(ip, adapter.gateway) {
+                _ if proxy => skipped = true,
                 Some(_) if hidden => skipped = true,
                 Some(rank) => found.push((rank, ip)),
                 None => public = true,
@@ -257,6 +268,21 @@ mod tests {
     fn a_virtual_switch_that_owns_the_real_network_is_kept() {
         let bridged = adapter("vEthernet (外部)", true, &["192.168.1.20", "192.168.1.20"]);
         assert_eq!(chosen(&[bridged]), ["192.168.1.20"]);
+    }
+
+    #[test]
+    fn a_proxy_app_is_known_by_its_addresses() {
+        let wlan = adapter("以太网", true, &["192.168.1.20"]);
+        let mihomo = ["fdfe:dcba:9876::1", "198.18.0.1"];
+        for (gateway, ips) in [
+            (false, &mihomo[..]),
+            (true, &mihomo[..]),
+            (false, &["172.19.0.1", "fdfe:dcba:9876::1"][..]),
+        ] {
+            let proxy = adapter("FlClash FlClash Tunnel", gateway, ips);
+            assert_eq!(chosen(&[proxy.clone(), wlan.clone()]), ["192.168.1.20"]);
+            assert_eq!(choose(&[proxy]), Err(NoAddress::OnlyVirtual));
+        }
     }
 
     #[test]
