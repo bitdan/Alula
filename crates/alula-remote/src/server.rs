@@ -173,6 +173,12 @@ impl Server {
         self.hub.set_present(present);
     }
 
+    /// 电脑现在的地址，写成「主机:端口」，按推荐顺序，最多用前 8 个：告诉各设备，以后换了地址不用重新
+    /// 配对。空的不送，设备接着用原来的；没变时也不会送出。只听回环地址时不要调用。
+    pub fn set_addresses(&self, addresses: Vec<String>) {
+        self.hub.set_addresses(addresses);
+    }
+
     /// 会话列表现在的样子：全部会话都要给，不在里面的就是没了。先后没有含义。没变的不会送出。
     pub fn set_sessions(&self, sessions: Vec<Session>) {
         self.hub.set_sessions(sessions);

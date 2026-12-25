@@ -14,6 +14,8 @@ struct ChannelEvents {
 /// One encrypted connection. Once closed it stays closed.
 @LogicActor
 public final class Channel {
+    /// The one it was opened with.
+    public let address: String
     private let socket: any Socket
     private let transport: Transport
     private let joiner = MessageJoiner()
@@ -21,7 +23,8 @@ public final class Channel {
 
     public private(set) var isClosed = false
 
-    init(socket: any Socket, transport: Transport) {
+    init(address: String, socket: any Socket, transport: Transport) {
+        self.address = address
         self.socket = socket
         self.transport = transport
     }
@@ -64,6 +67,7 @@ public final class Channel {
 /// One address, from opening the socket until it proved to be the computer.
 @LogicActor
 private final class Attempt: SocketEvents {
+    private let address: String
     private let computerKey: [UInt8]
     private let device: KeyPair
     private let tools: any ConnectionTools
@@ -74,14 +78,21 @@ private final class Attempt: SocketEvents {
     private var timeout: (any Cancellable)?
     private var socket: (any Socket)?
 
-    init(computerKey: [UInt8], device: KeyPair, tools: any ConnectionTools, onDone: @escaping @LogicActor (Attempt, Channel?) -> Void) {
+    init(
+        address: String,
+        computerKey: [UInt8],
+        device: KeyPair,
+        tools: any ConnectionTools,
+        onDone: @escaping @LogicActor (Attempt, Channel?) -> Void
+    ) {
+        self.address = address
         self.computerKey = computerKey
         self.device = device
         self.tools = tools
         self.onDone = onDone
     }
 
-    func start(_ address: String) {
+    func start() {
         timeout = tools.after(handshakeTimeout) { self.fail() }
         socket = tools.openSocket("ws://\(address)/v1", self)
     }
@@ -104,7 +115,7 @@ private final class Attempt: SocketEvents {
         guard let data, let handshake, let socket, let transport = try? handshake.finish(data) else { return fail() }
         isOver = true
         timeout?.cancel()
-        let opened = Channel(socket: socket, transport: transport)
+        let opened = Channel(address: address, socket: socket, transport: transport)
         channel = opened
         onDone(self, opened)
     }
@@ -154,10 +165,11 @@ private final class Race: Cancellable {
     }
 
     func start(_ addresses: [String], computerKey: [UInt8], device: KeyPair, tools: any ConnectionTools) {
-        open = addresses.map { _ in
-            Attempt(computerKey: computerKey, device: device, tools: tools) { attempt, channel in self.done(attempt, channel) }
+        let attempts = addresses.map { address in
+            Attempt(address: address, computerKey: computerKey, device: device, tools: tools) { attempt, channel in self.done(attempt, channel) }
         }
-        for (attempt, address) in zip(open, addresses) { attempt.start(address) }
+        open = attempts
+        attempts.forEach { $0.start() }
     }
 
     func cancel() {

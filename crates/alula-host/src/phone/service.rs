@@ -16,6 +16,7 @@ use alula_remote::{
 };
 use winc_i18n::t;
 
+use super::address::watch::Watch;
 use super::address::{self, computer_name};
 use super::awake::{self, Awake};
 use super::images;
@@ -90,6 +91,10 @@ impl<S: Shell> Host<'_, S> {
                 self.start_phone(port);
             }
         }
+        let tailscale = self.0.lend().settings.phone_tailscale;
+        if let Some(watch) = &mut self.hub().phone.watch {
+            watch.set_tailscale(tailscale);
+        }
         self.publish_phone(false);
         self.keep_awake();
     }
@@ -152,7 +157,20 @@ impl<S: Shell> Host<'_, S> {
         if let Some(problem) = failed {
             self.0.tell((NoticeKind::Error, problem.text(port)));
         }
+        if !loopback {
+            self.watch_addresses();
+        }
         self.refresh_phone();
+    }
+
+    /// 服务开着时在后台看着本机的地址。
+    fn watch_addresses(&mut self) {
+        let Some(server) = self.phone_server() else {
+            return;
+        };
+        let tailscale = self.0.lend().settings.phone_tailscale;
+        let wake = self.phone_waker();
+        self.hub().phone.watch = Watch::start(server.port(), tailscale, wake);
     }
 
     /// 停止服务。告诉各设备、等连接断开最多要一两秒，放在后台做。
@@ -298,6 +316,8 @@ impl<S: Shell> Host<'_, S> {
     pub(crate) fn phone_event(&mut self) {
         (self.hub().phone.woken).store(false, Ordering::Release);
         if let Some(server) = self.phone_server() {
+            let addresses = (self.hub().phone.watch.as_ref()).and_then(Watch::take);
+            server.set_addresses(addresses.unwrap_or_default());
             self.answer_browsed(&server);
             while let Some(request) = server.try_recv() {
                 self.phone_request(&server, request);

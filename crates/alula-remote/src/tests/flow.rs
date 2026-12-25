@@ -582,6 +582,33 @@ fn devices_hear_whether_someone_is_at_the_computer() {
 }
 
 #[test]
+fn devices_hear_where_the_computer_can_be_reached() {
+    let desk = with_talk(0);
+    let (_, mut client) = desk.pair(Access::Read);
+    let addresses = |json: &Json| -> Vec<String> {
+        let list = items(json, "addresses").iter();
+        list.filter_map(Json::as_str).map(str::to_owned).collect()
+    };
+    // 不知道时不写这一项：空的会被当成一个地址也没有。
+    assert_eq!(client.hello().get("addresses"), None);
+    let set = |list: &[&str]| {
+        let list: Vec<String> = list.iter().map(|&a| a.to_owned()).collect();
+        desk.run(move |server, _| server.set_addresses(list.clone()));
+    };
+    let both = ["192.168.1.20:27866", "[fd00::5]:27866"];
+    set(&both);
+    assert_eq!(addresses(&client.event("addresses")), both);
+    // 没变的和空的不说：下一个事件是后来换的。
+    set(&both);
+    set(&[]);
+    assert_eq!(addresses(&client.hello()), both);
+    let many: Vec<String> = (1..=9).map(|n| format!("10.0.0.{n}:27866")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    set(&many);
+    assert_eq!(addresses(&client.event("addresses")), many[..8]);
+}
+
+#[test]
 fn a_new_session_is_started_once_and_can_be_opened_right_away() {
     let desk = Desk::new();
     let (_, mut client) = desk.join(Access::Operate);

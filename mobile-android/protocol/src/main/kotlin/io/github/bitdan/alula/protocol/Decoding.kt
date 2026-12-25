@@ -30,6 +30,7 @@ private fun decodeEvent(event: String, value: JsonElement?): ComputerMessage {
         "entries" -> ComputerMessage.Entries(data["session"].text(), decodeEntries(value))
         "access" -> ComputerMessage.AccessChanged(decodeAccess(data["access"]))
         "present" -> ComputerMessage.PresentChanged(data["present"].flag())
+        "addresses" -> decodeAddresses(data["addresses"])?.let(ComputerMessage::AddressesChanged) ?: ComputerMessage.Unknown
         "bye" -> ComputerMessage.Bye(known<ByeReason>(data["reason"]))
         else -> ComputerMessage.Unknown
     }
@@ -53,6 +54,7 @@ public fun decodeHello(data: JsonElement?): Hello {
         epoch = hello["epoch"].text(),
         access = decodeAccess(hello["access"]),
         computer = ComputerInfo(computer["name"].text(), computer["version"].text(), computer["platform"].text()),
+        addresses = decodeAddresses(hello["addresses"]),
         present = hello["present"].flag(),
         images = decodeImageLimits(hello["images"]),
         sessions = hello["sessions"].list().map(::decodeSession),
@@ -121,6 +123,10 @@ public fun decodeStarted(data: JsonElement?): String = data.fields()["session"].
 
 /** An access level this version does not know gets the least rights. */
 public fun decodeAccess(value: JsonElement?): Access = known<Access>(value) ?: Access.Read
+
+/** What a pairing link would not take is left out. Null when nothing remains: that never means there is no address. */
+public fun decodeAddresses(value: JsonElement?): List<String>? =
+    value.list().map { it.text() }.filter(::isAddress).distinct().take(MAX_ADDRESSES).ifEmpty { null }
 
 public fun decodeImageLimits(value: JsonElement?): ImageLimits? {
     val limits = ImageLimits(value.fields()["count"].count(), value.fields()["bytes"].count())

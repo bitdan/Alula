@@ -150,7 +150,11 @@ public class Computer(
 ) {
     private val mutableState = MutableStateFlow(ComputerState(name = name))
     private val link = Link(options, tools, object : LinkEvents {
-        override fun online(hello: Hello) = greeted(hello)
+        override fun online(hello: Hello, address: String) {
+            reachedAt = address
+            onAddresses { afterGreeting(it, address, hello.addresses) }
+            greeted(hello)
+        }
 
         override fun received(message: ComputerMessage) = receive(message)
 
@@ -160,6 +164,9 @@ public class Computer(
         }
     })
     private var epoch = ""
+
+    /** The address of the latest connection. */
+    private var reachedAt = ""
     private val openSessions = LinkedHashSet<String>()
     private val actions = LinkedHashMap<String, PendingAction>()
     private val saveTimers = LinkedHashMap<String, Cancellable>()
@@ -174,6 +181,9 @@ public class Computer(
     private var isDestroyed = false
 
     internal var onChange: () -> Unit = {}
+
+    /** The computer said where it can be reached. Gets what to make of the addresses known so far. */
+    internal var onAddresses: (change: (List<KnownAddress>) -> List<KnownAddress>) -> Unit = {}
 
     public val state: StateFlow<ComputerState> = mutableState.asStateFlow()
 
@@ -212,6 +222,11 @@ public class Computer(
     }
 
     public fun retryNow(): Unit = link.retryNow()
+
+    /** For the next time it connects. */
+    internal fun setAddresses(addresses: List<String>) {
+        link.addresses = addresses
+    }
 
     public fun setForeground(isForeground: Boolean, keepAlive: Boolean = false) {
         // The system may end the app at any time from now on.
@@ -505,6 +520,7 @@ public class Computer(
                 if (next != null) conversationChanged(key, next, message.update.entries)
                 else if (view(key).state == ViewState.Current) requestOpen(key)
             }
+            is ComputerMessage.AddressesChanged -> onAddresses { afterListing(it, reachedAt, message.addresses) }
             is ComputerMessage.PresentChanged -> update { it.copy(isPresent = message.present) }
             is ComputerMessage.AccessChanged -> {
                 update { it.copy(access = message.access) }

@@ -6,7 +6,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::device::{Access, encode_key};
-use crate::limits::{PAIRING_ADDRESSES, PAIRING_TRIES, PAIRING_TTL, SECRET_LEN};
+use crate::limits::{MAX_ADDRESSES, PAIRING_TRIES, PAIRING_TTL, SECRET_LEN};
 use crate::noise::PublicKey;
 
 /// 配对链接，画成二维码或让用户复制。里面有一次性密码，所以 `Debug` 不显示内容。
@@ -72,7 +72,7 @@ impl Pairing {
         link.push_str("&s=");
         link.push_str(&Zeroizing::new(encode_key(&*self.secret)));
         link.push_str("&a=");
-        for (n, address) in addresses.iter().take(PAIRING_ADDRESSES).enumerate() {
+        for (n, address) in addresses.iter().take(MAX_ADDRESSES).enumerate() {
             if n > 0 {
                 link.push(',');
             }

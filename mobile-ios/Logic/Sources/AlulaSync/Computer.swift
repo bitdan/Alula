@@ -125,6 +125,8 @@ public final class Computer {
     private let onRevoked: @LogicActor () -> Void
     private let link: Link
     private var epoch = ""
+    /// The address of the latest connection.
+    private var reachedAt = ""
     private var openSessions: [String] = []
     private var actions: [PendingAction] = []
     private var saveTimers: [String: any Cancellable] = [:]
@@ -138,6 +140,8 @@ public final class Computer {
     private var isShowing = false
 
     var onChange: @LogicActor () -> Void = {}
+    /// The computer said where it can be reached. Gets what to make of the addresses known so far.
+    var onAddresses: @LogicActor (_ change: ([KnownAddress]) -> [KnownAddress]) -> Void = { _ in }
 
     public nonisolated let observed = ObservedComputer()
 
@@ -220,6 +224,11 @@ public final class Computer {
 
     public func retryNow() {
         link.retryNow()
+    }
+
+    /// For the next time it connects.
+    func setAddresses(_ addresses: [String]) {
+        link.addresses = addresses
     }
 
     public func setForeground(_ isForeground: Bool, keepAlive: Bool = false) {
@@ -849,7 +858,9 @@ public final class Computer {
 }
 
 extension Computer: LinkEvents {
-    public func online(_ hello: Hello) {
+    public func online(_ hello: Hello, at address: String) {
+        reachedAt = address
+        onAddresses { afterGreeting($0, reachedAt: address, listed: hello.addresses) }
         greeted(hello)
     }
 
@@ -870,6 +881,9 @@ extension Computer: LinkEvents {
             } else if view(key).state == .current {
                 requestOpen(key)
             }
+        case .addressesChanged(let addresses):
+            let reachedAt = reachedAt
+            onAddresses { afterListing($0, reachedAt: reachedAt, listed: addresses) }
         case .presentChanged(let present):
             state.isPresent = present
         case .accessChanged(let access):

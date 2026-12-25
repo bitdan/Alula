@@ -330,6 +330,7 @@ final class Script {
     private func look(_ what: String) throws -> JSONValue {
         switch what {
         case "computers": return .array(app.state.computers.map { .string($0.computer.state.name) })
+        case "addresses": return list(of: app.state.computers.first { $0.id == computerId }?.addresses ?? [])
         case "removed_by": return app.state.removedBy.map(JSONValue.string) ?? .null
         case "files": return .number(Double(storage.stores[computerId]?.count ?? 0))
         case "attempts": return .number(Double(world.opened.count))

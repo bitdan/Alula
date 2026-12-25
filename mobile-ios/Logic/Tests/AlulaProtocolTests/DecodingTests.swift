@@ -95,6 +95,7 @@ struct DecodingTests {
         "没配对或已撤销": failed("req-hello", .notPaired),
         "保持连接的答复": done("req-ping"),
         "离开电脑了": .presentChanged(false),
+        "地址变了": .addressesChanged(["192.168.1.31:27866", "100.101.2.3:27866"]),
         "权限改了": .accessChanged(.fullAuto),
         "断开：quit": .bye(.quit),
         "断开：disabled": .bye(.disabled),
@@ -219,6 +220,7 @@ struct DecodingTests {
             epoch: "b1f0",
             access: .operate,
             computer: ComputerInfo(name: "WORK-PC", version: "0.3.1030", platform: "windows"),
+            addresses: ["192.168.1.20:27866", "[fd00::5]:27866"],
             present: true,
             images: ImageLimits(count: 6, bytes: 2_097_152),
             sessions: [session]
@@ -331,6 +333,7 @@ struct DecodingTests {
     @Test func knowsWhatAnOlderComputerCannotDo() throws {
         let hello = try decodeHello(json(#"{"protocol":1,"sessions":[{"id":"s1"}]}"#))
         #expect(hello.images == nil)
+        #expect(hello.addresses == nil)
         #expect(!hello.present)
         let session = try #require(hello.sessions.first)
         #expect(session.model == nil)

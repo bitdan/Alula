@@ -54,4 +54,10 @@ struct PairingLinkTests {
         }
         for text in ["A", "AB", "AA==", "AA A", "+/8", "中"] { #expect(fromBase64Url(text) == nil, "\(text)") }
     }
+
+    @Test func knowsTailscaleAddresses() {
+        let yes = ["100.64.0.1:1", "100.127.255.255:1", "[fd7a:115c:a1e0::1]:1", "[FD7A:115C:A1E0:ab12::1]:1"]
+        let no = ["100.63.0.1:1", "100.128.0.1:1", "192.168.1.5:1", "[fd7a:115c:a1e1::1]:1", "[fd00::5]:1", "100.64.example:1", "pc:1"]
+        #expect((yes + no).filter(isTailscale) == yes)
+    }
 }

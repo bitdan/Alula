@@ -61,4 +61,11 @@ class PairingLinkTest {
         }
         for (text in listOf("A", "AB", "AA==", "AA A", "+/8", "中")) assertNull(text, fromBase64Url(text))
     }
+
+    @Test
+    fun knowsTailscaleAddresses() {
+        val yes = listOf("100.64.0.1:1", "100.127.255.255:1", "[fd7a:115c:a1e0::1]:1", "[FD7A:115C:A1E0:ab12::1]:1")
+        val no = listOf("100.63.0.1:1", "100.128.0.1:1", "192.168.1.5:1", "[fd7a:115c:a1e1::1]:1", "[fd00::5]:1", "100.64.example:1", "pc:1")
+        assertEquals(yes, (yes + no).filter(::isTailscale))
+    }
 }

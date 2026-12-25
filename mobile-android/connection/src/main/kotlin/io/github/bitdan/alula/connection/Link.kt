@@ -58,8 +58,8 @@ public sealed interface Reply {
 }
 
 public interface LinkEvents {
-    /** Requests can be made from here on. */
-    public fun online(hello: Hello)
+    /** Requests can be made from here on. [address] is the one that led to the computer. */
+    public fun online(hello: Hello, address: String)
 
     public fun received(message: ComputerMessage)
 
@@ -68,6 +68,7 @@ public interface LinkEvents {
 }
 
 public class LinkOptions(
+    /** To begin with, see [Link.addresses]. */
     public val addresses: List<String>,
     public val computerKey: ByteArray,
     public val device: KeyPair,
@@ -91,6 +92,9 @@ private const val STABLE_AFTER = 5000L
 
 /** Keeps one computer connected for as long as it is started. */
 public class Link(private val options: LinkOptions, private val tools: ConnectionTools, private val events: LinkEvents) {
+    /** All are tried the next time it connects. */
+    public var addresses: List<String> = options.addresses
+
     private var status = LinkStatus.Connecting
 
     /** Why the computer was away the last time, until it is back. Trying again does not make that untrue. */
@@ -197,7 +201,7 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
         retryTimer?.cancel()
         isPaused = isAsleep
         if (isPaused) return
-        attempt = raceChannels(options.addresses, options.computerKey, options.device, tools) { channel ->
+        attempt = raceChannels(addresses, options.computerKey, options.device, tools) { channel ->
             attempt = null
             if (channel != null) greet(channel) else failed()
         }
@@ -215,20 +219,20 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
         startPingDeadline(PING_TIMEOUT * 2)
         request(RemoteOperation.Hello(PROTOCOL_VERSION, options.appVersion)) { reply ->
             when (reply) {
-                is Reply.Success -> greeted(decodeHello(reply.data))
+                is Reply.Success -> greeted(decodeHello(reply.data), channel.address)
                 is Reply.Failure -> refused(reply.error)
                 else -> Unit
             }
         }
     }
 
-    private fun greeted(hello: Hello) {
+    private fun greeted(hello: Hello, address: String) {
         stopPingDeadline()
         onlineSince = tools.uptime()
         status = LinkStatus.Online
         reason = null
         if (isKeptAlive) ping(BACKGROUND_PING_TIMEOUT) else schedulePing()
-        events.online(hello)
+        events.online(hello, address)
     }
 
     private fun refused(error: RemoteError) {

@@ -208,6 +208,8 @@ public data class Hello(
     val epoch: String,
     val access: Access,
     val computer: ComputerInfo,
+    /** Where the computer can be reached now. Null when it does not say. */
+    val addresses: List<String>?,
     /** Someone is using Alula on the computer. */
     val present: Boolean,
     /** Null from a computer too old to take images. */
@@ -257,6 +259,8 @@ public sealed interface ComputerMessage {
     public data class AccessChanged(val access: Access) : ComputerMessage
 
     public data class PresentChanged(val present: Boolean) : ComputerMessage
+
+    public data class AddressesChanged(val addresses: List<String>) : ComputerMessage
 
     /** The reason is null when this version does not know it. */
     public data class Bye(val reason: ByeReason?) : ComputerMessage

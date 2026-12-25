@@ -30,6 +30,8 @@ private func decodeEvent(_ event: String, _ value: JSONValue?) -> ComputerMessag
         return .accessChanged(decodeAccess(data["access"]))
     case "present":
         return .presentChanged(data["present"].flag)
+    case "addresses":
+        return decodeAddresses(data["addresses"]).map(ComputerMessage.addressesChanged) ?? .unknown
     case "bye":
         return .bye(known(data["reason"]))
     default:
@@ -57,6 +59,7 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         epoch: hello["epoch"].text,
         access: decodeAccess(hello["access"]),
         computer: ComputerInfo(name: computer["name"].text, version: computer["version"].text, platform: computer["platform"].text),
+        addresses: decodeAddresses(hello["addresses"]),
         present: hello["present"].flag,
         images: decodeImageLimits(hello["images"]),
         sessions: hello["sessions"].list.map(decodeSession)
@@ -145,6 +148,16 @@ private func decodeText(_ value: JSONValue?) -> String {
 /// An access level this version does not know gets the least rights.
 public func decodeAccess(_ value: JSONValue?) -> Access {
     known(value) ?? .read
+}
+
+/// What a pairing link would not take is left out. Nil when nothing remains: that never means there is no address.
+public func decodeAddresses(_ value: JSONValue?) -> [String]? {
+    var addresses: [String] = []
+    for one in value.list {
+        let address = decodeText(one)
+        if addresses.count < maxAddresses && isAddress(address) && !addresses.contains(address) { addresses.append(address) }
+    }
+    return addresses.isEmpty ? nil : addresses
 }
 
 public func decodeImageLimits(_ value: JSONValue?) -> ImageLimits? {
