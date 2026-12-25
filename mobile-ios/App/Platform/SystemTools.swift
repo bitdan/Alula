@@ -109,31 +109,8 @@ private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
 
     // Comes last, however the connection ended.
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let reason = Self.reason(of: error, response: task.response)
+        let reason = CloseReason(error: error, response: task.response)
         queue.post { [events] in events.closed(reason) }
-    }
-
-    /// The system names the error in several ways, with the one of the socket underneath.
-    private static func reason(of error: (any Error)?, response: URLResponse?) -> CloseReason {
-        if let response = response as? HTTPURLResponse, response.statusCode != 101 { return .noWebSocket }
-        guard let error = error as NSError? else { return .ended }
-        switch socketError(in: error) {
-        case ECONNREFUSED: return .refused
-        case ETIMEDOUT, EHOSTUNREACH, ENETUNREACH, EHOSTDOWN, ENETDOWN: return .unreached
-        default: break
-        }
-        guard error.domain == NSURLErrorDomain else { return .ended }
-        switch URLError.Code(rawValue: error.code) {
-        case .badServerResponse: return .noWebSocket
-        case .cannotConnectToHost, .timedOut, .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .dataNotAllowed: return .unreached
-        default: return .ended
-        }
-    }
-
-    private static func socketError(in error: NSError) -> Int32? {
-        if error.domain == NSPOSIXErrorDomain { return Int32(error.code) }
-        if error.userInfo["_kCFStreamErrorDomainKey"] as? Int == 1, let code = error.userInfo["_kCFStreamErrorCodeKey"] as? Int { return Int32(code) }
-        return (error.userInfo[NSUnderlyingErrorKey] as? NSError).flatMap(socketError)
     }
 
     private func receive(from task: URLSessionWebSocketTask) {

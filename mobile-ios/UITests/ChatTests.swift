@@ -55,7 +55,6 @@ final class ChatTests: XCTestCase {
         keepPicture("5-after-break")
     }
 
-    /// The only test of what the system says about a port that nothing listens on.
     private func checkAddresses() {
         app.buttons["设置"].tap()
         let diagnosis = app.buttons["连接诊断"]
@@ -68,8 +67,8 @@ final class ChatTests: XCTestCase {
         let field = app.textFields.firstMatch
         XCTAssert(field.waitForExistence(timeout: 5))
         field.tap()
-        // The keyboard adds it as well.
-        field.typeText("127.0.0.1:9\n")
+        // Nothing listens there. The keyboard adds it as well.
+        field.typeText("127.0.0.1:27899\n")
         XCTAssert(app.staticTexts["被拒绝"].waitForExistence(timeout: 10))
         keepPicture("2-refused")
         app.navigationBars.buttons["设置"].tap()
