@@ -726,8 +726,9 @@ fn the_computer_remembers_how_and_when_a_device_was_here() {
     assert_eq!(gone.via, None);
     // 停止时存下最后的时间。
     let storage = desk.storage.clone();
-    drop(desk);
+    desk.stop(Reason::Quit);
     let saved = crate::hub::lock(&storage.devices).clone().unwrap();
     let saved = crate::device::read_devices(&saved).unwrap();
-    assert!(saved[0].seen >= now.seen);
+    assert!(gone.seen >= now.seen);
+    assert_eq!(saved[0].seen, gone.seen);
 }
