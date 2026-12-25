@@ -16,8 +16,9 @@ shoot() {
   xcrun simctl ui "$device" appearance "$2"
   xcrun simctl launch --terminate-running-process "$device" "$bundle" -AppleLanguages "($1)"
   sleep 5
-  # The app must still be running, or the picture shows the home screen.
-  xcrun simctl spawn "$device" launchctl list | grep -q "$bundle"
+  # The app must still be running, or the picture shows the home screen. Without -q, which stops reading at the
+  # first match: the command before it then fails on the closed pipe.
+  xcrun simctl spawn "$device" launchctl list | grep "$bundle" > /dev/null
   xcrun simctl io "$device" screenshot "$folder/$1-$2.png"
 }
 
