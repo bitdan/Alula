@@ -1,14 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A plain A until the real icon moves over from the current app. -->
+<!--
+    The three feathers of the desktop icon, crates/winc-app/assets/icon.svg, in its coordinates.
+    They stay inside the middle 66dp, which no launcher cuts. launcher_monochrome.xml has the same shapes.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:pathData="M38,72 L54,36 L70,72 M44,60 L64,60"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="6" />
+    <group
+        android:scaleX="0.0705"
+        android:scaleY="0.0705"
+        android:translateX="17.9"
+        android:translateY="16.64">
+        <path
+            android:fillColor="@color/launcher_left"
+            android:pathData="M176,800C196,536 316,306 540,196C548,446 420,694 176,800Z"
+            android:strokeColor="@color/launcher_left"
+            android:strokeLineJoin="round"
+            android:strokeWidth="18" />
+        <path
+            android:fillColor="@color/launcher_right"
+            android:pathData="M598,214C752,336 844,558 850,800C744,752 696,640 680,512C666,396 640,300 598,214Z"
+            android:strokeColor="@color/launcher_right"
+            android:strokeLineJoin="round"
+            android:strokeWidth="18" />
+        <path
+            android:fillColor="@color/launcher_short"
+            android:pathData="M402,800C424,662 500,558 630,512C632,646 554,752 402,800Z"
+            android:strokeColor="@color/launcher_short"
+            android:strokeLineJoin="round"
+            android:strokeWidth="18" />
+    </group>
 </vector>

@@ -38,6 +38,7 @@
 | `UITests/` | 在模拟器里和假电脑走一遍：配对、打开会话、发消息、断线重连 | |
 | `project.yml` | 工程的描述，由 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 生成 `Alula.xcodeproj`，生成的不进 Git | `app/build.gradle.kts` |
 | `tools/screenshots.sh` | 在模拟器里启动并截图，CI 用 | |
+| `tools/icon/` | 应用图标的源文件和出图脚本 | `app/src/main/res/drawable/launcher_*.xml` |
 
 模块名前面加了 `Alula`：Objective-C 里已经有一个叫 `Protocol` 的类，同名以后没法写 `Protocol.Entry` 这样的全名。以后的模块也这样起名。
 
@@ -56,6 +57,16 @@
 允许 `ws://` 明文连接：家里的地址没有人签发证书，而里面的内容已经用 Noise 加密，电脑的公钥在配对时就知道了。地址是用户自己的，也可能是 VPN 里的名字，没法事先列出来，所以用的是 `NSAllowsArbitraryLoads`；上架时要向苹果说明这个理由。
 
 App 没有用第三方库。
+
+## 应用图标
+
+和安卓、桌面版是同一个图形：[`icon.svg`](../crates/winc-app/assets/icon.svg) 里的三片羽毛。它是 Alula 自己画的，这里按 MIT 授权。
+
+`App/Assets.xcassets` 里有默认、深色、着色三张 1024 的图，由 `tools/icon/` 里的 SVG 生成。圆角由系统切，不要画进去；默认的不能带透明通道，深色的背景透明，由系统垫底色。改图形时先改 SVG，再运行下面的命令，并同时改[安卓的](../mobile-android/README.md#应用图标)：
+
+```sh
+tools/icon/render.sh "<Chrome 的路径>"
+```
 
 ## 等 Mac 时调
 
@@ -77,6 +88,7 @@ App 没有用第三方库。
 - 通知：第一次有事时系统会问能不能通知；App 开着时横幅会不会出来，点了能不能直达；没启动时点通知中心里剩下的那条。
 - iPad 两栏、台前调度里改窗口大小。
 - VoiceOver 和最大字号。
+- 应用图标的深色和着色版本在主屏幕上的样子。
 
 ## 加密
 

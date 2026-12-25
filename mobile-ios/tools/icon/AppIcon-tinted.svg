@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>Alula, tinted</title>
+  <defs>
+    <linearGradient id="left" x1="600" y1="200" x2="260" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d8d8d8"/>
+    </linearGradient>
+    <linearGradient id="right" x1="560" y1="220" x2="800" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b4b4b4"/>
+      <stop offset="1" stop-color="#7c7c7c"/>
+    </linearGradient>
+    <linearGradient id="short" x1="600" y1="500" x2="420" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#dcdcdc"/>
+      <stop offset="1" stop-color="#a0a0a0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="#000000"/>
+  <g transform="translate(512 512) scale(1.06) translate(-512 -506)">
+    <path d="M176,800C196,536 316,306 540,196C548,446 420,694 176,800Z" fill="url(#left)" stroke="url(#left)" stroke-width="18" stroke-linejoin="round"/>
+    <path d="M598,214C752,336 844,558 850,800C744,752 696,640 680,512C666,396 640,300 598,214Z" fill="url(#right)" stroke="url(#right)" stroke-width="18" stroke-linejoin="round"/>
+    <path d="M402,800C424,662 500,558 630,512C632,646 554,752 402,800Z" fill="url(#short)" stroke="url(#short)" stroke-width="18" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>Alula</title>
+  <defs>
+    <linearGradient id="tile" x1="154" y1="0" x2="838" y2="1022" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1c2a3a"/>
+      <stop offset="1" stop-color="#0a0f17"/>
+    </linearGradient>
+    <linearGradient id="left" x1="600" y1="200" x2="260" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfd9e6"/>
+    </linearGradient>
+    <linearGradient id="right" x1="560" y1="220" x2="800" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5fd6e8"/>
+      <stop offset="1" stop-color="#2f7df0"/>
+    </linearGradient>
+    <linearGradient id="short" x1="600" y1="500" x2="420" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8ff0dc"/>
+      <stop offset="1" stop-color="#2bb8b0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <g transform="translate(512 512) scale(1.06) translate(-512 -506)">
+    <path d="M176,800C196,536 316,306 540,196C548,446 420,694 176,800Z" fill="url(#left)" stroke="url(#left)" stroke-width="18" stroke-linejoin="round"/>
+    <path d="M598,214C752,336 844,558 850,800C744,752 696,640 680,512C666,396 640,300 598,214Z" fill="url(#right)" stroke="url(#right)" stroke-width="18" stroke-linejoin="round"/>
+    <path d="M402,800C424,662 500,558 630,512C632,646 554,752 402,800Z" fill="url(#short)" stroke="url(#short)" stroke-width="18" stroke-linejoin="round"/>
+  </g>
+</svg>
