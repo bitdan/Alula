@@ -45,12 +45,16 @@ const withoutComments = (text) =>
   text.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith("#")).map((line) => line.trimEnd()).join("\n");
 
 /// 根 Cargo.toml 去掉与发布构建无关的几节：依赖的版本和功能另从依赖树取，检查规则和 dev 配置不影响
-/// 程序。其余的都算，包括以后新增的节。
-export function buildSettings(manifest) {
+/// 程序。`profile.*.package.<名字>` 只对那个包有效，包不在 `names`（服务程序用到的包）里时也去掉。
+/// 其余的都算，包括以后新增的节和 `"*"` 这样不是单个名字的。
+export function buildSettings(manifest, names) {
   let kept = true;
   return withoutComments(manifest).split("\n").filter((line) => {
     const section = /^\[+([^\]]+)\]+/.exec(line)?.[1];
-    if (section) kept = !/^(workspace\.dependencies|workspace\.lints|profile\.dev)(\.|$)/.test(section);
+    if (section) {
+      const only = /^profile\.[\w-]+\.package\."?([\w-]+)"?$/.exec(section)?.[1];
+      kept = !/^(workspace\.dependencies|workspace\.lints|profile\.dev)(\.|$)/.test(section) && (!only || names.has(only));
+    }
     return kept;
   }).join("\n");
 }
@@ -112,7 +116,7 @@ export function currentInputs(root) {
 
   const inputs = {
     format: "1",
-    "Cargo.toml": sha256(buildSettings(file("Cargo.toml"))),
+    "Cargo.toml": sha256(buildSettings(file("Cargo.toml"), new Set(used.flatMap(({ packages }) => packages.map((entry) => entry.split(" ")[0]))))),
     ".cargo, rust-toolchain.toml": sha256(blobs(".cargo", "rust-toolchain.toml")),
     // `cargo xtask server` 怎样调用 cargo。
     xtask: sha256(blobs("xtask/src/main.rs", "xtask/src/server.rs")),
