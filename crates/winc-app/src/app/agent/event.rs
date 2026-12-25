@@ -40,6 +40,8 @@ pub enum AgentEvent {
     ImageSaved(Result<PathBuf, String>),
     /// 会话的目录所属的仓库已在后台查出：目录和主工作树，不在仓库里时为 `None`。
     ProjectsFound(Vec<(String, Option<PathBuf>)>),
+    /// 会话开过的 PR 的情况已在后台查好，见 `agent::tasks::pulls`。
+    PullsChecked(alula_host::pulls::check::Report),
     /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
     SessionsListed(Backend, PathBuf, Result<Vec<SessionInfo>, ErrorKind>),
     /// 要移除的任务的快照分支查好了，见 `agent::tasks::remove`。
@@ -83,6 +85,7 @@ impl App {
             AgentEvent::Setup(answer) => self.agent_setup_answered(*answer),
             AgentEvent::ImageSaved(result) => self.agent_image_saved(result),
             AgentEvent::ProjectsFound(found) => self.agent_projects_found(found),
+            AgentEvent::PullsChecked(report) => self.pulls_checked(report),
             AgentEvent::SessionsListed(backend, dir, list) => {
                 self.agent_sessions_listed(backend, &dir, list);
             }

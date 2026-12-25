@@ -52,6 +52,8 @@ pub struct AgentHub {
     pub syncs: super::sync::Queue,
     /// 上次自动归档检查的时刻和当时设置的闲置天数，各窗口共用。
     pub archive_check: Option<(std::time::Instant, u16)>,
+    /// 会话开过的 PR 什么时候查过，见 `pulls`。
+    pub pull_checks: super::pulls::check::Checks,
     /// 停放的会话，最近停放的在末尾。
     pub parked: Vec<Session>,
     /// 各窗口正在看的会话里有几段没做完；每处理完一个事件刷新一次。

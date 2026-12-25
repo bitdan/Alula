@@ -146,6 +146,7 @@ impl Records {
                 leads: false,
                 announced: false,
                 last_task: 0,
+                pulls: Vec::new(),
                 unopened: Vec::new(),
                 worker: None,
                 reports: Vec::new(),

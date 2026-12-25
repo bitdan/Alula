@@ -151,7 +151,7 @@ impl App {
 }
 
 /// 一段开着的会话。
-fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
+pub(super) fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
     TaskRow {
         integration_idle: true,
         integrating: false,

@@ -17,6 +17,7 @@ pub mod host;
 pub mod hub;
 pub mod oneshot;
 pub mod phone;
+pub mod pulls;
 pub mod quota;
 pub mod review;
 mod settings;

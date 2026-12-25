@@ -27,6 +27,7 @@ use winc_theme::*;
 
 pub(crate) mod agent_chat;
 mod agent_phone;
+mod agent_pulls;
 mod agent_review;
 pub(crate) mod agent_tasks;
 mod alert;
@@ -322,6 +323,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     git::changes::draw_change_popup(app, frame);
     git::log::draw_refs_popover(app, frame);
     editor::color_picker::draw_color_picker(app, frame);
+    agent_pulls::draw(app, frame);
     agent_review::draw(app, frame);
 
     if layout.search.h > 0.0 {

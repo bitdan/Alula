@@ -73,6 +73,7 @@ impl App {
                 let current = row.id == chat.id;
                 let pinned = (records.list.iter()).any(|r| r.pinned && row.matches(r));
                 let away = !current && (row.window.is_some() || folder_key(&row.dir) != here);
+                let pulls = records.pulls(&row).to_vec();
                 groups
                     .of(lead_dir(row.worker.as_deref()).unwrap_or(&row.dir))
                     .live
@@ -81,6 +82,7 @@ impl App {
                         current,
                         nested: false,
                         pinned,
+                        pulls,
                         away,
                         project: None,
                     });

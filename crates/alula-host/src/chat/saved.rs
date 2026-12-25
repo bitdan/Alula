@@ -97,6 +97,8 @@ pub struct Record {
     pub unopened: Vec<super::lead::Worker>,
     /// 还没交给指挥会话的报告：显示的字和全文。
     pub reports: Vec<(String, String)>,
+    /// 会话开过的 PR，见 [`crate::pulls`]。
+    pub pulls: Vec<crate::pulls::Pull>,
     /// 会话的目录（作为键的写法，见 [`dir_key`]）。
     pub dir: String,
     /// 哪个 Agent。
@@ -185,6 +187,10 @@ impl Saved {
                     ("ownMode", Json::Bool(r.own_mode)),
                     ("raisedBy", opt(&r.raised_by)),
                     ("task", task),
+                    (
+                        "pulls",
+                        Json::Array(r.pulls.iter().map(crate::pulls::Pull::json).collect()),
+                    ),
                     ("leads", Json::Bool(r.leads)),
                     ("leadAnnounced", Json::Bool(r.announced)),
                     ("lastTask", Json::Number(r.last_task.into())),
@@ -260,6 +266,7 @@ impl Saved {
                     .iter()
                     .filter_map(|j| Some((text(j, "label")?, text(j, "body")?)))
                     .collect(),
+                pulls: crate::pulls::Pull::list(r),
                 dir: text(r, "dir")?,
                 backend,
                 session: text(r, "session")?,
@@ -380,6 +387,7 @@ impl Saved {
             for w in &mut record.unopened {
                 w.lead.clone_from(&record.session);
             }
+            record.pulls = crate::pulls::joined(old.pulls, record.pulls);
             record.reports = old.reports;
             record.last_task = record.last_task.max(old.last_task);
             record.pinned = old.pinned;
@@ -482,6 +490,7 @@ pub fn remember(session: &Session, replaces: Option<&str>) {
         unopened: Vec::new(),
         worker: session.links.worker.clone(),
         reports: Vec::new(),
+        pulls: session.new_pulls(),
         dir: dir_key(&session.dir),
         backend: session.backend,
         session: id,
@@ -815,6 +824,7 @@ mod tests {
             unopened: Vec::new(),
             worker: None,
             reports: Vec::new(),
+            pulls: Vec::new(),
             dir: dir.into(),
             backend: Backend::Claude,
             session: session.into(),

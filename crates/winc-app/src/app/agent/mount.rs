@@ -41,6 +41,8 @@ pub enum AgentHover {
     Button,
     /// 聊天面板上有提示的按钮（见 `agent::chat::tips`）。
     Chat(ChatHit),
+    /// 「会话」视图里开过 PR 的一行，序号同下；出的是卡片，见 `agent::tasks::pulls`。
+    Pulls(usize),
     /// 「会话」视图里会在别的窗口打开的一行，参数是它在上一帧可点的地方里的序号。
     Elsewhere(usize),
 }
@@ -159,17 +161,27 @@ impl App {
         match hover {
             AgentHover::Button => self.agent_button_tip(),
             AgentHover::Chat(hit) => self.agent_chat_tip(hit),
+            AgentHover::Pulls(_) => None,
             AgentHover::Elsewhere(index) => self.agent_elsewhere_tip(index),
         }
     }
 
-    /// 在浮在差异上的输入框（见 `agent::review`）上按下：它挡住下面的差异。返回是否处理了。
+    /// 鼠标从 `from` 移到了浮在界面上的面板、卡片上：下面的部件不响应，返回 `true`。
+    pub(in crate::app) fn hover_agent_overlay(&mut self, from: (f32, f32)) -> bool {
+        self.hover_phone_panel() || self.hover_pull_card(from)
+    }
+
+    /// 在浮在差异上的输入框（见 `agent::review`）、会话的 PR 卡片上按下：它们挡住下面的部件。返回
+    /// 是否处理了。
     pub(in crate::app) fn click_review_card(
         &mut self,
         button: MouseButton,
         x: f32,
         y: f32,
     ) -> bool {
+        if self.click_pull_card(button, x, y) {
+            return true;
+        }
         if self.settings.open || self.overlays.has_dialog() || !self.over_review_card(x, y) {
             return false;
         }
@@ -213,13 +225,16 @@ impl App {
 
     /// 对话里的用时到了下一次变化的时刻时重画；没到时返回那个时刻。
     pub(in crate::app) fn agent_elapsed_tick(&mut self, now: Instant) -> Option<Instant> {
-        let at = self.agent.elapsed_at?;
+        let pulls = self.pulls_tick(now);
+        let Some(at) = self.agent.elapsed_at else {
+            return pulls;
+        };
         if now < at {
-            return Some(at);
+            return Some(pulls.map_or(at, |pulls| pulls.min(at)));
         }
         self.agent.elapsed_at = None;
         self.request_redraw();
-        None
+        pulls
     }
 
     /// 点击了 Agent 提示条上的按钮。
