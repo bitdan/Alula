@@ -19,6 +19,9 @@
     <string name="confirm_title">Connect to this computer?</string>
     <string name="confirm_hint">Only connect to your own computer. Once paired, this device may do everything the agents can do on the computer, including running commands without asking.</string>
     <string name="addresses">Addresses</string>
+    <string name="address_lan">Local network</string>
+    <string name="address_in_use">%1$s · in use</string>
+    <string name="copy_address">Copy %1$s</string>
     <string name="device_name">Name of this device</string>
     <string name="connect">Connect</string>
     <string name="link_not_a_link">This is not a pairing code of Alula.</string>

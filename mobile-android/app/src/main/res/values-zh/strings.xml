@@ -19,6 +19,9 @@
     <string name="confirm_title">要连接这台电脑吗？</string>
     <string name="confirm_hint">只连接你自己的电脑。配对后，这台设备默认能在电脑上做 Agent 能做的一切，包括全自动运行命令。</string>
     <string name="addresses">地址</string>
+    <string name="address_lan">局域网</string>
+    <string name="address_in_use">%1$s · 正在使用</string>
+    <string name="copy_address">复制 %1$s</string>
     <string name="device_name">这台设备的名字</string>
     <string name="connect">连接</string>
     <string name="link_not_a_link">这不是 Alula 的配对码。</string>

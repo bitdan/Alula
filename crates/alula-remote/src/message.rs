@@ -193,6 +193,8 @@ pub(crate) enum Op {
     },
     Hello {
         protocol: u64,
+        /// App 说它连的是哪个地址，没核对过。
+        address: Option<String>,
     },
     Ping {
         /// App 在后台。
@@ -320,6 +322,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         },
         "hello" => Op::Hello {
             protocol: whole(args.get("protocol")).ok_or_else(|| bad("missing protocol"))?,
+            address: text("address").ok(),
         },
         "ping" => Op::Ping {
             background: matches!(args.get("background"), Some(Json::Bool(true))),

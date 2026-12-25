@@ -347,11 +347,16 @@ fn devices_are_saved_and_damage_is_not_ignored() {
         platform: "ios".to_owned(),
         access: Access::FullAuto,
         paired: 1_798_012_800_000,
+        seen: Some(1_798_012_860_000),
         muted: ["claude:1".to_owned()].into(),
     };
     let saved = write_devices(&[device]);
     let back = read_devices(&saved).unwrap();
     assert_eq!(write_devices(&back), saved);
+    // 以前的版本没有最近在线的时间。
+    let old = saved.replace(r#","seen":1798012860000"#, "");
+    assert_ne!(old, saved);
+    assert_eq!(read_devices(&old).unwrap()[0].seen, None);
     assert!(read_devices("{}").is_err() && read_devices(&saved[1..]).is_err());
 
     let start = |storage: Memory| {

@@ -7,7 +7,7 @@ import Testing
 struct RequestsTests {
     private let requests: [String: RemoteOperation] = [
         "配对": .pair(secret: "AAECAwQFBgcICQoLDA0ODw", name: "我的平板", platform: .ios),
-        "打招呼": .hello(protocol: 1, app: "0.1.0"),
+        "打招呼": .hello(protocol: 1, app: "0.1.0", address: "100.101.2.3:27866"),
         "保持连接": .ping(),
         "在后台保持连接": .ping(background: true),
         "第一次打开会话": .sessionOpen(session: "s7"),

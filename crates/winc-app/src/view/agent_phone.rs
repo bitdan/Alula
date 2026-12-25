@@ -2,13 +2,14 @@
 //!
 //! 正文先从上到下排一遍，知道有多高以后再画：放得下时卡片跟着内容长，放不下时在卡片里滚动。
 
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use alula_remote::{Access, Device};
+use alula_remote::{Access, Device, Via};
 use cpui_render::{Color, Font, Frame, Rect};
 use winc_i18n::t;
 
 use super::*;
+use crate::app::agent::phone::address::{LocalAddress, NoAddress};
 use crate::app::agent::phone::panel::{LEVELS, PhoneHit, access_detail, access_label};
 use crate::app::agent::phone::{Pairing, Status};
 
@@ -135,6 +136,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             column.rule();
             pairing(&mut column, &hub.phone.pairing, &panel);
             column.rule();
+            if let Some(found) = &hub.phone.addresses {
+                addresses(&mut column, found, panel.copied_address.as_deref());
+                column.rule();
+            }
             devices(&mut column, &hub.phone);
         }
         column.gap(PAD);
@@ -394,7 +399,67 @@ fn pairing(
     column.levels(panel.access, PhoneHit::PairAccess);
 }
 
-/// 第三段：已配对的设备。
+fn via_text(via: Via) -> &'static str {
+    match via {
+        Via::Lan => t!("agent-phone-via-lan"),
+        Via::Tailscale => "Tailscale",
+    }
+}
+
+/// 第三段：这台电脑的地址。
+fn addresses(
+    column: &mut Column<'_, '_>,
+    found: &Result<Vec<LocalAddress>, NoAddress>,
+    copied: Option<&str>,
+) {
+    let p = std::sync::Arc::clone(&column.app.palette);
+    column.text(t!("agent-phone-addresses"), p.text, false);
+    let found = match found {
+        Ok(found) => found,
+        Err(why) => {
+            column.gap(4.0);
+            return column.text(why.text(), p.warning, true);
+        }
+    };
+    for address in found {
+        column.gap(8.0);
+        let label = match copied == Some(address.text.as_str()) {
+            true => t!("agent-phone-copied"),
+            false => t!("agent-phone-copy-address"),
+        };
+        let button = column.button_width(label);
+        let (w, top) = (column.w, column.y);
+        let rect = Rect::new(column.x + w - button, top + 6.0, button, BUTTON);
+        let hit = PhoneHit::CopyAddress(address.text.clone());
+        (column.items).push(Item::Button(
+            rect,
+            label.to_owned(),
+            ButtonRole::Normal,
+            hit,
+        ));
+        column.w = (w - button - 12.0).max(0.0);
+        let via = via_text(address.via);
+        match address.manual {
+            true => column.text(&t!("agent-phone-manual", via = via), p.text_dim, true),
+            false => column.text(via, p.text_dim, true),
+        }
+        column.text(&address.text, p.text, false);
+        column.w = w;
+    }
+}
+
+/// 设备连着时经过哪里，没连着时上次什么时候在线；不知道时为 `None`。
+fn presence(device: &Device) -> Option<String> {
+    if device.online {
+        let via = device.via.map(via_text)?;
+        return Some(t!("agent-phone-connected-via", via = via));
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let ago = crate::app::agent::chat::ago(now, device.seen? / 1000);
+    Some(t!("agent-phone-last-seen", ago = ago))
+}
+
+/// 第四段：已配对的设备。
 fn devices(column: &mut Column<'_, '_>, phone: &crate::app::agent::phone::Phone) {
     let devices: &[Device] = &phone.devices;
     let p = std::sync::Arc::clone(&column.app.palette);
@@ -433,8 +498,12 @@ fn devices(column: &mut Column<'_, '_>, phone: &crate::app::agent::phone::Phone)
         let state_x = x + 16.0 + name_w + 8.0;
         let state = Item::Text(row(state_x, state_w), state.to_owned(), color, true);
         column.items.push(state);
-        column.y = top + BUTTON + 6.0;
         (column.x, column.w) = (x + 16.0, w - 16.0);
+        column.y = top + BUTTON;
+        if let Some(text) = presence(device) {
+            column.text(&text, p.text_dim, true);
+        }
+        column.gap(6.0);
         column.levels(device.access, |access| PhoneHit::DeviceAccess(at, access));
         let raised = phone.raised.get(&device.id).copied().unwrap_or(0);
         if raised > 0 && device.access != Access::FullAuto {

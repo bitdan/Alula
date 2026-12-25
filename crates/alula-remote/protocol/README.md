@@ -157,7 +157,7 @@ App 收到不认识的权限时按 `read`。
 | `op` | 改 | 权限 | `args` | `data` |
 |---|---|---|---|---|
 | `pair` | 改 | 未配对 | `secret` `name` `platform` | `access` |
-| `hello` | | `read` | `protocol` `app` | 见下 |
+| `hello` | | `read` | `protocol` `app` `address`? | 见下 |
 | `ping` | | `read` | `background`? | |
 | `session.open` | | `read` | `session` `gen`? `rev`? | 见「对话的同步」 |
 | `session.close` | | `read` | `session` | |
@@ -187,6 +187,9 @@ App 收到不认识的权限时按 `read`。
 配过对的连接第一条必须是它，在它之前发别的（除了 `pair`）回 `bad_request`。`protocol` 是 App 支持的最高版本，电脑回两边都支持的最高版本；没有共同
 版本时回 `unsupported_version`，带上 `min`、`max`，App 据此说明该更新哪一边。回 `not_paired` 说明这台设备
 已经撤销，和收到 `bye` 的 `revoked` 一样处理。
+
+`address` 是 App 这次连通用的地址，写法和配对链接的 `a` 里的一个相同。电脑只用它显示这台设备经局域网还是 Tailscale 连着：代理软件
+转发进来的连接，电脑看到的来源都是 `127.0.0.1`，分不出来。没有或看不懂时按来源地址判断，来源是回环就不写。
 
 ```json
 {"protocol": 1, "epoch": "…", "access": "operate",

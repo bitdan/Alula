@@ -8,8 +8,9 @@ use data_encoding::BASE64URL_NOPAD;
 use winc_config::Json;
 use zeroize::Zeroizing;
 
-use crate::limits::{MAX_MUTED, NAME_CHARS};
+use crate::limits::{MAX_MUTED, NAME_CHARS, SEEN_INTERVAL};
 use crate::noise::PublicKey;
+use crate::via::Via;
 use crate::write::Object;
 
 /// 设备能做什么，后面的包含前面的。
@@ -59,6 +60,10 @@ pub struct Device {
     pub paired: u64,
     /// 现在连着。
     pub online: bool,
+    /// 连着时经过哪里；没连着或分不出时为 `None`。
+    pub via: Option<Via>,
+    /// 最近一次在线，Unix 毫秒；没连着过，或以前的版本没记时为 `None`。
+    pub seen: Option<u64>,
 }
 
 /// 私钥、设备列表和收到的图片存在哪里，由调用方实现。
@@ -131,6 +136,8 @@ pub(crate) struct Paired {
     pub(crate) platform: String,
     pub(crate) access: Access,
     pub(crate) paired: u64,
+    /// 最近一次在线，Unix 毫秒。
+    pub(crate) seen: Option<u64>,
     /// 静音的会话：有 `record` 的记它，没有的记这次启动里的编号。
     pub(crate) muted: VecDeque<String>,
 }
@@ -187,6 +194,7 @@ pub(crate) fn write_devices(devices: &[Paired]) -> String {
             .text("platform", &device.platform)
             .text("access", device.access.name())
             .number("paired", device.paired)
+            .maybe_number("seen", device.seen)
             .texts("muted", device.muted.iter().map(String::as_str))
             .done()
     });
@@ -206,6 +214,7 @@ pub(crate) fn read_devices(text: &str) -> io::Result<Vec<Paired>> {
             platform: text("platform")?,
             access: Access::parse(&text("access")?),
             paired: item.get("paired")?.as_number()? as u64,
+            seen: (item.get("seen").and_then(Json::as_number)).map(|at| at as u64),
             muted: (item.get("muted")?.as_array()?.iter())
                 .filter_map(|s| s.as_str().map(str::to_owned))
                 .collect(),
@@ -215,4 +224,26 @@ pub(crate) fn read_devices(text: &str) -> io::Result<Vec<Paired>> {
         .iter()
         .map(|item| device(item).ok_or_else(bad))
         .collect()
+}
+
+/// 设备又在线时该记下的时间。系统时钟被小幅往回调时不变小；差得多就是以前的时钟不对，按现在的。
+pub(crate) fn later_seen(before: Option<u64>, now: u64) -> u64 {
+    match before {
+        Some(before) if before.abs_diff(now) < SEEN_INTERVAL.as_millis() as u64 => before.max(now),
+        _ => now,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_step_back_of_the_clock_does_not_count() {
+        let hour = 60 * 60 * 1000;
+        assert_eq!(later_seen(None, hour), hour);
+        assert_eq!(later_seen(Some(hour), hour + 5), hour + 5);
+        assert_eq!(later_seen(Some(hour), hour - 5), hour);
+        assert_eq!(later_seen(Some(24 * hour), hour), hour);
+    }
 }

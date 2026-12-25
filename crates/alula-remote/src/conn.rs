@@ -522,16 +522,18 @@ impl Conn<'_> {
                     }
                 }
             },
-            Op::Hello { protocol } if protocol < u64::from(crate::PROTOCOL) => {
+            Op::Hello { protocol, .. } if protocol < u64::from(crate::PROTOCOL) => {
                 self.push(unsupported(&id));
             }
-            Op::Hello { .. } => match self.hub.hello(self.id, key, &mut self.view) {
-                Some(data) => {
-                    self.greeted = true;
-                    self.push(success(&id, &data));
+            Op::Hello { address, .. } => {
+                match (self.hub).hello(self.id, key, address.as_deref(), &mut self.view) {
+                    Some(data) => {
+                        self.greeted = true;
+                        self.push(success(&id, &data));
+                    }
+                    None => self.finish(Some(Reason::Revoked)),
                 }
-                None => self.finish(Some(Reason::Revoked)),
-            },
+            }
             _ if !self.greeted => {
                 let why = Failure::new(Code::BadRequest, "say hello first");
                 self.push(failure(&id, &why));

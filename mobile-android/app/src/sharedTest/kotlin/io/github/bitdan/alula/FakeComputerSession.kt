@@ -47,7 +47,7 @@ class FakeComputerSession(link: String) : WebSocketListener() {
             socket.send(handshake.message.toByteString())
             val transport = handshake.finish(next())
             val access = decodePaired(ask(socket, transport, "1", RemoteOperation.Pair(link.secret, "Test", Platform.Android)))
-            return access to decodeHello(ask(socket, transport, "2", RemoteOperation.Hello(1, "0.1.0")))
+            return access to decodeHello(ask(socket, transport, "2", RemoteOperation.Hello(1, "0.1.0", link.addresses.last())))
         } finally {
             socket.cancel()
             client.dispatcher.executorService.shutdown()

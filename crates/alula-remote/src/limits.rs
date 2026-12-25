@@ -59,6 +59,8 @@ pub(crate) const HISTORY_MAX: usize = 10_000;
 pub(crate) const MAX_IN_FLIGHT: usize = 32;
 /// 请求编号最长这么多字节。
 pub(crate) const ID_LEN: usize = 128;
+/// 设备还连着或反复重连时，最近在线的时间最多隔这么久存一次盘。
+pub(crate) const SEEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// 设备名最多这么多个字符。
 pub(crate) const NAME_CHARS: usize = 64;
 /// 每台设备最多记着这么多段静音的会话。

@@ -64,6 +64,8 @@ public data class ConversationView(
 public data class ComputerState(
     val status: LinkStatus = LinkStatus.Connecting,
     val name: String = "",
+    /** The address in use. Null while there is no connection. */
+    val address: String? = null,
     val access: Access = Access.Read,
     /** Someone is using Alula on the computer, so this device need not call for attention. */
     val isPresent: Boolean = false,
@@ -151,22 +153,18 @@ public class Computer(
     private val mutableState = MutableStateFlow(ComputerState(name = name))
     private val link = Link(options, tools, object : LinkEvents {
         override fun online(hello: Hello, address: String) {
-            reachedAt = address
             onAddresses { afterGreeting(it, address, hello.addresses) }
-            greeted(hello)
+            greeted(hello, address)
         }
 
         override fun received(message: ComputerMessage) = receive(message)
 
         override fun offline(status: LinkStatus) {
-            update { it.copy(status = status) }
+            update { it.copy(status = status, address = null) }
             if (status == LinkStatus.Revoked) onRevoked()
         }
     })
     private var epoch = ""
-
-    /** The address of the latest connection. */
-    private var reachedAt = ""
     private val openSessions = LinkedHashSet<String>()
     private val actions = LinkedHashMap<String, PendingAction>()
     private val saveTimers = LinkedHashMap<String, Cancellable>()
@@ -475,7 +473,7 @@ public class Computer(
         onChange()
     }
 
-    private fun greeted(hello: Hello) {
+    private fun greeted(hello: Hello, address: String) {
         val isSameRun = hello.epoch == epoch
         val previous = state.value.sessions
         val sessions = hello.sessions.map { session ->
@@ -489,6 +487,7 @@ public class Computer(
         update { state ->
             state.copy(
                 status = LinkStatus.Online,
+                address = address,
                 name = hello.computer.name.ifEmpty { state.name },
                 access = hello.access,
                 isPresent = hello.present,
@@ -520,7 +519,7 @@ public class Computer(
                 if (next != null) conversationChanged(key, next, message.update.entries)
                 else if (view(key).state == ViewState.Current) requestOpen(key)
             }
-            is ComputerMessage.AddressesChanged -> onAddresses { afterListing(it, reachedAt, message.addresses) }
+            is ComputerMessage.AddressesChanged -> onAddresses { afterListing(it, state.value.address.orEmpty(), message.addresses) }
             is ComputerMessage.PresentChanged -> update { it.copy(isPresent = message.present) }
             is ComputerMessage.AccessChanged -> {
                 update { it.copy(access = message.access) }

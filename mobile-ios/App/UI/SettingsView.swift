@@ -43,21 +43,28 @@ private struct ComputerRow: View {
         let computer = item.computer.observed
         let name = computer.name.isEmpty ? item.addresses.first ?? "" : computer.name
         let waiting = computer.sessions.count { $0.session.state == .asking }
-        HStack {
-            Button(action: onSelect) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name).foregroundStyle(Color.appText).lineLimit(1)
-                        Text(describe(computer.status)).font(.footnote).foregroundStyle(Color.appMuted)
-                        if waiting > 0 { Text("\(text("waiting_for_you")) · \(waiting)").font(.footnote).foregroundStyle(Color.appWarning) }
+        let inUse = item.knownAddresses.filter { $0.address == computer.address }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button(action: onSelect) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).foregroundStyle(Color.appText).lineLimit(1)
+                            Text(describe(computer.status)).font(.footnote).foregroundStyle(Color.appMuted)
+                            if waiting > 0 { Text("\(text("waiting_for_you")) · \(waiting)").font(.footnote).foregroundStyle(Color.appWarning) }
+                        }
+                        Spacer()
+                        if isSelected { Image(systemName: "checkmark") }
                     }
-                    Spacer()
-                    if isSelected { Image(systemName: "checkmark") }
+                    .contentShape(.rect)
                 }
-                .contentShape(.rect)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                Button("remove_computer", role: .destructive) { isAsking = true }.font(.footnote)
             }
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            Button("remove_computer", role: .destructive) { isAsking = true }.font(.footnote)
+            // The one in use comes first.
+            ForEach(inUse + item.knownAddresses.filter { $0.address != computer.address }, id: \.address) {
+                AddressRow(known: $0, isInUse: $0.address == computer.address)
+            }
         }
         // Otherwise a tap anywhere in the row presses both.
         .buttonStyle(.borderless)
@@ -66,6 +73,24 @@ private struct ComputerRow: View {
             Button("remove_computer", role: .destructive, action: onRemove)
         } message: {
             Text(text("remove_confirm", name))
+        }
+    }
+}
+
+private struct AddressRow: View {
+    let known: KnownAddress
+    let isInUse: Bool
+
+    var body: some View {
+        let kind = known.isTailscale ? "Tailscale" : text("address_lan")
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isInUse ? text("address_in_use", kind) : kind).font(.footnote).foregroundStyle(isInUse ? Color.appAccent : Color.appMuted)
+                Text(known.address).font(.footnote.monospaced()).foregroundStyle(Color.appText)
+            }
+            Spacer()
+            Button { UIPasteboard.general.string = known.address } label: { Image(systemName: "square.on.square") }
+                .accessibilityLabel(text("copy_address", known.address))
         }
     }
 }

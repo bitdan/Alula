@@ -10,6 +10,7 @@ import Observation
 public final class ObservedComputer {
     public private(set) var status = LinkStatus.connecting
     public private(set) var name = ""
+    public private(set) var address: String?
     public private(set) var access = Access.read
     public private(set) var isPresent = false
     public private(set) var sessions: [LocalSession] = []
@@ -25,6 +26,7 @@ public final class ObservedComputer {
     func show(_ state: ComputerState) {
         if status != state.status { status = state.status }
         if name != state.name { name = state.name }
+        if address != state.address { address = state.address }
         if access != state.access { access = state.access }
         if isPresent != state.isPresent { isPresent = state.isPresent }
         if sessions != state.sessions { sessions = state.sessions }

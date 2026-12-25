@@ -31,7 +31,8 @@ public sealed interface RemoteOperation {
     /** Not a data class, so that the secret does not end up in a log. */
     public class Pair(public val secret: String, public val name: String, public val platform: Platform) : RemoteOperation
 
-    public data class Hello(val protocol: Int, val app: String) : RemoteOperation
+    /** [address] is the one that led to the computer, which cannot always tell. */
+    public data class Hello(val protocol: Int, val app: String, val address: String) : RemoteOperation
 
     public data class Ping(val background: Boolean = false) : RemoteOperation
 
@@ -97,7 +98,7 @@ public fun encodeRequest(id: String, operation: RemoteOperation): ByteArray {
 private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject> = with(operation) {
     when (this) {
         is RemoteOperation.Pair -> "pair" to record("secret" to text(secret), "name" to text(name), "platform" to text(platform.wire))
-        is RemoteOperation.Hello -> "hello" to record("protocol" to number(protocol), "app" to text(app))
+        is RemoteOperation.Hello -> "hello" to record("protocol" to number(protocol), "app" to text(app), "address" to text(address))
         is RemoteOperation.Ping -> "ping" to record("background" to trueOrLeftOut(background))
         is RemoteOperation.SessionOpen ->
             "session.open" to record("session" to text(session), "gen" to text(known?.gen), "rev" to number(known?.rev))

@@ -6,6 +6,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use alula_remote::Via;
 use winc_i18n::t;
 
 #[cfg(windows)]
@@ -53,6 +54,17 @@ impl NoAddress {
             NoAddress::OnlyPublic => t!("agent-phone-only-public"),
         }
     }
+}
+
+/// 这台电脑的一个地址。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalAddress {
+    /// 「主机:端口」。
+    pub text: String,
+    /// 局域网还是 Tailscale。
+    pub via: Via,
+    /// 用户在设置里填写的，网卡上没有。
+    pub manual: bool,
 }
 
 /// 名字里有这些的是虚拟网卡。
@@ -162,10 +174,23 @@ fn with_tailscale(mut adapters: Vec<Adapter>, tailscale: Option<IpAddr>) -> Vec<
 /// # Errors
 ///
 /// 一个也没有时返回原因。
-pub(crate) fn find(port: u16, tailscale: Option<IpAddr>) -> Result<Vec<String>, NoAddress> {
-    let ips = choose(&with_tailscale(imp::adapters(), tailscale))?;
+pub(crate) fn find(port: u16, tailscale: Option<IpAddr>) -> Result<Vec<LocalAddress>, NoAddress> {
+    describe(imp::adapters(), port, tailscale)
+}
+
+fn describe(
+    adapters: Vec<Adapter>,
+    port: u16,
+    tailscale: Option<IpAddr>,
+) -> Result<Vec<LocalAddress>, NoAddress> {
+    let written = tailscale.filter(|ip| !adapters.iter().any(|a| a.up && a.ips.contains(ip)));
+    let ips = choose(&with_tailscale(adapters, tailscale))?;
     Ok((ips.into_iter())
-        .map(|ip| SocketAddr::new(ip, port).to_string())
+        .map(|ip| LocalAddress {
+            text: SocketAddr::new(ip, port).to_string(),
+            via: Via::of(ip).unwrap_or(Via::Lan),
+            manual: written == Some(ip),
+        })
         .collect())
 }
 
@@ -256,6 +281,24 @@ mod tests {
         let official = adapter("Tailscale", false, &["100.101.2.3"]);
         assert_eq!(chosen(&with_tailscale(vec![wlan, official], ip)), both);
         assert_eq!(chosen(&with_tailscale(Vec::new(), ip)), ["100.101.2.3"]);
+    }
+
+    #[test]
+    fn an_address_says_where_it_leads_and_who_wrote_it() {
+        let ip = Some("100.101.2.3".parse().unwrap());
+        let of = |adapters: Vec<Adapter>| -> Vec<(String, Via, bool)> {
+            let found = describe(adapters, 27866, ip).unwrap();
+            found
+                .into_iter()
+                .map(|a| (a.text, a.via, a.manual))
+                .collect()
+        };
+        let lan = || ("192.168.1.20:27866".to_owned(), Via::Lan, false);
+        let tailscale = |manual| ("100.101.2.3:27866".to_owned(), Via::Tailscale, manual);
+        let wlan = adapter("WLAN", true, &["192.168.1.20"]);
+        assert_eq!(of(vec![wlan.clone()]), [lan(), tailscale(true)]);
+        let official = adapter("Tailscale", false, &["100.101.2.3"]);
+        assert_eq!(of(vec![wlan, official]), [lan(), tailscale(false)]);
     }
 
     #[test]
