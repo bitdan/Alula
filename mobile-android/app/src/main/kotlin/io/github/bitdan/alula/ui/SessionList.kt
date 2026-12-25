@@ -89,7 +89,7 @@ fun SessionList(
     val waitingTitle = stringResource(R.string.waiting_for_you)
 
     Column {
-        Header(selected, isOnline, onNewChat?.let { { it(NewChatStart()) } }, onSettings)
+        Header(selected, isOnline, onSettings)
         if (showsStatus) StatusBanner(selected.computer)
         val updater = LocalUpdater.current
         LazyColumn(Modifier.weight(1f), memory.scroll, PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
@@ -113,12 +113,16 @@ fun SessionList(
                 rows(group.sessions.filter { isOpen || it.session.isActive || it.key == selectedKey }, now, selectedKey, isInProject = true, onSelect)
             }
         }
-        SearchBox(memory.query, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        // At the bottom, where a thumb reaches both.
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            SearchBox(memory.query, Modifier.weight(1f))
+            if (onNewChat != null) SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat), Modifier.size(48.dp), isFilled = true) { onNewChat(NewChatStart()) }
+        }
     }
 }
 
 @Composable
-private fun Header(selected: PairedComputer, isOnline: Boolean, onNewChat: (() -> Unit)?, onSettings: () -> Unit) {
+private fun Header(selected: PairedComputer, isOnline: Boolean, onSettings: () -> Unit) {
     val name by selected.computer.state.watch { it.name }
     Row(Modifier.padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable(onClickLabel = stringResource(R.string.computers), role = Role.Button, onClick = onSettings)) {
@@ -128,7 +132,6 @@ private fun Header(selected: PairedComputer, isOnline: Boolean, onNewChat: (() -
                 Text(name.ifEmpty { selected.addresses.first() }, color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (onNewChat != null) SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat), onClick = onNewChat)
         SymbolButton(R.drawable.ic_settings, stringResource(R.string.settings), onClick = onSettings)
     }
 }
