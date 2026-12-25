@@ -118,6 +118,9 @@ private let outboxFile = "outbox"
 private let draftsFile = "drafts"
 private let conversationFile = "conversation/"
 
+/// Stands for the session key in the draft of a new chat. Only its pictures are kept there, and only while it is put together.
+public let newChatKey = ""
+
 /// Everything this app knows about one paired computer, kept in step with it.
 @LogicActor
 public final class Computer {
@@ -192,6 +195,7 @@ public final class Computer {
         }
         state.outbox = decodeOutbox(store.readJson(outboxFile)).filter { $0.state != .delivered }
         state.drafts = decodeDrafts(store.readJson(draftsFile))
+        state.drafts[newChatKey] = nil
         images.restore()
         dropUnusedImages()
     }
@@ -429,9 +433,48 @@ public final class Computer {
         }) { .answerCard(session: $0, card: card, answer: answer) }
     }
 
-    /// `chat` comes from `NewChat.start`. The result is the key of the new session, listed and ready to be opened.
+    /// `chat` comes from `NewChat.start`, and takes the pictures of `newChatKey` along.
+    /// The result is the key of the new session, listed and ready to be opened.
     public func startSession(_ chat: RemoteOperation, onResult: @escaping @LogicActor (Answer<String>) -> Void) {
-        perform(nil, { _ in chat }) { [weak self] result, data in self?.started(result, data, onResult) }
+        let pictures = state.drafts[newChatKey]?.images ?? []
+        start(chat.with(images: pictures.map(\.id)), pictures, losses: 0, onResult)
+    }
+
+    private func start(
+        _ chat: RemoteOperation, _ pictures: [LocalImage], losses: Int, _ onResult: @escaping @LogicActor (Answer<String>) -> Void
+    ) {
+        guard isOnline else { return onResult(.failed(.offline)) }
+        uploadForStart(pictures[...]) { [weak self] failure in
+            if let failure { return onResult(.failed(failure)) }
+            self?.perform(nil, { _ in chat }) { [weak self] result, data in
+                guard let self else { return }
+                if result == .refused(.imageMissing) && losses < maxImageLosses {
+                    return start(chat, pictures, losses: losses + 1, onResult)
+                }
+                if result == .done && !pictures.isEmpty { deleteDraft(newChatKey) }
+                started(result, data, onResult)
+            }
+        }
+    }
+
+    /// `onEnd` gets why they did not all arrive, or nil. Nothing was started then, so the user may simply try again.
+    private func uploadForStart(_ pictures: ArraySlice<LocalImage>, _ onEnd: @escaping @LogicActor (ActionResult?) -> Void) {
+        guard let image = pictures.first else { return onEnd(nil) }
+        guard let data = images.read(image.id) else { return onEnd(.refused(.imageMissing)) }
+        ImageUpload(
+            id: image.id,
+            data: data,
+            request: { [link] in link.request($0, onReply: $1) },
+            isCancelled: { [weak self] in self?.state.drafts[newChatKey]?.images.contains { $0.id == image.id } != true },
+            onProgress: { _ in },
+            onEnd: { [weak self] end in
+                switch end {
+                case .done: self?.uploadForStart(pictures.dropFirst(), onEnd)
+                case .cancelled, .interrupted: onEnd(.offline)
+                case .refused(let code): onEnd(.refused(code))
+                }
+            }
+        ).start()
     }
 
     /// Goes on with another agent, in a new session that has the history.

@@ -222,7 +222,16 @@ impl Fake {
         let Some(id) = call.session().map(str::to_owned) else {
             self.done.push(format!("{call:?}"));
             let reply = match call {
-                Call::Start { start, sent } => {
+                Call::Start { .. } if self.refuse => {
+                    let why = Failure::new(Code::Failed, "agent is gone");
+                    return server.reply(key, Err(why));
+                }
+                Call::Start {
+                    start,
+                    sent,
+                    images,
+                } => {
+                    self.images.extend(images);
                     self.sessions.push(session("new"));
                     let mut asked = entry(EntryKind::User, start.text);
                     asked.sent = Some(sent.into());

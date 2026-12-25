@@ -48,7 +48,7 @@
 （取全文）、`draft`、`send`（`when`，`times` 是把文字重复几遍）、`retry_message`、`discard_message`、`stop_turn`、
 `next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
 `model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`quote`、`remove_quote`（`index`）、`add_images`
-（`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`send_draft`（`for_images`：只有图片时的文字）、
+（`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`delete_draft`、`send_draft`（`for_images`：只有图片时的文字）、
 `look_at`（眼前只有这一段会话；不写 `session` 是会话列表，什么都看得到）、`open_notice`（点了那段会话的提醒）、`opened`
 （那段会话已经到眼前）、`settings`（`stays_connected`、`notifies_done`）、`forget`（解除配对）。
 `discard_message` 也可以用 `index` 说第几条。图片的第 n 个字节是 n 除以 251 的余数，`image.put` 的内容由测试核对。

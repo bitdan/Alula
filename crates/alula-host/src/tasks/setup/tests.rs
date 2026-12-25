@@ -5,6 +5,7 @@ use alula_agent::chat::Backend;
 use super::super::new::Prepared;
 use super::super::new_by_phone::{NoTree, PhoneTree};
 use super::*;
+use crate::chat::remote::Message;
 use crate::testing::{Approvals, git, repo};
 
 fn settings(dir: &Path) -> AgentSettings {
@@ -30,7 +31,11 @@ fn an_approved_setup_command_runs_in_the_new_worktree_before_the_agent_starts() 
     let tree = PhoneTree::find(&repo, &settings, &approvals).unwrap();
     let mut session = Session::default();
     session.dir.clone_from(&repo);
-    tree.start(&mut session, "Fix login", "sent".into(), &settings, None);
+    let first = Message {
+        sent: Some("sent".into()),
+        ..Message::plain("Fix login")
+    };
+    tree.start(&mut session, first, &settings, None);
     assert_eq!(
         session.poll_prep(),
         Prepared::Ready,

@@ -136,6 +136,9 @@ private const val LISTED_WITHIN = 5000L
 /** The computer keeps pictures for a while only. Sending them again must end some time. */
 private const val MAX_IMAGE_LOSSES = 3
 
+/** Stands for the session key in the draft of a new chat. Only its pictures are kept there, and only while it is put together. */
+public const val NEW_CHAT: String = ""
+
 private const val COMPUTER = "computer"
 private const val OUTBOX = "outbox"
 private const val DRAFTS = "drafts"
@@ -192,7 +195,7 @@ public class Computer(
             update { it.copy(name = saved.name, access = saved.access, imageLimits = saved.imageLimits, sessions = saved.sessions) }
         }
         val outbox = store.readJson(OUTBOX)?.let(::decodeOutbox).orEmpty().filter { it.state != SendState.Delivered }
-        val drafts = store.readJson(DRAFTS)?.let(::decodeDrafts).orEmpty()
+        val drafts = store.readJson(DRAFTS)?.let(::decodeDrafts).orEmpty() - NEW_CHAT
         update { it.copy(outbox = outbox, drafts = drafts) }
         images.restore()
         dropUnusedImages()
@@ -402,9 +405,39 @@ public class Computer(
         }) { RemoteOperation.AnswerCard(it, card, answer) }
     }
 
-    /** The result is the key of the new session, listed and ready to be opened. */
-    public fun startSession(chat: RemoteOperation.SessionStart, onResult: (Answer<String>) -> Unit): Unit =
-        perform(null, { chat }) { result, data -> started(result, data, onResult) }
+    /** Takes the pictures of [NEW_CHAT] along. The result is the key of the new session, listed and ready to be opened. */
+    public fun startSession(chat: RemoteOperation.SessionStart, onResult: (Answer<String>) -> Unit) {
+        val pictures = state.value.drafts[NEW_CHAT]?.images.orEmpty()
+        startWith(pictures, chat.copy(images = pictures.map { it.id }), 0, onResult)
+    }
+
+    private fun startWith(pictures: List<LocalImage>, chat: RemoteOperation.SessionStart, losses: Int, onResult: (Answer<String>) -> Unit) {
+        if (!isOnline) return onResult(Answer.Failed(ActionResult.Offline))
+        uploadForStart(pictures) { failure ->
+            if (failure != null) return@uploadForStart onResult(Answer.Failed(failure))
+            perform(null, { chat }) { result, data ->
+                val isMissing = result == ActionResult.Refused(ErrorCode.ImageMissing)
+                if (isMissing && losses < MAX_IMAGE_LOSSES) return@perform startWith(pictures, chat, losses + 1, onResult)
+                if (result == ActionResult.Done && pictures.isNotEmpty()) deleteDraft(NEW_CHAT)
+                started(result, data, onResult)
+            }
+        }
+    }
+
+    /** [onEnd] gets why they did not all arrive, or null. Nothing was started then, so the user may simply try again. */
+    private fun uploadForStart(pictures: List<LocalImage>, onEnd: (ActionResult?) -> Unit) {
+        val image = pictures.firstOrNull() ?: return onEnd(null)
+        val data = images.read(image.id) ?: return onEnd(ActionResult.Refused(ErrorCode.ImageMissing))
+        val request = { operation: RemoteOperation, onReply: (Reply) -> Unit -> link.request(operation, onReply = onReply) }
+        val isCancelled = { state.value.drafts[NEW_CHAT]?.images.orEmpty().none { it.id == image.id } }
+        ImageUpload(image.id, data, request, isCancelled, {}) { end ->
+            when (end) {
+                UploadEnd.Done -> uploadForStart(pictures.drop(1), onEnd)
+                UploadEnd.Cancelled, UploadEnd.Interrupted -> onEnd(ActionResult.Offline)
+                is UploadEnd.Refused -> onEnd(ActionResult.Refused(end.code))
+            }
+        }.start()
+    }
 
     /** Goes on with another agent, in a new session that has the history. */
     public fun carrySession(key: String, agent: String, onResult: (Answer<String>) -> Unit): Unit =

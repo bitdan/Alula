@@ -86,6 +86,8 @@ pub struct StartOptions {
     pub agent: String,
     /// 能不能在新工作树里做（[`Start::worktree`]）。
     pub worktree: bool,
+    /// 第一条消息能不能带图片（[`crate::Call::Start`] 的 `images`）。
+    pub images: bool,
 }
 
 /// 要新建的对话，见 [`crate::Call::Start`]。
@@ -183,6 +185,7 @@ impl StartOptions {
             .list("agents", agents)
             .text("agent", &self.agent)
             .flag("worktree", self.worktree)
+            .flag("images", self.images)
             .done()
     }
 }

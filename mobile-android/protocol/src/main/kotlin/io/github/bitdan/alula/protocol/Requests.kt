@@ -80,6 +80,7 @@ public sealed interface RemoteOperation {
         val effort: String? = null,
         val mode: String? = null,
         val worktree: Boolean = false,
+        val images: List<String> = emptyList(),
     ) : RemoteOperation
 
     public data class SessionCarry(val session: String, val agent: String) : RemoteOperation
@@ -115,7 +116,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
             "session" to text(session),
             "text" to text(text),
             "when" to text(delivery.wire),
-            "images" to images.takeIf { it.isNotEmpty() }?.let { JsonArray(it.map(::JsonPrimitive)) },
+            "images" to idsOrLeftOut(images),
         )
         is RemoteOperation.TurnStop -> "turn.stop" to record("session" to text(session))
         is RemoteOperation.QueueNext -> "queue.next" to record("session" to text(session))
@@ -134,6 +135,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
             "effort" to text(effort),
             "mode" to text(mode),
             "worktree" to trueOrLeftOut(worktree),
+            "images" to idsOrLeftOut(images),
         )
         is RemoteOperation.SessionCarry -> "session.carry" to record("session" to text(session), "agent" to text(agent))
         is RemoteOperation.SessionSeen -> "session.seen" to record("session" to text(session))
@@ -157,5 +159,7 @@ private fun record(vararg fields: kotlin.Pair<String, JsonElement?>): JsonObject
 private fun text(value: String?): JsonElement? = value?.let(::JsonPrimitive)
 
 private fun number(value: Number?): JsonElement? = value?.let(::JsonPrimitive)
+
+private fun idsOrLeftOut(ids: List<String>): JsonElement? = if (ids.isEmpty()) null else JsonArray(ids.map(::JsonPrimitive))
 
 private fun trueOrLeftOut(value: Boolean): JsonElement? = if (value) JsonPrimitive(true) else null

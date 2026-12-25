@@ -12,6 +12,7 @@ use winc_i18n::t;
 use super::super::chat::Session;
 use super::new::{TaskInfo, TreeJob, branch_name};
 use super::setup::{Setup, SetupApprovals};
+use crate::chat::remote::Message;
 use crate::{AgentSettings, Waker};
 
 /// 为什么不能在这里建工作树。
@@ -131,17 +132,16 @@ impl PhoneTree {
         &self.repo
     }
 
-    /// 在后台为 `session` 建工作树，建好后在那里启动 Agent，发出设备 `sent` 发来的 `text`。
+    /// 在后台为 `session` 建工作树，建好后在那里启动 Agent，发出设备发来的 `first`。
     pub fn start(
         self,
         session: &mut Session,
-        text: &str,
-        sent: String,
+        first: Message,
         settings: &AgentSettings,
         waker: Option<Waker>,
     ) {
-        let job = self.begin(session, text, settings, waker.clone());
-        session.queue_first(text, sent);
+        let job = self.begin(session, &first.text, settings, waker.clone());
+        session.queue_first(first);
         job.spawn(settings, waker);
     }
 

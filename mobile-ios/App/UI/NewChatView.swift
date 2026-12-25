@@ -32,9 +32,12 @@ struct NewChatView: View {
     @State private var query = ""
     @State private var isFailed = false
     @State private var isStarting = false
+    @State private var isAdding = false
     @State private var notice: Notice?
 
     private var isOnline: Bool { computer.observed.status == .online }
+    private var images: [LocalImage] { computer.observed.drafts[newChatKey]?.images ?? [] }
+    private var trimmed: String { message.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var access: Access { computer.observed.access }
     private var agent: AgentOptions? { options?.agents.first { $0.id == chat?.agent } }
     private var model: Model? { agent?.options.models.first { $0.id == chat?.model } }
@@ -45,6 +48,7 @@ struct NewChatView: View {
             List {
                 Section {
                     TextField("new_chat_placeholder", text: $message, axis: .vertical).lineLimit(3...8).accessibilityLabel("message_label")
+                    pictures
                 } footer: {
                     if let hint { Text(text(hint)) }
                 }
@@ -62,7 +66,7 @@ struct NewChatView: View {
                 if let options, let chat { choices(page, options, chat) }
             }
         }
-        .interactiveDismissDisabled(!message.isEmpty)
+        .interactiveDismissDisabled(!message.isEmpty || !images.isEmpty || isAdding)
         .notice($notice)
         .task(id: isOnline && !isFailed) { await load() }
     }
@@ -75,7 +79,22 @@ struct NewChatView: View {
     }
 
     private var canStart: Bool {
-        chat?.project != nil && isOnline && !isStarting && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        chat?.project != nil && isOnline && !isStarting && !isAdding && !(trimmed.isEmpty && images.isEmpty)
+    }
+
+    @ViewBuilder private var pictures: some View {
+        if !images.isEmpty {
+            ImageStrip(images: images, onRemove: isStarting ? nil : { image in queue.post { [computer] in computer.removeImage(newChatKey, image.id) } })
+                // Otherwise a tap anywhere in the row removes a picture.
+                .buttonStyle(.borderless)
+        }
+        if isAdding { Text("adding_images").font(.footnote).foregroundStyle(Color.appMuted) }
+        if options?.canUseImages == true, let limits = computer.observed.imageLimits {
+            AddImages(
+                queue: queue, computer: computer, sessionKey: newChatKey, limits: limits, room: isStarting ? 0 : Int(limits.count) - images.count,
+                isAdding: $isAdding, notice: $notice
+            )
+        }
     }
 
     @ViewBuilder private func summary(_ options: StartOptions, _ chat: NewChat) -> some View {
@@ -167,7 +186,7 @@ struct NewChatView: View {
     }
 
     private func send() {
-        guard let chat, let operation = chat.start(message.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+        guard let chat, let operation = chat.start(trimmed.isEmpty ? text("look_at_images") : trimmed) else { return }
         isStarting = true
         Task {
             defer { isStarting = false }

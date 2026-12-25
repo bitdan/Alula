@@ -409,7 +409,7 @@ export class FakeComputer {
     }
     if (request.op === 'start.options' || request.op === 'session.start') {
       if (device.access === 'read') return refuse('forbidden');
-      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true });
+      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true, images: this.imageLimits !== undefined });
     }
     if (request.op === 'folder.list') {
       if (device.access === 'read') return refuse('forbidden');
@@ -445,13 +445,8 @@ export class FakeComputer {
       }
       case 'message.send':
       {
-        // An older computer does not know the field, and sends the words alone.
-        const ids = this.imageLimits && Array.isArray(args.images) ? args.images.map(String) : [];
-        const images = ids.flatMap((id) => device.images.get(id) ?? []);
-        if (images.length < ids.length || images.some(({ size, data }) => sizeOf(data) < size)) return refuse('image_missing');
-        ids.forEach((id) => device.images.delete(id));
-        if (ids.length > 0) this.received.push(images.map(({ data }) => data));
-        const text = ids.length > 0 ? `${String(args.text)}\n\n↳ ${ids.length} 张图片` : String(args.text);
+        const text = this.takeMessage(device, args);
+        if (text === undefined) return refuse('image_missing');
         return this.receiveMessage(session, request.id, text, args.when === 'now');
       }
       case 'turn.stop':
@@ -528,6 +523,17 @@ export class FakeComputer {
     }
   }
 
+  /** The words as the conversation shows them, or nothing when a picture is not there. */
+  private takeMessage(device: Device, args: Record<string, unknown>): string | undefined {
+    // An older computer does not know the field, and sends the words alone.
+    const ids = this.imageLimits && Array.isArray(args.images) ? args.images.map(String) : [];
+    const images = ids.flatMap((id) => device.images.get(id) ?? []);
+    if (images.length < ids.length || images.some(({ size, data }) => sizeOf(data) < size)) return undefined;
+    ids.forEach((id) => device.images.delete(id));
+    if (ids.length > 0) this.received.push(images.map(({ data }) => data));
+    return ids.length > 0 ? `${String(args.text)}\n\n↳ ${ids.length} 张图片` : String(args.text);
+  }
+
   private startSession(device: Device, sent: string, args: Record<string, unknown>): Outcome {
     const isKnown = Object.values(FOLDERS).some((folders) => folders.includes(String(args.project)));
     const project = isKnown ? projectAt(String(args.project)) : undefined;
@@ -536,6 +542,8 @@ export class FakeComputer {
     if (!mode || !AGENTS.some((agent) => agent.id === args.agent)) return refuse('bad_request');
     if (mode.full_auto && device.access !== 'full_auto') return refuse('forbidden');
     if (args.worktree === true && project.name === 'unused') return refuse('not_possible');
+    const text = this.takeMessage(device, args);
+    if (text === undefined) return refuse('image_missing');
     const effort = EFFORTS.find((candidate) => candidate.id === args.effort)?.name ?? '';
     const id = this.nextId('s');
     const record = `${String(args.agent)}:${id}`;
@@ -551,7 +559,6 @@ export class FakeComputer {
       model: String(args.model ?? 'Opus'),
       effort,
     });
-    const text = String(args.text);
     if (args.worktree === true) {
       const prepare = () => {
         this.setSession(session, { state: 'preparing', branch: 'agent/task', cards: [] });

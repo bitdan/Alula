@@ -407,7 +407,14 @@ impl<S: Shell> Host<'_, S> {
         let id = call.session().unwrap_or_default().to_owned();
         let (op, mode) = match call {
             Call::StartOptions => return Ok(self.phone_start_options()),
-            Call::Start { start, sent } => return self.phone_start(start, sent, device, full_auto),
+            Call::Start {
+                start,
+                sent,
+                images,
+            } => {
+                let first = images::message(&start.text, images, false, sent);
+                return self.phone_start(start, first, device, full_auto);
+            }
             Call::Carry { agent, .. } => return self.phone_carry(&id, &agent),
             Call::Options { .. } => {
                 let options = self.with_phone_session(&id, |s| s.phone_options())?;

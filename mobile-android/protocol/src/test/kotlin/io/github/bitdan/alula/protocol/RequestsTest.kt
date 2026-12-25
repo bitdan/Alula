@@ -33,6 +33,7 @@ class RequestsTest {
             RemoteOperation.SessionStart("F:\\project\\Winc", "claude", "给导出功能补测试", model = "opus", effort = "high", mode = "default"),
         "新建对话，都用平时的" to RemoteOperation.SessionStart("F:\\project\\Winc", "codex", "看看这个项目"),
         "在新工作树里新建" to RemoteOperation.SessionStart("F:\\project\\Winc", "claude", "修登录超时", worktree = true),
+        "新建时带图片" to RemoteOperation.SessionStart("F:\\project\\Winc", "claude", "照这张图改", images = listOf("img-1", "img-2")),
         "带着历史换到另一家" to RemoteOperation.SessionCarry("s7", "codex"),
         "看过了" to RemoteOperation.SessionSeen("s7"),
         "静音" to RemoteOperation.SessionMute("s7", true),

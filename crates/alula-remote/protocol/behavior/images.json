@@ -164,5 +164,65 @@
     {"request": "message.send", "args": {"text": "第二条"}, "data": {"as": "sent"}},
     {"no_requests": true},
     {"expect": {"upload": null}}
+  ]},
+  {"name": "新建对话带图片，传完再新建，建好就删掉", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "", "sizes": [10, 10], "ids": ["$a", "$b"], "result": "kept"},
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看这个", "result": "new"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "image.put", "args": {"image": "$b", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "session.start", "id": "$n", "args": {"text": "看这个", "images": ["$a", "$b"]}},
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "record": "codex:9", "title": "看这个", "agent": "codex", "folder": "Winc"}], "removed": []}},
+    {"answer": "$n", "data": {"session": "s2"}},
+    {"expect": {"results": {"new": "codex:9"}, "drafts": {}, "files": 4}},
+    {"no_requests": true}
+  ]},
+  {"name": "新建时传图片断线，什么都没建，图片还在，可以再点", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看这个", "result": "new"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}},
+    {"cut": true},
+    {"expect": {"results": {"new": "offline"}, "drafts": {"": {"images": [{"id": "$a"}]}}}},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "images": {"count": 2, "bytes": 2097152}}},
+    {"request": "session.open"},
+    {"no_requests": true},
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看这个", "result": "new"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "session.start", "args": {"images": ["$a"]}}
+  ]},
+  {"name": "新建时电脑丢了图片，重传几次后放弃", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看这个", "result": "new"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "session.start", "error": {"code": "image_missing", "message": ""}},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "session.start", "error": {"code": "image_missing", "message": ""}},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "session.start", "error": {"code": "image_missing", "message": ""}},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "data": {"have": 10}},
+    {"request": "session.start", "error": {"code": "image_missing", "message": ""}},
+    {"expect": {"results": {"new": "image_missing"}}},
+    {"no_requests": true}
+  ]},
+  {"name": "新建时电脑不收这张", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看这个", "result": "new"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "error": {"code": "bad_request", "message": ""}},
+    {"expect": {"results": {"new": "bad_request"}}},
+    {"no_requests": true}
+  ]},
+  {"name": "关掉新对话，图片删掉，不再新建", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看这个", "result": "new"},
+    {"request": "image.put", "args": {"image": "$a", "size": 10, "at": 0}, "id": "$p"},
+    {"app": "delete_draft", "session": ""},
+    {"expect": {"drafts": {}, "files": 4}},
+    {"answer": "$p", "data": {"have": 10}},
+    {"expect": {"results": {"new": "offline"}}},
+    {"no_requests": true}
+  ]},
+  {"name": "没建成的新对话，重新打开 App 就不要了", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "", "sizes": [10], "ids": ["$a"], "result": "kept"},
+    {"app": "restart"},
+    {"expect": {"drafts": {}}}
   ]}
 ]

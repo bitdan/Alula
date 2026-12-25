@@ -221,6 +221,7 @@ class DecodingTest {
                 ),
                 agent = "claude",
                 canUseWorktree = true,
+                canUseImages = true,
             ),
             ::decodeStartOptions,
         ),

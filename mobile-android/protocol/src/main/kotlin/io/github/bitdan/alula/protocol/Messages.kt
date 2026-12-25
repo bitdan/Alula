@@ -50,6 +50,8 @@ public data class StartOptions(
     val agent: String,
     /** False from an older computer, which would ignore the wish and start right in the project. */
     val canUseWorktree: Boolean,
+    /** False from an older computer, which would send the words alone. */
+    val canUseImages: Boolean = false,
 )
 
 public data class QueuedMessage(val text: String, val sent: String?, val cut: Long?)

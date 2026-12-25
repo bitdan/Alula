@@ -78,7 +78,8 @@ struct ShellView: View {
             if let key = state.lastSessions[selected.id], isKnown(key) { open(key) } else { column = .sidebar }
             queue.post { [paired] in paired.sessionOpened() }
         }
-        .sheet(item: $newChat) { request in
+        // Like the text, the pictures go with the sheet.
+        .sheet(item: $newChat, onDismiss: { queue.post { [selected] in selected.computer.deleteDraft(newChatKey) } }) { request in
             NewChatView(queue: queue, computer: selected.computer, start: request.start) { open($0) }
         }
         .sheet(isPresented: $isDiagnosing) {

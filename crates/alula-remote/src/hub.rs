@@ -128,6 +128,8 @@ pub enum Call {
         start: Start,
         /// 原样填进由第一条消息产生的条目的 `sent`。
         sent: String,
+        /// 随第一条消息发的图片，已经存成文件；答复失败时由服务删掉。
+        images: Vec<PathBuf>,
     },
     /// 带着历史换到另一家 Agent，另开一段。答复 [`Reply::Started`]。
     Carry {
@@ -171,7 +173,7 @@ impl Call {
     /// 随消息发的图片。
     fn images(&self) -> &[PathBuf] {
         match self {
-            Call::Send { images, .. } => images,
+            Call::Send { images, .. } | Call::Start { images, .. } => images,
             _ => &[],
         }
     }
@@ -1248,7 +1250,7 @@ impl Hub {
                 }
                 match self.command(&mut state, key, id, conn, access, op) {
                     Ok(Some((mut call, need, taken))) => {
-                        if let Call::Send { images, .. } = &mut call
+                        if let Call::Send { images, .. } | Call::Start { images, .. } = &mut call
                             && !taken.is_empty()
                         {
                             // 写文件要放开锁。编号已经记下，这时重发的会等结果。
@@ -1356,9 +1358,14 @@ impl Hub {
                 };
                 (call, Access::Operate)
             }
-            Op::Start(start) => {
-                let sent = id.to_owned();
-                (Call::Start { start, sent }, Access::Operate)
+            Op::Start { start, images } => {
+                wanted = images;
+                let call = Call::Start {
+                    start,
+                    sent: id.to_owned(),
+                    images: Vec::new(),
+                };
+                (call, Access::Operate)
             }
             Op::Carry { session, agent } => (Call::Carry { session, agent }, Access::Operate),
             Op::Mute { session, muted } => {
