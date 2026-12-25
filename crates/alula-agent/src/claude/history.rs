@@ -7,21 +7,50 @@ use std::path::Path;
 use winc_config::Json;
 
 use super::{Done, blocks, field, project_dir, requests, result_text, tool_done, user_text};
-use crate::chat::{Event, Past, ToolAction, ToolOutcome};
+use crate::chat::{Cut, Event, Past, ToolAction, ToolOutcome, TurnEnd};
 
-/// 会话 `id` 里已有的消息。
-pub(crate) fn past(cwd: &Path, id: &str) -> Vec<Past> {
+/// 会话 `id` 里已有的消息；有 `cut` 时只要它留下的。
+pub(crate) fn past(cwd: &Path, id: &str, cut: Option<&Cut>) -> Vec<Past> {
     let path = project_dir(cwd).map(|d| d.join(format!("{id}.jsonl")));
     let Some(file) = path.and_then(|p| std::fs::File::open(p).ok()) else {
         return Vec::new();
     };
-    read(BufReader::new(file).lines().map_while(Result::ok))
+    let mut past = read(BufReader::new(file).lines().map_while(Result::ok));
+    if let Some(Cut::After(message)) = cut {
+        keep_until(&mut past, message);
+    }
+    past
+}
+
+/// 去掉回答 `message` 那一轮以后的。
+fn keep_until(past: &mut Vec<Past>, message: &str) {
+    let end =
+        (past.iter()).position(|p| matches!(p, Past::Ended(e) if e.id.as_deref() == Some(message)));
+    if let Some(end) = end {
+        past.truncate(end + 1);
+    }
+}
+
+/// Agent 的一条消息的编号，最后是文字时才有：停在工具调用上的不能从那里接着说。
+pub(super) fn answer_id(message: &Json) -> Option<String> {
+    let last = blocks(message).last()?;
+    let id = field(message, "uuid");
+    (field(last, "type") == "text" && !id.is_empty()).then(|| id.to_owned())
+}
+
+/// 一轮结束了，知道时间或编号时记下来。
+fn close(end: &mut TurnEnd, out: &mut Vec<Past>) {
+    let end = std::mem::take(end);
+    if end != TurnEnd::default() {
+        out.push(Past::Ended(end));
+    }
 }
 
 fn read(lines: impl Iterator<Item = String>) -> Vec<Past> {
     let mut out = Vec::new();
     // 还没读到结果的工具：在 `out` 里的位置、名字、参数。
     let mut tools: HashMap<String, (usize, String, Json)> = HashMap::new();
+    let mut end = TurnEnd::default();
     for line in lines {
         let Some(message) = Json::parse(&line) else {
             continue;
@@ -46,10 +75,25 @@ fn read(lines: impl Iterator<Item = String>) -> Vec<Past> {
                     }
                 }
                 if let Some(text) = user_text(&message) {
+                    close(&mut end, &mut out);
                     out.push(Past::User(text));
                 }
             }
+            // 压缩以前的消息 Claude 不再读，不能从那里分叉。
+            "system" if field(&message, "subtype") == "compact_boundary" => {
+                end.id = None;
+                for past in &mut out {
+                    if let Past::Ended(end) = past {
+                        end.id = None;
+                    }
+                }
+            }
             "assistant" => {
+                end = TurnEnd {
+                    at: crate::acp::timestamp(field(&message, "timestamp")),
+                    took: None,
+                    id: answer_id(&message),
+                };
                 for block in blocks(&message) {
                     match field(block, "type") {
                         "text" if !field(block, "text").trim().is_empty() => {
@@ -83,6 +127,7 @@ fn read(lines: impl Iterator<Item = String>) -> Vec<Past> {
             _ => {}
         }
     }
+    close(&mut end, &mut out);
     out
 }
 
@@ -174,6 +219,55 @@ mod tests {
             let past = read([call, result.into()].into_iter());
             assert!(matches!(&past[..],[Past::Step{text,ok:true,..}] if text==&name));
         }
+    }
+
+    #[test]
+    fn each_turn_ends_with_its_time_and_the_answer_to_fork_after() {
+        let said = |id: &str, block: &str| {
+            format!(
+                r#"{{"type":"assistant","uuid":"{id}","timestamp":"2023-11-14T22:13:20.5Z","message":{{"content":[{block}]}}}}"#
+            )
+        };
+        let asked = |text: &str| {
+            format!(r#"{{"type":"user","message":{{"role":"user","content":"{text}"}}}}"#)
+        };
+        let text = r#"{"type":"text","text":"答"}"#;
+        let tool = r#"{"type":"tool_use","id":"t","name":"Read","input":{}}"#;
+        let ends = |past: &[Past]| -> Vec<(Option<u64>, Option<String>)> {
+            (past.iter())
+                .filter_map(|p| match p {
+                    Past::Ended(end) => Some((end.at, end.id.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut lines = vec![
+            asked("一"),
+            said("a", tool),
+            said("b", text),
+            asked("二"),
+            said("c", text),
+            asked("三"),
+            said("d", tool),
+        ];
+        let at = Some(1_700_000_000);
+        let mut past = read(lines.clone().into_iter());
+        let expected = [(at, Some("b".into())), (at, Some("c".into())), (at, None)];
+        assert_eq!(ends(&past), expected);
+        // 从第一轮分叉：后面的提问没有了。
+        keep_until(&mut past, "b");
+        assert!(matches!(past.last(), Some(Past::Ended(_))));
+        assert_eq!(ends(&past).len(), 1);
+        // 压缩以前的不能再从那里分叉，以后的可以。
+        lines.insert(
+            3,
+            r#"{"type":"system","subtype":"compact_boundary"}"#.into(),
+        );
+        let past = read(lines.into_iter());
+        assert_eq!(
+            ends(&past),
+            [(at, None), (at, Some("c".into())), (at, None)]
+        );
     }
 
     #[test]

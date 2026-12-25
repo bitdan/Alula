@@ -1,4 +1,5 @@
-//! 每轮回答末尾的一行：这一轮用了多久、用掉多少 token，和「复制」这一轮的回答。
+//! 每轮回答末尾的一行：「复制」这一轮的回答，「分叉」，这一轮用了多久、用掉多少 token，多久以前
+//! 答完的。续上的会话里 Agent 没留下时间的不写。
 //!
 //! 开始的时刻是发出问题（或 Agent 通知这一轮开始）的时候；这一轮结束时把用时记在这一轮最后
 //! 一段回答上，没有回答（只用了工具）时不记。
@@ -7,27 +8,54 @@ use std::time::Duration;
 
 use winc_i18n::t;
 
-use super::{EntryKind, Session};
+use alula_agent::chat::TurnEnd;
+
+use super::{Entry, EntryKind, Session};
 
 impl Session {
     /// 这一轮结束：把用时记在这一轮最后一段回答上。
     pub(super) fn record_took(&mut self) {
         let tokens = self.flow.tokens.take();
+        let id = self.flow.answer.take();
         let Some(started) = self.flow.started.take() else {
             return;
         };
         let since = (self.entries.iter())
             .rposition(|e| e.kind == EntryKind::User)
             .map_or(0, |i| i + 1);
-        let last = (self.entries[since..].iter())
-            .rposition(|e| e.kind == EntryKind::Agent && !e.text.trim().is_empty());
-        if let Some(i) = last {
-            self.next_revision += 1;
-            let entry = &mut self.entries[since + i];
-            entry.took = Some(started.elapsed());
+        let end = TurnEnd {
+            at: Some(super::saved::now()),
+            took: Some(started.elapsed()),
+            id,
+        };
+        if let Some(entry) = self.end_turn(since, end) {
             entry.tokens = tokens;
-            // 手机上的副本靠它知道这一段变了。
-            entry.revision = self.next_revision;
+        }
+    }
+
+    /// 续上的会话里，从第 `open` 段开始的一轮结束了；返回下一轮从第几段开始。
+    pub(super) fn close_past_turn(&mut self, open: usize, end: TurnEnd) -> usize {
+        self.end_turn(open, end);
+        self.entries.len()
+    }
+
+    /// 把 `end` 记在第 `since` 段以后的最后一段回答上，返回那一段。
+    fn end_turn(&mut self, since: usize, end: TurnEnd) -> Option<&mut Entry> {
+        let last = (self.entries.get(since..)?.iter())
+            .rposition(|e| e.kind == EntryKind::Agent && !e.text.trim().is_empty())?;
+        self.next_revision += 1;
+        let entry = &mut self.entries[since + last];
+        entry.took = end.took;
+        entry.end = Some(Box::new(end));
+        // 手机上的副本靠它知道这一段变了。
+        entry.revision = self.next_revision;
+        Some(entry)
+    }
+
+    /// 压缩过了：以前的回答 Claude 不再读，不能再从那里分叉。
+    pub(super) fn forget_answer_ids(&mut self) {
+        for end in self.entries.iter_mut().filter_map(|e| e.end.as_mut()) {
+            end.id = None;
         }
     }
 

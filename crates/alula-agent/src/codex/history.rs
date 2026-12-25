@@ -7,7 +7,8 @@
 use winc_config::Json;
 
 use super::{activity, file_changes};
-use crate::chat::{Event, Handled, Past};
+use crate::chat::{Event, Handled, Past, TurnEnd};
+use std::time::Duration;
 
 fn field<'a>(json: &'a Json, key: &str) -> &'a str {
     json.get(key).and_then(Json::as_str).unwrap_or_default()
@@ -94,6 +95,17 @@ pub(super) fn past(turns: &[Json]) -> Vec<Past> {
                 }
             }
         }
+        // 审查的内层还没完，外层结束时再算。
+        let number = |key| turn.get(key).and_then(Json::as_number);
+        let at = number("completedAt").map(|secs| secs as u64);
+        if let Some(at) = at.filter(|_| !inner) {
+            let took = number("durationMs").map(|ms| Duration::from_millis(ms as u64));
+            out.push(Past::Ended(TurnEnd {
+                at: Some(at),
+                took,
+                id: None,
+            }));
+        }
     }
     out
 }
@@ -102,6 +114,33 @@ pub(super) fn past(turns: &[Json]) -> Vec<Past> {
 mod tests {
     use super::*;
     use crate::chat::{ToolAction, ToolOutcome};
+
+    #[test]
+    fn a_finished_turn_says_when_it_ended() {
+        let turns = Json::parse(
+            r#"[{"id":"01","status":"completed","completedAt":1700000000,"durationMs":2500,"items":[
+                {"type":"userMessage","content":[{"type":"text","text":"问"}]},
+                {"type":"agentMessage","text":"答"}]},
+            {"id":"02","status":"inProgress","completedAt":null,"items":[
+                {"type":"userMessage","content":[{"type":"text","text":"又问"}]}]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            past(turns.as_array().unwrap()),
+            [
+                Past::Turn("01".into()),
+                Past::User("问".into()),
+                Past::Assistant("答".into()),
+                Past::Ended(TurnEnd {
+                    at: Some(1_700_000_000),
+                    took: Some(Duration::from_millis(2500)),
+                    id: None,
+                }),
+                Past::Turn("02".into()),
+                Past::User("又问".into()),
+            ]
+        );
+    }
 
     #[test]
     fn a_review_keeps_its_commands_and_hides_the_prompt_codex_wrote() {

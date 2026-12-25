@@ -22,6 +22,17 @@ impl App {
         }
     }
 
+    /// 画出了「几分钟前」，`secs` 是已经过去的秒数：到下一次变化时重画。一天以上的不用等。
+    pub(crate) fn watch_ago(&mut self, secs: u64) {
+        let step = match secs {
+            0..3600 => 60,
+            3600..86_400 => 3600,
+            _ => return,
+        };
+        let at = Instant::now() + std::time::Duration::from_secs(step - secs % step);
+        self.agent.elapsed_at = Some(self.agent.elapsed_at.map_or(at, |old| old.min(at)));
+    }
+
     /// 画出了「正在回答」的动画：不久后重画。节拍比屏幕刷新慢得多，长时间回答也不费电。
     pub(crate) fn watch_working(&mut self) {
         let at = Instant::now() + std::time::Duration::from_millis(120);

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::chat::{Backend, Chat, Event, Input, Past, Settings};
+use crate::chat::{Backend, Chat, Cut, Event, Input, Past, Settings};
 use crate::sessions::{Change, change};
 
 /// 等到 `pick` 拿到要的事件。
@@ -105,7 +105,16 @@ fn the_real_codex_renames_archives_forks_and_reverts() {
     assert!(change(backend, &id, &Change::Rename("x".into()), None).is_err());
 
     // 归档了的也能分叉，只带第二个问题之前的，原会话还是归档的。
-    let fork = Chat::fork(backend, dir, &set, &id, Some(&turns[1]), None, || {}).unwrap();
+    let fork = Chat::fork(
+        backend,
+        dir,
+        &set,
+        &id,
+        Some(&Cut::Before(turns[1].clone())),
+        None,
+        || {},
+    )
+    .unwrap();
     assert_eq!(
         questions(&fork),
         [(Some(turns[0].clone()), "一".to_owned())]
@@ -113,7 +122,16 @@ fn the_real_codex_renames_archives_forks_and_reverts() {
     std::thread::sleep(Duration::from_secs(1));
     drop(fork);
     // 从第一个问题处分叉：空的，照样打得开，读历史不报错。
-    let empty = Chat::fork(backend, dir, &set, &id, Some(&turns[0]), None, || {}).unwrap();
+    let empty = Chat::fork(
+        backend,
+        dir,
+        &set,
+        &id,
+        Some(&Cut::Before(turns[0].clone())),
+        None,
+        || {},
+    )
+    .unwrap();
     opened(&empty);
     std::thread::sleep(Duration::from_secs(1));
     while let Some(event) = empty.try_recv() {

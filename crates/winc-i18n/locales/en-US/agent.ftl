@@ -100,6 +100,7 @@ agent-chat-tip-stop = Stop answering
 agent-chat-tip-detach = Remove attachment
 agent-chat-tip-dismiss-live = Stop attaching this editor selection
 agent-chat-tip-copy-answer = Copy this answer (Markdown)
+agent-chat-tip-fork-answer = Fork from here: the new session keeps everything up to this answer, and this one stays as it is
 agent-chat-tip-bottom = Jump to the latest
 agent-chat-no-matching-sessions = No matching sessions
 agent-sessions-search = Search sessions…

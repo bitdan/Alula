@@ -12,7 +12,8 @@ mod updates;
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::chat::{Decision, Event, Handled, Input, Protocol, Settings};
+use crate::chat::{Cut, Decision, Event, Handled, Input, Protocol, Settings};
+pub(crate) use history::timestamp;
 pub use options::{Choice, FULL_AUTO, SessionOptions};
 use winc_config::Json;
 
@@ -355,7 +356,7 @@ impl Protocol for Session {
         self.opening(cwd, None)
     }
 
-    fn fork(&mut self, cwd: &Path, source: &str, _before: Option<&str>) -> Vec<String> {
+    fn fork(&mut self, cwd: &Path, source: &str, _cut: Option<&Cut>) -> Vec<String> {
         self.fork = Some(source.to_owned());
         self.opening(cwd, None)
     }

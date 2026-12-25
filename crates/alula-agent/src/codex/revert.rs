@@ -112,14 +112,15 @@ mod tests {
 
     #[test]
     fn a_fork_can_stop_before_a_turn() {
-        for (before, expected) in [
+        use crate::chat::Cut;
+        for (cut, expected) in [
             (None, r#"{"threadId":"t","cwd":"w","excludeTurns":true}"#),
             (
-                Some("a"),
+                Some(Cut::Before("a".into())),
                 r#"{"threadId":"t","cwd":"w","beforeTurnId":"a","excludeTurns":true}"#,
             ),
         ] {
-            let sent = Session::default().fork(Path::new("w"), "t", before);
+            let sent = Session::default().fork(Path::new("w"), "t", cut.as_ref());
             let request = Json::parse(&sent[2]).unwrap();
             assert_eq!(
                 request.get("method").and_then(Json::as_str),

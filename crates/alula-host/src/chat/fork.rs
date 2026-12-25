@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use alula_agent::chat::{Backend, FULL_AUTO, Settings};
 use winc_i18n::t;
 
-use super::rewind::Before;
+use super::rewind::Start;
 use super::{Record, Restore, Session};
 use crate::tasks::{TaskInfo, TaskRow, TaskState};
 
@@ -29,8 +29,8 @@ pub struct Source {
     pub task: Option<TaskInfo>,
     /// 不是分叉，是换到另一个 Agent，见 `pass`。
     pub pass: Option<super::pass::Order>,
-    /// 从这条提问处分叉，只带走它之前的历史。
-    before: Option<Before>,
+    /// 从中间分叉，见 `rewind`。
+    start: Option<Start>,
 }
 
 impl Session {
@@ -103,9 +103,11 @@ impl Session {
         next.links.announced = (super::saved::Saved::load().sessions.iter())
             .any(|r| r.backend == source.backend && r.session == source.id && r.announced);
         next.flow.fork_source = Some(source.id);
-        if let Some(before) = source.before {
-            next.flow.fork_before = Some(before.turn);
-            next.put_back(&before.question);
+        if let Some(start) = source.start {
+            next.flow.fork_cut = start.cut;
+            if let Some(question) = &start.question {
+                next.put_back(question);
+            }
         }
         if next.backend != source.backend {
             next.backend = source.backend;
@@ -145,7 +147,7 @@ impl TaskRow {
     /// 从它分叉；正忙着的不能分叉。`own_mode`、`raised_by` 见 [`Source`]。
     pub fn fork_source(
         &self,
-        before: Option<Before>,
+        start: Option<Start>,
         own_mode: bool,
         raised_by: Option<String>,
     ) -> Option<Source> {
@@ -172,7 +174,7 @@ impl TaskRow {
             own_mode,
             raised_by,
             task,
-            before,
+            start,
         })
     }
 }
@@ -196,7 +198,7 @@ pub fn record_source(r: &Record) -> Source {
         own_mode: r.own_mode,
         raised_by: r.raised_by.clone(),
         task: r.task.clone(),
-        before: None,
+        start: None,
     }
 }
 

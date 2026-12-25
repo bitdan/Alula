@@ -101,12 +101,17 @@ fn a_button_goes_back_to_the_latest_message() {
 #[test]
 fn the_working_line_keeps_redrawing_only_while_busy() {
     let mut app = talk(false, 480.0);
+    // 答完以后只为「几分钟前」重画，一分钟才一次。
+    let soon = |app: &App| {
+        let second = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        app.agent.elapsed_at.is_some_and(|at| at < second)
+    };
     shoot_if_asked(&mut app, "look-idle");
-    assert!(app.agent.elapsed_at.is_none());
+    assert!(!soon(&app));
     app.agent.chat.push(EntryKind::User, "再跑一遍");
     app.agent.chat.flow.begin_turn();
     shoot_if_asked(&mut app, "look-busy");
-    assert!(app.agent.elapsed_at.is_some());
+    assert!(soon(&app));
 }
 
 #[test]

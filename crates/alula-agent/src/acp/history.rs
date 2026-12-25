@@ -140,7 +140,7 @@ impl Session {
 }
 
 // RFC 3339 转 Unix 秒，忽略小数秒。
-fn timestamp(value: &str) -> Option<u64> {
+pub(crate) fn timestamp(value: &str) -> Option<u64> {
     let number = |i, j| value.get(i..j)?.parse::<i64>().ok();
     let y = number(0, 4)?;
     let m = number(5, 7)?;

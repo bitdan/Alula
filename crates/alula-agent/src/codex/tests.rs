@@ -1041,7 +1041,11 @@ fn an_archived_session_opens_with_its_whole_history() {
     for fork in [false, true] {
         let mut s = Session::default();
         let sent = if fork {
-            s.fork(Path::new("F:/w"), "old", Some("t9"))
+            s.fork(
+                Path::new("F:/w"),
+                "old",
+                Some(&crate::chat::Cut::Before("t9".into())),
+            )
         } else {
             s.opening(Path::new("F:/w"), Some("old"))
         };

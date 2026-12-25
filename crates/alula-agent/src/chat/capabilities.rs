@@ -32,6 +32,8 @@ pub enum Capability {
     SyncSession,
     /// 能从某条提问处分叉，只带走它之前的历史。
     ForkAtQuestion,
+    /// 能从某条回答处分叉，带走它和它之前的历史。没有这一项的，靠下一条提问的编号。
+    ForkAtAnswer,
     /// 能回退到某条提问之前；还要看会话（[`super::Event::CanRevert`]）。
     Revert,
     /// 有正式的办法永久删除一段会话，见 [`crate::sessions::delete`]。
@@ -43,7 +45,7 @@ impl Backend {
     pub fn supports(self, capability: Capability) -> bool {
         use Capability::*;
         match capability {
-            HostTools => self == Self::Claude,
+            HostTools | ForkAtAnswer => self == Self::Claude,
             Steer | Review => true,
             WaitForReady | TurnRequests => matches!(self, Self::Codex | Self::Antigravity),
             // Claude 的 `claude rm` 保留对话，agy 的 ACP 没有删除，两家都只能从列表里移除。

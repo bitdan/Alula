@@ -44,8 +44,8 @@ pub struct Flow {
     pub opening: bool,
     /// 分叉来源不是本会话的编号，重启时只在尚未拿到新编号前使用。
     pub(crate) fork_source: Option<String>,
-    /// 分叉时只要这一轮之前的历史，见 `rewind`；和 `fork_source` 一起用。
-    pub fork_before: Option<String>,
+    /// 分叉时只带走一部分历史，见 `rewind`；和 `fork_source` 一起用。
+    pub fork_cut: Option<alula_agent::chat::Cut>,
     /// 刚发出的提问是第几段，等着它那一轮的编号。
     pub(super) asking: Option<usize>,
     /// 要续上的会话编号。
@@ -60,6 +60,8 @@ pub struct Flow {
     pub(super) started: Option<std::time::Instant>,
     /// 这一轮用掉的 token（Agent 在结束前报来），见 `footer`。
     pub(super) tokens: Option<alula_agent::chat::TurnUsage>,
+    /// 这一轮最后一条回答的编号（Agent 在结束前报来），见 `footer`。
+    pub(super) answer: Option<String>,
     /// 用完了、等着重置的额度，见 `resume`。
     pub(super) limit: Option<alula_agent::chat::RateLimit>,
     /// 勾了「重置后自动继续」：到点的 Unix 秒。

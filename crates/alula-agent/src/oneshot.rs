@@ -357,6 +357,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 真的问两句，从第一句的回答处分叉：新会话只有第一句，也只记得第一句。
+    /// `cargo test -p alula-agent fork_after_live -- --ignored --nocapture`，会用少量额度并留下会话记录。
+    #[test]
+    #[ignore = "需要本机装好并登录的 Claude"]
+    fn fork_after_live() {
+        use crate::chat::{Cut, Past};
+        /// 问一句，返回会话编号、已有的提问、回答的编号和回答。
+        fn talk(chat: &Chat, question: &str) -> (String, Vec<String>, String, String) {
+            let (mut id, mut asked) = (String::new(), Vec::new());
+            let (mut answer, mut text) = (String::new(), String::new());
+            chat.ask(vec![Input::Text(question.into())]);
+            let deadline = Instant::now() + Duration::from_secs(60);
+            loop {
+                assert!(Instant::now() < deadline, "timed out");
+                match chat.try_recv() {
+                    Some(Event::Session(session)) => id = session,
+                    Some(Event::History(past)) => {
+                        asked = (past.into_iter())
+                            .filter_map(|p| match p {
+                                Past::User(text) => Some(text),
+                                _ => None,
+                            })
+                            .collect();
+                    }
+                    Some(Event::AnswerId(id)) => answer = id,
+                    Some(Event::Text(t)) => text.push_str(&t),
+                    Some(Event::TurnDone { error, .. }) => {
+                        assert!(error.is_none(), "{error:?}");
+                        return (id, asked, answer, text);
+                    }
+                    Some(Event::Exited(e)) => panic!("exited {e:?}"),
+                    Some(_) => {}
+                    None => std::thread::sleep(POLL),
+                }
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("alula-fork-after-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let set = Settings {
+            model: Some("haiku".into()),
+            ..Settings::default()
+        };
+        let first = "The first code word is marmalade. Reply with only: ok";
+        let chat = Chat::start(Backend::Claude, &dir, &set, None, None, || {}).unwrap();
+        let (source, _, answer, _) = talk(&chat, first);
+        talk(&chat, "The second code word is walnut. Reply with only: ok");
+        drop(chat);
+        let cut = Cut::After(answer);
+        let fork = Chat::fork(
+            Backend::Claude,
+            &dir,
+            &set,
+            &source,
+            Some(&cut),
+            None,
+            || {},
+        )
+        .unwrap();
+        let (id, asked, _, text) = talk(&fork, "List every code word so far, only the words.");
+        println!("{source} -> {id}: {asked:?} {text:?}");
+        assert_ne!(id, source);
+        assert_eq!(asked, [first]);
+        let text = text.to_lowercase();
+        assert!(text.contains("marmalade") && !text.contains("walnut"));
+        drop(fork);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// 真的问一句、分叉、在分叉里再问一句：分叉有自己的编号、记得前面的内容，原会话还能按原编号续上。
     /// `cargo test -p alula-agent fork_live -- --ignored --nocapture`，会用少量额度并留下会话记录。
     #[test]
