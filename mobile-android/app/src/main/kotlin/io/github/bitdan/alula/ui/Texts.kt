@@ -6,17 +6,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
+import io.github.bitdan.alula.connection.ProbeOutcome
+import io.github.bitdan.alula.connection.ProbeResult
 import io.github.bitdan.alula.protocol.CardContent
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.PairingLinkError
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.Tokens
 import io.github.bitdan.alula.sync.ActionResult
+import io.github.bitdan.alula.sync.AddressProblem
+import io.github.bitdan.alula.sync.AddressSource
 import io.github.bitdan.alula.sync.Ago
+import io.github.bitdan.alula.sync.KnownAddress
 import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.OutgoingMessage
 import io.github.bitdan.alula.sync.SendFailure
 import io.github.bitdan.alula.sync.SendState
+import io.github.bitdan.alula.sync.Verdict
 import io.github.bitdan.alula.sync.formatCount
 import io.github.bitdan.alula.sync.timeAgo
 import java.text.DateFormat
@@ -102,6 +108,59 @@ fun titleOf(card: CardContent): Int = when (card) {
     is CardContent.Plan -> R.string.plan
     is CardContent.Questions -> R.string.card_question
     is CardContent.Computer -> R.string.card_computer
+}
+
+/** Which way an address leads, and what is special about it. */
+@Composable
+fun describe(known: KnownAddress, isInUse: Boolean): String {
+    val kind = if (known.isTailscale) "Tailscale" else stringResource(R.string.address_lan)
+    val origin = if (known.source == AddressSource.User) stringResource(R.string.address_by_hand, kind) else kind
+    return if (isInUse) stringResource(R.string.address_in_use, origin) else origin
+}
+
+@StringRes
+fun describe(verdict: Verdict, status: LinkStatus): Int = when (verdict) {
+    Verdict.Checking -> R.string.verdict_checking
+    Verdict.Connected -> R.string.verdict_connected
+    Verdict.Works -> R.string.verdict_works
+    Verdict.TurnedDown -> describe(status)
+    Verdict.NoNetwork -> R.string.verdict_no_network
+    Verdict.Refused -> R.string.verdict_refused
+    Verdict.Dropped -> R.string.verdict_dropped
+    Verdict.Stranger -> R.string.verdict_stranger
+    Verdict.Silent -> R.string.verdict_silent
+}
+
+@Composable
+fun describe(result: ProbeResult): String = when (result.outcome) {
+    ProbeOutcome.Works -> stringResource(R.string.probe_works, result.took)
+    ProbeOutcome.Silent -> stringResource(R.string.probe_silent)
+    ProbeOutcome.Refused -> stringResource(R.string.probe_refused)
+    ProbeOutcome.Dropped -> stringResource(R.string.probe_dropped)
+    ProbeOutcome.Stranger -> stringResource(R.string.probe_stranger)
+    ProbeOutcome.NoNetwork -> stringResource(R.string.probe_no_network)
+}
+
+/** What to do next. Null when there is nothing to do about this address. */
+@Composable
+fun adviceFor(outcome: ProbeOutcome, known: KnownAddress, isLast: Boolean): String? {
+    val port = known.address.substringAfterLast(':')
+    return when (outcome) {
+        ProbeOutcome.Works, ProbeOutcome.NoNetwork -> null
+        ProbeOutcome.Silent -> {
+            val range = if (known.address.startsWith("[")) "fd7a:115c:a1e0::/48" else "100.64.0.0/10"
+            if (known.isTailscale) stringResource(R.string.advice_silent_tailscale, range) else stringResource(R.string.advice_silent_lan)
+        }
+        ProbeOutcome.Refused -> stringResource(R.string.advice_refused, port)
+        ProbeOutcome.Dropped -> if (known.isTailscale) stringResource(R.string.advice_dropped_tailscale, port) else stringResource(R.string.advice_dropped_lan)
+        ProbeOutcome.Stranger -> stringResource(if (isLast) R.string.advice_stranger_last else R.string.advice_stranger)
+    }
+}
+
+@StringRes
+fun describe(problem: AddressProblem): Int = when (problem) {
+    AddressProblem.Invalid -> R.string.address_invalid
+    AddressProblem.TooMany -> R.string.address_too_many
 }
 
 /** What a session is doing, or when it last did something. */

@@ -66,7 +66,7 @@ public final class Channel {
 
 /// One address, from opening the socket until it proved to be the computer.
 @LogicActor
-private final class Attempt: SocketEvents {
+final class Attempt: SocketEvents, Cancellable {
     private let address: String
     private let computerKey: [UInt8]
     private let device: KeyPair
@@ -75,6 +75,9 @@ private final class Attempt: SocketEvents {
     private var handshake: Handshake?
     private var channel: Channel?
     private var isOver = false
+    private var started: Int64 = 0
+    /// Set before `onDone` is called without a channel.
+    private(set) var failure = ProbeOutcome.silent
     private var timeout: (any Cancellable)?
     private var socket: (any Socket)?
 
@@ -92,8 +95,12 @@ private final class Attempt: SocketEvents {
         self.onDone = onDone
     }
 
+    /// Milliseconds since the start.
+    var took: Int64 { tools.uptime() - started }
+
     func start() {
-        timeout = tools.after(handshakeTimeout) { self.fail() }
+        started = tools.uptime()
+        timeout = tools.after(handshakeTimeout) { self.fail(.silent) }
         socket = tools.openSocket("ws://\(address)/v1", self)
     }
 
@@ -101,18 +108,18 @@ private final class Attempt: SocketEvents {
         if isOver || handshake != nil { return }
         do {
             let ephemeral = try KeyPair(privateKey: tools.randomBytes(32))
-            let started = try Handshake(local: device, ephemeral: ephemeral, remotePublicKey: computerKey)
-            handshake = started
-            socket?.send(started.message)
+            let first = try Handshake(local: device, ephemeral: ephemeral, remotePublicKey: computerKey)
+            handshake = first
+            socket?.send(first.message)
         } catch {
-            fail()
+            fail(.stranger)
         }
     }
 
     func received(_ data: [UInt8]?) {
         if let channel { return channel.receive(data) }
         if isOver { return }
-        guard let data, let handshake, let socket, let transport = try? handshake.finish(data) else { return fail() }
+        guard let data, let handshake, let socket, let transport = try? handshake.finish(data) else { return fail(.stranger) }
         isOver = true
         timeout?.cancel()
         let opened = Channel(address: address, socket: socket, transport: transport)
@@ -120,8 +127,8 @@ private final class Attempt: SocketEvents {
         onDone(self, opened)
     }
 
-    func closed() {
-        if let channel { channel.close() } else { fail() }
+    func closed(_ reason: CloseReason) {
+        if let channel { channel.close() } else { fail(judge(reason, hasOpened: handshake != nil, took: took)) }
     }
 
     /// Without telling anyone.
@@ -132,8 +139,9 @@ private final class Attempt: SocketEvents {
         socket?.close()
     }
 
-    private func fail() {
+    private func fail(_ why: ProbeOutcome) {
         if isOver { return }
+        failure = why
         cancel()
         onDone(self, nil)
     }

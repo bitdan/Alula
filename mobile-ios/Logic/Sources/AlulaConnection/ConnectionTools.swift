@@ -13,8 +13,20 @@ public protocol SocketEvents: AnyObject, Sendable {
     func opened()
     /// Nil stands for a text message, which the protocol does not have.
     func received(_ data: [UInt8]?)
-    /// Also when it never opened.
-    func closed()
+    /// Also when it never opened, which is when `reason` says something.
+    func closed(_ reason: CloseReason)
+}
+
+/// How far a socket came that never opened.
+public enum CloseReason: Sendable {
+    /// The other side said that nothing listens on this port.
+    case refused
+    /// There was no connection: no answer in time, or no way there.
+    case unreached
+    /// Something answered, but not as a WebSocket.
+    case noWebSocket
+    /// There was a connection, and it ended without an answer. Also for a socket that did open.
+    case ended
 }
 
 @LogicActor

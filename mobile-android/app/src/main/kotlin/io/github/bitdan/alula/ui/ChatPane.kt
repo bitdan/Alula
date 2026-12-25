@@ -53,6 +53,7 @@ fun ChatPane(
     /** Goes to another session. */
     onOpen: (String) -> Unit,
     onNewChat: (NewChatStart) -> Unit,
+    onDiagnose: () -> Unit,
 ) {
     val logic = LocalLogic.current
     val local by computer.state.watch { it.find(sessionKey) }
@@ -72,7 +73,7 @@ fun ChatPane(
     var isChoosing by remember { mutableStateOf(false) }
     Column {
         Header(local, onShowList) { isChoosing = true }
-        StatusBanner(computer)
+        StatusBanner(computer, onDiagnose)
         Box(Modifier.weight(1f)) { ConversationView(computer, sessionKey, local, isOnline, canQuote = access != Access.Read && local?.isGone == false) }
         val live = local?.takeUnless { it.isGone }
         when {

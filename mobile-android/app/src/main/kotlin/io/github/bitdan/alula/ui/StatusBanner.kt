@@ -1,7 +1,9 @@
 package io.github.bitdan.alula.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,21 +26,29 @@ import io.github.bitdan.alula.sync.Computer
 
 /** Says why the computer is not connected. Nothing at all while it is. */
 @Composable
-fun StatusBanner(computer: Computer) {
+fun StatusBanner(computer: Computer, onDiagnose: () -> Unit) {
     val logic = LocalLogic.current
     val status by computer.state.watch { it.status }
     if (status == LinkStatus.Online) return
     val canRetry = status != LinkStatus.Connecting && status != LinkStatus.Reconnecting && status != LinkStatus.Revoked
+    // Where the way to the computer may be the problem. The others already say what is wrong.
+    val canDiagnose = canRetry && status != LinkStatus.Replaced && status != LinkStatus.UpdateApp && status != LinkStatus.UpdateComputer
     Column(Modifier.fillMaxWidth().background(palette.card).semantics { liveRegion = LiveRegionMode.Polite }) {
-        Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The buttons go below what is too long to stand next to them.
+        FlowRow(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 14.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(describe(status)),
-                Modifier.weight(1f).padding(vertical = 6.dp),
+                Modifier.padding(top = 6.dp, bottom = 6.dp, end = 14.dp),
                 color = if (canRetry) palette.text else palette.muted,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
             )
-            if (canRetry) PlainButton(stringResource(R.string.retry)) { logic.post(computer::retryNow) }
+            if (canRetry) {
+                Row(Modifier.weight(1f), Arrangement.End) {
+                    if (canDiagnose) PlainButton(stringResource(R.string.diagnose), onClick = onDiagnose)
+                    PlainButton(stringResource(R.string.retry)) { logic.post(computer::retryNow) }
+                }
+            }
         }
         HorizontalDivider(color = palette.border)
     }

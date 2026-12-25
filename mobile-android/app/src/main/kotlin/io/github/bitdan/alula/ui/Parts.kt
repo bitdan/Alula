@@ -3,9 +3,15 @@ package io.github.bitdan.alula.ui
 import android.content.ClipData
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -36,7 +42,9 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -150,3 +158,15 @@ fun PlainField(
         },
     )
 }
+
+/** A text box on its own, in a frame. */
+@Composable
+fun Field(state: TextFieldState, label: Int, placeholder: String = "", options: KeyboardOptions = KeyboardOptions.Default) {
+    val shape = RoundedCornerShape(10.dp)
+    val frame = Modifier.fillMaxWidth().background(palette.card, shape).border(1.dp, palette.border, shape).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 12.dp)
+    PlainField(state, stringResource(label), frame, placeholder, options = options)
+}
+
+@Composable
+fun ErrorText(text: Int) =
+    Text(stringResource(text), Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = palette.danger, fontSize = 15.sp, lineHeight = 22.sp)

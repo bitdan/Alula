@@ -24,6 +24,12 @@ enum HostState: String {
     case silent
     /// Something else at this address, with another key.
     case stranger
+    /// Something else that knows no WebSocket.
+    case web
+    /// Takes the connection and ends it at once, like a proxy app whose way is barred.
+    case dropping
+    /// The same after some seconds, like a proxy app that got no answer.
+    case givingUp = "giving_up"
 }
 
 @LogicActor
@@ -101,6 +107,7 @@ final class Connection: Socket {
     private let app: AppTools
     private let events: any SocketEvents
     private var isOpen = true
+    private var end = CloseReason.ended
     private var transport: Transport?
     private let joiner = MessageJoiner()
 
@@ -115,7 +122,14 @@ final class Connection: Socket {
 
     func open() {
         world.soon { [self] in
-            if host == .refusing { cut() } else if isOpen && host != .silent { app.whenRunning { self.events.opened() } }
+            switch host {
+            case .refusing: cut(.refused)
+            case .web: cut(.noWebSocket)
+            case .dropping: cut()
+            case .givingUp: _ = world.later(5000) { self.cut() }
+            case .silent: break
+            case .answering, .stranger: if isOpen { app.whenRunning { self.events.opened() } }
+            }
         }
     }
 
@@ -149,15 +163,18 @@ final class Connection: Socket {
     }
 
     /// What was sent before still arrives.
-    func cut() {
-        world.soon { self.close() }
+    func cut(_ reason: CloseReason = .ended) {
+        world.soon {
+            if self.isOpen { self.end = reason }
+            self.close()
+        }
     }
 
     func close() {
         if !isOpen { return }
         isOpen = false
         world.remove(self)
-        world.soon { self.app.whenRunning { self.events.closed() } }
+        world.soon { self.app.whenRunning { self.events.closed(self.end) } }
     }
 }
 

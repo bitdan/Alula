@@ -84,6 +84,39 @@ func title(of card: CardContent) -> String {
     }
 }
 
+/// Which way an address leads, and what is special about it.
+func describe(_ known: KnownAddress, isInUse: Bool) -> String {
+    let kind = known.isTailscale ? "Tailscale" : text("address_lan")
+    let origin = known.source == .user ? text("address_by_hand", kind) : kind
+    return isInUse ? text("address_in_use", origin) : origin
+}
+
+func describe(_ verdict: Verdict, _ status: LinkStatus) -> String {
+    verdict == .turnedDown ? describe(status) : text("verdict_\(verdict.rawValue)")
+}
+
+func describe(_ result: ProbeResult) -> String {
+    result.outcome == .works ? text("probe_works", result.took) : text("probe_\(result.outcome.rawValue)")
+}
+
+/// What to do next. Nil when there is nothing to do about this address.
+func advice(for outcome: ProbeOutcome, _ known: KnownAddress, isLast: Bool) -> String? {
+    let port = portOf(known.address)
+    switch outcome {
+    case .works, .noNetwork: return nil
+    case .silent:
+        let range = known.address.hasPrefix("[") ? "fd7a:115c:a1e0::/48" : "100.64.0.0/10"
+        return known.isTailscale ? text("advice_silent_tailscale", range) : text("advice_silent_lan")
+    case .refused: return text("advice_refused", port)
+    case .dropped: return known.isTailscale ? text("advice_dropped_tailscale", port) : text("advice_dropped_lan")
+    case .stranger: return text(isLast ? "advice_stranger_last" : "advice_stranger")
+    }
+}
+
+func describe(_ problem: AddressProblem) -> String {
+    text("address_\(problem.rawValue)")
+}
+
 /// What a session is doing, or when it last did something.
 func describe(_ local: LocalSession, now: Date) -> String {
     if local.isGone { return text("gone") }

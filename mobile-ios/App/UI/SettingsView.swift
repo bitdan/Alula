@@ -7,6 +7,7 @@ struct SettingsView: View {
     let selectedId: String
     let onAddComputer: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var diagnosedId: String?
 
     var body: some View {
         NavigationStack {
@@ -18,12 +19,15 @@ struct SettingsView: View {
                             dismiss()
                         } onRemove: {
                             queue.post { [paired] in paired.forget(item.id) }
+                        } onDiagnose: {
+                            diagnosedId = item.id
                         }
                     }
                     Button("add_computer", systemImage: "plus", action: onAddComputer)
                 }
                 NotificationSettings(queue: queue, paired: paired)
             }
+            .navigationDestination(item: $diagnosedId) { DiagnosisView(queue: queue, paired: paired, id: $0) }
             .navigationTitle("settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("close") { dismiss() } } }
@@ -37,6 +41,7 @@ private struct ComputerRow: View {
     let isSelected: Bool
     let onSelect: () -> Void
     let onRemove: () -> Void
+    let onDiagnose: () -> Void
     @State private var isAsking = false
 
     var body: some View {
@@ -65,6 +70,7 @@ private struct ComputerRow: View {
             ForEach(inUse + item.knownAddresses.filter { $0.address != computer.address }, id: \.address) {
                 AddressRow(known: $0, isInUse: $0.address == computer.address)
             }
+            Button("diagnosis", action: onDiagnose).font(.footnote.weight(.semibold))
         }
         // Otherwise a tap anywhere in the row presses both.
         .buttonStyle(.borderless)
@@ -82,10 +88,9 @@ private struct AddressRow: View {
     let isInUse: Bool
 
     var body: some View {
-        let kind = known.isTailscale ? "Tailscale" : text("address_lan")
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(isInUse ? text("address_in_use", kind) : kind).font(.footnote).foregroundStyle(isInUse ? Color.appAccent : Color.appMuted)
+                Text(describe(known, isInUse: isInUse)).font(.footnote).foregroundStyle(isInUse ? Color.appAccent : Color.appMuted)
                 Text(known.address).font(.footnote.monospaced()).foregroundStyle(Color.appText)
             }
             Spacer()

@@ -60,8 +60,8 @@ fun Sheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)? = null, cont
 }
 
 @Composable
-fun SheetPage(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp), Arrangement.spacedBy(16.dp), content = content)
+fun SheetPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp), Arrangement.spacedBy(16.dp), content = content)
 }
 
 /** Rows on one rounded card. */

@@ -20,7 +20,7 @@ final class SystemTools: ConnectionTools {
     func openSocket(_ url: String, _ events: any SocketEvents) -> any Socket {
         // Some IPv6 addresses cannot be written in a URL. The others are tried all the same.
         guard let url = URL(string: url), url.scheme == "ws" else {
-            queue.post { events.closed() }
+            queue.post { events.closed(.unreached) }
             return NoSocket()
         }
         return SystemSocket(session.webSocketTask(with: url), events, queue)
@@ -109,7 +109,8 @@ private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
 
     // Comes last, however the connection ended.
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        queue.post { [events] in events.closed() }
+        let reason = CloseReason(error: error, response: task.response)
+        queue.post { [events] in events.closed(reason) }
     }
 
     private func receive(from task: URLSessionWebSocketTask) {

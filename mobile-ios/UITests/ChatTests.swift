@@ -24,6 +24,7 @@ final class ChatTests: XCTestCase {
         let session = app.staticTexts["重构同步层，消息不丢不重"]
         XCTAssert(session.waitForExistence(timeout: 20))
         keepPicture("2-sessions")
+        checkAddresses()
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
@@ -52,6 +53,27 @@ final class ChatTests: XCTestCase {
         sleep(8)
         XCTAssertEqual(sent.count, 1)
         keepPicture("5-after-break")
+    }
+
+    private func checkAddresses() {
+        app.buttons["设置"].tap()
+        let diagnosis = app.buttons["连接诊断"]
+        XCTAssert(diagnosis.waitForExistence(timeout: 5))
+        diagnosis.tap()
+        XCTAssert(app.staticTexts["已经连上这台电脑"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '能用'")).firstMatch.waitForExistence(timeout: 10))
+        keepPicture("2-diagnosis")
+        app.swipeUp()
+        let field = app.textFields.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5))
+        field.tap()
+        // Nothing listens there. The keyboard adds it as well.
+        field.typeText("127.0.0.1:27899\n")
+        XCTAssert(app.staticTexts["被拒绝"].waitForExistence(timeout: 10))
+        keepPicture("2-refused")
+        app.navigationBars.buttons["设置"].tap()
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
     }
 
     /// The list goes on behind the keyboard, where a swipe across its middle would end up.

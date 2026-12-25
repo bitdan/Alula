@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "add_address" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加地址"
+          }
+        }
+      }
+    },
+    "add_address_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you know another address of the computer, add it here. The IP is enough, the port is %@ unless you write one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道电脑的另一个地址时，可以加在这里。只写 IP 就行，端口默认用 %@。"
+          }
+        }
+      }
+    },
     "add_computer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52,6 +86,23 @@
         }
       }
     },
+    "address_by_hand" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · added by hand"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 手动添加"
+          }
+        }
+      }
+    },
     "address_in_use" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -65,6 +116,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · 正在使用"
+          }
+        }
+      }
+    },
+    "address_invalid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an IP address, such as 192.168.1.5 or 192.168.1.5:27866."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入 IP 地址，例如 192.168.1.5 或 192.168.1.5:27866。"
           }
         }
       }
@@ -86,6 +154,23 @@
         }
       }
     },
+    "address_too_many" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are already 8 addresses. Remove one first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经有 8 个地址，请先移除一个再添加。"
+          }
+        }
+      }
+    },
     "addresses" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -99,6 +184,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "地址"
+          }
+        }
+      }
+    },
+    "addresses_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Addresses added by hand are never removed automatically. One that the computer lists itself may be back the next time it connects."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动添加的地址不会自动删除。电脑自己列出的地址，移除后下次连上时可能又会出现。"
+          }
+        }
+      }
+    },
+    "advice_dropped_lan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A proxy app or firewall may have stopped it. Let the proxy app connect directly to the local network, and make sure that phone remote is on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能被代理软件或防火墙拦下了。可以让代理软件直连局域网，再看看电脑上的手机远程是否打开。"
+          }
+        }
+      }
+    },
+    "advice_dropped_tailscale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A proxy app on the computer may have stopped it. If the computer uses the Tailscale built into a proxy app, add %@ to the inbound ports of its Tailscale. Phone remote may also be off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能是电脑上的代理软件没有放行。电脑用代理软件内置的 Tailscale 时，要在它的 Tailscale 入站端口里加上 %@。也可能是电脑上的手机远程没有打开。"
+          }
+        }
+      }
+    },
+    "advice_refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something answered, but it refused the connection on port %@. Make sure that Alula is open on the computer, that phone remote is on, and that its port has not changed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有回应，但拒绝了端口 %@ 的连接。看看电脑上的 Alula 是否开着、手机远程是否打开，端口有没有改过。"
+          }
+        }
+      }
+    },
+    "advice_silent_lan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make sure that the computer is on, that phone remote is on in Alula, and that both are in the same network. Alula also has to be allowed in Settings → Privacy & Security → Local Network."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看看电脑是否开机、Alula 的手机远程是否打开，再让这台设备和电脑连同一个网络。还要在系统设置的「隐私与安全性 → 本地网络」里允许 Alula。"
+          }
+        }
+      }
+    },
+    "advice_silent_tailscale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make sure that the computer is on, that phone remote is on in Alula, and that Tailscale is connected on both sides. If this device uses a proxy app, it also needs a rule that sends %@ through Tailscale."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看看电脑是否开机、Alula 的手机远程是否打开，两边的 Tailscale 是否都连着。这台设备用代理软件时，还要有让 %@ 走 Tailscale 的规则。"
+          }
+        }
+      }
+    },
+    "advice_stranger" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address now belongs to another device. You can remove it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个地址现在属于别的设备，可以移除它。"
+          }
+        }
+      }
+    },
+    "advice_stranger_last" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address now belongs to another device. Once you have added the new address of the computer, you can remove it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个地址现在属于别的设备。加上电脑的新地址以后，就可以移除它。"
           }
         }
       }
@@ -596,6 +817,23 @@
         }
       }
     },
+    "check_again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新检测"
+          }
+        }
+      }
+    },
     "choose_folder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -749,6 +987,23 @@
         }
       }
     },
+    "copied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制"
+          }
+        }
+      }
+    },
     "copy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -796,6 +1051,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制草稿"
+          }
+        }
+      }
+    },
+    "copy_report" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy results"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制诊断结果"
           }
         }
       }
@@ -881,6 +1153,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台设备的名字"
+          }
+        }
+      }
+    },
+    "diagnose" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnose"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "诊断"
+          }
+        }
+      }
+    },
+    "diagnosis" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection check"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接诊断"
           }
         }
       }
@@ -2687,6 +2993,142 @@
         }
       }
     },
+    "probe_checking" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检测…"
+          }
+        }
+      }
+    },
+    "probe_dropped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnected right away"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连上后马上断开"
+          }
+        }
+      }
+    },
+    "probe_no_network" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No network"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有网络"
+          }
+        }
+      }
+    },
+    "probe_not_checked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not checked yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没检测"
+          }
+        }
+      }
+    },
+    "probe_refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refused"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "被拒绝"
+          }
+        }
+      }
+    },
+    "probe_silent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有回应"
+          }
+        }
+      }
+    },
+    "probe_stranger" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not this computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不是这台电脑"
+          }
+        }
+      }
+    },
+    "probe_works" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works · %lld ms"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "能用 · %lld 毫秒"
+          }
+        }
+      }
+    },
     "project" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2819,6 +3261,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退回"
+          }
+        }
+      }
+    },
+    "remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除"
+          }
+        }
+      }
+    },
+    "remove_address" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %@"
+          }
+        }
+      }
+    },
+    "remove_address_confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移除 %@ 吗？"
           }
         }
       }
@@ -3788,6 +4281,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认"
+          }
+        }
+      }
+    },
+    "verdict_checking" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking every address…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检测每个地址…"
+          }
+        }
+      }
+    },
+    "verdict_connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected to this computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经连上这台电脑"
+          }
+        }
+      }
+    },
+    "verdict_dropped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No address works. Some connections ended right away. A proxy app may not let the phone remote port through."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址都连不上。有的连接刚建立就断开，可能是代理软件没有放行手机远程的端口。"
+          }
+        }
+      }
+    },
+    "verdict_no_network" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device has no network. Connect to Wi-Fi or mobile data first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台设备没有网络，请先连上 Wi-Fi 或移动网络。"
+          }
+        }
+      }
+    },
+    "verdict_refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No address works. A device answered but refused: Alula on the computer may be closed, or phone remote switched off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址都连不上。有设备回应了，但拒绝连接：可能是电脑上的 Alula 没开，或手机远程没打开。"
+          }
+        }
+      }
+    },
+    "verdict_silent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No address answers. The computer may be off or asleep, or not in the same network as this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址都没有回应。电脑可能关机、休眠了，或者和这台设备不在同一个网络。"
+          }
+        }
+      }
+    },
+    "verdict_stranger" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No address works, and some no longer belong to this computer. It may have a new address. Look it up on the computer and add it below."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址都连不上，有的已经不属于这台电脑。电脑可能换了地址，请在电脑上查看，再加到下面。"
+          }
+        }
+      }
+    },
+    "verdict_works" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An address works, connecting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有能用的地址，正在连接…"
           }
         }
       }

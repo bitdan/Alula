@@ -1,6 +1,7 @@
 package io.github.bitdan.alula.sync
 
 import io.github.bitdan.alula.connection.Cancellable
+import io.github.bitdan.alula.connection.CloseReason
 import io.github.bitdan.alula.connection.ConnectionTools
 import io.github.bitdan.alula.connection.Socket
 import io.github.bitdan.alula.connection.SocketEvents
@@ -28,6 +29,15 @@ class World {
 
         /** Something else at this address, with another key. */
         Stranger,
+
+        /** Something else that knows no WebSocket. */
+        Web,
+
+        /** Takes the connection and ends it at once, like a proxy app whose way is barred. */
+        Dropping,
+
+        /** The same after some seconds, like a proxy app that got no answer. */
+        GivingUp,
     }
 
     private class Task(val at: Long, val number: Int, val run: () -> Unit)
@@ -47,13 +57,21 @@ class World {
 
     inner class Connection(private val address: String, private val app: App, private val events: SocketEvents) : Socket {
         private var isOpen = true
+        private var end = CloseReason.Ended
         private var transport: io.github.bitdan.alula.protocol.Transport? = null
         private val joiner = MessageJoiner()
 
         private val host get() = hosts[address] ?: HostState.Silent
 
         fun open() = soon {
-            if (host == HostState.Refusing) cut() else if (isOpen && host != HostState.Silent) app.whenRunning { events.opened() }
+            when (host) {
+                HostState.Refusing -> cut(CloseReason.Refused)
+                HostState.Web -> cut(CloseReason.NoWebSocket)
+                HostState.Dropping -> cut()
+                HostState.GivingUp -> later(5000) { cut() }
+                HostState.Silent -> Unit
+                else -> if (isOpen) app.whenRunning { events.opened() }
+            }
         }
 
         override fun send(data: ByteArray) = soon {
@@ -86,13 +104,16 @@ class World {
         }
 
         /** What was sent before still arrives. */
-        fun cut() = soon { close() }
+        fun cut(reason: CloseReason = CloseReason.Ended) = soon {
+            if (isOpen) end = reason
+            close()
+        }
 
         override fun close() {
             if (!isOpen) return
             isOpen = false
             connections -= this
-            soon { app.whenRunning { events.closed() } }
+            soon { app.whenRunning { events.closed(end) } }
         }
     }
 

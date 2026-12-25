@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.AlertDialog
@@ -13,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +34,12 @@ import io.github.bitdan.alula.sync.PairedState
 @Composable
 fun Settings(paired: PairedComputers, state: PairedState, selected: PairedComputer, onAddComputer: () -> Unit, onClose: () -> Unit) {
     val logic = LocalLogic.current
+    var diagnosedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val diagnosed = state.computers.find { it.id == diagnosedId }
+    if (diagnosed != null) {
+        Sheet(stringResource(R.string.diagnosis), onClose, onBack = { diagnosedId = null }) { DiagnosisPage(paired, diagnosed) }
+        return
+    }
     Sheet(stringResource(R.string.settings), onClose) {
         SheetPage {
             Group(stringResource(R.string.computers)) {
@@ -44,6 +52,7 @@ fun Settings(paired: PairedComputers, state: PairedState, selected: PairedComput
                             onClose()
                         },
                         onRemove = { logic.post { paired.forget(item.id) } },
+                        onDiagnose = { diagnosedId = item.id },
                     )
                     GroupLine()
                 }
@@ -59,7 +68,7 @@ fun Settings(paired: PairedComputers, state: PairedState, selected: PairedComput
 }
 
 @Composable
-private fun ComputerRow(item: PairedComputer, isSelected: Boolean, onSelect: () -> Unit, onRemove: () -> Unit) {
+private fun ComputerRow(item: PairedComputer, isSelected: Boolean, onSelect: () -> Unit, onRemove: () -> Unit, onDiagnose: () -> Unit) {
     val name by item.computer.state.watch { it.name.ifEmpty { item.addresses.first() } }
     val status by item.computer.state.watch { it.status }
     val waiting by item.computer.state.watch { state -> state.sessions.count { it.session.state == SessionState.Asking } }
@@ -84,6 +93,8 @@ private fun ComputerRow(item: PairedComputer, isSelected: Boolean, onSelect: () 
         for (address in item.knownAddresses.sortedByDescending { it.address == inUse }) {
             AddressRow(address, isInUse = address.address == inUse)
         }
+        // In line with the text above it.
+        PlainButton(stringResource(R.string.diagnosis), Modifier.offset(x = (-14).dp), onClick = onDiagnose)
     }
     if (isAsking) {
         AlertDialog(
@@ -105,11 +116,10 @@ private fun ComputerRow(item: PairedComputer, isSelected: Boolean, onSelect: () 
 @Composable
 private fun AddressRow(known: KnownAddress, isInUse: Boolean) {
     val copy = rememberCopy()
-    val kind = if (known.isTailscale) "Tailscale" else stringResource(R.string.address_lan)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
             Text(
-                if (isInUse) stringResource(R.string.address_in_use, kind) else kind,
+                describe(known, isInUse),
                 color = if (isInUse) palette.accent else palette.muted,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
