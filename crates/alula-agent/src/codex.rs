@@ -49,8 +49,8 @@ mod turns;
 #[cfg(test)]
 use crate::chat::ApprovalKind;
 use crate::chat::{
-    Access, Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep, Protocol, Question,
-    QuestionItem, QuestionOption, SessionInfo, Settings, StepStatus,
+    Access, Cut, Decision, Event, FileChange, Handled, Input, ModelInfo, PlanStep, Protocol,
+    Question, QuestionItem, QuestionOption, SessionInfo, Settings, StepStatus,
 };
 
 /// 本端发出、还在等答复的请求。
@@ -146,7 +146,7 @@ enum Opening<'a> {
     Fork {
         source: &'a str,
         /// 只要这一轮之前的。
-        before: Option<&'a str>,
+        cut: Option<&'a Cut>,
     },
 }
 
@@ -263,8 +263,11 @@ impl Session {
                 let params = Json::object([("threadId", Json::String(id.to_owned())), cwd]);
                 self.open_thread(id, params, false)
             }
-            Opening::Fork { source, before } => {
-                let before = before.map(|turn| ("beforeTurnId", Json::String(turn.to_owned())));
+            Opening::Fork { source, cut } => {
+                let before = cut.and_then(|cut| match cut {
+                    Cut::Before(turn) => Some(("beforeTurnId", Json::String(turn.clone()))),
+                    Cut::After(_) => None,
+                });
                 let source_id = ("threadId", Json::String(source.to_owned()));
                 let params = Json::object([source_id, cwd].into_iter().chain(before));
                 self.open_thread(source, params, true)
@@ -1071,8 +1074,8 @@ impl Protocol for Session {
         Session::opening(self, cwd, resume)
     }
 
-    fn fork(&mut self, cwd: &Path, source: &str, before: Option<&str>) -> Vec<String> {
-        self.open(cwd, Opening::Fork { source, before })
+    fn fork(&mut self, cwd: &Path, source: &str, cut: Option<&Cut>) -> Vec<String> {
+        self.open(cwd, Opening::Fork { source, cut })
     }
 
     fn opening_read_only(&mut self, cwd: &Path) -> Vec<String> {

@@ -280,7 +280,7 @@ const TOOL_H: f32 = 24.0;
 /// 一段的高度（不含段间距）。
 fn entry_height(entry: &Entry, rows: &[Row]) -> f32 {
     let body: f32 = rows.iter().map(|r| r.h).sum();
-    let foot = if entry.took.is_some() { FOOT } else { 0.0 };
+    let foot = if entry.end.is_some() { FOOT } else { 0.0 };
     foot + match entry.kind {
         EntryKind::User => {
             let (top, bottom) = ask_insets(rows);
@@ -293,44 +293,65 @@ fn entry_height(entry: &Entry, rows: &[Row]) -> f32 {
     }
 }
 
-/// 一轮回答末尾那一行（用时、复制）的高度。
+/// 一轮回答末尾那一行（复制、分叉、用时）的高度。
 const FOOT: f32 = BUTTON_H + 6.0;
 
-/// 一轮回答末尾的一行：复制按钮，右边是用时。
+/// 一轮回答末尾的一行：复制和分叉按钮，右边是用时、用量和多久以前。
 fn draw_footer(
-    app: &App,
+    app: &mut App,
     frame: &mut Frame<'_>,
-    (index, took, tokens): (
-        usize,
-        std::time::Duration,
-        Option<alula_agent::chat::TurnUsage>,
-    ),
+    (index, entry, fork): (usize, &Entry, bool),
     (x, bottom, width): (f32, f32, f32),
     clip: Rect,
     hits: &mut Vec<(Rect, ChatHit)>,
 ) {
-    let p = &*app.palette;
     let small = Font::ui(app.fonts.ui_small);
     let line = Rect::new(x, bottom - BUTTON_H, width, BUTTON_H);
     let base = (line.y + BUTTON_H / 2.0 + app.fonts.ui_small * 0.36).round();
-    let mut took = crate::app::agent::chat::took_text(took);
-    if let Some(tokens) = tokens {
-        took.push_str(" · ");
-        took.push_str(&crate::app::agent::chat::tokens_text(tokens));
+    let took = entry.took.map(crate::app::agent::chat::took_text);
+    let tokens = entry.tokens.map(crate::app::agent::chat::tokens_text);
+    let mut ago = None;
+    if let Some(at) = entry.end.as_ref().and_then(|end| end.at) {
+        let now = crate::app::agent::chat::saved_now();
+        ago = Some(crate::app::agent::chat::ago(now, at));
+        if line.y < clip.bottom() && line.bottom() > clip.y {
+            app.watch_ago(now.saturating_sub(at));
+        }
     }
+    let p = &*app.palette;
     // 图标的左边和正文对齐。
-    let button = Rect::new(x - 5.0, line.y, BUTTON_H, BUTTON_H);
+    let mut button = Rect::new(x - 5.0, line.y, BUTTON_H, BUTTON_H);
     let (mx, my) = app.mouse_position();
-    let ink = if button.contains(mx, my) {
-        frame.rounded(button, 5.0, p.hover);
-        p.text
-    } else {
-        p.text_muted
-    };
-    let center = (button.x + BUTTON_H / 2.0, button.y + BUTTON_H / 2.0);
-    crate::icons::copy(frame, center, ink, clip);
-    frame.text(small, (button.right() + 4.0, base), &took, p.text_dim, clip);
-    hits.push((button, ChatHit::CopyAnswer(index)));
+    let fork = fork.then_some(ChatHit::ForkAnswer(index));
+    for hit in [Some(ChatHit::CopyAnswer(index)), fork]
+        .into_iter()
+        .flatten()
+    {
+        let ink = if button.contains(mx, my) {
+            frame.rounded(button, 5.0, p.hover);
+            p.text
+        } else {
+            p.text_muted
+        };
+        let center = (button.x + BUTTON_H / 2.0, button.y + BUTTON_H / 2.0);
+        if hit == ChatHit::CopyAnswer(index) {
+            crate::icons::copy(frame, center, ink, clip);
+        } else {
+            crate::icons::branch_small(frame, center, ink, clip);
+        }
+        hits.push((button, hit));
+        button.x += BUTTON_H;
+    }
+    let at = (button.x + 4.0, base);
+    // 放不下时先省掉用量，再省掉用时。
+    let said = [vec![&took, &tokens, &ago], vec![&took, &ago], vec![&ago]].map(|parts| {
+        let parts: Vec<&str> = parts.into_iter().filter_map(|s| s.as_deref()).collect();
+        parts.join(" · ")
+    });
+    let room = x + width - at.0;
+    let fits = said.iter().find(|s| frame.measure(small, s) <= room);
+    let said = fits.unwrap_or(&said[2]);
+    frame.text(small, at, said, p.text_dim, clip);
 }
 
 /// 把 `text` 按 `width` 折行：优先在空格处折，没有空格（中文、长路径）时在字符处折。
@@ -1671,6 +1692,9 @@ fn draw_transcript(
     // 排版（用缓存）。
     let mut cache = std::mem::take(&mut app.agent.view.layout);
     let key = width.to_bits();
+    let forks: Vec<usize> = (0..app.agent.chat.entries.len())
+        .filter(|&i| app.agent.chat.fork_after(i).is_some())
+        .collect();
     let mut entries = std::mem::take(&mut app.agent.chat.entries);
     cache.entries.resize(entries.len(), None);
     for (i, entry) in entries.iter().enumerate() {
@@ -1895,8 +1919,8 @@ fn draw_transcript(
                 };
                 draw_rows(app, frame, rows, (x, y), width, area, pick);
             }
-            if let Some(took) = entry.took {
-                let foot = (i, took, entry.tokens);
+            if entry.end.is_some() {
+                let foot = (i, entry, forks.contains(&i));
                 draw_footer(app, frame, foot, (x, y + h, width), area, hits);
             }
         }

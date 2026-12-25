@@ -1,7 +1,7 @@
 //! 在窗口里分叉：交给开着那个目录的窗口，或在本窗口另起一段。
 
 use crate::app::agent::chat::Record;
-use crate::app::agent::chat::rewind::Before;
+use crate::app::agent::chat::rewind::Start;
 use std::time::Instant;
 
 use super::{Source, record_source};
@@ -13,9 +13,9 @@ impl App {
         self.fork_row(row, None);
     }
 
-    /// 分叉 `row`；`before` 是只到这条提问之前。
-    pub(in crate::app::agent::chat) fn fork_row(&mut self, row: &TaskRow, before: Option<Before>) {
-        if let Some(source) = self.fork_source(row, before) {
+    /// 分叉 `row`；`start` 是从中间开始。
+    pub(in crate::app::agent::chat) fn fork_row(&mut self, row: &TaskRow, start: Option<Start>) {
+        if let Some(source) = self.fork_source(row, start) {
             self.route_fork(source);
         }
     }
@@ -24,9 +24,9 @@ impl App {
     pub(in crate::app::agent::chat) fn fork_source(
         &self,
         row: &TaskRow,
-        before: Option<Before>,
+        start: Option<Start>,
     ) -> Option<Source> {
-        row.fork_source(before, self.has_own_mode(row.id), self.agent_raiser(row.id))
+        row.fork_source(start, self.has_own_mode(row.id), self.agent_raiser(row.id))
     }
 
     /// 开着的会话 `id` 用着自己的权限模式。

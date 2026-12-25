@@ -131,6 +131,8 @@ pub(crate) struct Session {
     started: bool,
     /// 已经说过这次压缩完了。
     compacted: bool,
+    /// 主回答最后一条消息的编号；它不是文字（用了工具、在思考）时没有。
+    answer: Option<String>,
     /// 发了打断，这一轮的结束算「已停止」而不是出错。
     interrupting: bool,
     /// 追加了、Claude 还没读到的内容：编号和原文。
@@ -404,6 +406,9 @@ impl Protocol for Session {
                 if !text("error").is_empty() && text("parent_tool_use_id").is_empty() {
                     self.cause = crate::failure::claude(&message);
                 }
+                if text("parent_tool_use_id").is_empty() {
+                    self.answer = history::answer_id(&message);
+                }
                 for block in blocks(&message) {
                     if field(block, "type") == "tool_use" {
                         let input = block.get("input").cloned().unwrap_or(Json::Null);
@@ -487,6 +492,8 @@ impl Protocol for Session {
                 if let Some(usage) = usage.filter(|u| !u.is_empty()) {
                     out.events.push(Event::TurnUsage(usage));
                 }
+                let answer = self.answer.take().filter(|_| status == "completed");
+                out.events.extend(answer.map(Event::AnswerId));
                 out.events.extend(cause.map(Event::Cause));
                 out.events.push(Event::TurnDone {
                     status: status.to_owned(),

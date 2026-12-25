@@ -328,6 +328,7 @@ impl Session {
             tool: None,
             took: None::<Duration>,
             tokens: None,
+            end: None,
             turn: None,
             unfolded: false,
             sent: None,
@@ -437,6 +438,7 @@ impl Session {
             }
             Event::CanRevert => self.can_revert = true,
             Event::TurnId(turn) => self.turn_named(turn),
+            Event::AnswerId(id) => self.flow.answer = Some(id),
             Event::Reverted(turn) => effects.extend(self.reverted(&turn)),
             Event::RevertFailed(error) => {
                 effects.push(Effect::Warn(t!(
@@ -522,6 +524,7 @@ impl Session {
             Event::Compaction(done) => {
                 if done {
                     self.links.reminded = false;
+                    self.forget_answer_ids();
                 }
                 self.push(
                     EntryKind::Note,

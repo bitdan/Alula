@@ -87,7 +87,7 @@ pub fn items_from_past(past: &[crate::chat::Past]) -> Vec<Item> {
                     .join("\n");
                 items.push(Item::Assistant(said));
             }
-            Past::Turn(_) | Past::Review { .. } => {}
+            Past::Turn(_) | Past::Ended(_) | Past::Review { .. } => {}
         }
     }
     items

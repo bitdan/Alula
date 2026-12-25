@@ -75,6 +75,8 @@ pub struct Entry {
     pub took: Option<std::time::Duration>,
     /// 这一轮用掉的 token，和 `took` 记在同一段上。
     pub tokens: Option<alula_agent::chat::TurnUsage>,
+    /// 一轮的最后一段回答：它是怎么结束的，下面画一行「复制 · 分叉 · 用时」。用时在 `took`。
+    pub end: Option<Box<alula_agent::chat::TurnEnd>>,
     /// 这个提问开始的那一轮的编号，见 `rewind`；途中追加的、Agent 没给编号的没有。
     pub turn: Option<String>,
     /// 从这一段起连着的几个工具块折成的一行点开了，见 `fold`。

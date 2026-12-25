@@ -355,7 +355,7 @@ fn lists_this_machines_sessions() {
     for s in list.iter().take(5) {
         println!("{} {} {}", s.updated, s.id, s.title);
     }
-    let past = history(Path::new("F:\\project\\Winc"), &list[0].id);
+    let past = history(Path::new("F:\\project\\Winc"), &list[0].id, None);
     println!("history items: {}", past.len());
 }
 

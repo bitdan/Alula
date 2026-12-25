@@ -430,8 +430,8 @@ impl Session {
             self.note_side_restart();
             Chat::start_read_only(backend, &self.dir, &settings, program, wake)
         } else if let Some(source) = self.pending_fork() {
-            let before = self.flow.fork_before.as_deref();
-            Chat::fork(backend, &self.dir, &settings, source, before, program, wake)
+            let cut = self.flow.fork_cut.as_ref();
+            Chat::fork(backend, &self.dir, &settings, source, cut, program, wake)
         } else if self.can_lead() && self.links.leads {
             Chat::start_with_tools(
                 backend,

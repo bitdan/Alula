@@ -48,11 +48,24 @@ impl App {
         match command {
             SessionCommand::ForkHere => {
                 let row = self.agent.chat.row(self.agent_window());
-                self.fork_row(&row, Some(before));
+                self.fork_row(&row, Some(before.into()));
             }
             SessionCommand::Revert => self.ask_revert(before),
             _ => {}
         }
+    }
+
+    /// 点了第 `index` 段回答下面的「分叉」。
+    pub(in crate::app::agent::chat) fn fork_agent_answer(&mut self, index: usize) {
+        let Some(start) = self.agent.chat.fork_after(index) else {
+            return;
+        };
+        if !self.agent.chat.can_rewind_now() {
+            self.flash(t!("agent-chat-rewind-busy"));
+            return;
+        }
+        let row = self.agent.chat.row(self.agent_window());
+        self.fork_row(&row, Some(start));
     }
 
     /// 问用户要不要回退。去掉的对话找不回来，默认的是「取消」。

@@ -86,6 +86,8 @@ pub(crate) enum ChatHit {
     ToBottom,
     /// 复制第几段所在这一轮的回答。
     CopyAnswer(usize),
+    /// 从第几段回答处分叉。
+    ForkAnswer(usize),
     /// 跟着编辑器的附件不再带上。
     DismissLive,
     /// 审批卡片上实际提供的答复。
@@ -400,6 +402,7 @@ impl App {
                 self.agent.view.release_find();
             }
             ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
+            ChatHit::ForkAnswer(index) => self.fork_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),
             ChatHit::Approve(decision) => self.click_agent_approval(decision),
             ChatHit::Choose(i) => self.choose_agent_option(i),

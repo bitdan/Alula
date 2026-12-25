@@ -91,6 +91,7 @@ agent-chat-tip-stop = 停止回答
 agent-chat-tip-detach = 移除附件
 agent-chat-tip-dismiss-live = 不再带上编辑器里的这处选区
 agent-chat-tip-copy-answer = 复制这一轮的回答（Markdown）
+agent-chat-tip-fork-answer = 从这里分叉：新会话带着到这一轮为止的内容，原会话不变
 agent-chat-tip-bottom = 回到最新内容
 agent-chat-no-matching-sessions = 没有找到会话
 agent-sessions-search = 搜索会话…

@@ -24,11 +24,13 @@ use winc_config::Json;
 mod access;
 mod capabilities;
 pub mod context;
+mod cut;
 mod tokens;
 pub use crate::acp::{Choice, FULL_AUTO, SessionOptions};
 pub use access::{Access, carried_mode};
 pub use capabilities::Capability;
 pub use context::ContextUsage;
+pub use cut::{Cut, TurnEnd};
 pub(crate) use tokens::CodexTurn;
 pub use tokens::TurnUsage;
 
@@ -533,6 +535,8 @@ pub enum Event {
     SessionDeleted,
     /// 刚发出的那个提问开始的一轮的编号，[`Chat::revert`] 和 [`Chat::fork`] 用它。
     TurnId(String),
+    /// 这一轮最后一条回答的编号（[`TurnEnd::id`]），在 [`Event::TurnDone`] 之前来。
+    AnswerId(String),
     /// 这个会话能回退，见 [`Chat::revert`]；在 [`Event::Ready`] 之后来。
     CanRevert,
     /// 回退好了：这一轮和它以后的对话没有了。
@@ -615,6 +619,8 @@ pub struct SessionInfo {
 pub enum Past {
     /// 紧跟着的提问开始了一轮，这是它的编号；Agent 没有编号时没有。
     Turn(String),
+    /// 前面的一轮到这里结束；什么都不知道时没有。
+    Ended(TurnEnd),
     /// 用户的提问。
     User(String),
     /// Agent 的回答。
@@ -662,8 +668,8 @@ pub(crate) trait Protocol: Send {
     }
     fn clear_tool_calls(&mut self) {}
 
-    /// Claude 通过启动参数分叉，Codex 则要换一个请求。`before` 见 [`Chat::fork`]。
-    fn fork(&mut self, cwd: &Path, source: &str, _before: Option<&str>) -> Vec<String> {
+    /// Claude 通过启动参数分叉，Codex 则要换一个请求。`cut` 见 [`Chat::fork`]。
+    fn fork(&mut self, cwd: &Path, source: &str, _cut: Option<&Cut>) -> Vec<String> {
         self.opening(cwd, Some(source))
     }
     /// 代替 [`Protocol::opening`]：建立一个不留记录的会话；做不到的 Agent 照常建立。
@@ -792,12 +798,20 @@ impl Shared {
 }
 
 /// 分叉只在第一次启动时带上，之后续上新编号。
-fn chat_args(backend: Backend, resume: Option<&str>, fork: bool) -> Vec<&str> {
+fn chat_args<'a>(
+    backend: Backend,
+    resume: Option<&'a str>,
+    fork: bool,
+    cut: Option<&'a Cut>,
+) -> Vec<&'a str> {
     let mut args = backend.args().to_vec();
     if let (Backend::Claude, Some(id)) = (backend, resume) {
         args.extend(["--resume", id]);
         if fork {
             args.push("--fork-session");
+            if let Some(Cut::After(message)) = cut {
+                args.extend(["--resume-session-at", message]);
+            }
         }
     }
     args
@@ -850,40 +864,41 @@ impl Chat {
         if !tools.is_empty() && !backend.supports(Capability::HostTools) {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        let mut args = chat_args(backend, resume, false);
+        let mut args = chat_args(backend, resume, false, None);
         crate::claude::add_host_args(&mut args, &tools, add_dir.and_then(Path::to_str));
         let open = |protocol: &mut dyn Protocol| {
             protocol.set_host_tools(tools);
             protocol.opening(cwd, resume)
         };
-        Self::spawn(backend, cwd, settings, resume, &args, program, open, wake)
+        let past = resume.map(|id| (id, None));
+        Self::spawn(backend, cwd, settings, past, &args, program, open, wake)
     }
 
-    /// 读取原会话的历史，在新的会话编号下继续。`before` 是只要这一轮（见 [`Event::TurnId`]）
-    /// 之前的历史，要支持 [`Capability::ForkAtQuestion`]。
+    /// 读取原会话的历史，在新的会话编号下继续。`cut` 是只带走一部分历史，
+    /// 要这个 Agent 支持（[`Cut::fits`]）。
     ///
     /// # Errors
     ///
-    /// 无法启动程序、不支持 `before` 时返回错误；Agent 不支持分叉时报 [`Event::IncompatibleSession`]。
+    /// 无法启动程序、不支持 `cut` 时返回错误；Agent 不支持分叉时报 [`Event::IncompatibleSession`]。
     pub fn fork(
         backend: Backend,
         cwd: &Path,
         settings: &Settings,
         source: &str,
-        before: Option<&str>,
+        cut: Option<&Cut>,
         program: Option<&Path>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        if before.is_some() && !backend.supports(Capability::ForkAtQuestion) {
+        if cut.is_some_and(|cut| !cut.fits(backend)) {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        let args = chat_args(backend, Some(source), true);
-        let open = |protocol: &mut dyn Protocol| protocol.fork(cwd, source, before);
+        let args = chat_args(backend, Some(source), true, cut);
+        let open = |protocol: &mut dyn Protocol| protocol.fork(cwd, source, cut);
         Self::spawn(
             backend,
             cwd,
             settings,
-            Some(source),
+            Some((source, cut)),
             &args,
             program,
             open,
@@ -956,7 +971,7 @@ impl Chat {
         backend: Backend,
         cwd: &Path,
         settings: &Settings,
-        resume: Option<&str>,
+        resume: Option<(&str, Option<&Cut>)>,
         args: &[&str],
         program: Option<&Path>,
         open: impl FnOnce(&mut dyn Protocol) -> Vec<String>,
@@ -1001,8 +1016,8 @@ impl Chat {
         let (tx, events) = mpsc::channel();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         // Claude 续上的会话：已有的消息从会话文件读出来。
-        if let (Backend::Claude, Some(id)) = (backend, resume) {
-            let past = crate::claude::history(cwd, id);
+        if let (Backend::Claude, Some((id, cut))) = (backend, resume) {
+            let past = crate::claude::history(cwd, id, cut);
             if !past.is_empty() {
                 let _ = tx.send(Event::History(past));
             }
@@ -1360,12 +1375,20 @@ mod tests {
     #[test]
     fn claude_fork_then_resume() {
         use super::{Backend::Claude, chat_args};
-        assert!(chat_args(Claude, Some("source"), true).ends_with(&[
+        assert!(chat_args(Claude, Some("source"), true, None).ends_with(&[
             "--resume",
             "source",
             "--fork-session"
         ]));
-        let args = chat_args(Claude, Some("new"), false);
+        let cut = super::Cut::After("m".into());
+        assert!(
+            chat_args(Claude, Some("source"), true, Some(&cut)).ends_with(&[
+                "--fork-session",
+                "--resume-session-at",
+                "m"
+            ])
+        );
+        let args = chat_args(Claude, Some("new"), false, None);
         assert!(args.ends_with(&["--resume", "new"]));
         assert!(!args.contains(&"--fork-session"));
     }

@@ -3,7 +3,7 @@
 //!
 //! 还有续上历史会话时把已有的消息放回对话里，样子和正在对话时一样。
 
-use alula_agent::chat::{Past, PlanStep, StepStatus};
+use alula_agent::chat::{Past, PlanStep, StepStatus, TurnEnd};
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
@@ -106,10 +106,18 @@ impl Session {
     /// 续上的会话里已有的消息放回对话里。
     pub fn restore(&mut self, past: Vec<Past>) {
         let mut turn = None;
+        // 还没结束的一轮从第几段开始。
+        let mut open = 0;
+        // 轮次有编号时，没有编号的提问是途中追加的，不另起一轮。
+        let numbered = past.iter().any(|p| matches!(p, Past::Turn(_)));
         for item in past {
             match item {
                 Past::Turn(id) => turn = Some(id),
+                Past::Ended(end) => open = self.close_past_turn(open, end),
                 Past::User(text) => {
+                    if turn.is_some() || !numbered {
+                        open = self.close_past_turn(open, TurnEnd::default());
+                    }
                     self.push_report_or_user(text);
                     let turn = turn.take();
                     if let Some(entry) = self.entries.last_mut()
@@ -138,6 +146,7 @@ impl Session {
                 }
             }
         }
+        self.close_past_turn(open, TurnEnd::default());
         self.push(EntryKind::Note, t!("agent-chat-resumed"));
     }
 }

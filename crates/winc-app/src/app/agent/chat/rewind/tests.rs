@@ -4,7 +4,7 @@ use crate::app::agent::chat::saved;
 use crate::app::agent::hub::tests::opened;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::snapshot::shoot_if_asked;
-use alula_agent::chat::{Backend, Event, Input, Past};
+use alula_agent::chat::{Backend, Cut, Event, Input, Past};
 use winc_i18n::t;
 
 /// 续上的 Codex 会话：两轮有编号，第一轮途中追加过一句；最早的一轮没有编号。
@@ -107,7 +107,7 @@ fn forking_at_a_question_leaves_the_original_and_puts_the_question_back() {
     let chat = &app.agent.chat;
     assert_ne!(chat.id, source);
     assert_eq!(chat.pending_fork(), Some("one"));
-    assert_eq!(chat.flow.fork_before.as_deref(), Some("b"));
+    assert_eq!(chat.flow.fork_cut, Some(Cut::Before("b".into())));
     assert!(chat.entries.is_empty());
     assert_eq!(app.agent.view.input.text(), "再改注册");
     {
@@ -119,7 +119,7 @@ fn forking_at_a_question_leaves_the_original_and_puts_the_question_back() {
     // 失败了重试，仍然只到那条提问之前。
     app.agent_chat_event(Event::OpenFailed("turn not found".into()));
     assert_eq!(app.agent.chat.pending_fork(), Some("one"));
-    assert_eq!(app.agent.chat.flow.fork_before.as_deref(), Some("b"));
+    assert_eq!(app.agent.chat.flow.fork_cut, Some(Cut::Before("b".into())));
     assert_eq!(app.agent.view.input.text(), "再改注册");
     saved::use_file_for_test(None);
 }
