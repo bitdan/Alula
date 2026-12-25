@@ -239,6 +239,7 @@ final class Script {
             let kept = computer.state.drafts[session]?.images ?? []
             for (index, name) in step["ids"].list.enumerated() { names[JSONValue?(name).text] = kept[index].id }
         case "remove_image": computer.removeImage(session, names[step["image"].text] ?? "")
+        case "delete_draft": computer.deleteDraft(session)
         case "send_draft": computer.sendDraft(session, step["text"].text, .queue, forImages: step["for_images"].text)
         default: throw Mismatch("Unknown action")
         }

@@ -120,7 +120,8 @@ public func decodeStartOptions(_ data: JSONValue?) -> StartOptions {
         projects: options["projects"].list.map(decodeProject),
         agents: options["agents"].list.map(decodeAgentOptions),
         agent: options["agent"].text,
-        canUseWorktree: options["worktree"].flag
+        canUseWorktree: options["worktree"].flag,
+        canUseImages: options["images"].flag
     )
 }
 

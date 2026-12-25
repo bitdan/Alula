@@ -74,6 +74,8 @@ public struct StartOptions: Equatable, Sendable {
     public var agent: String
     /// False from an older computer, which would ignore the wish and start right in the project.
     public var canUseWorktree: Bool
+    /// False from an older computer, which would send the words alone.
+    public var canUseImages = false
 }
 
 public struct QueuedMessage: Equatable, Sendable {

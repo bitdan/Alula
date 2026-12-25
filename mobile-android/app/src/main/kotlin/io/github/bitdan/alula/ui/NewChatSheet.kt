@@ -2,6 +2,7 @@ package io.github.bitdan.alula.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,7 +12,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Access
@@ -31,6 +35,7 @@ import io.github.bitdan.alula.protocol.StartOptions
 import io.github.bitdan.alula.sync.ActionResult
 import io.github.bitdan.alula.sync.Answer
 import io.github.bitdan.alula.sync.Computer
+import io.github.bitdan.alula.sync.NEW_CHAT
 import io.github.bitdan.alula.sync.NewChat
 import io.github.bitdan.alula.sync.NewChatStart
 import io.github.bitdan.alula.sync.firstChoice
@@ -61,7 +66,14 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
     var chat by remember { mutableStateOf<NewChat?>(null) }
     var isFailed by remember { mutableStateOf(false) }
     var isStarting by remember { mutableStateOf(false) }
+    var isAdding by remember { mutableStateOf(false) }
     val text = rememberTextFieldState()
+    val images by computer.state.watch { it.drafts[NEW_CHAT]?.images.orEmpty() }
+    val limits by computer.state.watch { it.imageLimits }
+    val forImages = stringResource(R.string.look_at_images)
+
+    // Like the text, the pictures go with the sheet.
+    DisposableEffect(computer) { onDispose { logic.post { computer.deleteDraft(NEW_CHAT) } } }
 
     LaunchedEffect(isOnline, isFailed) {
         if (options != null || isFailed || !isOnline) return@LaunchedEffect
@@ -85,7 +97,7 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
         isStarting = true
         scope.launch {
             try {
-                val operation = choice?.start(text.text.trim().toString()) ?: return@launch
+                val operation = choice?.start(text.text.trim().toString().ifEmpty { forImages }) ?: return@launch
                 when (val answer = logic.ask<Answer<String>> { computer.startSession(operation, it) }) {
                     is Answer.Failed -> whyNotStarted(answer.result, choice.isWorktree)?.let(notice)
                     is Answer.Got -> {
@@ -104,7 +116,17 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
         when {
             page == ChatPage.Folder && choice != null -> FolderPicker(computer) { choose(choice.copy(project = it)) }
             page == ChatPage.Main || known == null || choice == null -> SheetPage {
-                Message(text)
+                Message(text) {
+                    if (images.isNotEmpty()) {
+                        ImageStrip(images, Modifier.padding(horizontal = 14.dp), if (isStarting) null else { image -> logic.post { computer.removeImage(NEW_CHAT, image.id) } })
+                    }
+                    if (isAdding) Text(stringResource(R.string.adding_images), Modifier.padding(horizontal = 14.dp), color = palette.muted, fontSize = 13.sp)
+                    limits?.takeIf { known?.canUseImages == true }?.let { most ->
+                        AddImages(most, if (isStarting) 0 else most.count.toInt() - images.size, isAdding, { isAdding = it }, notice) { prepared ->
+                            logic.ask { answer -> answer(computer.addImages(NEW_CHAT, prepared)) }
+                        }
+                    }
+                }
                 when {
                     !isOnline -> Hint(stringResource(R.string.error_offline))
                     isFailed -> {
@@ -114,8 +136,10 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
                     known == null -> Hint(stringResource(R.string.loading_short))
                     known.projects.isEmpty() && choice?.project == null -> Hint(stringResource(R.string.no_projects))
                 }
-                if (known != null && choice != null) Summary(known, choice) { page = it }
-                val canStart = text.text.isNotBlank() && choice?.project != null && isOnline && !isStarting
+                // Leaving this page would drop the pictures that are not ready yet.
+                if (known != null && choice != null) Summary(known, choice) { if (!isAdding) page = it }
+                val hasContent = text.text.isNotBlank() || images.isNotEmpty()
+                val canStart = hasContent && !isAdding && choice?.project != null && isOnline && !isStarting
                 MainButton(stringResource(if (isStarting) R.string.starting else R.string.start), Modifier.fillMaxWidth(), canStart, send)
             }
             else -> SheetPage { Choices(page, known, choice, access, onFolder = { page = ChatPage.Folder }, choose) }
@@ -124,14 +148,18 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
 }
 
 @Composable
-private fun Message(text: TextFieldState) = PlainField(
-    text,
-    stringResource(R.string.message_label),
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surface).heightIn(min = 96.dp, max = 200.dp).padding(horizontal = 14.dp, vertical = 12.dp),
-    stringResource(R.string.new_chat_placeholder),
-    TextFieldLineLimits.MultiLine(minHeightInLines = 3),
-    KeyboardOptions(KeyboardCapitalization.Sentences),
-)
+private fun Message(text: TextFieldState, images: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surface)) {
+        PlainField(
+            text,
+            stringResource(R.string.message_label),
+            Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 200.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+            stringResource(R.string.new_chat_placeholder),
+            TextFieldLineLimits.MultiLine(minHeightInLines = 3),
+            KeyboardOptions(KeyboardCapitalization.Sentences),
+        )
+        images()
+    }
 
 @Composable
 private fun Summary(options: StartOptions, chat: NewChat, onOpen: (ChatPage) -> Unit) {

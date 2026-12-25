@@ -17,6 +17,7 @@ use super::new::Prep;
 use super::new_by_phone::PhoneTree;
 use super::setup::{Setup, SetupApprovals, Stop};
 use crate::chat::Session;
+use crate::chat::remote::Message;
 use crate::{AgentSettings, Waker};
 
 /// 卡片在 [`Session::approvals`] 里的编号；Agent 没在运行，不会和它的重复。
@@ -70,13 +71,12 @@ fn approval(repo: &Path, setup: &Setup) -> Approval {
 }
 
 impl Session {
-    /// 停下来问要不要运行 `setup`，同意以后按 `tree` 建工作树；排上设备 `sent` 发来的 `text`。
+    /// 停下来问要不要运行 `setup`，同意以后按 `tree` 建工作树；排上设备发来的 `first`。
     pub(crate) fn ask_setup(
         &mut self,
         tree: PhoneTree,
         setup: &Setup,
-        text: &str,
-        sent: String,
+        first: Message,
         settings: &AgentSettings,
     ) {
         self.approvals.push_back(approval(tree.repo(), setup));
@@ -86,7 +86,7 @@ impl Session {
             steps: mpsc::channel().1,
             wake: Box::new(|| {}),
             program: settings.program(self.backend),
-            prompt: text.to_owned(),
+            prompt: first.text.clone(),
             made: false,
             command: None,
             stuck: false,
@@ -96,11 +96,11 @@ impl Session {
             consent: Some(Consent {
                 shown: setup.config().clone(),
                 tree,
-                text: text.to_owned(),
+                text: first.text.clone(),
                 answer: None,
             }),
         });
-        self.queue_first(text, sent);
+        self.queue_first(first);
         self.touched = Some(std::time::Instant::now());
     }
 

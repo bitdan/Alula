@@ -115,6 +115,27 @@ fn a_message_that_is_not_sent_leaves_no_files() {
 }
 
 #[test]
+fn a_new_chat_takes_images_with_its_first_message() {
+    const START: &str = r#"{"project":"p","agent":"claude","text":"看图","images":["a"]}"#;
+    let desk = desk();
+    let (_, mut client) = desk.join(Access::Operate);
+    assert_eq!(client.err("session.start", START), "image_missing");
+    assert!(desk.done().is_empty(), "图片没传完，什么都不建");
+
+    desk.run(|_, fake| fake.refuse = true);
+    put(&mut client, "a");
+    assert_eq!(client.err("session.start", START), "failed");
+    assert_eq!((stored(&desk), lock(&desk.storage.images).1), (0, 1));
+
+    desk.run(|_, fake| fake.refuse = false);
+    put(&mut client, "a");
+    client.ok("session.start", START);
+    let files = desk.run(|_, fake| fake.images.clone());
+    assert_eq!((files.len(), stored(&desk)), (1, 1));
+    assert_eq!(lock(&desk.storage.images).0[&files[0]], tiny_jpeg(4, 3));
+}
+
+#[test]
 fn devices_do_not_share_images_and_other_files_are_refused() {
     let desk = desk();
     let (_, mut one) = desk.join(Access::Operate);

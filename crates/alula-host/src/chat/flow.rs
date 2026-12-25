@@ -449,16 +449,16 @@ impl Session {
 }
 
 impl Session {
-    /// 排上设备 `sent` 发来的第一条消息：工作树建好后发出去。
-    pub(crate) fn queue_first(&mut self, text: &str, sent: String) {
-        let message = super::remote::Message::plain(text);
+    /// 排上设备发来的第一条消息：工作树建好后发出去。
+    pub(crate) fn queue_first(&mut self, message: super::remote::Message) {
+        let text = &message.text;
         let mut input = message.input;
         input.extend(self.skill_input(text));
         self.saved_title = text.trim().lines().next().map(str::to_owned);
         self.flow.asked(Submission {
             shown: message.shown,
             input,
-            sent: Some(sent),
+            sent: message.sent,
         });
     }
 

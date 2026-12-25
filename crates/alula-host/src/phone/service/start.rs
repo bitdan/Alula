@@ -26,11 +26,11 @@ impl<S: Shell> Host<'_, S> {
         Reply::StartOptions(start_options(folders, missing))
     }
 
-    /// 新建对话并发出第一条消息；没成时什么都不留下。
+    /// 新建对话并发出第一条消息 `first`；没成时什么都不留下。
     pub(super) fn phone_start(
         &mut self,
         start: Start,
-        sent: String,
+        first: Message,
         device: &str,
         full_auto: impl Fn() -> bool,
     ) -> Result<Reply, Failure> {
@@ -65,27 +65,16 @@ impl<S: Shell> Host<'_, S> {
             },
             false => Op::Mode(mode_in(&mode)),
         }));
-        if tree.is_none() {
-            ops.push(Op::Send(Message {
-                sent: Some(sent.clone()),
-                ..Message::plain(&start.text)
-            }));
-        }
         let id = self.hub().hold_started(session);
         let mut done = Ok(());
         for op in ops {
             done = done.and_then(|()| self.op(id, op).map(drop));
         }
-        match tree {
-            Some((tree, None)) => {
-                done = done.and_then(|()| self.start_phone_tree(id, tree, &start.text, sent));
-            }
-            Some((tree, Some(setup))) => {
-                done =
-                    done.and_then(|()| self.ask_phone_setup(id, tree, &setup, &start.text, sent));
-            }
-            None => {}
-        }
+        done = done.and_then(|()| match tree {
+            Some((tree, None)) => self.start_phone_tree(id, tree, first),
+            Some((tree, Some(setup))) => self.ask_phone_setup(id, tree, &setup, first),
+            None => self.op(id, Op::Send(first)).map(drop),
+        });
         if let Err(refused) = done {
             drop(self.hub().take_id(id));
             return Err(refused_out(&refused, false));
@@ -109,8 +98,7 @@ impl<S: Shell> Host<'_, S> {
         id: u64,
         tree: PhoneTree,
         setup: &Setup,
-        text: &str,
-        sent: String,
+        first: Message,
     ) -> Result<(), Refused> {
         if let Some(denied) = self.start_denied(id) {
             return Err(denied);
@@ -120,20 +108,19 @@ impl<S: Shell> Host<'_, S> {
             let mut hub = self.hub();
             let session = hub.parked_mut().find(|s| s.id == id);
             let session = session.ok_or(Refused::NoSession)?;
-            session.ask_setup(tree, setup, text, sent, &settings);
+            session.ask_setup(tree, setup, first, &settings);
             session.news_since(TaskState::Preparing)
         };
         self.0.parked_news(id, news);
         Ok(())
     }
 
-    /// 停放着的会话 `id` 在新工作树里开始：建好以后发出 `text`。
+    /// 停放着的会话 `id` 在新工作树里开始：建好以后发出 `first`。
     fn start_phone_tree(
         &mut self,
         id: u64,
         tree: PhoneTree,
-        text: &str,
-        sent: String,
+        first: Message,
     ) -> Result<(), Refused> {
         if let Some(denied) = self.start_denied(id) {
             return Err(denied);
@@ -142,7 +129,7 @@ impl<S: Shell> Host<'_, S> {
         let session = self.hub().take_id(id);
         let mut session = session.ok_or(Refused::NoSession)?;
         let settings = self.0.lend().settings;
-        tree.start(&mut session, text, sent, settings, waker);
+        tree.start(&mut session, first, settings, waker);
         self.hub().hold_started(session);
         Ok(())
     }

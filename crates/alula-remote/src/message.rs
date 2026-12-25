@@ -252,7 +252,11 @@ pub(crate) enum Op {
     Folders {
         path: Option<String>,
     },
-    Start(Start),
+    /// 图片是传完的编号，还没有取出来。
+    Start {
+        start: Start,
+        images: Vec<String>,
+    },
     Carry {
         session: String,
         agent: String,
@@ -396,19 +400,22 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "folder.list" => Op::Folders {
             path: maybe("path")?,
         },
-        "session.start" => Op::Start(Start {
-            project: text("project")?,
-            agent: text("agent")?,
-            model: maybe("model")?,
-            effort: maybe("effort")?,
-            mode: maybe("mode")?,
-            text: words()?,
-            // 写错了不能当成没有：那样会直接在项目里开始。
-            worktree: match args.get("worktree") {
-                None | Some(Json::Null) => false,
-                Some(flag) => flag.as_bool().ok_or_else(|| bad("wrong worktree"))?,
+        "session.start" => Op::Start {
+            start: Start {
+                project: text("project")?,
+                agent: text("agent")?,
+                model: maybe("model")?,
+                effort: maybe("effort")?,
+                mode: maybe("mode")?,
+                text: words()?,
+                // 写错了不能当成没有：那样会直接在项目里开始。
+                worktree: match args.get("worktree") {
+                    None | Some(Json::Null) => false,
+                    Some(flag) => flag.as_bool().ok_or_else(|| bad("wrong worktree"))?,
+                },
             },
-        }),
+            images: parse_images(args.get("images"))?,
+        },
         "session.carry" => Op::Carry {
             session: session()?,
             agent: text("agent")?,

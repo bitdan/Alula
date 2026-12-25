@@ -239,6 +239,7 @@ fn read_start(json: &Json) -> StartOptions {
             .collect(),
         agent: owned(json, "agent"),
         worktree: flag(json, "worktree"),
+        images: flag(json, "images"),
     }
 }
 

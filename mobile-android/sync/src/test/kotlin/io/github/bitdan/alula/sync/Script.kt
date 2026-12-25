@@ -196,6 +196,7 @@ class Script(script: JsonElement) {
                 step["ids"].list().forEachIndexed { index, name -> names[name.text()] = kept[index].id }
             }
             "remove_image" -> computer.removeImage(session, names.getValue(step["image"].text()))
+            "delete_draft" -> computer.deleteDraft(session)
             "send_draft" -> computer.sendDraft(session, step["text"].text(), Delivery.Queue, step["for_images"].text())
             else -> error("Unknown action")
         }

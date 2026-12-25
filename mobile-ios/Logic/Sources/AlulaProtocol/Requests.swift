@@ -70,7 +70,8 @@ public enum RemoteOperation: Equatable, Sendable {
         model: String? = nil,
         effort: String? = nil,
         mode: String? = nil,
-        worktree: Bool = false
+        worktree: Bool = false,
+        images: [String] = []
     )
     case sessionCarry(session: String, agent: String)
     case sessionSeen(session: String)
@@ -116,7 +117,7 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
             "session": text(session),
             "text": text(message),
             "when": text(delivery.rawValue),
-            "images": images.isEmpty ? nil : .array(images.map(JSONValue.string)),
+            "images": idsOrLeftOut(images),
         ])
     case .turnStop(let session):
         ("turn.stop", ["session": text(session)])
@@ -134,7 +135,7 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("start.options", [:])
     case .folderList(let path):
         ("folder.list", ["path": text(path)])
-    case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree):
+    case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images):
         ("session.start", [
             "project": text(project),
             "agent": text(agent),
@@ -143,6 +144,7 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
             "effort": text(effort),
             "mode": text(mode),
             "worktree": trueOrLeftOut(worktree),
+            "images": idsOrLeftOut(images),
         ])
     case .sessionCarry(let session, let agent):
         ("session.carry", ["session": text(session), "agent": text(agent)])
@@ -176,6 +178,20 @@ private func text(_ value: String?) -> JSONValue? {
 
 private func number(_ value: (some BinaryInteger)?) -> JSONValue? {
     value.map { .number(Double($0)) }
+}
+
+extension RemoteOperation {
+    /// A `sessionStart` with these images. Everything else stays as it is.
+    public func with(images: [String]) -> RemoteOperation {
+        guard case .sessionStart(let project, let agent, let text, let model, let effort, let mode, let worktree, _) = self else { return self }
+        return .sessionStart(
+            project: project, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: worktree, images: images
+        )
+    }
+}
+
+private func idsOrLeftOut(_ ids: [String]) -> JSONValue? {
+    ids.isEmpty ? nil : .array(ids.map(JSONValue.string))
 }
 
 private func trueOrLeftOut(_ value: Bool) -> JSONValue? {

@@ -103,6 +103,7 @@ public fun decodeStartOptions(data: JsonElement?): StartOptions {
         agents = options["agents"].list().map(::decodeAgentOptions),
         agent = options["agent"].text(),
         canUseWorktree = options["worktree"].flag(),
+        canUseImages = options["images"].flag(),
     )
 }
 

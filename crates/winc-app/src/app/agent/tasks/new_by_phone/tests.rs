@@ -1,6 +1,7 @@
 //! 用真实的仓库建手机要的工作树，Agent 是假的。
 
 use crate::app::agent::chat::Session;
+use alula_host::chat::remote::Message;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use winc_i18n::t;
@@ -34,8 +35,11 @@ fn begin(app: &mut App, project: &Path) -> (Session, Prepared) {
     let tree = app.phone_tree(project, &settings).unwrap();
     let mut session = Session::default();
     session.dir = project.to_path_buf();
-    let (text, sent) = ("Fix login\n细节", "sent-1".into());
-    tree.start(&mut session, text, sent, &settings, None);
+    let first = Message {
+        sent: Some("sent-1".into()),
+        ..Message::plain("Fix login\n细节")
+    };
+    tree.start(&mut session, first, &settings, None);
     assert!(session.listed(), "手机马上看得到");
     let since = Instant::now();
     loop {

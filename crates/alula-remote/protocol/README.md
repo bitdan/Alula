@@ -173,7 +173,7 @@ App 收到不认识的权限时按 `read`。
 | `model.set` | 改 | `operate` | `session` `model`? `effort`? | |
 | `start.options` | | `operate` | | 见「选项」 |
 | `folder.list` | | `operate` | `path`? | 见下 |
-| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? | `session` |
+| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.seen` | 改 | `read` | `session` | |
 | `session.mute` | 改 | `read` | `session` `muted` | |
@@ -220,7 +220,7 @@ App 收到不认识的权限时按 `read`。
 
 ### `image.put`
 
-把一张图片分块传给电脑，传完再用 `message.send` 发出。
+把一张图片分块传给电脑，传完再用 `message.send` 或 `session.start` 发出。
 
 ```json
 {"image": "5f0e…", "size": 48213, "at": 0, "data": "/9j/4AAQ…"}
@@ -256,7 +256,7 @@ App 收到不认识的权限时按 `read`。
 {"projects": [{"path": "F:\\project\\Winc", "name": "Winc"}],
  "agents": [{"id": "claude", "missing": false, "models": [], "model": "opus", "effort": "high",
              "modes": [{"id": "default", "name": "默认", "full_auto": false}], "mode": "default"}],
- "agent": "claude", "worktree": true}
+ "agent": "claude", "worktree": true, "images": true}
 ```
 
 - `projects` 是电脑上开着的和以前用过的文件夹，最近用过的在前，最多 50 个。`agent` 是平时用的那家，各家的 `model`、
@@ -264,6 +264,8 @@ App 收到不认识的权限时按 `read`。
 - `missing` 为真时电脑上没装这家 Agent，不能选。这时 `help` 是一句说明，写着要在哪台电脑上做什么，照原文显示；电脑版本旧时没有。
 - `worktree` 为真时，`session.start` 能选在新工作树里做。电脑版本旧时没有，这时 App 不能给出这个选项：旧版会忽略
   `worktree`，直接在 `project` 里开始。
+- `images` 为真时，`session.start` 能带图片，张数和大小的上限在 `hello` 的 `images` 里。电脑版本旧时没有，这时 App 不能给出
+  加图片的按钮：旧版会忽略 `images`，只发出文字。
 - `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。
 
 ### `folder.list`
@@ -293,6 +295,8 @@ App 收到不认识的权限时按 `read`。
 - 没有的 `model`、`effort`、`mode` 用平时的。结果是全自动时要有 `full_auto` 权限，否则回 `forbidden`，什么都不建。
 - 由它产生的条目带着 `sent`，是这个请求的 `id`，和 `message.send` 一样。
 - 启动不了时回 `failed`，不留下空的会话。
+- `images` 和 `message.send` 的一样，随第一条消息发出。有一张电脑上没有或没传完时回 `image_missing`，什么都不建，App 重新传完
+  再发。
 - `worktree` 为真时在新工作树里做：从 `project` 现在的分支新建一个分支和工作树，在那里启动 Agent，`project` 里没提交的
   改动不带过去。没有时在 `project` 里直接开始。
   - 答复时工作树还没建好：会话先是 `preparing`，消息在 `queue` 里，建好后自动发出，`branch` 可能跟着变。
