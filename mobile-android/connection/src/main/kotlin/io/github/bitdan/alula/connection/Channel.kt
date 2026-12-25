@@ -24,7 +24,12 @@ internal interface ChannelEvents {
 }
 
 /** One encrypted connection. Once closed it stays closed. */
-public class Channel internal constructor(private val socket: Socket, private val transport: Transport) {
+public class Channel internal constructor(
+    /** The one it was opened with. */
+    public val address: String,
+    private val socket: Socket,
+    private val transport: Transport,
+) {
     private val joiner = MessageJoiner()
     private var events: ChannelEvents? = null
 
@@ -64,7 +69,7 @@ public class Channel internal constructor(private val socket: Socket, private va
 
 /** One address, from opening the socket until it proved to be the computer. */
 private class Attempt(
-    address: String,
+    private val address: String,
     private val computerKey: ByteArray,
     private val device: KeyPair,
     private val tools: ConnectionTools,
@@ -98,7 +103,7 @@ private class Attempt(
         if (opened == null) return fail()
         isOver = true
         timeout.cancel()
-        channel = Channel(socket, opened).also { onDone(this, it) }
+        channel = Channel(address, socket, opened).also { onDone(this, it) }
     }
 
     override fun closed() {

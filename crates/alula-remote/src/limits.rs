@@ -46,8 +46,8 @@ pub(crate) const SECRET_LEN: usize = 16;
 pub(crate) const PAIRING_TTL: Duration = Duration::from_secs(5 * 60);
 /// 一次性密码连续输错这么多次作废。
 pub(crate) const PAIRING_TRIES: u32 = 5;
-/// 配对链接里最多放这么多个地址。
-pub(crate) const PAIRING_ADDRESSES: usize = 8;
+/// 配对链接、`hello` 和 `addresses` 事件里最多放这么多个地址。
+pub(crate) const MAX_ADDRESSES: usize = 8;
 
 /// 按设备记着的请求结果：至少最近这么多条。
 pub(crate) const HISTORY_MIN: usize = 200;

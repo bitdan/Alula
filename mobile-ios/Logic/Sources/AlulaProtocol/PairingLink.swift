@@ -1,7 +1,8 @@
 import Foundation
 
 private let prefix = "alula://pair"
-private let maxAddresses = 8
+/// As many as a pairing link may have, and as many as are kept.
+public let maxAddresses = 8
 
 public struct PairingLink: Sendable, CustomStringConvertible {
     public let publicKey: [UInt8]

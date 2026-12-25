@@ -271,6 +271,8 @@ public struct Hello: Equatable, Sendable {
     public var epoch: String
     public var access: Access
     public var computer: ComputerInfo
+    /// Where the computer can be reached now. Nil when it does not say.
+    public var addresses: [String]?
     /// Someone is using Alula on the computer.
     public var present: Bool
     /// Nil from a computer too old to take images.
@@ -319,6 +321,7 @@ public enum ComputerMessage: Equatable, Sendable {
     case entries(session: String, update: EntriesUpdate)
     case accessChanged(Access)
     case presentChanged(Bool)
+    case addressesChanged([String])
     /// The reason is nil when this version does not know it.
     case bye(ByeReason?)
     /// To be ignored.

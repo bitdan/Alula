@@ -268,6 +268,7 @@ class Script(script: JsonElement) {
         val state by lazy { computer.state.value }
         return when (what) {
             "computers" -> JsonArray(paired.computers.map { JsonPrimitive(it.computer.state.value.name) })
+            "addresses" -> namesOf(paired.computers.first { it.id == computerId }.addresses)
             "removed_by" -> JsonPrimitive(paired.removedBy)
             "files" -> JsonPrimitive(storage.stores[computerId].orEmpty().size)
             "attempts" -> JsonPrimitive(world.opened.size)

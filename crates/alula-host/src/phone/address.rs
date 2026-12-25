@@ -15,6 +15,8 @@ mod imp;
 #[path = "address/unix.rs"]
 mod imp;
 
+pub(super) mod watch;
+
 /// 配对链接里最多放这么多个地址（约定第 3 节）。
 const MOST: usize = 8;
 

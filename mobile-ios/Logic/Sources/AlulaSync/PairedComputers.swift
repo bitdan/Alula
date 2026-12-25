@@ -5,8 +5,10 @@ import Observation
 /// `id` is the computer's public key: the one thing about it that never changes.
 public struct PairedComputer: Sendable, Identifiable {
     public let id: String
-    public let addresses: [String]
+    public let knownAddresses: [KnownAddress]
     public let computer: Computer
+
+    public var addresses: [String] { knownAddresses.map(\.address) }
 }
 
 public struct PairedSettings: Equatable, Sendable {
@@ -97,7 +99,7 @@ public final class PairedComputers {
         let saved = store.readJson(computersFile).fields
         let computers = saved["computers"].list.compactMap { value in
             let computer = JSONValue?(value).fields
-            let addresses = computer["addresses"].list.map { JSONValue?($0).text }
+            let addresses = decodeKnownAddresses(computer["addresses"])
             return create(device, id: computer["id"].text, name: computer["name"].text, addresses: addresses)
         }
         computers.forEach { $0.computer.restore() }
@@ -128,7 +130,8 @@ public final class PairedComputers {
         let id = toBase64Url(link.publicKey)
         let known = state.computers.first { $0.id == id }
         known?.computer.stop()
-        guard let paired = create(device, id: id, name: known?.computer.state.name ?? "", addresses: link.addresses) else { return }
+        let addresses = afterPairing(known?.knownAddresses ?? [], reachedAt: channel.address, scanned: link.addresses)
+        guard let paired = create(device, id: id, name: known?.computer.state.name ?? "", addresses: addresses) else { return }
         paired.computer.restore()
         var next = state
         next.computers = state.computers.filter { $0.id != id } + [paired]
@@ -199,9 +202,9 @@ public final class PairedComputers {
     }
 
     /// Nil when what was saved is damaged.
-    private func create(_ device: KeyPair, id: String, name: String, addresses: [String]) -> PairedComputer? {
+    private func create(_ device: KeyPair, id: String, name: String, addresses: [KnownAddress]) -> PairedComputer? {
         guard let computerKey = fromBase64Url(id), computerKey.count == 32 else { return nil }
-        let options = LinkOptions(addresses: addresses, computerKey: computerKey, device: device, appVersion: appVersion)
+        let options = LinkOptions(addresses: addresses.map(\.address), computerKey: computerKey, device: device, appVersion: appVersion)
         let computer = Computer(options: options, name: name, store: storage.open(id), tools: tools) { [weak self] in
             guard let self else { return }
             state.removedBy = state.computers.first { $0.id == id }?.computer.state.name ?? name
@@ -209,10 +212,27 @@ public final class PairedComputers {
         }
         computer.setForeground(isForeground, keepAlive: isKeptAlive)
         computer.setNetwork(hasNetwork)
-        computer.onChange = { [weak self, unowned computer] in
-            self?.watcher?.changed(PairedComputer(id: id, addresses: addresses, computer: computer))
+        computer.onAddresses = { [weak self] change in self?.changeAddresses(id, change) }
+        return watched(PairedComputer(id: id, knownAddresses: addresses, computer: computer))
+    }
+
+    private func watched(_ paired: PairedComputer) -> PairedComputer {
+        let (id, addresses) = (paired.id, paired.knownAddresses)
+        paired.computer.onChange = { [weak self, unowned computer = paired.computer] in
+            self?.watcher?.changed(PairedComputer(id: id, knownAddresses: addresses, computer: computer))
         }
-        return PairedComputer(id: id, addresses: addresses, computer: computer)
+        return paired
+    }
+
+    private func changeAddresses(_ id: String, _ change: ([KnownAddress]) -> [KnownAddress]) {
+        guard let index = state.computers.firstIndex(where: { $0.id == id }) else { return }
+        let paired = state.computers[index]
+        let addresses = change(paired.knownAddresses)
+        if addresses == paired.knownAddresses { return }
+        let changed = watched(PairedComputer(id: id, knownAddresses: addresses, computer: paired.computer))
+        changed.computer.setAddresses(changed.addresses)
+        state.computers[index] = changed
+        save()
     }
 
     private func save() {
@@ -220,7 +240,7 @@ public final class PairedComputers {
             record([
                 "id": .string(paired.id),
                 "name": .string(paired.computer.state.name),
-                "addresses": .array(paired.addresses.map(JSONValue.string)),
+                "addresses": encodeAddresses(paired.knownAddresses),
             ])
         }
         loaded?.store.writeJson(computersFile, record([

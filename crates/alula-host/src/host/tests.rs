@@ -355,6 +355,8 @@ fn a_phone_goes_all_the_way_without_a_window() {
     let (phone, mut client, hello) = service.pair(Access::Operate);
     assert_eq!(text(&hello, "access"), "operate");
     assert!(list(&hello, "sessions").is_empty());
+    // 只听回环地址：不说自己在哪里，手机才不会换成连不上的。
+    assert_eq!(hello.get("addresses"), None);
 
     // 新建对话，发出第一条消息。
     let folder = tempfile::tempdir().unwrap();

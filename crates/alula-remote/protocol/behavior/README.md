@@ -5,7 +5,7 @@
 
 | 文件 | 内容 | 读它的测试 |
 |---|---|---|
-| `connection.json` | 配对、选地址、心跳、重连、连接状态 | `BehaviorTest(s)` |
+| `connection.json` | 配对、选地址、更新地址、心跳、重连、连接状态 | `BehaviorTest(s)` |
 | `messages.json` | 发消息不丢不重、草稿、停止和放行 | 同上 |
 | `sessions.json` | 会话列表、对话的增量和分页、本地缓存 | 同上 |
 | `actions.json` | 答复卡片、换选项、新建对话、换 Agent | 同上 |
@@ -59,6 +59,7 @@
 |---|---|
 | `status` | `connecting` `online` `reconnecting` `no_network` `unreachable` `quit` `disabled` `replaced` `revoked` `update_app` `update_computer` |
 | `computers` `removed_by` | 配对过的电脑的名字；刚把这台设备撤销的那台 |
+| `addresses` | 存着的这台电脑的地址，按存着的次序 |
 | `name` `access` `present` `drafts` `outbox` `sessions` | 这台电脑的状态。`sessions` 里 `key` 是 App 自己的编号，`gone` 是已经不在电脑上 |
 | `limits` `upload` `answered` | 能带多少图片；正在传的消息和进度；已经答过、还没消失的卡片 |
 | `views` `entries` `more` | 各段对话：手里的是 `cached`、`opening`、`current` 还是 `missing`；各条的文字；前面还有没有 |

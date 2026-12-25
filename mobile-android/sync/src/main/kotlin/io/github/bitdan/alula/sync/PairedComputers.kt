@@ -23,7 +23,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** [id] is the computer's public key: the one thing about it that never changes. */
-public class PairedComputer(public val id: String, public val addresses: List<String>, public val computer: Computer)
+public class PairedComputer(public val id: String, public val knownAddresses: List<KnownAddress>, public val computer: Computer) {
+    public val addresses: List<String> get() = knownAddresses.map { it.address }
+}
 
 public data class PairedSettings(
     /** Stay connected in the background, to notify. Only where the system lets an app do that. */
@@ -83,7 +85,7 @@ public class PairedComputers(
         val saved = loaded.store.readJson(COMPUTERS).fields()
         val computers = saved["computers"].list().mapNotNull { value ->
             val computer = value.fields()
-            create(loaded, computer["id"].text(), computer["name"].text(), computer["addresses"].list().map { it.text() })
+            create(loaded, computer["id"].text(), computer["name"].text(), decodeKnownAddresses(computer["addresses"]))
         }
         computers.forEach { it.computer.restore() }
         update {
@@ -111,7 +113,8 @@ public class PairedComputers(
         val id = toBase64Url(link.publicKey)
         val known = state.value.computers.find { it.id == id }
         known?.computer?.stop()
-        val paired = create(loaded, id, known?.computer?.state?.value?.name.orEmpty(), link.addresses) ?: return
+        val addresses = afterPairing(known?.knownAddresses.orEmpty(), result.channel.address, link.addresses)
+        val paired = create(loaded, id, known?.computer?.state?.value?.name.orEmpty(), addresses) ?: return
         paired.computer.restore()
         update { state -> state.copy(computers = state.computers.filter { it.id != id } + paired, selectedId = id) }
         save()
@@ -170,18 +173,33 @@ public class PairedComputers(
     }
 
     /** Null when what was saved is damaged. */
-    private fun create(loaded: Loaded, id: String, name: String, addresses: List<String>): PairedComputer? {
+    private fun create(loaded: Loaded, id: String, name: String, addresses: List<KnownAddress>): PairedComputer? {
         val computerKey = fromBase64Url(id)?.takeIf { it.size == 32 } ?: return null
-        val computer = Computer(LinkOptions(addresses, computerKey, loaded.device, appVersion), name, storage.open(id), tools) {
+        val options = LinkOptions(addresses.map { it.address }, computerKey, loaded.device, appVersion)
+        val computer = Computer(options, name, storage.open(id), tools) {
             val removedBy = state.value.computers.find { it.id == id }?.computer?.state?.value?.name
             update { it.copy(removedBy = removedBy ?: name) }
             forget(id)
         }
         computer.setForeground(isForeground, isKeptAlive)
         computer.setNetwork(hasNetwork)
-        val paired = PairedComputer(id, addresses, computer)
-        computer.onChange = { watcher?.changed(paired) }
+        computer.onAddresses = { change -> changeAddresses(id, change) }
+        return watched(PairedComputer(id, addresses, computer))
+    }
+
+    private fun watched(paired: PairedComputer): PairedComputer {
+        paired.computer.onChange = { watcher?.changed(paired) }
         return paired
+    }
+
+    private fun changeAddresses(id: String, change: (List<KnownAddress>) -> List<KnownAddress>) {
+        val paired = state.value.computers.find { it.id == id } ?: return
+        val addresses = change(paired.knownAddresses)
+        if (addresses == paired.knownAddresses) return
+        val changed = watched(PairedComputer(id, addresses, paired.computer))
+        changed.computer.setAddresses(changed.addresses)
+        update { state -> state.copy(computers = state.computers.map { if (it.id == id) changed else it }) }
+        save()
     }
 
     private fun save() {
@@ -191,7 +209,7 @@ public class PairedComputers(
                 mapOf(
                     "id" to JsonPrimitive(it.id),
                     "name" to JsonPrimitive(it.computer.state.value.name),
-                    "addresses" to JsonArray(it.addresses.map(::JsonPrimitive)),
+                    "addresses" to encodeAddresses(it.knownAddresses),
                 ),
             )
         }

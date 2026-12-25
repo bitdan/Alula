@@ -5,7 +5,8 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
 private const val PREFIX = "alula://pair"
-private const val MAX_ADDRESSES = 8
+/** As many as a pairing link may have, and as many as are kept. */
+public const val MAX_ADDRESSES: Int = 8
 private val ADDRESS = Regex("(\\[[0-9A-Fa-f:.]+(?:%[0-9A-Za-z_.-]+)?]|[0-9A-Za-z](?:[0-9A-Za-z.-]*[0-9A-Za-z])?):([1-9][0-9]{0,4})")
 
 public class PairingLink(public val publicKey: ByteArray, public val secret: String, public val addresses: List<String>)

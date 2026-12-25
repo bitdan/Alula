@@ -43,14 +43,15 @@ public enum Reply {
 
 @LogicActor
 public protocol LinkEvents: AnyObject {
-    /// Requests can be made from here on.
-    func online(_ hello: Hello)
+    /// Requests can be made from here on. `address` is the one that led to the computer.
+    func online(_ hello: Hello, at address: String)
     func received(_ message: ComputerMessage)
     /// Everything but `LinkStatus.online`, which comes with a greeting.
     func offline(_ status: LinkStatus)
 }
 
 public struct LinkOptions: Sendable {
+    /// To begin with, see `Link.addresses`.
     public let addresses: [String]
     public let computerKey: [UInt8]
     public let device: KeyPair
@@ -86,6 +87,9 @@ public final class Link {
     private let tools: any ConnectionTools
     private weak var events: (any LinkEvents)?
 
+    /// All are tried the next time it connects.
+    public var addresses: [String]
+
     private var status = LinkStatus.connecting
     /// Why the computer was away the last time, until it is back. Trying again does not make that untrue.
     private var reason: LinkStatus?
@@ -109,6 +113,7 @@ public final class Link {
     public init(options: LinkOptions, tools: any ConnectionTools) {
         self.options = options
         self.tools = tools
+        addresses = options.addresses
     }
 
     /// Before `start`. Not kept alive by this.
@@ -205,7 +210,7 @@ public final class Link {
         isPaused = isAsleep
         if isPaused { return }
         attempt = raceChannels(
-            addresses: options.addresses, computerKey: options.computerKey, device: options.device, tools: tools
+            addresses: addresses, computerKey: options.computerKey, device: options.device, tools: tools
         ) { [weak self] channel in
             guard let self else { return }
             attempt = nil
@@ -221,22 +226,23 @@ public final class Link {
             closed: { [weak self, weak channel] in if let channel { self?.lost(channel) } }
         ))
         startPingDeadline(pingTimeout * 2)
+        let address = channel.address
         request(.hello(protocol: protocolVersion, app: options.appVersion)) { [weak self] reply in
             switch reply {
-            case .success(let data): self?.greeted(decodeHello(data))
+            case .success(let data): self?.greeted(decodeHello(data), at: address)
             case .failure(let error): self?.refused(error)
             case .lost, .tooLong: break
             }
         }
     }
 
-    private func greeted(_ hello: Hello) {
+    private func greeted(_ hello: Hello, at address: String) {
         stopPingDeadline()
         onlineSince = tools.uptime()
         status = .online
         reason = nil
         if isKeptAlive { ping(backgroundPingTimeout) } else { schedulePing() }
-        events?.online(hello)
+        events?.online(hello, at: address)
     }
 
     private func refused(_ error: RemoteError) {

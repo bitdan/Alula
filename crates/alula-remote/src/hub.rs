@@ -22,7 +22,7 @@ use crate::noise::{Identity, PublicKey, random};
 use crate::options::{Folders, ModelOptions, Start, StartOptions};
 use crate::pairing::{Pairing, PairingLink};
 use crate::session::{Published, Session};
-use crate::write::Object;
+use crate::write::{Object, quote_into};
 
 /// 电脑主动断开的原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,6 +420,8 @@ struct Queued {
 struct State {
     /// 有人正在用电脑上的 Alula。
     present: bool,
+    /// 电脑现在的地址；还不知道，或者没有可说的时是空的。
+    addresses: Vec<String>,
     sessions: BTreeMap<String, Published>,
     version: u64,
     mirrors: HashMap<String, Mirror>,
@@ -568,6 +570,19 @@ fn image_limits() -> String {
         .number("count", IMAGE_COUNT as u64)
         .number("bytes", IMAGE_BYTES as u64)
         .done()
+}
+
+/// 加上 `addresses`；没有地址时不写这一项。
+fn with_addresses(out: Object, addresses: &[String]) -> Object {
+    if addresses.is_empty() {
+        return out;
+    }
+    let quoted = addresses.iter().map(|address| {
+        let mut text = String::new();
+        quote_into(&mut text, address);
+        text
+    });
+    out.list("addresses", quoted.collect::<Vec<_>>())
 }
 
 fn no_session() -> Failure {
@@ -849,6 +864,19 @@ impl Hub {
         }
     }
 
+    pub(crate) fn set_addresses(&self, mut addresses: Vec<String>) {
+        addresses.truncate(MAX_ADDRESSES);
+        let mut state = self.state();
+        if addresses.is_empty() || state.addresses == addresses {
+            return;
+        }
+        let data = with_addresses(Object::new(), &addresses).done();
+        state.addresses = addresses;
+        for peer in state.peers.values().filter(|p| p.greeted) {
+            peer.line.send(Note::Event(event("addresses", &data)));
+        }
+    }
+
     pub(crate) fn set_sessions(&self, sessions: Vec<Session>) {
         let mut state = self.state();
         let state = &mut *state;
@@ -1050,11 +1078,12 @@ impl Hub {
                 view.known.insert(id.clone(), (version, muted));
                 sessions.push(json);
             }
-            Object::new()
+            let greeting = Object::new()
                 .number("protocol", u64::from(crate::PROTOCOL))
                 .text("epoch", &self.epoch)
                 .text("access", access.name())
-                .raw("computer", &self.computer)
+                .raw("computer", &self.computer);
+            with_addresses(greeting, &state.addresses)
                 .flag("present", state.present)
                 .raw("images", &image_limits())
                 .list("sessions", sessions)

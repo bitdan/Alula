@@ -72,6 +72,7 @@ class DecodingTest {
         "没配对或已撤销" to failed("req-hello", ErrorCode.NotPaired),
         "保持连接的答复" to done("req-ping"),
         "离开电脑了" to ComputerMessage.PresentChanged(false),
+        "地址变了" to ComputerMessage.AddressesChanged(listOf("192.168.1.31:27866", "100.101.2.3:27866")),
         "权限改了" to ComputerMessage.AccessChanged(Access.FullAuto),
         "断开：quit" to ComputerMessage.Bye(ByeReason.Quit),
         "断开：disabled" to ComputerMessage.Bye(ByeReason.Disabled),
@@ -173,6 +174,7 @@ class DecodingTest {
                 epoch = "b1f0",
                 access = Access.Operate,
                 computer = ComputerInfo("WORK-PC", "0.3.1030", "windows"),
+                addresses = listOf("192.168.1.20:27866", "[fd00::5]:27866"),
                 present = true,
                 images = ImageLimits(6, 2097152),
                 sessions = listOf(session.copy(state = SessionState.Running, project = project)),
@@ -275,6 +277,7 @@ class DecodingTest {
     fun knowsWhatAnOlderComputerCannotDo() {
         val hello = decodeHello(json("""{"protocol":1,"sessions":[{"id":"s1"}]}"""))
         assertEquals(null, hello.images)
+        assertEquals(null, hello.addresses)
         assertEquals(false, hello.present)
         assertEquals(null, hello.sessions[0].model)
         assertEquals(null, hello.sessions[0].project)
