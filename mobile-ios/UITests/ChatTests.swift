@@ -1,6 +1,6 @@
 import XCTest
 
-/// Uses the app like a user would, with the fake computer of `mobile/` on this Mac. Its link works once,
+/// Uses the app like a user would, with the fake computer of `mobile-tools/` on this Mac. Its link works once,
 /// so everything is one test.
 @MainActor
 final class ChatTests: XCTestCase {

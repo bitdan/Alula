@@ -2,11 +2,11 @@
 
 [Alula](../README.md) 的安卓原生 App，Kotlin + Jetpack Compose。它和 iOS 的 [`mobile-ios/`](../mobile-ios/README.md) 同步写，结构和命名一一对应；两端只共用[通信约定和示例](../crates/alula-remote/protocol/README.md)，不共用代码。
 
-**现状：能连、能聊、能干活，还不能替换旧的。** 功能都写了，还没在真机上试，见[功能对照](#功能对照)。平时用的还是 [`mobile/`](../mobile/README.md)，等原生版够用再替换它。
+**现状：能用，已经替换了旧的 Expo App。** 真机上还在试，见[功能](#功能)。正式版在 [Releases](https://github.com/bitdan/Alula/releases) 里名为「Alula Android」的那几项；装上以后，新版在 App 里更新。
 
-## 功能对照
+## 功能
 
-以现在的 [`mobile/`](../mobile/README.md) 为准。已调试：在模拟器里和假电脑走过；已写：只编译和测过逻辑，还没在屏幕上试；真机都还没确认。
+已调试：在模拟器里和假电脑走过；已写：只编译和测过逻辑，还没在屏幕上试；真机还没有全部确认。
 
 | 功能 | 状态 | 说明 |
 | --- | --- | --- |
@@ -21,7 +21,7 @@
 | 图片 | 已调试 | 选图、拍照，每张重新画一遍再压缩，不带位置、时间和相机信息；断线后接着传。还没试过拍照 |
 | 选字 | 已调试 | 长按后可以跨段、跨消息拖动选择，菜单里有复制和引用 |
 | 通知 | 已调试 | 见[通知和后台连接](#通知和后台连接)。锁屏后长时间连接、耗电和 vivo 的限制要在真机上试 |
-| 更新 | 已调试 | 见[应用内更新](#应用内更新)。用本机的假清单试过；正式的清单还在发旧 App |
+| 更新 | 已调试 | 见[应用内更新](#应用内更新)。用本机的假清单试过，还没从正式的清单更新过 |
 | 布局 | 已调试 | 单栏、两栏、旋转、深浅色、大字体；分屏还没试 |
 
 ## 结构
@@ -44,11 +44,11 @@
 
 两端的逻辑靠[行为用例](../crates/alula-remote/protocol/behavior/README.md)保持一致：断线、重连、重发这些规则写成一步一步的经过，两端的测试读同一份。
 
-包名是 `io.github.bitdan.alula.dev2`，能和正式版、现在的开发版同时装。换成正式包名是替换旧 App 那一步的事。
+正式版的包名是 `io.github.bitdan.alula`，开发版（debug）是 `io.github.bitdan.alula.dev`，名字叫 Alula Dev，可以同时装，配对各算各的。
 
 ## 界面
 
-Compose + Material 3，颜色和布局照现在的 App。宽度到 600dp 分两栏。
+Compose + Material 3。宽度到 600dp 分两栏。
 
 - 一段回答按 Markdown 的块拆成很多项，列表只排屏幕上的；流式回答时只有最后一块在变。解析在后台线程。
 - 正在写的时候停在底部；用户往上滚就不再跟着走，回到底部又跟上。
@@ -68,7 +68,7 @@ Compose + Material 3，颜色和布局照现在的 App。宽度到 600dp 分两�
 
 ## 应用内更新
 
-沿用旧 App 的更新清单（`mobile-latest` 里的 `mobile-update.json`）和签名。规则在 `update/`：每天最多查一次，下载和安装都要用户点。
+清单是 `mobile-latest` 这个 Release 里的 `mobile-update.json`。规则在 `update/`：每天最多查一次，下载和安装都要用户点。
 
 1. 先用写在 App 里的公钥核对清单的 Ed25519 签名，版本号必须比装着的高。
 2. 下载后核对大小、SHA-256、包名、版本号和签名证书，有一样不对就删掉，不安装。
@@ -128,7 +128,7 @@ APK 在 `app/build/outputs/apk/debug`，用 `adb install -r` 装上。电脑内�
 
 ### 和假电脑握手
 
-`HandshakeTest` 用真的网络连 [`mobile/tools/fakeComputer`](../mobile/README.md#没有桌面端时假电脑端)：配对、加密握手、收到第一份状态。没有给链接时它会跳过。先在 `mobile/` 里运行 `pnpm fake`，再把打印出的链接交给测试（链接用一次就失效，重跑要重启假电脑）：
+`HandshakeTest` 用真的网络连 [`mobile-tools/fakeComputer`](../mobile-tools/README.md#假电脑)：配对、加密握手、收到第一份状态。没有给链接时它会跳过。先在 `mobile-tools/` 里运行 `pnpm fake`，再把打印出的链接交给测试（链接用一次就失效，重跑要重启假电脑）：
 
 ```powershell
 $env:ALULA_FAKE_LINK = '<链接>'; .\gradlew.bat :app:testDebugUnitTest
@@ -142,10 +142,40 @@ $env:ALULA_FAKE_LINK = '<链接>'; .\gradlew.bat :app:testDebugUnitTest
 
 CI 见 [Mobile Android](../.github/workflows/mobile-android.yml)，握手测试也在里面。
 
+## 发布
+
+### 第一次：准备密钥
+
+密钥库在自己的电脑上生成，密码不会显示出来。`-Backup` 选离线的地方，比如 U 盘。**密钥库丢了，已经装好的 App 就再也不能覆盖更新**，所以再多备份一份。在仓库根目录运行：
+
+```powershell
+.\mobile-tools\release\new-keystore.ps1 -Backup E:\alula-android-key
+```
+
+它会设好 `ALULA_ANDROID_KEYSTORE`、`ALULA_ANDROID_KEYSTORE_PASSWORD` 两个 Secret，和证书指纹 `ALULA_ANDROID_CERT_SHA256` 这个 Variable。需要 JDK 和登录过的 `gh`。
+
+更新清单用电脑端的更新密钥签名，也就是 `WINC_UPDATE_PRIVATE_KEY` 这个 Secret。换掉它，已经装好的 App 就不再认新的清单。
+
+### 每次
+
+1. 提高 [`version.txt`](version.txt) 里的版本。只改这一处：versionCode 由它算出，`1.2.3` 是 `1002003`，所以后两段都要小于 1000。
+2. 在 [`release-notes.json`](release-notes.json) 里给这个版本写中英文说明，App 里会显示。
+3. 合入 `main` 后，在 `main` 上手动运行 Mobile release 并勾选 release；或推送 `mobile-v<版本>` 标签：
+
+```powershell
+gh workflow run mobile-release.yml -R bitdan/Alula --ref main -f release=true
+```
+
+不勾选 release 就只打包，APK 在那次运行的 Artifacts 里。
+
+[流程](../.github/workflows/mobile-release.yml)核对包名、版本和签名证书，先传 APK，确认能下载后再换清单。中途失败可以重新运行；清单已经换了就要提高版本号再发。这些 Release 都不设为 latest，因为电脑端从 latest 检查更新。
+
+正式包要设 `ALULA_UPDATE_PUBLIC_KEY`、`ALULA_KEYSTORE_FILE`、`ALULA_KEYSTORE_PASSWORD`；只设公钥不设密钥库时构建报错。都不设时，`assembleRelease` 打出没有签名的包。
+
 ## 约定改了的时候
 
 约定里每条示例消息都要在测试里写明应该得到什么，多一条、少一条都会失败。先改 `crates/alula-remote/protocol/`，再同时改这里和 `mobile-ios/`。改连接、重发这些规则时，先改旁边的 `behavior/`。
 
 ## 许可证
 
-这个目录里的代码用 [MIT](LICENSE)，仓库的其他部分用 [GPL](../LICENSE)。不要把其他部分的代码复制进来；`mobile/` 和 `mobile-ios/` 也是 MIT，可以参照。
+这个目录里的代码用 [MIT](LICENSE)，仓库的其他部分用 [GPL](../LICENSE)。不要把其他部分的代码复制进来；`mobile-ios/` 和 `mobile-tools/` 也是 MIT，可以参照。

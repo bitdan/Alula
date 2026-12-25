@@ -58,12 +58,12 @@ jobs:
         working-directory: mobile-ios
         run: ./tools/screenshots.sh DerivedData/Build/Products/Debug-iphonesimulator/Alula.app "$RUNNER_TEMP/screenshots"
 
-      # 假电脑用现在的 App 带的那个。照用户的样子配对、打开会话、发消息、断线重连，每一步留一张图。
+      # 假电脑用 mobile-tools 里的。照用户的样子配对、打开会话、发消息、断线重连，每一步留一张图。
       - name: Chat with the fake computer
         run: |
           npm install --global pnpm@10.13.1
-          pnpm --dir mobile install --frozen-lockfile
-          pnpm --dir mobile fake > "$RUNNER_TEMP/fake.log" 2>&1 &
+          pnpm --dir mobile-tools install --frozen-lockfile
+          pnpm --dir mobile-tools fake > "$RUNNER_TEMP/fake.log" 2>&1 &
           for _ in {1..30}; do
             link="$(grep -o 'alula://pair.*' "$RUNNER_TEMP/fake.log" || true)"
             if [[ -n "$link" ]]; then break; fi
