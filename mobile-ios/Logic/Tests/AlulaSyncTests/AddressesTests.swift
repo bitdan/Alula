@@ -22,29 +22,37 @@ struct AddressesTests {
     }
 
     @Test func readsBackWhatItWrote() throws {
-        let addresses = [KnownAddress(address: "a:1", isProven: true), KnownAddress(address: "b:1", isMissing: true), written]
+        let addresses = [KnownAddress(address: "a:1", isProven: true), KnownAddress(address: "b:1"), written]
         #expect(decodeKnownAddresses(encodeAddresses(addresses)) == addresses)
         let later = try parseJson([UInt8](#"[{"address": "a:1", "source": "later"}]"#.utf8))
         #expect(decodeKnownAddresses(later) == [KnownAddress(address: "a:1")])
     }
 
     @Test func neverGivesUpWhatTheUserWrote() {
-        var missing = written
-        missing.isMissing = true
-        let known = [KnownAddress(address: "a:1"), missing]
-        #expect(afterGreeting(known, reachedAt: "a:1", listed: ["a:1"]).last?.address == written.address)
+        let known = [KnownAddress(address: "a:1"), written]
         let many = (0..<8).map { "b\($0):1" }
         #expect(afterListing(known, reachedAt: "a:1", listed: many).map(\.address) == Array(many.prefix(6)) + ["a:1", written.address])
     }
 
-    @Test func dropsTheOldestUnprovenFirst() {
-        let known = [
-            KnownAddress(address: "a:1"), KnownAddress(address: "b:1"),
-            KnownAddress(address: "c:1", isProven: true), KnownAddress(address: "d:1", isProven: true),
-        ]
-        let listed = (0..<5).map { "e\($0):1" }
-        #expect(afterListing(known, reachedAt: "e0:1", listed: listed).map(\.address) == listed + ["a:1", "c:1", "d:1"])
-        let more = (0..<7).map { "e\($0):1" }
-        #expect(afterListing(known, reachedAt: "e0:1", listed: more).map(\.address) == more + ["c:1"])
+    @Test func dropsWhatIsLeastLikelyToBeMissed() {
+        let home = [KnownAddress(address: "a:1", isProven: true), KnownAddress(address: "b:1"), KnownAddress(address: "c:1")]
+        let (proven, unproven, six) = ("100.64.0.1:1", "100.64.0.2:1", "[FD7A:115C:A1E0::1]:1")
+        let away = [KnownAddress(address: proven, isProven: true), KnownAddress(address: unproven), KnownAddress(address: six)]
+        func left(_ count: Int) -> [String] {
+            let listed = (0..<count).map { "e\($0):1" }
+            return afterListing(home + away, reachedAt: "e0:1", listed: listed).dropFirst(count).map(\.address)
+        }
+        #expect(left(3) == ["a:1", "b:1", proven, unproven, six])
+        #expect(left(4) == ["a:1", proven, unproven, six])
+        #expect(left(5) == [proven, unproven, six])
+        #expect(left(6) == [proven, unproven])
+        #expect(left(7) == [proven])
+    }
+
+    /// What an earlier version saved is not known to have worked.
+    @Test func keepsWhatTheComputerDoesNotList() {
+        var known = [KnownAddress(address: "192.168.1.5:1"), KnownAddress(address: "100.64.0.1:1")]
+        for _ in 0..<5 { known = afterGreeting(known, reachedAt: "192.168.1.5:1", listed: ["192.168.1.5:1"]) }
+        #expect(known.map(\.address) == ["192.168.1.5:1", "100.64.0.1:1"])
     }
 }

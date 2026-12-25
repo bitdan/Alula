@@ -23,25 +23,36 @@ class AddressesTest {
 
     @Test
     fun readsBackWhatItWrote() {
-        val addresses = listOf(KnownAddress("a:1", isProven = true), KnownAddress("b:1", isMissing = true), written)
+        val addresses = listOf(KnownAddress("a:1", isProven = true), KnownAddress("b:1"), written)
         assertEquals(addresses, decodeKnownAddresses(encodeAddresses(addresses)))
         assertEquals(listOf(KnownAddress("a:1")), decodeKnownAddresses(Json.parseToJsonElement("""[{"address": "a:1", "source": "later"}]""")))
     }
 
     @Test
     fun neverGivesUpWhatTheUserWrote() {
-        val known = listOf(KnownAddress("a:1"), written.copy(isMissing = true))
-        assertEquals(written.address, afterGreeting(known, "a:1", listOf("a:1")).last().address)
+        val known = listOf(KnownAddress("a:1"), written)
         val many = List(8) { "b$it:1" }
         assertEquals(many.take(6) + listOf("a:1", written.address), afterListing(known, "a:1", many).map { it.address })
     }
 
     @Test
-    fun dropsTheOldestUnprovenFirst() {
-        val known = listOf(KnownAddress("a:1"), KnownAddress("b:1"), KnownAddress("c:1", isProven = true), KnownAddress("d:1", isProven = true))
-        val listed = List(5) { "e$it:1" }
-        assertEquals(listed + listOf("a:1", "c:1", "d:1"), afterListing(known, "e0:1", listed).map { it.address })
-        val more = List(7) { "e$it:1" }
-        assertEquals(more + "c:1", afterListing(known, "e0:1", more).map { it.address })
+    fun dropsWhatIsLeastLikelyToBeMissed() {
+        val home = listOf(KnownAddress("a:1", isProven = true), KnownAddress("b:1"), KnownAddress("c:1"))
+        val away = listOf(KnownAddress("100.64.0.1:1", isProven = true), KnownAddress("100.64.0.2:1"), KnownAddress("[FD7A:115C:A1E0::1]:1"))
+        val left = { count: Int -> afterListing(home + away, "e0:1", List(count) { "e$it:1" }).drop(count).map { it.address } }
+        val (proven, unproven) = away.map { it.address }
+        assertEquals(listOf("a:1", "b:1", proven, unproven, away[2].address), left(3))
+        assertEquals(listOf("a:1", proven, unproven, away[2].address), left(4))
+        assertEquals(listOf(proven, unproven, away[2].address), left(5))
+        assertEquals(listOf(proven, unproven), left(6))
+        assertEquals(listOf(proven), left(7))
+    }
+
+    /** What an earlier version saved is not known to have worked. */
+    @Test
+    fun keepsWhatTheComputerDoesNotList() {
+        var known = listOf(KnownAddress("192.168.1.5:1"), KnownAddress("100.64.0.1:1"))
+        repeat(5) { known = afterGreeting(known, "192.168.1.5:1", listOf("192.168.1.5:1")) }
+        assertEquals(listOf("192.168.1.5:1", "100.64.0.1:1"), known.map { it.address })
     }
 }

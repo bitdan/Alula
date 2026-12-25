@@ -47,6 +47,13 @@ public fun isAddress(address: String): Boolean {
     return port.toInt() <= 65535
 }
 
+/** Whether the [address] is one that Tailscale gives out: 100.64.0.0/10 or fd7a:115c:a1e0::/48. */
+public fun isTailscale(address: String): Boolean {
+    if (address.startsWith("[")) return address.drop(1).lowercase().startsWith("fd7a:115c:a1e0:")
+    val parts = address.substringBeforeLast(':').split(".").map { it.toIntOrNull() ?: return false }
+    return parts.size == 4 && parts[0] == 100 && parts[1] in 64..127
+}
+
 /** By hand, because `URLDecoder` turns `+` into a space and repairs what is broken. */
 private fun percentDecode(text: String): String? {
     val bytes = ByteArrayOutputStream()

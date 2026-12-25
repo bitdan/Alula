@@ -113,7 +113,7 @@ public class PairedComputers(
         val id = toBase64Url(link.publicKey)
         val known = state.value.computers.find { it.id == id }
         known?.computer?.stop()
-        val addresses = afterPairing(known?.knownAddresses.orEmpty(), result.channel.address, link.addresses)
+        val addresses = afterListing(known?.knownAddresses.orEmpty(), result.channel.address, link.addresses)
         val paired = create(loaded, id, known?.computer?.state?.value?.name.orEmpty(), addresses) ?: return
         paired.computer.restore()
         update { state -> state.copy(computers = state.computers.filter { it.id != id } + paired, selectedId = id) }

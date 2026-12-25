@@ -130,7 +130,7 @@ public final class PairedComputers {
         let id = toBase64Url(link.publicKey)
         let known = state.computers.first { $0.id == id }
         known?.computer.stop()
-        let addresses = afterPairing(known?.knownAddresses ?? [], reachedAt: channel.address, scanned: link.addresses)
+        let addresses = afterListing(known?.knownAddresses ?? [], reachedAt: channel.address, listed: link.addresses)
         guard let paired = create(device, id: id, name: known?.computer.state.name ?? "", addresses: addresses) else { return }
         paired.computer.restore()
         var next = state

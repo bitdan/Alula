@@ -50,3 +50,12 @@ public func isAddress(_ address: String) -> Bool {
     guard let match = address.wholeMatch(of: pattern), let port = Int(match.output.1) else { return false }
     return port <= 65535
 }
+
+/// Whether the address is one that Tailscale gives out: 100.64.0.0/10 or fd7a:115c:a1e0::/48.
+public func isTailscale(_ address: String) -> Bool {
+    if address.hasPrefix("[") { return address.dropFirst().lowercased().hasPrefix("fd7a:115c:a1e0:") }
+    guard let colon = address.lastIndex(of: ":") else { return false }
+    let parts = address[..<colon].split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+    guard parts.count == 4, !parts.contains(nil), parts[0] == 100, let second = parts[1] else { return false }
+    return (64...127).contains(second)
+}
