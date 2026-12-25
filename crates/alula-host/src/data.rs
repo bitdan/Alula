@@ -78,7 +78,24 @@ pub(crate) fn testing() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::*;
+
+    /// 刚放开的锁，等到能拿到为止，太久就失败。
+    ///
+    /// Unix 上锁跟着打开的文件走。别的测试同时在启动子进程时，子进程在 `exec` 之前也拿着这个文件，
+    /// 这里放开后锁还会留一小会儿。
+    fn released(take: impl Fn() -> io::Result<Option<Claim>>) -> Claim {
+        let start = Instant::now();
+        loop {
+            if let Some(claim) = take().unwrap() {
+                return claim;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "都退出了");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     #[test]
     fn the_service_and_the_desktop_never_share_the_records() {
@@ -89,10 +106,10 @@ mod tests {
         drop(one);
         assert!(Claim::alone(&dir).unwrap().is_none());
         drop(two);
-        let service = Claim::alone(&dir).unwrap().expect("都退出了");
+        let service = released(|| Claim::alone(&dir));
         assert!(Claim::alone(&dir).unwrap().is_none());
         assert!(Claim::shared(&dir).unwrap().is_none());
         drop(service);
-        assert!(Claim::shared(&dir).unwrap().is_some());
+        released(|| Claim::shared(&dir));
     }
 }
