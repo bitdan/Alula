@@ -137,7 +137,7 @@ private fun Around(item: ChatItem, isOnline: Boolean, actions: ItemActions, fork
 }
 
 @Composable
-private fun Small(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp)
+private fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp)
 
 /** Below the last answer of a turn: what can be done with it, what it took and when it was given. */
 @Composable
@@ -160,7 +160,7 @@ private fun SummaryView(entry: Entry, actions: ItemActions, fork: ForkState) {
         if (fork != ForkState.Hidden) {
             SymbolButton(R.drawable.ic_fork, stringResource(R.string.fork_here), isQuiet = true, enabled = fork == ForkState.Enabled) { actions.fork(entry) }
         }
-        Small(parts.joinToString(" · "))
+        Note(parts.joinToString(" · "))
     }
 }
 
@@ -286,7 +286,7 @@ private fun ShowAll(entry: Entry, actions: ItemActions) {
     val scope = rememberCoroutineScope()
     var isLoading by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Small(stringResource(R.string.cut))
+        Note(stringResource(R.string.cut))
         PlainButton(stringResource(R.string.show_all), enabled = !isLoading) {
             isLoading = true
             scope.launch {

@@ -81,7 +81,7 @@ struct SessionOptionsView: View {
         if !offered.isEmpty {
             Section {
                 ForEach(offered, id: \.self) { action in
-                    Button(name(of: action)) { onAction(action) }.foregroundStyle(action == .delete ? Color.appDanger : .appText)
+                    Button(name(of: action)) { onAction(action) }.foregroundStyle(action.isDangerous ? Color.appDanger : .appText)
                 }
             } footer: {
                 if [.running, .asking, .preparing].contains(session.state) && !offered.contains(.delete) { Text("stop_first") }

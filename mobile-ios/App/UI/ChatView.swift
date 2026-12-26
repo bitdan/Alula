@@ -55,7 +55,15 @@ struct ChatView: View {
                 if let local { options(local) }
             }
             .sheet(item: $files) { FilesView(queue: queue, computer: computer, sessionKey: sessionKey, first: $0) }
-            .sheet(item: $progressPage) { ProgressPages(queue: queue, computer: computer, sessionKey: sessionKey, first: $0) }
+            .sheet(item: $progressPage) {
+                next?()
+                next = nil
+            } content: { page in
+                ProgressPages(queue: queue, computer: computer, sessionKey: sessionKey, first: page) {
+                    if let local { next = { onAction(local, .openPull) } }
+                    progressPage = nil
+                }
+            }
             .onAppear { queue.post { [computer, sessionKey] in computer.openSession(sessionKey) } }
             .onDisappear { queue.post { [computer, sessionKey] in computer.closeSession(sessionKey) } }
             .onChange(of: isUnseen, initial: true) {

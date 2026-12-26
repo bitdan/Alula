@@ -26,6 +26,14 @@ public struct ConversationView: Equatable, Sendable {
     public var isLoadingEarlier = false
     /// How far the session is. Nil until the computer has said so, and never kept for later.
     public var progress: SessionProgress?
+    /// The last question that was taken back. It is in the draft by then, but a text box on the screen has words of its own.
+    public var returned: Returned?
+}
+
+/// With an `id`: the same words taken back twice are two.
+public struct Returned: Equatable, Sendable {
+    public var id: String
+    public var question: String
 }
 
 public struct ComputerState: Equatable, Sendable {
@@ -49,6 +57,8 @@ public struct ComputerState: Equatable, Sendable {
     public var canSeeFiles = false
     /// False when the computer is too old to show progress and pull requests.
     public var canSeeProgress = false
+    /// False when the computer is too old to open pull requests, go back and remove worktrees.
+    public var canFinish = false
     public var upload: Upload?
     /// Cards answered here that the computer has not taken away yet.
     public var answeredCards: Set<String> = []
@@ -82,6 +92,8 @@ public enum ActionResult: Equatable, Sendable {
     /// Sent, but nobody knows whether it was carried out.
     case lost
     case refused(ErrorCode)
+    /// Not done, or not all of it: mostly something for the user to sort out.
+    case stopped(Stop)
 }
 
 /// What was asked for, or why it is not there.
@@ -612,6 +624,80 @@ public final class Computer {
         one.onListed(key)
     }
 
+    // MARK: Finishing. What was looked at has a mark, and only that is acted on.
+
+    /// Whether a pull request can be opened for the branch of the session, and what it would be.
+    public func preparePull(_ key: String, onResult: @escaping @LogicActor (Answer<PullReady>) -> Void) {
+        askAbout(key, { .pullReady(session: $0) }, onResult, decodePullReady)
+    }
+
+    /// Lets an agent write the title and the description. Takes a while.
+    public func writePull(_ key: String, mark: String, onResult: @escaping @LogicActor (Answer<PullWords>) -> Void) {
+        askAbout(key, { .pullWrite(session: $0, mark: mark) }, onResult, decodePullWords)
+    }
+
+    /// Pushes the branch and opens the pull request. `lost`: nobody knows, so look again before trying again.
+    public func createPull(_ key: String, _ order: PullOrder, onResult: @escaping @LogicActor (Answer<PullRequest>) -> Void) {
+        perform(key, {
+            .pullCreate(session: $0, mark: order.mark, title: order.title, body: order.body, base: order.base, draft: order.isDraft)
+        }) { result, data in
+            onResult(answer(of: result, data, decodeCreated))
+        }
+    }
+
+    /// The checks and opinions of a pull request of this session, by its address.
+    public func getPullDetail(_ key: String, url: String, onResult: @escaping @LogicActor (Answer<PullDetail>) -> Void) {
+        askAbout(key, { .pullChecks(session: $0, url: url) }, onResult, decodePullDetail)
+    }
+
+    /// What the agent would get. Show it before `sendHandOver`.
+    public func prepareHandOver(
+        _ key: String, mark: String, _ what: HandOverKind, onResult: @escaping @LogicActor (Answer<HandOver>) -> Void
+    ) {
+        askAbout(key, { .pullHand(session: $0, mark: mark, what: what) }, onResult, decodeHandOver)
+    }
+
+    public func sendHandOver(_ key: String, _ hand: String, onResult: @escaping @LogicActor (ActionResult) -> Void) {
+        act(key, onResult) { .pullSend(session: $0, hand: hand) }
+    }
+
+    /// Goes back to before the question `entry`, which returns to the draft, in front of what is there. Files stay as they are.
+    public func revertSession(_ key: String, _ entry: String, onResult: @escaping @LogicActor (ActionResult) -> Void) {
+        guard let gen = view(key).conversation?.gen else { return onResult(.refused(.notFound)) }
+        perform(key, { .sessionRevert(session: $0, gen: gen, entry: entry) }) { [weak self] result, data in
+            let question = decodeReverted(data)
+            if let self, result == .done, !question.isEmpty {
+                changeDraft(key) { $0.text = joinDraft(question, $0.text) }
+                saveNow(draftsFile)
+                if openSessions.contains(key) {
+                    let returned = Returned(id: tools.createId(), question: question)
+                    changeView(key) { $0.returned = returned }
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    /// What would be lost with the worktree of the session.
+    public func checkTree(_ key: String, onResult: @escaping @LogicActor (Answer<TreeCheck>) -> Void) {
+        askAbout(key, { .treeCheck(session: $0) }, onResult, decodeTreeCheck)
+    }
+
+    /// Also drops what was not sent. The sessions in it leave the list.
+    public func removeTree(
+        _ key: String, mark: String, deletesBranch: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void
+    ) {
+        perform(key, { .treeRemove(session: $0, mark: mark, deletesBranch: deletesBranch) }) { [weak self] result, data in
+            let stop = result == .done ? decodeStop(data) : nil
+            let end = stop.map(ActionResult.stopped) ?? doneWhenGone(result)
+            if end == .done || stop?.why.isRemoved == true {
+                self?.dropUnsent(key)
+                self?.leave(key)
+            }
+            onResult(end)
+        }
+    }
+
     // MARK: Questions. Asking again does no harm, so they are not repeated on the next connection.
 
     public func getModelOptions(_ key: String, onResult: @escaping @LogicActor (Answer<ModelOptions>) -> Void) {
@@ -674,7 +760,7 @@ public final class Computer {
         guard isOnline else { return onResult(.failed(.offline)) }
         link.request(operation) { reply in
             switch reply {
-            case .success(let data): onResult(.got(decode(data)))
+            case .success(let data): onResult(answer(of: .done, data, decode))
             case .failure(let error): onResult(.failed(.refused(error.code)))
             case .tooLong: onResult(.failed(.refused(.badRequest)))
             case .lost: onResult(.failed(.lost))
@@ -726,6 +812,7 @@ public final class Computer {
         next.canSeeArchive = hello.canSeeArchive
         next.canSeeFiles = hello.canSeeFiles
         next.canSeeProgress = hello.canSeeProgress
+        next.canFinish = hello.canFinish
         // An answer still on its way is sent again below. Until then the card must not be answered twice.
         next.answeredCards = answering
         next.sessions = sessions + withUnsent(left)
@@ -1136,6 +1223,12 @@ private extension Reply {
 /// Someone was faster, or the first try did arrive.
 private func doneWhenGone(_ result: ActionResult) -> ActionResult {
     result == .refused(.notFound) ? .done : result
+}
+
+private func answer<Value: Sendable>(of result: ActionResult, _ data: JSONValue?, _ decode: (JSONValue?) -> Value) -> Answer<Value> {
+    if result != .done { return .failed(result) }
+    if let stop = decodeStop(data) { return .failed(.stopped(stop)) }
+    return .got(decode(data))
 }
 
 private func isSameRecord(_ one: Session, _ other: Session) -> Bool {

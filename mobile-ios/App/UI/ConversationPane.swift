@@ -88,6 +88,8 @@ private struct ItemList: View {
     @State private var selecting: Message?
     @State private var notice: Notice?
     @State private var isForking = false
+    @State private var reverting: Entry?
+    @State private var isReverting = false
 
     init(
         queue: LogicQueue, computer: Computer, sessionKey: String, view: ConversationView?, session: Session?,
@@ -108,6 +110,7 @@ private struct ItemList: View {
     }
 
     var body: some View {
+        let isAskingToRevert = Binding { reverting != nil } set: { if !$0 { reverting = nil } }
         let isFollowing = position == nil || position == endId
         // Whoever may only read can not quote either.
         let places: Set<String> = canQuote ? forkable(view?.conversation?.entries ?? [], session?.fork ?? .nowhere) : []
@@ -128,7 +131,9 @@ private struct ItemList: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .overlay(alignment: .top) {
-            if view?.isLoadingEarlier == true { Text("loading_earlier").font(.footnote).foregroundStyle(Color.appMuted).modifier(Pill(border: .appBorder)) }
+            if isReverting || view?.isLoadingEarlier == true {
+                Text(isReverting ? "reverting" : "loading_earlier").font(.footnote).foregroundStyle(Color.appMuted).modifier(Pill(border: .appBorder))
+            }
         }
         .overlay(alignment: .bottom) {
             if !isFollowing {
@@ -143,6 +148,12 @@ private struct ItemList: View {
         // Whoever sends something wants to see it.
         .onChange(of: newestOutgoing) { if newestOutgoing != nil { position = endId } }
         .task(id: earlierThan) { await loadEarlier() }
+        .alert("revert_confirm", isPresented: isAskingToRevert, presenting: reverting) { entry in
+            Button("revert", role: .destructive) { Task { await revert(entry) } }
+            Button("cancel", role: .cancel) {}
+        } message: { entry in
+            Text(verbatim: explain(entry))
+        }
         .notice($notice)
         .sheet(item: $whole) { WholeText(entry: $0) }
         .sheet(item: $selecting) { message in SelectText(content: message.text, onQuote: canQuote ? { quote($0) } : nil) }
@@ -152,6 +163,33 @@ private struct ItemList: View {
         Button("copy", systemImage: "square.on.square") { UIPasteboard.general.string = message(of: item)?.text }
         if canQuote { Button("quote", systemImage: "text.quote") { if let message = message(of: item) { quote(message.text) } } }
         Button("select_text", systemImage: "selection.pin.in.out") { selecting = message(of: item) }
+        if canQuote, computer.observed.canFinish, let entry = entry(of: item), entry.canRevert {
+            let isPossible = isOnline && !isReverting && session?.abilities.contains(.revert) == true
+            Button(role: .destructive) { reverting = entry } label: {
+                Label("revert_here", systemImage: "arrow.uturn.backward")
+                if !isPossible { Text("revert_not_now") }
+            }
+            .disabled(!isPossible)
+        }
+    }
+
+    /// Which one, how much goes, and what stays.
+    private func explain(_ entry: Entry) -> String {
+        let question = entry.text.count > 120 ? "\(entry.text.prefix(120))…" : entry.text
+        let count = questionsFrom(view?.conversation?.entries ?? [], entry.id)
+        return [question, text("revert_detail", count), text("revert_keeps_files")].joined(separator: "\n\n")
+    }
+
+    private func revert(_ entry: Entry) async {
+        if isReverting { return }
+        isReverting = true
+        defer { isReverting = false }
+        let result: ActionResult = await queue.ask { [computer, sessionKey] in computer.revertSession(sessionKey, entry.id, onResult: $0) }
+        if result != .done { notice = Notice(id: fullReason(of: result, whenMissing: "revert_gone")) }
+    }
+
+    private func entry(of item: ChatItem) -> Entry? {
+        view?.conversation?.entries.last { item.id == $0.id || item.id.hasPrefix($0.id + "/") }
     }
 
     private func quote(_ text: String) {
@@ -160,8 +198,7 @@ private struct ItemList: View {
 
     /// A long answer is many items, but one message.
     private func message(of item: ChatItem) -> Message? {
-        let entry = view?.conversation?.entries.last { item.id == $0.id || item.id.hasPrefix($0.id + "/") }
-        return entry.map { Message(id: $0.id, text: $0.kind == .user ? $0.text : plainText(parseMarkdown($0.text))) }
+        entry(of: item).map { Message(id: $0.id, text: $0.kind == .user ? $0.text : plainText(parseMarkdown($0.text))) }
     }
 
     private var newestOutgoing: String? {

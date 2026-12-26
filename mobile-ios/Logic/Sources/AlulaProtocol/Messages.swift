@@ -333,6 +333,9 @@ public enum Ability: String, Sendable, CaseIterable {
     case archive
     case delete
     case deleteForever = "delete_forever"
+    case openPull = "open_pull"
+    case revert
+    case removeTree = "remove_tree"
 }
 
 /// Has no session id: `record` names it.
@@ -410,6 +413,8 @@ public struct Entry: Equatable, Sendable {
     public var tokens: Tokens?
     /// The last answer of a turn: when it was given in Unix milliseconds, 0 when not known.
     public var ended: Int64?
+    /// The conversation can go back to before this question.
+    public var canRevert = false
 }
 
 public struct EntryAppend: Equatable, Sendable {
@@ -474,6 +479,8 @@ public struct Hello: Equatable, Sendable {
     public var canSeeFiles = false
     /// False from a computer too old to show progress and pull requests.
     public var canSeeProgress = false
+    /// False from a computer too old to open pull requests, go back and remove worktrees.
+    public var canFinish = false
 }
 
 public enum ErrorCode: String, Sendable {

@@ -68,6 +68,10 @@ struct ComposerView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .onChange(of: input) { queue.post { [computer, sessionKey, input] in computer.setDraft(sessionKey, input) } }
+        // A question that was taken back goes in front of what is here now, which may be ahead of the draft.
+        .onChange(of: computer.observed.conversations[sessionKey]?.returned) { _, returned in
+            if let returned { input = joinDraft(returned.question, input) }
+        }
         .notice($notice)
     }
 

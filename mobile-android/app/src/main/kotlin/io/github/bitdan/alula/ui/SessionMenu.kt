@@ -212,7 +212,7 @@ val SessionAction.isDangerous: Boolean get() = this == SessionAction.Delete || t
 @Composable
 fun SessionMenu(isOpen: Boolean, actions: List<SessionAction>, onClose: () -> Unit, onChoose: (SessionAction) -> Unit) {
     DropdownMenu(isOpen, onClose, containerColor = palette.surface) {
-        for (action in actions) MenuItem(nameOf(action), isDangerous = action.isDangerous, onClose) { onChoose(action) }
+        for (action in actions) MenuItem(nameOf(action), isDangerous = action.isDangerous, onClose = onClose) { onChoose(action) }
     }
 }
 
