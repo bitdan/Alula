@@ -727,6 +727,8 @@ fn progress_goes_only_to_those_who_look_and_ask_for_it() {
     desk.change(|_| ());
     desk.change(|fake| fake.session("s1").title = "改了名".to_owned());
     client.event("sessions");
+    // 现在就取：和后面那次改名挨得近时会合成一个。
+    old.event("sessions");
     show(task(TaskState::Running, true));
     let now = client.event("progress");
     assert_eq!(first(&now).get("stopping"), Some(&Json::Bool(true)));
@@ -739,7 +741,6 @@ fn progress_goes_only_to_those_who_look_and_ask_for_it() {
     show(Progress::default());
     desk.change(|fake| fake.session("s1").title = "又改了名".to_owned());
     client.event("sessions");
-    old.event("sessions");
     old.event("sessions");
     for one in [&client, &old] {
         assert!((one.events.iter()).all(|e| text(e, "event") != "progress"));
