@@ -195,6 +195,7 @@ private fun encodeEntry(entry: Entry): JsonElement = record(
             "detail" to text(it.detail),
             "format" to text(it.format.wire),
             "cut" to number(it.cut),
+            "file" to text(it.file),
         )
     },
     "took" to number(entry.took),

@@ -3,6 +3,9 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.ToolDetail
+import io.github.bitdan.alula.protocol.ToolFormat
+import io.github.bitdan.alula.protocol.ToolState
 import io.github.bitdan.alula.protocol.decodeEntry
 import io.github.bitdan.alula.protocol.decodeSession
 import kotlinx.serialization.json.Json
@@ -22,7 +25,7 @@ class SavingTest {
     private val entry = decodeEntry(
         Json.parseToJsonElement(
             """{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6}, "ended": 8, "revert": true,
-            "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7}}""",
+            "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7, "file": "src/a.rs"}}""",
         ),
     )
 
@@ -42,6 +45,16 @@ class SavingTest {
         assertEquals(messages, decodeOutbox(encodeOutbox(messages)))
         val drafts = mapOf("k" to Draft("草稿", listOf("引用"), listOf(LocalImage("i", 3, "AQ=="))))
         assertEquals(drafts, decodeDrafts(encodeDrafts(drafts)))
+    }
+
+    /** An earlier version did not write down the file of a tool. */
+    @Test
+    fun readsAConversationWithoutTheFileOfATool() {
+        val saved = """{"gen": "g", "rev": 9, "more": true, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "",
+            "tool": {"title": "t", "result": "r", "state": "ok", "detail": "d", "format": "diff"}}]}"""
+        val conversation = decodeConversation(Json.parseToJsonElement(saved))
+        assertEquals(listOf("g", 9L, true, 1), listOf(conversation.gen, conversation.rev, conversation.more, conversation.entries.size))
+        assertEquals(ToolDetail("t", "r", ToolState.Ok, "d", ToolFormat.Diff, null, file = null), conversation.entries.first().tool)
     }
 
     @Test

@@ -216,6 +216,7 @@ private func encodeTool(_ tool: ToolDetail) -> JSONValue {
         "detail": .string(tool.detail),
         "format": .string(tool.format.rawValue),
         "cut": number(tool.cut),
+        "file": text(tool.file),
     ])
 }
 

@@ -18,7 +18,7 @@ struct SavingTests {
         """#.utf8)))
         entry = decodeEntry(try parseJson([UInt8](#"""
         {"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6}, "ended": 8, "revert": true,
-        "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7}}
+        "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7, "file": "src/a.rs"}}
         """#.utf8)))
     }
 
@@ -43,6 +43,18 @@ struct SavingTests {
         #expect(decodeOutbox(encodeOutbox(messages)) == messages)
         let drafts = ["k": Draft(text: "草稿", quotes: ["引用"], images: [LocalImage(id: "i", size: 3, thumbnail: "AQ==")])]
         #expect(decodeDrafts(encodeDrafts(drafts)) == drafts)
+    }
+
+    /// An earlier version did not write down the file of a tool.
+    @Test func readsAConversationWithoutTheFileOfATool() throws {
+        let conversation = decodeConversation(try parseJson([UInt8](#"""
+        {"gen": "g", "rev": 9, "more": true, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "",
+        "tool": {"title": "t", "result": "r", "state": "ok", "detail": "d", "format": "diff"}}]}
+        """#.utf8)))
+        #expect(conversation.gen == "g" && conversation.rev == 9 && conversation.more && conversation.entries.count == 1)
+        let tool = try #require(conversation.entries[0].tool)
+        #expect(tool.title == "t" && tool.result == "r" && tool.state == .ok && tool.detail == "d" && tool.format == .diff)
+        #expect(tool.file == nil)
     }
 
     @Test @LogicActor func treatsDamagedFilesAsNone() {
