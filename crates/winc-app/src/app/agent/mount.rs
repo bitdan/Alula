@@ -275,16 +275,13 @@ impl App {
 
     /// 对话里的用时到了下一次变化的时刻时重画；没到时返回那个时刻。
     pub(in crate::app) fn agent_elapsed_tick(&mut self, now: Instant) -> Option<Instant> {
-        let pulls = self.pulls_tick(now);
-        let Some(at) = self.agent.elapsed_at else {
-            return pulls;
-        };
+        let at = self.agent.elapsed_at?;
         if now < at {
-            return Some(pulls.map_or(at, |pulls| pulls.min(at)));
+            return Some(at);
         }
         self.agent.elapsed_at = None;
         self.request_redraw();
-        pulls
+        None
     }
 
     /// 点击了 Agent 提示条上的按钮。

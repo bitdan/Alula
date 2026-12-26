@@ -4,6 +4,7 @@ use crate::limits::{CARD_DIFF, CARDS, LINE, QUEUE_ITEMS, QUEUE_TEXT};
 use crate::manage::Can;
 use crate::message::{Answer, Code, Decision, Failure};
 use crate::options::Project;
+use crate::progress::PullSummary;
 use crate::write::{Object, clip, clip_line};
 
 /// 会话在做什么。
@@ -104,6 +105,8 @@ pub struct Session {
     pub unread: bool,
     /// 有后台任务在跑，归档和删除会结束它们。
     pub background: bool,
+    /// 开过的 PR；没开过时为 `None`。
+    pub pulls: Option<PullSummary>,
     /// 排队的消息。
     pub queue: Vec<Queued>,
     /// `queue` 里的消息停着，要用户一条一条放行（见 [`crate::Call::SendNext`]）才会发；没有排队的消息时为假。
@@ -560,6 +563,7 @@ impl Published {
             .flag("pinned", session.pinned)
             .flag("unread", session.unread)
             .maybe_raw("background", session.background.then(|| "true".to_owned()))
+            .maybe_raw("pulls", session.pulls.map(PullSummary::json))
             .unfinished();
         let queue = (session.queue.iter().take(QUEUE_ITEMS))
             .map(|queued| {

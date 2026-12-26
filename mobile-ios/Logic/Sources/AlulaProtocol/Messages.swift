@@ -222,6 +222,106 @@ public struct Session: Equatable, Sendable {
     public var unread = false
     /// Something still runs in the background, and stops when this is archived or deleted.
     public var background = false
+    /// Nil when it opened none, and from a computer too old to say.
+    public var pulls: PullSummary?
+}
+
+public enum PullState: String, Sendable {
+    case open
+    case draft
+    case merged
+    case closed
+}
+
+/// The pull requests of a session, taken together. No `state` while the computer has not found out.
+public struct PullSummary: Equatable, Sendable {
+    public var count: Int64
+    public var state: PullState?
+}
+
+/// What is nil is not known yet. The `title` is written by others: only ever text.
+public struct PullRequest: Equatable, Sendable {
+    public var number: Int64
+    public var repo: String
+    public var url: String
+    public var title: String?
+    public var state: PullState?
+    public var added: Int64?
+    public var deleted: Int64?
+}
+
+/// The latest first.
+public struct PullRequests: Equatable, Sendable {
+    public var pulls: [PullRequest]
+    public var more: Bool
+}
+
+/// How far a session is. `since` is in Unix milliseconds, `took` in milliseconds.
+public struct SessionProgress: Equatable, Sendable {
+    public var plan: [PlanStep]
+    public var agents: [Subagent]
+    /// Those that run come first.
+    public var tasks: [BackgroundTask]
+    public var more: Bool
+}
+
+public enum StepState: String, Sendable {
+    case done
+    case active
+    case pending
+}
+
+public struct PlanStep: Equatable, Sendable {
+    public var text: String
+    public var state: StepState
+}
+
+public enum TaskState: String, Sendable {
+    case running
+    case done
+    case failed
+    case stopped
+    /// The agent ended before it.
+    case interrupted
+    /// Ended, but nobody said how.
+    case unknown
+}
+
+/// `took` is nil while it runs.
+public struct Subagent: Equatable, Sendable {
+    public var title: String
+    public var state: TaskState
+    public var since: Int64
+    public var took: Int64?
+}
+
+/// A command the agent runs in the background. The `id` is good only until the computer restarts.
+public struct BackgroundTask: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var title: String
+    public var state: TaskState
+    public var since: Int64
+    public var took: Int64?
+    public var exit: Int64?
+    public var error: String?
+    /// Asked to stop, but not ended yet.
+    public var isStopping = false
+    /// Why it could not be stopped.
+    public var stopError: String?
+}
+
+/// The command and the last part of what it wrote.
+public struct TaskOutput: Equatable, Sendable {
+    public var task: String
+    /// Changes with everything below.
+    public var mark: String
+    /// Nil when it is not a command.
+    public var command: String?
+    public var isCommandCut = false
+    public var output: String
+    /// There was more before it.
+    public var isCut = false
+    public var isUnreadable = false
 }
 
 /// What can be done with a whole session right now.
@@ -372,6 +472,8 @@ public struct Hello: Equatable, Sendable {
     public var canSeeArchive = false
     /// False from a computer too old to show changes and files.
     public var canSeeFiles = false
+    /// False from a computer too old to show progress and pull requests.
+    public var canSeeProgress = false
 }
 
 public enum ErrorCode: String, Sendable {
@@ -414,6 +516,8 @@ public enum ComputerMessage: Equatable, Sendable {
     case response(id: String, outcome: Outcome)
     case sessions(changed: [Session], removed: [String])
     case entries(session: String, update: EntriesUpdate)
+    /// All of it, in place of what was there.
+    case progress(session: String, progress: SessionProgress)
     case accessChanged(Access)
     case presentChanged(Bool)
     case addressesChanged([String])

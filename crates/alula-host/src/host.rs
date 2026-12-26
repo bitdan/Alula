@@ -37,6 +37,8 @@ pub enum Event {
     Phone,
     /// 后台永久删除会话有了结果：Agent、会话编号、失败的原因。
     Deleted(Backend, String, Result<(), String>),
+    /// PR 的情况在后台查完了，见 [`crate::pulls::check`]。
+    Pulls(crate::pulls::check::Report),
     /// 会话的名字或归档在后台同步给 Agent 有了结果，见 [`crate::sync`]。
     Synced(Box<Job>, Result<(), String>),
 }
@@ -236,6 +238,7 @@ impl<'a, S: Shell> Host<'a, S> {
         match event {
             Event::Session(id) => self.session(id),
             Event::Phone => self.phone_event(),
+            Event::Pulls(report) => self.pulls_checked(report),
             Event::Deleted(backend, id, result) => {
                 let ok = result.is_ok();
                 let done = self.hub().session_deleted(backend, &id, result);
@@ -591,9 +594,10 @@ impl<'a, S: Shell> Host<'a, S> {
         if !self.wanted() {
             self.hub().stop_all();
         }
+        let pulls = self.check_pulls(now);
         let parked = self.hub().rest(now);
         let shown = self.0.rest(now);
-        let wake = shown.into_iter().chain(parked).min();
+        let wake = shown.into_iter().chain(parked).chain(pulls).min();
         wake.into_iter().chain(self.phone_tick(now)).min()
     }
 

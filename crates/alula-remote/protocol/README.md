@@ -84,14 +84,17 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 | 权限 | 能做什么 |
 |---|---|
-| `read` | 看会话，和它改了哪些文件、改了什么 |
-| `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
+| `read` | 看会话，它改了哪些文件、改了什么，做到哪一步，后台任务的输出和开过的 PR |
+| `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止回答和后台任务、答复卡片、换模型、切换到不是全自动的权限模式 |
 | `full_auto` | 再加上切换到全自动 |
 
 App 收到不认识的权限时按 `read`。
 
 看差异只要 `read`：改动是会话的一部分，对话里的工具块本来就带着差异。看文件要 `operate`：目录里有对话从没提到过的
 内容，例如 `.env`，而能发消息的设备本来就能让 Agent 把它读出来，所以没有多给什么。
+
+看计划、子代理、后台任务的输出和 PR 也只要 `read`：它们说的是这段会话在做什么，后台任务的输出和对话里工具块的 `detail` 是同一类
+内容，PR 的链接也是从对话里认出来的。停止后台任务要 `operate`，和停止回答一样：它结束电脑上正在运行的程序。
 
 撤销设备时，电脑立刻断开它，并把由它开启、还在全自动的会话切回各自的默认模式。已经选着那个全自动模式、它又
 选了一次的不算它开启的；后来在电脑上或由别的设备换过模式的也不算。哪台设备开的和会话的权限模式存在一起，重启、
@@ -162,7 +165,7 @@ App 收到不认识的权限时按 `read`。
 | `pair` | 改 | 未配对 | `secret` `name` `platform` | `access` |
 | `hello` | | `read` | `protocol` `app` `address`? | 见下 |
 | `ping` | | `read` | `background`? | |
-| `session.open` | | `read` | `session` `gen`? `rev`? | 见「对话的同步」 |
+| `session.open` | | `read` | `session` `gen`? `rev`? `progress`? | 见「对话的同步」和「进度」 |
 | `session.close` | | `read` | `session` | |
 | `session.before` | | `read` | `session` `gen` `before` | `entries` `more` |
 | `entry.get` | | `read` | `session` `gen` `entry` | `entry` |
@@ -179,6 +182,9 @@ App 收到不认识的权限时按 `read`。
 | `changes.list` | | `read` | `session` | 见「改动和文件」 |
 | `changes.diff` | | `read` | `session` `path` | 同上 |
 | `file.read` | | `operate` | `session` `path` | 同上 |
+| `task.output` | | `read` | `session` `task` `mark`? | 见「后台任务」 |
+| `task.stop` | 改 | `operate` | `session` `task` | |
+| `pull.list` | | `read` | `session` | 见「PR」 |
 | `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.fork` | 改 | `operate` | `session` `gen`? `entry`? | `session` |
@@ -211,7 +217,7 @@ App 收到不认识的权限时按 `read`。
  "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"},
  "addresses": ["192.168.1.20:27866", "100.101.2.3:27866"],
  "present": false, "images": {"count": 6, "bytes": 2097152}, "archive": true,
- "files": true, "sessions": []}
+ "files": true, "progress": true, "sessions": []}
 ```
 
 - `addresses`：电脑现在的地址，见第 3 节的「地址的更新」。可能没有。
@@ -220,6 +226,8 @@ App 收到不认识的权限时按 `read`。
   按钮：旧版会忽略 `message.send` 的 `images`，只发出文字。
 - `archive` 为真时能看已归档的会话（`archive.list`）。电脑版本旧时没有，这时 App 不给出入口。
 - `files` 为真时能看改动和文件（`changes.list`、`changes.diff`、`file.read`）。电脑版本旧时没有，这时 App 不给出入口。
+- `progress` 为真时能看进度（`session.open` 的 `progress`、`task.output`、`task.stop`）和 PR（`pull.list`）。电脑版本旧时没有，这时
+  App 不给出入口。
 - `present`：有人正在用电脑上的 Alula，见第 11 节。没有时按假。
 - `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段，收藏的都在。`computer.platform`：`windows`、`macos`、`linux`。
 - 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
@@ -346,6 +354,47 @@ App 收到不认识的权限时按 `read`。
 `diff` 和 `text` 各最多 256 KiB，在一行的末尾截断，截断时 `cut` 是原来的字节数，App 要说明只显示了一部分。看不了时没有它们，`why`
 说明原因：`binary`（二进制，或者不是 UTF-8）、`large`（差异的一边超过 2 MiB）、`unknown`（不知道改之前是什么）。不认识的 `why` 只说看不了。
 
+### 后台任务
+
+Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见第 8 节的「进度」；`task` 是那里面的 `id`。
+
+`task.output` 是一个任务的命令全文和输出的末尾，用户点开它时才要：
+
+```json
+{"task": "3", "mark": "9f2c61d0", "command": "npm run dev", "output": "ready in 420 ms\nGET / 200", "cut": true}
+```
+
+- `output` 最多 16 KiB，留的是末尾，从一行的开头开始。前面还有时 `cut` 为真，App 要说明只显示了最后一部分。没有输出时是空的。
+- 电脑已经去掉了颜色、光标移动等转义序列和别的控制字符，用回车重写的一行只留最后的样子。App 只当文字显示。
+- `unreadable` 为真时输出读不了，例如文件已经被 Agent 删掉。
+- `command` 最多 16 KiB，截断时 `command_cut` 为真。不是命令的没有 `command`。
+- 输出变了没有事件：很快的输出会一直发。任务在运行、用户正看着时，App 隔 2 秒再问一次，带上手里的 `mark`；没有变时只回
+  `{"task": "3", "mark": "9f2c61d0", "same": true}`，手里的不变。结束以后再问一次就够了。
+- 只是看，不用先打开会话，也不算打开过。任务不在了时回 `not_found`，例如在电脑上清空了。
+
+`task.stop` 只停这一个，正在进行的回答不受影响。答复时已经请 Agent 停止，停下了没有由 `progress` 事件说：先是 `stopping`，然后变成
+`stopped`，或者带着 `stop_error`。
+
+- 正在停时再停一次也算做好。已经结束的回 `already_handled`，App 按它现在的样子显示，不当成出错。
+- 没能告诉 Agent 时回 `failed`，任务还在运行。
+
+### PR
+
+`pull.list` 是这段会话开过的 PR，最新的在前。用户点开时才要，历史记录里的也能看，不用先打开：
+
+```json
+{"pulls": [{"number": 90, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/90",
+            "title": "会话列表里显示 PR", "state": "open", "added": 662, "deleted": 107}],
+ "more": false}
+```
+
+- `state`：`open`、`draft`、`merged`、`closed`。不认识的，和没有的一样，按还没查到显示。
+- 电脑还没查到，或者没装、没登录 `gh` 时，没有 `title`、`state`、`added` 和 `deleted`，只有编号和链接。
+- **`title` 是别处来的，只当文字显示**，不解析 Markdown 和链接。电脑已经去掉了控制字符和改变文字方向的字符，换行变成空格，最多 1 KiB。
+- `url` 只会是 `https://github.com/<owner>/<repo>/pull/<数字>`。App 打开以前也照这个写法核对，多一个字都不打开。
+- 最多 50 个，没列全时 `more` 为真。
+- 有变化时没有事件。会话的 `pulls`（第 7 节）变了时，开着这一页的 App 重新问。
+
 ### `model.set`
 
 `model` 和 `effort` 至少有一个，没有的不变。只改这段会话，不改电脑上平时用的。新模型不支持原来的思考强度时换回它的
@@ -454,6 +503,7 @@ App 收到不认识的权限时按 `read`。
 |---|---|---|
 | `sessions` | `changed`：会话；`removed`：编号 | 列表里有变化 |
 | `entries` | 见「对话的同步」 | 打开着的会话有变化 |
+| `progress` | 见第 8 节的「进度」 | 打开着的会话的计划、子代理或后台任务有变化 |
 | `access` | `access` | 电脑上改了这台设备的权限 |
 | `present` | `present` | 有人开始用，或离开了电脑上的 Alula |
 | `addresses` | `addresses` | 电脑的地址变了，见第 3 节的「地址的更新」 |
@@ -500,6 +550,8 @@ App 收到不认识的权限时按 `read`。
 - `pinned`：收藏了，App 把它们单独列在前面。`unread`：用户标为未读，和 `done` 一样显示成没看过，但不提醒；用户看过以后发
   `session.seen`。电脑版本旧时没有，按假。
 - `background` 为真时有后台任务在跑，包括后台的子代理。没有时按假。
+- `pulls` 是开过的 PR 的摘要，没开过时没有：`{"count": 2, "state": "open"}`。`state` 是合起来的状态，写法和 `pull.list` 的一样：有开着的
+  就是 `open`，依次是 `draft`、`merged`、`closed`；都还没查到时没有。标题和链接用 `pull.list` 取。有设备连着时，电脑定时去查。
 - `queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
   每条 `text` 最多 4 KiB，截断时 `cut` 是原来的字节数。`title` 最多 4 KiB，截断时以「…」结尾。
 - `held` 为真时，`queue` 里的消息停着：停止回答、换权限模式或一轮失败以后，电脑等用户确认才继续发。App 要说明
@@ -609,6 +661,33 @@ App 收到不认识的权限时按 `read`。
 - `gen` 和手里的不一样而 `reset` 为假时，也重新打开。
 
 电脑至少隔 80 毫秒才发一次，中间的变化合并。App 收得慢时不排队：等上一次写完，再按那时的状态算差别。
+
+### 进度
+
+`session.open` 的 `progress` 为真时，答复以后电脑再发一次 `progress` 事件，哪怕什么都没有；之后有变化就再发，直到关上。没有
+`progress` 的不发，旧的 App 都是这样。内容和电脑上输入框上方的那一条相同：
+
+```json
+{"session": "s7",
+ "plan": [{"text": "查超时在哪里", "state": "done"}, {"text": "加上重试", "state": "active"},
+          {"text": "补测试", "state": "pending"}],
+ "agents": [{"title": "找出全部调用", "state": "running", "since": 1798012810000},
+            {"title": "看测试怎么写的", "state": "done", "since": 1798012800000, "took": 8200}],
+ "tasks": [{"id": "3", "title": "npm run dev", "state": "running", "since": 1798012820000},
+           {"id": "2", "title": "cargo build", "state": "failed", "since": 1798012700000, "took": 61000, "exit": 101}],
+ "more": false}
+```
+
+- 每次都是全部，整个换掉手里的。和对话一样，80 毫秒内的变化合成一次。输出不在里面，用 `task.output` 取。
+- `plan` 是 Agent 的待办，一步一步按顺序；`state`：`done`、`active`、`pending`，不认识的按 `pending`。写好以后等批准的计划是卡片，不是它。
+- `agents` 是子代理，先开始的在前；`state`：`running`、`done`、`failed`，不认识的按 `done`。
+- `tasks` 是后台任务，运行中的在前、先开始的在前，然后是结束的、刚开始的在前。后台的子代理只在 `agents` 里。`state`：`running`、`done`、
+  `failed`、`stopped`、`interrupted`（Agent 的进程先结束了）、`unknown`（结束了，Agent 没说结果），不认识的按 `unknown`。
+  - `exit` 是退出码，`error` 是失败的说明，都可能没有。
+  - `stopping` 为真时已经请 Agent 停止，还没有结果。`stop_error` 是没停成的说明，照原文显示。
+- `since` 是开始的时间，`took` 是一共用了多少毫秒，只有结束了的有。运行中的用时由 App 自己算，不为它发事件。
+- 每个列表最多 100 项，每段文字最多 1 KiB，截断时以「…」结尾。没列全时 `more` 为真，运行中的总在里面。
+- 任务的 `id` 只在这段会话、这个 `epoch` 里有效。`epoch` 或会话的 `id` 变了，App 就丢掉手里的进度。
 
 ## 9. 保持连接
 

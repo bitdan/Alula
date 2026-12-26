@@ -170,6 +170,7 @@ private fun encodeSession(session: Session): JsonElement = record(
     "pinned" to flag(session.pinned),
     "unread" to flag(session.unread),
     "background" to flag(session.background),
+    "pulls" to session.pulls?.let { record("count" to number(it.count), "state" to text(it.state?.wire)) },
 )
 
 private fun encodeMode(mode: PermissionMode): JsonElement =

@@ -1,7 +1,8 @@
 //! 在后台用本机的 `gh` 查 PR 的情况，以及工作树任务的分支上有没有 PR。
 //!
-//! 只查列表里看得见的会话：界面每次画完把它们交给 [`Checks::due`]，到了时间的排成一份 [`Job`] 放到后台
-//! 线程上做，做完由 [`Report::save`] 写进记录。仓库每次都写明，不靠 `gh` 的默认仓库。
+//! 只查有人看得见的会话：窗口里露出来的（每次画完用 [`Checks::look`] 交过来），和有设备连着时手机上列着的。
+//! 核心的主循环（[`Host::tick`](crate::host::Host::tick)）把到了时间的排成一份 [`Job`] 放到后台线程上做，做完由
+//! [`Report::save`] 写进记录。桌面和后台服务都走这里，同一个 PR 不会各查一遍。仓库每次都写明，不靠 `gh` 的默认仓库。
 //!
 //! 没装、没登录 `gh` 或断网时什么也查不到，列表上只有编号，不打扰用户。
 
@@ -18,6 +19,8 @@ use super::gh::{Ask, Call, Gh};
 use super::{Pull, PullInfo, PullLink, PullState, SITE, joined, valid_repo};
 use crate::Tools;
 use crate::chat::{Record, saved::Saved};
+use crate::host::{Event, Host, Shell};
+use crate::hub::AgentHub;
 
 /// 还开着的 PR、开着的会话的分支隔多久再查。
 const SOON: Duration = Duration::from_secs(3 * 60);
@@ -79,6 +82,12 @@ pub struct Checks {
     running: Option<Instant>,
     links: HashMap<PullLink, Instant>,
     branches: HashMap<Branch, Instant>,
+    /// 窗口里刚画出来的，还没看过到没到时间。
+    seen: Vec<Watched>,
+    /// 要查的可能变了，下一次就看。
+    asked: bool,
+    /// 没有变化时，什么时候再看。
+    again: Option<Instant>,
 }
 
 /// 到了再查的时刻的。
@@ -101,7 +110,7 @@ impl Checks {
     pub fn due(&mut self, watched: &[Watched], now: Instant) -> (Option<Job>, Option<Instant>) {
         let mut next = None;
         if self.running.is_some_and(|since| now < since + LOST) {
-            return (None, None);
+            return (None, self.running.map(|since| since + LOST));
         }
         let mut job = Job::default();
         for one in watched {
@@ -145,6 +154,73 @@ impl Checks {
     /// 后台查完了。
     pub fn finish(&mut self) {
         self.running = None;
+        self.ask();
+    }
+
+    /// 窗口里的列表画完了，露出来的是 `watched`。看不见时不画，也就不查。
+    pub fn look(&mut self, watched: Vec<Watched>) {
+        if !watched.is_empty() {
+            self.seen.extend(watched);
+            self.ask();
+        }
+    }
+
+    /// 要查的变了：下一次主循环就看一遍。
+    pub fn ask(&mut self) {
+        self.asked = true;
+    }
+}
+
+impl AgentHub {
+    /// 手机上列着的变了：记下哪些要查 PR。
+    pub(crate) fn watch_phone_pulls(&mut self) {
+        let phone = &self.phone;
+        let watched = (phone.shelf.keys())
+            .filter_map(|(live, key)| Watched::new(phone.records.get(key)?, live))
+            .collect();
+        self.phone.watched = watched;
+        self.pull_checks.ask();
+    }
+}
+
+impl<S: Shell> Host<'_, S> {
+    /// 每次等待之前：到了时间的放到后台去查，返回下一次要看的时刻。
+    pub(crate) fn check_pulls(&mut self, now: Instant) -> Option<Instant> {
+        let post = self.0.post()?;
+        let (job, again, late) = {
+            let hub = &mut *self.hub();
+            let late = hub.pull_checks.again.is_some_and(|at| at <= now);
+            if !hub.pull_checks.asked && !late {
+                return hub.pull_checks.again;
+            }
+            let mut watched = std::mem::take(&mut hub.pull_checks.seen);
+            if hub.phone.online() > 0 {
+                watched.extend_from_slice(&hub.phone.watched);
+            }
+            let checks = &mut hub.pull_checks;
+            let (job, next) = checks.due(&watched, now);
+            // 窗口里的可能不在这一次的里面：原来定的时刻还留着，早醒一次不要紧。
+            let again = checks.again.filter(|at| *at > now);
+            checks.again = again.into_iter().chain(next).min();
+            checks.asked = false;
+            (job, checks.again, late)
+        };
+        if late {
+            // 窗口里还露着的，重画时再交过来。
+            self.0.redraw();
+        }
+        if let Some(job) = job {
+            let tools = self.0.lend().settings.tools.clone();
+            winc_editor::background::spawn_blocking(move || post(Event::Pulls(job.run(&tools))));
+        }
+        again
+    }
+
+    /// 后台查完了：写进记录，各处的列表跟着变。
+    pub(crate) fn pulls_checked(&mut self, report: Report) {
+        report.save();
+        self.hub().pull_checks.finish();
+        self.0.redraw();
     }
 }
 

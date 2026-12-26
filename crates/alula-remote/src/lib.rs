@@ -26,6 +26,7 @@ mod mirror;
 mod noise;
 mod options;
 mod pairing;
+mod progress;
 mod server;
 mod session;
 #[cfg(any(test, feature = "test-support"))]
@@ -42,6 +43,10 @@ pub use message::{Answer, Choice, Code, Decision, Failure};
 pub use mirror::{Conversation, Entry, EntryKind, Format, Tool, ToolState};
 pub use options::{Agent, Effort, Folders, Model, ModelOptions, Project, Start, StartOptions};
 pub use pairing::PairingLink;
+pub use progress::{
+    Helper, Progress, Pull, PullInfo, PullState, PullSummary, Span, Step, StepState, Task,
+    TaskOutput, TaskState,
+};
 pub use server::{Options, Server};
 pub use session::{
     Card, CardFile, CardKind, Change, Fork, Mode, Permission, Question, QuestionOption, Queued,

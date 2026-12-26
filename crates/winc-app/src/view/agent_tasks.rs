@@ -170,7 +170,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
         frame.rect_clipped(thumb, 1.5, p.text_dim.alpha(0.5), list);
     }
     app.agent.tasks.hits = hits;
-    app.check_pulls(&watched);
+    app.check_pulls(watched);
 }
 
 /// 会话标题旁边的标记。

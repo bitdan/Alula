@@ -80,6 +80,7 @@ final class Script {
     private var pings: [JSONValue] = []
     private var names: [String: String] = [:]
     private var results: [String: JSONValue] = [:]
+    private var outputs: [String: TaskOutput] = [:]
 
     private let secret = toBase64Url([UInt8](repeating: 0, count: 16))
     private var computerId: String { toBase64Url(world.computerKeys.publicKey) }
@@ -244,6 +245,14 @@ final class Script {
         case "changes": computer.getChanges(session, onResult: reportAnswer(step) { list(of: $0.files.map(\.path)) })
         case "diff": computer.getDiff(session, step["path"].text, onResult: reportAnswer(step) { .string($0.unseen?.rawValue ?? $0.text) })
         case "file": computer.readFile(session, step["path"].text, onResult: reportAnswer(step) { .string($0.unseen?.rawValue ?? $0.text) })
+        case "task_output":
+            let name = step["result"].text
+            computer.getTaskOutput(session, step["task"].text, known: outputs[step["known"].text]) { [unowned self] answer in
+                if case .got(let output) = answer { outputs[name] = output }
+                reportAnswer(step) { (output: TaskOutput) in .string(output.output) }(answer)
+            }
+        case "stop_task": computer.stopTask(session, step["task"].text, onResult: report)
+        case "pulls": computer.getPulls(session, onResult: reportAnswer(step) { list(of: $0.pulls.map(\.url)) })
         case "carry": computer.carrySession(session, step["agent"].text, onResult: reportAnswer(step) { .string($0) })
         case "quote": computer.addQuote(session, step["text"].text)
         case "remove_quote": computer.removeQuote(session, Int(step["index"].count))
@@ -380,6 +389,8 @@ final class Script {
         case "limits": state.imageLimits.map { .number(Double($0.count)) } ?? .null
         case "archive": .bool(state.canSeeArchive)
         case "sees_files": .bool(state.canSeeFiles)
+        case "sees_progress": .bool(state.canSeeProgress)
+        case "progress": .object(state.conversations.mapValues { view in view.progress.map { describe($0) } ?? .null })
         case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress)]) } ?? .null
         case "answered": list(of: state.answeredCards.sorted())
         case "sessions": JSONValue?(encodeComputer(epoch: "", state)).fields["sessions"] ?? .null
@@ -401,6 +412,14 @@ final class Script {
             let known = named(expected)
             try check(known == actual, "\(place) should be \(known) but is \(actual)")
         }
+    }
+
+    private func describe(_ progress: SessionProgress) -> JSONValue {
+        .object([
+            "plan": list(of: progress.plan.map(\.state.rawValue)),
+            "agents": list(of: progress.agents.map(\.state.rawValue)),
+            "tasks": list(of: progress.tasks.map(\.id)),
+        ])
     }
 
     private func describe(_ notice: SessionNotice) -> JSONValue {

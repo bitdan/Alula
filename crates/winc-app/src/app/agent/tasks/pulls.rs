@@ -1,21 +1,21 @@
-//! 会话列表里的 PR：在后台更新状态、悬停出来的卡片、右键菜单里的「打开 PR」。
+//! 会话列表里的 PR：交给核心更新状态、悬停出来的卡片、右键菜单里的「打开 PR」。
 //!
 //! 认出 PR 和查状态在 `alula_host::pulls`，绘制在 `crate::view::agent_pulls`。卡片不用上游的悬停提示：
 //! 它可以点，鼠标要能从会话的一行移过去。
 
 use std::time::{Duration, Instant};
 
-use alula_host::pulls::check::{Report, Watched};
+use alula_host::pulls::check::Watched;
 use alula_host::pulls::{Pull, PullLink};
 use cpui_render::Rect;
 use winc_i18n::t;
 use winit::event::MouseButton;
 
 use super::{Line, LineKey, Page, TaskHit};
+use crate::app::agent::AgentHover;
 use crate::app::agent::chat::records::SessionCommand;
-use crate::app::agent::{AgentEvent, AgentHover};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
-use crate::app::{App, Drag, Hover, UserEvent};
+use crate::app::{App, Drag, Hover};
 
 /// 鼠标离开会话和卡片以后，卡片再留多久：斜着移过去时会经过别的行。
 const LINGER: Duration = Duration::from_millis(250);
@@ -173,44 +173,13 @@ impl App {
         }
     }
 
-    /// 列表画完了，露出来的是 `watched`：到时间的在后台查，并记下下一次什么时候再看。列表看不见时
-    /// 不画，也就不查。
-    pub(crate) fn check_pulls(&mut self, watched: &[Watched]) {
-        let Some(proxy) = self.link.proxy.clone() else {
-            return;
-        };
-        let mut hub = self.link.shared.agents.borrow_mut();
-        let (job, next) = hub.pull_checks.due(watched, Instant::now());
-        drop(hub);
-        self.agent.tasks.pulls_at = next;
-        let Some(job) = job else {
-            return;
-        };
-        let tools = self.agent_settings().tools;
-        winc_editor::background::spawn_blocking(move || {
-            let report = job.run(&tools);
-            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::PullsChecked(report)));
-        });
-    }
-
-    /// 后台查完了。
-    pub(in crate::app::agent) fn pulls_checked(&mut self, report: Report) {
-        report.save();
-        let mut hub = self.link.shared.agents.borrow_mut();
-        hub.pull_checks.finish();
-        drop(hub);
-        self.request_redraw();
-    }
-
-    /// 到了再看一遍 PR 的时刻时重画列表；没到时返回那个时刻。
-    pub(in crate::app::agent) fn pulls_tick(&mut self, now: Instant) -> Option<Instant> {
-        let at = self.agent.tasks.pulls_at?;
-        if now < at {
-            return Some(at);
+    /// 列表画完了，露出来的是 `watched`：交给核心，到时间的由它在后台查，见 `alula_host::pulls::check`。
+    pub(crate) fn check_pulls(&self, watched: Vec<Watched>) {
+        // 没有事件循环时没有谁来取。
+        if self.link.proxy.is_some() {
+            let mut hub = self.link.shared.agents.borrow_mut();
+            hub.pull_checks.look(watched);
         }
-        self.agent.tasks.pulls_at = None;
-        self.request_redraw();
-        None
     }
 
     /// 每帧画卡片之前：悬停够久了就出卡片，鼠标离开一会儿就收起来。

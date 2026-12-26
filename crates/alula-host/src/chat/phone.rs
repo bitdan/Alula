@@ -2,6 +2,7 @@
 //!
 //! 这里只在会话和约定之间翻译，不碰服务；服务见 [`crate::phone`]。
 
+pub(crate) mod progress;
 pub(crate) mod start;
 
 use std::borrow::Cow;
@@ -112,6 +113,7 @@ impl Session {
             pinned: false,
             unread: false,
             background: self.background_running(),
+            pulls: None,
             queue: waiting
                 .map(|next| remote::Queued {
                     text: next.shown.clone(),

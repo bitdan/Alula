@@ -13,6 +13,8 @@ struct SessionListView: View {
     let onDiagnose: () -> Void
     let actions: SessionActions
     @State private var query = ""
+    /// The session whose pull requests are looked at.
+    @State private var pullsOf: LocalSession?
     /// Whether a project is open.
     @State private var isOpen: [String: Bool] = [:]
 
@@ -50,6 +52,7 @@ struct SessionListView: View {
         .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: selected.computer, onDiagnose: onDiagnose) }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
         .navigationTitle("sessions")
+        .sheet(item: $pullsOf) { ProgressPages(queue: queue, computer: selected.computer, sessionKey: $0.key, first: .pulls) }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 HStack(spacing: 6) {
@@ -73,7 +76,7 @@ struct SessionListView: View {
 
     private func rows(_ sessions: [LocalSession], now: Date, isInProject: Bool) -> some View {
         ForEach(sessions) { local in
-            SessionRow(local: local, now: now, isInProject: isInProject)
+            SessionRow(local: local, now: now, isInProject: isInProject) { pullsOf = local }
                 .contextMenu {
                     // On the computer nothing is left to do something with.
                     if !local.isGone {
@@ -127,6 +130,7 @@ private struct SessionRow: View {
     let local: LocalSession
     let now: Date
     let isInProject: Bool
+    let onPulls: () -> Void
 
     var body: some View {
         let session = local.session
@@ -141,6 +145,10 @@ private struct SessionRow: View {
                 if session.pinned { Image(systemName: "star").font(.caption).foregroundStyle(Color.appMuted).accessibilityLabel("pinned") }
                 if session.fullAuto { Image(systemName: "exclamationmark.shield").font(.caption).foregroundStyle(Color.appWarning).accessibilityLabel("full_auto") }
                 if session.muted { Image(systemName: "bell.slash").font(.caption).foregroundStyle(Color.appMuted).accessibilityLabel("muted") }
+                if let pulls = session.pulls, !local.isGone {
+                    Spacer(minLength: 0)
+                    PullBadge(pulls: pulls, onOpen: onPulls)
+                }
             }
         }
         .padding(.vertical, 4)

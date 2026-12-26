@@ -75,8 +75,6 @@ pub(crate) struct TasksView {
     pub(in crate::app::agent) records: chat::records::Records,
     /// 悬停出来的 PR 卡片，见 [`super::pulls`]。
     pub pull_card: Option<super::PullCard>,
-    /// 什么时候再看一遍 PR 的状态。
-    pub(super) pulls_at: Option<Instant>,
     /// 测试里不打开浏览器，只记下网址。
     #[cfg(test)]
     pub(in crate::app::agent) opened_pull: Option<String>,

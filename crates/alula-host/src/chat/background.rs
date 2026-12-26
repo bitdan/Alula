@@ -89,6 +89,20 @@ pub struct BackgroundTask {
 }
 
 impl BackgroundTask {
+    /// 一共用了多久；运行中的没有。
+    pub(super) fn took(&self) -> Option<Duration> {
+        self.took
+    }
+
+    /// 现在的输出从哪里来，给手机看的：不动电脑上正在看的那一份。
+    pub(super) fn source(&self) -> Source {
+        Source {
+            raw: self.raw.clone(),
+            file: self.file.clone(),
+            shown: self.output.clone(),
+        }
+    }
+
     /// 用了多久，运行中的算到 `now`。
     pub fn elapsed(&self, now: Instant) -> Duration {
         (self.took).unwrap_or_else(|| now.saturating_duration_since(self.started))
@@ -173,6 +187,24 @@ impl BackgroundTask {
             Err(TryRecvError::Disconnected) => {}
         }
         self.reading = None;
+    }
+}
+
+/// 一个任务的输出从哪里来，见 [`BackgroundTask::source`]。
+pub(crate) struct Source {
+    raw: String,
+    file: Option<PathBuf>,
+    shown: Tail,
+}
+
+impl Source {
+    /// 整理好的输出末尾，读不了时为 `None`。会读文件，只在后台线程上调用。
+    pub(crate) fn read(self) -> Option<Tail> {
+        let Some(file) = self.file else {
+            return Some(Tail::new(&self.raw, false));
+        };
+        // 电脑上读到过的还能用：结束后 Agent 可能删掉了文件。
+        (output::read(&file).ok()).or_else(|| Some(self.shown).filter(|tail| !tail.text.is_empty()))
     }
 }
 

@@ -57,7 +57,11 @@ impl<S: Shell> Host<'_, S> {
     }
 
     /// 只看一眼会话 `id`：只有记录的不停放起来，那样算打开过。
-    fn with_seen<R>(&mut self, id: &str, f: impl Fn(&Session) -> R) -> Result<R, Failure> {
+    pub(super) fn with_seen<R>(
+        &mut self,
+        id: &str,
+        f: impl Fn(&Session) -> R,
+    ) -> Result<R, Failure> {
         let live = self.with_phone_session(id, |session| f(session));
         live.or_else(|why| {
             let hub = self.hub();

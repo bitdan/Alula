@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 
 use super::client::Client;
 use crate::hub::{Timing, lock};
+use crate::limits::{PULLS, TASK_OUTPUT};
 use crate::noise::{Identity, PublicKey};
 use crate::*;
 
@@ -184,6 +185,7 @@ pub(super) fn session(id: &str) -> Session {
         pinned: false,
         unread: false,
         background: false,
+        pulls: None,
         queue: Vec::new(),
         held: false,
         cards: Vec::new(),
@@ -208,6 +210,7 @@ pub(super) fn command_card(id: &str, command: impl Into<String>) -> Card {
 pub(super) struct Fake {
     pub(super) sessions: Vec<Session>,
     pub(super) talks: HashMap<String, Talk>,
+    pub(super) progress: HashMap<String, Progress>,
     /// 真正做过的事。
     pub(super) done: Vec<String>,
     /// 随消息收到的图片。
@@ -233,6 +236,10 @@ impl Fake {
         server.set_sessions(self.sessions.clone());
         for (id, talk) in &self.talks {
             server.update(id, talk);
+        }
+        for session in self.sessions.iter().filter(|s| server.is_watched(&s.id)) {
+            let now = self.progress.get(&session.id).cloned();
+            server.set_progress(&session.id, now.unwrap_or_default());
         }
     }
 
@@ -273,7 +280,8 @@ impl Fake {
             return server.reply(key, Err(Failure::new(Code::NotFound, "gone")));
         }
         if let Call::Load { .. } = call {
-            return server.show(key, self.talk(&id));
+            server.show(key, self.talk(&id));
+            return self.publish(server);
         }
         self.done.push(format!("{call:?}"));
         let reply = match call {
@@ -359,6 +367,27 @@ impl Fake {
                 text: Err(Unseen::Binary),
                 cut: false,
             })),
+            Call::Output { task, .. } if task == "gone" => {
+                Err(Failure::new(Code::NotFound, "no such task"))
+            }
+            Call::Output { task, mark, .. } => Ok(Reply::Output(TaskOutput {
+                task,
+                command: "npm run dev".to_owned(),
+                output: "line\n".repeat(TASK_OUTPUT / 4),
+                cut: false,
+                unreadable: false,
+                known: mark,
+            })),
+            Call::Pulls { .. } => {
+                let pull = |number| Pull {
+                    number,
+                    repo: "bitdan/Alula".to_owned(),
+                    url: format!("https://github.com/bitdan/Alula/pull/{number}"),
+                    info: None,
+                };
+                let count = PULLS as u64 + 1;
+                Ok(Reply::Pulls((1..=count).rev().map(pull).collect()))
+            }
             Call::Archived => Ok(Reply::Archive(Archive {
                 sessions: Vec::new(),
                 more: false,

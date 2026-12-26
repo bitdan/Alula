@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,11 +33,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -96,7 +99,8 @@ fun SessionList(
     }
     val query = memory.query.text.toString()
     val groups = remember(sessions, query) { groupSessions(sessions.filter { matches(it.session, query) }) }
-    val look = RowLook(now, selectedKey, access, onSelect, onAction)
+    var pullsOf by remember(selected.id) { mutableStateOf<String?>(null) }
+    val look = RowLook(now, selectedKey, access, onSelect, onAction) { pullsOf = it }
 
     Column {
         Header(selected, isOnline, onSettings)
@@ -132,6 +136,7 @@ fun SessionList(
             if (onNewChat != null) SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat), Modifier.size(48.dp), isFilled = true) { onNewChat(NewChatStart()) }
         }
     }
+    pullsOf?.let { ProgressView(selected.computer, it, ProgressPage.Pulls) { pullsOf = null } }
 }
 
 /** What the rows of all groups have in common. */
@@ -141,6 +146,7 @@ private class RowLook(
     val access: Access,
     val onSelect: (String) -> Unit,
     val onAction: (LocalSession, SessionAction) -> Unit,
+    val onPulls: (String) -> Unit,
 )
 
 @Composable
@@ -218,32 +224,46 @@ private fun SessionRow(local: LocalSession, look: RowLook, isInProject: Boolean)
     }
     // On the computer nothing is left to do something with.
     val openMenu = { isMenuOpen = true }.takeUnless { local.isGone }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(if (isSelected) palette.selected else palette.surface)
-            .combinedClickable(onLongClickLabel = stringResource(R.string.session_menu), onLongClick = openMenu) { look.onSelect(local.key) }
-            .semantics { selected = isSelected }
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(session.title, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                describe(local, look.now, LocalResources.current),
-                color = stateColor,
-                fontSize = 13.sp,
-                fontWeight = if (session.state == SessionState.Asking) FontWeight.Bold else null,
-            )
+    val pulls = session.pulls?.takeUnless { local.isGone }
+    Box {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(if (isSelected) palette.selected else palette.surface)
+                .combinedClickable(onLongClickLabel = stringResource(R.string.session_menu), onLongClick = openMenu) { look.onSelect(local.key) }
+                .semantics { selected = isSelected }
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(session.title, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    describe(local, look.now, LocalResources.current),
+                    color = stateColor,
+                    fontSize = 13.sp,
+                    fontWeight = if (session.state == SessionState.Asking) FontWeight.Bold else null,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Text(placeOf(session, isInProject), Modifier.weight(1f, fill = false), color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (session.pinned) Icon(painterResource(R.drawable.ic_pinned), stringResource(R.string.pinned), Modifier.size(14.dp), palette.muted)
+                    if (session.fullAuto) Icon(painterResource(R.drawable.ic_full_auto), stringResource(R.string.full_auto), Modifier.size(14.dp), palette.warning)
+                    if (session.muted) Icon(painterResource(R.drawable.ic_muted), stringResource(R.string.muted), Modifier.size(14.dp), palette.muted)
+                }
+                // Only keeps the place: what can be tapped lies over it.
+                if (pulls != null) PullBadge(pulls, Modifier.alpha(0f).clearAndSetSemantics {})
+            }
+            SessionMenu(isMenuOpen, actionsFor(session, look.access, isInView = isSelected), { isMenuOpen = false }) { look.onAction(local, it) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(placeOf(session, isInProject), Modifier.weight(1f, fill = false), color = palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (session.pinned) Icon(painterResource(R.drawable.ic_pinned), stringResource(R.string.pinned), Modifier.size(14.dp), palette.muted)
-            if (session.fullAuto) Icon(painterResource(R.drawable.ic_full_auto), stringResource(R.string.full_auto), Modifier.size(14.dp), palette.warning)
-            if (session.muted) Icon(painterResource(R.drawable.ic_muted), stringResource(R.string.muted), Modifier.size(14.dp), palette.muted)
+        if (pulls != null) {
+            // Larger than it looks, so that a finger does not open the session instead.
+            Box(
+                Modifier.align(Alignment.BottomEnd).clickable(role = Role.Button) { look.onPulls(local.key) }.sizeIn(minWidth = 56.dp, minHeight = 44.dp).padding(end = 14.dp, bottom = 10.dp),
+                Alignment.BottomEnd,
+            ) { PullBadge(pulls) }
         }
-        SessionMenu(isMenuOpen, actionsFor(session, look.access, isInView = isSelected), { isMenuOpen = false }) { look.onAction(local, it) }
     }
 }
 

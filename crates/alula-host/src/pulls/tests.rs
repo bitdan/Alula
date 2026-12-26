@@ -406,6 +406,24 @@ fn nothing_is_asked_again_and_again() {
     use_file_for_test(None);
 }
 
+/// 查丢了的不会一直占着：结果没有回来，过一会儿再查。
+#[test]
+fn a_lost_answer_does_not_stop_the_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    use_file_for_test(Some(dir.path().join("agent-chat.json")));
+    let one = record("one", None, &[with_state(1, PullState::Open)]);
+    let watched = [Watched::new(&one, true).unwrap()];
+    let mut checks = Checks::default();
+    let start = Instant::now();
+    assert!(checks.due(&watched, start).0.is_some());
+    let (job, next) = checks.due(&watched, start);
+    assert_eq!(job, None);
+    let next = next.expect("说好什么时候再看");
+    assert!(next > start);
+    assert!(checks.due(&watched, next).0.is_some());
+    use_file_for_test(None);
+}
+
 #[test]
 fn a_missing_or_signed_out_gh_is_quiet() {
     let dir = tempfile::tempdir().unwrap();

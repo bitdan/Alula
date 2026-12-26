@@ -312,7 +312,7 @@ private fun LoadEarlier(list: LazyListState, view: ConversationView?, load: () -
 }
 
 @Composable
-private fun Pill(modifier: Modifier, isUrgent: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+fun Pill(modifier: Modifier, isUrgent: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val click = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     Row(
         modifier

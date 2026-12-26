@@ -28,6 +28,7 @@ private fun decodeEvent(event: String, value: JsonElement?): ComputerMessage {
     return when (event) {
         "sessions" -> ComputerMessage.Sessions(data["changed"].list().map(::decodeSession), data["removed"].list().map { it.text() })
         "entries" -> ComputerMessage.Entries(data["session"].text(), decodeEntries(value))
+        "progress" -> ComputerMessage.Progress(data["session"].text(), decodeProgress(value))
         "access" -> ComputerMessage.AccessChanged(decodeAccess(data["access"]))
         "present" -> ComputerMessage.PresentChanged(data["present"].flag())
         "addresses" -> decodeAddresses(data["addresses"])?.let(ComputerMessage::AddressesChanged) ?: ComputerMessage.Unknown
@@ -60,6 +61,7 @@ public fun decodeHello(data: JsonElement?): Hello {
         sessions = hello["sessions"].list().map(::decodeSession),
         canSeeArchive = hello["archive"].flag(),
         canSeeFiles = hello["files"].flag(),
+        canSeeProgress = hello["progress"].flag(),
     )
 }
 
@@ -151,6 +153,69 @@ private fun decodeChangedFile(value: JsonElement): ChangedFile {
     )
 }
 
+/** What is in a `progress` event. */
+public fun decodeProgress(data: JsonElement?): SessionProgress {
+    val progress = data.fields()
+    return SessionProgress(
+        plan = progress["plan"].list().map { PlanStep(it.fields()["text"].text(), known<StepState>(it.fields()["state"]) ?: StepState.Pending) },
+        agents = progress["agents"].list().map(::decodeSubagent),
+        tasks = progress["tasks"].list().map(::decodeTask),
+        more = progress["more"].flag(),
+    )
+}
+
+private fun decodeSubagent(value: JsonElement): Subagent {
+    val agent = value.fields()
+    return Subagent(agent["title"].text(), known<TaskState>(agent["state"]) ?: TaskState.Done, agent["since"].count(), agent["took"].numberOrNull())
+}
+
+private fun decodeTask(value: JsonElement): BackgroundTask {
+    val task = value.fields()
+    return BackgroundTask(
+        id = task["id"].text(),
+        title = task["title"].text(),
+        state = known<TaskState>(task["state"]) ?: TaskState.Unknown,
+        since = task["since"].count(),
+        took = task["took"].numberOrNull(),
+        exit = task["exit"].numberOrNull(),
+        error = task["error"].textOrNull(),
+        isStopping = task["stopping"].flag(),
+        stopError = task["stop_error"].textOrNull(),
+    )
+}
+
+/** The answer to `task.output`: [known] when it says that nothing has changed since. */
+public fun decodeTaskOutput(data: JsonElement?, known: TaskOutput? = null): TaskOutput {
+    val output = data.fields()
+    if (output["same"].flag() && known != null) return known
+    return TaskOutput(
+        task = output["task"].text(),
+        mark = output["mark"].text(),
+        command = output["command"].textOrNull(),
+        isCommandCut = output["command_cut"].flag(),
+        output = output["output"].text(),
+        isCut = output["cut"].flag(),
+        isUnreadable = output["unreadable"].flag(),
+    )
+}
+
+/** The answer to `pull.list`. */
+public fun decodePulls(data: JsonElement?): PullRequests =
+    PullRequests(data.fields()["pulls"].list().map(::decodePull), data.fields()["more"].flag())
+
+private fun decodePull(value: JsonElement): PullRequest {
+    val pull = value.fields()
+    return PullRequest(
+        number = pull["number"].count(),
+        repo = pull["repo"].text(),
+        url = pull["url"].text(),
+        title = pull["title"].textOrNull(),
+        state = known<PullState>(pull["state"]),
+        added = pull["added"].numberOrNull(),
+        deleted = pull["deleted"].numberOrNull(),
+    )
+}
+
 /** The answer to `archive.list`. */
 public fun decodeArchive(data: JsonElement?): Archive =
     Archive(data.fields()["sessions"].list().map(::decodeArchived), data.fields()["more"].flag())
@@ -201,8 +266,12 @@ public fun decodeSession(value: JsonElement?): Session {
         pinned = session["pinned"].flag(),
         unread = session["unread"].flag(),
         background = session["background"].flag(),
+        pulls = decodePullSummary(session["pulls"]),
     )
 }
+
+private fun decodePullSummary(value: JsonElement?): PullSummary? =
+    PullSummary(value.fields()["count"].count(), known<PullState>(value.fields()["state"])).takeIf { it.count > 0 }
 
 private fun decodeArchived(value: JsonElement): ArchivedSession {
     val session = value.fields()

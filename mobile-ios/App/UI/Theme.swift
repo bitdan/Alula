@@ -20,6 +20,8 @@ extension Color {
     static let appDanger = Color(light: 0xb3261e, dark: 0xf2867e)
     static let appWarning = Color(light: 0xa86500, dark: 0xe5ae4a)
     static let appOk = Color(light: 0x2b7a3f, dark: 0x7ecb91)
+    /// Only for pull requests, where everyone knows it.
+    static let appMerged = Color(light: 0x7a45c0, dark: 0xc0a0f5)
 
     private init(light: UInt32, dark: UInt32) {
         self.init(uiColor: UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? dark : light) })

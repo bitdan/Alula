@@ -91,6 +91,57 @@ struct DecodingTests {
         .merging(conversation) { first, _ in first }
         .merging(actions) { first, _ in first }
         .merging(cards) { first, _ in first }
+        .merging(progress) { first, _ in first }
+
+    private static let server = BackgroundTask(id: "3", title: "npm run dev", state: .running, since: 1_798_012_820_000)
+
+    private static var tasks: [BackgroundTask] {
+        var stopping = server
+        stopping.isStopping = true
+        let watch = BackgroundTask(
+            id: "4", title: "cargo watch", state: .running, since: 1_798_012_830_000, stopError: "没能停止：no such task"
+        )
+        let build = BackgroundTask(id: "2", title: "cargo build", state: .failed, since: 1_798_012_700_000, took: 61000, exit: 101)
+        let log = BackgroundTask(
+            id: "1", title: "监视日志", state: .interrupted, since: 1_798_012_600_000, took: 5000, error: "connection lost"
+        )
+        return [stopping, watch, build, log]
+    }
+
+    private static var opened: [Session] {
+        var first = session
+        first.state = .idle
+        first.since = nil
+        first.queue = []
+        var second = first
+        first.pulls = PullSummary(count: 2, state: .open)
+        second.id = "s8"
+        second.record = "codex:77e0"
+        second.pulls = PullSummary(count: 1, state: nil)
+        return [first, second]
+    }
+
+    private static let progress: [String: ComputerMessage] = [
+        "进度": .progress(session: "s7", progress: SessionProgress(
+            plan: [
+                PlanStep(text: "查超时在哪里", state: .done),
+                PlanStep(text: "加上重试", state: .active),
+                PlanStep(text: "补测试", state: .pending),
+            ],
+            agents: [
+                Subagent(title: "看测试怎么写的", state: .done, since: 1_798_012_800_000, took: 8200),
+                Subagent(title: "找出全部调用", state: .running, since: 1_798_012_810_000),
+                Subagent(title: "查旧的提交", state: .failed, since: 1_798_012_811_000, took: 500),
+            ],
+            tasks: tasks,
+            more: false
+        )),
+        "还没有进度": .progress(session: "s7", progress: SessionProgress(plan: [], agents: [], tasks: [], more: false)),
+        "开过 PR": .sessions(changed: opened, removed: []),
+        "后台任务不在了": failed("req-task-output", .notFound),
+        "请 Agent 停止了": done("req-task-stop"),
+        "后台任务已经结束": failed("req-task-stop", .alreadyHandled),
+    ]
 
     private static let connection: [String: ComputerMessage] = [
         "配对失败": failed("req-pair", .pairFailed),
@@ -246,7 +297,8 @@ struct DecodingTests {
             images: ImageLimits(count: 6, bytes: 2_097_152),
             sessions: [session],
             canSeeArchive: true,
-            canSeeFiles: true
+            canSeeFiles: true,
+            canSeeProgress: true
         )
     }
 
@@ -273,6 +325,15 @@ struct DecodingTests {
             project: Project(path: #"F:\project\site"#, name: "site"), branch: nil, touched: 0, abilities: [.delete, .deleteForever]
         )
         return Archive(sessions: [dependencies, manual], more: false)
+    }
+
+    private static func pulls() -> PullRequests {
+        let latest = PullRequest(number: 95, repo: "bitdan/Alula", url: "https://github.com/bitdan/Alula/pull/95")
+        let known = PullRequest(
+            number: 90, repo: "bitdan/Alula", url: "https://github.com/bitdan/Alula/pull/90", title: "会话列表里显示 PR",
+            state: .open, added: 662, deleted: 107
+        )
+        return PullRequests(pulls: [latest, known], more: false)
     }
 
     private static func startOptions() -> StartOptions {
@@ -332,6 +393,13 @@ struct DecodingTests {
         checks["文件的内容"] = answer(FileContent(path: "src/login.rs", text: "fn login() {\n    retry();\n}\n"), decodeFile)
         checks["文件只有开头一段"] = answer(FileContent(path: "big.log", text: "first line\n", cut: 9_000_000), decodeFile)
         checks["文件是二进制的"] = answer(FileContent(path: "assets/logo.png", text: "", unseen: .binary), decodeFile)
+        let written = TaskOutput(task: "3", mark: "9f2c61d0", command: "npm run dev", output: "ready in 420 ms\nGET / 200", isCut: true)
+        checks["输出的末尾"] = answer(written) { decodeTaskOutput($0) }
+        checks["输出没有变"] = answer(written) { decodeTaskOutput($0, known: written) }
+        checks["还没有输出，命令太长"] =
+            answer(TaskOutput(task: "5", mark: "00aa", command: "node build.js", isCommandCut: true, output: "")) { decodeTaskOutput($0) }
+        checks["输出读不了"] = answer(TaskOutput(task: "1", mark: "77e0", output: "", isUnreadable: true)) { decodeTaskOutput($0) }
+        checks["开过的 PR，新的在前"] = answer(pulls(), decodePulls)
         checks["回到列表里了"] = answer("s11", decodeStarted)
         return checks
     }
@@ -374,6 +442,15 @@ struct DecodingTests {
         #expect(decodeFile(try json(#"{"path":"a","why":"new"}"#)).unseen == .other)
         #expect(decodeChanges(try json(#"{"files":[{"change":"new"}]}"#)).files.first?.change == .update)
 
+        let progress = decodeProgress(try json(#"{"plan":[{"state":"new"}],"agents":[{"state":"new"}],"tasks":[{"state":"new"}]}"#))
+        #expect(progress.plan.first?.state == .pending)
+        #expect(progress.agents.first?.state == .done)
+        #expect(progress.tasks.first?.state == .unknown)
+        let pull = try #require(decodePulls(try json(#"{"pulls":[{"state":"new"}]}"#)).pulls.first)
+        #expect(pull.state == nil)
+        #expect(decodeSession(try json(#"{"pulls":{"count":3,"state":"new"}}"#)).pulls == PullSummary(count: 3, state: nil))
+        #expect(decodeSession(try json(#"{"pulls":{"count":0,"state":"open"}}"#)).pulls == nil)
+
         let changed = """
             {"t":"event","event":"sessions","data":{"changed":[{"state":"new","cards":[
             {"id":"c1","kind":"new","text":"x","decisions":["allow"],"remember":"always"},
@@ -403,6 +480,8 @@ struct DecodingTests {
         #expect(session.abilities.isEmpty)
         #expect(!hello.canSeeArchive)
         #expect(!hello.canSeeFiles)
+        #expect(!hello.canSeeProgress)
+        #expect(session.pulls == nil)
         #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
         let agents = decodeStartOptions(try json(#"{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}"#)).agents
         #expect(agents.map(\.help) == ["npm i -g codex", "", ""])
@@ -418,12 +497,16 @@ struct DecodingTests {
         _ = try decodeMessage(
             json(#"{"t":"event","event":"entries","data":{"entries":[1,{"tool":2,"kind":"tool"}],"append":[null]}}"#)
         )
+        _ = decodeTaskOutput(try json(#"{"same":true}"#))
+        _ = try decodeMessage(
+            json(#"{"t":"event","event":"progress","data":{"plan":[1],"agents":{},"tasks":[null,{"id":2,"exit":"x"}]}}"#)
+        )
         _ = decodeArchive(try json(#"{"sessions":[null,{"record":1,"project":[],"can":[2,"new"]}],"more":1}"#))
         for data in [nil, .null, .array([.number(1)]), .object([:])] as [JSONValue?] {
             _ = (decodePaired(data), decodeHello(data), decodeEntries(data), decodeEarlier(data), decodeFullEntry(data))
             _ = (decodeHave(data), decodeSentAs(data), decodeModeSet(data), decodeModelOptions(data))
             _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data), decodeArchive(data))
-            _ = (decodeChanges(data), decodeDiff(data), decodeFile(data))
+            _ = (decodeChanges(data), decodeDiff(data), decodeFile(data), decodeProgress(data), decodePulls(data), decodeTaskOutput(data))
         }
     }
 

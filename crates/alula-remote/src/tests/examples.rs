@@ -11,6 +11,7 @@ use super::{examples, field};
 use crate::message::{Incoming, event, failure, parse, success};
 use crate::mirror::Mirror;
 use crate::noise::{Channel, Identity, PATTERN, PROLOGUE, builder, respond_with};
+use crate::progress::pulls_json;
 use crate::session::Published;
 use crate::write::Object;
 use crate::*;
@@ -179,6 +180,10 @@ fn read_session(json: &Json) -> Session {
         pinned: flag(json, "pinned"),
         unread: flag(json, "unread"),
         background: flag(json, "background"),
+        pulls: json.get("pulls").map(|pulls| PullSummary {
+            count: number(pulls, "count").unwrap() as usize,
+            state: read_pull_state(pulls),
+        }),
         queue: (items(json, "queue").iter())
             .map(|queued| Queued {
                 text: owned(queued, "text"),
@@ -188,6 +193,110 @@ fn read_session(json: &Json) -> Session {
         held: flag(json, "held"),
         cards: items(json, "cards").iter().map(read_card).collect(),
     }
+}
+
+fn read_pull_state(json: &Json) -> Option<PullState> {
+    let states = [
+        PullState::Open,
+        PullState::Draft,
+        PullState::Merged,
+        PullState::Closed,
+    ];
+    named(json, "state", states, PullState::name)
+}
+
+fn read_task_state(json: &Json) -> TaskState {
+    let states = [
+        TaskState::Running,
+        TaskState::Done,
+        TaskState::Failed,
+        TaskState::Stopped,
+        TaskState::Interrupted,
+        TaskState::Unknown,
+    ];
+    named(json, "state", states, TaskState::name).unwrap()
+}
+
+fn read_span(json: &Json) -> Span {
+    Span {
+        since: number(json, "since").unwrap(),
+        took: number(json, "took"),
+    }
+}
+
+/// `progress` 事件的内容，`task.output` 或 `pull.list` 的答复，照原样写一遍；不是这几样时为 `None`。
+fn rewrite_progress(json: &Json) -> Option<String> {
+    if json.get("plan").is_some() {
+        let steps = [StepState::Done, StepState::Active, StepState::Pending];
+        let progress = Progress {
+            plan: (items(json, "plan").iter())
+                .map(|step| Step {
+                    text: owned(step, "text"),
+                    state: named(step, "state", steps, StepState::name).unwrap(),
+                })
+                .collect(),
+            agents: (items(json, "agents").iter())
+                .map(|one| Helper {
+                    title: owned(one, "title"),
+                    state: read_task_state(one),
+                    span: read_span(one),
+                })
+                .collect(),
+            tasks: (items(json, "tasks").iter())
+                .map(|task| Task {
+                    id: owned(task, "id"),
+                    title: owned(task, "title"),
+                    state: read_task_state(task),
+                    span: read_span(task),
+                    exit: number(task, "exit").map(|code| code as i64),
+                    error: maybe(task, "error"),
+                    stopping: flag(task, "stopping"),
+                    stop_error: maybe(task, "stop_error"),
+                })
+                .collect(),
+        };
+        return Some(progress.json(text(json, "session")));
+    }
+    if json.get("pulls").is_some() {
+        let pulls: Vec<Pull> = (items(json, "pulls").iter())
+            .map(|pull| Pull {
+                number: number(pull, "number").unwrap(),
+                repo: owned(pull, "repo"),
+                url: owned(pull, "url"),
+                info: read_pull_state(pull).map(|state| PullInfo {
+                    title: owned(pull, "title"),
+                    state,
+                    added: number(pull, "added").unwrap(),
+                    deleted: number(pull, "deleted").unwrap(),
+                }),
+            })
+            .collect();
+        return Some(pulls_json(&pulls));
+    }
+    json.get("mark")?;
+    let output = |known| TaskOutput {
+        task: owned(json, "task"),
+        command: owned(json, "command"),
+        output: owned(json, "output"),
+        cut: flag(json, "cut"),
+        unreadable: flag(json, "unreadable"),
+        known,
+    };
+    let written = Json::parse(&output(None).json()).unwrap();
+    let mark = owned(&written, "mark");
+    // `mark` 是算出来的，`command_cut` 要真的很长才有：换成示例里的再比。
+    let mut written = match flag(json, "same") {
+        true => Json::parse(&output(Some(mark)).json()).unwrap(),
+        false => written,
+    };
+    if let Json::Object(fields) = &mut written {
+        for key in ["mark", "command_cut"] {
+            if let Some(shown) = json.get(key) {
+                fields.insert(key.to_owned(), shown.clone());
+            }
+        }
+    }
+    Some(written.compact())
 }
 
 fn read_can(json: &Json) -> Vec<Can> {
@@ -431,6 +540,9 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"session.pin","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"session.delete","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"changes.list","args":{}}"#,
+        r#"{"t":"req","id":"1","op":"task.output","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"task.output","args":{"session":"s","task":"1","mark":1}}"#,
+        r#"{"t":"req","id":"1","op":"task.stop","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"changes.diff","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"file.read","args":{"session":"s","path":""}}"#,
         r#"{"t":"req","id":"1","op":"session.archive","args":{"session":"s","warned":1}}"#,
@@ -478,6 +590,10 @@ fn what_the_computer_writes_looks_like_the_examples() {
         let is_archive = data.get("more").is_some() && data.get("sessions").is_some();
         if is_archive {
             assert_eq!(json(&read_archive(data).json()), *data);
+            continue;
+        }
+        if let Some(written) = rewrite_progress(data) {
+            assert_eq!(json(&written), *data);
             continue;
         }
         if let Some(written) = rewrite_files(data) {
