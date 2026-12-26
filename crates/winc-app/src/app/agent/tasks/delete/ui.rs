@@ -8,7 +8,7 @@ use winc_i18n::t;
 
 use super::{DeletePlace, DeleteTarget};
 use crate::app::agent::AgentEvent;
-use crate::app::agent::chat::Restore;
+use crate::app::agent::chat::{Restore, Session};
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, NoticeKind, UserEvent};
 
@@ -89,6 +89,17 @@ impl App {
         );
     }
 
+    /// 正在看的会话不要了：换成新的一段，返回原来的。
+    pub(crate) fn leave_removed_session(&mut self) -> Session {
+        let mut next = self.agent.chat.fresh();
+        next.restore = Restore::Nothing;
+        next.dir = self.agent_cwd();
+        let mut old = self.swap_agent_session(next);
+        // 没发出去的话留在输入框里。
+        self.agent.view.replace_draft(old.draft.take());
+        old
+    }
+
     /// 确认了删除；`forever` 是用 Agent 自己的接口永久删除，否则只从列表移除。
     pub(crate) fn delete_session(&mut self, target: &DeleteTarget, forever: bool) {
         // 确认期间它可能又开始回答了。
@@ -97,15 +108,7 @@ impl App {
             return;
         };
         let old = match place {
-            DeletePlace::Current => {
-                let mut next = self.agent.chat.fresh();
-                next.restore = Restore::Nothing;
-                next.dir = self.agent_cwd();
-                let mut old = self.swap_agent_session(next);
-                // 没发出去的话留在输入框里。
-                self.agent.view.replace_draft(old.draft.take());
-                Some(old)
-            }
+            DeletePlace::Current => Some(self.leave_removed_session()),
             DeletePlace::Parked(id) => self.link.shared.agents.borrow_mut().take_id(id),
             DeletePlace::Saved => None,
         };

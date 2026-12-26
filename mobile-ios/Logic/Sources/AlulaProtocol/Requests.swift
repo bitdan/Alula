@@ -74,8 +74,18 @@ public enum RemoteOperation: Equatable, Sendable {
         images: [String] = []
     )
     case sessionCarry(session: String, agent: String)
-    /// `entry` is the last answer of a turn.
-    case sessionFork(session: String, gen: String, entry: String)
+    /// `entry` is the last answer of a turn. Without it and `gen` it is the whole session.
+    case sessionFork(session: String, gen: String? = nil, entry: String? = nil)
+    case sessionPin(session: String, pinned: Bool)
+    case sessionUnread(session: String, unread: Bool)
+    /// An empty name brings back the title it had by itself.
+    case sessionRename(session: String, name: String)
+    case sessionArchive(session: String)
+    /// `forever`: also what the agent keeps of it.
+    case sessionDelete(session: String, forever: Bool)
+    case archiveList
+    case archiveRestore(record: String)
+    case archiveDelete(record: String, forever: Bool)
     case sessionSeen(session: String)
     case sessionMute(session: String, muted: Bool)
 }
@@ -152,6 +162,22 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("session.carry", ["session": text(session), "agent": text(agent)])
     case .sessionFork(let session, let gen, let entry):
         ("session.fork", ["session": text(session), "gen": text(gen), "entry": text(entry)])
+    case .sessionPin(let session, let pinned):
+        ("session.pin", ["session": text(session), "pinned": .bool(pinned)])
+    case .sessionUnread(let session, let unread):
+        ("session.unread", ["session": text(session), "unread": .bool(unread)])
+    case .sessionRename(let session, let name):
+        ("session.rename", ["session": text(session), "name": text(name)])
+    case .sessionArchive(let session):
+        ("session.archive", ["session": text(session)])
+    case .sessionDelete(let session, let forever):
+        ("session.delete", ["session": text(session), "forever": .bool(forever)])
+    case .archiveList:
+        ("archive.list", [:])
+    case .archiveRestore(let record):
+        ("archive.restore", ["record": text(record)])
+    case .archiveDelete(let record, let forever):
+        ("archive.delete", ["record": text(record), "forever": .bool(forever)])
     case .sessionSeen(let session):
         ("session.seen", ["session": text(session)])
     case .sessionMute(let session, let muted):

@@ -231,6 +231,15 @@ final class Script {
             )
             computer.startSession(chat, onResult: reportAnswer(step) { .string($0) })
         case "fork": computer.forkSession(session, step["entry"].text, onResult: reportAnswer(step) { .string($0) })
+        case "fork_all": computer.forkWhole(session, onResult: reportAnswer(step) { .string($0) })
+        case "pin": computer.setPinned(session, step["pinned"].flag, onResult: report)
+        case "unread": computer.setUnread(session, step["unread"].flag, onResult: report)
+        case "rename": computer.renameSession(session, step["name"].text, onResult: report)
+        case "archive": computer.archiveSession(session, onResult: report)
+        case "delete": computer.deleteSession(session, forever: step["forever"].flag, onResult: report)
+        case "archive_list": computer.getArchive(onResult: reportAnswer(step) { list(of: $0.sessions.map(\.record)) })
+        case "restore": computer.restoreArchived(step["record"].text, onResult: reportAnswer(step) { .string($0) })
+        case "delete_archived": computer.deleteArchived(step["record"].text, forever: step["forever"].flag, onResult: report)
         case "carry": computer.carrySession(session, step["agent"].text, onResult: reportAnswer(step) { .string($0) })
         case "quote": computer.addQuote(session, step["text"].text)
         case "remove_quote": computer.removeQuote(session, Int(step["index"].count))
@@ -365,6 +374,7 @@ final class Script {
         case "drafts": encodeDrafts(state.drafts)
         case "outbox": encodeOutbox(state.outbox)
         case "limits": state.imageLimits.map { .number(Double($0.count)) } ?? .null
+        case "archive": .bool(state.canSeeArchive)
         case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress)]) } ?? .null
         case "answered": list(of: state.answeredCards.sorted())
         case "sessions": JSONValue?(encodeComputer(epoch: "", state)).fields["sessions"] ?? .null

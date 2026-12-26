@@ -175,7 +175,15 @@ App 收到不认识的权限时按 `read`。
 | `folder.list` | | `operate` | `path`? | 见下 |
 | `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
-| `session.fork` | 改 | `operate` | `session` `gen` `entry` | `session` |
+| `session.fork` | 改 | `operate` | `session` `gen`? `entry`? | `session` |
+| `session.pin` | 改 | `operate` | `session` `pinned` | |
+| `session.unread` | 改 | `operate` | `session` `unread` | |
+| `session.rename` | 改 | `operate` | `session` `name` | |
+| `session.archive` | 改 | `operate` | `session` | |
+| `session.delete` | 改 | `operate` | `session` `forever` | |
+| `archive.list` | | `read` | | 见「已归档的会话」 |
+| `archive.restore` | 改 | `operate` | `record` | `session` |
+| `archive.delete` | 改 | `operate` | `record` `forever` | |
 | `session.seen` | 改 | `read` | `session` | |
 | `session.mute` | 改 | `read` | `session` `muted` | |
 
@@ -196,15 +204,16 @@ App 收到不认识的权限时按 `read`。
 {"protocol": 1, "epoch": "…", "access": "operate",
  "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"},
  "addresses": ["192.168.1.20:27866", "100.101.2.3:27866"],
- "present": false, "images": {"count": 6, "bytes": 2097152}, "sessions": []}
+ "present": false, "images": {"count": 6, "bytes": 2097152}, "archive": true, "sessions": []}
 ```
 
 - `addresses`：电脑现在的地址，见第 3 节的「地址的更新」。可能没有。
 
 - `images`：能随消息发图片，一条消息最多 `count` 张，每张最多 `bytes` 字节。电脑版本旧时没有，这时 App 不能给出加图片的
   按钮：旧版会忽略 `message.send` 的 `images`，只发出文字。
+- `archive` 为真时能看已归档的会话（`archive.list`）。电脑版本旧时没有，这时 App 不给出入口。
 - `present`：有人正在用电脑上的 Alula，见第 11 节。没有时按假。
-- `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段。`computer.platform`：`windows`、`macos`、`linux`。
+- `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段，收藏的都在。`computer.platform`：`windows`、`macos`、`linux`。
 - 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
 
 ### `message.send`
@@ -320,6 +329,39 @@ App 收到不认识的权限时按 `read`。
 - `gen` 对不上或条目不在了时回 `not_found`。
 - 正在回答、停不到这一轮（会话的 `can` 里没有，或那一轮已经压缩）时回 `not_possible`，什么都不建。
 - 权限和原来的一样。
+- `gen` 和 `entry` 都不写时分叉整段会话，不用先打开。会话的 `can` 里有 `fork_all` 才能这样发，没有时回 `not_possible`；旧的电脑版本回
+  `bad_request`。只写一个回 `bad_request`。会话的目录不在了时回 `not_found`。
+
+### 管理会话
+
+收藏、标为未读、改名、归档和删除，和在电脑的「会话」视图里做一样，别的设备和电脑上马上看得到。每一样都要会话的 `can` 里有才能发，
+没有时回 `not_possible`。历史记录里的会话不用先打开。
+
+- `session.pin`：`pinned` 是要不要收藏。
+- `session.unread`：`unread` 为真是标为未读，为假是当作看过了，刚答完的（`done`）也算。
+- `session.rename`：`name` 只取第一行，最多 100 个字符；空的是改回原来的标题。
+- `session.archive`：会话从列表里去掉（`sessions` 事件的 `removed`），进到已归档的里面。它的 Agent 会结束，对话、工作树都留着。
+- `session.delete`：不能撤销，App 要先让用户确认，写清是哪一段。`forever` 为假时只从电脑的列表里移除，Agent 自己存的对话留着；为真时连
+  Agent 自己存的一起永久删除，`can` 里要有 `delete_forever`。工作树和分支总是留着。
+  - 永久删除要等 Agent 做完才答复，可能要几十秒，会话先从列表里去掉。没删成时回 `failed`，会话重新出现，可能换了 `id`。
+- 归档、删除时会话已经不在了，回 `not_found`；App 当成已经做好。
+
+### 已归档的会话
+
+`archive.list` 列出已经归档的，最近用过的在前，最多 200 段，还有更多时 `more` 为真：
+
+```json
+{"sessions": [{"record": "claude:9a1b…", "title": "升级依赖", "agent": "claude", "folder": "Winc",
+               "project": {"path": "F:\\project\\Winc", "name": "Winc"}, "branch": "chore/deps",
+               "touched": 1797012860000, "can": ["delete"]}],
+ "more": false}
+```
+
+- 它们不在 `sessions` 里，没有 `id`，用 `record` 指名。各字段和会话的一样；`can` 里只会有 `delete` 和 `delete_forever`。
+- 有变化时没有事件，App 打开这一页和自己改过以后重新问。
+- `archive.restore` 取消归档，回它在列表里的 `session` 编号，这个编号已经在之前的 `sessions` 事件里。
+- `archive.delete` 和 `session.delete` 一样。
+- `record` 不在已归档的里面时回 `not_found`：可能刚在别处取消归档或删掉了。
 
 ### `queue.next`
 
@@ -375,7 +417,8 @@ App 收到不认识的权限时按 `read`。
  "mode": "default", "full_auto": false,
  "modes": [{"id": "default", "name": "默认", "full_auto": false}],
  "model": "Opus", "effort": "高", "carry": ["codex"],
- "can": ["steer", "fork"], "queue": [{"text": "跑一下测试", "sent": "0d5c…"}], "held": false, "cards": [], "muted": false}
+ "can": ["steer", "fork", "fork_all", "pin", "rename", "archive", "delete"], "pinned": true, "unread": false,
+ "queue": [{"text": "跑一下测试", "sent": "0d5c…"}], "held": false, "cards": [], "muted": false}
 ```
 
 - `id` 只在一个 `epoch` 里有效。`record` 跨启动不变，会话还没有记录时没有这一项。`epoch` 变了以后，
@@ -392,7 +435,12 @@ App 收到不认识的权限时按 `read`。
 - `model`、`effort` 是显示用的名字，不知道时是空的；电脑版本旧时没有 `model`，App 不显示换模型和新建对话。
 - `carry`：现在能带着历史换到哪几家 Agent（`session.carry`）；正在回答时是空的。
 - `since`：这一轮的开始时间，只在运行中有。`branch`：只有工作树任务有。
-- `can`：这家 Agent 会的。`steer`：途中追加。`fork`：从任意一轮的末尾分叉（`session.fork`）；`fork_last`：只能从最后一轮。`queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
+- `can`：这家 Agent 会的。`steer`：途中追加。`fork`：从任意一轮的末尾分叉（`session.fork`）；`fork_last`：只能从最后一轮。
+  下面几样说的是这段会话现在能不能做，会随状态变；没有的 App 不给按钮，不认识的忽略：`fork_all`（分叉整段）、`pin`、`unread`、`rename`、
+  `archive`、`delete`、`delete_forever`，见第 5 节的「管理会话」。例如正在回答时没有 `archive` 和 `delete`。电脑版本旧时都没有。
+- `pinned`：收藏了，App 把它们单独列在前面。`unread`：用户标为未读，和 `done` 一样显示成没看过，但不提醒；用户看过以后发
+  `session.seen`。电脑版本旧时没有，按假。
+- `queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
   每条 `text` 最多 4 KiB，截断时 `cut` 是原来的字节数。`title` 最多 4 KiB，截断时以「…」结尾。
 - `held` 为真时，`queue` 里的消息停着：停止回答、换权限模式或一轮失败以后，电脑等用户确认才继续发。App 要说明
   「已暂停」，并给出「发送下一条」的按钮（`queue.next`），不能一直显示「排队中」。没有排队的消息时总是假。

@@ -12,6 +12,7 @@ struct ChatView: View {
     let onOpen: (String) -> Void
     let onNewChat: (NewChatStart) -> Void
     let onDiagnose: () -> Void
+    let onAction: (LocalSession, SessionAction) -> Void
     @State private var isChoosing = false
     /// Where to go once the options are gone: the system shows only one sheet at a time.
     @State private var next: (() -> Void)?
@@ -19,7 +20,7 @@ struct ChatView: View {
 
     var body: some View {
         let local = computer.observed.sessions.first { $0.key == sessionKey }
-        let isUnseen = local?.session.state == .done && computer.observed.status == .online && phase == .active
+        let isUnseen = local?.session.isUnseen == true && computer.observed.status == .online && phase == .active
         ConversationPane(queue: queue, computer: computer, sessionKey: sessionKey, local: local, anchor: $anchor, onOpen: onOpen)
             .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: computer, onDiagnose: onDiagnose) }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom(local).background(Color.appBackground) }
@@ -35,7 +36,7 @@ struct ChatView: View {
                 next?()
                 next = nil
             } content: {
-                if let session = local?.session { options(session) }
+                if let local { options(local) }
             }
             .onAppear { queue.post { [computer, sessionKey] in computer.openSession(sessionKey) } }
             .onDisappear { queue.post { [computer, sessionKey] in computer.closeSession(sessionKey) } }
@@ -44,12 +45,16 @@ struct ChatView: View {
             }
     }
 
-    private func options(_ session: Session) -> some View {
-        SessionOptionsView(queue: queue, computer: computer, sessionKey: sessionKey, session: session) { key in
+    private func options(_ local: LocalSession) -> some View {
+        let session = local.session
+        return SessionOptionsView(queue: queue, computer: computer, sessionKey: sessionKey, session: session) { key in
             next = { onOpen(key) }
             isChoosing = false
         } onNewChat: { agent in
             next = { onNewChat(NewChatStart(project: session.project, folder: session.folder, agent: agent)) }
+            isChoosing = false
+        } onAction: { action in
+            next = { onAction(local, action) }
             isChoosing = false
         }
     }

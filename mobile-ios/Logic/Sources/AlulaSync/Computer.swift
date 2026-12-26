@@ -41,6 +41,8 @@ public struct ComputerState: Equatable, Sendable {
     public var outbox: [OutgoingMessage] = []
     /// Nil when the computer is too old to take pictures.
     public var imageLimits: ImageLimits?
+    /// False when the computer is too old to list what is archived.
+    public var canSeeArchive = false
     public var upload: Upload?
     /// Cards answered here that the computer has not taken away yet.
     public var answeredCards: Set<String> = []
@@ -488,6 +490,82 @@ public final class Computer {
         perform(key, { .sessionFork(session: $0, gen: gen, entry: entry) }) { [weak self] result, data in self?.started(result, data, onResult) }
     }
 
+    /// Like `forkSession` after its last answer, but the session need not be open.
+    public func forkWhole(_ key: String, onResult: @escaping @LogicActor (Answer<String>) -> Void) {
+        perform(key, { .sessionFork(session: $0) }) { [weak self] result, data in self?.started(result, data, onResult) }
+    }
+
+    // MARK: Managing sessions. What is archived has no key: its record names it.
+
+    public func setPinned(_ key: String, _ isPinned: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        act(key, onResult) { .sessionPin(session: $0, pinned: isPinned) }
+    }
+
+    public func setUnread(_ key: String, _ isUnread: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        act(key, onResult) { .sessionUnread(session: $0, unread: isUnread) }
+    }
+
+    /// An empty name brings back the title it had by itself.
+    public func renameSession(_ key: String, _ name: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        act(key, onResult) { .sessionRename(session: $0, name: name) }
+    }
+
+    /// What was not sent stays, for when it is brought back.
+    public func archiveSession(_ key: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        act(key, { [weak self] result in
+            let end = doneWhenGone(result)
+            if end == .done { self?.leave(key) }
+            onResult(end)
+        }) { .sessionArchive(session: $0) }
+    }
+
+    /// Also drops what was not sent. `forever`: the agent's own copy goes as well.
+    public func deleteSession(_ key: String, forever: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        act(key, { [weak self] result in
+            let end = doneWhenGone(result)
+            if end == .done {
+                self?.dropUnsent(key)
+                self?.leave(key)
+            }
+            onResult(end)
+        }) { .sessionDelete(session: $0, forever: forever) }
+    }
+
+    public func getArchive(onResult: @escaping @LogicActor (Answer<Archive>) -> Void) {
+        ask(.archiveList, onResult, decodeArchive)
+    }
+
+    /// The result is the key of the session, listed again.
+    public func restoreArchived(_ record: String, onResult: @escaping @LogicActor (Answer<String>) -> Void) {
+        perform(nil, { _ in .archiveRestore(record: record) }) { [weak self] result, data in self?.started(result, data, onResult) }
+    }
+
+    public func deleteArchived(_ record: String, forever: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        perform(nil, { _ in .archiveDelete(record: record, forever: forever) }) { [weak self] result, _ in
+            let end = doneWhenGone(result)
+            if let self, end == .done {
+                for local in state.sessions where local.isGone && local.session.record == record { dropUnsent(local.key) }
+                dropEmptyGone()
+            }
+            onResult(end)
+        }
+    }
+
+    private func dropUnsent(_ key: String) {
+        state.drafts[key] = nil
+        state.outbox.removeAll { $0.sessionKey == key }
+        saveNow(draftsFile)
+        saveNow(outboxFile)
+        dropUnusedImages()
+    }
+
+    /// The user is done with it, so it does not stay open to say that it is gone. The computer may take it off the list later.
+    private func leave(_ key: String) {
+        openSessions.removeAll { $0 == key }
+        if session(key) == nil { state.conversations[key] = nil } else { changeView(key) { $0.state = .cached } }
+        dropEmptyGone()
+    }
+
     private func started(_ result: ActionResult, _ data: JSONValue?, _ onResult: @escaping @LogicActor (Answer<String>) -> Void) {
         if result != .done { return onResult(.failed(result)) }
         let id = tools.createId()
@@ -580,6 +658,7 @@ public final class Computer {
         next.access = hello.access
         next.isPresent = hello.present
         next.imageLimits = hello.images
+        next.canSeeArchive = hello.canSeeArchive
         // An answer still on its way is sent again below. Until then the card must not be answered twice.
         next.answeredCards = answering
         next.sessions = sessions + withUnsent(left)
@@ -606,26 +685,31 @@ public final class Computer {
         }
         var sessions: [LocalSession] = []
         var left: [LocalSession] = []
-        var renumbered: [String] = []
+        var reopened: [String] = []
         for known in state.sessions {
             if !known.isGone && !removed.contains(known.session.id) {
                 let next = take { $0.id == known.session.id }
                 sessions.append(LocalSession(key: known.key, session: next ?? known.session))
             } else if let same = take({ isSameRecord(known.session, $0) }) {
                 // Opened on the computer, a session out of its history comes back under another id.
-                renumbered.append(known.key)
+                reopened.append(known.key)
                 sessions.append(LocalSession(key: known.key, session: same))
             } else {
                 left.append(known)
             }
         }
-        sessions += incoming.map { LocalSession(key: newKey($0, epoch: epoch), session: $0) }
+        for session in incoming {
+            let key = newKey(session, epoch: epoch)
+            // Back after all, for example because deleting it failed.
+            if openSessions.contains(key) { reopened.append(key) }
+            sessions.append(LocalSession(key: key, session: session))
+        }
         state.sessions = sessions + withUnsent(left)
         state.answeredCards.formIntersection(answering.union(sessions.flatMap { $0.session.cards.map(\.id) }))
         checkAwaited()
         confirmQueued(sessions)
         forget(left)
-        renumbered.filter(openSessions.contains).forEach(requestOpen)
+        reopened.filter(openSessions.contains).forEach(requestOpen)
         saveSoon(computerFile)
     }
 
@@ -965,6 +1049,11 @@ private extension Reply {
     var isNotFound: Bool {
         if case .failure(let error) = self { error.code == .notFound } else { false }
     }
+}
+
+/// Someone was faster, or the first try did arrive.
+private func doneWhenGone(_ result: ActionResult) -> ActionResult {
+    result == .refused(.notFound) ? .done : result
 }
 
 private func isSameRecord(_ one: Session, _ other: Session) -> Bool {

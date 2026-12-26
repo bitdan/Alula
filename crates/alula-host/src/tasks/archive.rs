@@ -41,10 +41,15 @@ impl Record {
 }
 
 impl Session {
+    /// 已停下，能归档；有没有编号另外看。
+    pub(crate) fn can_archive(&self) -> bool {
+        !self.side && !self.active() && self.task_state() != TaskState::Preparing
+    }
+
     /// 把记录标成归档，返回它在 Agent 那边的编号；正忙着、没有编号或记录写不进时为 `None`。归档后由
     /// 主人结束它的进程。
     pub fn archive(&self) -> Option<String> {
-        if self.side || self.active() || self.task_state() == TaskState::Preparing {
+        if !self.can_archive() {
             return None;
         }
         let id = self.record_id()?.to_owned();
@@ -55,10 +60,12 @@ impl Session {
 impl AgentHub {
     /// 用户归档停放着的 `row`：结束进程，告诉 Agent。返回是否归档了。
     pub fn archive_parked(&mut self, row: &TaskRow) -> bool {
-        if !row.can_archive(None) {
-            return false;
-        }
-        let Some(at) = self.parked.iter().position(|s| s.id == row.id) else {
+        row.can_archive(None) && self.archive_by_id(row.id)
+    }
+
+    /// 归档停放着的会话 `id`，同 [`AgentHub::archive_parked`]。
+    pub(crate) fn archive_by_id(&mut self, id: u64) -> bool {
+        let Some(at) = self.parked.iter().position(|s| s.id == id) else {
             return false;
         };
         let Some(id) = self.parked[at].archive() else {

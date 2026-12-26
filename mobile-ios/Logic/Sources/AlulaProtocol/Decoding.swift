@@ -62,7 +62,8 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         addresses: decodeAddresses(hello["addresses"]),
         present: hello["present"].flag,
         images: decodeImageLimits(hello["images"]),
-        sessions: hello["sessions"].list.map(decodeSession)
+        sessions: hello["sessions"].list.map(decodeSession),
+        canSeeArchive: hello["archive"].flag
     )
 }
 
@@ -135,7 +136,12 @@ public func decodeFolders(_ data: JSONValue?) -> Folders {
     )
 }
 
-/// The answer to `session.start`, `session.carry` and `session.fork`: the new session.
+/// The answer to `archive.list`.
+public func decodeArchive(_ data: JSONValue?) -> Archive {
+    Archive(sessions: data.fields["sessions"].list.map(decodeArchived), more: data.fields["more"].flag)
+}
+
+/// The answer to `session.start`, `session.carry`, `session.fork` and `archive.restore`: the session that is listed now.
 public func decodeStarted(_ data: JSONValue?) -> String {
     data.fields["session"].text
 }
@@ -174,7 +180,7 @@ public func decodeSession(_ value: JSONValue?) -> Session {
         title: session["title"].text,
         agent: session["agent"].text,
         folder: session["folder"].text,
-        project: session["project"].fieldsOrNil == nil ? nil : decodeProject(session["project"]),
+        project: decodeProjectOrNil(session["project"]),
         branch: session["branch"].textOrNil,
         state: known(session["state"]) ?? .idle,
         since: session["since"].numberOrNil,
@@ -190,8 +196,33 @@ public func decodeSession(_ value: JSONValue?) -> Session {
         queue: session["queue"].list.map(decodeQueued),
         held: session["held"].flag,
         cards: session["cards"].list.map(decodeCard),
-        muted: session["muted"].flag
+        muted: session["muted"].flag,
+        abilities: decodeAbilities(session["can"]),
+        pinned: session["pinned"].flag,
+        unread: session["unread"].flag
     )
+}
+
+private func decodeArchived(_ value: JSONValue?) -> ArchivedSession {
+    let session = value.fields
+    return ArchivedSession(
+        record: session["record"].text,
+        title: session["title"].text,
+        agent: session["agent"].text,
+        folder: session["folder"].text,
+        project: decodeProjectOrNil(session["project"]),
+        branch: session["branch"].textOrNil,
+        touched: session["touched"].count,
+        abilities: decodeAbilities(session["can"])
+    )
+}
+
+private func decodeAbilities(_ value: JSONValue?) -> Set<Ability> {
+    Set(value.list.compactMap { Ability(rawValue: JSONValue?($0).text) })
+}
+
+private func decodeProjectOrNil(_ value: JSONValue?) -> Project? {
+    value.fieldsOrNil == nil ? nil : decodeProject(value)
 }
 
 private func decodeProject(_ value: JSONValue?) -> Project {

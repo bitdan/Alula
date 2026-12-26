@@ -1,6 +1,7 @@
 import { MessageJoiner, splitMessage } from '../protocol/framing';
 import { keyPairFrom, respond, type KeyPair, type Transport } from '../protocol/noise';
 import { toBase64Url } from '../protocol/bytes';
+import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
 
 /** Stands in for Alula on the desktop, written from crates/alula-remote/protocol/README.md. For tests and for trying the app. */
 
@@ -39,6 +40,8 @@ export type FakeSession = {
   effort: string;
   carry: string[];
   can: string[];
+  pinned?: boolean;
+  unread?: boolean;
   queue: { text: string; sent?: string }[];
   held: boolean;
   cards: FakeCard[];
@@ -63,7 +66,7 @@ type Connection = {
   open: Map<string, { gen: string; rev: number; lengths: Map<string, [text: number, detail: number]> }>;
 };
 type Request = { id: string; op: string; args: Record<string, unknown> };
-type Outcome = { ok: true; data: object } | { ok: false; error: { code: string; message: string; [field: string]: unknown } };
+export type Outcome = { ok: true; data: object } | { ok: false; error: { code: string; message: string; [field: string]: unknown } };
 
 const MODES = [
   { id: 'plan', name: '规划', full_auto: false },
@@ -100,11 +103,11 @@ const AGENTS = [
   { ...usual, id: 'codex' },
   { id: 'antigravity', missing: true, models: [], modes: [], mode: '' },
 ];
-const CHANGING = ['model.set', 'session.start', 'session.carry', 'session.fork', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute'];
+const CHANGING = ['model.set', 'session.start', 'session.carry', 'session.fork', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute', ...MANAGING];
 const PAGE = 50;
 
-const done = (data: object = {}): Outcome => ({ ok: true, data });
-const refuse = (code: string, extra: object = {}): Outcome => ({ ok: false, error: { code, message: code, ...extra } });
+export const done = (data: object = {}): Outcome => ({ ok: true, data });
+export const refuse = (code: string, extra: object = {}): Outcome => ({ ok: false, error: { code, message: code, ...extra } });
 
 type FakeQuestion = { options: unknown[]; multi: boolean; other: boolean };
 
@@ -136,6 +139,10 @@ export class FakeComputer {
   isPresent = false;
   epoch = 'epoch-1';
   sessions: FakeSession[] = [];
+  /** Put away, the latest first. */
+  archive: FakeArchived[] = [];
+  /** Whether it can pin, rename, archive and delete. An older computer can not. */
+  canManage = true;
   readonly devices = new Map<string, Device>();
   readonly connections = new Set<Connection>();
   /** Every state-changing request that was really carried out, for counting. */
@@ -277,7 +284,7 @@ export class FakeComputer {
   }
 
   setSession(session: FakeSession, change: Partial<FakeSession>): void {
-    Object.assign(session, change, { touched: Date.now() });
+    Object.assign(session, { touched: Date.now() }, change);
     this.changed(session);
   }
 
@@ -399,6 +406,7 @@ export class FakeComputer {
       computer: { name: 'FAKE-PC', version: '0.0.0', platform: 'windows' },
       present: this.isPresent,
       ...(this.imageLimits && { images: this.imageLimits }),
+      ...(this.canManage && { archive: true }),
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
@@ -420,6 +428,11 @@ export class FakeComputer {
       const parent = Object.keys(FOLDERS).find((candidate) => candidate !== '' && FOLDERS[candidate]?.includes(path ?? ''));
       return done({ path, parent, folders: folders.map(projectAt), more: false });
     }
+    if (isManaging(request.op, args)) {
+      if (!this.canManage) return refuse('unknown_op');
+      return manage(this, device.access, request.op, args);
+    }
+    if (request.op === 'archive.list') return this.canManage ? done(describeArchive(this)) : refuse('unknown_op');
     if (request.op === 'image.put') return this.imageLimits ? this.putImage(device, args) : refuse('unknown_op');
     const session = this.sessions.find((candidate) => candidate.id === args.session);
     const operating = ['model.set', 'session.carry', 'session.fork', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
@@ -515,14 +528,10 @@ export class FakeComputer {
         const last = session.entries.findIndex((entry) => entry.id === args.entry);
         if (args.gen !== session.gen || last < 0) return refuse('not_found');
         if (!session.can.includes('fork') || session.entries[last]?.ended === undefined || session.state === 'running') return refuse('not_possible');
-        const { title, folder, project, agent } = session;
-        const id = this.nextId('s');
-        const next = this.addSession({ id, record: `${agent}:${id}`, title: `${title}（分叉）`, folder, project, agent });
-        for (const { kind, text, tool, took, tokens, ended } of session.entries.slice(0, last + 1)) this.addEntry(next, { kind, text, tool, took, tokens, ended });
-        return done({ session: next.id });
+        return done({ session: this.fork(session, last + 1).id });
       }
       case 'session.seen':
-        if (session.state === 'done') this.setSession(session, { state: 'idle' });
+        if (session.state === 'done' || session.unread) this.setSession(session, { state: session.state === 'done' ? 'idle' : session.state, unread: false });
         return done();
       case 'session.mute':
         if (args.muted === true) device.muted.add(session.id);
@@ -532,6 +541,15 @@ export class FakeComputer {
       default:
         return refuse('unknown_op');
     }
+  }
+
+  /** A new session with the first `count` entries. */
+  fork(session: FakeSession, count: number): FakeSession {
+    const { title, folder, project, agent } = session;
+    const id = this.nextId('s');
+    const next = this.addSession({ id, record: `${agent}:${id}`, title: `${title}（分叉）`, folder, project, agent });
+    for (const { kind, text, tool, took, tokens, ended } of session.entries.slice(0, count)) this.addEntry(next, { kind, text, tool, took, tokens, ended });
+    return next;
   }
 
   /** The words as the conversation shows them, or nothing when a picture is not there. */
@@ -699,7 +717,8 @@ export class FakeComputer {
   private describe(session: FakeSession, connection: Connection): object {
     const { gen: _gen, rev: _rev, entries: _entries, full: _full, ...shown } = session;
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
-    return { modes: MODES, ...shown, full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
+    const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session)], pinned: session.pinned ?? false, unread: session.unread ?? false };
+    return { modes: MODES, ...shown, ...managing, full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
   }
 
   private broadcast(message: object): void {

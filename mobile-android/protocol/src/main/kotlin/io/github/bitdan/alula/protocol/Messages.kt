@@ -138,7 +138,37 @@ public data class Session(
     val held: Boolean,
     val cards: List<Card>,
     val muted: Boolean,
+    /** None from a computer too old to say. */
+    val abilities: Set<Ability> = emptySet(),
+    val pinned: Boolean = false,
+    /** The user marked it on purpose, unlike [SessionState.Done]. */
+    val unread: Boolean = false,
 )
+
+/** What can be done with a whole session right now. */
+public enum class Ability(override val wire: String) : Wire {
+    ForkAll("fork_all"),
+    Pin("pin"),
+    Unread("unread"),
+    Rename("rename"),
+    Archive("archive"),
+    Delete("delete"),
+    DeleteForever("delete_forever"),
+}
+
+/** Has no session id: [record] names it. */
+public data class ArchivedSession(
+    val record: String,
+    val title: String,
+    val agent: String,
+    val folder: String,
+    val project: Project?,
+    val branch: String?,
+    val touched: Long,
+    val abilities: Set<Ability>,
+)
+
+public data class Archive(val sessions: List<ArchivedSession>, val more: Boolean)
 
 /** After which answers a session can be forked. */
 public enum class ForkScope(override val wire: String) : Wire { None(""), Last("fork_last"), Any("fork") }
@@ -223,6 +253,8 @@ public data class Hello(
     /** Null from a computer too old to take images. */
     val images: ImageLimits?,
     val sessions: List<Session>,
+    /** False from a computer too old to list what is archived. */
+    val canSeeArchive: Boolean = false,
 )
 
 public enum class ErrorCode(override val wire: String) : Wire {

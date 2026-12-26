@@ -33,6 +33,8 @@ class DecodingTest {
         held = false,
         cards = emptyList(),
         muted = false,
+        abilities = setOf(Ability.ForkAll, Ability.Pin, Ability.Rename, Ability.Archive, Ability.Delete),
+        pinned = true,
     )
 
     private val asked = Entry("e40", 40, 107, EntryKind.User, "登录为什么会超时？", null, "req-message-send", null, null, null)
@@ -106,6 +108,9 @@ class DecodingTest {
         "换好了" to done("req-model-set"),
         "记下了" to done("req-session-seen"),
         "静音了" to done("req-session-mute"),
+        "收藏了" to done("req-session-pin"),
+        "正在回答，不能归档" to failed("req-session-archive", ErrorCode.NotPossible),
+        "没删成" to failed("req-session-delete-2", ErrorCode.Failed),
         "没有这个请求" to failed("req-future", ErrorCode.UnknownOp),
         "参数不对" to failed("req-turn-stop", ErrorCode.BadRequest),
         "运行命令" to card(
@@ -179,6 +184,7 @@ class DecodingTest {
                 present = true,
                 images = ImageLimits(6, 2097152),
                 sessions = listOf(session.copy(state = SessionState.Running, project = project)),
+                canSeeArchive = true,
             ),
             ::decodeHello,
         ),
@@ -232,6 +238,23 @@ class DecodingTest {
         "建好了" to Answer("s8", ::decodeStarted),
         "换好了，是新的一段" to Answer("s9", ::decodeStarted),
         "分叉好了" to Answer("s10", ::decodeStarted),
+        "已归档的" to Answer(
+            Archive(
+                listOf(
+                    ArchivedSession(
+                        "claude:9a1b2c3d-0000-4000-8000-000000000002", "升级依赖", "claude", "Winc", project, "chore/deps", 1797012860000,
+                        setOf(Ability.Delete),
+                    ),
+                    ArchivedSession(
+                        "codex:77e0", "写说明", "codex", "site", Project("F:\\project\\site", "site"), null, 0,
+                        setOf(Ability.Delete, Ability.DeleteForever),
+                    ),
+                ),
+                false,
+            ),
+            ::decodeArchive,
+        ),
+        "回到列表里了" to Answer("s11", ::decodeStarted),
     )
 
     @Test
@@ -284,6 +307,8 @@ class DecodingTest {
         assertEquals(false, hello.present)
         assertEquals(null, hello.sessions[0].model)
         assertEquals(null, hello.sessions[0].project)
+        assertEquals(emptySet<Ability>(), hello.sessions[0].abilities)
+        assertEquals(false, hello.canSeeArchive)
         assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
         val agents = decodeStartOptions(json("""{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}""")).agents
         assertEquals(listOf("npm i -g codex", "", ""), agents.map { it.help })
@@ -296,9 +321,10 @@ class DecodingTest {
         }
         decodeMessage(json("""{"t":"event","event":"sessions","data":{"changed":[null,{"cards":[3],"queue":{},"can":1}],"removed":[1]}}"""))
         decodeMessage(json("""{"t":"event","event":"entries","data":{"entries":[1,{"tool":2,"kind":"tool"}],"append":[null]}}"""))
+        decodeArchive(json("""{"sessions":[null,{"record":1,"project":[],"can":[2,"new"]}],"more":1}"""))
         val decoders = listOf(
             ::decodePaired, ::decodeHello, ::decodeEntries, ::decodeEarlier, ::decodeFullEntry, ::decodeHave, ::decodeSentAs,
-            ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted,
+            ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted, ::decodeArchive,
         )
         for (decode in decoders) for (data in listOf(null, JsonNull, json("[1]"), json("{}"))) decode(data)
     }

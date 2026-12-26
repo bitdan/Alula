@@ -22,8 +22,11 @@ pub struct Homes {
 }
 
 impl Homes {
-    /// 把各会话的项目从目录换成仓库，返回还没查过的目录。
-    pub(crate) fn place(&mut self, views: &mut [remote::Session]) -> Vec<String> {
+    /// 把 `projects` 从目录换成仓库，返回还没查过的目录。
+    pub(crate) fn place<'a>(
+        &mut self,
+        projects: impl Iterator<Item = &'a mut remote::Project>,
+    ) -> Vec<String> {
         let found = std::mem::take(&mut *lock(&self.found));
         for (dir, home) in found {
             let name = winc_editor::git::repo_name(&home);
@@ -31,7 +34,7 @@ impl Homes {
             self.known.insert(dir, remote::Project { path, name });
         }
         let mut new = Vec::new();
-        for project in views.iter_mut().filter_map(|view| view.project.as_mut()) {
+        for project in projects {
             if let Some(home) = self.known.get(&project.path) {
                 project.clone_from(home);
             } else if self.asked.insert(project.path.clone()) {

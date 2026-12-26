@@ -330,5 +330,95 @@
     {"cut": true},
     {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
     {"no_requests": true}
+  ]},
+  {"name": "归档以后不再列出，打开着的也关上", "after": "open", "steps": [
+    {"app": "archive", "session": "claude:1", "result": "archived"},
+    {"request": "session.archive", "args": {"session": "s1"}, "id": "$a"},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"answer": "$a", "data": {}},
+    {"no_requests": true},
+    {"expect": {"results": {"archived": "done"}, "sessions": [], "views": {"claude:1": null}}}
+  ]},
+  {"name": "答复比列表的变化先到，也一样", "after": "open", "steps": [
+    {"app": "archive", "session": "claude:1", "result": "archived"},
+    {"request": "session.archive", "data": {}},
+    {"expect": {"results": {"archived": "done"}}},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"no_requests": true},
+    {"expect": {"sessions": [], "views": {"claude:1": null}}}
+  ]},
+  {"name": "归档时没发出的草稿留着，取消归档以后接着写", "after": "online", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "还没写完"},
+    {"app": "archive", "session": "claude:1", "result": "archived"},
+    {"request": "session.archive", "data": {}},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": true}]}},
+    {"app": "restore", "record": "claude:1", "result": "restored"},
+    {"request": "archive.restore", "args": {"record": "claude:1"}, "data": {"session": "s5"}},
+    {"event": "sessions", "data": {"changed": [{"id": "s5", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": []}},
+    {"expect": {"results": {"restored": "claude:1"}, "sessions": [{"key": "claude:1", "gone": false}], "drafts": {"claude:1": {"text": "还没写完"}}}}
+  ]},
+  {"name": "正在回答时不能归档，什么都不变", "after": "open", "steps": [
+    {"app": "archive", "session": "claude:1", "result": "archived"},
+    {"request": "session.archive", "error": {"code": "not_possible", "message": ""}},
+    {"expect": {"results": {"archived": "not_possible"}, "sessions": [{"key": "claude:1"}], "views": {"claude:1": "current"}}}
+  ]},
+  {"name": "删除时没发出的一起丢掉", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "不要了"},
+    {"app": "delete", "session": "claude:1", "forever": false, "result": "deleted"},
+    {"request": "session.delete", "args": {"session": "s1", "forever": false}, "id": "$d"},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"expect": {"sessions": [{"key": "claude:1", "gone": true}]}},
+    {"answer": "$d", "data": {}},
+    {"no_requests": true},
+    {"expect": {"results": {"deleted": "done"}, "sessions": [], "drafts": {"claude:1": null}, "views": {"claude:1": null}}}
+  ]},
+  {"name": "没删成，会话换了编号回来，打开着的接着看", "after": "open", "steps": [
+    {"app": "delete", "session": "claude:1", "forever": true, "result": "deleted"},
+    {"request": "session.delete", "args": {"session": "s1", "forever": true}, "id": "$d"},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"expect": {"sessions": [], "views": {"claude:1": "missing"}}},
+    {"event": "sessions", "data": {"changed": [{"id": "s5", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": []}},
+    {"request": "session.open", "args": {"session": "s5"}, "data": {"gen": "g2", "rev": 1, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}]}},
+    {"answer": "$d", "error": {"code": "failed", "message": ""}},
+    {"expect": {"results": {"deleted": "failed"}, "sessions": [{"key": "claude:1"}], "views": {"claude:1": "current"}}}
+  ]},
+  {"name": "删除时断线，连上以后已经没有了，算删好了", "after": "open", "steps": [
+    {"app": "delete", "session": "claude:1", "forever": false, "result": "deleted"},
+    {"request": "session.delete"},
+    {"cut": true},
+    {"hello": {}},
+    {"no_requests": true},
+    {"expect": {"results": {"deleted": "done"}, "sessions": [], "views": {"claude:1": null}}}
+  ]},
+  {"name": "收藏、未读、改名和分叉整段，不用先打开", "after": "online", "steps": [
+    {"app": "pin", "session": "claude:1", "pinned": true, "result": "pin"},
+    {"request": "session.pin", "args": {"session": "s1", "pinned": true}, "data": {}},
+    {"app": "unread", "session": "claude:1", "unread": true, "result": "unread"},
+    {"request": "session.unread", "args": {"session": "s1", "unread": true}, "data": {}},
+    {"app": "rename", "session": "claude:1", "name": "登录重试", "result": "rename"},
+    {"request": "session.rename", "args": {"session": "s1", "name": "登录重试"}, "data": {}},
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "登录重试", "agent": "claude", "folder": "Winc", "pinned": true, "unread": true}], "removed": []}},
+    {"app": "fork_all", "session": "claude:1", "result": "fork"},
+    {"request": "session.fork", "args": {"session": "s1", "gen": null, "entry": null}, "data": {"session": "s2"}},
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "record": "claude:2", "title": "登录重试（分叉）", "agent": "claude", "folder": "Winc"}], "removed": []}},
+    {"expect": {"results": {"pin": "done", "unread": "done", "rename": "done", "fork": "claude:2"}, "sessions": [
+      {"key": "claude:1", "session": {"title": "登录重试", "pinned": true, "unread": true}}, {"key": "claude:2", "session": {"pinned": false}}
+    ]}}
+  ]},
+  {"name": "看已归档的，旧的电脑版本没有", "after": "online", "steps": [
+    {"expect": {"archive": false}},
+    {"pass": 6000},
+    {"cut": true},
+    {"hello": {"archive": true}},
+    {"expect": {"archive": true}},
+    {"app": "archive_list", "result": "list"},
+    {"request": "archive.list", "data": {"sessions": [{"record": "claude:9", "title": "旧的", "agent": "claude", "can": ["delete"]}, {"record": "codex:8"}], "more": false}},
+    {"expect": {"results": {"list": ["claude:9", "codex:8"]}}},
+    {"app": "delete_archived", "record": "codex:8", "forever": true, "result": "deleted"},
+    {"request": "archive.delete", "args": {"record": "codex:8", "forever": true}, "data": {}},
+    {"app": "restore", "record": "claude:9", "result": "restored"},
+    {"request": "archive.restore", "error": {"code": "not_found", "message": ""}},
+    {"expect": {"results": {"deleted": "done", "restored": "not_found"}}}
   ]}
 ]

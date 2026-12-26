@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.toClipEntry
@@ -122,8 +123,8 @@ fun SideButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = 
 }
 
 @Composable
-fun PlainButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick, modifier, enabled, contentPadding = Padding) { Text(label) }
+fun PlainButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    TextButton(onClick, modifier, enabled, contentPadding = Padding) { Text(label, color = color) }
 }
 
 @Composable

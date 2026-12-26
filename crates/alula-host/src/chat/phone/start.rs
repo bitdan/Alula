@@ -53,7 +53,7 @@ pub(crate) fn projects(open: Vec<PathBuf>) -> Vec<remote::Project> {
     found.iter().map(|dir| project(dir)).collect()
 }
 
-pub(super) fn project(dir: &Path) -> remote::Project {
+pub(crate) fn project(dir: &Path) -> remote::Project {
     remote::Project {
         path: saved::dir_key(dir),
         name: winc_editor::display_name(dir).into_owned(),
@@ -202,9 +202,18 @@ impl Session {
     /// 从第 `at` 段回答处分叉出的一段，还没有启动；这一段不变。现在不能分叉、停不到那里时为 `None`。
     pub(crate) fn forked_after(&self, at: usize) -> Option<Session> {
         let start = self.fork_after(at).filter(|_| self.can_rewind_now())?;
+        self.forked_from(Some(start))
+    }
+
+    /// 从现在的末尾分叉出的一段，同 [`Session::forked_after`]。
+    pub(crate) fn forked_whole(&self) -> Option<Session> {
+        self.forked_from(None)
+    }
+
+    fn forked_from(&self, start: Option<crate::chat::rewind::Start>) -> Option<Session> {
         let raiser = self.raiser().map(str::to_owned);
         let row = self.row(None);
-        let source = row.fork_source(Some(start), self.own_mode.is_some(), raiser)?;
+        let source = row.fork_source(start, self.own_mode.is_some(), raiser)?;
         Some(self.forked(source))
     }
 

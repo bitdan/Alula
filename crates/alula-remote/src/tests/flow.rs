@@ -662,6 +662,39 @@ fn forking_names_an_entry_that_is_still_there() {
 }
 
 #[test]
+fn sessions_are_managed_only_as_far_as_they_can_be() {
+    let desk = Desk::new();
+    desk.change(|app| app.sessions = vec![session("s1")]);
+    let (_, mut viewer) = desk.join(Access::Read);
+    let (_, mut client) = desk.join(Access::Operate);
+    let requests = [
+        ("session.fork", r#"{"session":"s1"}"#),
+        ("session.pin", r#"{"session":"s1","pinned":true}"#),
+        ("session.rename", r#"{"session":"s1","name":""}"#),
+        ("session.delete", r#"{"session":"s1","forever":false}"#),
+        ("archive.restore", r#"{"record":"claude:1"}"#),
+        ("archive.delete", r#"{"record":"claude:1","forever":false}"#),
+    ];
+    for (op, args) in requests {
+        assert_eq!(viewer.err(op, args), "forbidden", "{op}");
+        client.ok(op, args);
+    }
+    viewer.ok("archive.list", "{}");
+    // 会话的 `can` 里没有的。
+    for (op, args) in [
+        ("session.unread", r#"{"session":"s1","unread":true}"#),
+        ("session.archive", r#"{"session":"s1"}"#),
+        ("session.delete", r#"{"session":"s1","forever":true}"#),
+    ] {
+        assert_eq!(client.err(op, args), "not_possible", "{op}");
+    }
+    desk.change(|app| app.sessions[0].can.clear());
+    assert_eq!(client.err(requests[0].0, requests[0].1), "not_possible");
+    let gone = r#"{"session":"s9","pinned":true}"#;
+    assert_eq!(client.err("session.pin", gone), "not_found");
+}
+
+#[test]
 fn models_and_agents_are_changed_only_with_enough_access() {
     let desk = Desk::new();
     desk.change(|app| app.sessions = vec![session("s1")]);

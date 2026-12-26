@@ -175,6 +175,9 @@ fn read_session(json: &Json) -> Session {
                 _ => None,
             })
             .unwrap_or(Fork::No),
+        can: read_can(json),
+        pinned: flag(json, "pinned"),
+        unread: flag(json, "unread"),
         queue: (items(json, "queue").iter())
             .map(|queued| Queued {
                 text: owned(queued, "text"),
@@ -183,6 +186,38 @@ fn read_session(json: &Json) -> Session {
             .collect(),
         held: flag(json, "held"),
         cards: items(json, "cards").iter().map(read_card).collect(),
+    }
+}
+
+fn read_can(json: &Json) -> Vec<Can> {
+    let all = [
+        Can::ForkAll,
+        Can::Pin,
+        Can::Unread,
+        Can::Rename,
+        Can::Archive,
+        Can::Delete,
+        Can::DeleteForever,
+    ];
+    (items(json, "can").iter())
+        .filter_map(|can| all.into_iter().find(|one| Some(one.name()) == can.as_str()))
+        .collect()
+}
+
+fn read_archive(json: &Json) -> Archive {
+    let archived = |json: &Json| Archived {
+        record: owned(json, "record"),
+        title: owned(json, "title"),
+        agent: owned(json, "agent"),
+        folder: owned(json, "folder"),
+        project: read_project(json.get("project").unwrap()),
+        branch: maybe(json, "branch"),
+        touched: number(json, "touched").unwrap(),
+        can: read_can(json),
+    };
+    Archive {
+        sessions: items(json, "sessions").iter().map(archived).collect(),
+        more: flag(json, "more"),
     }
 }
 
@@ -345,6 +380,11 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s","model":1}}"#,
         r#"{"t":"req","id":"1","op":"session.start","args":{"project":"p","agent":"claude","text":" "}}"#,
+        r#"{"t":"req","id":"1","op":"session.fork","args":{"session":"s","gen":"g"}}"#,
+        r#"{"t":"req","id":"1","op":"session.fork","args":{"session":"s","entry":"e1"}}"#,
+        r#"{"t":"req","id":"1","op":"session.pin","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"session.delete","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"archive.delete","args":{"record":"claude:1","forever":1}}"#,
     ] {
         assert!(matches!(request(bad), Some(Err(Code::BadRequest))), "{bad}");
     }
@@ -383,6 +423,12 @@ fn what_the_computer_writes_looks_like_the_examples() {
         };
         if text(message.get("error").unwrap_or(&Json::Null), "code") != "unsupported_version" {
             assert_eq!(json(&written), *message);
+        }
+        // 已归档的，没有会话编号。
+        let is_archive = data.get("more").is_some() && data.get("sessions").is_some();
+        if is_archive {
+            assert_eq!(json(&read_archive(data).json()), *data);
+            continue;
         }
         // 会话和卡片。
         for one in items(data, "sessions").iter().chain(items(data, "changed")) {

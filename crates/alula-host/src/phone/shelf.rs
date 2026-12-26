@@ -3,6 +3,8 @@
 //! 每条记录做成一段没有进程的会话，编号在远程服务开着时不变。手机打开它、给它发消息时才停放到
 //! [`AgentHub`] 里续上，和在电脑上点开这条记录一样。
 
+use std::cmp::Reverse;
+
 use alula_agent::chat::Backend;
 use alula_remote as remote;
 
@@ -44,11 +46,16 @@ impl Shelf {
         base.apply_saved(&saved);
         base.saved_loaded = true;
         let mut old = std::mem::take(&mut self.rows);
-        self.rows = (saved.sessions.iter())
+        let mut listed: Vec<_> = (saved.sessions.iter())
             .filter(|r| !r.archived && r.worker.is_none() && !r.pending_cleanup())
             .map(|r| ((r.backend, r.session.clone()), r))
             .filter(|(key, _)| !except.contains(key))
-            .take(MOST)
+            .collect();
+        // 刚取消归档的也算最近用过；收藏的总在。
+        listed.sort_by_key(|(_, r)| Reverse(r.updated.max(r.last_active)));
+        self.rows = (listed.into_iter().enumerate())
+            .filter(|(at, (_, record))| *at < MOST || record.pinned)
+            .map(|(_, row)| row)
             .map(|(key, record)| {
                 let mut session = base.resuming(record);
                 session.dir = record.dir.clone().into();
@@ -64,9 +71,19 @@ impl Shelf {
             .collect();
     }
 
-    /// 各条记录在手机上的样子。
-    pub(crate) fn views(&self) -> impl Iterator<Item = remote::Session> {
-        self.rows.iter().map(|row| row.view.clone())
+    /// 各条记录，和它在手机上的样子。
+    pub(crate) fn views(&self) -> impl Iterator<Item = (&RecordKey, remote::Session)> {
+        self.rows.iter().map(|row| (&row.key, row.view.clone()))
+    }
+
+    /// 编号是 `id` 的是哪条记录。
+    pub(crate) fn key(&self, id: u64) -> Option<&RecordKey> {
+        (self.rows.iter().find(|row| row.session.id == id)).map(|row| &row.key)
+    }
+
+    /// 记录 `key` 的编号。
+    pub(crate) fn id(&self, key: &RecordKey) -> Option<u64> {
+        (self.rows.iter().find(|row| row.key == *key)).map(|row| row.session.id)
     }
 }
 

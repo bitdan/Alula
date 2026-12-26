@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use alula_host::host::{Lent, Post, Shell};
 
+use crate::app::agent::chat::Session;
 use crate::app::agent::chat::lead::{InWindow, Windows};
 use crate::app::agent::chat::remote::{Done, Op, Refused};
 use crate::app::agent::hub::{AgentHub, DeskHub, Notice};
@@ -200,6 +201,10 @@ impl Shell for Winc {
 
     fn drop_shown(&mut self, id: u64) -> bool {
         (self.windows.iter_mut()).any(|slot| slot.app.drop_agent_task(id))
+    }
+
+    fn take_shown(&mut self, id: u64) -> Option<Session> {
+        Some(self.watching(id)?.leave_removed_session())
     }
 
     fn prepare_calls(&mut self) {

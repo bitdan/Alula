@@ -16,6 +16,7 @@ use mio::Waker;
 use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, write_devices};
 use crate::images::Images;
 use crate::limits::*;
+use crate::manage::{Archive, Can, Manage};
 use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
 use crate::mirror::{Batch, Conversation, Cursor, Mirror, entry_at};
 use crate::noise::{Identity, PublicKey, random};
@@ -138,12 +139,35 @@ pub enum Call {
         /// 换到哪家，已经核对过在 [`Session::carry`] 里。
         agent: String,
     },
-    /// 从一轮的末尾分叉，另开一段。答复 [`Reply::Started`]；停不到那里时是 [`Code::NotPossible`]。
+    /// 分叉，另开一段。答复 [`Reply::Started`]；停不到那里时是 [`Code::NotPossible`]。
     Fork {
         /// 会话编号。
         session: String,
-        /// 第几个条目，核对过还在。
-        at: usize,
+        /// 从第几个条目的末尾，核对过还在；`None` 是整段。
+        at: Option<usize>,
+    },
+    /// 收藏、改名、归档这些，[`Session::can`] 里有的才会来。
+    ///
+    /// 归档和删除以后会话不在列表里了；删不成时答复 [`Code::Failed`]，会话要再列出来。
+    Manage {
+        /// 会话编号。
+        session: String,
+        /// 做什么。
+        what: Manage,
+    },
+    /// 有哪些已经归档的会话。答复 [`Reply::Archive`]。
+    Archived,
+    /// 取消归档。答复 [`Reply::Started`]，是它在列表里的编号。
+    Restore {
+        /// [`crate::Archived::record`]，没核对过。
+        record: String,
+    },
+    /// 删除一段已经归档的会话。
+    DeleteArchived {
+        /// [`crate::Archived::record`]，没核对过。
+        record: String,
+        /// 连 Agent 自己存的一起永久删除，没核对过能不能。
+        forever: bool,
     },
     /// 用户在设备上看过这段会话了。
     Seen {
@@ -169,6 +193,10 @@ impl std::fmt::Debug for Call {
             Call::Start { .. } => "Start",
             Call::Carry { .. } => "Carry",
             Call::Fork { .. } => "Fork",
+            Call::Manage { .. } => "Manage",
+            Call::Archived => "Archived",
+            Call::Restore { .. } => "Restore",
+            Call::DeleteArchived { .. } => "DeleteArchived",
             Call::Seen { .. } => "Seen",
         };
         f.debug_struct(name)
@@ -199,8 +227,10 @@ impl Call {
             | Call::SetModel { session, .. }
             | Call::Carry { session, .. }
             | Call::Fork { session, .. }
+            | Call::Manage { session, .. }
             | Call::Seen { session } => Some(session),
             Call::StartOptions | Call::Folders { .. } | Call::Start { .. } => None,
+            Call::Archived | Call::Restore { .. } | Call::DeleteArchived { .. } => None,
         }
     }
 }
@@ -233,6 +263,8 @@ pub enum Reply {
     StartOptions(StartOptions),
     /// 目录里的子目录。
     Folders(Folders),
+    /// 已经归档的会话。
+    Archive(Archive),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
     Started(String),
 }
@@ -250,6 +282,7 @@ impl Reply {
             Reply::Options(options) => return options.json(),
             Reply::StartOptions(options) => return options.json(),
             Reply::Folders(folders) => return folders.json(),
+            Reply::Archive(archive) => return archive.json(),
             Reply::Started(session) => out.text("session", session),
         }
         .done()
@@ -1159,6 +1192,7 @@ impl Hub {
             with_addresses(greeting, &state.addresses)
                 .flag("present", state.present)
                 .raw("images", &image_limits())
+                .flag("archive", true)
                 .list("sessions", sessions)
                 .done()
         };
@@ -1241,6 +1275,7 @@ impl Hub {
                 }
                 (Call::Folders { path }, Want::Once(conn), Access::Operate)
             }
+            Op::Archived => (Call::Archived, Want::Once(conn), Access::Read),
             Op::Entry {
                 session,
                 chain,
@@ -1377,10 +1412,15 @@ impl Hub {
                 (call, Access::Operate)
             }
             Op::Carry { session, agent } => (Call::Carry { session, agent }, Access::Operate),
+            Op::Manage { session, what } => (Call::Manage { session, what }, Access::Operate),
+            Op::Restore { record } => (Call::Restore { record }, Access::Operate),
+            Op::DeleteArchived { record, forever } => {
+                (Call::DeleteArchived { record, forever }, Access::Operate)
+            }
+            Op::Fork { session, at: None } => (Call::Fork { session, at: None }, Access::Operate),
             Op::Fork {
                 session,
-                chain,
-                entry,
+                at: Some((chain, entry)),
             } => {
                 if access < Access::Operate {
                     return Err(needs(Access::Operate));
@@ -1389,6 +1429,7 @@ impl Hub {
                 let at = (mirror.and_then(|m| m.find(&chain, &entry)))
                     .and_then(|_| entry_at(&entry))
                     .ok_or_else(no_entry)?;
+                let at = Some(at);
                 (Call::Fork { session, at }, Access::Operate)
             }
             Op::Mute { session, muted } => {
@@ -1424,7 +1465,15 @@ impl Hub {
                     let what = "cannot continue with that agent now";
                     return Err(Failure::new(Code::NotPossible, what));
                 }
-                Call::Fork { .. } if published.session.fork == Fork::No => {
+                Call::Manage { what, .. } if !published.session.can.contains(&what.needs()) => {
+                    return Err(Failure::new(Code::NotPossible, "not possible now"));
+                }
+                Call::Fork { at, .. }
+                    if match at {
+                        Some(_) => published.session.fork == Fork::No,
+                        None => !published.session.can.contains(&Can::ForkAll),
+                    } =>
+                {
                     return Err(Failure::new(Code::NotPossible, "cannot fork this session"));
                 }
                 _ => {}

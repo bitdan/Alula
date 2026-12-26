@@ -152,6 +152,7 @@ func decodeConversation(_ value: JSONValue?) -> Conversation {
 }
 
 private func encodeSession(_ session: Session) -> JSONValue {
+    let abilities = Ability.allCases.filter(session.abilities.contains).map(\.rawValue)
     let fields: [String: JSONValue?] = [
         "id": .string(session.id),
         "record": text(session.record),
@@ -169,10 +170,12 @@ private func encodeSession(_ session: Session) -> JSONValue {
         "model": text(session.model),
         "effort": .string(session.effort),
         "carry": .array(session.carry.map(JSONValue.string)),
-        "can": .array([session.canSteer ? "steer" : "", session.fork.rawValue].filter { !$0.isEmpty }.map(JSONValue.string)),
+        "can": .array(([session.canSteer ? "steer" : "", session.fork.rawValue].filter { !$0.isEmpty } + abilities).map(JSONValue.string)),
         "queue": .array(session.queue.map(encodeQueued)),
         "held": .bool(session.held),
         "muted": .bool(session.muted),
+        "pinned": .bool(session.pinned),
+        "unread": .bool(session.unread),
     ]
     return record(fields)
 }

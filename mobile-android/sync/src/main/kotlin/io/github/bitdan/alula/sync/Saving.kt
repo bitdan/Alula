@@ -161,10 +161,14 @@ private fun encodeSession(session: Session): JsonElement = record(
     "model" to text(session.model),
     "effort" to text(session.effort),
     "carry" to JsonArray(session.carry.map(::JsonPrimitive)),
-    "can" to JsonArray(listOfNotNull("steer".takeIf { session.canSteer }, session.fork.wire.ifEmpty { null }).map(::JsonPrimitive)),
+    "can" to JsonArray(
+        (listOfNotNull("steer".takeIf { session.canSteer }, session.fork.wire.ifEmpty { null }) + session.abilities.map { it.wire }).map(::JsonPrimitive),
+    ),
     "queue" to JsonArray(session.queue.map(::encodeQueued)),
     "held" to flag(session.held),
     "muted" to flag(session.muted),
+    "pinned" to flag(session.pinned),
+    "unread" to flag(session.unread),
 )
 
 private fun encodeMode(mode: PermissionMode): JsonElement =

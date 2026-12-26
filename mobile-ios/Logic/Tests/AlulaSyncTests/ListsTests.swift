@@ -22,9 +22,21 @@ struct ListsTests {
             let sessions = items(one["sessions"]).map(decodeSession).map { LocalSession(key: $0.id, session: $0) }
             let groups = groupSessions(sessions)
             #expect(groups.waiting.map(\.key) == items(one["waiting"]).map(\.text))
+            #expect(groups.pinned.map(\.key) == items(one["pinned"]).map(\.text))
             let expected = items(one["projects"]).map { items($0) }
             #expect(groups.projects.map(\.name) == expected.map { $0[0].text }, "\(one["name"].text)")
             #expect(groups.projects.map { $0.sessions.map(\.key) } == expected.map { items($0[1]).map(\.text) })
+        }
+    }
+
+    @Test func offersWhatCanBeDone() {
+        for one in items(cases["active"]).map({ items($0) }) {
+            #expect(decodeSession(one[0]).isActive == one[1].flag)
+        }
+        for value in items(cases["menus"]) {
+            let one = value.fields
+            let found = actionsFor(decodeSession(one["session"]), access: decodeAccess(one["access"]), isInView: one["in_view"].flag)
+            #expect(found.map(\.rawValue) == items(one["actions"]).map(\.text), "\(one["name"].text)")
         }
     }
 

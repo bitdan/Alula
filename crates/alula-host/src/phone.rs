@@ -9,6 +9,7 @@ mod awake;
 mod folders;
 mod homes;
 mod images;
+mod manage;
 mod service;
 mod shelf;
 pub mod store;
@@ -166,6 +167,10 @@ pub struct Phone {
     pub awake: Option<awake::Awake>,
     /// 没有打开、只有记录的会话。
     pub(crate) shelf: shelf::Shelf,
+    /// 会话的记录，看收藏和未读。
+    pub(crate) records: manage::Records,
+    /// 设备在等着永久删除做完的会话。
+    pub(crate) deleting: Vec<(shelf::RecordKey, RequestKey)>,
     /// 会话的目录属于哪个项目。
     pub(crate) homes: homes::Homes,
     /// 看着本机的地址，变了告诉各设备；没开服务或只听回环地址时没有。
@@ -201,6 +206,8 @@ impl Default for Phone {
             present: false,
             awake: None,
             shelf: shelf::Shelf::default(),
+            records: manage::Records::default(),
+            deleting: Vec::new(),
             homes: homes::Homes::default(),
             watch: None,
             addresses: None,

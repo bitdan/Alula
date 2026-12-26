@@ -17,6 +17,7 @@ struct ShellView: View {
     @State private var isSettingsOpen = false
     @State private var isDiagnosing = false
     @State private var newChat: NewChatRequest?
+    @State private var actions: SessionActions
     /// Where the user was reading, by session. Nothing is kept for those that follow the end.
     @State private var anchors: [String: String] = [:]
 
@@ -28,19 +29,23 @@ struct ShellView: View {
         self.onLook = onLook
         self.onAddComputer = onAddComputer
         let last = state.lastSessions[selected.id].flatMap { key in selected.computer.observed.sessions.contains { $0.key == key } ? key : nil }
+        _actions = State(initialValue: SessionActions(queue: queue, computer: selected.computer))
         _sessionKey = State(initialValue: last)
         _column = State(initialValue: last == nil ? .sidebar : .detail)
     }
 
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $column) {
-            SessionListView(queue: queue, selected: selected, sessionKey: $sessionKey) {
-                isSettingsOpen = true
-            } onNewChat: {
-                newChat = NewChatRequest(start: $0)
-            } onDiagnose: {
-                isDiagnosing = true
-            }
+            SessionListView(
+                queue: queue,
+                selected: selected,
+                sessionKey: $sessionKey,
+                keyInView: width == .compact ? nil : sessionKey,
+                onSettings: { isSettingsOpen = true },
+                onNewChat: { newChat = NewChatRequest(start: $0) },
+                onDiagnose: { isDiagnosing = true },
+                actions: actions
+            )
                 .navigationSplitViewColumnWidth(min: 220, ideal: 320, max: 340)
         } detail: {
             if let sessionKey {
@@ -50,6 +55,8 @@ struct ShellView: View {
                     newChat = NewChatRequest(start: $0)
                 } onDiagnose: {
                     isDiagnosing = true
+                } onAction: {
+                    actions.choose($0, $1)
                 }
                     // Everything in there belongs to one session.
                     .id(sessionKey)
@@ -64,6 +71,20 @@ struct ShellView: View {
                 column = .sidebar
             }
         }
+        .onChange(of: actions.opened) {
+            guard let key = actions.opened else { return }
+            actions.opened = nil
+            actions.isArchiveOpen = false
+            open(key)
+        }
+        .onChange(of: actions.leaving) {
+            guard let key = actions.leaving else { return }
+            actions.leaving = nil
+            if key == sessionKey {
+                sessionKey = nil
+                column = .sidebar
+            }
+        }
         .onChange(of: sessionKey) {
             guard let sessionKey else { return }
             queue.post { [paired, selected] in paired.rememberSession(selected.id, sessionKey) }
@@ -74,6 +95,7 @@ struct ShellView: View {
             guard state.isOpening else { return }
             isSettingsOpen = false
             isDiagnosing = false
+            actions.isArchiveOpen = false
             newChat = nil
             if let key = state.lastSessions[selected.id], isKnown(key) { open(key) } else { column = .sidebar }
             queue.post { [paired] in paired.sessionOpened() }
@@ -81,6 +103,14 @@ struct ShellView: View {
         // Like the text, the pictures go with the sheet.
         .sheet(item: $newChat, onDismiss: { queue.post { [selected] in selected.computer.deleteDraft(newChatKey) } }) { request in
             NewChatView(queue: queue, computer: selected.computer, start: request.start) { open($0) }
+        }
+        .modifier(SessionDialogs(actions: actions, isInArchive: false))
+        .sheet(isPresented: $actions.isArchiveOpen) {
+            NavigationStack {
+                ArchiveView(queue: queue, computer: selected.computer, actions: actions)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("close") { actions.isArchiveOpen = false } } }
+            }
+            .modifier(SessionDialogs(actions: actions, isInArchive: true))
         }
         .sheet(isPresented: $isDiagnosing) {
             NavigationStack {

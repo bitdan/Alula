@@ -6,9 +6,12 @@ struct SessionListView: View {
     let queue: LogicQueue
     let selected: PairedComputer
     @Binding var sessionKey: String?
+    /// The one that is open next to the list.
+    let keyInView: String?
     let onSettings: () -> Void
     let onNewChat: (NewChatStart) -> Void
     let onDiagnose: () -> Void
+    let actions: SessionActions
     @State private var query = ""
     /// Whether a project is open.
     @State private var isOpen: [String: Bool] = [:]
@@ -18,11 +21,14 @@ struct SessionListView: View {
         let groups = groupSessions(computer.sessions.filter { matches($0.session, query) })
         TimelineView(.periodic(from: .now, by: 30)) { time in
             List(selection: $sessionKey) {
-                if groups.waiting.isEmpty && groups.projects.isEmpty && (!query.isEmpty || computer.status == .online) {
+                if groups.waiting.isEmpty && groups.pinned.isEmpty && groups.projects.isEmpty && (!query.isEmpty || computer.status == .online) {
                     Text(query.isEmpty ? "no_sessions" : "nothing_found").foregroundStyle(Color.appMuted).selectionDisabled()
                 }
                 if !groups.waiting.isEmpty {
                     Section("waiting_for_you") { rows(groups.waiting, now: time.date, isInProject: false) }
+                }
+                if !groups.pinned.isEmpty {
+                    Section("pinned") { rows(groups.pinned, now: time.date, isInProject: false) }
                 }
                 ForEach(Array(groups.projects.enumerated()), id: \.element.id) { index, group in
                     // Like on the computer: the project in use is open, and searching looks into all of them.
@@ -32,6 +38,9 @@ struct SessionListView: View {
                     } header: {
                         ProjectHeader(group: group, isOpen: isOpen, onNewChat: canStart ? onNewChat : nil) { self.isOpen[group.key] = !isOpen }
                     }
+                }
+                if computer.canSeeArchive {
+                    Button("archived", systemImage: "archivebox") { actions.isArchiveOpen = true }.foregroundStyle(Color.appMuted).selectionDisabled()
                 }
             }
         }
@@ -65,6 +74,13 @@ struct SessionListView: View {
     private func rows(_ sessions: [LocalSession], now: Date, isInProject: Bool) -> some View {
         ForEach(sessions) { local in
             SessionRow(local: local, now: now, isInProject: isInProject)
+                .contextMenu {
+                    // On the computer nothing is left to do something with.
+                    if !local.isGone {
+                        let offered = actionsFor(local.session, access: selected.computer.observed.access, isInView: local.key == keyInView)
+                        SessionMenu(actions: offered) { actions.choose(local, $0) }
+                    }
+                }
                 .listRowBackground(local.key == sessionKey ? Color.appSelected : .appSurface)
         }
     }
@@ -122,6 +138,7 @@ private struct SessionRow: View {
             }
             HStack(spacing: 8) {
                 Text(place(of: session, isInProject: isInProject)).font(.footnote).foregroundStyle(Color.appMuted).lineLimit(1)
+                if session.pinned { Image(systemName: "star").font(.caption).foregroundStyle(Color.appMuted).accessibilityLabel("pinned") }
                 if session.fullAuto { Image(systemName: "exclamationmark.shield").font(.caption).foregroundStyle(Color.appWarning).accessibilityLabel("full_auto") }
                 if session.muted { Image(systemName: "bell.slash").font(.caption).foregroundStyle(Color.appMuted).accessibilityLabel("muted") }
             }
@@ -135,7 +152,8 @@ private struct SessionRow: View {
         case .failed: .appDanger
         case .running: .appAccent
         case .done: .appOk
-        case .preparing, .idle: .appMuted
+        case .preparing: .appMuted
+        case .idle: local.session.unread && !local.isGone ? .appOk : .appMuted
         }
     }
 }

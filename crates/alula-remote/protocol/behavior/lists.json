@@ -7,6 +7,7 @@
         {"id": "asks", "touched": 0, "state": "asking"}, {"id": "card", "touched": 7, "cards": [{"id": "c", "kind": "plan"}]}
       ],
       "waiting": ["card", "asks"],
+      "pinned": [],
       "projects": [["", ["new", "runs", "old"]]]
     },
     {
@@ -18,7 +19,62 @@
         {"id": "older", "touched": 0, "folder": "site"}
       ],
       "waiting": [],
+      "pinned": [],
       "projects": [["Winc", ["inside", "root"]], ["Winc", ["other"]], ["site", ["older"]]]
+    },
+    {
+      "name": "收藏的单列，等你处理时排到最前，每段只出现一次",
+      "sessions": [
+        {"id": "a", "touched": 1, "folder": "Winc", "pinned": true}, {"id": "b", "touched": 5, "folder": "site", "pinned": true},
+        {"id": "c", "touched": 9, "folder": "site", "pinned": true, "state": "asking"}, {"id": "d", "touched": 2, "folder": "Winc"}
+      ],
+      "waiting": ["c"],
+      "pinned": ["b", "a"],
+      "projects": [["Winc", ["d"]]]
+    }
+  ],
+  "active": [
+    [{"state": "idle"}, false],
+    [{"state": "idle", "unread": true}, true],
+    [{"state": "done"}, true]
+  ],
+  "menus": [
+    {
+      "name": "都能做",
+      "session": {"can": ["steer", "fork", "fork_all", "pin", "unread", "rename", "archive", "delete", "new"]},
+      "access": "operate",
+      "actions": ["pin", "mark_unread", "rename", "fork", "mute", "archive", "delete"]
+    },
+    {
+      "name": "已经收藏、未读、静音的反过来",
+      "session": {"can": ["pin", "unread"], "pinned": true, "unread": true, "muted": true},
+      "access": "full_auto",
+      "actions": ["unpin", "mark_seen", "unmute"]
+    },
+    {
+      "name": "刚答完的也能当作看过了",
+      "session": {"can": ["unread"], "state": "done"},
+      "access": "operate",
+      "actions": ["mark_seen", "mute"]
+    },
+    {
+      "name": "正在看着的不标未读，不然马上又算看过",
+      "session": {"can": ["unread", "rename"]},
+      "access": "operate",
+      "in_view": true,
+      "actions": ["rename", "mute"]
+    },
+    {
+      "name": "正在回答，或者电脑版本旧，没说能做的不给",
+      "session": {"can": ["steer", "fork"], "state": "running"},
+      "access": "operate",
+      "actions": ["mute"]
+    },
+    {
+      "name": "只读的设备只能静音，那只对它自己生效",
+      "session": {"can": ["fork_all", "pin", "unread", "rename", "archive", "delete", "delete_forever"]},
+      "access": "read",
+      "actions": ["mute"]
     }
   ],
   "matches": [

@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -94,6 +96,7 @@ fun GroupRow(
     enabled: Boolean = true,
     @DrawableRes icon: Int? = null,
     isWarning: Boolean = false,
+    isDangerous: Boolean = false,
     onClick: () -> Unit,
 ) {
     val action = if (isChosen == null) {
@@ -101,7 +104,7 @@ fun GroupRow(
     } else {
         Modifier.selectable(isChosen, enabled, role = Role.RadioButton, onClick = onClick)
     }
-    val color = if (isWarning) palette.warning else palette.text
+    val color = if (isDangerous) palette.danger else if (isWarning) palette.warning else palette.text
     // Only the name fades: the note may say why it cannot be chosen.
     val fade = Modifier.alpha(if (enabled || isChosen == true) 1f else 0.45f)
     Row(
@@ -118,6 +121,13 @@ fun GroupRow(
         if (isChosen == null && value != null) Icon(painterResource(R.drawable.ic_folded), null, Modifier.size(18.dp), palette.muted)
         if (isChosen == true) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), palette.accent)
     }
+}
+
+/** The part of one card that row [index] of a long list draws. */
+fun cardPart(index: Int, last: Int): Shape {
+    val top = if (index == 0) 14.dp else 0.dp
+    val bottom = if (index == last) 14.dp else 0.dp
+    return if (index in 1..<last) RectangleShape else RoundedCornerShape(top, top, bottom, bottom)
 }
 
 @Composable
