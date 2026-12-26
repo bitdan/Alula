@@ -43,6 +43,8 @@ impl<S: Shell> Host<'_, S> {
             let mut listed = (hub.phone.listed.lock()).unwrap_or_else(PoisonError::into_inner);
             std::mem::take(&mut *listed)
         };
+        // 先记下再答复：设备接着就会来问。
+        self.save_found_pulls();
         for (key, found) in listed {
             server.reply(key, found);
         }

@@ -11,7 +11,7 @@ use crate::limits::{
     ENTRIES_PER_MESSAGE, ENTRY_DETAIL, ENTRY_TEXT, FULL_TEXT, LINE, MESSAGE_BUDGET,
 };
 use crate::message::Since;
-use crate::write::{Object, clip, clip_line, clip_quoted, quoted_len};
+use crate::write::{Object, clip, clip_line, clip_quoted, if_so, quoted_len};
 
 /// 每个连接最多记着这么多个还在增长的条目，好只发新增的部分。
 const GROWING: usize = 8;
@@ -55,6 +55,8 @@ pub struct Entry<'a> {
     pub tokens: Option<(u64, u64)>,
     /// 是一轮的最后一段回答：答完的时间，Unix 毫秒，不知道时是 0。
     pub ended: Option<u64>,
+    /// 是能退到它之前的提问，见 [`crate::Finish::Revert`]。
+    pub revert: bool,
 }
 
 /// 工具块。
@@ -212,6 +214,7 @@ pub(crate) struct Shown {
     took: Option<u64>,
     tokens: Option<(u64, u64)>,
     ended: Option<u64>,
+    revert: bool,
     /// 写成 JSON 大约多少字节。
     weight: usize,
 }
@@ -249,6 +252,7 @@ impl Shown {
             took: entry.took,
             tokens: entry.tokens,
             ended: entry.ended,
+            revert: entry.revert,
         }
     }
 
@@ -268,6 +272,7 @@ impl Shown {
         tool && self.kind == entry.kind
             && self.sent.as_deref() == entry.sent.as_deref()
             && (self.took, self.tokens, self.ended) == (entry.took, entry.tokens, entry.ended)
+            && self.revert == entry.revert
             && self.text.grows_to(&entry.text)
     }
 
@@ -304,6 +309,7 @@ struct Written<'a> {
     took: Option<u64>,
     tokens: Option<(u64, u64)>,
     ended: Option<u64>,
+    revert: bool,
 }
 
 impl Written<'_> {
@@ -331,6 +337,7 @@ impl Written<'_> {
             Some(tool) => out.raw("tool", &tool),
             None => out,
         };
+        let out = if_so(out, "revert", self.revert);
         let out = (out.maybe_number("took", self.took)).maybe_number("ended", self.ended);
         match self.tokens {
             Some((input, output)) => {
@@ -383,6 +390,7 @@ impl Item {
             took: shown.took,
             tokens: shown.tokens,
             ended: shown.ended,
+            revert: shown.revert,
         }
         .json()
     }
@@ -755,6 +763,7 @@ impl Mirror {
             took: entry.took,
             tokens: entry.tokens,
             ended: entry.ended,
+            revert: entry.revert,
         }
         .json()
     }

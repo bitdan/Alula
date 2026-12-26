@@ -486,6 +486,7 @@ impl remote::Conversation for Talk<'_> {
             took: took(entry),
             tokens: entry.tokens.as_ref().map(|t| (t.input, t.output)),
             ended: (entry.end.as_ref()).map(|end| end.at.unwrap_or_default() * 1000),
+            revert: self.0.reverts() && self.0.rewind_at(at).is_some(),
         }
     }
 }

@@ -107,11 +107,17 @@ impl App {
 
     /// 回退好了：提问放回输入框，按对话的段号记着的显示状态作废。
     pub(in crate::app::agent::chat) fn put_back_question(&mut self, question: &str) {
+        self.conversation_cut();
         let view = &mut self.agent.view;
-        view.forget_conversation();
-        view.sel = None;
         let text = put_back(view.input.text(), question);
         view.input.set_text(&text);
         self.reset_blink();
+    }
+
+    /// 对话少了一截：按段号记着的显示状态作废，输入框不动。
+    pub(in crate::app::agent::chat) fn conversation_cut(&mut self) {
+        let view = &mut self.agent.view;
+        view.forget_conversation();
+        view.sel = None;
     }
 }

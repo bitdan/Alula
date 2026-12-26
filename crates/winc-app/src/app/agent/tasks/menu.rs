@@ -383,7 +383,7 @@ impl App {
                         t!("agent-task-remove-elsewhere", name = name)
                     }
                     NoRemove::Locked => t!("agent-task-remove-locked").to_owned(),
-                    NoRemove::Main => t!("agent-task-remove-main").to_owned(),
+                    NoRemove::Main | NoRemove::Open => t!("agent-task-remove-main").to_owned(),
                     NoRemove::Busy => t!("agent-task-stop-first").to_owned(),
                 };
                 self.notify(NoticeKind::Warning, text);

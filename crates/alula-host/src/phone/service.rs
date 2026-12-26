@@ -5,6 +5,7 @@
 
 mod browse;
 mod files;
+mod finish;
 mod manage;
 mod progress;
 mod start;
@@ -99,6 +100,7 @@ impl<S: Shell> Host<'_, S> {
         if let Some(watch) = &mut self.hub().phone.watch {
             watch.set_tailscale(tailscale);
         }
+        self.answer_reverts();
         self.publish_phone(false);
         self.keep_awake();
     }
@@ -417,6 +419,9 @@ impl<S: Shell> Host<'_, S> {
         let Some((key, call)) = self.phone_progress(key, call) else {
             return;
         };
+        let Some((key, call)) = self.phone_finish(key, call) else {
+            return;
+        };
         self.open_record(&call);
         if let Call::Load { session } = &call {
             // 找到了就在里面答复；没找到时编号还在，另外答复。
@@ -475,6 +480,7 @@ impl<S: Shell> Host<'_, S> {
             | Call::Output { .. }
             | Call::StopTask { .. }
             | Call::Pulls { .. }
+            | Call::Finish { .. }
             | Call::Fork { .. }
             | Call::Manage { .. }
             | Call::Archived

@@ -24,6 +24,12 @@ pub enum Can {
     Delete,
     /// 连 Agent 自己存的一起永久删除。
     DeleteForever,
+    /// 开 PR，见 [`crate::Finish::ReadyPull`]。
+    OpenPull,
+    /// 退到一条提问之前，见 [`crate::Finish::Revert`]。
+    Revert,
+    /// 移除工作树，见 [`crate::Finish::CheckTree`]。
+    RemoveTree,
 }
 
 impl Can {
@@ -37,6 +43,9 @@ impl Can {
             Can::Archive => "archive",
             Can::Delete => "delete",
             Can::DeleteForever => "delete_forever",
+            Can::OpenPull => "open_pull",
+            Can::Revert => "revert",
+            Can::RemoveTree => "remove_tree",
         }
     }
 }

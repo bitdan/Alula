@@ -40,6 +40,15 @@ impl From<Before> for Start {
     }
 }
 
+/// 手机要的回退到哪一步了。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PhoneRevert {
+    /// 请 Agent 退到这一轮之前了。
+    Asked(String),
+    /// 有了结果：退掉的提问；没退成时为 `None`。
+    Ended(Option<String>),
+}
+
 /// `question` 放回输入框以后的字，写到一半的草稿 `draft` 接在后面。
 pub fn put_back(draft: &str, question: &str) -> String {
     let draft = draft.trim();
@@ -58,6 +67,9 @@ impl Session {
             .filter(|e| e.kind == EntryKind::User)
         {
             entry.turn = Some(turn);
+            // 手机上能不能退到它之前跟着变了。
+            self.next_revision += 1;
+            entry.revision = self.next_revision;
         }
     }
 
@@ -121,6 +133,52 @@ impl Session {
             && self.chat.as_ref().is_some_and(|c| c.revert(turn))
     }
 
+    /// 手机请 Agent 回退到第 `index` 段提问之前，返回发出去没有。提问放回手机的输入框，不动这里的。
+    pub(crate) fn revert_for_phone(&mut self, index: usize) -> bool {
+        let Some(before) = self.rewind_at(index).filter(|_| self.can_revert_here()) else {
+            return false;
+        };
+        let sent = self.revert(&before.turn);
+        if sent {
+            self.phone_revert = Some(PhoneRevert::Asked(before.turn));
+        }
+        sent
+    }
+
+    /// 会回退，现在也能退；手机要的还没有结果时先等着。
+    pub(crate) fn can_revert_here(&self) -> bool {
+        self.reverts()
+            && self.can_revert
+            && self.can_revert_now()
+            && !matches!(self.phone_revert, Some(PhoneRevert::Asked(_)))
+    }
+
+    /// 是会回退的那种会话。
+    pub(crate) fn reverts(&self) -> bool {
+        self.backend.supports(Capability::Revert) && !self.side && self.links.worker.is_none()
+    }
+
+    /// 手机要的回退有结果了没有；Agent 没说完就退出的算没退成。
+    pub(crate) fn phone_reverted(&mut self) -> Option<Option<String>> {
+        match self.phone_revert.take()? {
+            PhoneRevert::Ended(question) => Some(question),
+            PhoneRevert::Asked(_) if self.chat.is_none() => Some(None),
+            asked => {
+                self.phone_revert = Some(asked);
+                None
+            }
+        }
+    }
+
+    /// 没退成。手机要的由它说，返回要不要在电脑上提醒。
+    pub(super) fn revert_failed(&mut self) -> bool {
+        let phone = matches!(self.phone_revert, Some(PhoneRevert::Asked(_)));
+        if phone {
+            self.phone_revert = Some(PhoneRevert::Ended(None));
+        }
+        !phone
+    }
+
     /// Agent 回退好了：去掉 `turn` 的提问和它以后的各段。
     pub(super) fn reverted(&mut self, turn: &str) -> Vec<Effect> {
         let Some(at) = self.turn_entry(turn) else {
@@ -138,7 +196,13 @@ impl Session {
         self.context = None;
         self.unseen = None;
         self.push(EntryKind::Note, t!("agent-chat-reverted"));
-        vec![Effect::PutBack(question), Effect::Follow]
+        match &self.phone_revert {
+            Some(PhoneRevert::Asked(asked)) if asked == turn => {
+                self.phone_revert = Some(PhoneRevert::Ended(Some(question)));
+                vec![Effect::Rewound, Effect::Follow]
+            }
+            _ => vec![Effect::PutBack(question), Effect::Follow],
+        }
     }
 
     /// 没有窗口在看时，提问放回留着的草稿里。

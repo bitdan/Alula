@@ -5,7 +5,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::limits::{COMMAND_TEXT, PROGRESS_ITEMS, PROGRESS_TEXT, PULLS, TASK_OUTPUT};
-use crate::write::{Object, clip, clip_line};
+use crate::write::{Object, clip, clip_line, if_so};
 
 /// 计划、子代理和后台任务现在的样子。
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -217,14 +217,6 @@ impl Span {
     }
 }
 
-/// 真的才写。
-fn if_so(out: Object, key: &str, on: bool) -> Object {
-    match on {
-        true => out.flag(key, true),
-        false => out,
-    }
-}
-
 impl Progress {
     /// 写成 `progress` 事件的内容，不含是哪段会话。
     pub(crate) fn json(&self, session: &str) -> String {
@@ -325,7 +317,7 @@ impl PullSummary {
 }
 
 impl Pull {
-    fn json(&self) -> String {
+    pub(crate) fn json(&self) -> String {
         let out = Object::new()
             .number("number", self.number)
             .text("repo", &self.repo)

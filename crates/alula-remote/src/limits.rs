@@ -112,6 +112,18 @@ pub(crate) const TASK_OUTPUT: usize = 16 * 1024;
 pub(crate) const COMMAND_TEXT: usize = 16 * 1024;
 /// 一次最多列出这么多个 PR。
 pub(crate) const PULLS: usize = 50;
+/// 一次最多列出这么多项检查。
+pub(crate) const CHECKS: usize = 200;
+/// 一次最多列出这么多条评审意见。
+pub(crate) const OPINIONS: usize = 200;
+/// 一条评审意见最多这么多字节。
+pub(crate) const OPINION_TEXT: usize = 8 * 1024;
+/// 没做成时附上的说明最多这么多字节。
+pub(crate) const DETAIL: usize = 4 * 1024;
+/// 设备送来的 PR 的标题、目标分支和网址最长这么多字节。
+pub(crate) const PULL_LINE: usize = 1024;
+/// 设备送来的 PR 的说明最长这么多字节。
+pub(crate) const PULL_BODY: usize = 64 * 1024;
 /// 设备送来的文件路径最长这么多字节。
 pub(crate) const PATH_LEN: usize = 4 * 1024;
 

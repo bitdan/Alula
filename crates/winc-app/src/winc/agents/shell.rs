@@ -2,11 +2,11 @@
 
 use std::cell::{RefCell, RefMut};
 use std::ops::DerefMut;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use alula_host::host::{Lent, Post, Shell};
+use alula_host::host::{Bin, Lent, Post, Shell};
 
 use crate::app::agent::chat::Session;
 use crate::app::agent::chat::lead::{InWindow, Windows};
@@ -217,6 +217,10 @@ impl Shell for Winc {
         for slot in &self.windows {
             checks.inspect(&slot.app);
         }
+    }
+
+    fn trash(&self, dir: &Path) -> Option<Bin> {
+        (!crate::system::has_no_trash(dir, cfg!(windows))).then_some(crate::system::move_to_trash)
     }
 
     fn integrated(&mut self) {
