@@ -20,30 +20,46 @@ import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.FileContent
 import io.github.bitdan.alula.protocol.Folders
+import io.github.bitdan.alula.protocol.HandOver
+import io.github.bitdan.alula.protocol.HandOverKind
 import io.github.bitdan.alula.protocol.Hello
 import io.github.bitdan.alula.protocol.ImageLimits
 import io.github.bitdan.alula.protocol.KnownEntries
 import io.github.bitdan.alula.protocol.ModelOptions
+import io.github.bitdan.alula.protocol.PullDetail
+import io.github.bitdan.alula.protocol.PullReady
+import io.github.bitdan.alula.protocol.PullRequest
 import io.github.bitdan.alula.protocol.PullRequests
+import io.github.bitdan.alula.protocol.PullWords
 import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionProgress
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.StartOptions
+import io.github.bitdan.alula.protocol.Stop
 import io.github.bitdan.alula.protocol.TaskOutput
+import io.github.bitdan.alula.protocol.TreeCheck
 import io.github.bitdan.alula.protocol.decodeArchive
 import io.github.bitdan.alula.protocol.decodeChanges
+import io.github.bitdan.alula.protocol.decodeCreated
 import io.github.bitdan.alula.protocol.decodeDiff
 import io.github.bitdan.alula.protocol.decodeEarlier
 import io.github.bitdan.alula.protocol.decodeEntries
 import io.github.bitdan.alula.protocol.decodeFile
 import io.github.bitdan.alula.protocol.decodeFolders
+import io.github.bitdan.alula.protocol.decodeHandOver
 import io.github.bitdan.alula.protocol.decodeFullEntry
 import io.github.bitdan.alula.protocol.decodeModelOptions
+import io.github.bitdan.alula.protocol.decodePullDetail
+import io.github.bitdan.alula.protocol.decodePullReady
+import io.github.bitdan.alula.protocol.decodePullWords
 import io.github.bitdan.alula.protocol.decodePulls
+import io.github.bitdan.alula.protocol.decodeReverted
 import io.github.bitdan.alula.protocol.decodeStartOptions
 import io.github.bitdan.alula.protocol.decodeStarted
+import io.github.bitdan.alula.protocol.decodeStop
 import io.github.bitdan.alula.protocol.decodeTaskOutput
+import io.github.bitdan.alula.protocol.decodeTreeCheck
 import java.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +89,12 @@ public data class ConversationView(
     val isLoadingEarlier: Boolean = false,
     /** How far the session is. Null until the computer has said so, and never kept for later. */
     val progress: SessionProgress? = null,
+    /** The last question that was taken back. It is in the draft by then, but a text box on the screen has words of its own. */
+    val returned: Returned? = null,
 )
+
+/** Not a data class: the same words taken back twice are two. */
+public class Returned(public val question: String)
 
 public data class ComputerState(
     val status: LinkStatus = LinkStatus.Connecting,
@@ -96,6 +117,8 @@ public data class ComputerState(
     val canSeeFiles: Boolean = false,
     /** False when the computer is too old to show progress and pull requests. */
     val canSeeProgress: Boolean = false,
+    /** False when the computer is too old to open pull requests, go back and remove worktrees. */
+    val canFinish: Boolean = false,
     val upload: Upload? = null,
     /** Cards answered here that the computer has not taken away yet. */
     val answeredCards: Set<String> = emptySet(),
@@ -123,6 +146,9 @@ public sealed interface ActionResult {
     public data object Lost : ActionResult
 
     public data class Refused(val code: ErrorCode) : ActionResult
+
+    /** Not done, or not all of it: mostly something for the user to sort out. */
+    public data class Stopped(val stop: Stop) : ActionResult
 }
 
 /** What was asked for, or why it is not there. */
@@ -562,6 +588,60 @@ public class Computer(
         one.onListed(key)
     }
 
+    // --- Finishing. What was looked at has a mark, and only that is acted on.
+
+    /** Whether a pull request can be opened for the branch of the session, and what it would be. */
+    public fun preparePull(key: String, onResult: (Answer<PullReady>) -> Unit): Unit =
+        askAbout(key, RemoteOperation::PullReady, onResult, ::decodePullReady)
+
+    /** Lets an agent write the title and the description. Takes a while. */
+    public fun writePull(key: String, mark: String, onResult: (Answer<PullWords>) -> Unit): Unit =
+        askAbout(key, { RemoteOperation.PullWrite(it, mark) }, onResult, ::decodePullWords)
+
+    /** Pushes the branch and opens the pull request. [ActionResult.Lost]: nobody knows, so look again before trying again. */
+    public fun createPull(key: String, order: PullOrder, onResult: (Answer<PullRequest>) -> Unit): Unit =
+        perform(key, { RemoteOperation.PullCreate(it, order.mark, order.title, order.body, order.base, order.isDraft) }) { result, data ->
+            onResult(answerOf(result, data, ::decodeCreated))
+        }
+
+    /** The checks and opinions of a pull request of this session, by its address. */
+    public fun getPullDetail(key: String, url: String, onResult: (Answer<PullDetail>) -> Unit): Unit =
+        askAbout(key, { RemoteOperation.PullChecks(it, url) }, onResult, ::decodePullDetail)
+
+    /** What the agent would get. Show it before [sendHandOver]. */
+    public fun prepareHandOver(key: String, mark: String, what: HandOverKind, onResult: (Answer<HandOver>) -> Unit): Unit =
+        askAbout(key, { RemoteOperation.PullHand(it, mark, what) }, onResult, ::decodeHandOver)
+
+    public fun sendHandOver(key: String, hand: String, onResult: (ActionResult) -> Unit): Unit = act(key, onResult) { RemoteOperation.PullSend(it, hand) }
+
+    /** Goes back to before the question [entry], which returns to the draft, in front of what is there. Files stay as they are. */
+    public fun revertSession(key: String, entry: String, onResult: (ActionResult) -> Unit) {
+        val gen = view(key).conversation?.gen ?: return onResult(ActionResult.Refused(ErrorCode.NotFound))
+        perform(key, { RemoteOperation.SessionRevert(it, gen, entry) }) { result, data ->
+            val question = decodeReverted(data)
+            if (result == ActionResult.Done && question.isNotEmpty()) {
+                changeDraft(key) { it.copy(text = joinDraft(question, it.text)) }
+                saveNow(DRAFTS)
+                if (key in openSessions) changeView(key) { it.copy(returned = Returned(question)) }
+            }
+            onResult(result)
+        }
+    }
+
+    /** What would be lost with the worktree of the session. */
+    public fun checkTree(key: String, onResult: (Answer<TreeCheck>) -> Unit): Unit = askAbout(key, RemoteOperation::TreeCheck, onResult, ::decodeTreeCheck)
+
+    /** Also drops what was not sent. The sessions in it leave the list. */
+    public fun removeTree(key: String, mark: String, deletesBranch: Boolean, onResult: (ActionResult) -> Unit): Unit =
+        perform(key, { RemoteOperation.TreeRemove(it, mark, deletesBranch) }) { result, data ->
+            val end = doneWhenGone((answerOf(result, data) {} as? Answer.Failed)?.result ?: result)
+            if (end == ActionResult.Done || end is ActionResult.Stopped && end.stop.why.isRemoved) {
+                dropUnsent(key)
+                leave(key)
+            }
+            onResult(end)
+        }
+
     // --- Questions. Asking again does no harm, so they are not repeated on the next connection.
 
     public fun getModelOptions(key: String, onResult: (Answer<ModelOptions>) -> Unit): Unit =
@@ -599,7 +679,7 @@ public class Computer(
         link.request(operation) { reply ->
             onResult(
                 when (reply) {
-                    is Reply.Success -> Answer.Got(decode(reply.data))
+                    is Reply.Success -> answerOf(ActionResult.Done, reply.data, decode)
                     is Reply.Failure -> Answer.Failed(ActionResult.Refused(reply.error.code))
                     Reply.TooLong -> Answer.Failed(ActionResult.Refused(ErrorCode.BadRequest))
                     Reply.Lost -> Answer.Failed(ActionResult.Lost)
@@ -651,6 +731,7 @@ public class Computer(
                 canSeeArchive = hello.canSeeArchive,
                 canSeeFiles = hello.canSeeFiles,
                 canSeeProgress = hello.canSeeProgress,
+                canFinish = hello.canFinish,
                 // An answer still on its way is sent again below. Until then the card must not be answered twice.
                 answeredCards = answering.toSet(),
                 sessions = sessions + withUnsent(left),
@@ -965,6 +1046,11 @@ public class Computer(
             }
         }
     }
+}
+
+private fun <T> answerOf(result: ActionResult, data: JsonElement?, decode: (JsonElement?) -> T): Answer<T> {
+    if (result != ActionResult.Done) return Answer.Failed(result)
+    return decodeStop(data)?.let { Answer.Failed(ActionResult.Stopped(it)) } ?: Answer.Got(decode(data))
 }
 
 private val CardAnswer.isPlainRefusal: Boolean

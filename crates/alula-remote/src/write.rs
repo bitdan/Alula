@@ -143,6 +143,14 @@ impl Object {
     }
 }
 
+/// 真的才写。
+pub(crate) fn if_so(out: Object, key: &str, on: bool) -> Object {
+    match on {
+        true => out.flag(key, true),
+        false => out,
+    }
+}
+
 fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     quote_into(&mut out, text);

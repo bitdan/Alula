@@ -16,6 +16,7 @@ struct Asked<Value: Sendable, Reason: Equatable & Sendable, Content: View>: View
     let reason: Reason?
     var renews = false
     var whenMissing = "file_missing"
+    var loading = "loading_short"
     let ask: @LogicActor @Sendable (@escaping @LogicActor (Answer<Value>) -> Void) -> Void
     @ViewBuilder let content: (Value) -> Content
     @State private var value: Value?
@@ -27,7 +28,7 @@ struct Asked<Value: Sendable, Reason: Equatable & Sendable, Content: View>: View
         VStack(alignment: .leading, spacing: 0) {
             if value == nil || failure != nil {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(text(failure ?? "loading_short")).font(.subheadline).foregroundStyle(Color.appMuted)
+                    Text(text(failure ?? loading)).font(.subheadline).foregroundStyle(Color.appMuted)
                     if failure != nil && isOnline { Button("retry") { tries += 1 }.buttonStyle(SideButtonStyle()) }
                 }
                 .padding(16)
@@ -47,7 +48,7 @@ struct Asked<Value: Sendable, Reason: Equatable & Sendable, Content: View>: View
         case .got(let found):
             value = found
             failure = nil
-        case .failed(let result): failure = result == .refused(.notFound) ? whenMissing : describe(result)?.id
+        case .failed(let result): failure = fullReason(of: result, whenMissing: whenMissing)
         }
     }
 }

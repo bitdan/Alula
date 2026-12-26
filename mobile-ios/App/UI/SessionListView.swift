@@ -15,6 +15,8 @@ struct SessionListView: View {
     @State private var query = ""
     /// The session whose pull requests are looked at.
     @State private var pullsOf: LocalSession?
+    /// Opens a pull request once those pages are gone.
+    @State private var openingPull: LocalSession?
     /// Whether a project is open.
     @State private var isOpen: [String: Bool] = [:]
 
@@ -52,7 +54,16 @@ struct SessionListView: View {
         .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: selected.computer, onDiagnose: onDiagnose) }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
         .navigationTitle("sessions")
-        .sheet(item: $pullsOf) { ProgressPages(queue: queue, computer: selected.computer, sessionKey: $0.key, first: .pulls) }
+        .sheet(item: $pullsOf) {
+            // The system shows only one sheet at a time.
+            if let local = openingPull { actions.choose(local, .openPull) }
+            openingPull = nil
+        } content: { local in
+            ProgressPages(queue: queue, computer: selected.computer, sessionKey: local.key, first: .pulls) {
+                openingPull = local
+                pullsOf = nil
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 HStack(spacing: 6) {

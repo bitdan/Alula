@@ -798,13 +798,7 @@ impl App {
         let stop = Arc::new(AtomicBool::new(false));
         (form.writing, form.error) = (Some(Arc::clone(&stop)), None);
         let ready = form.ready.clone();
-        let language = winc_i18n::external_native_name().unwrap_or_else(|| {
-            match winc_i18n::locale() {
-                winc_i18n::Locale::ZhCn => "Simplified Chinese",
-                winc_i18n::Locale::EnUs => "English",
-            }
-            .to_owned()
-        });
+        let language = open::language();
         self.pull_job(move |tools| {
             let stopped = || stop.load(Ordering::Acquire);
             What::Written(open::write(tools, &agent, &ready, &language, stopped))

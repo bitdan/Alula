@@ -186,6 +186,17 @@ pub fn create(tools: &Tools, ready: &Ready, order: &Order) -> Result<Pull, Stop>
     confirm(&git, &Gh::find(tools)?, ready, order)
 }
 
+/// 标题和说明用什么语言写：界面的语言。
+pub fn language() -> String {
+    winc_i18n::external_native_name().unwrap_or_else(|| {
+        match winc_i18n::locale() {
+            winc_i18n::Locale::ZhCn => "Simplified Chinese",
+            winc_i18n::Locale::EnUs => "English",
+        }
+        .to_owned()
+    })
+}
+
 /// 分支现在在哪里、要推到哪里。
 #[derive(Debug)]
 struct Place {

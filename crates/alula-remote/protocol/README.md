@@ -84,8 +84,8 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 | 权限 | 能做什么 |
 |---|---|
-| `read` | 看会话，它改了哪些文件、改了什么，做到哪一步，后台任务的输出和开过的 PR |
-| `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止回答和后台任务、答复卡片、换模型、切换到不是全自动的权限模式 |
+| `read` | 看会话，它改了哪些文件、改了什么，做到哪一步，后台任务的输出，开过的 PR 和它的检查结果、评审意见 |
+| `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止回答和后台任务、答复卡片、换模型、切换到不是全自动的权限模式，推送分支和开 PR、把检查结果和评审意见交给 Agent、回退对话、移除工作树 |
 | `full_auto` | 再加上切换到全自动 |
 
 App 收到不认识的权限时按 `read`。
@@ -185,9 +185,18 @@ App 收到不认识的权限时按 `read`。
 | `task.output` | | `read` | `session` `task` `mark`? | 见「后台任务」 |
 | `task.stop` | 改 | `operate` | `session` `task` | |
 | `pull.list` | | `read` | `session` | 见「PR」 |
+| `pull.ready` | | `operate` | `session` | 见「开 PR」 |
+| `pull.write` | 改 | `operate` | `session` `mark` | 同上 |
+| `pull.create` | 改 | `operate` | `session` `mark` `title` `body` `base` `draft` | 同上 |
+| `pull.checks` | | `read` | `session` `url` | 见「检查结果和评审意见」 |
+| `pull.hand` | | `operate` | `session` `mark` `what` | 同上 |
+| `pull.send` | 改 | `operate` | `session` `hand` | 同上 |
 | `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.fork` | 改 | `operate` | `session` `gen`? `entry`? | `session` |
+| `session.revert` | 改 | `operate` | `session` `gen` `entry` | 见「回退对话」 |
+| `tree.check` | | `operate` | `session` | 见「移除工作树」 |
+| `tree.remove` | 改 | `operate` | `session` `mark` `delete_branch` | 同上 |
 | `session.pin` | 改 | `operate` | `session` `pinned` | |
 | `session.unread` | 改 | `operate` | `session` `unread` | |
 | `session.rename` | 改 | `operate` | `session` `name` | |
@@ -217,7 +226,7 @@ App 收到不认识的权限时按 `read`。
  "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"},
  "addresses": ["192.168.1.20:27866", "100.101.2.3:27866"],
  "present": false, "images": {"count": 6, "bytes": 2097152}, "archive": true,
- "files": true, "progress": true, "sessions": []}
+ "files": true, "progress": true, "finish": true, "sessions": []}
 ```
 
 - `addresses`：电脑现在的地址，见第 3 节的「地址的更新」。可能没有。
@@ -228,6 +237,7 @@ App 收到不认识的权限时按 `read`。
 - `files` 为真时能看改动和文件（`changes.list`、`changes.diff`、`file.read`）。电脑版本旧时没有，这时 App 不给出入口。
 - `progress` 为真时能看进度（`session.open` 的 `progress`、`task.output`、`task.stop`）和 PR（`pull.list`）。电脑版本旧时没有，这时
   App 不给出入口。
+- `finish` 为真时能做收尾：开 PR、看检查结果和评审意见、回退对话、移除工作树。电脑版本旧时没有，这时 App 不给出入口。
 - `present`：有人正在用电脑上的 Alula，见第 11 节。没有时按假。
 - `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段，收藏的都在。`computer.platform`：`windows`、`macos`、`linux`。
 - 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
@@ -395,6 +405,157 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - 最多 50 个，没列全时 `more` 为真。
 - 有变化时没有事件。会话的 `pulls`（第 7 节）变了时，开着这一页的 App 重新问。
 
+### 没做成的原因
+
+开 PR、看检查结果和移除工作树没做成时，多半要用户自己做一件事再来。这时请求本身算成功，`data` 里只有 `stop`：
+
+```json
+{"stop": {"why": "on_default", "name": "main"}}
+{"stop": {"why": "push", "detail": "remote: Permission to me/app.git denied to me."}}
+```
+
+`why` 说明原因，App 用自己的话写给用户看：出了什么事，做到了哪一步，接下来怎么办。不认识的 `why` 只说没做成，有 `detail` 就附上。
+
+- `detail` 是 Git、`gh` 或系统说的话，可能很长，最多 4 KiB，超过时以「…」结尾。**是别处来的，只当文字显示。**
+- 会话不在了、权限不够这些和别的请求一样，用第 10 节的错误码。
+
+| `why` | 其他字段 | 含义 |
+|---|---|---|
+| `no_repo` | | 会话的目录不在 Git 仓库里 |
+| `detached` | | 没有在分支上 |
+| `on_default` | `name` | 就在默认分支上，`name` 是它 |
+| `nothing` | `name` `count`? | 和目标分支 `name` 比没有新的提交；另有 `count` 个文件没提交 |
+| `exists` | `pull` | 这个分支已经有开着的 PR，写法和 `pull.list` 的一项相同 |
+| `no_remote` | | 不知道该推到哪个远程 |
+| `not_github` | `name` | 远程 `name` 不在 github.com 上 |
+| `bad_base` | `name` | 目标分支 `name` 不能用：远端没有，或者就是当前分支。什么都没推 |
+| `no_title` | | 没写标题。什么都没推 |
+| `changed` | | 看过以后变了，什么都没做，要重新看 |
+| `push` | `detail` | 没推上去，PR 也没开 |
+| `create` | `detail` | 分支推上去了，PR 没有开成 |
+| `write` | `detail` | Agent 没有写出标题和说明 |
+| `git` | `detail` | Git 出错了，什么都没推、没移除 |
+| `gh_missing` | | 电脑上没有 `gh`。什么都没推 |
+| `gh_sign_in` | | `gh` 没登录，或登录过期了。什么都没推 |
+| `gh_timeout` | | 等 GitHub 等了太久。什么都没推 |
+| `gh_not_found` | | GitHub 上没有，或者登录的账号不能看。什么都没推 |
+| `gh` | `detail` | `gh` 的其他错误。什么都没推 |
+| `elsewhere` | | 会话不在一个能移除的工作树里，可能已经移除了 |
+| `locked` | | 工作树锁着 |
+| `main` | | 是主工作树 |
+| `open` | | 电脑上的窗口或终端正开着它，或者窗口正在看这段会话 |
+| `busy` | | 里面还有会话没停下 |
+| `trash` | `detail` | 目录没能移走（没有废纸篓时是没能删掉），还在原处 |
+| `left_record` | `detail` | 目录已经移走，Git 里的记录没去掉 |
+| `left_branch` | `detail` | 工作树已经移除，分支没有删掉 |
+
+### 开 PR
+
+会话的 `can` 里有 `open_pull` 时才能用，没有时回 `not_possible`。历史记录里的也能开，不用先打开。
+
+推送会把代码送出这台电脑，别人看得到，所以这一组都要 `operate`；`pull.ready` 只看不改，但它给出的只在开 PR 时有用，也一样。
+
+`pull.ready` 先看能不能开，并准备好要填的：
+
+```json
+{"mark": "8c1f…", "repo": "bitdan/Alula", "remote": "origin", "branch": "fix/login", "base": "main",
+ "commits": ["加上重试", "补测试"], "total": 2, "dirty": 1, "title": "加上重试", "body": "- 加上重试\n- 补测试"}
+```
+
+- 不能开时回 `stop`。分支已经有开着的 PR 时是 `exists`，App 直接带用户去看那个 PR。
+- `commits` 是各个提交的首行，最早的在前，最多 50 个；`total` 是一共几个，电脑本地没有目标分支、数不出来时没有。
+- `dirty` 是没提交的改动有几个文件，它们不会在 PR 里。不是 0 时 App 要说清楚。
+- 要问 GitHub，可能要几秒。App 要有进行中的样子。
+- `mark` 指这一次看到的，后面两个请求都带着它。电脑只在内存里留最近的几份，重启后没有。
+
+`pull.write` 让平时用的那家 Agent 看着改动写标题和说明，回 `{"title": "…", "body": "…"}`。会用掉它的额度，最多等 3 分钟，写不出来时回
+`stop`。它另外启动，不进这段对话，也只能看电脑给它的改动。用户等的时候改过的字，App 不能直接换掉。
+
+`pull.create` 推送分支并开 PR，回 `{"pull": {…}}`，写法和 `pull.list` 的一项相同。**用户在确认页上点了以后才能发**，那一页要写明推到哪个仓库的
+哪个分支、目标分支、几个提交、是不是草稿，以及有几个没提交的文件不会带上。
+
+- `title` 最多 1 KiB，`body` 最多 64 KiB，超过时回 `bad_request`。
+- 电脑再看一遍：分支、提交、远程和用户看过的不一样，或者 `mark` 不在了，回 `changed`，什么都不推。App 重新 `pull.ready`，用户填好的留着。
+- 只推到同名的分支，不强制推送，不开到上游去。
+- **不会开出两个。** 同一个 `id` 重发得到同一个结果；用同一个 `mark` 再发，前一次已经开成的直接回那个 PR；两台设备同时来，电脑一个一个做，后一个得到
+  `exists`。断线后没等到答复，App 说不确定开成没有，让用户重新看一次。
+
+### 检查结果和评审意见
+
+`pull.checks` 查一个 PR 现在的检查结果和评审意见，`url` 原样用 `pull.list`、`pull.create` 或 `exists` 给的，不是这段会话的回 `not_found`。
+
+```json
+{"mark": "41d0…",
+ "pull": {"number": 90, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/90",
+          "title": "会话列表里显示 PR", "state": "open", "added": 662, "deleted": 107},
+ "checks": [{"name": "CI / test", "state": "failed", "url": "https://github.com/bitdan/Alula/actions/runs/1/job/2"},
+            {"name": "CI / lint", "state": "passed"}],
+ "opinions": [{"author": "li", "role": "MEMBER", "verdict": "changes", "text": "超时要能配置。", "asks": true},
+              {"author": "li", "role": "MEMBER", "place": "src/login.rs:12", "outdated": true, "text": "这里会漏掉。", "asks": true}],
+ "more": 0, "again": 30000}
+```
+
+- `checks` 要留意的在前；`state`：`failed`、`running`、`cancelled`、`passed`、`skipped`，不认识的按 `running`。
+- `opinions` 是各次评审的总评和代码旁边还没解决的讨论。`verdict`：`approved`、`changes`、`comment`，不认识的和没有的一样，只显示谁说了什么；
+  `place` 是说的文件和行；`outdated` 为真时说的代码后来改过了。`asks` 为真的才会交给 Agent。`role` 是写的人在仓库里的身份，GitHub 的写法。
+- `more` 是还有几串讨论没列出。`checks` 最多 200 项，`opinions` 最多 200 条，超出的算进 `more_checks` 和 `more`；一条 `text` 最多
+  8 KiB，截断时 `cut` 为真。
+- **名字、网址和意见都是别人写的，只当文字显示**，不解析 Markdown 和里面的链接。看不见的字符电脑已经去掉。`url` 只会是 `https://`，App 打开以前也核对，
+  并让用户看到要去哪个网站。
+- `again` 是隔多少毫秒再问一次，没有时不用再问（合并或关掉了）。**只在这一页开着、App 在前台时按它问**，不要更快。
+- 查不到时回 `stop`，App 留着上一次的，说明没刷新成。
+
+`pull.hand` 准备要交给 Agent 的消息，`what` 是 `checks`（失败的检查，带上日志里关键的部分）或 `opinions`（`asks` 为真的意见）：
+
+```json
+{"hand": "77ab…", "text": "bitdan/Alula 的 PR #90 有 1 项检查没有通过。……"}
+```
+
+- `text` 是要发出去的全文，**App 先完整给用户看，用户确认后才发**。里面写明了哪些是外来的资料，前后有记号隔开。
+- 要读日志，所以要 `operate`：和读会话目录里的文件一样。`mark` 是哪一次查到的，不在了时回 `changed`，App 重新查。没有要交的时回 `not_possible`。
+
+`pull.send` 把 `hand` 那一份发给这段会话，回 `as`，和 `message.send` 的一样。发出去的就是用户看过的那一份，App 不把文字传回来，所以别人不能借这个请求
+发别的内容。空闲时马上发，正在回答时排队；会话没开着时先续上。`hand` 只能用一次，不在了时回 `not_found`，App 重新准备。没发出去时回 `failed`，那一份还能再发。
+
+### 回退对话
+
+`session.revert` 退到一条提问之前：那条提问和它以后的对话都去掉，**改过的文件不变**。不能撤销，所以要 `operate`，App 要先让用户确认，写清是哪一条、
+一共去掉几条提问、文件不会还原。
+
+- 带 `revert` 的提问才能退到它之前。会话的 `can` 里有 `revert` 时才能发，没有时回 `not_possible`：正在回答，或者 Agent 没开着（和电脑上一样，发一条消息
+  或重新打开会话以后才行）。App 这时把这一项变灰并说明。
+- `gen` 对不上或条目不在了时回 `not_found`，什么都不做。
+- Agent 退好了才答复，回 `{"question": "…"}`，是那条提问的全文。App 把它放回输入框，用户写到一半的字接在后面，中间空一行。电脑上的输入框不变。
+- 没退成时回 `failed`，对话没有变。
+- 退好以后对话换了 `gen`，随 `entries` 事件送来。
+
+### 移除工作树
+
+把一段工作树任务的目录移到废纸篓，去掉 Git 的记录，这段会话和同一个目录里的别的会话也从列表里去掉。`can` 里有 `remove_tree` 时才能用。会丢掉没提交的
+改动，所以两个请求都要 `operate`，并且分两步：先查，用户看过、选好、确认了才动手。
+
+`tree.check` 只看不改：
+
+```json
+{"mark": "e02b…", "branch": "fix/login", "changed": 2, "untracked": 1, "unreachable": 0, "merged": false,
+ "background": true, "sessions": 1, "delete": false, "kept": "分支「fix/login」还没合并，会保留。", "trash": true}
+```
+
+- `changed` 是改过没提交的文件数，`untracked` 是没跟踪的，`unreachable` 是没有分支指着、移除后找不回的提交数。有一样不是 0，App 就要醒目地说明。
+- `merged`：分支合并了没有。`delete` 为真时能连分支一起删，为假时 `kept` 是原因，照原文显示，App 不给「连分支一起删除」。没有 `branch` 时没有签出分支。
+  `unmerged_delete` 为真时分支还没并入，删了就找不回，App 要写明。
+- `background`：里面有后台任务在跑，移除会停止它们。`sessions` 是会跟着去掉的会话有几段。
+- `trash` 为假时这台电脑没有废纸篓，会直接删掉，找不回来，App 要写明。
+- 不能移除时回 `stop`。
+
+`tree.remove` 动手，`delete_branch` 是用户选了「连分支一起删除」。成功时回 `{}`，会话已经在之前的 `sessions` 事件的 `removed` 里。
+
+- **电脑先再查一遍。** 和用户看过的有一点不一样（多了一个改动、换了提交、刚有后台任务开始跑），或者 `mark` 不在了，回 `changed`，什么都不动，App 重新
+  `tree.check`，请用户再确认一次。锁上了、又忙起来了也不动，回那个原因。
+- 先结束里面的 Agent，等进程退出，再移动目录。没移成时回 `trash`，目录还在，会话也还在。
+- `left_record` 和 `left_branch` 时工作树已经移走，会话也去掉了，App 当成做好了，只是把没做完的告诉用户。
+- 一个 `mark` 只能用一次。
+
 ### `model.set`
 
 `model` 和 `effort` 至少有一个，没有的不变。只改这段会话，不改电脑上平时用的。新模型不支持原来的思考强度时换回它的
@@ -546,7 +707,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - `since`：这一轮的开始时间，只在运行中有。`branch`：只有工作树任务有。
 - `can`：这家 Agent 会的。`steer`：途中追加。`fork`：从任意一轮的末尾分叉（`session.fork`）；`fork_last`：只能从最后一轮。
   下面几样说的是这段会话现在能不能做，会随状态变；没有的 App 不给按钮，不认识的忽略：`fork_all`（分叉整段）、`pin`、`unread`、`rename`、
-  `archive`、`delete`、`delete_forever`，见第 5 节的「管理会话」。例如正在回答时没有 `archive` 和 `delete`。电脑版本旧时都没有。
+  `archive`、`delete`、`delete_forever`，见第 5 节的「管理会话」；`open_pull`、`revert`、`remove_tree`，见第 5 节里各自的一节。例如正在回答时没有 `archive` 和 `delete`。电脑版本旧时都没有。
 - `pinned`：收藏了，App 把它们单独列在前面。`unread`：用户标为未读，和 `done` 一样显示成没看过，但不提醒；用户看过以后发
   `session.seen`。电脑版本旧时没有，按假。
 - `background` 为真时有后台任务在跑，包括后台的子代理。没有时按假。
@@ -612,6 +773,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - `took`（毫秒）和 `tokens`（`input`、`output`）只在一轮的最后一条上有。
 - `ended` 说明这一条是一轮的最后一段回答，值是答完的时间（Unix 毫秒），不知道时是 0。App 在它下面放复制和分叉的按钮。电脑版本
   旧时没有。
+- `revert` 为真的提问能退到它之前，见第 5 节的「回退对话」。只有会这样做的 Agent（现在是 Codex）的提问有，电脑版本旧时没有。
 - `text` 最多 64 KiB，`tool.detail` 最多 16 KiB，按字符边界截断。截断时 `cut` 是原来的字节数：`text` 的写在
   条目上，`detail` 的写在 `tool` 里。`tool.title` 和 `tool.result` 各最多 4 KiB，截断时以「…」结尾。
 - 全文用 `entry.get` 取，写成 JSON 后超过 2 MiB 时仍会截断。App 把全文另外放，不要换掉手里的条目：
@@ -709,7 +871,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 | `not_paired` | 设备没配对或已撤销 |
 | `pair_failed` | 一次性密码不对、过期、作废或用过；不说明是哪一种 |
 | `forbidden` | 设备的权限不够 |
-| `not_found` | 会话、条目或这个 `gen` 不在了；文件不在，或者不能看 |
+| `not_found` | 会话、条目或这个 `gen` 不在了；文件不在，或者不能看；准备好的内容已经用过或不在了 |
 | `already_handled` | 卡片已经处理过 |
 | `image_missing` | 消息里的图片电脑上没有，要重新传 |
 | `not_possible` | 现在做不了，例如这家 Agent 不能追加 |
@@ -733,6 +895,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 这几条电脑无法检查：
 
 - 切换到全自动的选项要和别的分得开，不能误触。配对过就能切换，不再验证指纹或锁屏密码。
+- 推送分支、把别人写的内容交给 Agent、回退对话和移除工作树，都要用户在 App 上看过要做什么、点了确认才发请求。
 - 批准前，命令能完整展开看到；`diff` 和文件的内容被截断时说明只显示了一部分。
 - 对话、草稿、待发消息和还没发出的图片，本地缓存要加密或放在系统保护的位置，解除配对时一起删掉。
 - 经过第三方的推送以后另行约定，v1 没有。

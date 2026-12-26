@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +50,7 @@ import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.sync.ActionResult
 import io.github.bitdan.alula.sync.Computer
+import io.github.bitdan.alula.sync.joinDraft
 import io.github.bitdan.alula.sync.modeName
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -73,6 +75,14 @@ fun Composer(computer: Computer, sessionKey: String, session: Session, isOnline:
 
     LaunchedEffect(input) {
         snapshotFlow { input.text.toString() }.drop(1).collect { text -> logic.post { computer.setDraft(sessionKey, text) } }
+    }
+    // A question that was taken back goes in front of what is here now, which may be ahead of the draft.
+    val returned by computer.state.watch { it.conversations[sessionKey]?.returned }
+    var known by remember { mutableStateOf(returned) }
+    LaunchedEffect(returned) {
+        val question = returned?.takeIf { it !== known }?.question ?: return@LaunchedEffect
+        known = returned
+        input.setTextAndPlaceCursorAtEnd(joinDraft(question, input.text.toString()))
     }
     val send = { delivery: Delivery ->
         if (canSend) {

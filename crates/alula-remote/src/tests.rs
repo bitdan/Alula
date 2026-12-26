@@ -15,11 +15,12 @@ mod mirror;
 mod replica;
 
 const SPEC: &str = include_str!("../protocol/README.md");
-const EXAMPLES: [&str; 4] = [
+const EXAMPLES: [&str; 5] = [
     include_str!("../protocol/examples/connect.json"),
     include_str!("../protocol/examples/conversation.json"),
     include_str!("../protocol/examples/actions.json"),
     include_str!("../protocol/examples/cards.json"),
+    include_str!("../protocol/examples/finish.json"),
 ];
 
 /// 对象 `json` 里的字符串 `key`。
@@ -36,6 +37,11 @@ fn field<'a>(json: &'a Json, key: &str) -> &'a Json {
         panic!("应该是对象：{json:?}");
     };
     map.get(key).unwrap_or(&Json::Null)
+}
+
+/// 同 [`field`]，`json` 可以不是对象。
+fn field_or_null<'a>(json: &'a Json, key: &str) -> &'a Json {
+    json.get(key).unwrap_or(&Json::Null)
 }
 
 /// 数组的各项；不是数组时为空。
@@ -85,7 +91,7 @@ fn every_example_is_a_message_from_the_right_side() {
 #[test]
 fn spec_tables_and_examples_name_the_same_things() {
     let (mut ops, mut events, mut codes) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    let mut cards = BTreeSet::new();
+    let (mut cards, mut reasons) = (BTreeSet::new(), BTreeSet::new());
     let examples = examples();
     for example in &examples {
         let message = field(example, "message");
@@ -97,6 +103,9 @@ fn spec_tables_and_examples_name_the_same_things() {
             }
             _ => false,
         };
+        if let stop @ Json::Object(_) = field_or_null(field(message, "data"), "stop") {
+            reasons.insert(text(stop, "why"));
+        }
         if text(message, "event") == "sessions" {
             for session in items(field(field(message, "data"), "changed")) {
                 cards.extend(
@@ -117,6 +126,10 @@ fn spec_tables_and_examples_name_the_same_things() {
     assert_eq!(events, table("event"));
     assert_eq!(codes, table("code"));
     assert_eq!(cards, table("kind"));
+    assert!(reasons.remove("future_reason"));
+    assert_eq!(reasons, table("why"));
+    let known: BTreeSet<_> = crate::Why::ALL.into_iter().map(crate::Why::name).collect();
+    assert_eq!(reasons, known);
 }
 
 #[test]

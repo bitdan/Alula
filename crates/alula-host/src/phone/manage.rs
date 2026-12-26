@@ -71,6 +71,16 @@ impl Session {
         !busy && self.record_id().is_some()
     }
 
+    /// 是能开 PR 的那种会话；分支行不行要去查。
+    fn can_open_pull(&self) -> bool {
+        !self.side && self.links.worker.is_none() && self.prep.is_none()
+    }
+
+    /// 有自己的工作树。能不能移除要去查，不能时说明原因。
+    fn has_tree(&self) -> bool {
+        !self.side && self.task.is_some()
+    }
+
     /// 没在做事，能标为未读；窗口正在看的由窗口管。
     fn can_mark_unread(&self) -> bool {
         !self.active() && self.task_state() != TaskState::Preparing
@@ -111,6 +121,15 @@ impl AgentHub {
             }
         }
         can.extend(self.can_delete(&session.into(), shown.then_some(session), record));
+        if record.is_some() && session.can_open_pull() {
+            can.push(Can::OpenPull);
+        }
+        if session.can_revert_here() {
+            can.push(Can::Revert);
+        }
+        if session.has_tree() && !self.is_removing(session.id) {
+            can.push(Can::RemoveTree);
+        }
         can
     }
 
@@ -124,6 +143,10 @@ impl AgentHub {
             Can::Archive,
         ];
         can.extend(self.can_delete(&record.into(), None, Some(record)));
+        can.push(Can::OpenPull);
+        if record.task.is_some() {
+            can.push(Can::RemoveTree);
+        }
         can
     }
 

@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,9 +65,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
+import io.github.bitdan.alula.protocol.Ability
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.BackgroundTask
-import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.HandOverKind
 import io.github.bitdan.alula.protocol.PlanStep
 import io.github.bitdan.alula.protocol.PullRequest
 import io.github.bitdan.alula.protocol.PullRequests
@@ -96,6 +98,12 @@ sealed interface ProgressPage {
     data object Tasks : ProgressPage
     data class Task(val id: String) : ProgressPage
     data object Pulls : ProgressPage
+
+    /** One pull request, by its address. */
+    data class Pull(val url: String) : ProgressPage
+
+    /** What would go to the agent, from the checks that were looked at. */
+    data class HandOver(val mark: String, val what: HandOverKind) : ProgressPage
 }
 
 private const val ASKED_AGAIN_AFTER = 2000L
@@ -151,7 +159,7 @@ fun PullBadge(pulls: PullSummary, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun colorOf(state: PullState?): Color = when (state) {
+fun colorOf(state: PullState?): Color = when (state) {
     PullState.Open -> palette.ok
     PullState.Merged -> palette.merged
     PullState.Closed -> palette.danger
@@ -166,9 +174,9 @@ private fun colorOf(state: TaskState): Color = when (state) {
     TaskState.Stopped, TaskState.Interrupted, TaskState.Unknown -> palette.muted
 }
 
-/** Above everything else, beginning with [first]. */
+/** Above everything else, beginning with [first]. [onOpenPull] leads to a new pull request. */
 @Composable
-fun ProgressView(computer: Computer, sessionKey: String, first: ProgressPage, onClose: () -> Unit) {
+fun ProgressView(computer: Computer, sessionKey: String, first: ProgressPage, onOpenPull: (() -> Unit)? = null, onClose: () -> Unit) {
     val progress by computer.state.watch { it.conversations[sessionKey]?.progress }
     var pages by remember { mutableStateOf(listOf(first)) }
     val page = pages.last()
@@ -191,7 +199,9 @@ fun ProgressView(computer: Computer, sessionKey: String, first: ProgressPage, on
                             Listed(progress?.tasks, progress, list) { task -> TaskRow(task, now) { pages = pages + ProgressPage.Task(task.id) } }
                         }
                         is ProgressPage.Task -> TaskPage(computer, sessionKey, page.id, progress?.tasks?.find { it.id == page.id })
-                        ProgressPage.Pulls -> PullsPage(computer, sessionKey)
+                        ProgressPage.Pulls -> PullsPage(computer, sessionKey, onOpenPull) { pages = pages + ProgressPage.Pull(it) }
+                        is ProgressPage.Pull -> PullPage(computer, sessionKey, page.url) { mark, what -> pages = pages + ProgressPage.HandOver(mark, what) }
+                        is ProgressPage.HandOver -> HandOverPage(computer, sessionKey, page.mark, page.what, onBack = back)
                     }
                 }
             }
@@ -205,6 +215,8 @@ private fun titleOf(page: ProgressPage): Int = when (page) {
     ProgressPage.Tasks -> R.string.background_tasks
     is ProgressPage.Task -> R.string.background_task
     ProgressPage.Pulls -> R.string.pull_requests
+    is ProgressPage.Pull -> R.string.pull_request
+    is ProgressPage.HandOver -> if (page.what == HandOverKind.Checks) R.string.hand_checks else R.string.hand_reviews
 }
 
 /** The time, every second while something [isRunning]. */
@@ -227,16 +239,16 @@ private fun <T> Listed(items: List<T>?, progress: SessionProgress?, list: LazyLi
 }
 
 @Composable
-private fun PageRow(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun PageRow(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(3.dp, Alignment.CenterVertically), content = content)
     HorizontalDivider(Modifier.padding(start = 16.dp), color = palette.border)
 }
 
 @Composable
-private fun Title(text: String, color: Color = palette.text, weight: FontWeight? = null) = Text(text, color = color, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = weight)
+fun Title(text: String, color: Color = palette.text, weight: FontWeight? = null) = Text(text, color = color, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = weight)
 
 @Composable
-private fun State(text: String, color: Color) = Text(text, color = color, fontSize = 13.sp, lineHeight = 18.sp)
+fun State(text: String, color: Color) = Text(text, color = color, fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable
 private fun StepRow(step: PlanStep) = PageRow(Modifier.semantics(mergeDescendants = true) {}) {
@@ -360,7 +372,8 @@ private fun rememberOutput(computer: Computer, sessionKey: String, id: String, i
     val isOnline by computer.state.watch { it.status == LinkStatus.Online }
     var tries by remember { mutableIntStateOf(0) }
     var value by remember { mutableStateOf<TaskOutput?>(null) }
-    var failure by remember { mutableStateOf<Int?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val resources = LocalResources.current
     LaunchedEffect(isOnline, isRunning, tries) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             do {
@@ -371,7 +384,7 @@ private fun rememberOutput(computer: Computer, sessionKey: String, id: String, i
                         failure = null
                     }
                     is Answer.Failed -> {
-                        failure = if (answer.result == ActionResult.Refused(ErrorCode.NotFound)) R.string.task_missing else describe(answer.result)
+                        failure = describe(answer.result, resources, R.string.task_missing)
                         return@repeatOnLifecycle
                     }
                 }
@@ -379,29 +392,41 @@ private fun rememberOutput(computer: Computer, sessionKey: String, id: String, i
             } while (isRunning)
         }
     }
-    return Loaded(value, failure, isOnline) { tries += 1 }
+    return Loaded(value, failure, isOnline, retry = { tries += 1 })
 }
 
 /** For the list of sessions, where only the pull requests can be looked at. */
 @Composable
-private fun PullsPage(computer: Computer, sessionKey: String) {
+private fun PullsPage(computer: Computer, sessionKey: String, onOpenPull: (() -> Unit)?, onOpen: (String) -> Unit) {
     // The computer does not say when one changes, but the summary does.
     val summary by computer.state.watch { it.find(sessionKey)?.session?.pulls }
     val loaded = rememberLoaded<PullRequests>(computer, summary, renews = true, whenMissing = R.string.missing) { getPulls(sessionKey, it) }
     val context = LocalContext.current
     val notice = rememberNotice()
+    val canFinish by computer.state.watch { it.canFinish }
+    val canOpen by computer.state.watch { it.access != Access.Read && it.find(sessionKey)?.session?.abilities?.contains(Ability.OpenPull) == true }
     val known = loaded.value
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+        if (onOpenPull != null && canOpen) item(key = "new") { SideButton(stringResource(R.string.open_pull), Modifier.padding(start = 16.dp, top = 12.dp), onClick = onOpenPull) }
         if (loaded.isWaiting) item(key = "waiting") { Waiting(loaded) }
         if (known == null) return@LazyColumn
         if (known.pulls.isEmpty()) item(key = "empty") { Hint(stringResource(R.string.nothing_there), Modifier.padding(horizontal = 2.dp, vertical = 16.dp)) }
-        items(known.pulls) { pull -> PullRow(pull) { openPull(context, pull.url)?.let(notice) } }
+        items(known.pulls) { pull -> PullRow(pull, hasPage = canFinish) { if (canFinish) onOpen(pull.url) else openPull(context, pull.url)?.let(notice) } }
         if (known.more) item(key = "more") { Hint(stringResource(R.string.more_progress), Modifier.padding(horizontal = 2.dp, vertical = 12.dp)) }
     }
 }
 
 @Composable
-private fun PullRow(pull: PullRequest, onOpen: () -> Unit) = PageRow(Modifier.clickable(onClickLabel = stringResource(R.string.open_in_browser), role = Role.Button, onClick = onOpen)) {
+private fun PullRow(pull: PullRequest, hasPage: Boolean, onOpen: () -> Unit) {
+    val label = stringResource(if (hasPage) R.string.pull_details else R.string.open_in_browser)
+    PageRow(Modifier.clickable(onClickLabel = label, role = Role.Button, onClick = onOpen)) {
+        PullAbout(pull)
+        Text(label, color = palette.accent, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+fun PullAbout(pull: PullRequest) {
     val color = colorOf(pull.state)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_pull), null, Modifier.size(16.dp), color)
@@ -411,12 +436,16 @@ private fun PullRow(pull: PullRequest, onOpen: () -> Unit) = PageRow(Modifier.cl
     }
     if (!pull.title.isNullOrEmpty()) Title(pull.title.orEmpty())
     Small("${pull.repo} #${pull.number}")
-    Text(stringResource(R.string.open_in_browser), color = palette.accent, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
 /** Why it was not opened, or null. */
-private fun openPull(context: Context, url: String): Int? {
+fun openPull(context: Context, url: String): Int? {
     if (!isPullPage(url)) return R.string.pull_not_a_page
+    return openPage(context, url)
+}
+
+/** Why it was not opened, or null. Only for what was checked before. */
+fun openPage(context: Context, url: String): Int? {
     return try {
         context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
         null

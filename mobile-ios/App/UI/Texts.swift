@@ -44,6 +44,26 @@ func describe(_ result: ActionResult) -> Notice? {
     case .offline: Notice(id: "error_offline")
     case .lost: Notice(id: "error_lost")
     case .refused(let code): Notice(id: key(of: code))
+    case .stopped(let stop): Notice(id: describe(stop))
+    }
+}
+
+/// The same in full, with what the computer said about it.
+func fullReason(of result: ActionResult, whenMissing: String = "missing") -> String {
+    if case .stopped(let stop) = result { return [describe(stop), stop.detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+    return result == .refused(.notFound) ? text(whenMissing) : text(describe(result)?.id ?? "")
+}
+
+/// What happened, how far it got, and what to do next.
+func describe(_ stop: Stop) -> String {
+    let key = "stop_\(stop.why.rawValue)"
+    let name = stop.name ?? ""
+    switch stop.why {
+    case .nothing:
+        if let count = stop.count, count > 0 { return text("stop_nothing_committed", name, count) }
+        return text(key, name)
+    case .onDefault, .notGitHub, .badBase: return text(key, name)
+    default: return text(key)
     }
 }
 

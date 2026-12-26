@@ -33,7 +33,7 @@ struct DecodingTests {
         pinned: true
     )
 
-    private static let asked = Entry(id: "e40", at: 40, rev: 107, kind: .user, text: "登录为什么会超时？", sent: "req-message-send")
+    private static let asked = Entry(id: "e40", at: 40, rev: 107, kind: .user, text: "登录为什么会超时？", sent: "req-message-send", canRevert: true)
     private static let answered = Entry(id: "e41", at: 41, rev: 108, kind: .agent, text: "找到原因了：**重试**没有上限。")
     private static let tested = Entry(
         id: "e42", at: 42, rev: 109, kind: .tool, text: "",
@@ -277,9 +277,9 @@ struct DecodingTests {
     ]
 
     /// Checks one answer that only the one who asked can read.
-    private typealias Check = (JSONValue?) -> Bool
+    typealias Check = (JSONValue?) -> Bool
 
-    private static func answer<T: Equatable>(_ expected: T, _ decode: @escaping (JSONValue?) -> T) -> Check {
+    static func answer<T: Equatable>(_ expected: T, _ decode: @escaping (JSONValue?) -> T) -> Check {
         { data in decode(data) == expected }
     }
 
@@ -287,6 +287,7 @@ struct DecodingTests {
         var session = Self.session
         session.state = .running
         session.project = project
+        session.abilities.formUnion([.openPull, .revert, .removeTree])
         return Hello(
             protocol: 1,
             epoch: "b1f0",
@@ -298,7 +299,8 @@ struct DecodingTests {
             sessions: [session],
             canSeeArchive: true,
             canSeeFiles: true,
-            canSeeProgress: true
+            canSeeProgress: true,
+            canFinish: true
         )
     }
 
@@ -401,14 +403,15 @@ struct DecodingTests {
         checks["输出读不了"] = answer(TaskOutput(task: "1", mark: "77e0", output: "", isUnreadable: true)) { decodeTaskOutput($0) }
         checks["开过的 PR，新的在前"] = answer(pulls(), decodePulls)
         checks["回到列表里了"] = answer("s11", decodeStarted)
-        return checks
+        return checks.merging(FinishExamples.answers()) { one, _ in one }
     }
 
     @Test func understandsEveryExample() throws {
         let examples = try Examples.messages().filter { $0.from == "computer" }
         let answers = Self.answers()
+        let messages = Self.messages.merging(FinishExamples.messages) { one, _ in one }
         #expect(
-            examples.map(\.name).sorted() == (Array(Self.messages.keys) + Array(answers.keys)).sorted(),
+            examples.map(\.name).sorted() == (Array(messages.keys) + Array(answers.keys)).sorted(),
             "Examples without a test, or the other way round"
         )
         for example in examples {
@@ -421,7 +424,7 @@ struct DecodingTests {
                 #expect(id == JSONValue?(example.message).fields["id"].text)
                 #expect(check(data), "\(example.name): \(String(describing: data))")
             } else {
-                #expect(decoded == Self.messages[example.name], "\(example.name)")
+                #expect(decoded == messages[example.name], "\(example.name)")
             }
         }
     }
@@ -448,6 +451,11 @@ struct DecodingTests {
         #expect(progress.tasks.first?.state == .unknown)
         let pull = try #require(decodePulls(try json(#"{"pulls":[{"state":"new"}]}"#)).pulls.first)
         #expect(pull.state == nil)
+        #expect(decodeStop(try json(#"{"stop":{"why":"new"}}"#)) == Stop(why: .other, code: "new"))
+        #expect(decodeStop(try json(#"{"stop":{}}"#)) == Stop(why: .other, code: ""))
+        let detail = decodePullDetail(try json(#"{"checks":[{"state":"new"}],"opinions":[{"verdict":"new"}]}"#))
+        #expect(detail.checks.first?.state == .running)
+        #expect(detail.reviews.count == 1 && detail.reviews[0].verdict == nil)
         #expect(decodeSession(try json(#"{"pulls":{"count":3,"state":"new"}}"#)).pulls == PullSummary(count: 3, state: nil))
         #expect(decodeSession(try json(#"{"pulls":{"count":0,"state":"open"}}"#)).pulls == nil)
 
@@ -481,6 +489,7 @@ struct DecodingTests {
         #expect(!hello.canSeeArchive)
         #expect(!hello.canSeeFiles)
         #expect(!hello.canSeeProgress)
+        #expect(!hello.canFinish)
         #expect(session.pulls == nil)
         #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
         let agents = decodeStartOptions(try json(#"{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}"#)).agents
@@ -506,6 +515,8 @@ struct DecodingTests {
             _ = (decodePaired(data), decodeHello(data), decodeEntries(data), decodeEarlier(data), decodeFullEntry(data))
             _ = (decodeHave(data), decodeSentAs(data), decodeModeSet(data), decodeModelOptions(data))
             _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data), decodeArchive(data))
+            _ = (decodeStop(data), decodePullReady(data), decodePullWords(data), decodeCreated(data), decodePullDetail(data))
+            _ = (decodeHandOver(data), decodeReverted(data), decodeTreeCheck(data))
             _ = (decodeChanges(data), decodeDiff(data), decodeFile(data), decodeProgress(data), decodePulls(data), decodeTaskOutput(data))
         }
     }

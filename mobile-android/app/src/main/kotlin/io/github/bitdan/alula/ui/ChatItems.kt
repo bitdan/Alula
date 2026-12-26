@@ -15,7 +15,7 @@ import io.github.bitdan.alula.sync.Row
 sealed interface ChatItem {
     val key: String
 
-    data class Question(override val key: String, val text: String) : ChatItem
+    data class Question(override val key: String, val entry: Entry) : ChatItem
 
     /** Parts compare by identity, and finished ones stay the same object. */
     data class Answer(override val key: String, val part: Part, val isPlan: Boolean) : ChatItem
@@ -72,7 +72,7 @@ class ChatItems {
         val entry = row.entry
         val id = entry.id
         when (entry.kind) {
-            EntryKind.User -> add(ChatItem.Question(id, entry.text))
+            EntryKind.User -> add(ChatItem.Question(id, entry))
             EntryKind.Agent, EntryKind.Plan ->
                 markdown.update(entry.text).mapTo(this) { ChatItem.Answer("$id/${it.index}", it, entry.kind == EntryKind.Plan) }
             EntryKind.Note, EntryKind.Error -> if (entry.text.isNotEmpty()) add(ChatItem.Remark(id, entry.text, entry.kind == EntryKind.Error))

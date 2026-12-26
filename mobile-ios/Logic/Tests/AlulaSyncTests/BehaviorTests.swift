@@ -18,12 +18,12 @@ struct BehaviorTests {
         (try? readBehavior(file)).list.map(Case.init)
     }
 
-    @Test(arguments: ["connection", "messages", "sessions", "actions", "images", "notices"])
+    @Test(arguments: ["connection", "messages", "sessions", "actions", "finish", "images", "notices"])
     func hasCases(_ file: String) {
         #expect(Self.cases(file).count > 10)
     }
 
-    @Test(arguments: ["connection", "messages", "sessions", "actions", "images", "notices"].flatMap(cases))
+    @Test(arguments: ["connection", "messages", "sessions", "actions", "finish", "images", "notices"].flatMap(cases))
     @LogicActor
     func behaves(_ one: Case) throws {
         try Script(one.script).run()

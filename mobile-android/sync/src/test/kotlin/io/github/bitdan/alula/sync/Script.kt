@@ -13,6 +13,7 @@ import io.github.bitdan.alula.protocol.CardAnswer
 import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.FileContent
+import io.github.bitdan.alula.protocol.HandOverKind
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.protocol.QuestionAnswer
 import io.github.bitdan.alula.protocol.RemoteOperation
@@ -213,6 +214,21 @@ class Script(script: JsonElement) {
             )
             "stop_task" -> computer.stopTask(session, step["task"].text(), report)
             "pulls" -> computer.getPulls(session, reportAnswer(step) { all -> namesOf(all.pulls.map { it.url }) })
+            "prepare_pull" -> computer.preparePull(session, reportAnswer(step) { JsonPrimitive(it.branch) })
+            "write_pull" -> computer.writePull(session, step["mark"].text(), reportAnswer(step) { JsonPrimitive(it.title) })
+            "create_pull" -> {
+                val order = PullOrder(step["mark"].text(), step["title"].text(), step["body"].text(), step["base"].text(), step["draft"].flag())
+                computer.createPull(session, order, reportAnswer(step) { JsonPrimitive(it.url) })
+            }
+            "pull_checks" -> computer.getPullDetail(session, step["url"].text(), reportAnswer(step) { detail -> namesOf(detail.checks.map { "${it.name}: ${it.state.wire}" }) })
+            "prepare_hand" -> {
+                val what = HandOverKind.entries.first { it.wire == step["what"].text() }
+                computer.prepareHandOver(session, step["mark"].text(), what, reportAnswer(step) { JsonPrimitive(it.text) })
+            }
+            "send_hand" -> computer.sendHandOver(session, step["hand"].text(), report)
+            "revert" -> computer.revertSession(session, step["entry"].text(), report)
+            "check_tree" -> computer.checkTree(session, reportAnswer(step) { JsonPrimitive(it.branch) })
+            "remove_tree" -> computer.removeTree(session, step["mark"].text(), step["delete_branch"].flag(), report)
             "carry" -> computer.carrySession(session, step["agent"].text(), reportAnswer(step, ::JsonPrimitive))
             "quote" -> computer.addQuote(session, step["text"].text())
             "remove_quote" -> computer.removeQuote(session, step["index"].count().toInt())
@@ -324,6 +340,7 @@ class Script(script: JsonElement) {
             "limits" -> JsonPrimitive(state.imageLimits?.count)
             "archive" -> JsonPrimitive(state.canSeeArchive)
             "sees_files" -> JsonPrimitive(state.canSeeFiles)
+            "can_finish" -> JsonPrimitive(state.canFinish)
             "sees_progress" -> JsonPrimitive(state.canSeeProgress)
             "progress" -> JsonObject(
                 state.conversations.mapValues { (_, view) ->
@@ -383,6 +400,7 @@ class Script(script: JsonElement) {
         ActionResult.Offline -> "offline"
         ActionResult.Lost -> "lost"
         is ActionResult.Refused -> result.code.wire
+        is ActionResult.Stopped -> result.stop.code
     }
 
     private fun describe(result: PairResult) = when (result) {

@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -26,8 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
-import io.github.bitdan.alula.protocol.ErrorCode
-import io.github.bitdan.alula.sync.ActionResult
 import io.github.bitdan.alula.sync.Answer
 import io.github.bitdan.alula.sync.Computer
 
@@ -55,17 +55,17 @@ fun PageHeader(title: String, note: String, onBack: (() -> Unit)?, onClose: () -
 }
 
 @Composable
-fun Small(text: String) = Text(text, color = palette.muted, fontSize = 13.sp, lineHeight = 18.sp)
+fun Small(text: String, modifier: Modifier = Modifier) = Text(text, modifier, color = palette.muted, fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable
 fun Waiting(what: Loaded<*>) {
     Column(Modifier.padding(horizontal = 2.dp, vertical = 16.dp), Arrangement.spacedBy(8.dp)) {
-        Hint(stringResource(what.failure ?: R.string.loading_short))
+        Hint(what.failure ?: stringResource(what.loading))
         if (what.failure != null && what.isOnline) SideButton(stringResource(R.string.retry), Modifier.padding(horizontal = 14.dp), onClick = what.retry)
     }
 }
 
-class Loaded<T>(val value: T?, val failure: Int?, val isOnline: Boolean, val retry: () -> Unit) {
+class Loaded<T>(val value: T?, val failure: String?, val isOnline: Boolean, @param:StringRes val loading: Int = R.string.loading_short, val retry: () -> Unit) {
     val isWaiting = value == null || failure != null
 }
 
@@ -76,23 +76,23 @@ fun <T> rememberLoaded(
     reason: Any? = null,
     renews: Boolean = false,
     whenMissing: Int = R.string.file_missing,
+    @StringRes loading: Int = R.string.loading_short,
     ask: Computer.((Answer<T>) -> Unit) -> Unit,
 ): Loaded<T> {
     val logic = LocalLogic.current
+    val resources = LocalResources.current
     val isOnline by computer.state.watch { it.status == LinkStatus.Online }
     var tries by remember { mutableIntStateOf(0) }
     var value by remember { mutableStateOf<T?>(null) }
-    var failure by remember { mutableStateOf<Int?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(isOnline, reason, tries) {
         // Not under the eyes of somebody who is reading it.
         if (value != null && !renews) return@LaunchedEffect
+        failure = null
         when (val answer = logic.ask<Answer<T>> { computer.ask(it) }) {
-            is Answer.Got -> {
-                value = answer.value
-                failure = null
-            }
-            is Answer.Failed -> failure = if (answer.result == ActionResult.Refused(ErrorCode.NotFound)) whenMissing else describe(answer.result)
+            is Answer.Got -> value = answer.value
+            is Answer.Failed -> failure = describe(answer.result, resources, whenMissing)
         }
     }
-    return Loaded(value, failure, isOnline) { tries += 1 }
+    return Loaded(value, failure, isOnline, loading) { tries += 1 }
 }

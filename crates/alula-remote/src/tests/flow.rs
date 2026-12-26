@@ -423,6 +423,21 @@ fn a_slow_device_does_not_hold_anything_up() {
     assert!(events < ROUNDS / 2, "攒了 {events} 条");
 }
 
+/// 以前一直等着「能写」，Windows 上每个连接都占满一个核。
+#[test]
+fn a_connection_with_nothing_to_do_rests() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.join(Access::Read);
+    client.ok("session.open", r#"{"session":"s1"}"#);
+    client.ok("ping", "{}");
+    let waits = |desk: &Desk| desk.run(|server, _| server.waits());
+    let before = waits(&desk);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let more = waits(&desk) - before;
+    assert!(more < 20, "没事做时醒了 {more} 次");
+    client.ok("ping", "{}");
+}
+
 #[test]
 fn a_huge_session_list_arrives_in_pieces() {
     let desk = Desk::new();
@@ -727,6 +742,8 @@ fn progress_goes_only_to_those_who_look_and_ask_for_it() {
     desk.change(|_| ());
     desk.change(|fake| fake.session("s1").title = "改了名".to_owned());
     client.event("sessions");
+    // 现在就取：和后面那次改名挨得近时会合成一个。
+    old.event("sessions");
     show(task(TaskState::Running, true));
     let now = client.event("progress");
     assert_eq!(first(&now).get("stopping"), Some(&Json::Bool(true)));
@@ -739,7 +756,6 @@ fn progress_goes_only_to_those_who_look_and_ask_for_it() {
     show(Progress::default());
     desk.change(|fake| fake.session("s1").title = "又改了名".to_owned());
     client.event("sessions");
-    old.event("sessions");
     old.event("sessions");
     for one in [&client, &old] {
         assert!((one.events.iter()).all(|e| text(e, "event") != "progress"));
@@ -775,6 +791,78 @@ fn a_background_task_is_read_by_all_and_stopped_only_with_enough_access() {
     for op in ["task.output", "task.stop", "pull.list"] {
         assert_eq!(client.err(op, gone), "not_found", "{op}");
     }
+}
+
+#[test]
+fn finishing_needs_enough_access_and_happens_once() {
+    let desk = with_talk(3);
+    let (_, mut viewer) = desk.join(Access::Read);
+    let (_, mut client) = desk.join(Access::Operate);
+    let opened = client.ok("session.open", r#"{"session":"s1"}"#);
+    let chain = text(&opened, "gen").to_owned();
+    let revert = format!(r#"{{"session":"s1","gen":"{chain}","entry":"e1"}}"#);
+    let order = r#""title":"t","body":"b","base":"main","draft":true"#;
+    let requests = [
+        ("pull.ready", r#"{"session":"s1"}"#.to_owned()),
+        ("pull.write", r#"{"session":"s1","mark":"m"}"#.to_owned()),
+        (
+            "pull.create",
+            format!(r#"{{"session":"s1","mark":"m",{order}}}"#),
+        ),
+        ("session.revert", revert.clone()),
+        ("tree.check", r#"{"session":"s1"}"#.to_owned()),
+        (
+            "tree.remove",
+            r#"{"session":"s1","mark":"m","delete_branch":false}"#.to_owned(),
+        ),
+    ];
+    // 会话的 `can` 里没有的；权限先看，权限不够的试不出别的。
+    for (op, args) in &requests {
+        assert_eq!(viewer.err(op, args), "forbidden", "{op}");
+        assert_eq!(client.err(op, args), "not_possible", "{op}");
+    }
+    desk.change(|app| {
+        let all = [Can::OpenPull, Can::Revert, Can::RemoveTree];
+        app.session("s1").can.extend(all);
+    });
+    let look = r#"{"session":"s1","url":"https://github.com/me/app/pull/1"}"#;
+    let hand = r#"{"session":"s1","mark":"m","what":"checks"}"#;
+    let give = r#"{"session":"s1","hand":"h"}"#;
+    viewer.ok("pull.checks", look);
+    assert_eq!(viewer.err("pull.hand", hand), "forbidden");
+    assert_eq!(viewer.err("pull.send", give), "forbidden");
+    client.ok("pull.hand", hand);
+
+    // 要改东西的重发时不再做一遍；只看的每次都看。
+    let count = |desk: &Desk, name: &str| {
+        let done = desk.done();
+        done.iter().filter(|one| one.contains(name)).count()
+    };
+    for (op, args, name) in [
+        ("pull.create", requests[2].1.as_str(), "CreatePull"),
+        ("pull.send", give, "SendHand"),
+        ("session.revert", revert.as_str(), "Revert"),
+        ("tree.remove", requests[5].1.as_str(), "RemoveTree"),
+    ] {
+        let id = client.id();
+        client.send(&id, op, args);
+        let first = client.answer(&id).unwrap();
+        client.send(&id, op, args);
+        assert_eq!(client.answer(&id).unwrap(), first, "{op}");
+        assert_eq!(count(&desk, name), 1, "{op}");
+        // 退过以后那一条不在了。
+        if op == "session.revert" {
+            let data = first.get("data").unwrap();
+            assert_eq!(text(data, "question"), "第 1 条");
+            assert_eq!(client.err(op, args), "not_found");
+        }
+    }
+    assert_eq!(client.err("pull.ready", &requests[0].1), "not_found");
+    let long = format!(
+        r#"{{"session":"s1","mark":"m","title":"{}","body":"","base":"main","draft":true}}"#,
+        "x".repeat(crate::limits::PULL_LINE + 1)
+    );
+    assert_eq!(client.err("pull.create", &long), "bad_request");
 }
 
 #[test]

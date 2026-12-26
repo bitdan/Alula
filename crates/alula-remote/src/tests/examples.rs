@@ -205,6 +205,120 @@ fn read_pull_state(json: &Json) -> Option<PullState> {
     named(json, "state", states, PullState::name)
 }
 
+fn read_pull(pull: &Json) -> Pull {
+    Pull {
+        number: number(pull, "number").unwrap(),
+        repo: owned(pull, "repo"),
+        url: owned(pull, "url"),
+        info: read_pull_state(pull).map(|state| PullInfo {
+            title: owned(pull, "title"),
+            state,
+            added: number(pull, "added").unwrap(),
+            deleted: number(pull, "deleted").unwrap(),
+        }),
+    }
+}
+
+/// 收尾的答复照原样写一遍；不是这几样时为 `None`。
+fn rewrite_finish(json: &Json) -> Option<String> {
+    let count = |key| number(json, key).unwrap_or_default() as usize;
+    let finished = if let Some(stop) = json.get("stop") {
+        Finished::Halt(Halt {
+            why: named(stop, "why", Why::ALL, Why::name)?,
+            name: maybe(stop, "name"),
+            count: number(stop, "count").unwrap_or_default() as usize,
+            pull: stop.get("pull").map(read_pull),
+            detail: maybe(stop, "detail"),
+        })
+    } else if json.get("commits").is_some() {
+        Finished::Ready(PullReady {
+            mark: owned(json, "mark"),
+            repo: owned(json, "repo"),
+            remote: owned(json, "remote"),
+            branch: owned(json, "branch"),
+            base: owned(json, "base"),
+            commits: (items(json, "commits").iter())
+                .map(|one| one.as_str().unwrap().to_owned())
+                .collect(),
+            total: number(json, "total").map(|total| total as usize),
+            dirty: count("dirty"),
+            title: owned(json, "title"),
+            body: owned(json, "body"),
+        })
+    } else if json.get("checks").is_some() {
+        let states = [
+            CheckState::Failed,
+            CheckState::Running,
+            CheckState::Cancelled,
+            CheckState::Passed,
+            CheckState::Skipped,
+        ];
+        let verdicts = [Verdict::Approved, Verdict::Changes, Verdict::Comment];
+        let mut checks: Vec<_> = (items(json, "checks").iter())
+            .map(|one| PullCheck {
+                name: owned(one, "name"),
+                state: named(one, "state", states, CheckState::name).unwrap(),
+                url: maybe(one, "url"),
+            })
+            .collect();
+        // 示例没有写出放不下的那些，补上才数得对。
+        if let Some(more) = number(json, "more_checks") {
+            let left = PullCheck {
+                name: String::new(),
+                state: CheckState::Passed,
+                url: None,
+            };
+            checks.resize(crate::limits::CHECKS + more as usize, left);
+        }
+        Finished::Detail(PullDetail {
+            mark: owned(json, "mark"),
+            pull: read_pull(json.get("pull").unwrap()),
+            checks,
+            opinions: (items(json, "opinions").iter())
+                .map(|one| Opinion {
+                    author: owned(one, "author"),
+                    role: owned(one, "role"),
+                    verdict: named(one, "verdict", verdicts, Verdict::name),
+                    place: maybe(one, "place"),
+                    outdated: flag(one, "outdated"),
+                    text: owned(one, "text"),
+                    asks: flag(one, "asks"),
+                    url: maybe(one, "url"),
+                })
+                .collect(),
+            more: count("more"),
+            again: number(json, "again").map(std::time::Duration::from_millis),
+        })
+    } else if json.get("untracked").is_some() {
+        Finished::Tree(TreeCheck {
+            mark: owned(json, "mark"),
+            branch: maybe(json, "branch"),
+            changed: count("changed"),
+            untracked: count("untracked"),
+            unreachable: count("unreachable"),
+            merged: flag(json, "merged"),
+            background: flag(json, "background"),
+            sessions: count("sessions"),
+            delete: match flag(json, "delete") {
+                true => Ok(()),
+                false => Err(owned(json, "kept")),
+            },
+            trash: flag(json, "trash"),
+        })
+    } else if let Some(hand) = maybe(json, "hand") {
+        let text = owned(json, "text");
+        Finished::Hand { hand, text }
+    } else if let Some(pull) = json.get("pull") {
+        Finished::Pull(read_pull(pull))
+    } else if let Some(question) = maybe(json, "question") {
+        Finished::Question(question)
+    } else {
+        let (title, body) = (maybe(json, "title")?, maybe(json, "body")?);
+        Finished::Written { title, body }
+    };
+    Some(finished.json())
+}
+
 fn read_task_state(json: &Json) -> TaskState {
     let states = [
         TaskState::Running,
@@ -258,19 +372,7 @@ fn rewrite_progress(json: &Json) -> Option<String> {
         return Some(progress.json(text(json, "session")));
     }
     if json.get("pulls").is_some() {
-        let pulls: Vec<Pull> = (items(json, "pulls").iter())
-            .map(|pull| Pull {
-                number: number(pull, "number").unwrap(),
-                repo: owned(pull, "repo"),
-                url: owned(pull, "url"),
-                info: read_pull_state(pull).map(|state| PullInfo {
-                    title: owned(pull, "title"),
-                    state,
-                    added: number(pull, "added").unwrap(),
-                    deleted: number(pull, "deleted").unwrap(),
-                }),
-            })
-            .collect();
+        let pulls: Vec<Pull> = items(json, "pulls").iter().map(read_pull).collect();
         return Some(pulls_json(&pulls));
     }
     json.get("mark")?;
@@ -308,6 +410,9 @@ fn read_can(json: &Json) -> Vec<Can> {
         Can::Archive,
         Can::Delete,
         Can::DeleteForever,
+        Can::OpenPull,
+        Can::Revert,
+        Can::RemoveTree,
     ];
     (items(json, "can").iter())
         .filter_map(|can| all.into_iter().find(|one| Some(one.name()) == can.as_str()))
@@ -467,6 +572,7 @@ fn read_entry(json: &Json) -> Entry<'static> {
         tokens: (json.get("tokens"))
             .map(|t| (number(t, "input").unwrap(), number(t, "output").unwrap())),
         ended: number(json, "ended"),
+        revert: flag(json, "revert"),
     }
 }
 
@@ -546,6 +652,10 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"changes.diff","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"file.read","args":{"session":"s","path":""}}"#,
         r#"{"t":"req","id":"1","op":"session.archive","args":{"session":"s","warned":1}}"#,
+        r#"{"t":"req","id":"1","op":"pull.create","args":{"session":"s","mark":"m","title":"t","body":"b","base":"main"}}"#,
+        r#"{"t":"req","id":"1","op":"pull.hand","args":{"session":"s","mark":"m","what":"secrets"}}"#,
+        r#"{"t":"req","id":"1","op":"session.revert","args":{"session":"s","entry":"e1"}}"#,
+        r#"{"t":"req","id":"1","op":"tree.remove","args":{"session":"s","mark":"m"}}"#,
         r#"{"t":"req","id":"1","op":"archive.delete","args":{"record":"claude:1","forever":1}}"#,
     ] {
         assert!(matches!(request(bad), Some(Err(Code::BadRequest))), "{bad}");
@@ -590,6 +700,16 @@ fn what_the_computer_writes_looks_like_the_examples() {
         let is_archive = data.get("more").is_some() && data.get("sessions").is_some();
         if is_archive {
             assert_eq!(json(&read_archive(data).json()), *data);
+            continue;
+        }
+        if let Some(written) = rewrite_finish(data) {
+            let mut written = json(&written);
+            if data.get("more_checks").is_some()
+                && let Json::Object(fields) = &mut written
+            {
+                fields.insert("checks".to_owned(), field(data, "checks").clone());
+            }
+            assert_eq!(written, without_cut(data));
             continue;
         }
         if let Some(written) = rewrite_progress(data) {

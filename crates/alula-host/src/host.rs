@@ -13,7 +13,7 @@
 //! 只有窗口才要实现的；没有窗口的外壳不用管它们，全部会话都停放着。
 
 use std::ops::DerefMut;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -39,9 +39,14 @@ pub enum Event {
     Deleted(Backend, String, Result<(), String>),
     /// PR 的情况在后台查完了，见 [`crate::pulls::check`]。
     Pulls(crate::pulls::check::Report),
+    /// 手机要的工作树移除又做完了一步，见 [`crate::phone`]。
+    Tree(Box<crate::phone::TreeStep>),
     /// 会话的名字或归档在后台同步给 Agent 有了结果，见 [`crate::sync`]。
     Synced(Box<Job>, Result<(), String>),
 }
+
+/// 把目录移到废纸篓的办法，见 [`Shell::trash`]。
+pub type Bin = fn(&Path) -> std::io::Result<()>;
 
 /// 把事件送回主循环的办法，可能在任何线程上被调用。
 pub type Post = Arc<dyn Fn(Event) + Send + Sync>;
@@ -171,7 +176,13 @@ pub trait Shell {
     /// 记下各窗口里没保存的文件和占着的目录。
     fn occupied(&self, _checks: &mut Windows) {}
 
-    /// 并入改了目标目录，各窗口要刷新。
+    /// 目录 `dir` 能移到废纸篓时，怎么移；移除工作树时用，在后台线程上调用。没有时为 `None`：那时直接删掉，
+    /// 会先告诉用户。
+    fn trash(&self, _dir: &Path) -> Option<Bin> {
+        None
+    }
+
+    /// 并入改了目标目录，或者移除了工作树，各窗口要刷新。
     fn integrated(&mut self) {}
 
     /// 各窗口正在看的会话和终端里的 Agent。
@@ -239,6 +250,7 @@ impl<'a, S: Shell> Host<'a, S> {
             Event::Session(id) => self.session(id),
             Event::Phone => self.phone_event(),
             Event::Pulls(report) => self.pulls_checked(report),
+            Event::Tree(step) => self.phone_tree_step(*step),
             Event::Deleted(backend, id, result) => {
                 let ok = result.is_ok();
                 let done = self.hub().session_deleted(backend, &id, result);
@@ -335,12 +347,7 @@ impl<'a, S: Shell> Host<'a, S> {
         }
         self.sync_sessions();
         // 工作树已经移除的任务：会话不要了。
-        let removed = self.hub().take_removed();
-        for id in removed {
-            if !self.0.drop_shown(id) {
-                self.hub().drop_task(id);
-            }
-        }
+        self.drop_removed();
         let waker = self.waker();
         let enabled = self.enabled();
         self.0.prepare_calls();
@@ -384,6 +391,16 @@ impl<'a, S: Shell> Host<'a, S> {
         let left = self.hub().take_left();
         self.tell_all(left);
         self.settle_phone();
+    }
+
+    /// 工作树已经没了的会话去掉。
+    pub(crate) fn drop_removed(&mut self) {
+        let removed = self.hub().take_removed();
+        for id in removed {
+            if !self.0.drop_shown(id) {
+                self.hub().drop_task(id);
+            }
+        }
     }
 
     /// 要同意会话 `id` 问着的准备命令时先看一眼：和卡片上的不一样了就换一张卡片，这次答复随后会因为

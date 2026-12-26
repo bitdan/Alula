@@ -82,6 +82,7 @@ pub(super) fn entry(kind: EntryKind, text: impl Into<String>) -> Entry<'static> 
         took: None,
         tokens: None,
         ended: None,
+        revert: false,
     }
 }
 
@@ -141,6 +142,7 @@ impl Conversation for Talk {
             took: entry.took,
             tokens: entry.tokens,
             ended: entry.ended,
+            revert: entry.revert,
         }
     }
 }
@@ -388,6 +390,39 @@ impl Fake {
                 let count = PULLS as u64 + 1;
                 Ok(Reply::Pulls((1..=count).rev().map(pull).collect()))
             }
+            Call::Finish { what, .. } => Ok(match what {
+                Finish::ReadyPull | Finish::CheckTree | Finish::WritePull { .. } => {
+                    Reply::Finish(Finished::Halt(Why::Changed.into()))
+                }
+                Finish::CreatePull { order, .. } => Reply::Finish(Finished::Pull(Pull {
+                    number: 1,
+                    repo: "me/app".to_owned(),
+                    url: "https://github.com/me/app/pull/1".to_owned(),
+                    info: Some(PullInfo {
+                        title: order.title,
+                        state: PullState::Draft,
+                        added: 0,
+                        deleted: 0,
+                    }),
+                })),
+                Finish::PullDetail { url } => {
+                    Reply::Finish(Finished::Halt(Halt::because(Why::Gh, url)))
+                }
+                Finish::PrepareHand { mark, .. } => Reply::Finish(Finished::Hand {
+                    hand: mark,
+                    text: "看这里".to_owned(),
+                }),
+                Finish::SendHand { .. } => Reply::Sent(Sent::Queued),
+                Finish::Revert { at } => {
+                    self.talk(&id).truncate(at);
+                    Reply::Finish(Finished::Question(format!("第 {at} 条")))
+                }
+                Finish::RemoveTree { .. } => {
+                    self.sessions.retain(|s| s.id != id);
+                    self.publish(server);
+                    Reply::Done
+                }
+            }),
             Call::Archived => Ok(Reply::Archive(Archive {
                 sessions: Vec::new(),
                 more: false,

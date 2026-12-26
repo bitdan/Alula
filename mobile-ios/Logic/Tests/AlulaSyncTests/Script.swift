@@ -264,6 +264,34 @@ final class Script {
         case "remove_image": computer.removeImage(session, names[step["image"].text] ?? "")
         case "delete_draft": computer.deleteDraft(session)
         case "send_draft": computer.sendDraft(session, step["text"].text, .queue, forImages: step["for_images"].text)
+        default: try finish(action, step, report)
+        }
+    }
+
+    private func finish(_ action: String, _ step: [String: JSONValue], _ report: @escaping @LogicActor (ActionResult) -> Void) throws {
+        let session = step["session"].text
+        let mark = step["mark"].text
+        let computer = try computer()
+        switch action {
+        case "prepare_pull": computer.preparePull(session, onResult: reportAnswer(step) { .string($0.branch) })
+        case "write_pull": computer.writePull(session, mark: mark, onResult: reportAnswer(step) { .string($0.title) })
+        case "create_pull":
+            let order = PullOrder(
+                mark: mark, title: step["title"].text, body: step["body"].text, base: step["base"].text, isDraft: step["draft"].flag
+            )
+            computer.createPull(session, order, onResult: reportAnswer(step) { .string($0.url) })
+        case "pull_checks":
+            computer.getPullDetail(session, url: step["url"].text, onResult: reportAnswer(step) { detail in
+                list(of: detail.checks.map { "\($0.name): \($0.state.rawValue)" })
+            })
+        case "prepare_hand":
+            guard let what = HandOverKind(rawValue: step["what"].text) else { throw Mismatch("Unknown: \(step)") }
+            computer.prepareHandOver(session, mark: mark, what, onResult: reportAnswer(step) { .string($0.text) })
+        case "send_hand": computer.sendHandOver(session, step["hand"].text, onResult: report)
+        case "revert": computer.revertSession(session, step["entry"].text, onResult: report)
+        case "check_tree": computer.checkTree(session, onResult: reportAnswer(step) { $0.branch.map(JSONValue.string) ?? .null })
+        case "remove_tree":
+            computer.removeTree(session, mark: mark, deletesBranch: step["delete_branch"].flag, onResult: report)
         default: throw Mismatch("Unknown action")
         }
     }
@@ -389,6 +417,7 @@ final class Script {
         case "limits": state.imageLimits.map { .number(Double($0.count)) } ?? .null
         case "archive": .bool(state.canSeeArchive)
         case "sees_files": .bool(state.canSeeFiles)
+        case "can_finish": .bool(state.canFinish)
         case "sees_progress": .bool(state.canSeeProgress)
         case "progress": .object(state.conversations.mapValues { view in view.progress.map { describe($0) } ?? .null })
         case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress)]) } ?? .null
@@ -448,6 +477,7 @@ final class Script {
         case .offline: "offline"
         case .lost: "lost"
         case .refused(let code): code.rawValue
+        case .stopped(let stop): stop.code
         }
     }
 

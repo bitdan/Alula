@@ -4,8 +4,9 @@ use data_encoding::BASE64;
 use winc_config::Json;
 
 use crate::device::decode;
+use crate::finish::{Finish, HandOver, PullOrder};
 use crate::images::Chunk;
-use crate::limits::{ID_LEN, IMAGE_COUNT, PATH_LEN, SECRET_LEN};
+use crate::limits::{ID_LEN, IMAGE_COUNT, PATH_LEN, PULL_BODY, PULL_LINE, SECRET_LEN};
 use crate::manage::Manage;
 use crate::options::Start;
 use crate::write::Object;
@@ -283,6 +284,16 @@ pub(crate) enum Op {
     Pulls {
         session: String,
     },
+    Finish {
+        session: String,
+        what: Finish,
+    },
+    /// 退到哪一串的哪一条之前。
+    Revert {
+        session: String,
+        chain: String,
+        entry: String,
+    },
     /// 图片是传完的编号，还没有取出来。
     Start {
         start: Start,
@@ -378,6 +389,15 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
     let path = || match text("path")? {
         path if path.is_empty() || path.len() > PATH_LEN => Err(bad("wrong path")),
         path => Ok(path),
+    };
+    let finish = |what| {
+        let session = session()?;
+        Ok(Op::Finish { session, what })
+    };
+    // 太长的不截断：开出来的就和用户写的不一样了。
+    let within = |key: &str, most: usize| match text(key)? {
+        long if long.len() > most => Err(bad(&format!("{key} is too long"))),
+        text => Ok(text),
     };
     let words = || match text("text")? {
         text if text.trim().is_empty() => Err(bad("empty text")),
@@ -489,6 +509,43 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "pull.list" => Op::Pulls {
             session: session()?,
         },
+        "pull.ready" => finish(Finish::ReadyPull)?,
+        "pull.write" => finish(Finish::WritePull {
+            mark: text("mark")?,
+        })?,
+        "pull.create" => finish(Finish::CreatePull {
+            mark: text("mark")?,
+            order: PullOrder {
+                title: within("title", PULL_LINE)?,
+                body: within("body", PULL_BODY)?,
+                base: within("base", PULL_LINE)?,
+                draft: switch("draft")?,
+            },
+        })?,
+        "pull.checks" => finish(Finish::PullDetail {
+            url: within("url", PULL_LINE)?,
+        })?,
+        "pull.hand" => finish(Finish::PrepareHand {
+            mark: text("mark")?,
+            what: match text("what")?.as_str() {
+                "checks" => HandOver::Checks,
+                "opinions" => HandOver::Opinions,
+                _ => return Err(bad("unknown what")),
+            },
+        })?,
+        "pull.send" => finish(Finish::SendHand {
+            hand: text("hand")?,
+        })?,
+        "session.revert" => Op::Revert {
+            session: session()?,
+            chain: text("gen")?,
+            entry: text("entry")?,
+        },
+        "tree.check" => finish(Finish::CheckTree)?,
+        "tree.remove" => finish(Finish::RemoveTree {
+            mark: text("mark")?,
+            delete_branch: switch("delete_branch")?,
+        })?,
         "session.start" => Op::Start {
             start: Start {
                 project: text("project")?,

@@ -572,6 +572,7 @@ impl App {
                 Effect::Flash(message) => self.flash(message),
                 Effect::Warn(message) => self.notify(NoticeKind::Warning, message),
                 Effect::PutBack(question) => self.put_back_question(&question),
+                Effect::Rewound => self.conversation_cut(),
                 Effect::Follow => self.agent.view.follow = true,
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),

@@ -70,6 +70,7 @@ struct RequestsTests {
     @Test func writesEveryExample() throws {
         // This one stands for a request that no version knows yet.
         let examples = try Examples.messages().filter { $0.from == "app" && $0.name != "新版本才有的请求" }
+        let requests = requests.merging(FinishExamples.requests) { one, _ in one }
         #expect(examples.map(\.name).sorted() == requests.keys.sorted(), "Examples without a test, or the other way round")
         for example in examples {
             guard let operation = requests[example.name] else { continue }

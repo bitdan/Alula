@@ -109,6 +109,12 @@ impl Server {
         self.port
     }
 
+    /// 各连接一共停下来等过几次。
+    #[cfg(test)]
+    pub(crate) fn waits(&self) -> u64 {
+        self.hub.waits.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// 停止：告诉各设备原因，断开，等全部线程结束。对方不配合时最多等一秒左右。
     pub fn stop(mut self, reason: Reason) {
         self.shut_down(reason);

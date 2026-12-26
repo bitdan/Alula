@@ -15,6 +15,7 @@ use mio::Waker;
 
 use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, write_devices};
 use crate::files::{Changes as ChangedFiles, FileDiff, FileText};
+use crate::finish::{Finish, Finished};
 use crate::images::Images;
 use crate::limits::*;
 use crate::manage::{Archive, Can, Manage};
@@ -163,6 +164,13 @@ pub enum Call {
         /// 会话编号。
         session: String,
     },
+    /// 收尾：开 PR、看检查结果、回退、移除工作树。各样答复什么见 [`Finish`]。
+    Finish {
+        /// 会话编号。
+        session: String,
+        /// 做什么。
+        what: Finish,
+    },
     /// 新建对话并发出第一条消息。答复 [`Reply::Started`]。
     ///
     /// 里面的都没核对过，**权限也是**：结果是全自动时要看设备有没有 [`Access::FullAuto`]。
@@ -238,6 +246,9 @@ impl std::fmt::Debug for Call {
             Call::Output { .. } => "Output",
             Call::StopTask { .. } => "StopTask",
             Call::Pulls { .. } => "Pulls",
+            Call::Finish { what, .. } => {
+                return write!(f, "Finish({what:?}, {:?})", self.session());
+            }
             Call::Start { .. } => "Start",
             Call::Carry { .. } => "Carry",
             Call::Fork { .. } => "Fork",
@@ -278,6 +289,7 @@ impl Call {
             | Call::Output { session, .. }
             | Call::StopTask { session, .. }
             | Call::Pulls { session }
+            | Call::Finish { session, .. }
             | Call::SetModel { session, .. }
             | Call::Carry { session, .. }
             | Call::Fork { session, .. }
@@ -327,6 +339,8 @@ pub enum Reply {
     Output(TaskOutput),
     /// 开过的 PR，最新的在前。
     Pulls(Vec<Pull>),
+    /// 收尾的结果。
+    Finish(Finished),
     /// 已经归档的会话。
     Archive(Archive),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
@@ -351,6 +365,7 @@ impl Reply {
             Reply::File(file) => return file.json(),
             Reply::Output(output) => return output.json(),
             Reply::Pulls(pulls) => return pulls_json(pulls),
+            Reply::Finish(finished) => return finished.json(),
             Reply::Archive(archive) => return archive.json(),
             Reply::Started(session) => out.text("session", session),
         }
@@ -684,6 +699,9 @@ pub(crate) struct Hub {
     too_large_text: String,
     pub(crate) timing: Timing,
     stop: Mutex<Option<Reason>>,
+    /// 各连接一共停下来等过几次。
+    #[cfg(test)]
+    pub(crate) waits: std::sync::atomic::AtomicU64,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -723,6 +741,16 @@ fn with_addresses(out: Object, addresses: &[String]) -> Object {
         text
     });
     out.list("addresses", quoted.collect::<Vec<_>>())
+}
+
+/// 会话现在能不能做这件收尾的事。
+fn can_finish(session: &Session, what: &Finish) -> Result<(), Failure> {
+    match what.needs() {
+        Some(need) if !session.can.contains(&need) => {
+            Err(Failure::new(Code::NotPossible, "not possible now"))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn no_session() -> Failure {
@@ -778,6 +806,8 @@ impl Hub {
             too_large_text: options.too_large_text.clone(),
             timing,
             stop: Mutex::new(None),
+            #[cfg(test)]
+            waits: Default::default(),
         })
     }
 
@@ -1301,6 +1331,7 @@ impl Hub {
                 .flag("archive", true)
                 .flag("files", true)
                 .flag("progress", true)
+                .flag("finish", true)
                 .list("sessions", sessions)
                 .done()
         };
@@ -1415,6 +1446,19 @@ impl Hub {
                     return refuse(&no_session());
                 }
                 (Call::Pulls { session }, Want::Once(conn), Access::Read)
+            }
+            Op::Finish { session, what } if !what.changes() => {
+                let need = what.access();
+                if access < need {
+                    return refuse(&needs(need));
+                }
+                let Some(published) = state.sessions.get(&session) else {
+                    return refuse(&no_session());
+                };
+                if let Err(why) = can_finish(&published.session, &what) {
+                    return refuse(&why);
+                }
+                (Call::Finish { session, what }, Want::Once(conn), need)
             }
             Op::StartOptions => {
                 if access < Access::Operate {
@@ -1586,6 +1630,25 @@ impl Hub {
                 let at = Some(at);
                 (Call::Fork { session, at }, Access::Operate)
             }
+            Op::Finish { session, what } => {
+                let need = what.access();
+                (Call::Finish { session, what }, need)
+            }
+            Op::Revert {
+                session,
+                chain,
+                entry,
+            } => {
+                if access < Access::Operate {
+                    return Err(needs(Access::Operate));
+                }
+                let mirror = state.mirrors.get(&session);
+                let at = (mirror.and_then(|m| m.find(&chain, &entry)))
+                    .and_then(|_| entry_at(&entry))
+                    .ok_or_else(no_entry)?;
+                let what = Finish::Revert { at };
+                (Call::Finish { session, what }, Access::Operate)
+            }
             Op::Mute { session, muted } => {
                 let published = state.sessions.get(&session).ok_or_else(no_session)?;
                 let name = published.mute_key().to_owned();
@@ -1622,6 +1685,7 @@ impl Hub {
                 Call::Manage { what, .. } if !published.session.can.contains(&what.needs()) => {
                     return Err(Failure::new(Code::NotPossible, "not possible now"));
                 }
+                Call::Finish { what, .. } => can_finish(&published.session, what)?,
                 Call::Fork { at, .. }
                     if match at {
                         Some(_) => published.session.fork == Fork::No,

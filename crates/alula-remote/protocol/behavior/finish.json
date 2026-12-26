@@ -1,0 +1,125 @@
+[
+  {"name": "看看能不能开 PR，写标题，开好", "after": "open", "steps": [
+    {"app": "prepare_pull", "session": "claude:1", "result": "ready"},
+    {"request": "pull.ready", "args": {"session": "s1"}, "data": {"mark": "m1", "repo": "bitdan/Alula", "remote": "origin", "branch": "fix/login", "base": "main", "commits": ["a"], "total": 1, "dirty": 1, "title": "a", "body": ""}},
+    {"app": "write_pull", "session": "claude:1", "mark": "m1", "result": "words"},
+    {"request": "pull.write", "args": {"session": "s1", "mark": "m1"}, "data": {"title": "写好的", "body": "…"}},
+    {"app": "create_pull", "session": "claude:1", "mark": "m1", "title": "t", "body": "b", "base": "main", "draft": true, "result": "made"},
+    {"request": "pull.create", "args": {"session": "s1", "mark": "m1", "title": "t", "body": "b", "base": "main", "draft": true}, "data": {"pull": {"number": 95, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/95", "title": "x", "state": "open", "added": 1, "deleted": 0}}},
+    {"expect": {"results": {"ready": "fix/login", "words": "写好的", "made": "https://github.com/bitdan/Alula/pull/95"}}}
+  ]},
+  {"name": "开不了的原因，不认识的也留着", "after": "open", "steps": [
+    {"app": "prepare_pull", "session": "claude:1", "result": "one"},
+    {"request": "pull.ready", "data": {"stop": {"why": "on_default", "name": "main"}}},
+    {"app": "prepare_pull", "session": "claude:1", "result": "two"},
+    {"request": "pull.ready", "data": {"stop": {"why": "future_reason", "detail": "x"}}},
+    {"app": "write_pull", "session": "claude:1", "mark": "m1", "result": "three"},
+    {"request": "pull.write", "data": {"stop": {"why": "write", "detail": "x"}}},
+    {"app": "create_pull", "session": "claude:1", "mark": "m1", "title": "t", "body": "b", "base": "main", "draft": true, "result": "four"},
+    {"request": "pull.create", "data": {"stop": {"why": "create", "detail": "x"}}},
+    {"app": "create_pull", "session": "claude:1", "mark": "m1", "title": "t", "body": "b", "base": "main", "draft": true, "result": "five"},
+    {"request": "pull.create", "data": {"stop": {"why": "exists", "pull": {"number": 95, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/95", "title": "x", "state": "open", "added": 1, "deleted": 0}}}},
+    {"app": "prepare_pull", "session": "claude:1", "result": "six"},
+    {"request": "pull.ready", "error": {"code": "not_possible", "message": ""}},
+    {"expect": {"results": {"one": "on_default", "two": "future_reason", "three": "write", "four": "create", "five": "exists", "six": "not_possible"}}}
+  ]},
+  {"name": "开 PR 时断线，重连后用原来的编号再问，不会开出两个", "after": "open", "steps": [
+    {"app": "create_pull", "session": "claude:1", "mark": "m1", "title": "t", "body": "b", "base": "main", "draft": true, "result": "made"},
+    {"request": "pull.create", "id": "$c"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"request": "pull.create", "args": {"session": "s1", "mark": "m1", "title": "t", "body": "b", "base": "main", "draft": true}, "id": "$c", "data": {"pull": {"number": 95, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/95", "title": "x", "state": "open", "added": 1, "deleted": 0}}},
+    {"no_requests": true},
+    {"expect": {"results": {"made": "https://github.com/bitdan/Alula/pull/95"}}}
+  ]},
+  {"name": "开 PR 时断线太久，说不准开成没有，不自动再开", "after": "open", "steps": [
+    {"app": "create_pull", "session": "claude:1", "mark": "m1", "title": "t", "body": "b", "base": "main", "draft": true, "result": "made"},
+    {"request": "pull.create", "id": "$c"},
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"pass": 30000},
+    {"expect": {"results": {"made": "lost"}}},
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"app": "retry"},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"no_requests": true}
+  ]},
+  {"name": "看检查结果，把失败的交给 Agent", "after": "open", "steps": [
+    {"app": "pull_checks", "session": "claude:1", "url": "https://github.com/bitdan/Alula/pull/95", "result": "checks"},
+    {"request": "pull.checks", "args": {"session": "s1", "url": "https://github.com/bitdan/Alula/pull/95"}, "data": {"mark": "k1", "pull": {"number": 95, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/95", "title": "x", "state": "open", "added": 1, "deleted": 0}, "checks": [{"name": "CI / test", "state": "failed"}, {"name": "CI / lint", "state": "new_state"}], "opinions": [], "more": 0, "again": 30000}},
+    {"app": "prepare_hand", "session": "claude:1", "mark": "k1", "what": "checks", "result": "hand"},
+    {"request": "pull.hand", "args": {"session": "s1", "mark": "k1", "what": "checks"}, "data": {"hand": "h1", "text": "全文"}},
+    {"app": "send_hand", "session": "claude:1", "hand": "h1", "result": "sent"},
+    {"request": "pull.send", "args": {"session": "s1", "hand": "h1"}, "data": {"as": "queued"}},
+    {"app": "send_hand", "session": "claude:1", "hand": "h1", "result": "again"},
+    {"request": "pull.send", "error": {"code": "not_found", "message": ""}},
+    {"app": "pull_checks", "session": "claude:1", "url": "https://github.com/bitdan/Alula/pull/95", "result": "none"},
+    {"request": "pull.checks", "data": {"stop": {"why": "gh_sign_in"}}},
+    {"expect": {"results": {"checks": ["CI / test: failed", "CI / lint: running"], "hand": "全文", "sent": "done", "again": "not_found", "none": "gh_sign_in"}}}
+  ]},
+  {"name": "回退好了，提问放回输入框，写到一半的接在后面", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "写到一半"},
+    {"app": "revert", "session": "claude:1", "entry": "e0", "result": "back"},
+    {"request": "session.revert", "args": {"session": "s1", "gen": "g1", "entry": "e0"}, "id": "$r"},
+    {"event": "entries", "data": {"session": "s1", "gen": "g2", "rev": 2, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 2, "kind": "note", "text": "已回退到这里"}], "append": []}},
+    {"expect": {"drafts": {"claude:1": {"text": "写到一半"}}}},
+    {"answer": "$r", "data": {"question": "问题"}},
+    {"expect": {"results": {"back": "done"}, "drafts": {"claude:1": {"text": "问题\n\n写到一半"}}, "entries": {"claude:1": ["已回退到这里"]}}}
+  ]},
+  {"name": "没退成，输入框和对话都不变", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "写到一半"},
+    {"app": "revert", "session": "claude:1", "entry": "e0", "result": "back"},
+    {"request": "session.revert", "error": {"code": "failed", "message": ""}},
+    {"app": "revert", "session": "claude:1", "entry": "e0", "result": "busy"},
+    {"request": "session.revert", "error": {"code": "not_possible", "message": ""}},
+    {"expect": {"results": {"back": "failed", "busy": "not_possible"}, "drafts": {"claude:1": {"text": "写到一半"}}, "entries": {"claude:1": ["问题"]}}}
+  ]},
+  {"name": "移除工作树，会话不再列出，没发出的一起丢掉", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "写到一半"},
+    {"app": "check_tree", "session": "claude:1", "result": "check"},
+    {"request": "tree.check", "args": {"session": "s1"}, "data": {"mark": "t1", "branch": "fix/login", "changed": 2, "untracked": 0, "unreachable": 0, "merged": false, "background": false, "sessions": 1, "delete": false, "kept": "x", "trash": true}},
+    {"app": "remove_tree", "session": "claude:1", "mark": "t1", "delete_branch": false, "result": "removed"},
+    {"request": "tree.remove", "args": {"session": "s1", "mark": "t1", "delete_branch": false}, "id": "$t"},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"answer": "$t", "data": {}},
+    {"no_requests": true},
+    {"expect": {"results": {"check": "fix/login", "removed": "done"}, "sessions": [], "views": {"claude:1": null}}}
+  ]},
+  {"name": "看过以后变了，工作树和会话都不动", "after": "open", "steps": [
+    {"app": "remove_tree", "session": "claude:1", "mark": "t1", "delete_branch": true, "result": "changed"},
+    {"request": "tree.remove", "args": {"delete_branch": true}, "data": {"stop": {"why": "changed"}}},
+    {"app": "check_tree", "session": "claude:1", "result": "locked"},
+    {"request": "tree.check", "data": {"stop": {"why": "locked"}}},
+    {"expect": {"results": {"changed": "changed", "locked": "locked"}, "sessions": [{"key": "claude:1"}], "views": {"claude:1": "current"}}}
+  ]},
+  {"name": "移走了，只是分支没删掉：会话一样不在了", "after": "open", "steps": [
+    {"app": "draft", "session": "claude:1", "text": "写到一半"},
+    {"app": "remove_tree", "session": "claude:1", "mark": "t1", "delete_branch": true, "result": "left"},
+    {"request": "tree.remove", "id": "$t"},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"answer": "$t", "data": {"stop": {"why": "left_branch", "detail": "x"}}},
+    {"expect": {"results": {"left": "left_branch"}, "sessions": [], "views": {"claude:1": null}}}
+  ]},
+  {"name": "移除时断线，连上以后已经没有了，算移除好了；只是看的不留着", "after": "open", "steps": [
+    {"app": "check_tree", "session": "claude:1", "result": "check"},
+    {"request": "tree.check"},
+    {"app": "remove_tree", "session": "claude:1", "mark": "t1", "delete_branch": false, "result": "removed"},
+    {"request": "tree.remove", "id": "$t"},
+    {"cut": true},
+    {"hello": {"sessions": []}},
+    {"no_requests": true},
+    {"expect": {"results": {"check": "lost", "removed": "done"}, "sessions": []}}
+  ]},
+  {"name": "旧的电脑不能收尾", "after": "online", "steps": [
+    {"expect": {"can_finish": false}}
+  ]},
+  {"name": "新的电脑能收尾", "steps": [
+    {"host": "192.168.1.5:27866", "is": "answering"},
+    {"app": "pair", "addresses": ["192.168.1.5:27866"]},
+    {"request": "pair", "data": {"access": "operate"}},
+    {"hello": {"finish": true}},
+    {"expect": {"can_finish": true}}
+  ]}
+]

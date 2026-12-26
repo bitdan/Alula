@@ -40,6 +40,8 @@ final class SessionActions {
     fileprivate var newName = ""
     fileprivate var archiving: LocalSession?
     fileprivate var doomed: Doomed?
+    fileprivate var openingPull: LocalSession?
+    fileprivate var removingTree: LocalSession?
     fileprivate var notice: Notice?
 
     init(queue: LogicQueue, computer: Computer) {
@@ -57,6 +59,8 @@ final class SessionActions {
             newName = local.session.title
             renaming = local
         case .fork: open { [computer] in computer.forkWhole(key, onResult: $0) }
+        case .openPull: openingPull = local
+        case .removeTree: removingTree = local
         case .archive:
             if local.session.background { archiving = local } else { archive(local, isWarned: false) }
         case .delete:
@@ -118,6 +122,14 @@ final class SessionActions {
         case .archived(let record):
             run(whenFailed: "delete_failed") { [computer] in computer.deleteArchived(record, forever: forever, onResult: $0) }
         }
+    }
+
+    fileprivate func openPull(_ local: LocalSession) -> some View {
+        OpenPullView(queue: queue, computer: computer, sessionKey: local.key)
+    }
+
+    fileprivate func removeTree(_ local: LocalSession) -> some View {
+        RemoveTreeView(queue: queue, computer: computer, local: local, hasUnsent: hasUnsent(local.key)) { [self] in leaving = local.key }
     }
 
     private func hasUnsent(_ key: String) -> Bool {
@@ -188,6 +200,8 @@ struct SessionDialogs: ViewModifier {
             } message: { doomed in
                 Text(explain(doomed))
             }
+            .sheet(item: isInArchive ? .constant(nil) : $actions.openingPull) { actions.openPull($0) }
+            .sheet(item: isInArchive ? .constant(nil) : $actions.removingTree) { actions.removeTree($0) }
             .notice(Binding { isOnTop ? actions.notice : nil } set: { actions.notice = $0 })
     }
 
@@ -212,6 +226,10 @@ func name(of action: SessionAction) -> String {
     }
 }
 
+extension SessionAction {
+    var isDangerous: Bool { self == .delete || self == .removeTree }
+}
+
 private func symbol(of action: SessionAction) -> String {
     switch action {
     case .pin: "star"
@@ -220,9 +238,11 @@ private func symbol(of action: SessionAction) -> String {
     case .markSeen: "envelope.open"
     case .rename: "pencil"
     case .fork: "arrow.triangle.branch"
+    case .openPull: "arrow.triangle.pull"
     case .mute: "bell.slash"
     case .unmute: "bell"
     case .archive: "archivebox"
+    case .removeTree: "folder.badge.minus"
     case .delete: "trash"
     }
 }
@@ -234,7 +254,7 @@ struct SessionMenu: View {
 
     var body: some View {
         ForEach(actions, id: \.self) { action in
-            Button(name(of: action), systemImage: symbol(of: action), role: action == .delete ? .destructive : nil) { onChoose(action) }
+            Button(name(of: action), systemImage: symbol(of: action), role: action.isDangerous ? .destructive : nil) { onChoose(action) }
         }
     }
 }

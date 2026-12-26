@@ -28,6 +28,7 @@ final class ChatTests: XCTestCase {
         checkManaging(session)
         checkFiles(session)
         checkProgress(session)
+        checkFinishing(session)
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
@@ -125,6 +126,35 @@ final class ChatTests: XCTestCase {
         // On a phone the list is one step back.
         if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssert(session.waitForExistence(timeout: 5))
+    }
+
+    /// Everything short of a decision: nothing is opened, taken back or removed.
+    private func checkFinishing(_ session: XCUIElement) {
+        let opening = app.staticTexts["收尾：开 PR，移除工作树"]
+        for _ in 0..<4 where !opening.isHittable { app.swipeUp() }
+        opening.press(forDuration: 1)
+        let open = app.buttons["开 PR"]
+        XCTAssert(open.waitForExistence(timeout: 5))
+        keepPicture("2-finish-menu")
+        open.tap()
+        XCTAssert(app.staticTexts["把分支「fix/login」推到 origin（bitdan/Alula），开一个 PR。"].waitForExistence(timeout: 10))
+        keepPicture("2-open-pull")
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        opening.press(forDuration: 1)
+        let remove = app.buttons["移除工作树"]
+        XCTAssert(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        let keep = app.buttons["移除，保留分支"]
+        XCTAssert(keep.waitForExistence(timeout: 10))
+        keepPicture("2-remove-tree")
+        keep.tap()
+        XCTAssert(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        keepPicture("2-remove-tree-asks")
+        app.alerts.buttons["取消"].tap()
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        for _ in 0..<4 where !session.isHittable { app.swipeDown() }
     }
 
     private func checkAddresses() {

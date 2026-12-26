@@ -7,6 +7,7 @@
 pub mod address;
 mod awake;
 pub(crate) mod files;
+mod finish;
 mod folders;
 mod homes;
 mod images;
@@ -23,6 +24,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use alula_remote::{Access, Device, Failure, PairingLink, Reply, RequestKey, Server};
 
 use winc_i18n::t;
+
+pub use finish::TreeStep;
 
 use address::watch::Watch;
 use address::{LocalAddress, NoAddress};
@@ -182,6 +185,8 @@ pub struct Phone {
     pub addresses: Option<Result<Vec<LocalAddress>, NoAddress>>,
     /// 后台读好、还没答复的文件夹、改动和文件。
     pub(crate) listed: Arc<Mutex<Vec<Listed>>>,
+    /// 准备好、等手机上确认的，见 [`finish`]。
+    pub(crate) finish: finish::Shared,
     /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
     pub(crate) base: (Instant, u64),
     /// 测试用：开着，只听回环地址，存在这个目录里。
@@ -216,11 +221,19 @@ impl Default for Phone {
             watch: None,
             addresses: None,
             listed: Arc::default(),
+            finish: Arc::default(),
             base: (Instant::now(), millis),
             #[cfg(any(test, feature = "test-support"))]
             test: None,
         }
     }
+}
+
+/// 测试用：等 Agent 回退的会话。
+#[cfg(test)]
+pub(crate) fn reverting_for_test(hub: &crate::hub::AgentHub) -> Vec<String> {
+    let desk = finish::lock(&hub.phone.finish);
+    (desk.reverting.iter()).map(|(_, id)| id.clone()).collect()
 }
 
 impl Phone {

@@ -37,7 +37,7 @@ class DecodingTest {
         pinned = true,
     )
 
-    private val asked = Entry("e40", 40, 107, EntryKind.User, "登录为什么会超时？", null, "req-message-send", null, null, null)
+    private val asked = Entry("e40", 40, 107, EntryKind.User, "登录为什么会超时？", null, "req-message-send", null, null, null, canRevert = true)
     private val answered = Entry("e41", 41, 108, EntryKind.Agent, "找到原因了：**重试**没有上限。", null, null, null, null, null)
     private val tested = Entry(
         "e42", 42, 109, EntryKind.Tool, "", null, null,
@@ -95,7 +95,7 @@ class DecodingTest {
         ),
         "工具的输出也能接着送" to entries(114, append = EntryAppend("e45", 113, 114, "", "running 12 tests\n", null, null)),
         "超过上限以后只有大小变" to entries(115, append = EntryAppend("e45", 114, 115, "", "", null, 20480)),
-        "回退之后换了一串" to entries(116, gen = "g4", reset = true, more = true, entry = asked.copy(rev = 116)),
+        "回退之后换了一串" to entries(116, gen = "g4", reset = true, more = true, entry = asked.copy(rev = 116, canRevert = false)),
         "不认识的条目按说明文字显示" to
             entries(117, gen = "g4", entry = Entry("e41", 41, 117, EntryKind.Note, "新版本才有的内容", null, null, null, null, null)),
         "关上了" to done("req-session-close"),
@@ -217,11 +217,7 @@ class DecodingTest {
         "后台任务已经结束" to failed("req-task-stop", ErrorCode.AlreadyHandled),
         "有后台任务在跑" to
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, queue = emptyList(), background = true)), emptyList()),
-    )
-
-    private class Answer<T>(val expected: T, val decode: (JsonElement?) -> T) {
-        fun check(name: String, data: JsonElement?) = assertEquals(name, expected, decode(data))
-    }
+    ) + FinishExamples.messages
 
     /** Answers with content, which only the one who asked can read. */
     private val answers: Map<String, Answer<*>> = mapOf(
@@ -235,10 +231,17 @@ class DecodingTest {
                 addresses = listOf("192.168.1.20:27866", "[fd00::5]:27866"),
                 present = true,
                 images = ImageLimits(6, 2097152),
-                sessions = listOf(session.copy(state = SessionState.Running, project = project)),
+                sessions = listOf(
+                    session.copy(
+                        state = SessionState.Running,
+                        project = project,
+                        abilities = session.abilities + setOf(Ability.OpenPull, Ability.Revert, Ability.RemoveTree),
+                    ),
+                ),
                 canSeeArchive = true,
                 canSeeFiles = true,
                 canSeeProgress = true,
+                canFinish = true,
             ),
             ::decodeHello,
         ),
@@ -353,7 +356,7 @@ class DecodingTest {
             ::decodePulls,
         ),
         "回到列表里了" to Answer("s11", ::decodeStarted),
-    )
+    ) + FinishExamples.answers
 
     @Test
     fun understandsEveryExample() {
@@ -395,6 +398,11 @@ class DecodingTest {
         assertEquals(TaskState.Done, progress.agents.single().state)
         assertEquals(TaskState.Unknown, progress.tasks.single().state)
         assertEquals(null, decodePulls(json("""{"pulls":[{"state":"new"}]}""")).pulls.single().state)
+        assertEquals(Stop(StopReason.Other, "new"), decodeStop(json("""{"stop":{"why":"new"}}""")))
+        assertEquals(Stop(StopReason.Other, ""), decodeStop(json("""{"stop":{}}""")))
+        val detail = decodePullDetail(json("""{"checks":[{"state":"new"}],"opinions":[{"verdict":"new"}]}"""))
+        assertEquals(CheckState.Running, detail.checks.single().state)
+        assertEquals(null, detail.reviews.single().verdict)
         assertEquals(PullSummary(3, null), decodeSession(json("""{"pulls":{"count":3,"state":"new"}}""")).pulls)
         assertEquals(null, decodeSession(json("""{"pulls":{"count":0,"state":"open"}}""")).pulls)
 
@@ -420,6 +428,7 @@ class DecodingTest {
         assertEquals(false, hello.canSeeArchive)
         assertEquals(false, hello.canSeeFiles)
         assertEquals(false, hello.canSeeProgress)
+        assertEquals(false, hello.canFinish)
         assertEquals(null, hello.sessions[0].pulls)
         assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
         val agents = decodeStartOptions(json("""{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}""")).agents
@@ -438,6 +447,7 @@ class DecodingTest {
             ::decodePaired, ::decodeHello, ::decodeEntries, ::decodeEarlier, ::decodeFullEntry, ::decodeHave, ::decodeSentAs,
             ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted, ::decodeArchive,
             ::decodeChanges, ::decodeDiff, ::decodeFile, ::decodeProgress, ::decodePulls,
+            ::decodeStop, ::decodePullReady, ::decodePullWords, ::decodeCreated, ::decodePullDetail, ::decodeHandOver, ::decodeReverted, ::decodeTreeCheck,
         )
         for (data in listOf(null, JsonNull, json("[1]"), json("{}"), json("""{"same":true}"""))) decodeTaskOutput(data)
         decodeMessage(json("""{"t":"event","event":"progress","data":{"plan":[1],"agents":{},"tasks":[null,{"id":2,"exit":"x"}]}}"""))

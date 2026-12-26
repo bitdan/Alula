@@ -2,6 +2,7 @@ import { MessageJoiner, splitMessage } from '../protocol/framing';
 import { keyPairFrom, respond, type KeyPair, type Transport } from '../protocol/noise';
 import { toBase64Url } from '../protocol/bytes';
 import { answerFiles, FILING, type FakeFiles } from './files';
+import { finish, FINISHING, FINISHING_ONCE, finishesOf, type FakeTree } from './finishing';
 import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
 import { answerProgress, describeProgress, describePulls, PROGRESSING, type FakeProgress, type FakePull, type FakeTask } from './progress';
 
@@ -17,6 +18,8 @@ export type FakeEntry = {
   took?: number;
   ended?: number;
   cut?: number;
+  /** The conversation can go back to before this question. */
+  revert?: boolean;
   tokens?: { input: number; output: number };
   tool?: { title: string; result: string; state: string; detail: string; format: string; file?: string; cut?: number };
 };
@@ -57,6 +60,8 @@ export type FakeSession = {
   progress?: FakeProgress;
   /** The latest first. */
   pulls?: FakePull[];
+  /** Its own worktree, when it has one. */
+  tree?: FakeTree;
 };
 
 /** What a `setup` card asks about. */
@@ -112,7 +117,7 @@ const AGENTS = [
   { ...usual, id: 'codex' },
   { id: 'antigravity', missing: true, models: [], modes: [], mode: '' },
 ];
-const CHANGING = ['model.set', 'session.start', 'session.carry', 'session.fork', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute', 'task.stop', ...MANAGING];
+const CHANGING = ['model.set', 'session.start', 'session.carry', 'session.fork', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute', 'task.stop', ...MANAGING, ...FINISHING_ONCE];
 const PAGE = 50;
 
 export const done = (data: object = {}): Outcome => ({ ok: true, data });
@@ -156,6 +161,18 @@ export class FakeComputer {
   canShowFiles = true;
   /** Whether it shows plans, background tasks and pull requests. An older computer does not. */
   canShowProgress = true;
+  /** Whether it can open pull requests, go back and remove worktrees. An older computer can not. */
+  canFinish = true;
+  /** How long finishing takes, in milliseconds. */
+  finishDelay = 0;
+  /** Why the next step of finishing fails: a `why` of the protocol, or `failed`. */
+  failure: string | null = null;
+  /** How often checks were asked for. */
+  rounds = 0;
+  /** What was looked at, by session and request: a later request names it by its mark. */
+  private readonly looked = new Map<string, { mark: string; value: string }>();
+  /** Requests being carried out, and who waits for them. */
+  private readonly waiting = new Map<string, ((outcome: Outcome) => void)[]>();
   readonly devices = new Map<string, Device>();
   readonly connections = new Set<Connection>();
   /** Every state-changing request that was really carried out, for counting. */
@@ -397,13 +414,32 @@ export class FakeComputer {
       answer(earlier as Outcome);
       return;
     }
-    const outcome = this.carryOut(connection, connection.device, request, args);
-    const wasTried = outcome.ok || outcome.error.code === 'failed';
-    if (isChanging && wasTried) {
-      results.set(request.id, outcome);
-      this.executed.push(request);
+    if (this.finishDelay > 0 && FINISHING.includes(request.op) && !this.waiting.has(request.id)) {
+      const { device } = connection;
+      this.waiting.set(request.id, [answer]);
+      setTimeout(() => {
+        const outcome = this.carryOut(connection, device, request, args);
+        this.record(device, request, outcome);
+        this.waiting.get(request.id)?.forEach((reply) => reply(outcome));
+        this.waiting.delete(request.id);
+      }, this.finishDelay);
+      return;
     }
+    const waiting = this.waiting.get(request.id);
+    if (waiting) {
+      waiting.push(answer);
+      return;
+    }
+    const outcome = this.carryOut(connection, connection.device, request, args);
+    this.record(connection.device, request, outcome);
     answer(outcome);
+  }
+
+  private record(device: Device, request: Request, outcome: Outcome): void {
+    const wasTried = outcome.ok || outcome.error.code === 'failed';
+    if (!CHANGING.includes(request.op) || !wasTried) return;
+    device.results.set(request.id, outcome);
+    this.executed.push(request);
   }
 
   private pair(connection: Connection, deviceKey: string, args: Record<string, unknown>): Outcome {
@@ -436,6 +472,7 @@ export class FakeComputer {
       ...(this.canManage && { archive: true }),
       ...(this.canShowFiles && { files: true }),
       ...(this.canShowProgress && { progress: true }),
+      ...(this.canFinish && { finish: true }),
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
@@ -468,6 +505,7 @@ export class FakeComputer {
     if (operating && device.access === 'read') return refuse('forbidden');
     if (!session) return refuse('not_found');
     if (FILING.includes(request.op)) return this.canShowFiles ? answerFiles(session, device.access, request.op, args) : refuse('unknown_op');
+    if (FINISHING.includes(request.op)) return this.canFinish ? finish(this, device.access, session, request.op, args) : refuse('unknown_op');
     if (PROGRESSING.includes(request.op)) return this.canShowProgress ? answerProgress(this, session, request.op, args) : refuse('unknown_op');
     switch (request.op) {
       case 'session.open':
@@ -678,7 +716,7 @@ export class FakeComputer {
     return done({ have });
   }
 
-  private receiveMessage(session: FakeSession, sent: string, text: string, isNow: boolean): Outcome {
+  receiveMessage(session: FakeSession, sent: string | undefined, text: string, isNow: boolean): Outcome {
     const isBusy = ['running', 'asking', 'preparing'].includes(session.state);
     if (isNow && isBusy) {
       if (!session.can.includes('steer')) return refuse('not_possible');
@@ -756,10 +794,26 @@ export class FakeComputer {
   }
 
   private describe(session: FakeSession, connection: Connection): object {
-    const { gen: _gen, rev: _rev, entries: _entries, full: _full, files: _files, progress: _progress, pulls: _pulls, ...shown } = session;
+    const { gen: _gen, rev: _rev, entries: _entries, full: _full, files: _files, progress: _progress, pulls: _pulls, tree: _tree, ...shown } = session;
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
-    const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session)], pinned: session.pinned ?? false, unread: session.unread ?? false };
+    const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session), ...(this.canFinish ? finishesOf(session) : [])], pinned: session.pinned ?? false, unread: session.unread ?? false };
     return { modes: MODES, ...shown, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
+  }
+
+  /** Remembers what a device is about to see, and returns its mark. */
+  keep(session: FakeSession, op: string, value: string): string {
+    const mark = this.nextId('m');
+    this.looked.set(`${session.id} ${op}`, { mark, value });
+    return mark;
+  }
+
+  kept(session: FakeSession, op: string, mark: unknown): string | undefined {
+    const looked = this.looked.get(`${session.id} ${op}`);
+    return looked?.mark === mark ? looked?.value : undefined;
+  }
+
+  forget(session: FakeSession, op: string): void {
+    this.looked.delete(`${session.id} ${op}`);
   }
 
   private broadcast(message: object): void {

@@ -275,6 +275,13 @@ pub enum TaskAction {
     Stop { id: u64 },
     /// 结束会话 `id` 的进程，对话留着（移除工作树之前）。
     Release { id: u64 },
+    /// 里面的会话都结束了，由窗口 `window` 接着移除工作树 `dir`，`branch`、`snapshot` 是要一起删的分支。
+    RemoveTree {
+        window: WindowId,
+        dir: PathBuf,
+        branch: Option<String>,
+        snapshot: Option<winc_editor::git::SnapshotBranch>,
+    },
     /// 在开着工作树 `dir` 的窗口里和分支 `base` 比较，`snapshot` 时 `base` 是基准快照的提交号；
     /// `since` 是什么时候点的。
     Compare {

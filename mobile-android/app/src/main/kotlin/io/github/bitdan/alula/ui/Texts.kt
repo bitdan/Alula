@@ -10,11 +10,15 @@ import io.github.bitdan.alula.connection.ProbeOutcome
 import io.github.bitdan.alula.connection.ProbeResult
 import io.github.bitdan.alula.protocol.CardContent
 import io.github.bitdan.alula.protocol.ChangeKind
+import io.github.bitdan.alula.protocol.CheckState
 import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.Opinion
 import io.github.bitdan.alula.protocol.PairingLinkError
 import io.github.bitdan.alula.protocol.PullState
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.StepState
+import io.github.bitdan.alula.protocol.Stop
+import io.github.bitdan.alula.protocol.StopReason
 import io.github.bitdan.alula.protocol.TaskState
 import io.github.bitdan.alula.protocol.Tokens
 import io.github.bitdan.alula.protocol.Unseen
@@ -77,6 +81,65 @@ fun describe(result: ActionResult): Int? = when (result) {
     ActionResult.Offline -> R.string.error_offline
     ActionResult.Lost -> R.string.error_lost
     is ActionResult.Refused -> describe(result.code)
+    is ActionResult.Stopped -> R.string.stop_other
+}
+
+/** The same in full, with what the computer said about it. */
+fun describe(result: ActionResult, resources: Resources, @StringRes whenMissing: Int = R.string.missing): String = when {
+    result is ActionResult.Stopped -> listOfNotNull(describe(result.stop, resources), result.stop.detail?.ifEmpty { null }).joinToString("\n\n")
+    result == ActionResult.Refused(ErrorCode.NotFound) -> resources.getString(whenMissing)
+    else -> describe(result)?.let(resources::getString).orEmpty()
+}
+
+/** What happened, how far it got, and what to do next. */
+fun describe(stop: Stop, resources: Resources): String {
+    val name = stop.name.orEmpty()
+    return when (stop.why) {
+        StopReason.NoRepo -> resources.getString(R.string.stop_no_repo)
+        StopReason.Detached -> resources.getString(R.string.stop_detached)
+        StopReason.OnDefault -> resources.getString(R.string.stop_on_default, name)
+        StopReason.Nothing -> stop.count?.takeIf { it > 0 }?.let { resources.getString(R.string.stop_nothing_committed, name, it) } ?: resources.getString(R.string.stop_nothing, name)
+        StopReason.Exists -> resources.getString(R.string.stop_exists)
+        StopReason.NoRemote -> resources.getString(R.string.stop_no_remote)
+        StopReason.NotGitHub -> resources.getString(R.string.stop_not_github, name)
+        StopReason.BadBase -> resources.getString(R.string.stop_bad_base, name)
+        StopReason.NoTitle -> resources.getString(R.string.stop_no_title)
+        StopReason.Changed -> resources.getString(R.string.stop_changed)
+        StopReason.Push -> resources.getString(R.string.stop_push)
+        StopReason.Create -> resources.getString(R.string.stop_create)
+        StopReason.Write -> resources.getString(R.string.stop_write)
+        StopReason.Git -> resources.getString(R.string.stop_git)
+        StopReason.GhMissing -> resources.getString(R.string.stop_gh_missing)
+        StopReason.GhSignIn -> resources.getString(R.string.stop_gh_sign_in)
+        StopReason.GhTimeout -> resources.getString(R.string.stop_gh_timeout)
+        StopReason.GhNotFound -> resources.getString(R.string.stop_gh_not_found)
+        StopReason.Gh -> resources.getString(R.string.stop_gh)
+        StopReason.Elsewhere -> resources.getString(R.string.stop_elsewhere)
+        StopReason.Locked -> resources.getString(R.string.stop_locked)
+        StopReason.Main -> resources.getString(R.string.stop_main)
+        StopReason.Open -> resources.getString(R.string.stop_open)
+        StopReason.Busy -> resources.getString(R.string.stop_busy)
+        StopReason.Trash -> resources.getString(R.string.stop_trash)
+        StopReason.LeftRecord -> resources.getString(R.string.stop_left_record)
+        StopReason.LeftBranch -> resources.getString(R.string.stop_left_branch)
+        StopReason.Other -> resources.getString(R.string.stop_other)
+    }
+}
+
+@StringRes
+fun describe(state: CheckState): Int = when (state) {
+    CheckState.Failed -> R.string.check_failed
+    CheckState.Running -> R.string.check_running
+    CheckState.Cancelled -> R.string.check_cancelled
+    CheckState.Passed -> R.string.check_passed
+    CheckState.Skipped -> R.string.check_skipped
+}
+
+@StringRes
+fun describe(opinion: Opinion): Int = when (opinion) {
+    Opinion.Approved -> R.string.opinion_approved
+    Opinion.Changes -> R.string.opinion_changes
+    Opinion.Comment -> R.string.opinion_comment
 }
 
 @StringRes

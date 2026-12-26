@@ -26,7 +26,7 @@ pub mod test_support;
 pub use gh::GhError;
 
 #[cfg(test)]
-mod gh_tests;
+pub(crate) mod gh_tests;
 #[cfg(test)]
 mod tests;
 

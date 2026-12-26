@@ -17,6 +17,7 @@
 mod conn;
 mod device;
 mod files;
+mod finish;
 mod hub;
 mod images;
 mod limits;
@@ -36,6 +37,10 @@ mod write;
 
 pub use device::{Access, Device, Storage};
 pub use files::{ChangedFile, Changes, FileDiff, FileText, Unseen};
+pub use finish::{
+    CheckState, Finish, Finished, Halt, HandOver, Opinion, PullCheck, PullDetail, PullOrder,
+    PullReady, TreeCheck, Verdict, Why,
+};
 pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
 pub use limits::{DEFAULT_PORT, FILE_TEXT};
 pub use manage::{Archive, Archived, Can, Manage};

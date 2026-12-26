@@ -65,15 +65,15 @@ const MADE: (&str, &str) = (
 );
 
 /// 分支仓库：`origin` 是自己的 `me/app`，`upstream` 是上游。推送经过假的 ssh，写进本机的空仓库。
-struct Fork {
+pub(crate) struct Fork {
     _dir: tempfile::TempDir,
-    repo: PathBuf,
+    pub(crate) repo: PathBuf,
     bare: PathBuf,
-    tools: Tools,
+    pub(crate) tools: Tools,
 }
 
 impl Fork {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let repo = repo(dir.path());
         let bare = repo.with_file_name("bare.git");
@@ -116,12 +116,12 @@ impl Fork {
         }
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    pub(crate) fn git(&self, args: &[&str]) -> String {
         git(&self.repo, args)
     }
 
     /// 在新分支 `name` 上提交 `subjects`。
-    fn branch(&self, name: &str, subjects: &[&str]) {
+    pub(crate) fn branch(&self, name: &str, subjects: &[&str]) {
         self.git(&["switch", "-qc", name]);
         for subject in subjects {
             self.git(&["commit", "-q", "--allow-empty", "-m", subject]);
@@ -137,7 +137,7 @@ impl Fork {
     }
 
     /// 推送过的命令，每次一行。
-    fn pushed(&self) -> String {
+    pub(crate) fn pushed(&self) -> String {
         std::fs::read_to_string(self.repo.with_file_name("pushed")).unwrap_or_default()
     }
 

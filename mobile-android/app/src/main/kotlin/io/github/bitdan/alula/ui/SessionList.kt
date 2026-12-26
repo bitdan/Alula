@@ -136,7 +136,14 @@ fun SessionList(
             if (onNewChat != null) SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat), Modifier.size(48.dp), isFilled = true) { onNewChat(NewChatStart()) }
         }
     }
-    pullsOf?.let { ProgressView(selected.computer, it, ProgressPage.Pulls) { pullsOf = null } }
+    pullsOf?.let { key ->
+        val openPull = {
+            pullsOf = null
+            selected.computer.state.value.find(key)?.let { onAction(it, SessionAction.OpenPull) }
+            Unit
+        }
+        ProgressView(selected.computer, key, ProgressPage.Pulls, openPull) { pullsOf = null }
+    }
 }
 
 /** What the rows of all groups have in common. */

@@ -2,12 +2,15 @@
 //!
 //! socket 是非阻塞的，没事做时停在 [`Poll`] 上，等 socket 能读写，或 [`Line`] 叫醒。要送的一次只准备
 //! 一条，写完再看现在差什么，所以慢的连接不占内存，也不影响别的线程。
+//!
+//! 写不动时才等它能写，平时只等它能读：没东西要写的 socket 总是能写的，Windows 上每次读空都会因此马上被
+//! 叫醒，线程就一直空转。
 
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{Shutdown, SocketAddr};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mio::net::TcpStream;
 use mio::{Events, Interest, Poll, Token};
@@ -28,6 +31,9 @@ use crate::write::Object;
 const SOCKET: Token = Token(0);
 /// 叫醒的标记，建 [`Line`] 时用。
 pub(crate) const WAKE: Token = Token(1);
+
+/// 升级的时候最多等这么久就再试一次：只等能读，万一是写不动就靠它。
+const UPGRADE_TICK: Duration = Duration::from_millis(250);
 
 /// 连接结束了：断开、超时或对方不守约定。都不用告诉谁。
 struct Ended;
@@ -81,6 +87,8 @@ struct Conn<'a> {
     alive: Instant,
     /// 上次写的时候对方收得慢，没写完。
     blocked: bool,
+    /// 登记的是等能写，不是等能读。
+    writable: bool,
     /// 最早什么时候能再送事件。
     next_event: Instant,
     /// 正在断开：最晚等到什么时候，有没有发过关闭帧。
@@ -163,8 +171,8 @@ fn connect<'a>(
 ) -> Step<Conn<'a>> {
     let started = Instant::now();
     let _ = stream.set_nodelay(true);
-    let interest = Interest::READABLE | Interest::WRITABLE;
-    (poll.registry().register(&mut stream, SOCKET, interest)).map_err(|_| Ended)?;
+    let readable = Interest::READABLE;
+    (poll.registry().register(&mut stream, SOCKET, readable)).map_err(|_| Ended)?;
     let mut events = Events::with_capacity(8);
     let config = WebSocketConfig::default()
         .max_message_size(Some(NOISE_MESSAGE))
@@ -178,7 +186,9 @@ fn connect<'a>(
                 if hub.stopping().is_some() || started.elapsed() >= hub.timing.handshake {
                     return Err(Ended);
                 }
-                wait(&mut poll, &mut events, started + hub.timing.handshake)?;
+                let until = started + hub.timing.handshake;
+                let until = until.min(Instant::now() + UPGRADE_TICK);
+                wait(&mut poll, &mut events, until)?;
                 attempt = half.handshake();
             }
         }
@@ -204,6 +214,7 @@ fn connect<'a>(
         started,
         alive: started,
         blocked: false,
+        writable: false,
         next_event: started,
         closing: None,
         told: false,
@@ -224,9 +235,28 @@ impl Conn<'_> {
             };
             if next == Next::Wait {
                 let until = self.deadline()?;
+                self.expect()?;
+                #[cfg(test)]
+                self.hub
+                    .waits
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 wait(&mut self.poll, &mut self.events, until)?;
             }
         }
+    }
+
+    /// 写不动时等能写，这时不读新的；平时等能读。
+    fn expect(&mut self) -> Step {
+        if self.writable == self.blocked {
+            return Ok(());
+        }
+        self.writable = self.blocked;
+        let interest = match self.writable {
+            true => Interest::WRITABLE,
+            false => Interest::READABLE,
+        };
+        let stream = self.ws.get_mut();
+        (self.poll.registry().reregister(stream, SOCKET, interest)).map_err(|_| Ended)
     }
 
     /// 最晚什么时候要醒来；已经超时的返回 [`Ended`]。

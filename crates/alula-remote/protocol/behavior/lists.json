@@ -41,9 +41,9 @@
   "menus": [
     {
       "name": "都能做",
-      "session": {"can": ["steer", "fork", "fork_all", "pin", "unread", "rename", "archive", "delete", "new"]},
+      "session": {"can": ["steer", "fork", "fork_all", "pin", "unread", "rename", "archive", "delete", "open_pull", "revert", "remove_tree", "new"]},
       "access": "operate",
-      "actions": ["pin", "mark_unread", "rename", "fork", "mute", "archive", "delete"]
+      "actions": ["pin", "mark_unread", "rename", "fork", "open_pull", "mute", "archive", "remove_tree", "delete"]
     },
     {
       "name": "已经收藏、未读、静音的反过来",
@@ -72,7 +72,7 @@
     },
     {
       "name": "只读的设备只能静音，那只对它自己生效",
-      "session": {"can": ["fork_all", "pin", "unread", "rename", "archive", "delete", "delete_forever"]},
+      "session": {"can": ["fork_all", "pin", "unread", "rename", "archive", "delete", "delete_forever", "open_pull", "remove_tree"]},
       "access": "read",
       "actions": ["mute"]
     }

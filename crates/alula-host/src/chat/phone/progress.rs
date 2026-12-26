@@ -99,17 +99,20 @@ pub(crate) fn pulls_summary(pulls: &[Pull]) -> Option<remote::PullSummary> {
 
 /// 开过的 PR，最新的在前。标题是别处来的：压成一行，去掉控制字符和改变文字方向的字符。
 pub(crate) fn pulls_out(pulls: &[Pull]) -> Vec<remote::Pull> {
-    (pulls.iter().rev())
-        .map(|pull| remote::Pull {
-            number: pull.link.number(),
-            repo: pull.link.repo(),
-            url: pull.link.url(),
-            info: pull.info.as_ref().map(|info| remote::PullInfo {
-                title: line(&info.title),
-                state: state_out(info.state),
-                added: info.added,
-                deleted: info.removed,
-            }),
-        })
-        .collect()
+    pulls.iter().rev().map(pull_out).collect()
+}
+
+/// 一个 PR。
+pub(crate) fn pull_out(pull: &Pull) -> remote::Pull {
+    remote::Pull {
+        number: pull.link.number(),
+        repo: pull.link.repo(),
+        url: pull.link.url(),
+        info: pull.info.as_ref().map(|info| remote::PullInfo {
+            title: line(&info.title),
+            state: state_out(info.state),
+            added: info.added,
+            deleted: info.removed,
+        }),
+    }
 }

@@ -7,11 +7,13 @@ use winc_editor::format::Cancel;
 use winc_editor::git::Git;
 use winc_i18n::t;
 
+use alula_agent::chat::{Backend, Chat};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::app::App;
 use crate::app::agent::chat::lead::Worker;
-use crate::app::agent::hub::tests::opened;
+use crate::app::agent::chat::{EntryKind, Session};
+use crate::app::agent::hub::tests::{fake_claude, opened};
 use crate::app::agent::tasks::{TaskCommand, TaskInfo, TaskState};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::winc::Winc;
@@ -91,6 +93,21 @@ impl Case {
         let row = app.agent_task_row().unwrap();
         app.link.shared.agents.borrow_mut().overview.sessions = vec![row.clone()];
         (app, row)
+    }
+
+    /// 在工作树里运行着的假的 Agent，占着那个目录。
+    fn agent(&self) -> Chat {
+        let program = fake_claude(self._tmp.path());
+        let settings = Default::default();
+        Chat::start(
+            Backend::Claude,
+            &self.dir,
+            &settings,
+            None,
+            Some(&program),
+            || {},
+        )
+        .unwrap()
     }
 
     fn branch_left(&self) -> bool {
@@ -196,6 +213,88 @@ fn an_ordinary_worktree_task_keeps_the_usual_flow() {
     // 没有窗口时沿用原来的流程，直接移除；没合并的分支留着。
     wait(&mut app, "移除", |app| idle(app) && !c.dir.exists());
     assert!(app.overlays.alert.is_none() && c.branch_left());
+}
+
+#[test]
+fn the_agent_goes_on_until_the_removal_is_confirmed() {
+    let c = Case::new();
+    let (mut app, row) = c.open(&c.repo, &c.base);
+    // 停放着的另一段会话也在这个工作树里，有后台任务在跑。
+    let mut other = app.agent.chat.fresh();
+    other.dir.clone_from(&c.dir);
+    other.push_for_test(EntryKind::User, "问");
+    let id = other.id;
+    let agent = |s: &mut Session| s.chat = Some(c.agent());
+    agent(&mut app.agent.chat);
+    agent(&mut other);
+    {
+        let mut hub = app.link.shared.agents.borrow_mut();
+        hub.overview.sessions.push(other.row(None));
+        hub.park(other);
+    }
+    let running = |app: &App| {
+        let hub = app.link.shared.agents.borrow();
+        let parked = hub.parked().find(|s| s.id == id).unwrap().chat.is_some();
+        (app.agent.chat.chat.is_some(), parked, hub.removing.len())
+    };
+    ask(&mut app, &row);
+    assert_eq!(running(&app), (true, true, 0), "还没确认");
+    app.alert_key(&Key::Named(NamedKey::Escape), false);
+    assert!(idle(&app) && c.dir.exists());
+    assert_eq!(running(&app), (true, true, 0), "取消了什么都不变");
+
+    // 确认框弹着的时候又开始回答了：不移除。
+    ask(&mut app, &row);
+    app.agent.chat.apply(alula_agent::chat::Event::TurnStarted);
+    let busy = app.agent_task_row().unwrap();
+    app.link.shared.agents.borrow_mut().overview.sessions[0] = busy;
+    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    assert_eq!(app.notices.text(), Some(t!("agent-task-stop-first")));
+    assert!(c.dir.exists());
+    assert_eq!(running(&app), (true, true, 0));
+
+    // 移到废纸篓没成：会话还在，能接着用。
+    app.agent.chat.apply(alula_agent::chat::Event::TurnDone {
+        status: "completed".into(),
+        error: None,
+    });
+    app.link.shared.agents.borrow_mut().overview.sessions[0] = app.agent_task_row().unwrap();
+    app.trash = |_| Err(std::io::Error::other("in use"));
+    ask(&mut app, &row);
+    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    assert_eq!(running(&app), (false, false, 0));
+    app.trash = |path| std::fs::remove_dir_all(path);
+    ask(&mut app, &row);
+    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    wait(&mut app, "移除", |app| idle(app) && !c.dir.exists());
+    assert_eq!(running(&app).2, 2, "目录没了以后一起去掉");
+}
+
+#[test]
+fn a_session_shown_in_another_window_ends_before_its_worktree_goes() {
+    let c = Case::new();
+    let mut winc = Winc::new(None, None);
+    let (mut app, _) = c.open(&c.repo, &c.base);
+    let mut shown = opened(&c.repo);
+    // 会话在另一个窗口里看着。
+    shown.sync_agent_folder();
+    std::mem::swap(&mut app.agent.chat, &mut shown.agent.chat);
+    shown.agent.chat.push_for_test(EntryKind::User, "问");
+    shown.agent.chat.chat = Some(c.agent());
+    let id = shown.agent.chat.id;
+    let main = winc.add_detached(app);
+    let other = winc.add_detached(shown);
+    winc.settle_for_test();
+    let row = winc.app(main).agent_task_by_id(id).unwrap();
+    assert!(row.window.is_some());
+    ask(winc.app(main), &row);
+    assert!(winc.app(other).agent.chat.chat.is_some());
+    (winc.app(main)).alert_key(&Key::Named(NamedKey::Enter), false);
+    assert!(c.dir.exists(), "先等那个窗口里的结束");
+    winc.settle_for_test();
+    wait(winc.app(main), "移除", |app| idle(app) && !c.dir.exists());
+    winc.settle_for_test();
+    assert_ne!(winc.app(other).agent.chat.id, id, "换成了新的一段");
 }
 
 fn compare_item(app: &App, id: u64) -> (TaskCommand, bool) {

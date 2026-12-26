@@ -3,6 +3,7 @@
 //! [`Service`] 的主循环就是后台服务该写的那样，见 [`super`]。
 
 mod files;
+mod finish;
 mod manage;
 mod progress;
 mod pulls;
@@ -34,6 +35,8 @@ struct Bare {
     ready: bool,
     post: Post,
     told: Vec<Notice>,
+    /// 怎么移到废纸篓；没有时为 `None`。
+    bin: Option<Bin>,
 }
 
 impl Shell for Bare {
@@ -72,6 +75,10 @@ impl Shell for Bare {
     fn home(&self) -> Option<PathBuf> {
         None
     }
+
+    fn trash(&self, _dir: &Path) -> Option<Bin> {
+        self.bin
+    }
 }
 
 /// 没有窗口的服务：一个通道收事件。
@@ -101,6 +108,7 @@ impl Service {
                 ready: true,
                 post: Arc::new(move |event| _ = sender.send(event)),
                 told: Vec::new(),
+                bin: None,
             },
             events,
             dir,

@@ -119,9 +119,11 @@ public enum SessionAction: String, Sendable {
     case markSeen = "mark_seen"
     case rename
     case fork
+    case openPull = "open_pull"
     case mute
     case unmute
     case archive
+    case removeTree = "remove_tree"
     case delete
 }
 
@@ -135,9 +137,11 @@ public func actionsFor(_ session: Session, access: Access, isInView: Bool = fals
     }
     if abilities.contains(.rename) { actions.append(.rename) }
     if abilities.contains(.forkAll) { actions.append(.fork) }
+    if abilities.contains(.openPull) { actions.append(.openPull) }
     // Only for this device, which may always do that.
     actions.append(session.muted ? .unmute : .mute)
     if abilities.contains(.archive) { actions.append(.archive) }
+    if abilities.contains(.removeTree) { actions.append(.removeTree) }
     if abilities.contains(.delete) { actions.append(.delete) }
     return actions
 }

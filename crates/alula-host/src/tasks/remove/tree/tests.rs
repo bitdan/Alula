@@ -40,7 +40,7 @@ impl Case {
     }
 
     fn plan(&self) -> Result<RemovePlan, RemoveError> {
-        let check = self.hub.ask_remove(self.id).map_err(RemoveError::No)?;
+        let check = self.hub.ask_remove(self.id, &[]).map_err(RemoveError::No)?;
         check.run(&Tools::default())
     }
 
@@ -152,7 +152,9 @@ fn a_locked_main_foreign_or_open_worktree_is_refused() {
     let plan = case.plan().unwrap();
     let open = [case.dir.join("sub")];
     let refused = (case.hub).begin_remove(plan, RemoveConsent::default(), &open);
-    assert_eq!(refused.unwrap_err(), RemoveError::No(NoRemove::Main));
+    assert_eq!(refused.unwrap_err(), RemoveError::No(NoRemove::Open));
+    let asked = case.hub.ask_remove(case.id, &open);
+    assert_eq!(asked.unwrap_err(), NoRemove::Open);
 
     let (repo, other) = (case.repo.clone(), case.tmp.path().join("other"));
     case.session().dir = repo;
@@ -241,7 +243,7 @@ fn without_a_trash_it_asks_first_and_a_failing_trash_changes_nothing() {
     assert_eq!(job.run(&tools, None), Err(RemoveError::Forever));
     let full = |_: &Path| Err(io::Error::other("full"));
     let failed = job.run(&tools, Some(&full)).unwrap_err();
-    assert!(matches!(&failed, RemoveError::Failed(why) if why.contains("full")));
+    assert!(matches!(&failed, RemoveError::Trash(why) if why.contains("full")));
     case.untouched();
     let job = case.begin(RemoveConsent {
         forever: true,
@@ -249,4 +251,68 @@ fn without_a_trash_it_asks_first_and_a_failing_trash_changes_nothing() {
     });
     job.unwrap().run(&tools, None).unwrap();
     assert!(!case.dir.exists() && !case.trashed().exists());
+}
+
+#[test]
+fn whatever_changed_after_looking_stops_it() {
+    // 同一个文件又改过：个数没变，也不是用户看过的那一份。
+    let mut case = Case::new();
+    std::fs::write(case.dir.join("a"), "two\n").unwrap();
+    let plan = case.plan().unwrap();
+    let consent = RemoveConsent {
+        seen: Some(plan.check),
+        ..Default::default()
+    };
+    std::fs::write(case.dir.join("a"), "three!\n").unwrap();
+    let tools = Tools::default();
+    let changed = RemoveError::Unconfirmed(plan.check);
+    assert_eq!(plan.unchanged(&tools), Err(changed.clone()));
+    let job = case.hub.begin_remove(plan, consent, &[]).unwrap();
+    assert_eq!(case.remove(&job), Err(changed));
+    case.untouched();
+
+    // 多了一段会话。
+    let mut case = Case::new();
+    let plan = case.plan().unwrap();
+    assert_eq!((plan.around.sessions, plan.around.background), (1, false));
+    let other = session(&case.repo, &case.dir);
+    let id = other.id;
+    case.hub.park(other);
+    let refused = (case.hub).begin_remove(plan, RemoveConsent::default(), &[]);
+    assert!(matches!(refused.unwrap_err(), RemoveError::Unconfirmed(_)));
+    assert!(!case.hub.is_removing(case.id) && !case.hub.is_removing(id));
+}
+
+#[test]
+fn it_says_how_far_it_got() {
+    // 目录移走了，Git 的记录去不掉。
+    let mut case = Case::new();
+    let job = case.begin(RemoveConsent::default()).unwrap();
+    let (repo, to) = (case.repo.clone(), case.trashed());
+    let broken = |dir: &Path| {
+        std::fs::rename(dir, &to)?;
+        std::fs::remove_dir_all(repo.join(".git"))
+    };
+    let failed = job.run(&Tools::default(), Some(&broken)).unwrap_err();
+    assert!(matches!(failed, RemoveError::LeftRecord(_)), "{failed:?}");
+
+    // 工作树移除了，分支删不掉：它在别处签出了。
+    let mut case = Case::new();
+    let job = case.begin(RemoveConsent {
+        delete_branch: true,
+        ..Default::default()
+    });
+    let (repo, to) = (case.repo.clone(), case.trashed());
+    let taken = |dir: &Path| {
+        std::fs::rename(dir, &to)?;
+        let other = repo.with_file_name("other").display().to_string();
+        git(&repo, &["worktree", "add", "-q", "--force", &other, BRANCH]);
+        Ok(())
+    };
+    let failed = job.unwrap().run(&Tools::default(), Some(&taken));
+    assert!(
+        matches!(failed, Err(RemoveError::LeftBranch(_))),
+        "{failed:?}"
+    );
+    assert!(!case.dir.exists() && case.has_branch());
 }

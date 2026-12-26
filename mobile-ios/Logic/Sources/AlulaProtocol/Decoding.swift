@@ -67,7 +67,8 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         sessions: hello["sessions"].list.map(decodeSession),
         canSeeArchive: hello["archive"].flag,
         canSeeFiles: hello["files"].flag,
-        canSeeProgress: hello["progress"].flag
+        canSeeProgress: hello["progress"].flag,
+        canFinish: hello["finish"].flag
     )
 }
 
@@ -231,7 +232,7 @@ public func decodePulls(_ data: JSONValue?) -> PullRequests {
     PullRequests(pulls: data.fields["pulls"].list.map(decodePull), more: data.fields["more"].flag)
 }
 
-private func decodePull(_ value: JSONValue?) -> PullRequest {
+func decodePull(_ value: JSONValue?) -> PullRequest {
     let pull = value.fields
     return PullRequest(
         number: pull["number"].count,
@@ -394,7 +395,8 @@ public func decodeEntry(_ value: JSONValue?) -> Entry {
         tool: kind == .tool ? decodeTool(entry["tool"]) : nil,
         took: entry["took"].numberOrNil,
         tokens: entry["tokens"].fieldsOrNil.map { Tokens(input: $0["input"].count, output: $0["output"].count) },
-        ended: entry["ended"].numberOrNil
+        ended: entry["ended"].numberOrNil,
+        canRevert: entry["revert"].flag
     )
 }
 

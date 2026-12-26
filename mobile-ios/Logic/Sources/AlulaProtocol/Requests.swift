@@ -73,6 +73,22 @@ public enum RemoteOperation: Equatable, Sendable {
     /// Only this background task. The answer goes on.
     case taskStop(session: String, task: String)
     case pullList(session: String)
+    /// Whether a pull request can be opened, and what it would be. Changes nothing.
+    case pullReady(session: String)
+    /// Has an agent write the title and the description.
+    case pullWrite(session: String, mark: String)
+    /// Pushes the branch and opens the pull request, if it is still what `mark` names.
+    case pullCreate(session: String, mark: String, title: String, body: String, base: String, draft: Bool)
+    case pullChecks(session: String, url: String)
+    /// Prepares what would be sent to the agent.
+    case pullHand(session: String, mark: String, what: HandOverKind)
+    /// Sends what was prepared, as it was shown.
+    case pullSend(session: String, hand: String)
+    /// Takes back the question `entry` and all that came after it. Files stay as they are.
+    case sessionRevert(session: String, gen: String, entry: String)
+    /// What would be lost with the worktree. Changes nothing.
+    case treeCheck(session: String)
+    case treeRemove(session: String, mark: String, deletesBranch: Bool)
     /// What is nil is as usual on the computer.
     case sessionStart(
         project: String,
@@ -176,6 +192,31 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("task.stop", ["session": text(session), "task": text(task)])
     case .pullList(let session):
         ("pull.list", ["session": text(session)])
+    case .pullReady(let session):
+        ("pull.ready", ["session": text(session)])
+    case .pullWrite(let session, let mark):
+        ("pull.write", ["session": text(session), "mark": text(mark)])
+    case .pullCreate(let session, let mark, let title, let body, let base, let draft):
+        ("pull.create", [
+            "session": text(session),
+            "mark": text(mark),
+            "title": text(title),
+            "body": text(body),
+            "base": text(base),
+            "draft": .bool(draft),
+        ])
+    case .pullChecks(let session, let url):
+        ("pull.checks", ["session": text(session), "url": text(url)])
+    case .pullHand(let session, let mark, let what):
+        ("pull.hand", ["session": text(session), "mark": text(mark), "what": text(what.rawValue)])
+    case .pullSend(let session, let hand):
+        ("pull.send", ["session": text(session), "hand": text(hand)])
+    case .sessionRevert(let session, let gen, let entry):
+        ("session.revert", ["session": text(session), "gen": text(gen), "entry": text(entry)])
+    case .treeCheck(let session):
+        ("tree.check", ["session": text(session)])
+    case .treeRemove(let session, let mark, let deletesBranch):
+        ("tree.remove", ["session": text(session), "mark": text(mark), "delete_branch": .bool(deletesBranch)])
     case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images):
         ("session.start", [
             "project": text(project),

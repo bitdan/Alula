@@ -113,9 +113,11 @@ public enum class SessionAction(public val id: String) {
     MarkSeen("mark_seen"),
     Rename("rename"),
     Fork("fork"),
+    OpenPull("open_pull"),
     Mute("mute"),
     Unmute("unmute"),
     Archive("archive"),
+    RemoveTree("remove_tree"),
     Delete("delete"),
 }
 
@@ -129,9 +131,11 @@ public fun actionsFor(session: Session, access: Access, isInView: Boolean = fals
     }
     if (can(Ability.Rename)) add(SessionAction.Rename)
     if (can(Ability.ForkAll)) add(SessionAction.Fork)
+    if (can(Ability.OpenPull)) add(SessionAction.OpenPull)
     // Only for this device, which may always do that.
     add(if (session.muted) SessionAction.Unmute else SessionAction.Mute)
     if (can(Ability.Archive)) add(SessionAction.Archive)
+    if (can(Ability.RemoveTree)) add(SessionAction.RemoveTree)
     if (can(Ability.Delete)) add(SessionAction.Delete)
 }
 

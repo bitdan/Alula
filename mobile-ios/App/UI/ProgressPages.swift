@@ -11,6 +11,10 @@ enum ProgressPage: Hashable, Identifiable {
     case tasks
     case task(String)
     case pulls
+    /// One pull request, by its address.
+    case pull(String)
+    /// What would go to the agent, from the checks with this mark.
+    case handOver(String, HandOverKind)
 
     var id: Self { self }
 
@@ -21,6 +25,8 @@ enum ProgressPage: Hashable, Identifiable {
         case .tasks: "background_tasks"
         case .task: "background_task"
         case .pulls: "pull_requests"
+        case .pull: "pull_request"
+        case .handOver(_, let what): what == .checks ? "hand_checks" : "hand_reviews"
         }
     }
 }
@@ -135,6 +141,8 @@ struct ProgressPages: View {
     let computer: Computer
     let sessionKey: String
     let first: ProgressPage
+    /// Leads to a new pull request, and closes this first.
+    let onOpenPull: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -144,15 +152,29 @@ struct ProgressPages: View {
     }
 
     private func view(of page: ProgressPage) -> some View {
-        content(of: page)
+        ProgressPageView(queue: queue, computer: computer, sessionKey: sessionKey, page: page, onOpenPull: onOpenPull) { dismiss() }
+    }
+}
+
+/// One of the pages, with its title.
+struct ProgressPageView: View {
+    let queue: LogicQueue
+    let computer: Computer
+    let sessionKey: String
+    let page: ProgressPage
+    let onOpenPull: (() -> Void)?
+    let onClose: () -> Void
+
+    var body: some View {
+        content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color.appBackground)
             .navigationTitle(text(page.title))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("close", action: onClose) } }
     }
 
-    @ViewBuilder private func content(of page: ProgressPage) -> some View {
+    @ViewBuilder private var content: some View {
         let progress = computer.observed.conversations[sessionKey]?.progress
         switch page {
         case .plan:
@@ -171,7 +193,11 @@ struct ProgressPages: View {
         case .task(let id):
             TaskPage(queue: queue, computer: computer, sessionKey: sessionKey, id: id, task: progress?.tasks.first { $0.id == id })
         case .pulls:
-            PullsPage(queue: queue, computer: computer, sessionKey: sessionKey)
+            PullsPage(queue: queue, computer: computer, sessionKey: sessionKey, onOpenPull: onOpenPull)
+        case .pull(let url):
+            PullPage(queue: queue, computer: computer, sessionKey: sessionKey, url: url)
+        case .handOver(let mark, let what):
+            HandOverPage(queue: queue, computer: computer, sessionKey: sessionKey, mark: mark, what: what)
         }
     }
 }
@@ -400,19 +426,27 @@ private struct PullsPage: View {
     let queue: LogicQueue
     let computer: Computer
     let sessionKey: String
+    let onOpenPull: (() -> Void)?
     @State private var notice: Notice?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         // The computer does not say when one changes, but the summary does.
-        let summary = computer.observed.sessions.first { $0.key == sessionKey }?.session.pulls
+        let session = computer.observed.sessions.first { $0.key == sessionKey }?.session
+        let summary = session?.pulls
+        let canOpen = computer.observed.access != .read && session?.abilities.contains(.openPull) == true
         Asked(queue: queue, computer: computer, reason: summary, renews: true, whenMissing: "missing") { [computer, sessionKey] in
             computer.getPulls(sessionKey, onResult: $0)
         } content: { (known: PullRequests) in
             List {
+                if let onOpenPull, canOpen { Button("open_pull", action: onOpenPull).buttonStyle(SideButtonStyle()).listRowBackground(Color.clear) }
                 if known.pulls.isEmpty { Text("nothing_there").font(.subheadline).foregroundStyle(Color.appMuted).listRowBackground(Color.clear) }
                 ForEach(known.pulls, id: \.url) { pull in
-                    Button { open(pull.url) } label: { PullRow(pull: pull) }.listRowBackground(Color.clear)
+                    if computer.observed.canFinish {
+                        NavigationLink(value: ProgressPage.pull(pull.url)) { PullRow(pull: pull, action: "pull_details") }.listRowBackground(Color.clear)
+                    } else {
+                        Button { open(pull.url) } label: { PullRow(pull: pull, action: "open_in_browser") }.listRowBackground(Color.clear)
+                    }
                 }
                 if known.more { Text("more_progress").font(.footnote).foregroundStyle(Color.appMuted).listRowBackground(Color.clear) }
             }
@@ -435,6 +469,19 @@ private struct PullsPage: View {
 
 private struct PullRow: View {
     let pull: PullRequest
+    let action: LocalizedStringKey
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            PullAbout(pull: pull)
+            Text(action).font(.footnote).foregroundStyle(Color.appAccent)
+        }
+        .contentShape(.rect)
+    }
+}
+
+struct PullAbout: View {
+    let pull: PullRequest
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -447,9 +494,7 @@ private struct PullRow: View {
             .font(.footnote)
             if let title = pull.title, !title.isEmpty { Text(verbatim: title).foregroundStyle(Color.appText) }
             Text(verbatim: "\(pull.repo) #\(pull.number)").font(.footnote).foregroundStyle(Color.appMuted)
-            Text("open_in_browser").font(.footnote).foregroundStyle(Color.appAccent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
     }
 }

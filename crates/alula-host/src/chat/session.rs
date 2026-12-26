@@ -120,6 +120,8 @@ pub struct Session {
     pub no_plan: bool,
     /// 这个会话能回退，见 `rewind`。
     pub can_revert: bool,
+    /// 手机要的回退。
+    pub phone_revert: Option<super::rewind::PhoneRevert>,
     /// 历史读回来以后接着说的一句。
     pub after_history: Option<String>,
     /// Agent 说的现在的思考强度。
@@ -191,6 +193,7 @@ impl Default for Session {
             configured: None,
             no_plan: false,
             can_revert: false,
+            phone_revert: None,
             after_history: None,
             agent_effort: None,
             commands: None,
@@ -226,6 +229,8 @@ pub enum Effect {
     Warn(String),
     /// 回退掉的提问放回输入框。
     PutBack(String),
+    /// 手机上回退了：提问放回那边，这里只是对话少了一截。
+    Rewound,
     /// 对话接上了历史：滚到最底下。
     Follow,
     /// 改动列表变了：「全部丢弃」要重新确认。
@@ -451,10 +456,12 @@ impl Session {
             Event::AnswerId(id) => self.flow.answer = Some(id),
             Event::Reverted(turn) => effects.extend(self.reverted(&turn)),
             Event::RevertFailed(error) => {
-                effects.push(Effect::Warn(t!(
-                    "agent-chat-revert-failed",
-                    error = redact(&error)
-                )));
+                if self.revert_failed() {
+                    effects.push(Effect::Warn(t!(
+                        "agent-chat-revert-failed",
+                        error = redact(&error)
+                    )));
+                }
             }
             Event::SessionTitle(title) => self.titled(title),
             Event::RenameFailed(error) => effects.push(Effect::Warn(t!(
