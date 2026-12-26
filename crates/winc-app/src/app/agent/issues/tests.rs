@@ -49,7 +49,7 @@ fn staged(dark: bool) -> (App, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = blank_app(dark);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     (app, dir)
 }
@@ -190,7 +190,7 @@ fn typing_filters_and_enter_goes_to_github() {
 fn nothing_starts_before_the_button_is_pressed() {
     let (mut app, _dir) = staged(false);
     let before = app.focus;
-    let chat = app.agent.chat.id;
+    let chat = app.agent.chat.get().id;
     let actions = |app: &App| app.link.shared.agents.borrow_mut().take_actions();
     app.open_issue_panel();
     answer(&mut app, What::Read(Ok(issue(1))));
@@ -238,6 +238,6 @@ fn nothing_starts_before_the_button_is_pressed() {
     );
     assert_eq!((order.backend, &order.issue), (Backend::Codex, &issue(1)));
     assert!(app.overlays.issues.is_none());
-    assert_eq!((app.focus, app.agent.chat.id), (before, chat));
+    assert_eq!((app.focus, app.agent.chat.get().id), (before, chat));
     saved::use_file_for_test(None);
 }

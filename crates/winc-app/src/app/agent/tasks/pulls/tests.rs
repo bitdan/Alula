@@ -43,7 +43,7 @@ fn listed(dark: bool) -> (App, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = blank_app(dark);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     let cwd = app.agent_cwd();
     save(&cwd, "none", Vec::new());
     save(&cwd, "one", vec![pull(12, None)]);

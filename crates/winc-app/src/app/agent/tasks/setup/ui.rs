@@ -76,7 +76,7 @@ impl App {
             return false;
         };
         let answer = SetupAnswer {
-            id: self.agent.chat.id,
+            id: self.agent.chat.get().id,
             repo: repo.to_path_buf(),
             config,
             run: true,
@@ -102,7 +102,7 @@ impl App {
 
     /// 回答了要不要运行准备命令：接着发出问题，或者重试。
     pub(in crate::app) fn agent_setup_answered(&mut self, answer: SetupAnswer) {
-        if self.agent.chat.id != answer.id {
+        if self.agent.chat.get().id != answer.id {
             return;
         }
         if answer.run {
@@ -118,7 +118,8 @@ impl App {
     }
 
     fn setup_blocked(&mut self) -> bool {
-        if self.agent.chat.links.blocked && self.agent.chat.setup_state() == Some(SetupState::Stuck)
+        if self.agent.chat.get().links.blocked
+            && self.agent.chat.get().setup_state() == Some(SetupState::Stuck)
         {
             self.flash(t!("agent-lead-wait"));
             return true;
@@ -131,7 +132,7 @@ impl App {
         if self.setup_blocked() {
             return;
         }
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         if chat.setup_state() != Some(SetupState::Stuck) {
             return;
         }
@@ -149,7 +150,7 @@ impl App {
             return;
         };
         let waker = self.agent_waker();
-        let Some(job) = self.agent.chat.retry_setup(setup, waker.clone()) else {
+        let Some(job) = self.agent.chat.get_mut().retry_setup(setup, waker.clone()) else {
             return;
         };
         self.agent.view.follow = true;
@@ -161,7 +162,7 @@ impl App {
         if self.setup_blocked() {
             return;
         }
-        self.agent.chat.skip_setup();
+        self.agent.chat.get_mut().skip_setup();
         self.agent.view.follow = true;
         self.request_redraw();
     }

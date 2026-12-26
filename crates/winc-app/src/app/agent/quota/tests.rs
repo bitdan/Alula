@@ -22,7 +22,7 @@ fn the_status_bar_shows_the_chat_agents_quota() {
     );
     let mut app = crate::app::snapshot::blank_app(false);
     app.config.agent_enabled = Some(true);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-quota-status");
     assert!(latest(Backend::Claude).len() == 2);

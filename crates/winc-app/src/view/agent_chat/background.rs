@@ -84,7 +84,7 @@ pub(super) fn draw(
 ) -> f32 {
     app.prepare_agent_background();
     let mut view = std::mem::take(&mut app.agent.view.background);
-    let tasks = &app.agent.chat.background;
+    let tasks = &app.agent.chat.get().background;
     let (running, finished): (Vec<_>, Vec<_>) =
         (tasks.running().collect(), tasks.finished().collect());
     let w = area.w - 2.0 * PAD;

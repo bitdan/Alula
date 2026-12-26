@@ -17,7 +17,7 @@ pub(crate) struct Panel {
 impl App {
     pub(in crate::app::agent::chat) fn open_context_panel(&mut self) {
         self.agent.view.context = Panel::default();
-        if let Some(chat) = &self.agent.chat.chat {
+        if let Some(chat) = &self.agent.chat.get().chat {
             chat.request_context_usage();
         }
     }
@@ -26,6 +26,7 @@ impl App {
         let Some(group) = self
             .agent
             .chat
+            .get()
             .context
             .as_ref()
             .and_then(|u| u.details.get(index))
@@ -58,7 +59,7 @@ impl App {
 
     /// 「更多」和上下文面板共用。按下时再检查一次，避免绘制之后刚好开始了新一轮。
     pub(in crate::app::agent::chat) fn compact_agent_chat(&mut self) {
-        let chat = &mut self.agent.chat;
+        let chat = self.agent.chat.get_mut();
         if chat.can_compact() && chat.chat.as_ref().is_some_and(|s| s.compact_context()) {
             chat.compaction_requested();
             self.close_agent_menu();

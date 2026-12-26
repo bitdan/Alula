@@ -9,25 +9,25 @@ use crate::app::{App, Focus};
 impl App {
     /// 在取完一批事件后发送排队的下一条，见 [`Session::send_waiting`]。
     pub(in crate::app::agent) fn flush_agent_queue(&mut self) {
-        if self.agent.chat.send_waiting() {
+        if self.agent.chat.get_mut().send_waiting() {
             self.agent.view.follow = true;
         }
     }
 
     pub(in crate::app::agent::chat) fn retry_agent_open(&mut self, new: bool) {
-        if !self.agent.chat.flow.failed {
+        if !self.agent.chat.get().flow.failed {
             return;
         }
         if new {
-            let waiting = std::mem::take(&mut self.agent.chat.flow.waiting);
+            let waiting = std::mem::take(&mut self.agent.chat.get_mut().flow.waiting);
             self.new_agent_chat();
-            self.agent.chat.flow.waiting = waiting;
+            self.agent.chat.get_mut().flow.waiting = waiting;
         }
         self.reopen_agent_chat();
     }
 
     pub(in crate::app::agent::chat) fn act_on_proposal(&mut self, execute: bool) {
-        let Some(revision) = self.agent.chat.proposal_card() else {
+        let Some(revision) = self.agent.chat.get().proposal_card() else {
             return;
         };
         let reply = if execute {

@@ -135,8 +135,8 @@ mod tests {
     fn the_keyboard_picks_a_mode_from_the_menu() {
         use super::super::{ChatHit, MenuKind};
         let mut app = crate::app::snapshot::blank_app(false);
-        app.agent.chat.saved_loaded = true;
-        app.agent.chat.backend = alula_agent::chat::Backend::Claude;
+        app.agent.chat.get_mut().saved_loaded = true;
+        app.agent.chat.get_mut().backend = alula_agent::chat::Backend::Claude;
         app.show_agent_chat_tab();
         crate::app::snapshot::shoot_if_asked(&mut app, "agent-menu-keys");
         app.press_agent_chat(ChatHit::Menu(MenuKind::Mode));
@@ -149,7 +149,7 @@ mod tests {
         let label = menu.items[at].label.clone();
         assert!(app.agent_menu_key(&Key::Named(NamedKey::Enter)));
         assert!(app.agent.view.menu.is_none(), "picking closes the menu");
-        let mode = app.agent.chat.mode();
+        let mode = app.agent.chat.get().mode();
         assert_eq!(
             super::super::mode_label(mode.as_deref()),
             label,

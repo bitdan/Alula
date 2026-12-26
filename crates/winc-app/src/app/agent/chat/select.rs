@@ -210,7 +210,7 @@ impl App {
 
     /// 第 `entry` 段的原文（回答是 Markdown 原文，工具块是它的输出）。
     fn agent_entry_text(&self, entry: usize) -> Option<String> {
-        let entry = self.agent.chat.entries.get(entry)?;
+        let entry = self.agent.chat.get().entries.get(entry)?;
         let text = match entry.kind {
             EntryKind::Tool => entry.tool.as_deref().map(|t| t.detail.clone())?,
             _ => entry.text.clone(),

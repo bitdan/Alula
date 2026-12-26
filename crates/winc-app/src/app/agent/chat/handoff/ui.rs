@@ -11,14 +11,14 @@ use crate::app::{App, UserEvent};
 impl App {
     /// 选了「⋯」菜单的第 `index` 项。
     pub(in crate::app::agent) fn pick_more(&mut self, index: usize) {
-        if let Some(action) = self.agent.chat.more_rows().get(index).copied() {
+        if let Some(action) = self.agent.chat.get().more_rows().get(index).copied() {
             self.run_more(action);
         }
     }
 
     /// 做「⋯」菜单或它的二级菜单里的 `action`。
     pub(in crate::app::agent) fn run_more(&mut self, action: MoreAction) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         match action {
             MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
                 self.fork_task(&chat.row(self.agent_window()))
@@ -59,7 +59,7 @@ impl App {
 
     /// 审查未提交的更改：Codex 有内置的，其余两家没有，发一条写好的提问。
     fn review_agent_changes(&mut self) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         if chat.backend == Backend::Codex {
             if let Some(session) = &chat.chat {
                 session.review();
@@ -72,7 +72,7 @@ impl App {
         // 输入框里的草稿和附件留着。
         let text = t!("agent-chat-review-prompt").to_owned();
         let input = vec![alula_agent::chat::Input::Text(text.clone())];
-        self.agent.chat.flow.question(text, input);
+        self.agent.chat.get_mut().flow.question(text, input);
         self.agent.view.follow = true;
         self.flush_agent_queue();
         self.request_redraw();
@@ -81,14 +81,14 @@ impl App {
     /// 把当前会话换到 `to` 继续：写成 `to` 的新会话，切过去续上它。Antigravity 的来源要启动
     /// 它的程序读回放，放在后台；读好后再核实这段会话还闲着没人动过，才写文件、才切。
     fn carry_agent_chat(&mut self, to: Backend) {
-        let from = self.agent.chat.backend;
+        let from = self.agent.chat.get().backend;
         let proxy = self.link.proxy.clone();
         // 没有后台可用时读不了，也不留下「正在读」。
         if !from.supports(Capability::CarryTarget) && proxy.is_none() {
             return;
         }
         let (cwd, settings) = (self.agent_cwd(), self.agent_settings());
-        let Some(job) = self.agent.chat.begin_carry(to, &cwd, &settings) else {
+        let Some(job) = self.agent.chat.get_mut().begin_carry(to, &cwd, &settings) else {
             return;
         };
         if job.quick() {
@@ -121,7 +121,11 @@ impl App {
     ) {
         let cwd = self.agent_cwd();
         let here = self.sent_from_here(from);
-        let result = self.agent.chat.carry_read(here, &cwd, &pending, read);
+        let result = self
+            .agent
+            .chat
+            .get_mut()
+            .carry_read(here, &cwd, &pending, read);
         // 异步的来源只有 Antigravity。
         self.finish_carry(pending.to, Backend::Antigravity, result);
     }
@@ -149,8 +153,8 @@ impl App {
                 return;
             }
         };
-        let before = self.agent.chat.access();
-        let title = self.agent.chat.title();
+        let before = self.agent.chat.get().access();
+        let title = self.agent.chat.get().title();
         self.switch_agent(to);
         self.enter_carried(from, before, title, &carried);
     }
@@ -164,7 +168,7 @@ impl App {
         carried: &alula_agent::carry::Carried,
     ) {
         let launcher = self.agent_launcher();
-        let chat = &mut self.agent.chat;
+        let chat = self.agent.chat.get_mut();
         let started = chat.enter_carried(from, before, title, carried, &launcher);
         self.forget_agent_page();
         self.tell_agent_not_started(&started);

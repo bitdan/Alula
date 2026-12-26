@@ -9,8 +9,11 @@ fn two_windows(one: &Path, two: &Path) -> (Winc, [crate::winc::WindowKey; 2], [u
     let ids = keys.map(|key| {
         let app = winc.app(key);
         app.sync_agent_folder();
-        app.agent.chat.push_for_test(EntryKind::User, "问过的");
-        app.agent.chat.id
+        app.agent
+            .chat
+            .get_mut()
+            .push_for_test(EntryKind::User, "问过的");
+        app.agent.chat.get().id
     });
     (winc, keys, ids)
 }
@@ -26,15 +29,15 @@ fn a_window_cannot_take_the_session_another_one_is_showing() {
     // 打开同一个目录也拿不走，得到的是新的一段。
     winc.app(b).open_folder_now(one.path());
     winc.app(b).sync_agent_folder();
-    assert_ne!(winc.app(b).agent.chat.id, in_a);
-    assert_eq!(winc.app(a).agent.chat.id, in_a);
-    assert_eq!(winc.app(a).agent.chat.entries.len(), 1);
+    assert_ne!(winc.app(b).agent.chat.get().id, in_a);
+    assert_eq!(winc.app(a).agent.chat.get().id, in_a);
+    assert_eq!(winc.app(a).agent.chat.get().entries.len(), 1);
 
     // 原来看着的停放起来了，哪个窗口都能接。
     assert!(winc.app(a).show_agent_task(in_b));
-    assert_eq!(winc.app(a).agent.chat.id, in_b);
+    assert_eq!(winc.app(a).agent.chat.get().id, in_b);
     assert!(winc.app(b).show_agent_task(in_a));
-    assert_eq!(winc.app(b).agent.chat.id, in_a);
+    assert_eq!(winc.app(b).agent.chat.get().id, in_a);
 }
 
 #[test]

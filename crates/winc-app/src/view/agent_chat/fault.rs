@@ -24,7 +24,7 @@ pub(super) fn draw(
     (area, bottom): (Rect, f32),
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> f32 {
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     let p = &*app.palette;
     let font = Font::ui(app.fonts.ui_small);
     let bold = font.bold();

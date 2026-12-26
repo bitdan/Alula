@@ -11,13 +11,17 @@ const BUTTON: ChatHit = ChatHit::Menu(MenuKind::Context);
 
 fn app_for(backend: Backend) -> App {
     let mut app = blank_app(backend == Backend::Codex);
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.backend = backend;
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().backend = backend;
     app.show_agent_chat_tab();
     app.agent
         .chat
+        .get_mut()
         .push_for_test(EntryKind::User, "检查这次修改");
-    app.agent.chat.apply(Event::Session("demo".into()));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Session("demo".into()));
     app
 }
 
@@ -88,8 +92,8 @@ fn click(app: &mut App, hit: ChatHit) {
 fn usage_needs_data_and_spare_room_without_moving_the_dropdowns() {
     let mut app = app_for(Backend::Codex);
     app.terminal.width = 280.0;
-    app.agent.chat.model = Some("example-long-model-name".into());
-    app.agent.chat.agent_mode = Some("example-permission-profile".into());
+    app.agent.chat.get_mut().model = Some("example-long-model-name".into());
+    app.agent.chat.get_mut().agent_mode = Some("example-permission-profile".into());
     paint(&mut app);
     assert!(app.agent_hit_rect(BUTTON).is_none());
     let controls = |app: &App| {
@@ -97,17 +101,20 @@ fn usage_needs_data_and_spare_room_without_moving_the_dropdowns() {
             .map(|kind| app.agent_hit_rect(ChatHit::Menu(kind)).unwrap())
     };
     let before = controls(&app);
-    app.agent.chat.apply(Event::Context(Box::new(ContextUsage {
-        used: 27000,
-        ..Default::default()
-    })));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(ContextUsage {
+            used: 27000,
+            ..Default::default()
+        })));
     paint(&mut app);
     assert_eq!(controls(&app), before);
     assert!(app.agent_hit_rect(BUTTON).is_none(), "{before:?}");
     app.terminal.width = 550.0;
     paint(&mut app);
     assert!(app.agent_hit_rect(BUTTON).unwrap().right() < controls(&app)[0].x);
-    app.agent.chat.stop();
+    app.agent.chat.get_mut().stop();
     paint(&mut app);
     assert!(app.agent_hit_rect(BUTTON).is_none());
 }
@@ -123,13 +130,16 @@ fn the_row_below_the_input_tightens_before_it_overlaps() {
     ] {
         let mut app = app_for(Backend::Codex);
         app.terminal.width = width;
-        app.agent.chat.model = Some("gpt-example".into());
-        app.agent.chat.agent_mode = Some("full-access".into());
+        app.agent.chat.get_mut().model = Some("gpt-example".into());
+        app.agent.chat.get_mut().agent_mode = Some("full-access".into());
         paint(&mut app);
         let controls =
             |app: &App| kinds.map(|kind| app.agent_hit_rect(ChatHit::Menu(kind)).unwrap());
         let before = controls(&app);
-        app.agent.chat.apply(Event::Context(Box::new(summary())));
+        app.agent
+            .chat
+            .get_mut()
+            .apply(Event::Context(Box::new(summary())));
         shoot_if_asked(&mut app, name);
         let row = controls(&app);
         assert_eq!(row, before, "{name}");
@@ -146,7 +156,10 @@ fn the_row_below_the_input_tightens_before_it_overlaps() {
 #[test]
 fn claude_panel_expands_scrolls_and_blocks_compaction_while_busy() {
     let mut app = app_for(Backend::Claude);
-    app.agent.chat.apply(Event::Context(Box::new(claude())));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(claude())));
     paint(&mut app);
     click(&mut app, BUTTON);
     paint(&mut app);
@@ -164,7 +177,7 @@ fn claude_panel_expands_scrolls_and_blocks_compaction_while_busy() {
         app.agent_hit_rect(ChatHit::MenuBody).unwrap().bottom()
             < app.agent_hit_rect(BUTTON).unwrap().y
     );
-    app.agent.chat.apply(Event::TurnStarted);
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
     // 还没重画时旧按钮也不能生效。
     click(&mut app, ChatHit::Compact);
     paint(&mut app);
@@ -180,7 +193,10 @@ fn claude_panel_expands_scrolls_and_blocks_compaction_while_busy() {
     updated.details[0]
         .items
         .extend((0..60).map(|i| (format!("tool_{i}"), 1)));
-    app.agent.chat.apply(Event::Context(Box::new(updated)));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(updated)));
     paint(&mut app);
     click(&mut app, group);
     paint(&mut app);
@@ -197,7 +213,10 @@ fn claude_panel_expands_scrolls_and_blocks_compaction_while_busy() {
 #[test]
 fn codex_panel_only_has_the_summary_and_compact_action() {
     let mut app = app_for(Backend::Codex);
-    app.agent.chat.apply(Event::Context(Box::new(summary())));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(summary())));
     paint(&mut app);
     click(&mut app, BUTTON);
     shoot_if_asked(&mut app, "agent-context-codex");
@@ -211,21 +230,27 @@ fn codex_panel_only_has_the_summary_and_compact_action() {
 #[test]
 fn an_unused_session_stays_reusable_after_reporting_its_usage() {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
-    let id = app.agent.chat.id;
-    app.agent.chat.apply(Event::Context(Box::new(claude())));
+    let id = app.agent.chat.get().id;
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(claude())));
     app.new_agent_session();
-    assert_eq!(app.agent.chat.id, id);
+    assert_eq!(app.agent.chat.get().id, id);
 }
 
 #[test]
 fn usage_stays_with_parked_sessions_and_is_cleared_on_switch() {
     let mut app = app_for(Backend::Claude);
-    let id = app.agent.chat.id;
-    app.agent.chat.apply(Event::Context(Box::new(claude())));
+    let id = app.agent.chat.get().id;
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(claude())));
     app.new_agent_session();
-    assert!(app.agent.chat.context.is_none());
+    assert!(app.agent.chat.get().context.is_none());
     let parked = {
         let mut hub = app.link.shared.agents.borrow_mut();
         let parked = hub.parked_mut().find(|s| s.id == id).unwrap();
@@ -233,21 +258,33 @@ fn usage_stays_with_parked_sessions_and_is_cleared_on_switch() {
         hub.take_id(id).unwrap()
     };
     app.show_agent_session(parked);
-    assert_eq!(app.agent.chat.context.as_deref(), Some(&summary()));
-    app.agent.chat.apply(Event::Session("next".into()));
-    assert!(app.agent.chat.context.is_none());
-    app.agent.chat.apply(Event::Context(Box::new(claude())));
+    assert_eq!(app.agent.chat.get().context.as_deref(), Some(&summary()));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Session("next".into()));
+    assert!(app.agent.chat.get().context.is_none());
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(claude())));
     app.switch_agent(Backend::Codex);
-    assert!(app.agent.chat.context.is_none());
-    app.agent.chat.apply(Event::Context(Box::new(summary())));
+    assert!(app.agent.chat.get().context.is_none());
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(summary())));
     app.new_agent_chat();
-    assert!(app.agent.chat.context.is_none());
+    assert!(app.agent.chat.get().context.is_none());
 }
 
 #[test]
 fn antigravity_compacts_only_when_the_session_offers_it() {
     let mut app = app_for(Backend::Antigravity);
-    app.agent.chat.apply(Event::Context(Box::new(summary())));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Context(Box::new(summary())));
     paint(&mut app);
     click(&mut app, BUTTON);
     let offered = |app: &App| {
@@ -266,28 +303,30 @@ fn antigravity_compacts_only_when_the_session_offers_it() {
         skill: None,
     };
     let more = super::super::handoff::MoreAction::Compact;
-    assert!(!app.agent.chat.more_actions().contains(&more));
+    assert!(!app.agent.chat.get().more_actions().contains(&more));
     app.agent
         .chat
+        .get_mut()
         .apply(Event::Commands(vec![command("compact")]));
     paint(&mut app);
     assert!(offered(&app));
-    assert!(app.agent.chat.more_actions().contains(&more));
+    assert!(app.agent.chat.get().more_actions().contains(&more));
     shoot_if_asked(&mut app, "acp-compact");
 
-    app.agent.chat.compaction_requested();
+    app.agent.chat.get_mut().compaction_requested();
     paint(&mut app);
-    assert!(app.agent.chat.busy() && !offered(&app), "正在压缩");
-    assert!(!app.agent.chat.more_actions().contains(&more));
-    app.agent.chat.apply(Event::Compaction(true));
-    app.agent.chat.apply(Event::TurnDone {
+    assert!(app.agent.chat.get().busy() && !offered(&app), "正在压缩");
+    assert!(!app.agent.chat.get().more_actions().contains(&more));
+    app.agent.chat.get_mut().apply(Event::Compaction(true));
+    app.agent.chat.get_mut().apply(Event::TurnDone {
         status: "completed".into(),
         error: None,
     });
-    assert!(!app.agent.chat.busy() && app.agent.chat.can_compact());
+    assert!(!app.agent.chat.get().busy() && app.agent.chat.get().can_compact());
     let texts: Vec<_> = app
         .agent
         .chat
+        .get()
         .entries
         .iter()
         .map(|e| e.text.as_str())

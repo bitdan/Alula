@@ -22,9 +22,9 @@ fn approval(id: Json) -> Approval {
 #[test]
 fn resolving_a_request_does_not_retarget_old_buttons_to_the_next_card() {
     let mut app = crate::app::snapshot::blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     chat.approvals.push_back(approval(Json::Number(1.0)));
     chat.approvals.push_back(approval(Json::Number(2.0)));
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-two-approvals");
@@ -37,8 +37,8 @@ fn resolving_a_request_does_not_retarget_old_buttons_to_the_next_card() {
     let allow = ChatHit::Approve(Decision::Allow);
     assert_eq!(at(&app, allow), Some(allow));
     app.agent_chat_event(Event::Resolved(Json::Number(1.0)));
-    assert_eq!(app.agent.chat.approvals.len(), 1);
-    assert_eq!(app.agent.chat.approvals[0].id, Json::Number(2.0));
+    assert_eq!(app.agent.chat.get().approvals.len(), 1);
+    assert_eq!(app.agent.chat.get().approvals[0].id, Json::Number(2.0));
     assert_ne!(at(&app, allow), Some(allow), "drawn for the first request");
     assert_eq!(at(&app, ChatHit::Send), Some(ChatHit::Send));
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-next-approval");

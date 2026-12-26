@@ -18,7 +18,7 @@ pub(super) fn draw(
     (area, top): (Rect, f32),
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> f32 {
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     if !chat.side {
         return top;
     }

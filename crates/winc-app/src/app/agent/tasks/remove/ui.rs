@@ -203,7 +203,7 @@ impl App {
                 dir: root.clone(),
                 since: Instant::now(),
             });
-            if self.agent.chat.id == row.id {
+            if self.agent.chat.get().id == row.id {
                 drop(hub);
                 self.stop_agent_session();
             } else if hub.parked().any(|s| s.id == row.id) {

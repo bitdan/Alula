@@ -275,7 +275,7 @@ impl App {
                 }
             }
             TaskCommand::Stop => {
-                if self.agent.chat.id == id {
+                if self.agent.chat.get().id == id {
                     self.stop_agent();
                 } else {
                     let action = TaskAction::Stop { id };
@@ -332,8 +332,8 @@ impl App {
 
     /// 打开会话 `id` 的重命名对话框。
     pub(in crate::app::agent) fn ask_rename_task(&mut self, id: u64) {
-        let name = if self.agent.chat.id == id {
-            self.agent.chat.name.clone()
+        let name = if self.agent.chat.get().id == id {
+            self.agent.chat.get().name.clone()
         } else {
             self.agent_task_by_id(id).map(|row| row.title)
         };
@@ -348,8 +348,8 @@ impl App {
 
     /// 会话 `id` 改名为 `name`；空的是改回第一个问题。
     pub(in crate::app) fn rename_agent_task(&mut self, id: u64, name: String) {
-        if self.agent.chat.id == id {
-            self.agent.chat.rename(&name);
+        if self.agent.chat.get().id == id {
+            self.agent.chat.get_mut().rename(&name);
             self.request_redraw();
             return;
         }
@@ -398,10 +398,11 @@ impl App {
 
     /// 本窗口的会话的工作树已经移除：换成本目录的一段新会话，原来的不要了。返回是否是它。
     pub(crate) fn drop_agent_task(&mut self, id: u64) -> bool {
-        if self.agent.chat.id != id
+        if self.agent.chat.get().id != id
             || self
                 .agent
                 .chat
+                .get()
                 .links
                 .worker
                 .as_ref()
@@ -409,9 +410,9 @@ impl App {
         {
             return false;
         }
-        let mut next = self.agent.chat.fresh();
+        let mut next = self.agent.chat.get().fresh();
         next.dir = self.agent_cwd();
-        let old = std::mem::replace(&mut self.agent.chat, next);
+        let old = self.agent.chat.replace(next);
         self.agent.view.replace_draft(None);
         discard(old);
         self.request_redraw();
@@ -445,8 +446,9 @@ mod tests {
         winc.app(a)
             .agent
             .chat
+            .get_mut()
             .push_for_test(crate::app::agent::chat::EntryKind::User, "问");
-        let id = winc.app(a).agent.chat.id;
+        let id = winc.app(a).agent.chat.get().id;
         winc.settle_for_test();
         let menu = commands(&winc.app(a).agent_task_menu(id));
         assert_eq!(
@@ -458,7 +460,7 @@ mod tests {
                 (TaskCommand::Delete, true),
             ]
         );
-        winc.app(a).agent.chat.task = Some(TaskInfo {
+        winc.app(a).agent.chat.get_mut().task = Some(TaskInfo {
             repo: dir.path().to_path_buf(),
             branch: "agent/x".into(),
             base: "dev".into(),
@@ -466,6 +468,7 @@ mod tests {
         winc.app(a)
             .agent
             .chat
+            .get_mut()
             .apply(alula_agent::chat::Event::TurnStarted);
         winc.settle_for_test();
         let menu = commands(&winc.app(a).agent_task_menu(id));
@@ -512,8 +515,9 @@ mod tests {
         winc.app(a)
             .agent
             .chat
+            .get_mut()
             .push_for_test(crate::app::agent::chat::EntryKind::User, "第一个问题");
-        let id = winc.app(a).agent.chat.id;
+        let id = winc.app(a).agent.chat.get().id;
         let title = |winc: &mut Winc| {
             winc.settle_for_test();
             winc.app(b).agent_task_by_id(id).unwrap().title
@@ -539,17 +543,19 @@ mod tests {
         let app = winc.app(a);
         app.agent
             .chat
+            .get_mut()
             .push_for_test(crate::app::agent::chat::EntryKind::User, "停放的");
-        app.agent.chat.dir = parked.path().to_path_buf();
-        let parked_id = app.agent.chat.id;
-        let mut next = app.agent.chat.fresh();
+        app.agent.chat.get_mut().dir = parked.path().to_path_buf();
+        let parked_id = app.agent.chat.get().id;
+        let mut next = app.agent.chat.get().fresh();
         next.dir = here.path().to_path_buf();
         app.show_agent_session(next);
         app.agent
             .chat
+            .get_mut()
             .push_for_test(crate::app::agent::chat::EntryKind::User, "这里的");
-        let here_id = app.agent.chat.id;
-        let mut fork = app.agent.chat.fresh();
+        let here_id = app.agent.chat.get().id;
+        let mut fork = app.agent.chat.get().fresh();
         fork.dir = here.path().to_path_buf();
         fork.push_for_test(crate::app::agent::chat::EntryKind::User, "分叉");
         let fork_id = fork.id;
@@ -566,15 +572,15 @@ mod tests {
             }
         }
         winc.settle_for_test();
-        assert_eq!(winc.app(a).agent.chat.id, here_id, "目录还在：不动");
+        assert_eq!(winc.app(a).agent.chat.get().id, here_id, "目录还在：不动");
 
         let (here_path, parked_path) = (here.path().to_path_buf(), parked.path().to_path_buf());
         drop((here, parked));
         assert!(!here_path.exists() && !parked_path.exists());
         winc.settle_for_test();
         let app = winc.app(a);
-        assert_ne!(app.agent.chat.id, here_id, "本窗口换成了新的一段");
-        assert!(app.agent.chat.entries.is_empty());
+        assert_ne!(app.agent.chat.get().id, here_id, "本窗口换成了新的一段");
+        assert!(app.agent.chat.get().entries.is_empty());
         let hub = app.link.shared.agents.borrow();
         assert!(hub.removing.is_empty());
         assert!(!hub.parked().any(|s| s.id == fork_id));

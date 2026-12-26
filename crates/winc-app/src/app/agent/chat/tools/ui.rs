@@ -31,7 +31,7 @@ impl App {
 
     /// 点开或收起第 `index` 段的工具块。
     pub(in crate::app::agent::chat) fn toggle_agent_tool(&mut self, index: usize) {
-        let chat = &mut self.agent.chat;
+        let chat = self.agent.chat.get_mut();
         chat.next_revision += 1;
         let revision = chat.next_revision;
         if let Some(entry) = chat.entries.get_mut(index)
@@ -48,7 +48,7 @@ impl App {
 
     /// 在差异视图里比较第 `index` 段改的文件：本次会话改之前和现在。
     pub(in crate::app::agent::chat) fn open_agent_tool_diff(&mut self, index: usize) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let Some(path) = (chat.entries.get(index))
             .and_then(|e| e.tool.as_ref())
             .and_then(|tool| tool.file.clone())
@@ -60,7 +60,7 @@ impl App {
 
     /// 在差异视图里比较 `path` 在本次会话里改之前和现在的内容。
     pub(in crate::app) fn open_agent_change(&mut self, path: &Path) {
-        let original = (self.agent.chat.changes.iter())
+        let original = (self.agent.chat.get().changes.iter())
             .find(|c| c.path == path)
             .and_then(|c| c.original.clone());
         let name = winc_editor::display_name(path).into_owned();
@@ -99,7 +99,7 @@ impl App {
 impl App {
     /// 保留第 `index` 个改动：从列表里拿掉，文件不动。
     pub(in crate::app::agent::chat) fn keep_agent_change(&mut self, index: usize) {
-        let chat = &mut self.agent.chat;
+        let chat = self.agent.chat.get_mut();
         if index < chat.changes.len() {
             chat.changes.remove(index);
         }
@@ -109,7 +109,7 @@ impl App {
 
     /// 全部保留。
     pub(in crate::app::agent::chat) fn keep_agent_changes(&mut self) {
-        let chat = &mut self.agent.chat;
+        let chat = self.agent.chat.get_mut();
         chat.changes.clear();
         self.agent.view.confirm_discard = false;
         self.request_redraw();
@@ -123,7 +123,12 @@ impl App {
     /// 核对过文件没有再变，才丢弃第 `index` 个改动；`agreed` 是同意丢弃可能由命令改的。
     pub(super) fn discard_checked(&mut self, index: usize, agreed: bool) -> bool {
         let unsaved = unsaved_in(&self.editor);
-        match self.agent.chat.discard_change(index, agreed, unsaved) {
+        match self
+            .agent
+            .chat
+            .get_mut()
+            .discard_change(index, agreed, unsaved)
+        {
             // 已打开的干净文档由文件监视重新读取。
             Ok(()) => {
                 self.request_redraw();
@@ -145,7 +150,7 @@ impl App {
         }
         self.agent.view.confirm_discard = false;
         let unsaved = unsaved_in(&self.editor);
-        for why in self.agent.chat.discard_changes(unsaved) {
+        for why in self.agent.chat.get_mut().discard_changes(unsaved) {
             self.flash(why.text());
         }
         self.tell_skipped_guesses();
@@ -154,7 +159,14 @@ impl App {
 
     /// 在差异视图里看第 `index` 个改动。
     pub(in crate::app::agent::chat) fn open_agent_change_at(&mut self, index: usize) {
-        if let Some(path) = self.agent.chat.changes.get(index).map(|c| c.path.clone()) {
+        if let Some(path) = self
+            .agent
+            .chat
+            .get()
+            .changes
+            .get(index)
+            .map(|c| c.path.clone())
+        {
             self.open_agent_change(&path);
         }
     }

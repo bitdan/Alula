@@ -102,7 +102,7 @@ impl App {
         self.sync_agent_folder();
         self.load_agent_saved();
         self.leave_side_session();
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let ready = chat.chat.is_some() || chat.prep.is_some();
         if !ready && !self.start_agent_chat(None) {
             return;
@@ -142,7 +142,7 @@ impl App {
             ));
             shown.push_str(&format!("\n{}. {} {}", i + 1, quote.label(), comment.note));
         }
-        let flow = &mut self.agent.chat.flow;
+        let flow = &mut self.agent.chat.get_mut().flow;
         flow.enqueue(shown, vec![Input::Text(message)]);
         flow.deliver();
         self.agent.view.follow = true;

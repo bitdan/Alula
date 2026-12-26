@@ -19,29 +19,29 @@ use winc_i18n::t;
 #[test]
 fn toggle_only_on_idle_claude() {
     let mut app = blank_app(false);
-    assert!(!app.agent.chat.links.leads);
-    app.agent.chat.side = true;
+    assert!(!app.agent.chat.get().links.leads);
+    app.agent.chat.get_mut().side = true;
     app.toggle_agent_leads();
-    assert!(!app.agent.chat.links.leads);
-    app.agent.chat.side = false;
-    app.agent.chat.backend = Backend::Codex;
+    assert!(!app.agent.chat.get().links.leads);
+    app.agent.chat.get_mut().side = false;
+    app.agent.chat.get_mut().backend = Backend::Codex;
     app.toggle_agent_leads();
-    assert!(!app.agent.chat.links.leads);
-    app.agent.chat.backend = Backend::Claude;
-    app.agent.chat.queue_for_test("draft");
+    assert!(!app.agent.chat.get().links.leads);
+    app.agent.chat.get_mut().backend = Backend::Claude;
+    app.agent.chat.get_mut().queue_for_test("draft");
     app.toggle_agent_leads();
-    assert!(app.agent.chat.links.leads);
-    app.agent.chat.links.unfinished = true;
+    assert!(app.agent.chat.get().links.leads);
+    app.agent.chat.get_mut().links.unfinished = true;
     app.toggle_agent_leads();
-    assert!(app.agent.chat.links.leads);
-    app.agent.chat.links.unfinished = false;
-    app.agent.chat.flow.begin_turn();
+    assert!(app.agent.chat.get().links.leads);
+    app.agent.chat.get_mut().links.unfinished = false;
+    app.agent.chat.get_mut().flow.begin_turn();
     app.toggle_agent_leads();
-    assert!(app.agent.chat.links.leads);
-    assert!(!app.agent.chat.fresh().links.leads);
-    assert_eq!(app.agent.chat.flow.waiting_for_test(), ["draft"]);
-    app.agent.chat.reset_conversation();
-    assert!(!app.agent.chat.links.leads);
+    assert!(app.agent.chat.get().links.leads);
+    assert!(!app.agent.chat.get().fresh().links.leads);
+    assert_eq!(app.agent.chat.get().flow.waiting_for_test(), ["draft"]);
+    app.agent.chat.get_mut().reset_conversation();
+    assert!(!app.agent.chat.get().links.leads);
 }
 
 #[test]
@@ -70,9 +70,9 @@ fn startup_interruption_and_report_removal_are_durable() {
     assert!(failed.send_next(|_, _, _| false));
     assert_eq!(saved::Saved::load().sessions[0].reports, r.reports);
     let mut app = blank_app(false);
-    app.agent.chat = lead("one");
-    app.agent.chat.restore_links(r);
-    let flow = &mut app.agent.chat.flow;
+    *app.agent.chat.get_mut() = lead("one");
+    app.agent.chat.get_mut().restore_links(r);
+    let flow = &mut app.agent.chat.get_mut().flow;
     assert!(flow.can_resume());
     assert!(flow.take_next().is_none());
     flow.enqueue("question".into(), vec![Input::Text("question".into())]);
@@ -84,7 +84,7 @@ fn startup_interruption_and_report_removal_are_durable() {
     let text = &r.reports[0].1;
     assert_eq!(report::summary(text).unwrap(), r.reports[0].0);
     app.press_agent_chat(super::super::ChatHit::RemoveNext);
-    let flow = &mut app.agent.chat.flow;
+    let flow = &mut app.agent.chat.get_mut().flow;
     assert!(flow.can_resume());
     flow.send_one();
     assert_eq!(flow.take_next().unwrap().shown, "question");
@@ -98,9 +98,9 @@ fn latest_skips_worker_and_saving_choices_keeps_original_mode() {
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = crate::app::agent::hub::tests::opened(dir.path());
     app.sync_agent_folder();
-    app.agent.chat.backend = Backend::Codex;
-    app.agent.chat.session = Some("ordinary".into());
-    saved::remember(&app.agent.chat, None);
+    app.agent.chat.get_mut().backend = Backend::Codex;
+    app.agent.chat.get_mut().session = Some("ordinary".into());
+    saved::remember(app.agent.chat.get(), None);
     let mut h = AgentHub::default();
     let mut s = lead("one");
     s.dir = app.agent_cwd();
@@ -111,7 +111,7 @@ fn latest_skips_worker_and_saving_choices_keeps_original_mode() {
     w.session = Some("thread".into());
     saved::remember(&w, None);
     assert_eq!(app.latest_agent_record().unwrap().session, "ordinary");
-    app.agent.chat = w;
+    *app.agent.chat.get_mut() = w;
     app.save_agent_choices();
     let data = saved::Saved::load();
     assert_eq!(
@@ -132,9 +132,9 @@ fn delegation_frames() {
     let dir = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
-    app.agent.chat.backend = Backend::Claude;
+    app.agent.chat.get_mut().backend = Backend::Claude;
     app.config.agent.codex_path = Some(dir.path().join("missing").display().to_string());
     paint(&mut app);
     let more = ChatHit::Menu(MenuKind::More);
@@ -151,27 +151,30 @@ fn delegation_frames() {
             .disabled
     );
     app.close_agent_menu();
-    app.agent.chat = lead("one");
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.dir = app.agent_cwd();
-    app.agent.chat.push(EntryKind::User, "修复登录超时");
+    *app.agent.chat.get_mut() = lead("one");
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().dir = app.agent_cwd();
+    app.agent
+        .chat
+        .get_mut()
+        .push(EntryKind::User, "修复登录超时");
     paint(&mut app);
     app.press_agent_chat(ChatHit::Lead);
     let item = app.agent.view.menu.as_ref().unwrap().items.first().unwrap();
     assert!(item.checked && !item.disabled);
     app.press_agent_chat(ChatHit::Pick(0));
-    assert!(!app.agent.chat.links.leads);
+    assert!(!app.agent.chat.get().links.leads);
     app.toggle_agent_leads();
-    assert!(app.agent.chat.links.leads);
-    app.agent.chat.links.unfinished = true;
-    let items = app.agent.chat.more_items();
+    assert!(app.agent.chat.get().links.leads);
+    app.agent.chat.get_mut().links.unfinished = true;
+    let items = app.agent.chat.get().more_items();
     assert!(items.first().unwrap().disabled);
     assert_eq!(items.first().unwrap().detail, t!("agent-lead-busy"));
-    app.agent.chat.links.unfinished = false;
+    app.agent.chat.get_mut().links.unfinished = false;
     let mut h = AgentHub::default();
-    call(&mut app.agent.chat, "delegate");
-    run(&mut h, &mut app.agent.chat);
-    let s = &mut app.agent.chat;
+    call(app.agent.chat.get_mut(), "delegate");
+    run(&mut h, app.agent.chat.get_mut());
+    let s = app.agent.chat.get_mut();
     if let ApprovalKind::Delegation { text, .. } = &mut s.approvals[0].what {
         *text = "检查登录请求的超时设置。\n补充测试，验证重试逻辑。\n".repeat(60);
     }
@@ -194,11 +197,12 @@ fn delegation_frames() {
     ));
     assert_eq!(before, app.agent.view.scroll);
     assert!(app.agent.view.delegation.as_ref().unwrap().offset > 0.);
-    app.agent.chat.approvals[0].id = Json::String("next".into());
+    app.agent.chat.get_mut().approvals[0].id = Json::String("next".into());
     paint(&mut app);
     assert_eq!(app.agent.view.delegation.as_ref().unwrap().offset, 0.);
-    let old = app.agent.chat.approvals[0].what.clone();
-    if let ApprovalKind::Delegation { folder, .. } = &mut app.agent.chat.approvals[0].what {
+    let old = app.agent.chat.get().approvals[0].what.clone();
+    if let ApprovalKind::Delegation { folder, .. } = &mut app.agent.chat.get_mut().approvals[0].what
+    {
         *folder = "folder/".repeat(300);
     }
     paint(&mut app);
@@ -207,15 +211,15 @@ fn delegation_frames() {
         app.agent_hit_rect(ChatHit::Approve(Decision::Deny))
             .is_some()
     );
-    app.agent.chat.approvals[0].what = old;
-    app.agent.chat.approvals[0].id = Json::String("call".into());
-    app.agent.chat.approve(Decision::Allow);
-    run(&mut h, &mut app.agent.chat);
+    app.agent.chat.get_mut().approvals[0].what = old;
+    app.agent.chat.get_mut().approvals[0].id = Json::String("call".into());
+    app.agent.chat.get_mut().approve(Decision::Allow);
+    run(&mut h, app.agent.chat.get_mut());
     let mut w = h.parked.pop().unwrap();
     let id = w.id;
     w.apply(Event::Text("检查登录请求".into()));
     let mut overview = Overview {
-        sessions: vec![app.agent.chat.row(None)],
+        sessions: vec![app.agent.chat.get().row(None)],
         ..Default::default()
     };
     {
@@ -224,7 +228,7 @@ fn delegation_frames() {
         hub.set_overview(overview.clone());
     }
     // 指挥本身空闲，侧栏也没打开，只有任务卡片需要计时。
-    assert!(!app.agent.chat.busy());
+    assert!(!app.agent.chat.get().busy());
     assert!(!app.agent_tasks_shown());
     paint(&mut app);
     assert!(app.agent.elapsed_at.is_some());
@@ -269,8 +273,8 @@ fn delegation_frames() {
     let r = app.agent_hit_rect(ChatHit::OpenWorker(1)).unwrap();
     let (x, y) = (r.x + r.w / 2., r.y + r.h / 2.);
     assert!(app.click_agent_chat(x, y));
-    assert_eq!(app.agent.chat.id, id);
-    assert_eq!(lead_badge(&app.agent.chat), Some(ChatHit::BackToLead));
+    assert_eq!(app.agent.chat.get().id, id);
+    assert_eq!(lead_badge(app.agent.chat.get()), Some(ChatHit::BackToLead));
     saved::use_file_for_test(None);
 }
 
@@ -279,11 +283,11 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
     let dir = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = blank_app(false);
-    app.agent.chat = lead("one");
+    *app.agent.chat.get_mut() = lead("one");
     assert!(!app.delegation_dirty());
     app.git.status = Some(winc_editor::git::Status {
         entries: vec![winc_editor::git::Entry {
-            path: app.agent.chat.dir.join("a"),
+            path: app.agent.chat.get().dir.join("a"),
             from: None,
             staged: None,
             unstaged: Some(winc_editor::git::Change::Modified),
@@ -293,8 +297,8 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
     });
     assert!(app.delegation_dirty());
     let mut h = AgentHub::default();
-    start(&mut h, &mut app.agent.chat);
-    app.agent.chat.push(EntryKind::Agent, "review");
+    start(&mut h, app.agent.chat.get_mut());
+    app.agent.chat.get_mut().push(EntryKind::Agent, "review");
     let update = |app: &App, w: &Session, state| {
         let mut row = w.row(None);
         row.state = state;
@@ -325,8 +329,8 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
         update(&app, w, TaskState::Idle).state,
         t!("agent-tasks-done")
     );
-    call(&mut app.agent.chat, "follow_up");
-    run(&mut h, &mut app.agent.chat);
+    call(app.agent.chat.get_mut(), "follow_up");
+    run(&mut h, app.agent.chat.get_mut());
     let w = &mut h.parked[0];
     assert!(update(&app, w, TaskState::Running).counts.contains('1'));
     w.stop();
@@ -339,15 +343,16 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
         .agents
         .borrow_mut()
         .set_overview(Overview::default());
-    app.agent.chat.entries.clear();
+    app.agent.chat.get_mut().entries.clear();
     app.agent
         .chat
+        .get_mut()
         .apply(Event::History(vec![alula_agent::chat::Past::User(
             "重新载入".into(),
         )]));
-    assert!(app.agent.chat.links.positions.is_empty());
+    assert!(app.agent.chat.get().links.positions.is_empty());
     app.refresh_agent_records();
-    assert_eq!(app.work_cards()[0].at, app.agent.chat.entries.len());
+    assert_eq!(app.work_cards()[0].at, app.agent.chat.get().entries.len());
     saved::forget(Backend::Codex, "thread");
     app.refresh_agent_records();
     assert!(app.work_cards().is_empty());
@@ -359,25 +364,26 @@ fn finished_tasks_and_dirty_rework() {
     let dir = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     app.terminal.width = 480.;
     app.relayout();
-    app.agent.chat = lead("one");
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.dir = app.agent_cwd();
+    *app.agent.chat.get_mut() = lead("one");
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().dir = app.agent_cwd();
     app.agent
         .chat
+        .get_mut()
         .push(EntryKind::User, "修复登录超时，再检查重试逻辑。");
     let mut h = AgentHub::default();
-    start(&mut h, &mut app.agent.chat);
+    start(&mut h, app.agent.chat.get_mut());
     finish(&mut h.parked[0]);
     let w = h.parked[0].links.worker.as_mut().unwrap();
     w.title = "修复登录超时".into();
     w.files.push("login.rs".into());
     w.left = 0;
-    call(&mut app.agent.chat, "delegate");
-    run(&mut h, &mut app.agent.chat);
+    call(app.agent.chat.get_mut(), "delegate");
+    run(&mut h, app.agent.chat.get_mut());
     h.parked[1].end_worker("failed");
     h.parked[1].links.worker.as_mut().unwrap().title = "检查重试逻辑".into();
     let rows = h.parked.iter().map(|s| s.row(None)).collect();
@@ -387,12 +393,12 @@ fn finished_tasks_and_dirty_rework() {
     });
     assert!(app.work_cards()[1].counts.is_empty());
     assert!(!app.work_cards()[0].counts.contains('0'));
-    app.agent.chat.flow.drop_waiting();
+    app.agent.chat.get_mut().flow.drop_waiting();
     shoot_if_asked(&mut app, "worker-results");
     assert!(app.agent.elapsed_at.is_none());
     app.git.status = Some(winc_editor::git::Status {
         entries: vec![winc_editor::git::Entry {
-            path: app.agent.chat.dir.join("login.rs"),
+            path: app.agent.chat.get().dir.join("login.rs"),
             from: None,
             staged: None,
             unstaged: Some(winc_editor::git::Change::Modified),
@@ -400,9 +406,9 @@ fn finished_tasks_and_dirty_rework() {
         }],
         ..Default::default()
     });
-    call(&mut app.agent.chat, "follow_up");
-    run(&mut h, &mut app.agent.chat);
-    if let ApprovalKind::Delegation { text, .. } = &mut app.agent.chat.approvals[0].what {
+    call(app.agent.chat.get_mut(), "follow_up");
+    run(&mut h, app.agent.chat.get_mut());
+    if let ApprovalKind::Delegation { text, .. } = &mut app.agent.chat.get_mut().approvals[0].what {
         *text = "请补上超时后的重试测试。\n保留现有的登录流程。".into();
     }
     shoot_if_asked(&mut app, "delegation-rework");
@@ -559,13 +565,13 @@ fn dirty_tree_setup_consent_retry_and_saved_follow_up() {
     });
     assert!(!w.links.blocked && !w.flow.waiting.is_empty());
     w.links.reports = reports;
-    app.agent.chat = w;
+    *app.agent.chat.get_mut() = w;
     app.retry_agent_setup();
-    assert!(app.agent.chat.worker_running());
-    app.agent.chat.poll_prep();
-    assert_eq!(app.agent.chat.links.reports.len(), 2);
+    assert!(app.agent.chat.get().worker_running());
+    app.agent.chat.get_mut().poll_prep();
+    assert_eq!(app.agent.chat.get().links.reports.len(), 2);
     app.skip_agent_setup();
-    let w = &mut app.agent.chat;
+    let w = app.agent.chat.get_mut();
     assert_eq!(w.links.reports.len(), 3);
     assert!(!w.worker_running());
     let restored = s.saved_worker("first", 1).unwrap();
@@ -1356,10 +1362,10 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     assert!(checks.notices[0].1.contains(t!("agent-task-open")));
     assert_eq!(std::fs::read(s.dir.join("file")).unwrap(), b"manual");
     assert!(menu_has(&worker_menu(&app, &w), TaskCommand::Cleanup, true));
-    app.agent.chat = s;
+    *app.agent.chat.get_mut() = s;
     assert_eq!(app.work_cards()[0].state, t!("agent-task-left"));
     assert_eq!(app.work_cards()[0].progress, Progress::Done);
-    let restored = app.agent.chat.saved_worker("first", 1).unwrap();
+    let restored = app.agent.chat.get().saved_worker("first", 1).unwrap();
     let worker = restored.links.worker.unwrap();
     assert!(worker.interrupted);
     assert_eq!(worker.state, Progress::Done);
@@ -1388,8 +1394,8 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     );
     app.run_agent_session_menu(remove, target);
     assert!(app.link.shared.agents.borrow().removed_links.is_empty());
-    saved::forget_dir(&app.agent.chat.dir);
-    let mut w = app.agent.chat.saved_worker("first", 1).unwrap();
+    saved::forget_dir(&app.agent.chat.get().dir);
+    let mut w = app.agent.chat.get().saved_worker("first", 1).unwrap();
     let root = w
         .links
         .worker
@@ -1435,7 +1441,7 @@ fn saved_menu_integrates_without_lead_and_retries_cleanup() {
     ));
     app.run_agent_task_menu(MenuCommand::AgentTask(TaskCommand::Delete), id);
     app.press_alert_for_test(t!("agent-session-menu-remove"));
-    assert!(app.agent.chat.saved_worker("first", 1).is_err());
+    assert!(app.agent.chat.get().saved_worker("first", 1).is_err());
     saved::use_file_for_test(None);
 }
 
@@ -1593,7 +1599,7 @@ fn user_conflict_and_card_states() {
     std::fs::write(s.dir.join("file"), "theirs").unwrap();
     let mut w = h.parked.pop().unwrap();
     let id = w.id;
-    app.agent.chat = s;
+    *app.agent.chat.get_mut() = s;
     let card = |app: &App, w: &Session| {
         worker_menu(app, w);
         app.work_cards().remove(0)
@@ -1640,17 +1646,17 @@ fn user_conflict_and_card_states() {
         true
     ));
     assert_eq!(
-        std::fs::read(app.agent.chat.dir.join("file")).unwrap(),
+        std::fs::read(app.agent.chat.get().dir.join("file")).unwrap(),
         b"theirs"
     );
     let mut frame = blank_app(false);
-    frame.agent.chat.saved_loaded = true;
+    frame.agent.chat.get_mut().saved_loaded = true;
     frame.show_agent_chat_tab();
     frame.terminal.width = 480.;
     frame.relayout();
-    std::mem::swap(&mut frame.agent.chat, &mut app.agent.chat);
-    frame.agent.chat.saved_loaded = true;
-    frame.agent.chat.push(EntryKind::Agent, "Review");
+    std::mem::swap(frame.agent.chat.get_mut(), app.agent.chat.get_mut());
+    frame.agent.chat.get_mut().saved_loaded = true;
+    frame.agent.chat.get_mut().push(EntryKind::Agent, "Review");
     worker_menu(&frame, &w);
     shoot_if_asked(&mut frame, "worker-conflict");
     for (status, state) in [
@@ -1685,7 +1691,7 @@ fn user_conflict_and_card_states() {
     w.queue_for_test("resolve");
     assert!(w.send_next(|_, _, _| true));
     finish(&mut w);
-    let mut w = frame.agent.chat.saved_worker("first", 1).unwrap();
+    let mut w = frame.agent.chat.get().saved_worker("first", 1).unwrap();
     assert_eq!(card(&frame, &w).state, t!("agent-task-to-integrate"));
     let id = w.id;
     let mut checks = Windows::default();
@@ -1697,12 +1703,12 @@ fn user_conflict_and_card_states() {
     assert!(!w.integrating());
     assert!(checks.notices[0].1.contains("file"));
     std::fs::write(dir.join("file"), "resolved").unwrap();
-    std::fs::write(frame.agent.chat.dir.join("file"), "new conflict").unwrap();
+    std::fs::write(frame.agent.chat.get().dir.join("file"), "new conflict").unwrap();
     h.parked.push(w);
-    call(&mut frame.agent.chat, "integrate");
-    steps(&mut app, &mut h, &mut frame.agent.chat, 3);
+    call(frame.agent.chat.get_mut(), "integrate");
+    steps(&mut app, &mut h, frame.agent.chat.get_mut(), 3);
     assert!(
-        result(&mut frame.agent.chat)
+        result(frame.agent.chat.get_mut())
             .unwrap()
             .contains("Conflict markers")
     );
@@ -2240,7 +2246,7 @@ fn markerless_menu_asks_and_windows_requires_consent() {
     for open in [false, true] {
         // 停放的任务和本窗口正开着的任务都要询问。
         if open {
-            app.agent.chat = app.link.shared.agents.borrow_mut().take_id(id).unwrap();
+            *app.agent.chat.get_mut() = app.link.shared.agents.borrow_mut().take_id(id).unwrap();
         }
         app.run_agent_task_menu(menu, id);
         assert_eq!(queued(&app), 0);

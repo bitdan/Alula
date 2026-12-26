@@ -28,7 +28,7 @@ fn plan() -> [Event; 2] {
 fn a_plan_offers_two_ways_to_start_and_keeps_waiting_while_revising() {
     for dark in [false, true] {
         let mut app = blank_app(dark);
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         for event in plan() {
             app.agent_chat_event(event);
@@ -41,7 +41,7 @@ fn a_plan_offers_two_ways_to_start_and_keeps_waiting_while_revising() {
         }
         assert!(!has(ChatHit::ExecutePlan), "那是 Codex 的");
         app.click_agent_approval(Decision::Deny);
-        assert!(app.agent.chat.plan_waiting(), "写好意见才拒绝");
+        assert!(app.agent.chat.get().plan_waiting(), "写好意见才拒绝");
         assert_eq!(app.focus, Focus::Agent(AgentFocus::Input));
     }
 }
@@ -49,15 +49,15 @@ fn a_plan_offers_two_ways_to_start_and_keeps_waiting_while_revising() {
 #[test]
 fn a_plan_taken_back_leaves_no_card_and_the_text_stays_unsent() {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     for event in plan() {
         app.agent_chat_event(event);
     }
     // 没有进程（已经退出）：意见没有发出去，不能当成发过的。
     assert!(!app.revise_agent_plan("写短一点"));
-    assert!(!app.agent.chat.plan_waiting());
+    assert!(!app.agent.chat.get().plan_waiting());
     let said = |app: &App| {
-        (app.agent.chat.entries.iter())
+        (app.agent.chat.get().entries.iter())
             .filter(|e| e.kind == EntryKind::User)
             .count()
     };

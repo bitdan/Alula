@@ -22,7 +22,7 @@ fn summing(dir: &std::path::Path, from: Backend, to: Backend) -> (Winc, WindowKe
     let app = winc.app(key);
     app.sync_agent_folder();
     app.load_agent_saved();
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     chat.backend = from;
     chat.session = Some("source".into());
     chat.dir = dir.to_path_buf();
@@ -59,14 +59,14 @@ fn a_summary_opens_a_new_session_and_parks_the_original_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let (mut winc, key, pending) = summing(dir.path(), Backend::Claude, Backend::Codex);
     let app = winc.app(key);
-    let source = app.agent.chat.id;
+    let source = app.agent.chat.get().id;
     app.agent.view.input.set_text("没发出去的草稿");
-    let settings = &mut app.agent.chat.settings;
+    let settings = &mut app.agent.chat.get_mut().settings;
     settings.entry(Backend::Claude).or_default().mode = Some("default".into());
     settings.entry(Backend::Codex).or_default().mode = Some("full-access".into());
     app.agent_carry_summary(Some(key), pending, written(Backend::Claude));
 
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     assert_ne!(chat.id, source);
     assert_eq!(chat.backend, Backend::Codex);
     assert_eq!(chat.title().as_deref(), Some("修复登录超时"));
@@ -89,9 +89,9 @@ fn a_summary_opens_a_new_session_and_parks_the_original_unchanged() {
 
     // 换回原会话：对话、草稿都在。
     assert!(app.show_agent_task(source));
-    assert_eq!(app.agent.chat.entries.len(), 2);
+    assert_eq!(app.agent.chat.get().entries.len(), 2);
     assert_eq!(app.agent.view.input.text(), "没发出去的草稿");
-    untouched(&app.agent.chat);
+    untouched(app.agent.chat.get());
     saved::use_file_for_test(None);
 }
 
@@ -116,8 +116,8 @@ fn failing_cancelling_or_leaving_keeps_the_original_and_says_why() {
         let dir = tempfile::tempdir().unwrap();
         let (mut winc, key, pending) = summing(dir.path(), Backend::Claude, Backend::Codex);
         let app = winc.app(key);
-        let id = app.agent.chat.id;
-        let watch = Arc::downgrade(app.agent.chat.summing.as_ref().unwrap());
+        let id = app.agent.chat.get().id;
+        let watch = Arc::downgrade(app.agent.chat.get().summing.as_ref().unwrap());
         let cancelled = |reason: &str| t!("agent-chat-summary-cancelled", reason = reason);
         let failed = |error: &str| {
             t!(
@@ -139,7 +139,7 @@ fn failing_cancelling_or_leaving_keeps_the_original_and_says_why() {
                 )
             }
             "left" => {
-                let next = app.agent.chat.fresh();
+                let next = app.agent.chat.get().fresh();
                 app.show_agent_session(next);
                 // 赶在停下以前写好的也不用。
                 (
@@ -148,23 +148,23 @@ fn failing_cancelling_or_leaving_keeps_the_original_and_says_why() {
                 )
             }
             "asked" => {
-                app.agent.chat.flow.begin_turn();
-                app.agent.chat.flow.stop();
+                app.agent.chat.get_mut().flow.begin_turn();
+                app.agent.chat.get_mut().flow.stop();
                 (
                     written(Backend::Claude),
                     failed(t!("agent-chat-carry-stale-asked")),
                 )
             }
             "folder" => {
-                app.agent.chat.dir = dir.path().join("elsewhere");
+                app.agent.chat.get_mut().dir = dir.path().join("elsewhere");
                 (
                     written(Backend::Claude),
                     failed(t!("agent-chat-carry-stale-folder")),
                 )
             }
             _ => {
-                app.agent.chat.reset_conversation();
-                app.agent.chat.session = Some("source".into());
+                app.agent.chat.get_mut().reset_conversation();
+                app.agent.chat.get_mut().session = Some("source".into());
                 (
                     written(Backend::Claude),
                     cancelled(t!("agent-chat-carry-stale-session")),
@@ -176,10 +176,10 @@ fn failing_cancelling_or_leaving_keeps_the_original_and_says_why() {
         }
         app.agent_carry_summary(Some(key), pending, result);
         if case == "left" {
-            assert!(app.agent.chat.entries.is_empty());
+            assert!(app.agent.chat.get().entries.is_empty());
             assert!(app.show_agent_task(id));
         }
-        let chat = &app.agent.chat;
+        let chat = app.agent.chat.get();
         assert_eq!((chat.id, chat.backend), (id, Backend::Claude), "{case}");
         assert_eq!(texts(chat)[2..], [reason], "{case}");
         untouched(chat);
@@ -192,7 +192,7 @@ fn failing_cancelling_or_leaving_keeps_the_original_and_says_why() {
 fn asking_again_stops_the_summary() {
     let dir = tempfile::tempdir().unwrap();
     let (mut winc, key, _) = summing(dir.path(), Backend::Claude, Backend::Codex);
-    let chat = &mut winc.app(key).agent.chat;
+    let chat = winc.app(key).agent.chat.get_mut();
     let input = vec![Input::Text("先别换，再看一眼".into())];
     chat.flow.question("先别换，再看一眼".into(), input);
     assert!(chat.send_next(|_, _, _| true));
@@ -227,30 +227,36 @@ fn the_menu_and_the_panel_show_every_step() {
         assert!(hit(app, ChatHit::CancelSummary));
 
         // 菜单：两种换法挨着。
-        app.agent.chat.carrying = None;
-        app.agent.chat.summing = None;
+        app.agent.chat.get_mut().carrying = None;
+        app.agent.chat.get_mut().summing = None;
         shoot_if_asked(app, &name("idle"));
         app.press_agent_chat(ChatHit::Menu(MenuKind::More));
-        let row = (app.agent.chat.more_rows().iter())
+        let row = (app.agent.chat.get().more_rows().iter())
             .position(|a| *a == MoreAction::CarryMenu)
             .unwrap();
         shoot_if_asked(app, &name("menu"));
         app.press_agent_chat(ChatHit::Pick(row));
-        let at = (app.agent.chat.carry_actions().iter())
+        let at = (app.agent.chat.get().carry_actions().iter())
             .position(|a| *a == MoreAction::CarrySummary(Backend::Claude))
             .unwrap();
         assert_eq!(
-            app.agent.chat.carry_actions()[at - 1],
+            app.agent.chat.get().carry_actions()[at - 1],
             MoreAction::Carry(Backend::Claude)
         );
         shoot_if_asked(app, &name("submenu"));
         assert!(hit(app, ChatHit::SubPick(at)));
         app.agent.view.menu = None;
 
-        app.agent.chat.carrying = Some(pending.clone());
-        app.agent.chat.agent_mode = Some("default".into());
-        app.agent.chat.options.current.mode = Some("default".into());
-        let claude = app.agent.chat.settings.entry(Backend::Claude).or_default();
+        app.agent.chat.get_mut().carrying = Some(pending.clone());
+        app.agent.chat.get_mut().agent_mode = Some("default".into());
+        app.agent.chat.get_mut().options.current.mode = Some("default".into());
+        let claude = app
+            .agent
+            .chat
+            .get_mut()
+            .settings
+            .entry(Backend::Claude)
+            .or_default();
         claude.mode = Some("bypassPermissions".into());
         app.agent_carry_summary(Some(key), pending, written(Backend::Claude));
         shoot_if_asked(app, &name("ready"));
@@ -270,6 +276,6 @@ fn a_failure_is_shown_in_the_conversation() {
     let error = Some("You've hit your session limit · resets 3pm".to_owned());
     app.agent_carry_summary(Some(key), pending, Err(error));
     shoot_if_asked(app, "agent-summary-failed");
-    untouched(&app.agent.chat);
+    untouched(app.agent.chat.get());
     saved::use_file_for_test(None);
 }

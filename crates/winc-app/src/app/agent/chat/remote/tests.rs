@@ -65,7 +65,7 @@ impl Stage {
         let second = winc.add_detached(blank_app(false));
         let app = winc.app(first);
         app.sync_agent_folder();
-        let id = app.agent.chat.id;
+        let id = app.agent.chat.get().id;
         prepare(app, dir.path());
         winc.settle_for_test();
         if parked {
@@ -85,8 +85,11 @@ impl Stage {
     /// 会话接着假的 `claude`，它会送出 `lines`。
     fn running(parked: bool, lines: &[String]) -> Self {
         Self::new(parked, |app, dir| {
-            app.agent.chat.push_for_test(EntryKind::User, "以前问的");
-            app.agent.chat.chat = Some(start(dir, lines));
+            app.agent
+                .chat
+                .get_mut()
+                .push_for_test(EntryKind::User, "以前问的");
+            app.agent.chat.get_mut().chat = Some(start(dir, lines));
         })
     }
 
@@ -102,8 +105,8 @@ impl Stage {
         let id = self.id;
         if self.winc.keys().contains(&self.first) {
             let app = self.winc.app(self.first);
-            assert_eq!(app.agent.chat.id, id);
-            return f(&mut app.agent.chat);
+            assert_eq!(app.agent.chat.get().id, id);
+            return f(app.agent.chat.get_mut());
         }
         let mut hub = self.winc.app(self.second).link.shared.agents.borrow_mut();
         f(hub.parked_mut().find(|s| s.id == id).unwrap())
@@ -155,8 +158,11 @@ fn launcher(program: PathBuf) -> Launcher {
 fn messages_are_sent_or_queued_without_touching_the_draft() {
     for parked in [false, true] {
         let mut stage = Stage::new(parked, |app, dir| {
-            app.agent.chat.push_for_test(EntryKind::User, "以前问的");
-            app.agent.chat.chat = Some(start(dir, &[]));
+            app.agent
+                .chat
+                .get_mut()
+                .push_for_test(EntryKind::User, "以前问的");
+            app.agent.chat.get_mut().chat = Some(start(dir, &[]));
             let view = &mut app.agent.view;
             view.input.set_text("写到一半");
             view.attachments.push(Attachment::File("a.txt".into()));
@@ -396,8 +402,11 @@ fn a_mode_chosen_by_id_stays_with_that_session() {
 fn following_the_agents_own_configuration_by_id_also_stays_with_the_session() {
     for parked in [false, true] {
         let mut stage = Stage::new(parked, |app, _| {
-            app.agent.chat.backend = Backend::Codex;
-            app.agent.chat.push_for_test(EntryKind::User, "以前问的");
+            app.agent.chat.get_mut().backend = Backend::Codex;
+            app.agent
+                .chat
+                .get_mut()
+                .push_for_test(EntryKind::User, "以前问的");
         });
         let _records = Records::in_dir(stage.dir.path());
         stage.look(|s| {
@@ -432,9 +441,9 @@ fn a_mode_picked_in_the_window_menu_becomes_the_usual_one() {
     let app = stage.winc.app(stage.first);
     let plan = (Backend::Claude.modes().iter()).position(|m| *m == "plan");
     app.apply_agent_menu(super::super::MenuKind::Mode, plan.unwrap());
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("plan"));
-    assert!(app.agent.chat.own_mode.is_none());
-    assert_eq!(app.agent.chat.fresh().mode().as_deref(), Some("plan"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("plan"));
+    assert!(app.agent.chat.get().own_mode.is_none());
+    assert_eq!(app.agent.chat.get().fresh().mode().as_deref(), Some("plan"));
     assert_eq!(usual(Backend::Claude).as_deref(), Some("plan"));
 }
 
@@ -459,11 +468,14 @@ fn a_plan_handled_by_id_leaves_the_usual_mode_alone() {
 
     // Codex 的计划由应用换模式。
     let mut stage = Stage::new(false, |app, _| {
-        app.agent.chat.backend = Backend::Codex;
-        app.agent.chat.apply(Event::History(vec![Past::Proposal {
-            text: "1. 做".into(),
-            actionable: true,
-        }]));
+        app.agent.chat.get_mut().backend = Backend::Codex;
+        app.agent
+            .chat
+            .get_mut()
+            .apply(Event::History(vec![Past::Proposal {
+                text: "1. 做".into(),
+                actionable: true,
+            }]));
     });
     let revise = Op::Proposal {
         revision: stage.look(|s| s.proposal_card()).unwrap(),
@@ -523,9 +535,12 @@ fn held_messages_are_released_one_at_a_time_in_order() {
 fn releasing_starts_the_agent_and_waits_until_it_can_send() {
     for parked in [false, true] {
         let mut stage = Stage::new(parked, |app, _| {
-            app.agent.chat.push_for_test(EntryKind::User, "以前问的");
-            app.agent.chat.queue_for_test("一");
-            app.agent.chat.flow.pause();
+            app.agent
+                .chat
+                .get_mut()
+                .push_for_test(EntryKind::User, "以前问的");
+            app.agent.chat.get_mut().queue_for_test("一");
+            app.agent.chat.get_mut().flow.pause();
         });
         // Agent 关着：还停着，没有丢。
         assert_eq!(stage.op(Op::SendNext), Err(Refused::Off));
@@ -554,7 +569,10 @@ fn a_message_that_cannot_start_the_agent_is_not_kept() {
     for parked in [false, true] {
         // 测试里没有事件循环，等于 Agent 关着。
         let mut stage = Stage::new(parked, |app, _| {
-            app.agent.chat.push_for_test(EntryKind::User, "以前问的");
+            app.agent
+                .chat
+                .get_mut()
+                .push_for_test(EntryKind::User, "以前问的");
         });
         assert_eq!(stage.send(" "), Err(Refused::Invalid));
         let steer = Op::Send(Message {
@@ -582,11 +600,14 @@ fn a_message_that_cannot_start_the_agent_is_not_kept() {
 fn a_finished_plan_is_handled_by_its_revision() {
     for parked in [false, true] {
         let mut stage = Stage::new(parked, |app, _| {
-            app.agent.chat.backend = Backend::Codex;
-            app.agent.chat.apply(Event::History(vec![Past::Proposal {
-                text: "1. 做".into(),
-                actionable: true,
-            }]));
+            app.agent.chat.get_mut().backend = Backend::Codex;
+            app.agent
+                .chat
+                .get_mut()
+                .apply(Event::History(vec![Past::Proposal {
+                    text: "1. 做".into(),
+                    actionable: true,
+                }]));
         });
         let revision = stage.look(|s| s.proposal_card()).unwrap();
         let reply = |revision, reply| Op::Proposal { revision, reply };

@@ -21,8 +21,8 @@ fn codex(mode: &str) -> Session {
 #[test]
 fn the_menu_picks_what_it_shows() {
     let mut app = crate::app::snapshot::blank_app(false);
-    app.agent.chat = codex("auto");
-    app.agent.chat.saved_loaded = true;
+    *app.agent.chat.get_mut() = codex("auto");
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     for (supported, name) in [(true, "agent-codex-modes"), (false, "agent-codex-no-plan")] {
         app.agent_chat_event(Event::PlanMode(supported));
@@ -35,7 +35,7 @@ fn the_menu_picks_what_it_shows() {
         // 点每一项得到的就是它写的那个。
         for (at, item) in items.iter().enumerate() {
             app.apply_agent_menu(MenuKind::Mode, at);
-            let mode = app.agent.chat.settings().mode;
+            let mode = app.agent.chat.get().settings().mode;
             assert_eq!(super::super::mode_label(mode.as_deref()), item.label);
         }
     }

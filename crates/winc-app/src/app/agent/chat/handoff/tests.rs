@@ -59,7 +59,7 @@ fn reading(dir: &std::path::Path) -> (Winc, crate::winc::WindowKey, PendingCarry
     let mut winc = Winc::new(None, None);
     let key = winc.add_detached(opened(dir));
     saved::use_file_for_test(Some(dir.join("chat.json")));
-    let chat = &mut winc.app(key).agent.chat;
+    let chat = winc.app(key).agent.chat.get_mut();
     chat.backend = Backend::Antigravity;
     chat.session = Some("source".into());
     chat.dir = dir.to_path_buf();
@@ -100,7 +100,7 @@ fn a_finished_read_switches_only_while_the_session_is_untouched() {
     let (mut winc, key, pending) = reading(dir.path());
     winc.app(key)
         .agent_carry_read(Some(key), pending, Ok(items()));
-    let chat = &winc.app(key).agent.chat;
+    let chat = winc.app(key).agent.chat.get();
     assert_eq!(chat.backend, Backend::Claude);
     assert!(chat.carrying.is_none());
     assert!(chat.session.as_deref().is_some_and(|id| id != "source"));
@@ -123,16 +123,16 @@ fn a_read_that_finishes_after_a_change_writes_nothing_and_says_why() {
         let (mut winc, key, pending) = reading(dir.path());
         let reason = match change {
             "session" => {
-                let next = winc.app(key).agent.chat.fresh();
+                let next = winc.app(key).agent.chat.get().fresh();
                 winc.app(key).show_agent_session(next);
                 t!("agent-chat-carry-stale-session")
             }
             "question" => {
-                winc.app(key).agent.chat.flow.begin_turn();
+                winc.app(key).agent.chat.get_mut().flow.begin_turn();
                 t!("agent-chat-carry-stale-asked")
             }
             _ => {
-                winc.app(key).agent.chat.dir = dir.path().join("elsewhere");
+                winc.app(key).agent.chat.get_mut().dir = dir.path().join("elsewhere");
                 t!("agent-chat-carry-stale-folder")
             }
         };
@@ -143,6 +143,7 @@ fn a_read_that_finishes_after_a_change_writes_nothing_and_says_why() {
             winc.app(key)
                 .agent
                 .chat
+                .get()
                 .session
                 .as_deref()
                 .is_none_or(|id| id == "source")
@@ -160,10 +161,10 @@ fn a_read_that_finishes_after_parking_and_reopening_writes_nothing() {
     let (mut winc, key, pending) = reading(dir.path());
     let chat_id = pending.chat;
     // 停放再取回：读取标记随离开视野作废，菜单里立刻又能切换。
-    let next = winc.app(key).agent.chat.fresh();
+    let next = winc.app(key).agent.chat.get().fresh();
     winc.app(key).show_agent_session(next);
     assert!(winc.app(key).show_agent_task(chat_id));
-    let chat = &winc.app(key).agent.chat;
+    let chat = winc.app(key).agent.chat.get();
     assert_eq!(chat.id, chat_id);
     assert!(chat.carrying.is_none(), "标记不能留在取回的会话上");
     assert!(
@@ -173,7 +174,7 @@ fn a_read_that_finishes_after_parking_and_reopening_writes_nothing() {
     // 迟到的结果：不写、不切，但要告诉用户。
     winc.app(key)
         .agent_carry_read(Some(key), pending, Ok(items()));
-    assert_eq!(winc.app(key).agent.chat.backend, Backend::Antigravity);
+    assert_eq!(winc.app(key).agent.chat.get().backend, Backend::Antigravity);
     assert_eq!(homes.written(), 0);
     failed_shown(winc.app(key), t!("agent-chat-carry-stale-session"));
     saved::use_file_for_test(None);
@@ -191,10 +192,10 @@ fn a_result_for_another_window_writes_nothing_and_says_why() {
     assert_eq!(homes.written(), 0);
     failed_shown(winc.app(other), t!("agent-chat-carry-stale-session"));
     // 原窗口的标记还在，自己的结果照常生效。
-    assert!(winc.app(key).agent.chat.carrying.is_some());
+    assert!(winc.app(key).agent.chat.get().carrying.is_some());
     winc.app(key)
         .agent_carry_read(Some(key), pending, Ok(items()));
-    assert_eq!(winc.app(key).agent.chat.backend, Backend::Claude);
+    assert_eq!(winc.app(key).agent.chat.get().backend, Backend::Claude);
     assert_eq!(homes.written(), 1);
     saved::use_file_for_test(None);
 }
@@ -206,7 +207,7 @@ fn a_failed_read_leaves_the_source_usable_and_the_switch_retryable() {
     let (mut winc, key, pending) = reading(dir.path());
     winc.app(key)
         .agent_carry_read(Some(key), pending.clone(), Err("timed out".into()));
-    let chat = &winc.app(key).agent.chat;
+    let chat = winc.app(key).agent.chat.get();
     assert_eq!(chat.backend, Backend::Antigravity);
     assert_eq!(chat.session.as_deref(), Some("source"));
     assert!(chat.carrying.is_none());
@@ -217,11 +218,11 @@ fn a_failed_read_leaves_the_source_usable_and_the_switch_retryable() {
     );
     failed_shown(winc.app(key), "timed out");
     // 再读一次成功。
-    let chat = &mut winc.app(key).agent.chat;
+    let chat = winc.app(key).agent.chat.get_mut();
     chat.carrying = Some(pending.clone());
     winc.app(key)
         .agent_carry_read(Some(key), pending, Ok(items()));
-    assert_eq!(winc.app(key).agent.chat.backend, Backend::Claude);
+    assert_eq!(winc.app(key).agent.chat.get().backend, Backend::Claude);
     assert_eq!(homes.written(), 1);
     saved::use_file_for_test(None);
 }
@@ -235,18 +236,24 @@ fn carried_from(
     let (mut winc, key, pending) = reading(dir.path());
     let app = winc.app(key);
     app.load_agent_saved();
-    app.agent.chat.backend = Backend::Antigravity;
-    app.agent.chat.agent_mode = before.map(str::to_owned);
-    app.agent.chat.options.current.mode = before.map(str::to_owned);
-    let claude = app.agent.chat.settings.entry(Backend::Claude).or_default();
+    app.agent.chat.get_mut().backend = Backend::Antigravity;
+    app.agent.chat.get_mut().agent_mode = before.map(str::to_owned);
+    app.agent.chat.get_mut().options.current.mode = before.map(str::to_owned);
+    let claude = app
+        .agent
+        .chat
+        .get_mut()
+        .settings
+        .entry(Backend::Claude)
+        .or_default();
     claude.mode = last.map(str::to_owned);
     app.agent_carry_read(Some(key), pending, Ok(items()));
-    assert_eq!(app.agent.chat.backend, Backend::Claude);
+    assert_eq!(app.agent.chat.get().backend, Backend::Claude);
     (dir, winc, key)
 }
 
 fn said(app: &App, text: &str) -> bool {
-    app.agent.chat.entries.iter().any(|e| e.text == text)
+    app.agent.chat.get().entries.iter().any(|e| e.text == text)
 }
 
 #[test]
@@ -275,7 +282,11 @@ fn switching_agents_never_widens_permissions_and_says_what_applies() {
     ] {
         let (_dir, mut winc, key) = carried_from(before, last);
         let app = winc.app(key);
-        assert_eq!(app.agent.chat.mode().as_deref(), now, "{before:?} {last:?}");
+        assert_eq!(
+            app.agent.chat.get().mode().as_deref(),
+            now,
+            "{before:?} {last:?}"
+        );
         let label = mode_label(now);
         let kept = t!(
             "agent-chat-carry-mode-kept",
@@ -296,7 +307,7 @@ fn switching_agents_never_widens_permissions_and_says_what_applies() {
         let saved = saved::Saved::load();
         let usual = saved.settings.iter().find(|(b, _)| *b == Backend::Claude);
         assert_eq!(usual.unwrap().1.mode.as_deref(), last);
-        assert_eq!(app.agent.chat.fresh().mode().as_deref(), last);
+        assert_eq!(app.agent.chat.get().fresh().mode().as_deref(), last);
         saved::use_file_for_test(None);
     }
 }
@@ -307,29 +318,32 @@ fn the_tightened_mode_yields_to_the_user_and_stays_out_of_the_defaults() {
     let _homes = Homes::new();
     let (_dir, mut winc, key) = carried_from(Some("default"), Some("bypassPermissions"));
     let app = winc.app(key);
-    let usual = |app: &App| app.agent.chat.settings[&Backend::Claude].mode.clone();
+    let usual = |app: &App| app.agent.chat.get().settings[&Backend::Claude].mode.clone();
     // 历史读回来以后才说一句，不会被顶到最上面。
-    app.agent.chat.entries.clear();
-    app.agent.chat.after_history = Some("现在的模式".into());
-    app.agent.chat.flow.restore_history = true;
+    app.agent.chat.get_mut().entries.clear();
+    app.agent.chat.get_mut().after_history = Some("现在的模式".into());
+    app.agent.chat.get_mut().flow.restore_history = true;
     let past = vec![alula_agent::chat::Past::User("问过了".into())];
     app.agent_chat_event(alula_agent::chat::Event::History(past));
-    assert_eq!(app.agent.chat.entries.last().unwrap().text, "现在的模式");
+    assert_eq!(
+        app.agent.chat.get().entries.last().unwrap().text,
+        "现在的模式"
+    );
     // Agent 自己换了模式（批准计划以后）：只记在这段会话上。
     app.agent_chat_event(alula_agent::chat::Event::ModeChanged("default".into()));
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("default"));
     assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
     // 分叉沿用收紧的模式，也不改用户平时的选择。
-    app.agent.chat.session = Some("carried".into());
-    let row = app.agent.chat.row(None);
+    app.agent.chat.get_mut().session = Some("carried".into());
+    let row = app.agent.chat.get().row(None);
     let id = row.id;
     app.fork_task(&row);
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("default"));
     assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
     assert!(app.show_agent_task(id));
     // 用户手动改：马上生效，并照常记成他的选择。
     app.apply_agent_menu(MenuKind::Mode, 2);
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("acceptEdits"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("acceptEdits"));
     assert_eq!(usual(app).as_deref(), Some("acceptEdits"));
     saved::use_file_for_test(None);
 }
@@ -350,10 +364,10 @@ fn the_tightened_mode_survives_a_restart_until_the_user_changes_it() {
     use super::super::MenuKind;
     let _homes = Homes::new();
     let (dir, mut winc, key) = carried_from(Some("default"), Some("bypassPermissions"));
-    let usual = |app: &App| app.agent.chat.settings[&Backend::Claude].mode.clone();
+    let usual = |app: &App| app.agent.chat.get().settings[&Backend::Claude].mode.clone();
     // 换过来还没问过就关掉，也已经记下了。
     winc.app(key).save_agent_choices();
-    let id = winc.app(key).agent.chat.session.clone().unwrap();
+    let id = winc.app(key).agent.chat.get().session.clone().unwrap();
     let record = |id: &str| {
         let saved = saved::Saved::load();
         let found = saved.sessions.into_iter().find(|r| r.session == id);
@@ -366,12 +380,15 @@ fn the_tightened_mode_survives_a_restart_until_the_user_changes_it() {
     // 打开面板时自动续上。
     let (mut winc, key) = restarted(dir.path());
     let app = winc.app(key);
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("bypassPermissions"));
+    assert_eq!(
+        app.agent.chat.get().mode().as_deref(),
+        Some("bypassPermissions")
+    );
     assert_eq!(app.take_restore().as_deref(), Some(id.as_str()));
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("acceptEdits"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("acceptEdits"));
     assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
     assert_eq!(
-        app.agent.chat.fresh().mode().as_deref(),
+        app.agent.chat.get().fresh().mode().as_deref(),
         Some("bypassPermissions"),
         "新会话照旧用平时选的"
     );
@@ -380,7 +397,7 @@ fn the_tightened_mode_survives_a_restart_until_the_user_changes_it() {
     let (mut winc, key) = restarted(dir.path());
     let app = winc.app(key);
     app.open_agent_record(&record(&id));
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("acceptEdits"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("acceptEdits"));
     // Agent 自己换了模式：还是只属于这段会话，也记下来。
     app.agent_chat_event(alula_agent::chat::Event::ModeChanged("default".into()));
     let changed = record(&id);
@@ -392,7 +409,7 @@ fn the_tightened_mode_survives_a_restart_until_the_user_changes_it() {
     let (mut winc, key) = restarted(dir.path());
     let app = winc.app(key);
     app.fork_record(&record(&id));
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("default"));
     assert_eq!(usual(app).as_deref(), Some("bypassPermissions"));
 
     // 用户手动改过以后不再收紧。
@@ -405,6 +422,6 @@ fn the_tightened_mode_survives_a_restart_until_the_user_changes_it() {
     let (mut winc, key) = restarted(dir.path());
     let app = winc.app(key);
     app.open_agent_record(&record(&id));
-    assert_eq!(app.agent.chat.mode(), chosen);
+    assert_eq!(app.agent.chat.get().mode(), chosen);
     saved::use_file_for_test(None);
 }

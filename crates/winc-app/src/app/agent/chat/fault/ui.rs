@@ -69,7 +69,7 @@ impl App {
             FaultHit::Stop => self.stop_agent(),
             FaultHit::Settings => {
                 use winc_layout::{AgentSetting, Setting};
-                let setting = match self.agent.chat.backend {
+                let setting = match self.agent.chat.get().backend {
                     Backend::Claude => Setting::Agent(AgentSetting::ClaudePath),
                     Backend::Codex => Setting::Agent(AgentSetting::CodexPath),
                     Backend::Antigravity => Setting::Agent(AgentSetting::AntigravityPath),
@@ -83,49 +83,49 @@ impl App {
                 }
             }
             FaultHit::Compact => self.compact_agent_chat(),
-            FaultHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
+            FaultHit::New if self.agent.chat.get().flow.failed => self.retry_agent_open(true),
             FaultHit::New => self.new_agent_session(),
             FaultHit::Carry(to) => {
                 let action = MoreAction::Carry(to);
-                if self.agent.chat.more_actions().contains(&action) {
+                if self.agent.chat.get().more_actions().contains(&action) {
                     self.run_more(action);
                 }
             }
             FaultHit::Details => {
-                if let Some(fault) = &mut self.agent.chat.faults.shown {
+                if let Some(fault) = &mut self.agent.chat.get_mut().faults.shown {
                     fault.open = !fault.open;
                 }
             }
             FaultHit::Copy => {
-                if let Some(raw) = self.agent.chat.fault().map(|f| f.raw.clone()) {
+                if let Some(raw) = self.agent.chat.get().fault().map(|f| f.raw.clone()) {
                     self.set_clipboard(raw, false);
                     self.flash(t!("agent-fault-copied"));
                 }
             }
-            FaultHit::Close => self.agent.chat.close_fault(),
+            FaultHit::Close => self.agent.chat.get_mut().close_fault(),
         }
     }
 
     fn retry_agent_fault(&mut self) {
-        if self.agent.chat.busy() || self.agent.chat.fault().is_none() {
+        if self.agent.chat.get().busy() || self.agent.chat.get().fault().is_none() {
             return;
         }
-        let restarts = self.agent.chat.fault_restarts();
-        let compacting = (self.agent.chat.fault()).is_some_and(|f| f.compacting);
+        let restarts = self.agent.chat.get().fault_restarts();
+        let compacting = (self.agent.chat.get().fault()).is_some_and(|f| f.compacting);
         if compacting && !restarts {
             self.compact_agent_chat();
             self.request_redraw();
             return;
         }
-        let continues = self.agent.chat.prepare_retry();
+        let continues = self.agent.chat.get_mut().prepare_retry();
         if restarts {
-            self.agent.chat.stop();
+            self.agent.chat.get_mut().stop();
             if !self.start_agent_chat(None) {
                 return;
             }
         }
         if continues {
-            self.agent.chat.flow.send_one();
+            self.agent.chat.get_mut().flow.send_one();
             self.flush_agent_queue();
         }
         self.agent.view.follow = true;

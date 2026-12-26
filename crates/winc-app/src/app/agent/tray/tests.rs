@@ -34,7 +34,7 @@ fn an_unfinished_agent_keeps_running_in_the_tray_and_comes_back_with_its_folder(
     let (mut winc, key) = alone(opened(dir.path()), state.path());
     winc.app(key).config.agent.phone = None;
     start_two_turns(winc.app(key), dir.path());
-    let id = winc.app(key).agent.chat.id;
+    let id = winc.app(key).agent.chat.get().id;
     winc.settle_for_test();
 
     assert!(!close(&mut winc, key));
@@ -60,7 +60,7 @@ fn an_unfinished_agent_keeps_running_in_the_tray_and_comes_back_with_its_folder(
         dir.path()
     ));
     app.sync_agent_folder();
-    assert_eq!(app.agent.chat.id, id);
+    assert_eq!(app.agent.chat.get().id, id);
     app.stop_agent_session();
     assert!(!tray(&mut winc, key, |tray| tray.shown()));
 }

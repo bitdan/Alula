@@ -11,7 +11,7 @@ impl App {
         }
         // 还没打开过面板时也用上次选的。
         self.load_agent_saved();
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         Some(OneShot {
             backend: chat.backend,
             settings: chat.settings(),

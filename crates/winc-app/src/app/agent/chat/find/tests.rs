@@ -13,16 +13,16 @@ use crate::app::{App, Focus, Hover};
 
 fn chat_app(backend: Backend) -> App {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.backend = backend;
-    app.agent.chat.dir = app.agent_cwd();
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().backend = backend;
+    app.agent.chat.get_mut().dir = app.agent_cwd();
     app.show_agent_chat_tab();
     app
 }
 
 fn tool(app: &mut App, title: &str, detail: &str) {
-    app.agent.chat.push(EntryKind::Tool, "");
-    app.agent.chat.entries.last_mut().unwrap().tool = Some(Box::new(Tool {
+    app.agent.chat.get_mut().push(EntryKind::Tool, "");
+    app.agent.chat.get_mut().entries.last_mut().unwrap().tool = Some(Box::new(Tool {
         title: title.into(),
         result: "0".into(),
         ok: true,
@@ -68,8 +68,8 @@ fn seen(app: &App) -> f32 {
 }
 
 fn entry(app: &mut App, index: usize) -> &mut Entry {
-    let revision = app.agent.chat.bump_revision();
-    let entry = &mut app.agent.chat.entries[index];
+    let revision = app.agent.chat.get_mut().bump_revision();
+    let entry = &mut app.agent.chat.get_mut().entries[index];
     entry.revision = revision;
     entry
 }
@@ -81,11 +81,12 @@ fn every_agent_finds_questions_answers_and_steps_and_shows_folded_ones() {
         let long = "说明一下别的事情。\n\n".repeat(30);
         app.agent
             .chat
+            .get_mut()
             .push(EntryKind::User, "请修复 Timeout 的问题");
         tool(&mut app, "$ rg timeout src", "src/a.rs: TIMEOUT = 3\n别的");
         tool(&mut app, "$ cargo test", "全部通过\nno timeout left");
-        app.agent.chat.push(EntryKind::Agent, &long);
-        app.agent.chat.push(
+        app.agent.chat.get_mut().push(EntryKind::Agent, &long);
+        app.agent.chat.get_mut().push(
             EntryKind::Agent,
             "改好了：`timeout` 现在是 30 秒。\n\n| 名字 | 值 |\n|---|---|\n| timeout | 30 |",
         );
@@ -106,21 +107,21 @@ fn every_agent_finds_questions_answers_and_steps_and_shows_folded_ones() {
         step(&mut app, false);
         assert_eq!(count(&app), (1, 6));
         seen(&app);
-        assert!(!app.agent.chat.entries[1].unfolded);
+        assert!(!app.agent.chat.get().entries[1].unfolded);
 
         // 折起来的步骤：先点开那一串，标题上的命中不用点开工具块，输出里的要点开。
         step(&mut app, false);
-        assert!(app.agent.chat.entries[1].unfolded);
-        assert!(!app.agent.chat.entries[1].tool.as_ref().unwrap().open);
+        assert!(app.agent.chat.get().entries[1].unfolded);
+        assert!(!app.agent.chat.get().entries[1].tool.as_ref().unwrap().open);
         step(&mut app, false);
-        assert!(app.agent.chat.entries[1].tool.as_ref().unwrap().open);
-        assert!(!app.agent.chat.entries[2].tool.as_ref().unwrap().open);
+        assert!(app.agent.chat.get().entries[1].tool.as_ref().unwrap().open);
+        assert!(!app.agent.chat.get().entries[2].tool.as_ref().unwrap().open);
         assert_eq!(count(&app), (3, 6));
         seen(&app);
         shoot_if_asked(&mut app, "agent-find-step");
         step(&mut app, false);
         assert_eq!(count(&app), (4, 6));
-        assert!(app.agent.chat.entries[2].tool.as_ref().unwrap().open);
+        assert!(app.agent.chat.get().entries[2].tool.as_ref().unwrap().open);
         seen(&app);
         step(&mut app, true);
         assert_eq!(count(&app), (3, 6));
@@ -146,9 +147,13 @@ fn every_agent_finds_questions_answers_and_steps_and_shows_folded_ones() {
 fn growing_answers_do_not_move_the_current_match() {
     let mut app = chat_app(Backend::Claude);
     for i in 0..30 {
-        app.agent.chat.push(EntryKind::User, format!("问题 {i}"));
         app.agent
             .chat
+            .get_mut()
+            .push(EntryKind::User, format!("问题 {i}"));
+        app.agent
+            .chat
+            .get_mut()
             .push(EntryKind::Agent, "回答一段话，提到了目标。");
     }
     paint(&mut app);
@@ -175,6 +180,7 @@ fn growing_answers_do_not_move_the_current_match() {
     tool(&mut app, "$ make install", "");
     app.agent
         .chat
+        .get_mut()
         .push(EntryKind::Agent, "后面的话。\n\n".repeat(30));
     paint(&mut app);
     assert!((seen(&app) - y).abs() < 1.0);
@@ -191,7 +197,7 @@ fn growing_answers_do_not_move_the_current_match() {
 #[test]
 fn the_shortcut_belongs_to_the_focused_side() {
     let mut app = chat_app(Backend::Codex);
-    app.agent.chat.push(EntryKind::User, "你好");
+    app.agent.chat.get_mut().push(EntryKind::User, "你好");
     paint(&mut app);
     app.set_focus(Focus::Editor);
     app.run_action(Action::Find);
@@ -225,10 +231,11 @@ fn the_mouse_opens_steps_and_closes_and_narrow_panels_fit() {
     let mut app = chat_app(Backend::Antigravity);
     app.agent
         .chat
+        .get_mut()
         .push(EntryKind::User, "把超时改成 30 秒，超时后重试");
     let command = format!("$ cargo test {} -- 超时_后面", "--package winc ".repeat(8));
     tool(&mut app, &command, "");
-    app.agent.chat.push(
+    app.agent.chat.get_mut().push(
         EntryKind::Agent,
         "| 项目 | 说明 |\n|---|---|\n| 登录 | 请求在很久没有回应的时候会算作超时然后重新发送 |",
     );
@@ -279,11 +286,15 @@ fn long_chats_stay_fast() {
     let mut app = chat_app(Backend::Claude);
     let line = "src/main.rs:12: 普通的一行输出 with some words in it\n";
     for i in 0..800 {
-        app.agent.chat.push(EntryKind::User, format!("问题 {i}"));
+        app.agent
+            .chat
+            .get_mut()
+            .push(EntryKind::User, format!("问题 {i}"));
         tool(&mut app, &format!("$ cmd {i}"), &line.repeat(100));
         tool(&mut app, &format!("$ more {i}"), &line.repeat(100));
         app.agent
             .chat
+            .get_mut()
             .push(EntryKind::Agent, "一段不长的回答，说到 words。");
     }
     paint(&mut app);
@@ -298,7 +309,7 @@ fn long_chats_stay_fast() {
     let first = time(&mut app);
     assert_eq!(count(&app).1, 800 * 201);
     // 回答还在增加：只重找最后一段。
-    let last = app.agent.chat.entries.len() - 1;
+    let last = app.agent.chat.get().entries.len() - 1;
     let mut grown = std::time::Duration::ZERO;
     for _ in 0..5 {
         entry(&mut app, last).text.push_str("更多 words");

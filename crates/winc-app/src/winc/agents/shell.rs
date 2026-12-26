@@ -25,7 +25,7 @@ fn core(hub: &RefCell<DeskHub>) -> RefMut<'_, AgentHub> {
 impl Winc {
     /// 正在看会话 `id` 的窗口。
     fn watching(&mut self, id: u64) -> Option<&mut App> {
-        let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
+        let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.get().id == id);
         slot.map(|slot| &mut slot.app)
     }
 
@@ -44,7 +44,7 @@ impl Shell for Winc {
             hub: core(&self.shared.agents),
             settings: &self.agent_settings,
             windows: (self.windows.iter_mut())
-                .map(|slot| &mut slot.app.agent.chat)
+                .map(|slot| slot.app.agent.chat.get_mut())
                 .collect(),
         }
     }
@@ -106,7 +106,7 @@ impl Shell for Winc {
     }
 
     fn shows(&self, id: u64) -> bool {
-        (self.windows.iter()).any(|slot| slot.app.agent.chat.id == id)
+        (self.windows.iter()).any(|slot| slot.app.agent.chat.get().id == id)
     }
 
     fn poll_shown(&mut self, id: u64) -> bool {

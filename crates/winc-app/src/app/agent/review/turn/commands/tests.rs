@@ -58,8 +58,8 @@ fn open(dir: &Path) -> App {
     let mut app = opened(dir);
     app.sync_agent_folder();
     app.config.agent_enabled = Some(true);
-    app.agent.chat.saved_loaded = true;
-    connect(&mut app.agent.chat);
+    app.agent.chat.get_mut().saved_loaded = true;
+    connect(app.agent.chat.get_mut());
     app
 }
 
@@ -94,12 +94,12 @@ fn command() -> Event {
 
 /// 结束这一轮，等后台比较完。
 fn finish(app: &mut App) {
-    app.agent.chat.apply(Event::TurnDone {
+    app.agent.chat.get_mut().apply(Event::TurnDone {
         status: "completed".into(),
         error: None,
     });
     let until = Instant::now() + Duration::from_secs(20);
-    while !app.agent.chat.commands_watch.reports.is_empty() {
+    while !app.agent.chat.get().commands_watch.reports.is_empty() {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(5));
         app.poll_agent_chat();
@@ -108,15 +108,15 @@ fn finish(app: &mut App) {
 
 /// 一轮里只有一条命令，它做的事是 `work`。
 fn turn(app: &mut App, work: impl FnOnce()) {
-    begin(&mut app.agent.chat);
+    begin(app.agent.chat.get_mut());
     work();
-    app.agent.chat.apply(command());
+    app.agent.chat.get_mut().apply(command());
     finish(app);
 }
 
 /// 改动列表：名字、加了几行、删了几行。
 fn listed(app: &App) -> Vec<(String, usize, usize)> {
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     (chat.changes.iter())
         .map(|c| {
             let name = chat.display_path(&c.path).replace('\\', "/");
@@ -225,23 +225,23 @@ fn a_file_the_edit_tool_reported_is_not_counted_twice() {
         }])
     };
     // 只有编辑工具改过：和以前一样，不标「可能」。
-    begin(&mut app.agent.chat);
+    begin(app.agent.chat.get_mut());
     let event = edit("one\ntwo\nthree\n", "one\nTWO\nthree\n");
-    app.agent.chat.apply(event);
+    app.agent.chat.get_mut().apply(event);
     finish(&mut app);
-    assert_eq!(app.agent.chat.turn.files.len(), 1);
-    assert_eq!(app.agent.chat.turn.files[0].guess, Guess::None);
+    assert_eq!(app.agent.chat.get().turn.files.len(), 1);
+    assert_eq!(app.agent.chat.get().turn.files[0].guess, Guess::None);
 
     // 命令先改、编辑工具再改、命令又格式化一遍：一个文件，原文是这一轮开始时的。
-    begin(&mut app.agent.chat);
+    begin(app.agent.chat.get_mut());
     fs::write(&path, "ONE\nTWO\nthree\n").unwrap();
-    app.agent.chat.apply(command());
+    app.agent.chat.get_mut().apply(command());
     let event = edit("ONE\nTWO\nthree\n", "ONE\nTWO\n three\n");
-    app.agent.chat.apply(event);
+    app.agent.chat.get_mut().apply(event);
     fs::write(&path, "ONE\nTWO\nTHREE\n").unwrap();
-    app.agent.chat.apply(command());
+    app.agent.chat.get_mut().apply(command());
     finish(&mut app);
-    let files = &app.agent.chat.turn.files;
+    let files = &app.agent.chat.get().turn.files;
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].guess, Guess::Part);
     assert_eq!(files[0].original.as_deref(), Some("one\nTWO\nthree\n"));
@@ -266,11 +266,11 @@ fn work_from_before_the_turn_survives_a_discard() {
     assert_eq!(listed(&app).len(), 3);
     assert!(status(&app).contains('3'), "{}", status(&app));
     // 单独丢弃要先答应，答应以后回到这一轮开始时，不是回到上次提交。
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     for name in ["a.txt", "draft.txt", "new.txt"] {
         app.press_agent_chat(ChatHit::Discard(index(&app, name)));
         assert_eq!(listed(&app).iter().filter(|(n, ..)| n == name).count(), 1);
-        let path = app.agent.chat.changes[index(&app, name)].path.clone();
+        let path = app.agent.chat.get().changes[index(&app, name)].path.clone();
         app.agent_event(AgentEvent::DiscardGuess(id, path));
     }
     assert!(listed(&app).is_empty(), "{}", status(&app));
@@ -289,7 +289,7 @@ fn a_file_changed_after_the_turn_is_not_discarded() {
         fs::write(at.join("a.txt"), "agent\n").unwrap();
         fs::write(at.join("new.txt"), "new\n").unwrap();
     });
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     for name in ["a.txt", "new.txt"] {
         fs::write(at.join(name), "mine\n").unwrap();
         app.agent_event(AgentEvent::DiscardGuess(id, at.join(name)));
@@ -304,7 +304,7 @@ fn what_the_user_saves_during_the_turn_is_not_the_agents() {
     let dir = repo();
     let at = dir.path();
     let mut app = open(at);
-    begin(&mut app.agent.chat);
+    begin(app.agent.chat.get_mut());
     let save = |app: &mut App, name: &str| {
         app.open_path(&at.join(name));
         app.select(0, 0);
@@ -316,12 +316,12 @@ fn what_the_user_saves_during_the_turn_is_not_the_agents() {
     // 用户改过、命令也改过：列出来，但不许丢弃。
     save(&mut app, "a.txt");
     fs::write(at.join("a.txt"), "mine\none\nTWO\nthree\n").unwrap();
-    app.agent.chat.apply(command());
+    app.agent.chat.get_mut().apply(command());
     finish(&mut app);
     assert_eq!(listed(&app), [("a.txt".into(), 2, 1)]);
     app.press_agent_chat(ChatHit::Discard(0));
     assert!(status(&app).contains("a.txt"), "{}", status(&app));
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     app.agent_event(AgentEvent::DiscardGuess(id, at.join("a.txt")));
     let now = fs::read_to_string(at.join("a.txt")).unwrap();
     assert_eq!(now, "mine\none\nTWO\nthree\n");
@@ -335,7 +335,7 @@ fn another_session_in_the_same_folder_blocks_the_discard() {
     let mut other = Session::default();
     other.dir = at.to_path_buf();
     connect(&mut other);
-    begin(&mut app.agent.chat);
+    begin(app.agent.chat.get_mut());
     begin(&mut other);
     // 另一段会话的编辑工具写的，知道是它的。
     fs::write(at.join("b.txt"), "theirs\n").unwrap();
@@ -348,7 +348,7 @@ fn another_session_in_the_same_folder_blocks_the_discard() {
     }]));
     // 命令写的，分不清是哪一段会话。
     fs::write(at.join("a.txt"), "whose\n").unwrap();
-    app.agent.chat.apply(command());
+    app.agent.chat.get_mut().apply(command());
     finish(&mut app);
     assert_eq!(listed(&app), [("a.txt".into(), 1, 3)]);
     assert!(!app.discard_for_test(0));
@@ -361,9 +361,9 @@ fn a_turn_without_tools_or_with_an_early_tool_adds_nothing() {
     let at = dir.path();
     let mut app = open(at);
     // 只聊天、只读文件：这期间变的不是 Agent 改的。
-    begin(&mut app.agent.chat);
+    begin(app.agent.chat.get_mut());
     fs::write(at.join("a.txt"), "mine\n").unwrap();
-    app.agent.chat.apply(Event::Step {
+    app.agent.chat.get_mut().apply(Event::Step {
         text: "Read a.txt".into(),
         ok: true,
         output: String::new(),
@@ -371,8 +371,8 @@ fn a_turn_without_tools_or_with_an_early_tool_adds_nothing() {
     finish(&mut app);
     assert!(listed(&app).is_empty());
     // 样子还没记好就用了工具：照旧只有编辑工具的改动。
-    app.agent.chat.apply(Event::TurnStarted);
-    app.agent.chat.apply(command());
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
+    app.agent.chat.get_mut().apply(command());
     fs::write(at.join("b.txt"), "agent\n").unwrap();
     finish(&mut app);
     assert!(listed(&app).is_empty());
@@ -389,7 +389,7 @@ fn the_next_turn_does_not_get_the_last_ones_files() {
     turn(&mut app, || {
         fs::write(at.join("b.txt"), "second\n").unwrap();
     });
-    let names: Vec<_> = (app.agent.chat.turn.files.iter())
+    let names: Vec<_> = (app.agent.chat.get().turn.files.iter())
         .map(|f| winc_editor::display_name(&f.path).into_owned())
         .collect();
     assert_eq!(names, ["b.txt"]);
@@ -398,7 +398,7 @@ fn the_next_turn_does_not_get_the_last_ones_files() {
     turn(&mut app, || {
         fs::write(at.join("a.txt"), "third\n").unwrap();
     });
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     app.agent_event(AgentEvent::DiscardGuess(id, at.join("a.txt")));
     let now = fs::read_to_string(at.join("a.txt")).unwrap();
     assert_eq!(now, "one\ntwo\nthree\n");
@@ -431,31 +431,31 @@ fn live(backend: alula_agent::chat::Backend) {
     let kept = tempfile::tempdir().unwrap();
     use_file_for_test(Some(kept.path().join("chat.json")));
     let mut app = open(at);
-    app.agent.chat.backend = backend;
+    app.agent.chat.get_mut().backend = backend;
     // 正式启动路径会自己接上唤醒和 `git`。
-    app.agent.chat.commands_watch = CommandWatch::default();
+    app.agent.chat.get_mut().commands_watch = CommandWatch::default();
     let wake = Box::new(|| {});
-    app.agent.chat.launch(wake, None, None).unwrap();
-    app.agent.chat.commands_watch.git = {
+    app.agent.chat.get_mut().launch(wake, None, None).unwrap();
+    app.agent.chat.get_mut().commands_watch.git = {
         let find = || Git::find(&winc_editor::shell::Shell::default()).ok();
         Some(Arc::new(find))
     };
     app.show_agent_chat_tab();
-    app.agent.chat.queue_for_test(
+    app.agent.chat.get_mut().queue_for_test(
         "Use only shell commands, never an edit or patch tool. In this folder: replace two with \
          TWO in a.txt, delete b.txt, run git mv src/old.txt src/moved.txt, create new.txt with \
          one line, append one line to notes.txt, and create x.log. Then stop. Do not commit.",
     );
     let until = Instant::now() + Duration::from_secs(240);
-    while app.agent.chat.turn_files() == 0 {
+    while app.agent.chat.get().turn_files() == 0 {
         assert!(
-            Instant::now() < until && !app.agent.chat.flow.failed,
+            Instant::now() < until && !app.agent.chat.get().flow.failed,
             "{:?}",
-            app.agent.chat.entries
+            app.agent.chat.get().entries
         );
         app.poll_agent_chat();
-        while !app.agent.chat.approvals.is_empty() {
-            assert!(app.agent.chat.approve(Decision::Allow));
+        while !app.agent.chat.get().approvals.is_empty() {
+            assert!(app.agent.chat.get_mut().approve(Decision::Allow));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -463,7 +463,7 @@ fn live(backend: alula_agent::chat::Backend) {
     app.press_agent_chat(ChatHit::Strip(Strip::Changes));
     app.press_agent_chat(ChatHit::TurnDiff);
     shoot_if_asked(&mut app, &format!("agent-command-live-{backend:?}"));
-    app.agent.chat.stop();
+    app.agent.chat.get_mut().stop();
     use_file_for_test(None);
     let names: Vec<_> = listed(&app).into_iter().map(|(name, ..)| name).collect();
     assert_eq!(
@@ -477,7 +477,7 @@ fn live(backend: alula_agent::chat::Backend) {
             "src/old.txt"
         ]
     );
-    let notes = (app.agent.chat.turn.files.iter()).find(|f| f.path.ends_with("notes.txt"));
+    let notes = (app.agent.chat.get().turn.files.iter()).find(|f| f.path.ends_with("notes.txt"));
     assert_eq!(notes.unwrap().original.as_deref(), Some("draft\n"));
 }
 

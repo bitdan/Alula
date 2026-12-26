@@ -8,7 +8,7 @@ use crate::app::agent::chat::{Restore, Session};
 impl App {
     /// 窗口第一次要自动续上最近一段时，手机可能已经在后台打开了这个目录的会话：接过来，不去续更早的。
     pub(in crate::app::agent::chat) fn take_opened_by_phone(&mut self) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let fresh = chat.restore == Restore::Latest && chat.untouched();
         if !fresh || !self.agent.view.input.text().is_empty() {
             return;
@@ -27,12 +27,12 @@ impl App {
     pub(in crate::app::agent) fn new_agent_session(&mut self) {
         let draft =
             !self.agent.view.input.text().is_empty() || !self.agent.view.attachments.is_empty();
-        if self.agent.chat.untouched() && !draft {
-            self.agent.chat.restore = Restore::Nothing;
+        if self.agent.chat.get().untouched() && !draft {
+            self.agent.chat.get_mut().restore = Restore::Nothing;
             self.request_redraw();
             return;
         }
-        let mut next = self.agent.chat.fresh();
+        let mut next = self.agent.chat.get().fresh();
         next.restore = Restore::Nothing;
         next.dir = self.agent_cwd();
         self.show_and_warm(next);
@@ -41,7 +41,7 @@ impl App {
     /// 续上 `backend` 的会话 `id`：开着的（正在看或停放着）就换过去，否则另开一段续上它。
     pub(in crate::app::agent::chat) fn open_agent_record(&mut self, record: &Record) {
         let (backend, id) = (record.backend, record.session.as_str());
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         if chat.backend == backend && chat.record_id() == Some(id) {
             saved::opened(backend, id);
             return;
@@ -51,7 +51,7 @@ impl App {
             let mut hub = self.link.shared.agents.borrow_mut();
             hub.take_record(&dir, backend, id)
         };
-        let next = parked.unwrap_or_else(|| self.agent.chat.opening(record, dir));
+        let next = parked.unwrap_or_else(|| self.agent.chat.get().opening(record, dir));
         self.show_and_warm(next);
     }
 

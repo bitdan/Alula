@@ -14,7 +14,7 @@ fn setup() -> (tempfile::TempDir, App) {
     let mut app = opened(dir.path());
     app.sync_agent_folder();
     app.load_agent_saved();
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     chat.backend = Backend::Codex;
     for event in [
         Event::Ready {
@@ -40,7 +40,7 @@ fn setup() -> (tempfile::TempDir, App) {
 }
 
 fn at(app: &App, text: &str) -> usize {
-    let entries = &app.agent.chat.entries;
+    let entries = &app.agent.chat.get().entries;
     entries.iter().position(|e| e.text == text).unwrap()
 }
 
@@ -81,15 +81,15 @@ fn only_questions_that_started_a_turn_offer_to_go_back() {
         assert!(offered(&app, text).is_empty(), "{text}");
     }
     // 旧格式的会话不能回退。
-    app.agent.chat.apply(Event::Ready {
+    app.agent.chat.get_mut().apply(Event::Ready {
         model: "gpt".into(),
     });
     assert_eq!(offered(&app, "再改注册"), [(ForkHere, true)]);
-    app.agent.chat.flow.in_turn = true;
+    app.agent.chat.get_mut().flow.in_turn = true;
     assert_eq!(offered(&app, "再改注册"), [(ForkHere, false)]);
-    app.agent.chat.flow.in_turn = false;
+    app.agent.chat.get_mut().flow.in_turn = false;
     // 别的 Agent 没有编号，有也不给。
-    app.agent.chat.backend = Backend::Claude;
+    app.agent.chat.get_mut().backend = Backend::Claude;
     assert!(offered(&app, "改登录").is_empty());
     saved::use_file_for_test(None);
 }
@@ -98,13 +98,13 @@ fn only_questions_that_started_a_turn_offer_to_go_back() {
 fn forking_at_a_question_leaves_the_original_and_puts_the_question_back() {
     let (_dir, mut app) = setup();
     app.agent.view.input.set_text("原来的草稿");
-    let source = app.agent.chat.id;
+    let source = app.agent.chat.get().id;
     let entry = at(&app, "再改注册");
     app.run_agent_chat_menu(
         MenuCommand::AgentSession(SessionCommand::ForkHere),
         Some(entry),
     );
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     assert_ne!(chat.id, source);
     assert_eq!(chat.pending_fork(), Some("one"));
     assert_eq!(chat.flow.fork_cut, Some(Cut::Before("b".into())));
@@ -118,8 +118,11 @@ fn forking_at_a_question_leaves_the_original_and_puts_the_question_back() {
     }
     // 失败了重试，仍然只到那条提问之前。
     app.agent_chat_event(Event::OpenFailed("turn not found".into()));
-    assert_eq!(app.agent.chat.pending_fork(), Some("one"));
-    assert_eq!(app.agent.chat.flow.fork_cut, Some(Cut::Before("b".into())));
+    assert_eq!(app.agent.chat.get().pending_fork(), Some("one"));
+    assert_eq!(
+        app.agent.chat.get().flow.fork_cut,
+        Some(Cut::Before("b".into()))
+    );
     assert_eq!(app.agent.view.input.text(), "再改注册");
     saved::use_file_for_test(None);
 }
@@ -128,7 +131,7 @@ fn forking_at_a_question_leaves_the_original_and_puts_the_question_back() {
 fn reverting_asks_first_and_says_files_stay() {
     use winit::keyboard::{Key, NamedKey};
     let (_dir, mut app) = setup();
-    let before = app.agent.chat.rewind_at(at(&app, "改登录")).unwrap();
+    let before = app.agent.chat.get().rewind_at(at(&app, "改登录")).unwrap();
     for pressed in [NamedKey::Enter, NamedKey::Space, NamedKey::Escape] {
         app.ask_revert(before.clone());
         let alert = app.overlays.alert.as_ref().unwrap();
@@ -139,11 +142,11 @@ fn reverting_asks_first_and_says_files_stay() {
         assert!(app.alert_key(&Key::Named(pressed), false));
         assert!(app.overlays.alert.is_none());
     }
-    let count = app.agent.chat.entries.len();
+    let count = app.agent.chat.get().entries.len();
     // 确认期间 Agent 停了：什么都不做，说一声。
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     app.revert_agent_chat(id, "a");
-    assert_eq!(app.agent.chat.entries.len(), count);
+    assert_eq!(app.agent.chat.get().entries.len(), count);
     assert_eq!(
         app.status.message.as_deref(),
         Some(t!("agent-chat-rewind-busy"))
@@ -156,7 +159,7 @@ fn a_finished_revert_drops_the_later_talk_only() {
     let (_dir, mut app) = setup();
     app.agent.view.input.set_text("草稿");
     app.agent_chat_event(Event::Reverted("b".into()));
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     assert!(chat.entries.iter().any(|e| e.text == "改好了"));
     assert!(!chat.entries.iter().any(|e| e.text == "再改注册"));
     let last = chat.entries.last().unwrap();
@@ -166,21 +169,24 @@ fn a_finished_revert_drops_the_later_talk_only() {
     assert!(app.agent.view.attachments.is_empty());
 
     // 没成：对话和输入框都不变。
-    let entries = app.agent.chat.entries.clone();
+    let entries = app.agent.chat.get().entries.clone();
     app.agent_chat_event(Event::RevertFailed("no".into()));
-    assert_eq!(app.agent.chat.entries, entries);
+    assert_eq!(app.agent.chat.get().entries, entries);
     assert!(app.notices.text().unwrap().contains("no"));
 
     // 停放着时提问留在草稿里。
-    app.agent.chat.put_back("改登录");
-    assert_eq!(app.agent.chat.draft.as_ref().unwrap().0.text(), "改登录");
+    app.agent.chat.get_mut().put_back("改登录");
+    assert_eq!(
+        app.agent.chat.get().draft.as_ref().unwrap().0.text(),
+        "改登录"
+    );
     // 退到最早有编号的一轮之前，更早的还在。
     app.agent_chat_event(Event::Reverted("a".into()));
-    assert_eq!(app.agent.chat.entries[0].text, "很早的");
+    assert_eq!(app.agent.chat.get().entries[0].text, "很早的");
     // 能接着问。
-    app.agent.chat.queue_for_test("接着");
-    app.agent.chat.flow.deliver();
-    assert!(app.agent.chat.send_next(|_, input, _| {
+    app.agent.chat.get_mut().queue_for_test("接着");
+    app.agent.chat.get_mut().flow.deliver();
+    assert!(app.agent.chat.get_mut().send_next(|_, input, _| {
         assert_eq!(input, [Input::Text("接着".into())]);
         true
     }));

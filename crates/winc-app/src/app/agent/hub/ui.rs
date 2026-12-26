@@ -71,10 +71,10 @@ impl App {
         let next = {
             let mut hub = self.link.shared.agents.borrow_mut();
             fork = fork || hub.forking_in(&dir);
-            hub.enter_folder(&dir, &self.agent.chat, first, fork)
+            hub.enter_folder(&dir, self.agent.chat.get(), first, fork)
         };
         let Some(next) = next else {
-            self.agent.chat.dir = dir;
+            self.agent.chat.get_mut().dir = dir;
             return;
         };
         self.show_agent_session(next);
@@ -99,7 +99,7 @@ impl App {
             chat::saved::opened(next.backend, id);
         }
         let draft = self.agent.view.replace_draft(next.draft.take());
-        let mut old = std::mem::replace(&mut self.agent.chat, next);
+        let mut old = self.agent.chat.replace(next);
         old.draft = draft;
         // 等着接对话的空会话不等了，也就没有值得留下的。
         let waiting = old.incoming.is_some();
@@ -117,8 +117,8 @@ impl App {
     pub(in crate::app) fn leave_agent_session(&mut self) {
         self.note_left();
         self.drop_side_session();
-        let active = self.agent.chat.has_work();
-        let fresh = self.agent.chat.fresh();
+        let active = self.agent.chat.get().has_work();
+        let fresh = self.agent.chat.get().fresh();
         self.show_agent_session(fresh);
         self.agent.place = Place::default();
         self.agent.view.open = false;
@@ -130,16 +130,16 @@ impl App {
 
     /// 结束本窗口会话的进程，对话留着。
     pub(crate) fn stop_agent_session(&mut self) {
-        self.agent.chat.release();
+        self.agent.chat.get_mut().release();
     }
 
     /// 聊天标签关着、会话又闲够久时结束进程，见 [`Session::rest`]。
     pub(crate) fn rest_agent(&mut self, now: Instant) -> Option<Instant> {
         let watched = self.agent.view.open;
-        let before = self.agent.chat.entries.len();
-        let wake = self.agent.chat.rest(now, watched);
+        let before = self.agent.chat.get().entries.len();
+        let wake = self.agent.chat.get_mut().rest(now, watched);
         // 到点自动发出了「继续」。
-        if self.agent.chat.entries.len() != before {
+        if self.agent.chat.get().entries.len() != before {
             self.request_redraw();
         }
         wake

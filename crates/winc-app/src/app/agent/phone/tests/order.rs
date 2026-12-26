@@ -14,10 +14,13 @@ fn sessions_are_listed_once_in_the_same_order_whichever_window_shows_them() {
     let mut desk = Desk::new(false, &[]);
     let (first, second) = (desk.first, desk.second);
     let app = desk.winc.app(second);
-    app.agent.chat.push_for_test(EntryKind::User, "第二个窗口");
-    let in_second = app.agent.chat.id;
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "第二个窗口");
+    let in_second = app.agent.chat.get().id;
     let parked = ["停放一", "停放二"].map(|said| {
-        let mut session = app.agent.chat.fresh();
+        let mut session = app.agent.chat.get().fresh();
         session.push_for_test(EntryKind::User, said);
         let id = session.id;
         app.link.shared.agents.borrow_mut().park(session);

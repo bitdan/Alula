@@ -13,7 +13,7 @@ fn only_seen_idle_sessions_with_known_age_expire() {
     let key = w.add_detached(opened(dir.path()));
     let app = w.app(key);
     app.sync_agent_folder();
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     chat.session = Some("x".into());
     chat.push_for_test(EntryKind::User, "hello");
     saved::remember(chat, None);
@@ -65,10 +65,10 @@ fn opening_or_clearing_a_flag_restarts_the_full_idle_period() {
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = opened(dir.path());
     app.sync_agent_folder();
-    let backend = app.agent.chat.backend;
+    let backend = app.agent.chat.get().backend;
     for id in ["old", "new"] {
-        app.agent.chat.session = Some(id.into());
-        saved::remember(&app.agent.chat, None);
+        app.agent.chat.get_mut().session = Some(id.into());
+        saved::remember(app.agent.chat.get(), None);
     }
     app.new_agent_session();
     let target = SessionTarget {
@@ -106,7 +106,7 @@ fn live_archive_checks_owner_and_activity_then_opens_as_read() {
     let key = w.add_detached(opened(dir.path()));
     let app = w.app(key);
     app.sync_agent_folder();
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     chat.session = Some("x".into());
     chat.push_for_test(EntryKind::User, "hello");
     saved::remember(chat, None);
@@ -119,12 +119,12 @@ fn live_archive_checks_owner_and_activity_then_opens_as_read() {
             state,
             ..row.clone()
         });
-        assert_eq!(app.agent.chat.id, row.id);
+        assert_eq!(app.agent.chat.get().id, row.id);
     }
     app.archive_task(&row);
-    assert_ne!(app.agent.chat.id, row.id);
-    assert_eq!(app.agent.chat.restore, Restore::Nothing);
-    assert!(app.agent.chat.entries.is_empty());
+    assert_ne!(app.agent.chat.get().id, row.id);
+    assert_eq!(app.agent.chat.get().restore, Restore::Nothing);
+    assert!(app.agent.chat.get().entries.is_empty());
     saved::edit(row.backend, "x", |r| r.unread = true);
     app.agent.tasks.search.set_text("hello");
     app.session_search_changed();
@@ -166,7 +166,7 @@ fn parked_session_can_be_marked_read_reopened_and_archived() {
     let key = w.add_detached(opened(dir.path()));
     let app = w.app(key);
     app.sync_agent_folder();
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     chat.session = Some("x".into());
     chat.push_for_test(EntryKind::User, "hello");
     saved::remember(chat, None);
@@ -213,7 +213,7 @@ fn archiving_asks_first_only_when_it_ends_background_tasks() {
         let key = w.add_detached(opened(dir.path()));
         let app = w.app(key);
         app.sync_agent_folder();
-        let chat = &mut app.agent.chat;
+        let chat = app.agent.chat.get_mut();
         chat.session = Some("x".into());
         chat.push_for_test(EntryKind::User, "hello");
         saved::remember(chat, None);
@@ -236,12 +236,12 @@ fn archiving_asks_first_only_when_it_ends_background_tasks() {
         if background {
             assert!(!archived());
             app.press_alert_for_test(t!("common-cancel"));
-            assert!(!archived() && app.agent.chat.background_running());
+            assert!(!archived() && app.agent.chat.get().background_running());
             app.ask_archive_task(&row);
             app.press_alert_for_test(t!("agent-session-archive"));
         }
         assert!(archived());
-        assert_ne!(app.agent.chat.id, row.id);
+        assert_ne!(app.agent.chat.get().id, row.id);
     }
     saved::use_file_for_test(None);
 }

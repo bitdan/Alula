@@ -36,18 +36,26 @@ fn a_session_is_seen_only_in_a_focused_window_with_the_chat_shown() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = opened(dir.path());
     app.sync_agent_folder();
-    app.agent.chat.apply(Event::TurnStarted);
-    app.agent.chat.apply(done(None));
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
+    app.agent.chat.get_mut().apply(done(None));
     app.window.focused = true;
     app.mark_agent_seen();
-    assert_eq!(app.agent.chat.task_state(), TaskState::Done, "标签没开");
+    assert_eq!(
+        app.agent.chat.get().task_state(),
+        TaskState::Done,
+        "标签没开"
+    );
     app.show_agent_chat_tab();
     app.window.focused = false;
     app.mark_agent_seen();
-    assert_eq!(app.agent.chat.task_state(), TaskState::Done, "窗口不在前台");
+    assert_eq!(
+        app.agent.chat.get().task_state(),
+        TaskState::Done,
+        "窗口不在前台"
+    );
     app.window.focused = true;
     app.mark_agent_seen();
-    assert_eq!(app.agent.chat.task_state(), TaskState::Idle);
+    assert_eq!(app.agent.chat.get().task_state(), TaskState::Idle);
 }
 
 #[test]
@@ -59,10 +67,13 @@ fn one_window_answers_an_approval_of_another_folder() {
     winc.app(a).sync_agent_folder();
     winc.app(b).sync_agent_folder();
     let app = winc.app(a);
-    app.agent.chat.push_for_test(EntryKind::User, "装依赖");
-    app.agent.chat.apply(Event::TurnStarted);
-    app.agent.chat.apply(command_approval());
-    let id = app.agent.chat.id;
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "装依赖");
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
+    app.agent.chat.get_mut().apply(command_approval());
+    let id = app.agent.chat.get().id;
     winc.settle_for_test();
 
     // B 里看到 A 的会话等着答复，卡片上能直接答。
@@ -81,20 +92,20 @@ fn one_window_answers_an_approval_of_another_folder() {
     assert!(card.text.contains("npm install"), "{}", card.text);
 
     // 卡片画出来以后审批换了一个：不答到新的那个上。
-    winc.app(a).agent.chat.cards += 1;
+    winc.app(a).agent.chat.get_mut().cards += 1;
     winc.app(b).answer_agent_task(&row, Decision::Allow);
     winc.settle_for_test();
-    assert_eq!(winc.app(a).agent.chat.approvals.len(), 1);
-    winc.app(a).agent.chat.cards -= 1;
+    assert_eq!(winc.app(a).agent.chat.get().approvals.len(), 1);
+    winc.app(a).agent.chat.get_mut().cards -= 1;
 
     winc.app(b).answer_agent_task(&row, Decision::Allow);
     winc.settle_for_test();
-    assert!(winc.app(a).agent.chat.approvals.is_empty());
+    assert!(winc.app(a).agent.chat.get().approvals.is_empty());
     let hub = |winc: &mut Winc| winc.app(b).link.shared.agents.borrow().overview().clone();
     assert_eq!(hub(&mut winc).sessions[0].state, TaskState::Running);
 
     // A 关掉以后会话停放着，照样能在 B 里答复。
-    winc.app(a).agent.chat.apply(command_approval());
+    winc.app(a).agent.chat.get_mut().apply(command_approval());
     winc.app(a).request_close_window();
     winc.settle_for_test();
     let row = hub(&mut winc).sessions[0].clone();
@@ -115,12 +126,14 @@ fn opening_a_parked_session_brings_that_one_back_in_the_window_of_its_folder() {
     winc.app(a)
         .agent
         .chat
+        .get_mut()
         .push_for_test(EntryKind::User, "第一段");
-    let first = winc.app(a).agent.chat.id;
+    let first = winc.app(a).agent.chat.get().id;
     winc.app(a).new_agent_session_for_test();
     winc.app(a)
         .agent
         .chat
+        .get_mut()
         .push_for_test(EntryKind::User, "第二段");
     winc.app(a).request_close_window();
     winc.settle_for_test();
@@ -139,12 +152,12 @@ fn opening_a_parked_session_brings_that_one_back_in_the_window_of_its_folder() {
     winc.app(b).open_folder_now(one.path());
     winc.app(b).sync_agent_folder();
     winc.settle_for_test();
-    assert_eq!(winc.app(b).agent.chat.id, first);
+    assert_eq!(winc.app(b).agent.chat.get().id, first);
 }
 
 impl App {
     fn new_agent_session_for_test(&mut self) {
-        let mut next = self.agent.chat.fresh();
+        let mut next = self.agent.chat.get().fresh();
         next.dir = self.agent_cwd();
         self.show_agent_session(next);
     }
@@ -209,7 +222,7 @@ fn removal_warns_before_releasing_current_or_locked_worktree() {
 fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
     use crate::app::snapshot::{blank_app, shoot_if_asked};
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     let here = app.agent_cwd().to_string_lossy().into_owned();
     let mut worktree = live_row(94, "F:/trees/login", "重构登录", TaskState::Idle);
@@ -284,7 +297,7 @@ fn the_keyboard_searches_and_walks_through_a_long_list() {
     let state = tempfile::tempdir().unwrap();
     use_file_for_test(Some(state.path().join("agent-chat.json")));
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     for i in 0..40 {
         let mut session = Session::default();
         session.backend = Backend::ALL[i % 3];
@@ -322,7 +335,7 @@ fn the_keyboard_searches_and_walks_through_a_long_list() {
     shoot_if_asked(&mut app, "agent-sessions-search");
     assert_eq!(app.agent.tasks.scroll, 0.0);
     key(&mut app, NamedKey::Enter);
-    let first = app.agent.chat.record_id().map(str::to_owned);
+    let first = app.agent.chat.get().record_id().map(str::to_owned);
     assert_eq!(first.as_deref(), Some("39"), "回车打开找到的第一段");
 
     // `Esc` 先清空，再离开。
@@ -340,7 +353,7 @@ fn subfolders_and_worktrees_join_the_project_of_their_repository() {
     use crate::app::agent::tasks::list::folder_key;
     use crate::app::snapshot::blank_app;
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     let cwd = app.agent_cwd();
     let folders = [
         "F:/code/site",
@@ -414,7 +427,7 @@ fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
     let dir = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     let cwd = app.agent_cwd();
     for id in ["asking", "pinned", "live", "unread", "idle", "archive"] {
         let mut chat = Session::default();

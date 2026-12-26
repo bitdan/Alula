@@ -16,7 +16,7 @@ fn starting_over_never_returns_to_the_resumed_session() {
     let resumed = || {
         let mut app = opened(dir.path());
         app.sync_agent_folder();
-        let chat = &mut app.agent.chat;
+        let chat = app.agent.chat.get_mut();
         chat.saved_loaded = true;
         chat.backend = Backend::Claude;
         chat.flow.resume = Some("X".into());
@@ -26,15 +26,15 @@ fn starting_over_never_returns_to_the_resumed_session() {
     };
     let mut app = resumed();
     app.new_agent_session();
-    assert_eq!(app.agent.chat.restart_id(), None, "新会话");
+    assert_eq!(app.agent.chat.get().restart_id(), None, "新会话");
     let mut app = resumed();
     app.new_agent_chat();
-    assert_eq!(app.agent.chat.restart_id(), None, "从头开始");
+    assert_eq!(app.agent.chat.get().restart_id(), None, "从头开始");
     let mut app = resumed();
-    app.agent.chat.flow.failed = true;
+    app.agent.chat.get_mut().flow.failed = true;
     app.retry_agent_open(true);
-    assert_eq!(app.agent.chat.restart_id(), None, "续不上，选了新建");
+    assert_eq!(app.agent.chat.get().restart_id(), None, "续不上，选了新建");
     let mut app = resumed();
     app.switch_agent(Backend::Codex);
-    assert_eq!(app.agent.chat.restart_id(), None, "换了 Agent");
+    assert_eq!(app.agent.chat.get().restart_id(), None, "换了 Agent");
 }

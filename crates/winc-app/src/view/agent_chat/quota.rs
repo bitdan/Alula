@@ -21,7 +21,7 @@ pub(in crate::view) fn draw_quota(
     super::phone_status::draw(frame, app, bar, right, hits);
     let mut items = Vec::new();
     if app.config.agent_enabled == Some(true) {
-        let backend = app.agent.chat.backend;
+        let backend = app.agent.chat.get().backend;
         let limits = quota::latest(backend);
         if let Some(text) = quota::status_text(backend, &limits, saved_now()) {
             items.push((StatusKey::AgentQuota, text, None));

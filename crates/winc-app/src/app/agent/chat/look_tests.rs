@@ -12,14 +12,15 @@ const ANSWER: &str = "两件事都做好了，各一个提交：\n\n- `fefd1e76a
 /// 一问一答：两条命令、一次思考、改一个文件，再加回答。
 fn talk(dark: bool, width: f32) -> App {
     let mut app = blank_app(dark);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     app.terminal.width = width;
     app.relayout();
     app.agent
         .chat
+        .get_mut()
         .push(EntryKind::User, "把换 Agent 时的权限改成只收紧");
-    app.agent.chat.flow.begin_turn();
+    app.agent.chat.get_mut().flow.begin_turn();
     let command = |command: &str, exit: i64| Event::ToolActivity {
         id: command.into(),
         action: ToolAction::Command(command.into()),
@@ -80,7 +81,7 @@ fn the_talk_fits_wide_and_narrow_panels() {
 fn a_button_goes_back_to_the_latest_message() {
     let mut app = talk(false, 480.0);
     for _ in 0..3 {
-        app.agent.chat.push(EntryKind::Agent, ANSWER);
+        app.agent.chat.get_mut().push(EntryKind::Agent, ANSWER);
     }
     shoot_if_asked(&mut app, "look-end");
     assert!(spot(&app, ChatHit::ToBottom).is_none());
@@ -108,8 +109,8 @@ fn the_working_line_keeps_redrawing_only_while_busy() {
     };
     shoot_if_asked(&mut app, "look-idle");
     assert!(!soon(&app));
-    app.agent.chat.push(EntryKind::User, "再跑一遍");
-    app.agent.chat.flow.begin_turn();
+    app.agent.chat.get_mut().push(EntryKind::User, "再跑一遍");
+    app.agent.chat.get_mut().flow.begin_turn();
     shoot_if_asked(&mut app, "look-busy");
     assert!(soon(&app));
 }
@@ -118,7 +119,7 @@ fn the_working_line_keeps_redrawing_only_while_busy() {
 fn agents_have_icons_in_the_menu_and_an_empty_talk() {
     for (dark, name) in [(false, "look-agents"), (true, "look-agents-dark")] {
         let mut app = blank_app(dark);
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         shoot_if_asked(&mut app, &format!("{name}-empty"));
         let kind = MenuKind::Agent;
@@ -131,7 +132,7 @@ fn agents_have_icons_in_the_menu_and_an_empty_talk() {
         assert_eq!(icons, Backend::ALL.map(Some));
     }
     let mut app = talk(false, 480.0);
-    app.agent.chat.backend = Backend::Codex;
+    app.agent.chat.get_mut().backend = Backend::Codex;
     shoot_if_asked(&mut app, "look-codex");
     let kind = MenuKind::More;
     let anchor = spot(&app, ChatHit::Menu(kind)).unwrap();

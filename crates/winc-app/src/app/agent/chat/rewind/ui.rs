@@ -14,7 +14,7 @@ use crate::app::{App, UserEvent};
 impl App {
     /// 右键菜单里从第 `entry` 段提问重来的几项；它不是能重来的提问时没有。
     pub(in crate::app::agent::chat) fn rewind_menu(&self, entry: Option<usize>) -> Vec<MenuEntry> {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         if entry.and_then(|at| chat.rewind_at(at)).is_none() {
             return Vec::new();
         }
@@ -38,16 +38,16 @@ impl App {
         command: SessionCommand,
         entry: Option<usize>,
     ) {
-        let Some(before) = entry.and_then(|at| self.agent.chat.rewind_at(at)) else {
+        let Some(before) = entry.and_then(|at| self.agent.chat.get().rewind_at(at)) else {
             return;
         };
-        if !self.agent.chat.can_rewind_now() {
+        if !self.agent.chat.get().can_rewind_now() {
             self.flash(t!("agent-chat-rewind-busy"));
             return;
         }
         match command {
             SessionCommand::ForkHere => {
-                let row = self.agent.chat.row(self.agent_window());
+                let row = self.agent.chat.get().row(self.agent_window());
                 self.fork_row(&row, Some(before.into()));
             }
             SessionCommand::Revert => self.ask_revert(before),
@@ -57,20 +57,20 @@ impl App {
 
     /// 点了第 `index` 段回答下面的「分叉」。
     pub(in crate::app::agent::chat) fn fork_agent_answer(&mut self, index: usize) {
-        let Some(start) = self.agent.chat.fork_after(index) else {
+        let Some(start) = self.agent.chat.get().fork_after(index) else {
             return;
         };
-        if !self.agent.chat.can_rewind_now() {
+        if !self.agent.chat.get().can_rewind_now() {
             self.flash(t!("agent-chat-rewind-busy"));
             return;
         }
-        let row = self.agent.chat.row(self.agent_window());
+        let row = self.agent.chat.get().row(self.agent_window());
         self.fork_row(&row, Some(start));
     }
 
     /// 问用户要不要回退。去掉的对话找不回来，默认的是「取消」。
     pub(super) fn ask_revert(&mut self, before: Before) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let Some(at) = chat.turn_entry(&before.turn) else {
             return;
         };
@@ -96,7 +96,7 @@ impl App {
 
     /// 确认了把会话 `id` 回退到 `turn` 之前。
     pub(in crate::app::agent) fn revert_agent_chat(&mut self, id: u64, turn: &str) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         // 确认期间可能换了会话，或又开始回答了。
         let sent = chat.id == id && chat.revert(turn);
         if !sent {

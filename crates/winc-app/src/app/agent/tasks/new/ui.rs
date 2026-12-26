@@ -11,7 +11,7 @@ impl App {
     /// 输入框下面能选「新工作树」：Agent 开着、本机目录在 Git 仓库里、这段会话还什么都没问过
     /// （打开面板时预先启动的 Agent 不算；建工作树失败后留下的说明也不算，这样再发一次还是去建）。
     pub(crate) fn agent_task_place_shown(&self) -> bool {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         self.agent_wanted()
             && self
                 .git
@@ -80,7 +80,7 @@ impl App {
             .then(|| self.approved(&repo))
             .flatten();
         let task = TaskInfo { repo, branch, base };
-        let chat = &mut self.agent.chat;
+        let chat = self.agent.chat.get_mut();
         let job = chat.begin_tree_task(Some(waker.clone()), &settings, prompt, task, dir, setup);
         chat.flow.enqueue(shown, input);
         self.agent.view.new_worktree = false;
@@ -91,7 +91,7 @@ impl App {
 
     /// 本窗口的会话准备好了没有；失败时把问题放回输入框（输入框空着时）。
     pub(in crate::app::agent) fn poll_agent_prep(&mut self) {
-        let prepared = self.agent.chat.poll_prep();
+        let prepared = self.agent.chat.get_mut().poll_prep();
         if let Prepared::Failed(prompt) = prepared
             && self.agent.view.input.text().trim().is_empty()
         {

@@ -318,7 +318,7 @@ impl App {
                     .sessions
                     .iter()
                     .any(|row| row.matches(&record))
-                && let Ok(s) = self.agent.chat.saved_worker(&w.lead, w.id)
+                && let Ok(s) = self.agent.chat.get().saved_worker(&w.lead, w.id)
                 && s.record_id() == Some(record.session.as_str())
             {
                 let row = s.row(None);

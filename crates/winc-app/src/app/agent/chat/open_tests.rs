@@ -19,10 +19,13 @@ use crate::winc::Winc;
 /// 面板上什么都打开着：审批、提问、改动、排队的话、搜索条和输入框下面的菜单。
 fn everything_open(dir: &Path) -> App {
     let mut app = opened(dir);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     app.sync_agent_folder();
-    app.agent.chat.push_for_test(EntryKind::User, "把登录改好");
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "把登录改好");
     let file = dir.join("login.rs");
     std::fs::write(&file, "new\n").unwrap();
     for event in [
@@ -61,7 +64,7 @@ fn everything_open(dir: &Path) -> App {
     ] {
         app.agent_chat_event(event);
     }
-    app.agent.chat.queue_for_test("接着写测试");
+    app.agent.chat.get_mut().queue_for_test("接着写测试");
     paint(&mut app);
     app.set_focus(Focus::Agent(AgentFocus::Input));
     assert!(app.run_action(Action::Find));
@@ -73,7 +76,7 @@ fn everything_open(dir: &Path) -> App {
 fn everything_open_at_once_draws_and_takes_every_action() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = everything_open(dir.path());
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     app.show_agent_tasks();
     paint(&mut app);
     let find = app.agent.view.find.as_ref().unwrap();
@@ -94,7 +97,7 @@ fn everything_open_at_once_draws_and_takes_every_action() {
         assert!(app.agent.view.menu.is_some(), "{kind:?}");
         app.agent.view.menu = None;
     }
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     assert_eq!((chat.approvals.len(), chat.questions.len()), (1, 1));
     assert_eq!((chat.changes.len(), chat.entries.is_empty()), (1, false));
 
@@ -128,10 +131,10 @@ fn everything_open_at_once_draws_and_takes_every_action() {
             let mut winc = Winc::new(None, None);
             let key = winc.add_detached(everything_open(dir.path()));
             let app = winc.app(key);
-            let id = app.agent.chat.id;
+            let id = app.agent.chat.get().id;
             if parked {
                 app.new_agent_session();
-                assert_ne!(app.agent.chat.id, id);
+                assert_ne!(app.agent.chat.get().id, id);
             }
             winc.settle_for_test();
             let app = winc.app(key);
@@ -141,5 +144,5 @@ fn everything_open_at_once_draws_and_takes_every_action() {
             paint(winc.app(key));
         }
     }
-    assert_eq!(app.agent.chat.id, id);
+    assert_eq!(app.agent.chat.get().id, id);
 }

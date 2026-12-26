@@ -15,7 +15,7 @@ fn diff_open(dir: &std::path::Path) -> App {
     let mut app = opened(dir);
     app.config.agent_enabled = Some(true);
     app.sync_agent_folder();
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     let language = winc_syntax::detect("a.txt");
     let old = DiffSide::new("HEAD", "one\ntwo\nthree\nfour\n", None, language);
     let new = DiffSide::new("工作区", "one\nTWO\nTHREE\nfour\n", None, language);
@@ -82,28 +82,29 @@ fn asking_goes_to_a_side_session_and_leaves_the_main_one_alone() {
     let mut app = diff_open(dir.path());
     app.agent
         .chat
+        .get_mut()
         .push_for_test(EntryKind::User, "主会话的问题");
-    app.agent.chat.apply(Event::TurnStarted);
-    app.agent.chat.queue_for_test("排着的");
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
+    app.agent.chat.get_mut().queue_for_test("排着的");
     app.agent.view.input.set_text("写到一半");
-    let main = app.agent.chat.id;
+    let main = app.agent.chat.get().id;
 
     ask(&mut app, "为什么要改大写？");
     shoot_if_asked(&mut app, "agent-side-asked");
-    assert!(app.agent.chat.side && app.agent.chat.id != main);
+    assert!(app.agent.chat.get().side && app.agent.chat.get().id != main);
     assert!(app.agent_chat_shown());
     assert_eq!(app.focus, Focus::Editor, "焦点留在差异里");
-    assert_eq!(app.agent.chat.flow.waiting_for_test().len(), 1);
-    let sent = &app.agent.chat.flow.waiting_for_test()[0];
+    assert_eq!(app.agent.chat.get().flow.waiting_for_test().len(), 1);
+    let sent = &app.agent.chat.get().flow.waiting_for_test()[0];
     for part in ["a.txt", "工作区", "TWO\nTHREE", "为什么要改大写？"] {
         assert!(sent.contains(part), "{part}: {sent}");
     }
 
     // 接着问的排在同一段里，不开第二段。
-    let side = app.agent.chat.id;
+    let side = app.agent.chat.get().id;
     ask(&mut app, "再问一句");
-    assert_eq!(app.agent.chat.id, side);
-    assert_eq!(app.agent.chat.flow.waiting_for_test().len(), 2);
+    assert_eq!(app.agent.chat.get().id, side);
+    assert_eq!(app.agent.chat.get().flow.waiting_for_test().len(), 2);
 
     // 主会话原样停放着：内容、在答的这一轮、队列都没动，总览里也只有它。
     {
@@ -116,31 +117,31 @@ fn asking_goes_to_a_side_session_and_leaves_the_main_one_alone() {
     assert!(app.agent_task_row().is_none(), "追问不进总览");
 
     app.press_agent_chat(ChatHit::SideBack);
-    assert_eq!(app.agent.chat.id, main);
+    assert_eq!(app.agent.chat.get().id, main);
     assert_eq!(app.agent.view.input.text(), "写到一半");
     assert_eq!(app.focus, Focus::Editor);
     // 再问还是原来那段追问。
     ask(&mut app, "第三句");
-    assert_eq!(app.agent.chat.id, side);
+    assert_eq!(app.agent.chat.get().id, side);
 }
 
 #[test]
 fn a_blank_main_session_survives_the_detour() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = diff_open(dir.path());
-    let main = app.agent.chat.id;
+    let main = app.agent.chat.get().id;
     ask(&mut app, "问");
     app.press_agent_chat(ChatHit::SideBack);
-    assert_eq!(app.agent.chat.id, main);
+    assert_eq!(app.agent.chat.get().id, main);
 }
 
 #[test]
 fn the_answer_can_be_carried_into_the_main_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = diff_open(dir.path());
-    let main = app.agent.chat.id;
+    let main = app.agent.chat.get().id;
     ask(&mut app, "问");
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     chat.push_for_test(EntryKind::User, "为什么");
     assert!(!chat.side_answered(), "还没有回答");
     chat.apply(Event::Text("因为统一风格".into()));
@@ -149,7 +150,7 @@ fn the_answer_can_be_carried_into_the_main_session() {
     app.show_agent_chat_tab();
     shoot_if_asked(&mut app, "agent-side-answered");
     app.press_agent_chat(ChatHit::SideUse);
-    assert_eq!(app.agent.chat.id, main);
+    assert_eq!(app.agent.chat.get().id, main);
     let answer = Attachment::Answer {
         question: "为什么".into(),
         answer: "因为统一风格".into(),
@@ -173,7 +174,7 @@ fn only_supported_agents_take_follow_ups_and_the_input_closes_when_left_empty() 
         .find(|(_, hit)| *hit == ReviewHit::Submit)
         .unwrap();
     app.press_review_card(rect.x + 2.0, rect.y + 2.0);
-    assert!(app.agent.review.input.is_some() && !app.agent.chat.side);
+    assert!(app.agent.review.input.is_some() && !app.agent.chat.get().side);
     app.set_focus(Focus::Editor);
     app.settle_review_input();
     assert!(app.agent.review.input.is_none());
@@ -192,15 +193,18 @@ fn only_supported_agents_take_follow_ups_and_the_input_closes_when_left_empty() 
 fn changing_folders_drops_the_side_session() {
     let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut app = diff_open(one.path());
-    app.agent.chat.push_for_test(EntryKind::User, "一");
-    let main = app.agent.chat.id;
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "一");
+    let main = app.agent.chat.get().id;
     ask(&mut app, "问");
     app.open_folder_now(two.path());
     app.sync_agent_folder();
-    assert!(!app.agent.chat.side);
+    assert!(!app.agent.chat.get().side);
     app.open_folder_now(one.path());
     app.sync_agent_folder();
-    assert_eq!(app.agent.chat.id, main, "接回来的是主会话");
+    assert_eq!(app.agent.chat.get().id, main, "接回来的是主会话");
     assert!(!app.link.shared.agents.borrow().parked().any(|s| s.side));
 }
 
@@ -252,7 +256,7 @@ fn comments_go_out_as_one_message_to_the_main_session() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.txt"), "one\nTWO\nTHREE\nfour\n").unwrap();
     let mut app = diff_open(dir.path());
-    let main = app.agent.chat.id;
+    let main = app.agent.chat.get().id;
     comment(&mut app, "第一条");
     select(&mut app, RIGHT, (14, 14));
     comment(&mut app, "第二条");
@@ -263,8 +267,8 @@ fn comments_go_out_as_one_message_to_the_main_session() {
     std::fs::write(dir.path().join("a.txt"), "one\nTWO\nTHREE\nfive\n").unwrap();
     app.leave_side_session();
     app.queue_comments();
-    assert_eq!(app.agent.chat.id, main);
-    let sent = app.agent.chat.flow.waiting_for_test();
+    assert_eq!(app.agent.chat.get().id, main);
+    let sent = app.agent.chat.get().flow.waiting_for_test();
     assert_eq!(sent.len(), 1, "合成一条");
     let items: Vec<&str> = sent[0].split("\n\n").collect();
     assert_eq!(items.len(), 4);
@@ -316,16 +320,18 @@ fn turn_done(dir: &std::path::Path) -> App {
     let mut app = opened(dir);
     app.sync_agent_folder();
     app.config.agent_enabled = Some(true);
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.apply(Event::TurnStarted);
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
     let a = dir.join("a.txt");
     app.agent
         .chat
+        .get_mut()
         .apply(edited(&a, "one\ntwo\nthree\n", "one\nTWO\nthree\n"));
     app.agent
         .chat
+        .get_mut()
         .apply(edited(&dir.join("b.txt"), "", "new\n"));
-    app.agent.chat.apply(done());
+    app.agent.chat.get_mut().apply(done());
     app
 }
 
@@ -352,7 +358,7 @@ fn the_turn_diff_lists_every_file_and_keeps_up() {
     assert!(app.combined_active() && !app.combined_shows_changes());
 
     // 同一轮里又改了一次：标签跟上，左侧仍是这一轮开始时的内容。
-    app.agent.chat.apply(edited(
+    app.agent.chat.get_mut().apply(edited(
         &dir.path().join("a.txt"),
         "one\nTWO\nthree\n",
         "one\nTWO\nthree\nfour\n",
@@ -378,12 +384,13 @@ fn the_turn_diff_lists_every_file_and_keeps_up() {
     assert_eq!(view.old.text.to_string(), "one\ntwo\nthree\n");
 
     // 只聊天的一轮不清掉上一轮的改动，改了文件的才换。
-    app.agent.chat.apply(Event::TurnStarted);
-    assert_eq!(app.agent.chat.turn_files(), 2);
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
+    assert_eq!(app.agent.chat.get().turn_files(), 2);
     app.agent
         .chat
+        .get_mut()
         .apply(edited(&dir.path().join("b.txt"), "new\n", "newer\n"));
-    assert_eq!(app.agent.chat.turn_files(), 1);
+    assert_eq!(app.agent.chat.get().turn_files(), 1);
 }
 
 #[test]
@@ -437,7 +444,7 @@ fn the_panel_has_buttons_for_the_turn_changes() {
     let mut app = turn_done(dir.path());
     app.show_agent_chat_tab();
     let press = |app: &mut App, hit: ChatHit| {
-        let name = match app.agent.chat.changes.is_empty() {
+        let name = match app.agent.chat.get().changes.is_empty() {
             true => "agent-turn-buttons-kept",
             false => "agent-turn-buttons",
         };
@@ -491,7 +498,7 @@ fn the_panel_has_buttons_for_the_turn_changes() {
     app.relayout();
 
     // 全部保留以后「改动」没有了，本轮改了什么仍然能看。
-    app.agent.chat.changes.clear();
+    app.agent.chat.get_mut().changes.clear();
     press(&mut app, ChatHit::TurnDiff);
     assert!(app.combined_active());
 }
