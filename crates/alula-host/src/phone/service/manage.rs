@@ -29,6 +29,11 @@ fn not_now() -> Failure {
     Failure::new(Code::NotPossible, "not possible now")
 }
 
+/// 有后台任务在跑，手机还没提醒过用户。
+fn still_running() -> Failure {
+    Failure::new(Code::BackgroundRunning, "background tasks are running")
+}
+
 /// 做到了，还是现在做不了。
 fn check(done: bool) -> Result<(), Failure> {
     done.then_some(()).ok_or_else(not_now)
@@ -59,9 +64,10 @@ impl<S: Shell> Host<'_, S> {
         let deleting = match &call {
             Call::Manage {
                 session,
-                what: Manage::Delete { forever },
+                what: what @ Manage::Delete { forever, .. },
             } => {
                 let found = self.found(session);
+                let found = found.and_then(|found| self.warned(found, what));
                 Some((found.and_then(|found| self.target(&found)), *forever))
             }
             Call::DeleteArchived { record, forever } => {
@@ -85,6 +91,7 @@ impl<S: Shell> Host<'_, S> {
             match call {
                 Call::Manage { session, what } => {
                     let found = self.found(&session);
+                    let found = found.and_then(|found| self.warned(found, &what));
                     done(found.and_then(|found| self.phone_change(found, what)))
                 }
                 Call::Fork { session, at: None } => {
@@ -120,6 +127,17 @@ impl<S: Shell> Host<'_, S> {
         find_record(&key).map(Found::Saved)
     }
 
+    /// 做 `what` 会结束后台任务而没提醒过用户时不做：手机列出以后才开始跑的，它还不知道。
+    fn warned(&mut self, found: Found, what: &Manage) -> Result<Found, Failure> {
+        if let Found::Live(id) = found
+            && what.unwarned()
+            && self.live(id, |session| session.background_running())?
+        {
+            return Err(still_running());
+        }
+        Ok(found)
+    }
+
     fn target(&mut self, found: &Found) -> Result<DeleteTarget, Failure> {
         match found {
             Found::Saved(record) => Ok((&**record).into()),
@@ -144,7 +162,7 @@ impl<S: Shell> Host<'_, S> {
                 check(self.live(id, |session| session.mark_unread(on))?)
             }
             (Found::Live(id), Manage::Rename(name)) => self.live(id, |s| s.rename(&name)),
-            (Found::Live(id), Manage::Archive) => self.archive_live(id),
+            (Found::Live(id), Manage::Archive { .. }) => self.archive_live(id),
             (Found::Saved(r), Manage::Pin(on)) => {
                 check(saved::edit(r.backend, &r.session, |r| r.set_pinned(on)))
             }
@@ -156,7 +174,7 @@ impl<S: Shell> Host<'_, S> {
                 hub.rename_record(r.backend, &r.session, &name, Some(&r.title));
                 Ok(())
             }
-            (Found::Saved(r), Manage::Archive) => {
+            (Found::Saved(r), Manage::Archive { .. }) => {
                 check(saved::edit(r.backend, &r.session, |r| r.set_archived(true)))?;
                 (self.hub()).sync(r.backend, &r.session, Change::Archive(true));
                 Ok(())

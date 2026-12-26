@@ -59,7 +59,7 @@ private fun describe(code: ErrorCode): Int = when (code) {
     ErrorCode.NotPaired -> R.string.error_not_paired
     ErrorCode.Forbidden -> R.string.error_forbidden
     ErrorCode.NotFound -> R.string.missing
-    ErrorCode.NotPossible, ErrorCode.AlreadyHandled -> R.string.error_not_possible
+    ErrorCode.NotPossible, ErrorCode.AlreadyHandled, ErrorCode.BackgroundRunning -> R.string.error_not_possible
     ErrorCode.NeedsComputer -> R.string.error_needs_computer
     ErrorCode.ImageMissing -> R.string.error_image_missing
     ErrorCode.PairFailed, ErrorCode.Failed -> R.string.error_failed

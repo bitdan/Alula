@@ -81,6 +81,8 @@ export function startDemo(fake: FakeComputer): void {
   fake.addEntry(pinned, { kind: 'user', text: '列出发布前要检查的' });
   const unread = fake.addSession({ id: 'unread', record: 'claude:unread', title: '回头再看的方案', unread: true, touched: Date.now() - 7_200_000 });
   fake.addEntry(unread, { kind: 'user', text: '比较两种缓存方案' });
+  const background = fake.addSession({ id: 'background', record: 'claude:background', title: '后台跑着开发服务器', background: true, touched: Date.now() - 1_800_000 });
+  fake.addEntry(background, { kind: 'user', text: '把开发服务器跑起来' });
   for (const [index, agent] of ['claude', 'codex', 'claude'].entries()) {
     const old = fake.addSession({ id: `old${index}`, record: `${agent}:old${index}`, title: `去年的第 ${index + 1} 件事`, agent, branch: index === 0 ? 'fix/old' : undefined, touched: Date.now() - (index + 20) * 86_400_000 });
     fake.addEntry(old, { kind: 'user', text: old.title });

@@ -171,6 +171,7 @@ pub(super) fn session(id: &str) -> Session {
         can: vec![Can::ForkAll, Can::Pin, Can::Rename, Can::Delete],
         pinned: false,
         unread: false,
+        background: false,
         queue: Vec::new(),
         held: false,
         cards: Vec::new(),

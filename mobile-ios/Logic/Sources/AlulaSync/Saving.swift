@@ -176,6 +176,7 @@ private func encodeSession(_ session: Session) -> JSONValue {
         "muted": .bool(session.muted),
         "pinned": .bool(session.pinned),
         "unread": .bool(session.unread),
+        "background": .bool(session.background),
     ]
     return record(fields)
 }

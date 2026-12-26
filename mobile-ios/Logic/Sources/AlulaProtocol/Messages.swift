@@ -180,6 +180,8 @@ public struct Session: Equatable, Sendable {
     public var pinned = false
     /// The user marked it on purpose, unlike `SessionState.done`.
     public var unread = false
+    /// Something still runs in the background, and stops when this is archived or deleted.
+    public var background = false
 }
 
 /// What can be done with a whole session right now.
@@ -339,6 +341,7 @@ public enum ErrorCode: String, Sendable {
     case alreadyHandled = "already_handled"
     case imageMissing = "image_missing"
     case notPossible = "not_possible"
+    case backgroundRunning = "background_running"
     case needsComputer = "needs_computer"
     case failed
 }

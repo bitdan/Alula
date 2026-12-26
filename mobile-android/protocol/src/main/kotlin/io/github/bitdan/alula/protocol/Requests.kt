@@ -95,10 +95,11 @@ public sealed interface RemoteOperation {
     /** An empty [name] brings back the title it had by itself. */
     public data class SessionRename(val session: String, val name: String) : RemoteOperation
 
-    public data class SessionArchive(val session: String) : RemoteOperation
+    /** [warned]: the user knows that background tasks stop. */
+    public data class SessionArchive(val session: String, val warned: Boolean) : RemoteOperation
 
-    /** [forever]: also what the agent keeps of it. */
-    public data class SessionDelete(val session: String, val forever: Boolean) : RemoteOperation
+    /** [forever]: also what the agent keeps of it. [warned]: as in [SessionArchive]. */
+    public data class SessionDelete(val session: String, val forever: Boolean, val warned: Boolean) : RemoteOperation
 
     public data object ArchiveList : RemoteOperation
 
@@ -163,8 +164,9 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.SessionPin -> "session.pin" to record("session" to text(session), "pinned" to JsonPrimitive(pinned))
         is RemoteOperation.SessionUnread -> "session.unread" to record("session" to text(session), "unread" to JsonPrimitive(unread))
         is RemoteOperation.SessionRename -> "session.rename" to record("session" to text(session), "name" to text(name))
-        is RemoteOperation.SessionArchive -> "session.archive" to record("session" to text(session))
-        is RemoteOperation.SessionDelete -> "session.delete" to record("session" to text(session), "forever" to JsonPrimitive(forever))
+        is RemoteOperation.SessionArchive -> "session.archive" to record("session" to text(session), "warned" to JsonPrimitive(warned))
+        is RemoteOperation.SessionDelete ->
+            "session.delete" to record("session" to text(session), "forever" to JsonPrimitive(forever), "warned" to JsonPrimitive(warned))
         is RemoteOperation.ArchiveList -> "archive.list" to record()
         is RemoteOperation.ArchiveRestore -> "archive.restore" to record("record" to text(record))
         is RemoteOperation.ArchiveDelete -> "archive.delete" to record("record" to text(record), "forever" to JsonPrimitive(forever))

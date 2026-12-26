@@ -42,6 +42,8 @@ export function manage(fake: FakeComputer, access: string, op: string, args: Rec
   if (!session) return refuse('not_found');
   const needs = op === 'session.fork' ? 'fork_all' : op === 'session.delete' && args.forever === true ? 'delete_forever' : op.slice('session.'.length);
   if (!abilitiesOf(session).includes(needs)) return refuse('not_possible');
+  // Checked last: the App asks the user only about what is possible otherwise.
+  if (args.warned === false && session.background) return refuse('background_running');
   // None of this counts as something that happened in the session.
   const change = (what: Partial<FakeSession>) => fake.setSession(session, { ...what, touched: session.touched });
   switch (op) {

@@ -137,6 +137,7 @@ struct DecodingTests {
         "记下了": done("req-session-seen"),
         "静音了": done("req-session-mute"),
         "收藏了": done("req-session-pin"),
+        "还有后台任务在跑，没有归档": failed("req-session-archive", .backgroundRunning),
         "正在回答，不能归档": failed("req-session-archive", .notPossible),
         "没删成": failed("req-session-delete-2", .failed),
         "没有这个请求": failed("req-future", .unknownOp),
@@ -207,6 +208,12 @@ struct DecodingTests {
         "卡片没了，会话移除": changed(removed: ["s3"]) { session in
             session.state = .running
             session.queue = []
+        },
+        "有后台任务在跑": changed { session in
+            session.state = .idle
+            session.since = nil
+            session.queue = []
+            session.background = true
         },
     ]
 

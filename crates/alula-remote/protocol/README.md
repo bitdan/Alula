@@ -179,8 +179,8 @@ App 收到不认识的权限时按 `read`。
 | `session.pin` | 改 | `operate` | `session` `pinned` | |
 | `session.unread` | 改 | `operate` | `session` `unread` | |
 | `session.rename` | 改 | `operate` | `session` `name` | |
-| `session.archive` | 改 | `operate` | `session` | |
-| `session.delete` | 改 | `operate` | `session` `forever` | |
+| `session.archive` | 改 | `operate` | `session` `warned`? | |
+| `session.delete` | 改 | `operate` | `session` `forever` `warned`? | |
 | `archive.list` | | `read` | | 见「已归档的会话」 |
 | `archive.restore` | 改 | `operate` | `record` | `session` |
 | `archive.delete` | 改 | `operate` | `record` `forever` | |
@@ -344,6 +344,10 @@ App 收到不认识的权限时按 `read`。
 - `session.delete`：不能撤销，App 要先让用户确认，写清是哪一段。`forever` 为假时只从电脑的列表里移除，Agent 自己存的对话留着；为真时连
   Agent 自己存的一起永久删除，`can` 里要有 `delete_forever`。工作树和分支总是留着。
   - 永久删除要等 Agent 做完才答复，可能要几十秒，会话先从列表里去掉。没删成时回 `failed`，会话重新出现，可能换了 `id`。
+- 归档和删除会结束会话的后台任务。会话的 `background` 为真时，App 要先提醒用户，用户同意后才发。
+  - `warned` 是有没有提醒过。为假而还有后台任务在跑时回 `background_running`，什么都不做：可能是刚开始跑，App 还不知道。App 这时
+    提醒用户，同意后用 `warned` 为真再发一次。
+  - 没有 `warned` 时照做，旧的 App 都是这样。旧的电脑版本不看它，也没有 `background`，直接结束。
 - 归档、删除时会话已经不在了，回 `not_found`；App 当成已经做好。
 
 ### 已归档的会话
@@ -360,7 +364,7 @@ App 收到不认识的权限时按 `read`。
 - 它们不在 `sessions` 里，没有 `id`，用 `record` 指名。各字段和会话的一样；`can` 里只会有 `delete` 和 `delete_forever`。
 - 有变化时没有事件，App 打开这一页和自己改过以后重新问。
 - `archive.restore` 取消归档，回它在列表里的 `session` 编号，这个编号已经在之前的 `sessions` 事件里。
-- `archive.delete` 和 `session.delete` 一样。
+- `archive.delete` 和 `session.delete` 一样，但没有 `warned`：已归档的没有后台任务。
 - `record` 不在已归档的里面时回 `not_found`：可能刚在别处取消归档或删掉了。
 
 ### `queue.next`
@@ -440,6 +444,7 @@ App 收到不认识的权限时按 `read`。
   `archive`、`delete`、`delete_forever`，见第 5 节的「管理会话」。例如正在回答时没有 `archive` 和 `delete`。电脑版本旧时都没有。
 - `pinned`：收藏了，App 把它们单独列在前面。`unread`：用户标为未读，和 `done` 一样显示成没看过，但不提醒；用户看过以后发
   `session.seen`。电脑版本旧时没有，按假。
+- `background` 为真时有后台任务在跑，包括后台的子代理。没有时按假。
 - `queue` 是排队的消息，`sent` 见第 8 节；最多列出 50 条，
   每条 `text` 最多 4 KiB，截断时 `cut` 是原来的字节数。`title` 最多 4 KiB，截断时以「…」结尾。
 - `held` 为真时，`queue` 里的消息停着：停止回答、换权限模式或一轮失败以后，电脑等用户确认才继续发。App 要说明
@@ -573,6 +578,7 @@ App 收到不认识的权限时按 `read`。
 | `already_handled` | 卡片已经处理过 |
 | `image_missing` | 消息里的图片电脑上没有，要重新传 |
 | `not_possible` | 现在做不了，例如这家 Agent 不能追加 |
+| `background_running` | 还有后台任务在跑，要先提醒用户它们会停止 |
 | `needs_computer` | 要在电脑上先确认 |
 | `failed` | 做了但没成功，例如 Agent 启动不了 |
 
