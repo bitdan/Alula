@@ -7,6 +7,11 @@ import SwiftUI
 private let loadAhead = 12
 private let endId = "end"
 
+private struct ConversationBuildRequest: Equatable {
+    let sessionKey: String
+    let content: ChatContent
+}
+
 struct ConversationPane: View {
     let queue: LogicQueue
     let computer: Computer
@@ -18,6 +23,10 @@ struct ConversationPane: View {
     /// Nil until they were made for the first time.
     @State private var items: [ChatItem]?
     @State private var builder = ChatItems()
+    @State private var pending: (generation: Int, content: ChatContent)?
+    @State private var buildKey: String?
+    @State private var buildGeneration = 0
+    @State private var isBuilding = false
 
     var body: some View {
         let view = computer.observed.conversations[sessionKey]
@@ -32,7 +41,7 @@ struct ConversationPane: View {
         ZStack {
             Color.appBackground
             if entries != nil && !isReadingBack || !outgoing.isEmpty {
-                if let items {
+                if buildKey == sessionKey, let items {
                     if items.isEmpty {
                         placeholder("empty_conversation")
                     } else {
@@ -46,8 +55,29 @@ struct ConversationPane: View {
                 placeholder(view?.state == .missing ? "missing" : isOnline ? "loading" : "no_copy")
             }
         }
-        // Also set when newer content came meanwhile: otherwise nothing would show while a lot arrives.
-        .task(id: content) { items = await builder.build(content) }
+        .onChange(of: ConversationBuildRequest(sessionKey: sessionKey, content: content), initial: true) { _, current in
+            enqueue(current)
+        }
+    }
+
+    // Build one snapshot at a time, coalescing updates while it runs.
+    private func enqueue(_ current: ConversationBuildRequest) {
+        if buildKey != current.sessionKey {
+            buildKey = current.sessionKey
+            buildGeneration += 1
+            items = nil
+        }
+        pending = (buildGeneration, current.content)
+        guard !isBuilding else { return }
+        isBuilding = true
+        Task {
+            while let request = pending {
+                pending = nil
+                let next = await builder.build(request.content)
+                if request.generation == buildGeneration { items = next }
+            }
+            isBuilding = false
+        }
     }
 
     private func placeholder(_ key: String) -> some View {
@@ -127,6 +157,7 @@ private struct ItemList: View {
             }
             .scrollTargetLayout()
         }
+        .accessibilityIdentifier("conversation_list")
         .scrollPosition(id: $position, anchor: .bottom)
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)

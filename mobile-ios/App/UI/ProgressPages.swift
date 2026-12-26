@@ -265,7 +265,7 @@ private struct AgentRow: View {
 }
 
 private struct TaskStatus: View {
-    let task: BackgroundTask
+    let task: AlulaProtocol.BackgroundTask
     let now: Int64
 
     var body: some View {
@@ -295,7 +295,7 @@ private struct TaskPage: View {
     let computer: Computer
     let sessionKey: String
     let id: String
-    let task: BackgroundTask?
+    let task: AlulaProtocol.BackgroundTask?
     @State private var output: TaskOutput?
     @State private var lines: [TextLine] = []
     @State private var failure: String?
