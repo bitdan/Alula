@@ -3,6 +3,7 @@ import { keyPairFrom, respond, type KeyPair, type Transport } from '../protocol/
 import { toBase64Url } from '../protocol/bytes';
 import { answerFiles, FILING, type FakeFiles } from './files';
 import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
+import { answerProgress, describeProgress, describePulls, PROGRESSING, type FakeProgress, type FakePull, type FakeTask } from './progress';
 
 /** Stands in for Alula on the desktop, written from crates/alula-remote/protocol/README.md. For tests and for trying the app. */
 
@@ -53,6 +54,9 @@ export type FakeSession = {
   /** Full details of tools whose `detail` was cut, by entry. */
   full: Map<string, string>;
   files?: FakeFiles;
+  progress?: FakeProgress;
+  /** The latest first. */
+  pulls?: FakePull[];
 };
 
 /** What a `setup` card asks about. */
@@ -67,6 +71,8 @@ type Connection = {
   hasGreeted: boolean;
   /** What this connection was last told about each open session. */
   open: Map<string, { gen: string; rev: number; lengths: Map<string, [text: number, detail: number]> }>;
+  /** Open sessions that also asked for progress. */
+  watching: Set<string>;
 };
 type Request = { id: string; op: string; args: Record<string, unknown> };
 export type Outcome = { ok: true; data: object } | { ok: false; error: { code: string; message: string; [field: string]: unknown } };
@@ -106,7 +112,7 @@ const AGENTS = [
   { ...usual, id: 'codex' },
   { id: 'antigravity', missing: true, models: [], modes: [], mode: '' },
 ];
-const CHANGING = ['model.set', 'session.start', 'session.carry', 'session.fork', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute', ...MANAGING];
+const CHANGING = ['model.set', 'session.start', 'session.carry', 'session.fork', 'pair', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'session.seen', 'session.mute', 'task.stop', ...MANAGING];
 const PAGE = 50;
 
 export const done = (data: object = {}): Outcome => ({ ok: true, data });
@@ -148,6 +154,8 @@ export class FakeComputer {
   canManage = true;
   /** Whether it shows changes and files. An older computer does not. */
   canShowFiles = true;
+  /** Whether it shows plans, background tasks and pull requests. An older computer does not. */
+  canShowProgress = true;
   readonly devices = new Map<string, Device>();
   readonly connections = new Set<Connection>();
   /** Every state-changing request that was really carried out, for counting. */
@@ -202,6 +210,7 @@ export class FakeComputer {
       device: null,
       hasGreeted: false,
       open: new Map(),
+      watching: new Set(),
     };
     this.connections.add(connection);
     return {
@@ -291,6 +300,19 @@ export class FakeComputer {
   setSession(session: FakeSession, change: Partial<FakeSession>): void {
     Object.assign(session, { touched: Date.now() }, change);
     this.changed(session);
+  }
+
+  changeTask(session: FakeSession, task: FakeTask, change: Partial<FakeTask>): void {
+    Object.assign(task, change);
+    this.setProgress(session, {});
+  }
+
+  setProgress(session: FakeSession, change: Partial<FakeProgress>): void {
+    // Changed in place: a restart copies the sessions, but not what they are doing.
+    session.progress ??= { plan: [], agents: [], tasks: [] };
+    Object.assign(session.progress, change);
+    const current = this.sessions.find((candidate) => candidate.record === session.record) ?? session;
+    for (const connection of this.connections) if (connection.watching.has(current.id)) this.sendProgress(current, connection);
   }
 
   setAccess(access: Access): void {
@@ -413,6 +435,7 @@ export class FakeComputer {
       ...(this.imageLimits && { images: this.imageLimits }),
       ...(this.canManage && { archive: true }),
       ...(this.canShowFiles && { files: true }),
+      ...(this.canShowProgress && { progress: true }),
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
@@ -441,15 +464,22 @@ export class FakeComputer {
     if (request.op === 'archive.list') return this.canManage ? done(describeArchive(this)) : refuse('unknown_op');
     if (request.op === 'image.put') return this.imageLimits ? this.putImage(device, args) : refuse('unknown_op');
     const session = this.sessions.find((candidate) => candidate.id === args.session);
-    const operating = ['model.set', 'session.carry', 'session.fork', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
+    const operating = ['model.set', 'session.carry', 'session.fork', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'task.stop'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');
     if (!session) return refuse('not_found');
     if (FILING.includes(request.op)) return this.canShowFiles ? answerFiles(session, device.access, request.op, args) : refuse('unknown_op');
+    if (PROGRESSING.includes(request.op)) return this.canShowProgress ? answerProgress(this, session, request.op, args) : refuse('unknown_op');
     switch (request.op) {
       case 'session.open':
+        // After the answer to this request.
+        if (this.canShowProgress && args.progress === true) {
+          connection.watching.add(session.id);
+          queueMicrotask(() => this.sendProgress(session, connection));
+        } else connection.watching.delete(session.id);
         return this.openSession(connection, session, args);
       case 'session.close':
         connection.open.delete(session.id);
+        connection.watching.delete(session.id);
         return done();
       case 'session.before': {
         const index = session.entries.findIndex((entry) => entry.id === args.before);
@@ -681,6 +711,10 @@ export class FakeComputer {
 
   // --- Events
 
+  private sendProgress(session: FakeSession, connection: Connection): void {
+    connection.send({ t: 'event', event: 'progress', data: describeProgress(session) });
+  }
+
   private syncEntries(session: FakeSession): void {
     for (const connection of this.connections) {
       const told = connection.open.get(session.id);
@@ -722,10 +756,10 @@ export class FakeComputer {
   }
 
   private describe(session: FakeSession, connection: Connection): object {
-    const { gen: _gen, rev: _rev, entries: _entries, full: _full, files: _files, ...shown } = session;
+    const { gen: _gen, rev: _rev, entries: _entries, full: _full, files: _files, progress: _progress, pulls: _pulls, ...shown } = session;
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
     const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session)], pinned: session.pinned ?? false, unread: session.unread ?? false };
-    return { modes: MODES, ...shown, ...managing, full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
+    return { modes: MODES, ...shown, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
   }
 
   private broadcast(message: object): void {

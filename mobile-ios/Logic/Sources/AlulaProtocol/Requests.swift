@@ -46,7 +46,8 @@ public enum RemoteOperation: Equatable, Sendable {
     /// `address` is the one that led to the computer, which cannot always tell.
     case hello(protocol: Int, app: String, address: String)
     case ping(background: Bool = false)
-    case sessionOpen(session: String, known: KnownEntries? = nil)
+    /// `progress`: also how far it is, until it is closed.
+    case sessionOpen(session: String, known: KnownEntries? = nil, progress: Bool = false)
     case sessionClose(session: String)
     case sessionBefore(session: String, gen: String, before: String)
     case entryGet(session: String, gen: String, entry: String)
@@ -67,6 +68,11 @@ public enum RemoteOperation: Equatable, Sendable {
     case changesDiff(session: String, path: String)
     /// `path` starts at the folder of the session, or is a full one inside of it.
     case fileRead(session: String, path: String)
+    /// `mark` is that of the output that is already here.
+    case taskOutputGet(session: String, task: String, mark: String? = nil)
+    /// Only this background task. The answer goes on.
+    case taskStop(session: String, task: String)
+    case pullList(session: String)
     /// What is nil is as usual on the computer.
     case sessionStart(
         project: String,
@@ -115,8 +121,13 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("hello", ["protocol": number(version), "app": text(app), "address": text(address)])
     case .ping(let background):
         ("ping", ["background": trueOrLeftOut(background)])
-    case .sessionOpen(let session, let known):
-        ("session.open", ["session": text(session), "gen": text(known?.gen), "rev": number(known?.rev)])
+    case .sessionOpen(let session, let known, let progress):
+        ("session.open", [
+            "session": text(session),
+            "gen": text(known?.gen),
+            "rev": number(known?.rev),
+            "progress": trueOrLeftOut(progress),
+        ])
     case .sessionClose(let session):
         ("session.close", ["session": text(session)])
     case .sessionBefore(let session, let gen, let before):
@@ -159,6 +170,12 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("changes.diff", ["session": text(session), "path": text(path)])
     case .fileRead(let session, let path):
         ("file.read", ["session": text(session), "path": text(path)])
+    case .taskOutputGet(let session, let task, let mark):
+        ("task.output", ["session": text(session), "task": text(task), "mark": text(mark)])
+    case .taskStop(let session, let task):
+        ("task.stop", ["session": text(session), "task": text(task)])
+    case .pullList(let session):
+        ("pull.list", ["session": text(session)])
     case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images):
         ("session.start", [
             "project": text(project),

@@ -374,7 +374,9 @@ impl Session {
         self.flow.stop();
         self.commands_watch.end();
         for agent in &mut self.agents {
-            agent.done.get_or_insert(false);
+            if agent.done.is_none() {
+                agent.set_done(Some(false));
+            }
         }
         self.chat = None;
         self.context = None;

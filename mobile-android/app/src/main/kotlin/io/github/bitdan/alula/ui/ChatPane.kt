@@ -77,6 +77,8 @@ fun ChatPane(
     var isChoosing by remember { mutableStateOf(false) }
     var files by remember { mutableStateOf<FilesPage?>(null) }
     val canSeeFiles by computer.state.watch { it.canSeeFiles }
+    var progressPage by remember { mutableStateOf<ProgressPage?>(null) }
+    val progress by computer.state.watch { it.conversations[sessionKey]?.progress }
     val open = remember { { file: FileLink -> files = FilesPage.Text(file) } }
     Column {
         Header(local, onShowList, { files = FilesPage.List }.takeIf { canSeeFiles }) { isChoosing = true }
@@ -86,6 +88,7 @@ fun ChatPane(
             Box(Modifier.weight(1f)) { ConversationView(computer, sessionKey, local, isOnline, canQuote = canAct, onOpen) }
         }
         val live = local?.takeUnless { it.isGone }
+        if (live != null) ProgressStrip(progress, live.session.pulls) { progressPage = it }
         when {
             local == null -> Unit
             live == null -> UnsentDraft(computer, sessionKey)
@@ -98,6 +101,7 @@ fun ChatPane(
     }
     val live = local?.takeUnless { it.isGone }
     files?.let { FilesView(computer, sessionKey, it) { files = null } }
+    progressPage?.let { ProgressView(computer, sessionKey, it) { progressPage = null } }
     if (isChoosing && live != null) {
         val session = live.session
         val newChat = { agent: String -> onNewChat(NewChatStart(session.project, session.folder, agent)) }

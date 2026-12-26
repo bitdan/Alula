@@ -3,6 +3,8 @@
 //!
 //! 还有续上历史会话时把已有的消息放回对话里，样子和正在对话时一样。
 
+use std::time::{Duration, Instant};
+
 use alula_agent::chat::{Past, PlanStep, StepStatus, TurnEnd};
 use winc_i18n::t;
 
@@ -30,6 +32,22 @@ pub struct AgentRun {
     pub title: String,
     /// 结束时是否成功；还在跑时为 `None`。
     pub done: Option<bool>,
+    /// 从什么时候开始的。
+    pub started: Instant,
+    /// 结束时一共用了多久。
+    pub took: Option<Duration>,
+}
+
+impl AgentRun {
+    /// 结束了，或者又接着跑：接着用做完的子代理时重新计时。
+    pub(super) fn set_done(&mut self, done: Option<bool>) {
+        match (self.done, done) {
+            (None, Some(_)) => self.took = Some(self.started.elapsed()),
+            (Some(_), None) => (self.started, self.took) = (Instant::now(), None),
+            _ => {}
+        }
+        self.done = done;
+    }
 }
 
 impl Session {
@@ -102,7 +120,7 @@ impl Session {
     pub(super) fn agent_run(&mut self, id: String, title: String, done: Option<bool>) {
         match self.agents.iter_mut().find(|a| a.id == id) {
             Some(run) => {
-                run.done = done;
+                run.set_done(done);
                 if !title.is_empty() {
                     run.title = title;
                 }
@@ -111,6 +129,8 @@ impl Session {
                 title: if title.is_empty() { id.clone() } else { title },
                 id,
                 done,
+                started: Instant::now(),
+                took: done.map(|_| Duration::ZERO),
             }),
         }
     }
@@ -198,6 +218,13 @@ mod tests {
         assert_eq!(chat.agents.len(), 1);
         assert_eq!(chat.agents[0].title, "查");
         assert_eq!(chat.agents[0].done, Some(true));
+        let (first, took) = (chat.agents[0].started, chat.agents[0].took);
+        assert!(took.is_some());
+        chat.agent_run("a".into(), String::new(), Some(true));
+        assert_eq!(chat.agents[0].took, took, "说两遍不重新计时");
+        chat.agent_run("a".into(), String::new(), None);
+        assert!(chat.agents[0].took.is_none() && chat.agents[0].started >= first);
+        chat.agent_run("a".into(), String::new(), Some(true));
         chat.set_plan(vec![PlanStep {
             text: "x".into(),
             status: StepStatus::Done,

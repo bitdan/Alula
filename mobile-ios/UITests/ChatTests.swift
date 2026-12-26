@@ -27,6 +27,7 @@ final class ChatTests: XCTestCase {
         checkAddresses()
         checkManaging(session)
         checkFiles(session)
+        checkProgress(session)
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
@@ -94,6 +95,31 @@ final class ChatTests: XCTestCase {
         app.buttons["打开文件"].tap()
         XCTAssert(app.staticTexts["use crate::retry::retry;"].waitForExistence(timeout: 5))
         keepPicture("2-file")
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        // On a phone the list is one step back.
+        if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssert(session.waitForExistence(timeout: 5))
+    }
+
+    private func checkProgress(_ session: XCUIElement) {
+        app.staticTexts["每种状态各一个：计划、子代理、后台任务和 PR"].tap()
+        let plan = app.buttons["计划 2/5"]
+        XCTAssert(plan.waitForExistence(timeout: 10))
+        keepPicture("2-progress")
+        plan.tap()
+        XCTAssert(app.staticTexts["补测试"].waitForExistence(timeout: 5))
+        keepPicture("2-plan")
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        app.buttons["后台任务 2 个运行中"].tap()
+        let server = app.staticTexts["npm run dev"]
+        XCTAssert(server.waitForExistence(timeout: 5))
+        keepPicture("2-tasks")
+        server.tap()
+        XCTAssert(app.buttons["停止"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["  ready in 420 ms"].waitForExistence(timeout: 5))
+        keepPicture("2-task")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
         // On a phone the list is one step back.

@@ -147,6 +147,18 @@ func describeTook(_ seconds: Int64) -> String {
     seconds < 60 ? text("took_seconds", seconds) : text("took_minutes", seconds / 60, seconds % 60)
 }
 
+/// How long something has been running, or ran.
+func describeElapsed(_ seconds: Int64) -> String {
+    if seconds < 60 { return text("elapsed_seconds", seconds) }
+    if seconds < 3600 { return text("elapsed_minutes", seconds / 60, seconds % 60) }
+    return text("elapsed_hours", seconds / 3600, seconds % 3600 / 60)
+}
+
+/// Without a `state` while the computer has not found out.
+func describe(_ state: PullState?) -> String {
+    text("pull_\(state?.rawValue ?? "unknown")")
+}
+
 func describe(_ tokens: Tokens) -> String {
     text("tokens", formatCount(tokens.input), formatCount(tokens.output))
 }

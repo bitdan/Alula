@@ -695,6 +695,89 @@ fn sessions_are_managed_only_as_far_as_they_can_be() {
 }
 
 #[test]
+fn progress_goes_only_to_those_who_look_and_ask_for_it() {
+    let desk = with_talk(1);
+    let task = |state, stopping| Progress {
+        tasks: vec![Task {
+            id: "1".to_owned(),
+            title: "npm run dev".to_owned(),
+            state,
+            span: Span {
+                since: 5,
+                took: None,
+            },
+            exit: None,
+            error: None,
+            stopping,
+            stop_error: None,
+        }],
+        ..Progress::default()
+    };
+    let show = |now: Progress| desk.change(move |fake| _ = fake.progress.insert("s1".into(), now));
+    show(task(TaskState::Running, false));
+    let (_, mut client) = desk.join(Access::Operate);
+    let (_, mut old) = desk.join(Access::Read);
+    let first = |json: &Json| items(json, "tasks")[0].clone();
+
+    // 打开以后先送一次；没要的（旧的 App）不送。
+    old.ok("session.open", r#"{"session":"s1"}"#);
+    client.ok("session.open", r#"{"session":"s1","progress":true}"#);
+    assert_eq!(text(&first(&client.event("progress")), "state"), "running");
+    // 没有变化的不送，变了才送。
+    desk.change(|_| ());
+    desk.change(|fake| fake.session("s1").title = "改了名".to_owned());
+    client.event("sessions");
+    show(task(TaskState::Running, true));
+    let now = client.event("progress");
+    assert_eq!(first(&now).get("stopping"), Some(&Json::Bool(true)));
+    assert!(client.events.is_empty(), "没有多送");
+
+    // 再打开一次重新送；关上以后不送。
+    client.ok("session.open", r#"{"session":"s1","progress":true}"#);
+    client.event("progress");
+    client.ok("session.close", r#"{"session":"s1"}"#);
+    show(Progress::default());
+    desk.change(|fake| fake.session("s1").title = "又改了名".to_owned());
+    client.event("sessions");
+    old.event("sessions");
+    old.event("sessions");
+    for one in [&client, &old] {
+        assert!((one.events.iter()).all(|e| text(e, "event") != "progress"));
+    }
+    // 什么都没有也说一声：设备手里的可能是以前的。
+    client.ok("session.open", r#"{"session":"s1","progress":true}"#);
+    assert!(items(&client.event("progress"), "tasks").is_empty());
+}
+
+#[test]
+fn a_background_task_is_read_by_all_and_stopped_only_with_enough_access() {
+    let desk = with_talk(1);
+    let (_, mut viewer) = desk.join(Access::Read);
+    let (_, mut client) = desk.join(Access::Operate);
+    let one = r#"{"session":"s1","task":"1"}"#;
+    let output = viewer.ok("task.output", one);
+    let shown = text(&output, "output");
+    assert!(shown.len() <= TASK_OUTPUT && shown.starts_with("line\n"));
+    assert_eq!(output.get("cut"), Some(&Json::Bool(true)));
+    // 手里的还是最新的：不再送一遍。
+    let mark = text(&output, "mark");
+    let again = format!(r#"{{"session":"s1","task":"1","mark":"{mark}"}}"#);
+    let again = viewer.ok("task.output", &again);
+    assert_eq!(again.get("same"), Some(&Json::Bool(true)));
+    assert_eq!(again.get("output"), None);
+
+    assert_eq!(viewer.err("task.stop", one), "forbidden");
+    client.ok("task.stop", one);
+    let pulls = viewer.ok("pull.list", r#"{"session":"s1"}"#);
+    assert_eq!(items(&pulls, "pulls").len(), PULLS);
+    assert_eq!(pulls.get("more"), Some(&Json::Bool(true)));
+    let gone = r#"{"session":"s9","task":"1"}"#;
+    for op in ["task.output", "task.stop", "pull.list"] {
+        assert_eq!(client.err(op, gone), "not_found", "{op}");
+    }
+}
+
+#[test]
 fn files_are_read_only_with_enough_access() {
     let desk = Desk::new();
     desk.change(|app| app.sessions = vec![session("s1")]);

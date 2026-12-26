@@ -51,6 +51,9 @@ class DecodingTest {
     private val high = Effort("high", "高")
     private val project = Project("F:\\project\\Winc", "Winc")
 
+    private val server = BackgroundTask("3", "npm run dev", TaskState.Running, 1798012820000, null, null, null, isStopping = false, stopError = null)
+    private val written = TaskOutput("3", "9f2c61d0", "npm run dev", false, "ready in 420 ms\nGET / 200", isCut = true, isUnreadable = false)
+
     private fun done(id: String) = ComputerMessage.Response(id, Outcome.Success(json("{}")))
 
     private fun failed(id: String, code: ErrorCode, min: Long? = null, max: Long? = null) =
@@ -184,6 +187,34 @@ class DecodingTest {
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, held = true)), emptyList()),
         "卡片没了，会话移除" to
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Running, queue = emptyList())), listOf("s3")),
+        "开过 PR" to ComputerMessage.Sessions(
+            session.copy(state = SessionState.Idle, since = null, queue = emptyList()).let { idle ->
+                listOf(idle.copy(pulls = PullSummary(2, PullState.Open)), idle.copy(id = "s8", record = "codex:77e0", pulls = PullSummary(1, null)))
+            },
+            emptyList(),
+        ),
+        "进度" to ComputerMessage.Progress(
+            "s7",
+            SessionProgress(
+                plan = listOf(PlanStep("查超时在哪里", StepState.Done), PlanStep("加上重试", StepState.Active), PlanStep("补测试", StepState.Pending)),
+                agents = listOf(
+                    Subagent("看测试怎么写的", TaskState.Done, 1798012800000, 8200),
+                    Subagent("找出全部调用", TaskState.Running, 1798012810000, null),
+                    Subagent("查旧的提交", TaskState.Failed, 1798012811000, 500),
+                ),
+                tasks = listOf(
+                    server.copy(isStopping = true),
+                    server.copy(id = "4", title = "cargo watch", since = 1798012830000, stopError = "没能停止：no such task"),
+                    server.copy(id = "2", title = "cargo build", state = TaskState.Failed, since = 1798012700000, took = 61000, exit = 101),
+                    server.copy(id = "1", title = "监视日志", state = TaskState.Interrupted, since = 1798012600000, took = 5000, error = "connection lost"),
+                ),
+                more = false,
+            ),
+        ),
+        "还没有进度" to ComputerMessage.Progress("s7", SessionProgress(emptyList(), emptyList(), emptyList(), false)),
+        "后台任务不在了" to failed("req-task-output", ErrorCode.NotFound),
+        "请 Agent 停止了" to done("req-task-stop"),
+        "后台任务已经结束" to failed("req-task-stop", ErrorCode.AlreadyHandled),
         "有后台任务在跑" to
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, queue = emptyList(), background = true)), emptyList()),
     )
@@ -207,6 +238,7 @@ class DecodingTest {
                 sessions = listOf(session.copy(state = SessionState.Running, project = project)),
                 canSeeArchive = true,
                 canSeeFiles = true,
+                canSeeProgress = true,
             ),
             ::decodeHello,
         ),
@@ -305,6 +337,21 @@ class DecodingTest {
         "文件的内容" to Answer(FileContent("src/login.rs", "fn login() {\n    retry();\n}\n", null, null), ::decodeFile),
         "文件只有开头一段" to Answer(FileContent("big.log", "first line\n", 9000000, null), ::decodeFile),
         "文件是二进制的" to Answer(FileContent("assets/logo.png", "", null, Unseen.Binary), ::decodeFile),
+        "输出的末尾" to Answer(written) { decodeTaskOutput(it) },
+        "输出没有变" to Answer(written) { decodeTaskOutput(it, written) },
+        "还没有输出，命令太长" to
+            Answer(TaskOutput("5", "00aa", "node build.js", true, "", isCut = false, isUnreadable = false)) { decodeTaskOutput(it) },
+        "输出读不了" to Answer(TaskOutput("1", "77e0", null, false, "", isCut = false, isUnreadable = true)) { decodeTaskOutput(it) },
+        "开过的 PR，新的在前" to Answer(
+            PullRequests(
+                listOf(
+                    PullRequest(95, "bitdan/Alula", "https://github.com/bitdan/Alula/pull/95", null, null, null, null),
+                    PullRequest(90, "bitdan/Alula", "https://github.com/bitdan/Alula/pull/90", "会话列表里显示 PR", PullState.Open, 662, 107),
+                ),
+                false,
+            ),
+            ::decodePulls,
+        ),
         "回到列表里了" to Answer("s11", ::decodeStarted),
     )
 
@@ -343,6 +390,14 @@ class DecodingTest {
         assertEquals(Unseen.Other, decodeFile(json("""{"path":"a","why":"new"}""")).unseen)
         assertEquals(ChangeKind.Update, decodeChanges(json("""{"files":[{"change":"new"}]}""")).files.single().change)
 
+        val progress = decodeProgress(json("""{"plan":[{"state":"new"}],"agents":[{"state":"new"}],"tasks":[{"state":"new"}]}"""))
+        assertEquals(StepState.Pending, progress.plan.single().state)
+        assertEquals(TaskState.Done, progress.agents.single().state)
+        assertEquals(TaskState.Unknown, progress.tasks.single().state)
+        assertEquals(null, decodePulls(json("""{"pulls":[{"state":"new"}]}""")).pulls.single().state)
+        assertEquals(PullSummary(3, null), decodeSession(json("""{"pulls":{"count":3,"state":"new"}}""")).pulls)
+        assertEquals(null, decodeSession(json("""{"pulls":{"count":0,"state":"open"}}""")).pulls)
+
         val changed = """{"t":"event","event":"sessions","data":{"changed":[{"state":"new","cards":[
             {"id":"c1","kind":"new","text":"x","decisions":["allow"],"remember":"always"},
             {"id":"c2","kind":"files","files":[{"change":"new"}],"decisions":["new","deny"],"remember":"new"}]}]}}"""
@@ -364,6 +419,8 @@ class DecodingTest {
         assertEquals(emptySet<Ability>(), hello.sessions[0].abilities)
         assertEquals(false, hello.canSeeArchive)
         assertEquals(false, hello.canSeeFiles)
+        assertEquals(false, hello.canSeeProgress)
+        assertEquals(null, hello.sessions[0].pulls)
         assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
         val agents = decodeStartOptions(json("""{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}""")).agents
         assertEquals(listOf("npm i -g codex", "", ""), agents.map { it.help })
@@ -380,8 +437,10 @@ class DecodingTest {
         val decoders = listOf(
             ::decodePaired, ::decodeHello, ::decodeEntries, ::decodeEarlier, ::decodeFullEntry, ::decodeHave, ::decodeSentAs,
             ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted, ::decodeArchive,
-            ::decodeChanges, ::decodeDiff, ::decodeFile,
+            ::decodeChanges, ::decodeDiff, ::decodeFile, ::decodeProgress, ::decodePulls,
         )
+        for (data in listOf(null, JsonNull, json("[1]"), json("{}"), json("""{"same":true}"""))) decodeTaskOutput(data)
+        decodeMessage(json("""{"t":"event","event":"progress","data":{"plan":[1],"agents":{},"tasks":[null,{"id":2,"exit":"x"}]}}"""))
         for (decode in decoders) for (data in listOf(null, JsonNull, json("[1]"), json("{}"))) decode(data)
     }
 

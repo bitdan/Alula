@@ -12,7 +12,10 @@ import io.github.bitdan.alula.protocol.CardContent
 import io.github.bitdan.alula.protocol.ChangeKind
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.PairingLinkError
+import io.github.bitdan.alula.protocol.PullState
 import io.github.bitdan.alula.protocol.SessionState
+import io.github.bitdan.alula.protocol.StepState
+import io.github.bitdan.alula.protocol.TaskState
 import io.github.bitdan.alula.protocol.Tokens
 import io.github.bitdan.alula.protocol.Unseen
 import io.github.bitdan.alula.sync.ActionResult
@@ -116,6 +119,33 @@ fun describe(unseen: Unseen): Int = when (unseen) {
 }
 
 @StringRes
+fun describe(state: StepState): Int = when (state) {
+    StepState.Done -> R.string.step_done
+    StepState.Active -> R.string.step_active
+    StepState.Pending -> R.string.step_pending
+}
+
+@StringRes
+fun describe(state: TaskState): Int = when (state) {
+    TaskState.Running -> R.string.task_running
+    TaskState.Done -> R.string.task_done
+    TaskState.Failed -> R.string.task_failed
+    TaskState.Stopped -> R.string.task_stopped
+    TaskState.Interrupted -> R.string.task_interrupted
+    TaskState.Unknown -> R.string.task_unknown
+}
+
+/** Without a [state] while the computer has not found out. */
+@StringRes
+fun describe(state: PullState?): Int = when (state) {
+    PullState.Open -> R.string.pull_open
+    PullState.Draft -> R.string.pull_draft
+    PullState.Merged -> R.string.pull_merged
+    PullState.Closed -> R.string.pull_closed
+    null -> R.string.pull_unknown
+}
+
+@StringRes
 fun titleOf(card: CardContent): Int = when (card) {
     is CardContent.Command -> R.string.card_command
     is CardContent.Files -> R.string.card_files
@@ -207,6 +237,14 @@ fun agoText(time: Long, now: Long, resources: Resources): String = when (val ago
 @Composable
 fun tookText(seconds: Long): String =
     if (seconds < 60) stringResource(R.string.took_seconds, seconds) else stringResource(R.string.took_minutes, seconds / 60, seconds % 60)
+
+/** How long something has been running, or ran. */
+@Composable
+fun elapsedText(seconds: Long): String = when {
+    seconds < 60 -> stringResource(R.string.elapsed_seconds, seconds)
+    seconds < 3600 -> stringResource(R.string.elapsed_minutes, seconds / 60, seconds % 60)
+    else -> stringResource(R.string.elapsed_hours, seconds / 3600, seconds % 3600 / 60)
+}
 
 @Composable
 fun tokensText(tokens: Tokens): String = stringResource(R.string.tokens, formatCount(tokens.input), formatCount(tokens.output))

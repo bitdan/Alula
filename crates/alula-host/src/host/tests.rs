@@ -4,6 +4,7 @@
 
 mod files;
 mod manage;
+mod progress;
 mod pulls;
 
 use std::path::Path;

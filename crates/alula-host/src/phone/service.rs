@@ -6,6 +6,7 @@
 mod browse;
 mod files;
 mod manage;
+mod progress;
 mod start;
 
 use std::io::{self, ErrorKind};
@@ -25,6 +26,7 @@ use super::images;
 use super::store::Store;
 use super::{Offer, Pairing, Phone, PhoneAction, Problem, Shown, Status};
 use crate::Wake;
+use crate::chat::phone::progress::pulls_summary;
 use crate::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session_id};
 use crate::chat::remote::{Op, Refused};
 use crate::chat::{Session, raised, take_back};
@@ -258,8 +260,11 @@ impl<S: Shell> Host<'_, S> {
         let live = (open.chain(hub.parked()).filter_map(Session::record_key))
             .chain(hub.being_deleted().iter().cloned())
             .collect();
-        hub.phone.shelf.refresh(live);
+        let relisted = hub.phone.shelf.refresh(live);
         hub.phone.records.refresh();
+        if relisted {
+            hub.watch_phone_pulls();
+        }
         let records = std::mem::take(&mut hub.phone.records);
         let mut known = std::mem::take(&mut hub.phone.shown);
         let mut homes = std::mem::take(&mut hub.phone.homes);
@@ -276,6 +281,7 @@ impl<S: Shell> Host<'_, S> {
                 view.can = hub.can_manage(session, *watched, record);
                 view.pinned = record.is_some_and(|r| r.pinned);
                 view.unread = record.is_some_and(|r| r.unread);
+                view.pulls = record.and_then(|r| pulls_summary(&r.pulls));
                 if let Some(old) = known.get(&session.id)
                     && view.touched.saturating_sub(old.touched) < TOUCHED
                 {
@@ -290,6 +296,7 @@ impl<S: Shell> Host<'_, S> {
                 if let Some(record) = records.get(key) {
                     view.can = hub.can_manage_record(record);
                     (view.pinned, view.unread) = (record.pinned, record.unread);
+                    view.pulls = pulls_summary(&record.pulls);
                 }
                 view
             }))
@@ -301,10 +308,15 @@ impl<S: Shell> Host<'_, S> {
         }
         server.set_sessions(views);
         for (session, _) in sessions {
+            let id = phone_id(session.id);
+            if server.is_watched(&id) {
+                let progress = session.phone_progress(&|at| Phone::millis(base, at));
+                server.set_progress(&id, progress);
+            }
             // 没有新内容的不用比较。
             let old = known.remove(&session.id).map(|old| old.talk);
             if old != Some(session.talk_stamp()) {
-                server.update(&phone_id(session.id), &Talk(session));
+                server.update(&id, &Talk(session));
             }
         }
         (hub.phone.shown, hub.phone.homes) = (shown, homes);
@@ -402,6 +414,9 @@ impl<S: Shell> Host<'_, S> {
         let Some((key, call)) = self.phone_files(key, call) else {
             return;
         };
+        let Some((key, call)) = self.phone_progress(key, call) else {
+            return;
+        };
         self.open_record(&call);
         if let Call::Load { session } = &call {
             // 找到了就在里面答复；没找到时编号还在，另外答复。
@@ -457,6 +472,9 @@ impl<S: Shell> Host<'_, S> {
             | Call::Changes { .. }
             | Call::Diff { .. }
             | Call::File { .. }
+            | Call::Output { .. }
+            | Call::StopTask { .. }
+            | Call::Pulls { .. }
             | Call::Fork { .. }
             | Call::Manage { .. }
             | Call::Archived
@@ -674,6 +692,8 @@ impl<S: Shell> Host<'_, S> {
             changed
         };
         if changed {
+            // 可能是连上了或都断开了：PR 的状态只在有设备连着时为手机查。
+            self.hub().pull_checks.ask();
             self.0.redraw();
         }
     }

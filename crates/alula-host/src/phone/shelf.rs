@@ -33,11 +33,11 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    /// 照着现在的记录重新列；`except` 是开着的和正在删除的，不列。
-    pub(crate) fn refresh(&mut self, except: Vec<RecordKey>) {
+    /// 照着现在的记录重新列，返回有没有变过；`except` 是开着的和正在删除的，不列。
+    pub(crate) fn refresh(&mut self, except: Vec<RecordKey>) -> bool {
         let built = Some((saved::version(), except));
         if self.built == built {
-            return;
+            return false;
         }
         self.built = built;
         let except = self.built.as_ref().map_or(&[][..], |(_, except)| except);
@@ -69,6 +69,13 @@ impl Shelf {
                 Row { key, session, view }
             })
             .collect();
+        true
+    }
+
+    /// 开着的，和列出来的各条记录；前面的一项说是不是开着。
+    pub(crate) fn keys(&self) -> impl Iterator<Item = (bool, &RecordKey)> {
+        let open = self.built.iter().flat_map(|(_, open)| open);
+        (open.map(|key| (true, key))).chain(self.rows.iter().map(|row| (false, &row.key)))
     }
 
     /// 各条记录，和它在手机上的样子。

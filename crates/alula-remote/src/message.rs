@@ -208,6 +208,8 @@ pub(crate) enum Op {
     Open {
         session: String,
         since: Option<Since>,
+        /// 也要计划、子代理和后台任务。
+        progress: bool,
     },
     Close {
         session: String,
@@ -267,6 +269,19 @@ pub(crate) enum Op {
     File {
         session: String,
         path: String,
+    },
+    Output {
+        session: String,
+        task: String,
+        /// 手里的是哪一份。
+        mark: Option<String>,
+    },
+    StopTask {
+        session: String,
+        task: String,
+    },
+    Pulls {
+        session: String,
     },
     /// 图片是传完的编号，还没有取出来。
     Start {
@@ -388,6 +403,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
                 .ok()
                 .zip(whole(args.get("rev")))
                 .map(|(chain, rev)| Since { chain, rev }),
+            progress: matches!(args.get("progress"), Some(Json::Bool(true))),
         },
         "session.close" => Op::Close {
             session: session()?,
@@ -460,6 +476,18 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "file.read" => Op::File {
             session: session()?,
             path: path()?,
+        },
+        "task.output" => Op::Output {
+            session: session()?,
+            task: text("task")?,
+            mark: maybe("mark")?,
+        },
+        "task.stop" => Op::StopTask {
+            session: session()?,
+            task: text("task")?,
+        },
+        "pull.list" => Op::Pulls {
+            session: session()?,
         },
         "session.start" => Op::Start {
             start: Start {

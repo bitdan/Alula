@@ -34,6 +34,8 @@ data class Palette(
     val danger: Color,
     val warning: Color,
     val ok: Color,
+    /** Only for pull requests, where everyone knows it. */
+    val merged: Color,
 )
 
 private val Light = Palette(
@@ -54,6 +56,7 @@ private val Light = Palette(
     danger = Color(0xffb3261e),
     warning = Color(0xffa86500),
     ok = Color(0xff2b7a3f),
+    merged = Color(0xff7a45c0),
 )
 
 private val Dark = Palette(
@@ -74,6 +77,7 @@ private val Dark = Palette(
     danger = Color(0xfff2867e),
     warning = Color(0xffe5ae4a),
     ok = Color(0xff7ecb91),
+    merged = Color(0xffc0a0f5),
 )
 
 /** Material spreads its letters, which neither Chinese nor long texts need. */

@@ -455,5 +455,87 @@
   ]},
   {"name": "旧的电脑没有改动和文件", "after": "open", "steps": [
     {"expect": {"sees_files": false}}
+  ]},
+  {"name": "打开着的会话有进度，关上就丢掉", "after": "open", "steps": [
+    {"cut": true},
+    {"hello": {"progress": true, "sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "args": {"session": "s1", "progress": true}, "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"expect": {"sees_progress": true, "progress": {"claude:1": null}}},
+    {"event": "progress", "data": {"session": "s1", "plan": [{"text": "a", "state": "done"}, {"text": "b", "state": "active"}], "agents": [{"title": "c", "state": "running", "since": 1}], "tasks": [{"id": "3", "title": "npm run dev", "state": "running", "since": 1}], "more": false}},
+    {"expect": {"progress": {"claude:1": {"plan": ["done", "active"], "agents": ["running"], "tasks": ["3"]}}}},
+    {"event": "progress", "data": {"session": "s1", "plan": [], "agents": [], "tasks": [], "more": false}},
+    {"expect": {"progress": {"claude:1": {"plan": [], "agents": [], "tasks": []}}}},
+    {"event": "progress", "data": {"session": "s1", "plan": [{"text": "a", "state": "done"}, {"text": "b", "state": "active"}], "agents": [{"title": "c", "state": "running", "since": 1}], "tasks": [{"id": "3", "title": "npm run dev", "state": "running", "since": 1}], "more": false}},
+    {"app": "close", "session": "claude:1"},
+    {"request": "session.close", "data": {}},
+    {"event": "progress", "data": {"session": "s1", "plan": [{"text": "a", "state": "done"}, {"text": "b", "state": "active"}], "agents": [{"title": "c", "state": "running", "since": 1}], "tasks": [{"id": "3", "title": "npm run dev", "state": "running", "since": 1}], "more": false}},
+    {"expect": {"progress": {"claude:1": null}}}
+  ]},
+  {"name": "断线时进度留着，电脑重新启动过就丢掉", "after": "open", "steps": [
+    {"cut": true},
+    {"hello": {"progress": true, "sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"event": "progress", "data": {"session": "s1", "plan": [{"text": "a", "state": "done"}, {"text": "b", "state": "active"}], "agents": [{"title": "c", "state": "running", "since": 1}], "tasks": [{"id": "3", "title": "npm run dev", "state": "running", "since": 1}], "more": false}},
+    {"cut": true},
+    {"expect": {"progress": {"claude:1": {"tasks": ["3"]}}}},
+    {"app": "retry"},
+    {"hello": {"progress": true, "sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"expect": {"progress": {"claude:1": {"tasks": ["3"]}}}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"cut": true},
+    {"app": "retry"},
+    {"hello": {"epoch": "two", "progress": true, "sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"expect": {"progress": {"claude:1": null}}}
+  ]},
+  {"name": "会话换了编号，任务的编号也不算数了", "after": "open", "steps": [
+    {"cut": true},
+    {"hello": {"progress": true, "sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"event": "progress", "data": {"session": "s1", "plan": [{"text": "a", "state": "done"}, {"text": "b", "state": "active"}], "agents": [{"title": "c", "state": "running", "since": 1}], "tasks": [{"id": "3", "title": "npm run dev", "state": "running", "since": 1}], "more": false}},
+    {"event": "sessions", "data": {"changed": [{"id": "s9", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": ["s1"]}},
+    {"request": "session.open", "args": {"session": "s9", "progress": true}, "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"expect": {"progress": {"claude:1": null}}}
+  ]},
+  {"name": "后台任务的输出，没有变时用手里的", "after": "open", "steps": [
+    {"app": "task_output", "session": "claude:1", "task": "3", "result": "first"},
+    {"request": "task.output", "args": {"session": "s1", "task": "3"}, "data": {"task": "3", "mark": "m1", "command": "npm run dev", "output": "ready"}},
+    {"app": "task_output", "session": "claude:1", "task": "3", "known": "first", "result": "second"},
+    {"request": "task.output", "args": {"session": "s1", "task": "3", "mark": "m1"}, "data": {"task": "3", "mark": "m1", "same": true}},
+    {"app": "task_output", "session": "claude:1", "task": "3", "known": "second", "result": "third"},
+    {"request": "task.output", "args": {"mark": "m1"}, "data": {"task": "3", "mark": "m2", "command": "npm run dev", "output": "ready\nGET /", "cut": true}},
+    {"app": "task_output", "session": "claude:1", "task": "9", "result": "gone"},
+    {"request": "task.output", "args": {"task": "9"}, "error": {"code": "not_found", "message": ""}},
+    {"expect": {"results": {"first": "ready", "second": "ready", "third": "ready\nGET /", "gone": "not_found"}}}
+  ]},
+  {"name": "停止一个后台任务，已经结束的不算出错", "after": "open", "steps": [
+    {"app": "stop_task", "session": "claude:1", "task": "3", "result": "first"},
+    {"request": "task.stop", "args": {"session": "s1", "task": "3"}, "data": {}},
+    {"app": "stop_task", "session": "claude:1", "task": "3", "result": "ended"},
+    {"request": "task.stop", "error": {"code": "already_handled", "message": ""}},
+    {"app": "stop_task", "session": "claude:1", "task": "4", "result": "failed"},
+    {"request": "task.stop", "error": {"code": "failed", "message": ""}},
+    {"expect": {"results": {"first": "done", "ended": "done", "failed": "failed"}}}
+  ]},
+  {"name": "停止到一半断线，用原来的编号再发", "after": "open", "steps": [
+    {"app": "stop_task", "session": "claude:1", "task": "3", "result": "stop"},
+    {"request": "task.stop", "id": "$stop"},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"request": "task.stop", "id": "$stop", "data": {}},
+    {"expect": {"results": {"stop": "done"}}}
+  ]},
+  {"name": "开过的 PR", "after": "open", "steps": [
+    {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "pulls": {"count": 2, "state": "open"}}], "removed": []}},
+    {"expect": {"sessions": [{"session": {"pulls": {"count": 2, "state": "open"}}}]}},
+    {"app": "pulls", "session": "claude:1", "result": "pulls"},
+    {"request": "pull.list", "args": {"session": "s1"}, "data": {"pulls": [{"number": 95, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/95"}, {"number": 90, "repo": "bitdan/Alula", "url": "https://github.com/bitdan/Alula/pull/90", "title": "x", "state": "merged", "added": 1, "deleted": 0}], "more": false}},
+    {"expect": {"results": {"pulls": ["https://github.com/bitdan/Alula/pull/95", "https://github.com/bitdan/Alula/pull/90"]}}}
+  ]},
+  {"name": "旧的电脑没有进度，也不去要", "after": "online", "steps": [
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "args": {"progress": null}, "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"expect": {"sees_progress": false, "progress": {"claude:1": null}}}
   ]}
 ]

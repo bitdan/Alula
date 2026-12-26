@@ -201,7 +201,7 @@ fn cut(text: &str, most: usize) -> String {
 }
 
 /// 压成一行。
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     let text = clean(text);
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

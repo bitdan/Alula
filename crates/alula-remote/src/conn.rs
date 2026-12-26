@@ -17,11 +17,9 @@ use tungstenite::http::StatusCode;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Bytes, Error, Message, WebSocket};
 
-use crate::hub::{Handled, Hub, Line, Note, Reason, View};
+use crate::hub::{Handled, Hub, Line, Note, Opening, Reason, View};
 use crate::limits::*;
-use crate::message::{
-    Code, Failure, Incoming, Op, Since, event, failure, parse, success, unsupported,
-};
+use crate::message::{Code, Failure, Incoming, Op, event, failure, parse, success, unsupported};
 use crate::mirror::Batch;
 use crate::noise::{Channel, PublicKey};
 use crate::write::Object;
@@ -53,14 +51,6 @@ enum Stage {
     Unproven(Channel, PublicKey),
     /// 对方有那把私钥。
     Proven(Channel, PublicKey),
-}
-
-/// 等着副本交来的 `session.open`。
-struct Opening {
-    session: String,
-    since: Option<Since>,
-    /// 等的时候没有被关上。
-    listen: bool,
 }
 
 struct Conn<'a> {
@@ -386,8 +376,7 @@ impl Conn<'_> {
                         let Stage::Proven(_, key) = &self.stage else {
                             return Err(Ended);
                         };
-                        let what = (opening.session, opening.since, opening.listen);
-                        (self.hub).open(self.id, key, &id, what, &mut self.view)
+                        (self.hub).open(self.id, key, &id, opening, &mut self.view)
                     }
                     Err(why) => {
                         self.hub.open_failed(self.id, &opening.session);
@@ -425,6 +414,9 @@ impl Conn<'_> {
                     self.batches = changes.entries.into();
                     if let Some(data) = changes.sessions {
                         self.push(event("sessions", &data));
+                    }
+                    for data in changes.progress {
+                        self.push(event("progress", &data));
                     }
                     if !self.out.is_empty() || !self.batches.is_empty() {
                         self.next_event = now + self.hub.timing.interval;
@@ -544,7 +536,11 @@ impl Conn<'_> {
 
     fn command(&mut self, key: &PublicKey, id: String, op: Op) {
         match &op {
-            Op::Open { session, since } => {
+            Op::Open {
+                session,
+                since,
+                progress,
+            } => {
                 if self.opening.contains_key(&id) {
                     // 同一个编号还没答复：不用再开一次。
                     return;
@@ -552,6 +548,7 @@ impl Conn<'_> {
                 let opening = Opening {
                     session: session.clone(),
                     since: since.clone(),
+                    progress: *progress,
                     listen: true,
                 };
                 self.opening.insert(id.clone(), opening);

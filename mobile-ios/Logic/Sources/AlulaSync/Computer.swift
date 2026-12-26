@@ -24,6 +24,8 @@ public struct ConversationView: Equatable, Sendable {
     public var conversation: Conversation?
     public var state = ViewState.cached
     public var isLoadingEarlier = false
+    /// How far the session is. Nil until the computer has said so, and never kept for later.
+    public var progress: SessionProgress?
 }
 
 public struct ComputerState: Equatable, Sendable {
@@ -45,6 +47,8 @@ public struct ComputerState: Equatable, Sendable {
     public var canSeeArchive = false
     /// False when the computer is too old to show changes and files.
     public var canSeeFiles = false
+    /// False when the computer is too old to show progress and pull requests.
+    public var canSeeProgress = false
     public var upload: Upload?
     /// Cards answered here that the computer has not taken away yet.
     public var answeredCards: Set<String> = []
@@ -269,6 +273,7 @@ public final class Computer {
             changeView(key) {
                 $0.state = .cached
                 $0.isLoadingEarlier = false
+                $0.progress = nil
             }
         }
         dropEmptyGone()
@@ -390,6 +395,12 @@ public final class Computer {
     public func stopTurn(_ key: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
         // Nothing runs any more in a session that is gone.
         act(key, { onResult($0 == .refused(.notFound) ? .done : $0) }) { .turnStop(session: $0) }
+    }
+
+    /// Stops one background task, and nothing else. The computer says later how it ended.
+    public func stopTask(_ key: String, _ task: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+        // It ended by itself first.
+        act(key, { onResult($0 == .refused(.alreadyHandled) ? .done : $0) }) { .taskStop(session: $0, task: task) }
     }
 
     public func sendNextQueued(_ key: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
@@ -567,7 +578,14 @@ public final class Computer {
     /// The user is done with it, so it does not stay open to say that it is gone. The computer may take it off the list later.
     private func leave(_ key: String) {
         openSessions.removeAll { $0 == key }
-        if session(key) == nil { state.conversations[key] = nil } else { changeView(key) { $0.state = .cached } }
+        if session(key) == nil {
+            state.conversations[key] = nil
+        } else {
+            changeView(key) {
+                $0.state = .cached
+                $0.progress = nil
+            }
+        }
         dropEmptyGone()
     }
 
@@ -612,6 +630,20 @@ public final class Computer {
     /// A file in the folder of the session.
     public func readFile(_ key: String, _ path: String, onResult: @escaping @LogicActor (Answer<FileContent>) -> Void) {
         askAbout(key, { .fileRead(session: $0, path: path) }, onResult, decodeFile)
+    }
+
+    /// The last part of what a background task wrote. `known` comes back when nothing was added to it.
+    public func getTaskOutput(
+        _ key: String,
+        _ task: String,
+        known: TaskOutput?,
+        onResult: @escaping @LogicActor (Answer<TaskOutput>) -> Void
+    ) {
+        askAbout(key, { .taskOutputGet(session: $0, task: task, mark: known?.mark) }, onResult) { decodeTaskOutput($0, known: known) }
+    }
+
+    public func getPulls(_ key: String, onResult: @escaping @LogicActor (Answer<PullRequests>) -> Void) {
+        askAbout(key, { .pullList(session: $0) }, onResult, decodePulls)
     }
 
     public func getStartOptions(onResult: @escaping @LogicActor (Answer<StartOptions>) -> Void) {
@@ -676,6 +708,10 @@ public final class Computer {
             }
             return LocalSession(key: known?.key ?? newKey(session, epoch: hello.epoch), session: session)
         }
+        // The tasks in it are known by numbers that begin again with every run, and with every id.
+        let sameProgress = Set(sessions.filter { now in
+            isSameRun && hello.canSeeProgress && previous.contains { $0.key == now.key && $0.session.id == now.session.id }
+        }.map(\.key))
         epoch = hello.epoch
         let kept = Set(sessions.map(\.key))
         let left = previous.filter { !kept.contains($0.key) }
@@ -689,12 +725,14 @@ public final class Computer {
         next.imageLimits = hello.images
         next.canSeeArchive = hello.canSeeArchive
         next.canSeeFiles = hello.canSeeFiles
+        next.canSeeProgress = hello.canSeeProgress
         // An answer still on its way is sent again below. Until then the card must not be answered twice.
         next.answeredCards = answering
         next.sessions = sessions + withUnsent(left)
         for key in next.conversations.keys {
             next.conversations[key]?.state = .cached
             next.conversations[key]?.isLoadingEarlier = false
+            if !sameProgress.contains(key) { next.conversations[key]?.progress = nil }
         }
         next.outbox = afterReconnect(state.outbox, epoch: hello.epoch, now: tools.now())
         state = next
@@ -739,7 +777,10 @@ public final class Computer {
         checkAwaited()
         confirmQueued(sessions)
         forget(left)
-        reopened.filter(openSessions.contains).forEach(requestOpen)
+        for key in reopened where openSessions.contains(key) {
+            changeView(key) { $0.progress = nil }
+            requestOpen(key)
+        }
         saveSoon(computerFile)
     }
 
@@ -780,7 +821,14 @@ public final class Computer {
         for key in keys {
             saveTimers.removeValue(forKey: conversationFile + key)?.cancel()
             store.remove(conversationFile + key)
-            if openSessions.contains(key) { changeView(key) { $0.state = .missing } } else { state.conversations[key] = nil }
+            if openSessions.contains(key) {
+                changeView(key) {
+                    $0.state = .missing
+                    $0.progress = nil
+                }
+            } else {
+                state.conversations[key] = nil
+            }
         }
         // What is left in the outbox was delivered.
         state.outbox.removeAll { keys.contains($0.sessionKey) && !openSessions.contains($0.sessionKey) }
@@ -793,7 +841,7 @@ public final class Computer {
         // Those the computer already had when it was asked are covered by its answer.
         let covered = Set(state.outbox.filter { $0.sessionKey == key && $0.state == .delivered }.map(\.id))
         changeView(key) { $0.state = .opening }
-        link.request(.sessionOpen(session: session.id, known: known)) { [weak self] reply in
+        link.request(.sessionOpen(session: session.id, known: known, progress: state.canSeeProgress)) { [weak self] reply in
             guard let self, openSessions.contains(key) else { return }
             switch reply {
             case .success(let data):

@@ -102,6 +102,16 @@ pub(crate) const IMAGE_AGE: Duration = Duration::from_secs(10 * 60);
 
 /// 一个文件的内容或差异最多送这么多字节。写成 JSON 最多变成 6 倍，仍放得进一条消息。
 pub const FILE_TEXT: usize = 256 * 1024;
+/// `progress` 事件里的每个列表最多这么多项。
+pub(crate) const PROGRESS_ITEMS: usize = 100;
+/// `progress` 事件里的每段文字、PR 的标题最多这么多字节。
+pub(crate) const PROGRESS_TEXT: usize = 1024;
+/// 后台任务的输出最多送末尾这么多字节。
+pub(crate) const TASK_OUTPUT: usize = 16 * 1024;
+/// 后台任务的命令全文最多这么多字节。
+pub(crate) const COMMAND_TEXT: usize = 16 * 1024;
+/// 一次最多列出这么多个 PR。
+pub(crate) const PULLS: usize = 50;
 /// 设备送来的文件路径最长这么多字节。
 pub(crate) const PATH_LEN: usize = 4 * 1024;
 

@@ -170,6 +170,8 @@ pub struct Phone {
     pub(crate) shelf: shelf::Shelf,
     /// 会话的记录，看收藏和未读。
     pub(crate) records: manage::Records,
+    /// 手机上列着的、要查 PR 的会话。
+    pub(crate) watched: Vec<crate::pulls::check::Watched>,
     /// 设备在等着永久删除做完的会话。
     pub(crate) deleting: Vec<(shelf::RecordKey, RequestKey)>,
     /// 会话的目录属于哪个项目。
@@ -208,6 +210,7 @@ impl Default for Phone {
             awake: None,
             shelf: shelf::Shelf::default(),
             records: manage::Records::default(),
+            watched: Vec::new(),
             deleting: Vec::new(),
             homes: homes::Homes::default(),
             watch: None,

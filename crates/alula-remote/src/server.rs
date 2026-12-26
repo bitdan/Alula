@@ -15,6 +15,7 @@ use crate::hub::{Hub, Line, Reason, Reply, Request, RequestKey, Timing};
 use crate::message::Failure;
 use crate::mirror::Conversation;
 use crate::pairing::PairingLink;
+use crate::progress::Progress;
 use crate::session::Session;
 
 /// 接受连接出错（例如句柄用完了）以后，隔这么久再试。
@@ -188,6 +189,16 @@ impl Server {
     /// 对话有变化时调用，`now` 是它现在的样子。没有设备在看时马上返回，所以每次有变化都可以调用。
     pub fn update(&self, session: &str, now: &dyn Conversation) {
         self.hub.update(session, now);
+    }
+
+    /// 有没有设备打开着这段会话：没有时不用算它的进度。
+    pub fn is_watched(&self, session: &str) -> bool {
+        self.hub.is_watched(session)
+    }
+
+    /// 计划、子代理和后台任务现在的样子，只送给打开着这段会话、要进度的设备。没变的不会送出。
+    pub fn set_progress(&self, session: &str, now: Progress) {
+        self.hub.set_progress(session, now);
     }
 
     /// 取一个等着处理的请求。

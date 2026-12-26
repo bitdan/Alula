@@ -24,10 +24,13 @@ import io.github.bitdan.alula.protocol.Hello
 import io.github.bitdan.alula.protocol.ImageLimits
 import io.github.bitdan.alula.protocol.KnownEntries
 import io.github.bitdan.alula.protocol.ModelOptions
+import io.github.bitdan.alula.protocol.PullRequests
 import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.Session
+import io.github.bitdan.alula.protocol.SessionProgress
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.StartOptions
+import io.github.bitdan.alula.protocol.TaskOutput
 import io.github.bitdan.alula.protocol.decodeArchive
 import io.github.bitdan.alula.protocol.decodeChanges
 import io.github.bitdan.alula.protocol.decodeDiff
@@ -37,8 +40,10 @@ import io.github.bitdan.alula.protocol.decodeFile
 import io.github.bitdan.alula.protocol.decodeFolders
 import io.github.bitdan.alula.protocol.decodeFullEntry
 import io.github.bitdan.alula.protocol.decodeModelOptions
+import io.github.bitdan.alula.protocol.decodePulls
 import io.github.bitdan.alula.protocol.decodeStartOptions
 import io.github.bitdan.alula.protocol.decodeStarted
+import io.github.bitdan.alula.protocol.decodeTaskOutput
 import java.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +71,8 @@ public data class ConversationView(
     val conversation: Conversation? = null,
     val state: ViewState = ViewState.Cached,
     val isLoadingEarlier: Boolean = false,
+    /** How far the session is. Null until the computer has said so, and never kept for later. */
+    val progress: SessionProgress? = null,
 )
 
 public data class ComputerState(
@@ -87,6 +94,8 @@ public data class ComputerState(
     val canSeeArchive: Boolean = false,
     /** False when the computer is too old to show changes and files. */
     val canSeeFiles: Boolean = false,
+    /** False when the computer is too old to show progress and pull requests. */
+    val canSeeProgress: Boolean = false,
     val upload: Upload? = null,
     /** Cards answered here that the computer has not taken away yet. */
     val answeredCards: Set<String> = emptySet(),
@@ -264,7 +273,7 @@ public class Computer(
         if (!openSessions.remove(key)) return
         val session = session(key)
         if (isOnline && session != null) link.request(RemoteOperation.SessionClose(session.id))
-        if (view(key).state != ViewState.Missing) changeView(key) { it.copy(state = ViewState.Cached, isLoadingEarlier = false) }
+        if (view(key).state != ViewState.Missing) changeView(key) { it.copy(state = ViewState.Cached, isLoadingEarlier = false, progress = null) }
         dropEmptyGone()
     }
 
@@ -382,6 +391,11 @@ public class Computer(
     public fun stopTurn(key: String, onResult: (ActionResult) -> Unit = {}): Unit =
         // Nothing runs any more in a session that is gone.
         act(key, { onResult(if (it == ActionResult.Refused(ErrorCode.NotFound)) ActionResult.Done else it) }, RemoteOperation::TurnStop)
+
+    /** Stops one background task, and nothing else. The computer says later how it ended. */
+    public fun stopTask(key: String, task: String, onResult: (ActionResult) -> Unit = {}): Unit =
+        // It ended by itself first.
+        act(key, { onResult(if (it == ActionResult.Refused(ErrorCode.AlreadyHandled)) ActionResult.Done else it) }) { RemoteOperation.TaskStop(it, task) }
 
     public fun sendNextQueued(key: String, onResult: (ActionResult) -> Unit = {}): Unit = act(key, onResult, RemoteOperation::QueueNext)
 
@@ -525,7 +539,7 @@ public class Computer(
     /** The user is done with it, so it does not stay open to say that it is gone. The computer may take it off the list later. */
     private fun leave(key: String) {
         openSessions -= key
-        if (session(key) == null) update { it.copy(conversations = it.conversations - key) } else changeView(key) { it.copy(state = ViewState.Cached) }
+        if (session(key) == null) update { it.copy(conversations = it.conversations - key) } else changeView(key) { it.copy(state = ViewState.Cached, progress = null) }
         dropEmptyGone()
     }
 
@@ -562,6 +576,12 @@ public class Computer(
     /** A file in the folder of the session. */
     public fun readFile(key: String, path: String, onResult: (Answer<FileContent>) -> Unit): Unit =
         askAbout(key, { RemoteOperation.FileRead(it, path) }, onResult, ::decodeFile)
+
+    /** The last part of what a background task wrote. [known] comes back when nothing was added to it. */
+    public fun getTaskOutput(key: String, task: String, known: TaskOutput?, onResult: (Answer<TaskOutput>) -> Unit): Unit =
+        askAbout(key, { RemoteOperation.TaskOutputGet(it, task, known?.mark) }, onResult) { decodeTaskOutput(it, known) }
+
+    public fun getPulls(key: String, onResult: (Answer<PullRequests>) -> Unit): Unit = askAbout(key, RemoteOperation::PullList, onResult, ::decodePulls)
 
     public fun getStartOptions(onResult: (Answer<StartOptions>) -> Unit): Unit = ask(RemoteOperation.StartOptions, onResult, ::decodeStartOptions)
 
@@ -613,6 +633,9 @@ public class Computer(
             val known = previous.find { (isSameRun && !it.isGone && it.session.id == session.id) || isSameRecord(it.session, session) }
             LocalSession(known?.key ?: newKey(session, hello.epoch), session)
         }
+        // The tasks in it are known by numbers that begin again with every run, and with every id.
+        val sameProgress = sessions.filter { now -> isSameRun && hello.canSeeProgress && previous.any { it.key == now.key && it.session.id == now.session.id } }
+            .mapTo(HashSet()) { it.key }
         epoch = hello.epoch
         val kept = sessions.mapTo(HashSet()) { it.key }
         val left = previous.filter { it.key !in kept }
@@ -627,10 +650,13 @@ public class Computer(
                 imageLimits = hello.images,
                 canSeeArchive = hello.canSeeArchive,
                 canSeeFiles = hello.canSeeFiles,
+                canSeeProgress = hello.canSeeProgress,
                 // An answer still on its way is sent again below. Until then the card must not be answered twice.
                 answeredCards = answering.toSet(),
                 sessions = sessions + withUnsent(left),
-                conversations = state.conversations.mapValues { it.value.copy(state = ViewState.Cached, isLoadingEarlier = false) },
+                conversations = state.conversations.mapValues { (key, view) ->
+                    view.copy(state = ViewState.Cached, isLoadingEarlier = false, progress = view.progress?.takeIf { key in sameProgress })
+                },
                 outbox = afterReconnect(state.outbox, hello.epoch, tools.now()),
             )
         }
@@ -653,6 +679,10 @@ public class Computer(
                 val next = applyUpdate(view(key).conversation, message.update)
                 if (next != null) conversationChanged(key, next, message.update.entries)
                 else if (view(key).state == ViewState.Current) requestOpen(key)
+            }
+            is ComputerMessage.Progress -> {
+                val key = state.value.sessions.find { it.session.id == message.session && !it.isGone }?.key
+                if (key != null && key in openSessions) changeView(key) { it.copy(progress = message.progress) }
             }
             is ComputerMessage.AddressesChanged -> onAddresses { afterListing(it, state.value.address.orEmpty(), message.addresses) }
             is ComputerMessage.PresentChanged -> update { it.copy(isPresent = message.present) }
@@ -695,7 +725,10 @@ public class Computer(
         checkAwaited()
         confirmQueued(sessions)
         forget(left)
-        reopened.filter { it in openSessions }.forEach(::requestOpen)
+        reopened.filter { it in openSessions }.forEach { key ->
+            changeView(key) { it.copy(progress = null) }
+            requestOpen(key)
+        }
         saveSoon(COMPUTER)
     }
 
@@ -725,7 +758,7 @@ public class Computer(
             if (session.record == null && key in keys && view(key).conversation?.entries.isNullOrEmpty()) openSessions -= key
         }
         val (open, closed) = keys.partition { it in openSessions }
-        for (key in open) changeView(key) { it.copy(state = ViewState.Missing) }
+        for (key in open) changeView(key) { it.copy(state = ViewState.Missing, progress = null) }
         for (key in keys) {
             saveTimers.remove(CONVERSATION + key)?.cancel()
             store.remove(CONVERSATION + key)
@@ -742,7 +775,7 @@ public class Computer(
         // Those the computer already had when it was asked are covered by its answer.
         val covered = state.value.outbox.filter { it.sessionKey == key && it.state == SendState.Delivered }.mapTo(HashSet()) { it.id }
         changeView(key) { it.copy(state = ViewState.Opening) }
-        link.request(RemoteOperation.SessionOpen(session.id, conversation?.let { KnownEntries(it.gen, it.rev) })) { reply ->
+        link.request(RemoteOperation.SessionOpen(session.id, conversation?.let { KnownEntries(it.gen, it.rev) }, state.value.canSeeProgress)) { reply ->
             if (key !in openSessions) return@request
             when (reply) {
                 is Reply.Success -> {

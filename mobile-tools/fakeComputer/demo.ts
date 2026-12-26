@@ -1,5 +1,6 @@
 import type { FakeCard, FakeComputer, FakeSession, FakeSetup } from './fakeComputer';
 import { demoFiles } from './files';
+import { demoProgress, demoPulls } from './progress';
 import { createRandom } from './random';
 import { makeReply } from './replies';
 
@@ -14,6 +15,8 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **剩下的**：先出一组提问，5 秒后电脑上答了第一个，卡片换成剩下的
 - **准备**：之后在新工作树里开新对话，会先问要不要运行准备命令。再发一次就换一份内容，已经问着的要重新答
 - **长准备**：同上，命令很长
+- **进度**：做完一份三步的计划，中间有一个子代理和一个后台任务
+- **旧版**：变成看不了改动、文件、进度和 PR 的旧电脑，再发一次变回来
 - **存不下**：之后切到全自动都会失败
 
 别的都会得到一段普通回答。`;
@@ -81,6 +84,14 @@ export function startDemo(fake: FakeComputer): void {
   fake.addEntry(changed, { kind: 'user', text: '登录失败时重试' });
   fake.addEntry(changed, { kind: 'tool', tool: { title: '修改 src/login.rs', result: '+4 −1', state: 'ok', detail: '@@ -5 +7 @@\n-    send(&account)\n+    retry(3, || send(&account))\n', format: 'diff', file: 'src/login.rs' } });
   fake.addEntry(changed, { kind: 'agent', text: FILES, took: 42_000, tokens: { input: 18_200, output: 640 }, ended: Date.now() - 30_000 });
+  const doing = fake.addSession({ id: 'doing', record: 'claude:doing', title: '每种状态各一个：计划、子代理、后台任务和 PR', branch: 'agent/login-retry', background: true, touched: Date.now() - 20_000, progress: demoProgress(), pulls: demoPulls() });
+  fake.addEntry(doing, { kind: 'user', text: '登录失败时重试，边做边开着开发服务器' });
+  fake.addEntry(doing, { kind: 'agent', text: '输入框上面能看计划、子代理和后台任务，`npm run dev` 的输出一直在变，“停不掉的任务”停不掉。', took: 42_000, tokens: { input: 18_200, output: 640 }, ended: Date.now() - 20_000 });
+  let line = 0;
+  setInterval(() => {
+    const server = doing.progress?.tasks.find((task) => task.id === '1' && task.state === 'running');
+    if (server) server.output += `GET /page/${(line += 1)} 200\n`;
+  }, 700).unref();
   const asking = fake.addSession({ id: 'asking', record: 'codex:1', title: '清理旧的日志文件', agent: 'codex', can: [], touched: Date.now() - 3_600_000 });
   fake.addEntry(asking, { kind: 'user', text: '把三十天前的日志删掉' });
   fake.setSession(asking, { state: 'asking', cards: [cardOf(fake, '命令')], touched: Date.now() - 3_600_000 });
@@ -92,9 +103,9 @@ export function startDemo(fake: FakeComputer): void {
   fake.addEntry(unsure, { kind: 'user', text: '上面有一条空的分隔，不应该看到' });
   const pinned = fake.addSession({ id: 'pinned', record: 'codex:pinned', title: '发布清单', agent: 'codex', folder: 'alula-mobile', project: { path: 'F:\\project\\alula-mobile', name: 'alula-mobile' }, can: [], pinned: true, touched: Date.now() - 86_400_000 });
   fake.addEntry(pinned, { kind: 'user', text: '列出发布前要检查的' });
-  const unread = fake.addSession({ id: 'unread', record: 'claude:unread', title: '回头再看的方案', unread: true, touched: Date.now() - 7_200_000 });
+  const unread = fake.addSession({ id: 'unread', record: 'claude:unread', title: '回头再看的方案', unread: true, touched: Date.now() - 7_200_000, pulls: demoPulls().filter((pull) => pull.state === 'merged') });
   fake.addEntry(unread, { kind: 'user', text: '比较两种缓存方案' });
-  const background = fake.addSession({ id: 'background', record: 'claude:background', title: '后台跑着开发服务器', background: true, touched: Date.now() - 1_800_000 });
+  const background = fake.addSession({ id: 'background', record: 'claude:background', title: '后台跑着开发服务器', background: true, touched: Date.now() - 1_800_000, pulls: demoPulls().slice(0, 1) });
   fake.addEntry(background, { kind: 'user', text: '把开发服务器跑起来' });
   for (const [index, agent] of ['claude', 'codex', 'claude'].entries()) {
     const old = fake.addSession({ id: `old${index}`, record: `${agent}:old${index}`, title: `去年的第 ${index + 1} 件事`, agent, branch: index === 0 ? 'fix/old' : undefined, touched: Date.now() - (index + 20) * 86_400_000 });
@@ -148,6 +159,12 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
       setTimeout(() => session.cards.includes(card) && fake.setSession(session, { cards: [rest] }), 5000);
     },
     回退: () => fake.rewind(session, 3),
+    进度: () => walkThrough(fake, session),
+    旧版: () => {
+      fake.canShowFiles = !fake.canShowFiles;
+      fake.canShowProgress = fake.canShowFiles;
+      fake.cutConnections();
+    },
   };
   const action = actions[text];
   if (action) {
@@ -156,6 +173,23 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     return;
   }
   stream(fake, session, makeReply(random, text === '长回答' ? 40 : 2));
+}
+
+/** A plan of three steps, one after the other, with a subagent and a background task. */
+function walkThrough(fake: FakeComputer, session: FakeSession): void {
+  const steps = ['看代码', '改代码', '跑测试'];
+  const since = Date.now();
+  const show = (at: number) => {
+    const isOver = at === steps.length;
+    const [state, took] = isOver ? ['done', Date.now() - since] : ['running', undefined];
+    fake.setProgress(session, {
+      plan: steps.map((text, index) => ({ text, state: index < at ? 'done' : index === at ? 'active' : 'pending' })),
+      agents: [{ title: '找出要改的地方', state, since, took }],
+      tasks: [{ id: 'walk', title: 'pnpm test', command: 'pnpm test', state, since, took, output: `${steps.slice(0, at).join('\n')}\n`, ...(isOver && { exit: 0 }) }],
+    });
+    if (!isOver) setTimeout(() => show(at + 1), 3000);
+  };
+  show(0);
 }
 
 /** Grows an answer the way an agent does, until it is done or the turn was stopped. */

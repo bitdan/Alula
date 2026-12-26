@@ -36,7 +36,8 @@ public sealed interface RemoteOperation {
 
     public data class Ping(val background: Boolean = false) : RemoteOperation
 
-    public data class SessionOpen(val session: String, val known: KnownEntries? = null) : RemoteOperation
+    /** [progress]: also how far it is, until it is closed. */
+    public data class SessionOpen(val session: String, val known: KnownEntries? = null, val progress: Boolean = false) : RemoteOperation
 
     public data class SessionClose(val session: String) : RemoteOperation
 
@@ -78,6 +79,14 @@ public sealed interface RemoteOperation {
 
     /** [path] starts at the folder of the session, or is a full one inside of it. */
     public data class FileRead(val session: String, val path: String) : RemoteOperation
+
+    /** [mark] is that of the output that is already here. */
+    public data class TaskOutputGet(val session: String, val task: String, val mark: String? = null) : RemoteOperation
+
+    /** Only this background task. The answer goes on. */
+    public data class TaskStop(val session: String, val task: String) : RemoteOperation
+
+    public data class PullList(val session: String) : RemoteOperation
 
     /** What is null is as usual on the computer. */
     public data class SessionStart(
@@ -132,7 +141,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.Hello -> "hello" to record("protocol" to number(protocol), "app" to text(app), "address" to text(address))
         is RemoteOperation.Ping -> "ping" to record("background" to trueOrLeftOut(background))
         is RemoteOperation.SessionOpen ->
-            "session.open" to record("session" to text(session), "gen" to text(known?.gen), "rev" to number(known?.rev))
+            "session.open" to record("session" to text(session), "gen" to text(known?.gen), "rev" to number(known?.rev), "progress" to trueOrLeftOut(progress))
         is RemoteOperation.SessionClose -> "session.close" to record("session" to text(session))
         is RemoteOperation.SessionBefore -> "session.before" to record("session" to text(session), "gen" to text(gen), "before" to text(before))
         is RemoteOperation.EntryGet -> "entry.get" to record("session" to text(session), "gen" to text(gen), "entry" to text(entry))
@@ -160,6 +169,9 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.ChangesList -> "changes.list" to record("session" to text(session))
         is RemoteOperation.ChangesDiff -> "changes.diff" to record("session" to text(session), "path" to text(path))
         is RemoteOperation.FileRead -> "file.read" to record("session" to text(session), "path" to text(path))
+        is RemoteOperation.TaskOutputGet -> "task.output" to record("session" to text(session), "task" to text(task), "mark" to text(mark))
+        is RemoteOperation.TaskStop -> "task.stop" to record("session" to text(session), "task" to text(task))
+        is RemoteOperation.PullList -> "pull.list" to record("session" to text(session))
         is RemoteOperation.SessionStart -> "session.start" to record(
             "project" to text(project),
             "agent" to text(agent),

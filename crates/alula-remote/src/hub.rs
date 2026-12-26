@@ -23,6 +23,7 @@ use crate::mirror::{Batch, Conversation, Cursor, Mirror, entry_at};
 use crate::noise::{Identity, PublicKey, random};
 use crate::options::{Folders, ModelOptions, Start, StartOptions};
 use crate::pairing::{Pairing, PairingLink};
+use crate::progress::{Progress, Pull, TaskOutput, pulls_json};
 use crate::session::{Fork, Published, Session};
 use crate::via::Via;
 use crate::write::{Object, quote_into};
@@ -141,6 +142,27 @@ pub enum Call {
         /// 哪个文件，**没核对过**：可能指到目录外面，也可能是设备或别的电脑。
         path: String,
     },
+    /// 一个后台任务的命令和输出。答复 [`Reply::Output`]；任务不在了时是 [`Code::NotFound`]。
+    Output {
+        /// 会话编号。
+        session: String,
+        /// [`crate::Task::id`]，没核对过。
+        task: String,
+        /// 设备手里的是哪一份，原样填进 [`TaskOutput::known`]。
+        mark: Option<String>,
+    },
+    /// 停止一个后台任务，不影响正在进行的回答。已经结束时是 [`Code::AlreadyHandled`]。
+    StopTask {
+        /// 会话编号。
+        session: String,
+        /// [`crate::Task::id`]，没核对过。
+        task: String,
+    },
+    /// 会话开过的 PR。答复 [`Reply::Pulls`]。
+    Pulls {
+        /// 会话编号。
+        session: String,
+    },
     /// 新建对话并发出第一条消息。答复 [`Reply::Started`]。
     ///
     /// 里面的都没核对过，**权限也是**：结果是全自动时要看设备有没有 [`Access::FullAuto`]。
@@ -213,6 +235,9 @@ impl std::fmt::Debug for Call {
             Call::Changes { .. } => "Changes",
             Call::Diff { .. } => "Diff",
             Call::File { .. } => "File",
+            Call::Output { .. } => "Output",
+            Call::StopTask { .. } => "StopTask",
+            Call::Pulls { .. } => "Pulls",
             Call::Start { .. } => "Start",
             Call::Carry { .. } => "Carry",
             Call::Fork { .. } => "Fork",
@@ -250,6 +275,9 @@ impl Call {
             | Call::Changes { session }
             | Call::Diff { session, .. }
             | Call::File { session, .. }
+            | Call::Output { session, .. }
+            | Call::StopTask { session, .. }
+            | Call::Pulls { session }
             | Call::SetModel { session, .. }
             | Call::Carry { session, .. }
             | Call::Fork { session, .. }
@@ -295,6 +323,10 @@ pub enum Reply {
     Diff(FileDiff),
     /// 一个文件的内容。
     File(FileText),
+    /// 一个后台任务的输出。
+    Output(TaskOutput),
+    /// 开过的 PR，最新的在前。
+    Pulls(Vec<Pull>),
     /// 已经归档的会话。
     Archive(Archive),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
@@ -317,6 +349,8 @@ impl Reply {
             Reply::Changes(changes) => return changes.json(),
             Reply::Diff(diff) => return diff.json(),
             Reply::File(file) => return file.json(),
+            Reply::Output(output) => return output.json(),
+            Reply::Pulls(pulls) => return pulls_json(pulls),
             Reply::Archive(archive) => return archive.json(),
             Reply::Started(session) => out.text("session", session),
         }
@@ -511,6 +545,8 @@ struct State {
     idle: VecDeque<String>,
     /// 打开着各段会话的连接；同一个连接可以出现多次。
     watching: HashMap<String, Vec<u64>>,
+    /// 有连接打开着的会话的进度，和它是第几版。
+    progress: HashMap<String, (u64, Progress)>,
     chains: u64,
     devices: Vec<Paired>,
     /// 各设备最近在线的时间，上次存盘时是多少。
@@ -606,8 +642,21 @@ pub(crate) enum Handled {
 pub(crate) struct Changes {
     /// 写好的 `sessions` 事件的内容。
     pub(crate) sessions: Option<String>,
+    /// 写好的各个 `progress` 事件的内容。
+    pub(crate) progress: Vec<String>,
     /// 各段对话的变化。
     pub(crate) entries: Vec<(String, Batch)>,
+}
+
+/// 还没答复的 `session.open`。
+#[derive(Debug)]
+pub(crate) struct Opening {
+    pub(crate) session: String,
+    pub(crate) since: Option<Since>,
+    /// 也要进度。
+    pub(crate) progress: bool,
+    /// 等的时候没有关上。
+    pub(crate) listen: bool,
 }
 
 /// 一个连接看到的会话列表和打开着的对话。
@@ -617,6 +666,8 @@ pub(crate) struct View {
     known: HashMap<String, (u64, bool)>,
     /// 打开着的对话。
     pub(crate) open: BTreeMap<String, Cursor>,
+    /// 也要进度的，和送到了第几版；还没送过的是 0。
+    progress: BTreeMap<String, u64>,
 }
 
 /// 各线程共用的。
@@ -1039,6 +1090,7 @@ impl Hub {
         for gone in old.keys() {
             changed = true;
             state.mirrors.remove(gone);
+            state.progress.remove(gone);
             state.idle.retain(|id| id != gone);
         }
         if changed {
@@ -1055,6 +1107,25 @@ impl Hub {
         {
             state.mark_watching(session);
         }
+    }
+
+    pub(crate) fn is_watched(&self, session: &str) -> bool {
+        self.state().watching.contains_key(session)
+    }
+
+    pub(crate) fn set_progress(&self, session: &str, now: Progress) {
+        let mut state = self.state();
+        let state = &mut *state;
+        if !state.watching.contains_key(session) || !state.sessions.contains_key(session) {
+            return;
+        }
+        let known = state.progress.get(session);
+        if known.is_some_and(|(_, known)| *known == now) {
+            return;
+        }
+        state.version += 1;
+        (state.progress).insert(session.to_owned(), (state.version, now));
+        state.mark_watching(session);
     }
 
     fn sync(&self, state: &mut State, session: &str, now: &dyn Conversation) -> bool {
@@ -1229,6 +1300,7 @@ impl Hub {
                 .raw("images", &image_limits())
                 .flag("archive", true)
                 .flag("files", true)
+                .flag("progress", true)
                 .list("sessions", sessions)
                 .done()
         };
@@ -1256,6 +1328,7 @@ impl Hub {
             // 这几样在连接线程里处理。
             Op::Pair { .. } | Op::Hello { .. } | Op::Ping { .. } => return done("{}"),
             Op::Close { session } => {
+                view.progress.remove(&session);
                 if view.open.remove(&session).is_some() {
                     state.unwatch(&session, conn);
                 }
@@ -1321,6 +1394,27 @@ impl Hub {
                 }
                 let call = Call::File { session, path };
                 (call, Want::Once(conn), Access::Operate)
+            }
+            Op::Output {
+                session,
+                task,
+                mark,
+            } => {
+                if !state.sessions.contains_key(&session) {
+                    return refuse(&no_session());
+                }
+                let call = Call::Output {
+                    session,
+                    task,
+                    mark,
+                };
+                (call, Want::Once(conn), Access::Read)
+            }
+            Op::Pulls { session } => {
+                if !state.sessions.contains_key(&session) {
+                    return refuse(&no_session());
+                }
+                (Call::Pulls { session }, Want::Once(conn), Access::Read)
             }
             Op::StartOptions => {
                 if access < Access::Operate {
@@ -1425,6 +1519,7 @@ impl Hub {
                 (call, Access::Operate)
             }
             Op::Stop { session } => (Call::Stop { session }, Access::Operate),
+            Op::StopTask { session, task } => (Call::StopTask { session, task }, Access::Operate),
             Op::SendNext { session } => (Call::SendNext { session }, Access::Operate),
             Op::Seen { session } => (Call::Seen { session }, Access::Read),
             Op::Answer {
@@ -1580,7 +1675,12 @@ impl Hub {
         conn: u64,
         key: &PublicKey,
         id: &str,
-        (session, since, listen): (String, Option<Since>, bool),
+        Opening {
+            session,
+            since,
+            progress,
+            listen,
+        }: Opening,
         view: &mut View,
     ) -> Option<String> {
         let mut state = self.state();
@@ -1593,6 +1693,14 @@ impl Hub {
         // 打开时记了一次；原来就开着的，两次合成一次。
         if !listen || view.open.insert(session.clone(), cursor).is_some() {
             state.unwatch(&session, conn);
+        }
+        view.progress.remove(&session);
+        if listen && progress {
+            view.progress.insert(session, 0);
+            // 别的设备也开着时已经有了，不会再有变化来叫醒这个连接。
+            if let Some(peer) = state.peers.get(&conn) {
+                peer.line.mark();
+            }
         }
         drop(state);
         Some(success(id, &batch.opened()))
@@ -1657,6 +1765,18 @@ impl Hub {
             }
             true
         });
+        view.progress.retain(|session, sent| {
+            if !view.open.contains_key(session) {
+                return false;
+            }
+            if let Some((version, now)) = state.progress.get(session)
+                && version != sent
+            {
+                *sent = *version;
+                changes.progress.push(now.json(session));
+            }
+            true
+        });
         Some(changes)
     }
 }
@@ -1691,6 +1811,8 @@ impl State {
         conns.swap_remove(at);
         if conns.is_empty() {
             self.watching.remove(session);
+            // 没有谁在看时不再更新，留着会过时。
+            self.progress.remove(session);
             self.rest(session);
         }
         true

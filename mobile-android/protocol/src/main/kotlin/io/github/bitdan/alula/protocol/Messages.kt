@@ -186,6 +186,85 @@ public data class Session(
     val unread: Boolean = false,
     /** Something still runs in the background, and stops when this is archived or deleted. */
     val background: Boolean = false,
+    /** Null when it opened none, and from a computer too old to say. */
+    val pulls: PullSummary? = null,
+)
+
+public enum class PullState(override val wire: String) : Wire { Open("open"), Draft("draft"), Merged("merged"), Closed("closed") }
+
+/** The pull requests of a session, taken together. No [state] while the computer has not found out. */
+public data class PullSummary(val count: Long, val state: PullState?)
+
+/** What is null is not known yet. The [title] is written by others: only ever text. */
+public data class PullRequest(
+    val number: Long,
+    val repo: String,
+    val url: String,
+    val title: String?,
+    val state: PullState?,
+    val added: Long?,
+    val deleted: Long?,
+)
+
+/** The latest first. */
+public data class PullRequests(val pulls: List<PullRequest>, val more: Boolean)
+
+/** How far a session is. `since` is in Unix milliseconds, `took` in milliseconds. */
+public data class SessionProgress(
+    val plan: List<PlanStep>,
+    val agents: List<Subagent>,
+    /** Those that run come first. */
+    val tasks: List<BackgroundTask>,
+    val more: Boolean,
+)
+
+public enum class StepState(override val wire: String) : Wire { Done("done"), Active("active"), Pending("pending") }
+
+public data class PlanStep(val text: String, val state: StepState)
+
+public enum class TaskState(override val wire: String) : Wire {
+    Running("running"),
+    Done("done"),
+    Failed("failed"),
+    Stopped("stopped"),
+
+    /** The agent ended before it. */
+    Interrupted("interrupted"),
+
+    /** Ended, but nobody said how. */
+    Unknown("unknown"),
+}
+
+/** [took] is null while it runs. */
+public data class Subagent(val title: String, val state: TaskState, val since: Long, val took: Long?)
+
+/** A command the agent runs in the background. The [id] is good only until the computer restarts. */
+public data class BackgroundTask(
+    val id: String,
+    val title: String,
+    val state: TaskState,
+    val since: Long,
+    val took: Long?,
+    val exit: Long?,
+    val error: String?,
+    /** Asked to stop, but not ended yet. */
+    val isStopping: Boolean,
+    /** Why it could not be stopped. */
+    val stopError: String?,
+)
+
+/** The command and the last part of what it wrote. */
+public data class TaskOutput(
+    val task: String,
+    /** Changes with everything below. */
+    val mark: String,
+    /** Null when it is not a command. */
+    val command: String?,
+    val isCommandCut: Boolean,
+    val output: String,
+    /** There was more before it. */
+    val isCut: Boolean,
+    val isUnreadable: Boolean,
 )
 
 /** What can be done with a whole session right now. */
@@ -302,6 +381,8 @@ public data class Hello(
     val canSeeArchive: Boolean = false,
     /** False from a computer too old to show changes and files. */
     val canSeeFiles: Boolean = false,
+    /** False from a computer too old to show progress and pull requests. */
+    val canSeeProgress: Boolean = false,
 )
 
 public enum class ErrorCode(override val wire: String) : Wire {
@@ -343,6 +424,9 @@ public sealed interface ComputerMessage {
     public data class Sessions(val changed: List<Session>, val removed: List<String>) : ComputerMessage
 
     public data class Entries(val session: String, val update: EntriesUpdate) : ComputerMessage
+
+    /** All of it, in place of what was there. */
+    public data class Progress(val session: String, val progress: SessionProgress) : ComputerMessage
 
     public data class AccessChanged(val access: Access) : ComputerMessage
 

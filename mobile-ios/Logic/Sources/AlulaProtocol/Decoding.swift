@@ -26,6 +26,8 @@ private func decodeEvent(_ event: String, _ value: JSONValue?) -> ComputerMessag
         return .sessions(changed: data["changed"].list.map(decodeSession), removed: data["removed"].list.map(decodeText))
     case "entries":
         return .entries(session: data["session"].text, update: decodeEntries(value))
+    case "progress":
+        return .progress(session: data["session"].text, progress: decodeProgress(value))
     case "access":
         return .accessChanged(decodeAccess(data["access"]))
     case "present":
@@ -64,7 +66,8 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         images: decodeImageLimits(hello["images"]),
         sessions: hello["sessions"].list.map(decodeSession),
         canSeeArchive: hello["archive"].flag,
-        canSeeFiles: hello["files"].flag
+        canSeeFiles: hello["files"].flag,
+        canSeeProgress: hello["progress"].flag
     )
 }
 
@@ -173,6 +176,74 @@ private func decodeChangedFile(_ value: JSONValue?) -> ChangedFile {
     )
 }
 
+/// What is in a `progress` event.
+public func decodeProgress(_ data: JSONValue?) -> SessionProgress {
+    let progress = data.fields
+    return SessionProgress(
+        plan: progress["plan"].list.map(decodeStep),
+        agents: progress["agents"].list.map(decodeSubagent),
+        tasks: progress["tasks"].list.map(decodeTask),
+        more: progress["more"].flag
+    )
+}
+
+private func decodeStep(_ value: JSONValue?) -> PlanStep {
+    PlanStep(text: value.fields["text"].text, state: known(value.fields["state"]) ?? .pending)
+}
+
+private func decodeSubagent(_ value: JSONValue?) -> Subagent {
+    let agent = value.fields
+    return Subagent(title: agent["title"].text, state: known(agent["state"]) ?? .done, since: agent["since"].count, took: agent["took"].numberOrNil)
+}
+
+private func decodeTask(_ value: JSONValue?) -> BackgroundTask {
+    let task = value.fields
+    return BackgroundTask(
+        id: task["id"].text,
+        title: task["title"].text,
+        state: known(task["state"]) ?? .unknown,
+        since: task["since"].count,
+        took: task["took"].numberOrNil,
+        exit: task["exit"].numberOrNil,
+        error: task["error"].textOrNil,
+        isStopping: task["stopping"].flag,
+        stopError: task["stop_error"].textOrNil
+    )
+}
+
+/// The answer to `task.output`: `known` when it says that nothing has changed since.
+public func decodeTaskOutput(_ data: JSONValue?, known: TaskOutput? = nil) -> TaskOutput {
+    let output = data.fields
+    if output["same"].flag, let known { return known }
+    return TaskOutput(
+        task: output["task"].text,
+        mark: output["mark"].text,
+        command: output["command"].textOrNil,
+        isCommandCut: output["command_cut"].flag,
+        output: output["output"].text,
+        isCut: output["cut"].flag,
+        isUnreadable: output["unreadable"].flag
+    )
+}
+
+/// The answer to `pull.list`.
+public func decodePulls(_ data: JSONValue?) -> PullRequests {
+    PullRequests(pulls: data.fields["pulls"].list.map(decodePull), more: data.fields["more"].flag)
+}
+
+private func decodePull(_ value: JSONValue?) -> PullRequest {
+    let pull = value.fields
+    return PullRequest(
+        number: pull["number"].count,
+        repo: pull["repo"].text,
+        url: pull["url"].text,
+        title: pull["title"].textOrNil,
+        state: known(pull["state"]),
+        added: pull["added"].numberOrNil,
+        deleted: pull["deleted"].numberOrNil
+    )
+}
+
 /// The answer to `archive.list`.
 public func decodeArchive(_ data: JSONValue?) -> Archive {
     Archive(sessions: data.fields["sessions"].list.map(decodeArchived), more: data.fields["more"].flag)
@@ -237,8 +308,14 @@ public func decodeSession(_ value: JSONValue?) -> Session {
         abilities: decodeAbilities(session["can"]),
         pinned: session["pinned"].flag,
         unread: session["unread"].flag,
-        background: session["background"].flag
+        background: session["background"].flag,
+        pulls: decodePullSummary(session["pulls"])
     )
+}
+
+private func decodePullSummary(_ value: JSONValue?) -> PullSummary? {
+    let summary = PullSummary(count: value.fields["count"].count, state: known(value.fields["state"]))
+    return summary.count > 0 ? summary : nil
 }
 
 private func decodeArchived(_ value: JSONValue?) -> ArchivedSession {

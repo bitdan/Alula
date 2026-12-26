@@ -25,10 +25,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,9 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,16 +46,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.bitdan.alula.R
-import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.ChangeKind
 import io.github.bitdan.alula.protocol.ChangedFile
 import io.github.bitdan.alula.protocol.Changes
-import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.FileContent
-import io.github.bitdan.alula.protocol.SessionState
-import io.github.bitdan.alula.sync.ActionResult
-import io.github.bitdan.alula.sync.Answer
 import io.github.bitdan.alula.sync.Computer
 import io.github.bitdan.alula.sync.DiffMark
 import io.github.bitdan.alula.sync.FileLink
@@ -73,7 +63,7 @@ import io.github.bitdan.alula.sync.textLines
 val LocalOpenFile = staticCompositionLocalOf<((FileLink) -> Unit)?> { null }
 
 /** Every line is a text of its own, so each has to keep its full height. */
-private val LineStyle = CodeStyle.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
+val LineStyle = CodeStyle.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
 
 sealed interface FilesPage {
     data object List : FilesPage
@@ -97,7 +87,12 @@ fun FilesView(computer: Computer, sessionKey: String, first: FilesPage, onClose:
         BackHandler(pages.size > 1, back)
         Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) {
             Column(Modifier.safeDrawingPadding()) {
-                Header(page, if (pages.size > 1) back else null, onClose)
+                val path = when (page) {
+                    FilesPage.List -> null
+                    is FilesPage.Diff -> page.file.path
+                    is FilesPage.Text -> page.file.path
+                }
+                PageHeader(path?.let(::fileName) ?: stringResource(R.string.changes), path?.let(::folderOf).orEmpty(), if (pages.size > 1) back else null, onClose)
                 key(page) {
                     when (page) {
                         FilesPage.List -> if (changes != null) ChangesList(changes, list) { pages = pages + FilesPage.Diff(it) }
@@ -112,33 +107,6 @@ fun FilesView(computer: Computer, sessionKey: String, first: FilesPage, onClose:
             }
         }
     }
-}
-
-@Composable
-private fun Header(page: FilesPage, onBack: (() -> Unit)?, onClose: () -> Unit) {
-    val path = when (page) {
-        FilesPage.List -> null
-        is FilesPage.Diff -> page.file.path
-        is FilesPage.Text -> page.file.path
-    }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) SymbolButton(R.drawable.ic_back, stringResource(R.string.back), onClick = onBack)
-        Column(Modifier.weight(1f).padding(start = if (onBack == null) 12.dp else 0.dp)) {
-            Text(
-                path?.let(::fileName) ?: stringResource(R.string.changes),
-                Modifier.semantics { heading() },
-                fontSize = 17.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-            )
-            val folder = path?.let(::folderOf).orEmpty()
-            if (folder.isNotEmpty()) Text(folder, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-        }
-        PlainButton(stringResource(R.string.close), onClick = onClose)
-    }
-    HorizontalDivider(color = palette.border)
 }
 
 @Composable
@@ -191,9 +159,6 @@ private fun ChangedRow(file: ChangedFile, onOpen: (ChangedFile) -> Unit) {
     }
     HorizontalDivider(Modifier.padding(start = 16.dp), color = palette.border)
 }
-
-@Composable
-private fun Small(text: String) = Text(text, color = palette.muted, fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable
 private fun Counts(file: ChangedFile) {
@@ -262,46 +227,6 @@ private fun ContentView(content: Loaded<FileContent>, whenEmpty: Int, list: Lazy
         HorizontalDivider(color = palette.border)
     }
     SelectionContainer { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(vertical = 10.dp), content = lines) }
-}
-
-@Composable
-private fun Waiting(what: Loaded<*>) {
-    Column(Modifier.padding(horizontal = 2.dp, vertical = 16.dp), Arrangement.spacedBy(8.dp)) {
-        Hint(stringResource(what.failure ?: R.string.loading_short))
-        if (what.failure != null && what.isOnline) SideButton(stringResource(R.string.retry), Modifier.padding(horizontal = 14.dp), onClick = what.retry)
-    }
-}
-
-private class Loaded<T>(val value: T?, val failure: Int?, val isOnline: Boolean, val retry: () -> Unit) {
-    val isWaiting = value == null || failure != null
-}
-
-/** Asks when it is first shown, and again once the connection is back. What [renews] is also asked for when [reason] changes. */
-@Composable
-private fun <T> rememberLoaded(
-    computer: Computer,
-    reason: SessionState? = null,
-    renews: Boolean = false,
-    whenMissing: Int = R.string.file_missing,
-    ask: Computer.((Answer<T>) -> Unit) -> Unit,
-): Loaded<T> {
-    val logic = LocalLogic.current
-    val isOnline by computer.state.watch { it.status == LinkStatus.Online }
-    var tries by remember { mutableIntStateOf(0) }
-    var value by remember { mutableStateOf<T?>(null) }
-    var failure by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(isOnline, reason, tries) {
-        // Not under the eyes of somebody who is reading it.
-        if (value != null && !renews) return@LaunchedEffect
-        when (val answer = logic.ask<Answer<T>> { computer.ask(it) }) {
-            is Answer.Got -> {
-                value = answer.value
-                failure = null
-            }
-            is Answer.Failed -> failure = if (answer.result == ActionResult.Refused(ErrorCode.NotFound)) whenMissing else describe(answer.result)
-        }
-    }
-    return Loaded(value, failure, isOnline) { tries += 1 }
 }
 
 private fun fileName(path: String): String = path.substring(path.lastIndexOfAny(charArrayOf('/', '\\')) + 1)

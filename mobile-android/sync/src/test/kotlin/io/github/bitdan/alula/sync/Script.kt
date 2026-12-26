@@ -16,6 +16,7 @@ import io.github.bitdan.alula.protocol.FileContent
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.protocol.QuestionAnswer
 import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.TaskOutput
 import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.fields
 import io.github.bitdan.alula.protocol.flag
@@ -60,6 +61,7 @@ class Script(script: JsonElement) {
     private val pings = mutableListOf<JsonElement>()
     private val names = mutableMapOf<String, String>()
     private val results = mutableMapOf<String, JsonElement>()
+    private val outputs = mutableMapOf<String, TaskOutput>()
     private var step = ""
 
     private val secret = toBase64Url(ByteArray(16))
@@ -200,6 +202,17 @@ class Script(script: JsonElement) {
             "changes" -> computer.getChanges(session, reportAnswer(step) { changes -> namesOf(changes.files.map { it.path }) })
             "diff" -> computer.getDiff(session, step["path"].text(), reportAnswer(step, ::contentOf))
             "file" -> computer.readFile(session, step["path"].text(), reportAnswer(step, ::contentOf))
+            "task_output" -> computer.getTaskOutput(
+                session,
+                step["task"].text(),
+                step["known"]?.let { outputs.getValue(it.text()) },
+                reportAnswer(step) { output ->
+                    outputs[step["result"].text()] = output
+                    JsonPrimitive(output.output)
+                },
+            )
+            "stop_task" -> computer.stopTask(session, step["task"].text(), report)
+            "pulls" -> computer.getPulls(session, reportAnswer(step) { all -> namesOf(all.pulls.map { it.url }) })
             "carry" -> computer.carrySession(session, step["agent"].text(), reportAnswer(step, ::JsonPrimitive))
             "quote" -> computer.addQuote(session, step["text"].text())
             "remove_quote" -> computer.removeQuote(session, step["index"].count().toInt())
@@ -311,6 +324,18 @@ class Script(script: JsonElement) {
             "limits" -> JsonPrimitive(state.imageLimits?.count)
             "archive" -> JsonPrimitive(state.canSeeArchive)
             "sees_files" -> JsonPrimitive(state.canSeeFiles)
+            "sees_progress" -> JsonPrimitive(state.canSeeProgress)
+            "progress" -> JsonObject(
+                state.conversations.mapValues { (_, view) ->
+                    view.progress?.let { progress ->
+                        record(
+                            "plan" to namesOf(progress.plan.map { it.state.wire }),
+                            "agents" to namesOf(progress.agents.map { it.state.wire }),
+                            "tasks" to namesOf(progress.tasks.map { it.id }),
+                        )
+                    } ?: JsonNull
+                },
+            )
             "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress)) } ?: JsonNull
             "answered" -> namesOf(state.answeredCards.sorted())
             "sessions" -> encodeComputer("", state).fields().getValue("sessions")
