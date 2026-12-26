@@ -77,3 +77,6 @@ impl AgentHub {
         shown.chain(&mut self.parked)
     }
 }
+
+#[cfg(test)]
+mod tests;

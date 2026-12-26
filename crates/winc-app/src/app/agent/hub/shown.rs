@@ -75,3 +75,6 @@ impl Drop for Shown {
         drop(session);
     }
 }
+
+#[cfg(test)]
+mod tests;
