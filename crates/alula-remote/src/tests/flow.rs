@@ -423,6 +423,21 @@ fn a_slow_device_does_not_hold_anything_up() {
     assert!(events < ROUNDS / 2, "攒了 {events} 条");
 }
 
+/// 以前一直等着「能写」，Windows 上每个连接都占满一个核。
+#[test]
+fn a_connection_with_nothing_to_do_rests() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.join(Access::Read);
+    client.ok("session.open", r#"{"session":"s1"}"#);
+    client.ok("ping", "{}");
+    let waits = |desk: &Desk| desk.run(|server, _| server.waits());
+    let before = waits(&desk);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let more = waits(&desk) - before;
+    assert!(more < 20, "没事做时醒了 {more} 次");
+    client.ok("ping", "{}");
+}
+
 #[test]
 fn a_huge_session_list_arrives_in_pieces() {
     let desk = Desk::new();

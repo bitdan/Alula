@@ -699,6 +699,9 @@ pub(crate) struct Hub {
     too_large_text: String,
     pub(crate) timing: Timing,
     stop: Mutex<Option<Reason>>,
+    /// 各连接一共停下来等过几次。
+    #[cfg(test)]
+    pub(crate) waits: std::sync::atomic::AtomicU64,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -803,6 +806,8 @@ impl Hub {
             too_large_text: options.too_large_text.clone(),
             timing,
             stop: Mutex::new(None),
+            #[cfg(test)]
+            waits: Default::default(),
         })
     }
 
