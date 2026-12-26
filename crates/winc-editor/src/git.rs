@@ -9,6 +9,8 @@ pub mod log;
 pub mod merge;
 pub mod recent;
 
+mod pull_request;
+pub use pull_request::RangeCommit;
 mod blame;
 mod branch;
 mod commit;

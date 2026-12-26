@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use alula_agent::chat::Backend;
 use winc_config::Json;
 use winc_editor::git::WebRepo;
-use winc_editor::shell::{Cancel, Feed, Shell, capture_listing};
+use winc_editor::shell::Cancel;
 
+use super::gh::{Ask, Call, Gh};
 use super::{Pull, PullInfo, PullLink, PullState, SITE, joined, valid_repo};
 use crate::Tools;
 use crate::chat::{Record, saved::Saved};
@@ -34,13 +35,13 @@ const LOST: Duration = Duration::from_secs(5 * 60);
 const GIVE_UP: usize = 2;
 
 /// 要 `gh` 给出的各项。
-const FIELDS: &str = "url,title,state,isDraft,additions,deletions,headRepositoryOwner";
+pub(super) const FIELDS: &str = "url,title,state,isDraft,additions,deletions,headRepositoryOwner";
 
 /// 仓库和分支。
 type Branch = (PathBuf, String);
 
 /// 哪一段会话：Agent 和会话编号。
-type Owner = (Backend, String);
+pub type Owner = (Backend, String);
 
 /// 列表里看得见的一段会话。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,8 +159,7 @@ pub struct Job {
 impl Job {
     /// 用本机的 `gh` 查；没装时什么也没有。会等待，只在后台线程上调用。
     pub fn run(self, tools: &Tools) -> Report {
-        let shell = &tools.shell;
-        let Some(program) = shell.find("gh") else {
+        let Ok(gh) = Gh::find(tools) else {
             return Report::default();
         };
         let git = tools.git().ok();
@@ -169,7 +169,13 @@ impl Job {
             Some(settings.remote_list.into_iter().map(|r| r.url).collect())
         };
         self.ask(
-            |args| gh(shell, &program, args),
+            |args| {
+                let call = Call {
+                    timeout: TIMEOUT,
+                    ..Call::new(args)
+                };
+                gh.ask(call).ok()
+            },
             |repo| remotes(repo).unwrap_or_default(),
         )
     }
@@ -235,39 +241,26 @@ impl Job {
     }
 }
 
-/// 运行一条 `gh` 命令，返回标准输出；失败、超时时为空的或不完整的。不弹出控制台窗口。
-fn gh(shell: &Shell, program: &std::path::Path, args: &[&str]) -> Option<String> {
-    let mut command = shell.command(program);
-    command
-        .args(args)
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("GH_NO_UPDATE_NOTIFIER", "1");
-    let input = Feed::Once(Vec::new());
-    String::from_utf8(capture_listing(
-        &mut command,
-        input,
-        TIMEOUT,
-        &Cancel::default(),
-    ))
-    .ok()
-}
-
 /// 远程地址 `urls` 里在 GitHub 上的仓库：`<owner>/<repo>`，不重复。
 fn github_repos(urls: &[String]) -> Vec<String> {
     let mut repos: Vec<String> = Vec::new();
     for url in urls {
-        let Some(web) = WebRepo::of(url, |_| None) else {
+        let Some(repo) = github_repo(url) else {
             continue;
         };
-        let Some(repo) = web.base.strip_prefix(SITE) else {
-            continue;
-        };
-        let valid = repo.split_once('/').is_some_and(|(o, r)| valid_repo(o, r));
-        if valid && !repos.iter().any(|r| r.eq_ignore_ascii_case(repo)) {
-            repos.push(repo.to_owned());
+        if !repos.iter().any(|r| r.eq_ignore_ascii_case(&repo)) {
+            repos.push(repo);
         }
     }
     repos
+}
+
+/// 远程地址 `url` 是 GitHub 上的哪个仓库：`<owner>/<repo>`；不在 GitHub 上时为 `None`。
+pub(super) fn github_repo(url: &str) -> Option<String> {
+    let web = WebRepo::of(url, |_| None)?;
+    let repo = web.base.strip_prefix(SITE)?;
+    let (owner, name) = repo.split_once('/')?;
+    valid_repo(owner, name).then(|| repo.to_owned())
 }
 
 /// `gh` 给出的一个 PR；链接或状态不对时为 `None`。
@@ -303,6 +296,14 @@ pub struct Report {
 }
 
 impl Report {
+    /// 刚给会话 `owner` 开的，或者按它的分支找到的 `pull`。
+    pub fn of(owner: Owner, pull: Pull) -> Self {
+        Self {
+            infos: Vec::new(),
+            found: vec![(vec![owner], pull)],
+        }
+    }
+
     /// 写进各段会话的记录；没有变化时不写。
     pub fn save(self) {
         let mut saved = Saved::load();

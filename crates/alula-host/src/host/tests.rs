@@ -3,6 +3,7 @@
 //! [`Service`] 的主循环就是后台服务该写的那样，见 [`super`]。
 
 mod manage;
+mod pulls;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};

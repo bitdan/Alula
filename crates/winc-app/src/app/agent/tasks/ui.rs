@@ -79,7 +79,7 @@ pub(crate) struct TasksView {
     pub(super) pulls_at: Option<Instant>,
     /// 测试里不打开浏览器，只记下网址。
     #[cfg(test)]
-    pub(super) opened_pull: Option<String>,
+    pub(in crate::app::agent) opened_pull: Option<String>,
     /// 正在移除的任务工作树。
     pub(super) removal: remove::Removal,
 }

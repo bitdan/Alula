@@ -690,7 +690,8 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
     let mut right = bar.right() - PAD + 4.0;
     let more = (!chat.more_actions().is_empty()).then_some(ChatHit::Menu(MenuKind::More));
     let tools = [ChatHit::New, ChatHit::History, ChatHit::Find];
-    for hit in more.into_iter().chain(tools) {
+    let pulls = app.chat_pulls();
+    for hit in (more.into_iter().chain(tools)).chain(pulls.map(|_| ChatHit::Pulls)) {
         let rect = Rect::new(right - BUTTON_H, y, BUTTON_H, BUTTON_H);
         let open = match hit {
             ChatHit::Menu(kind) => (app.agent.view.menu.as_ref()).is_some_and(|m| m.kind == kind),
@@ -707,6 +708,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
             ChatHit::New => crate::icons::plus(frame, center, 12.0, p.text_muted, bar),
             ChatHit::History => crate::icons::history(frame, center, p.text_muted, bar),
             ChatHit::Find => crate::icons::search(frame, center, 1.0, p.text_muted, bar),
+            ChatHit::Pulls => super::agent_pulls::bar_icon(app, frame, pulls, center, bar),
             _ => crate::icons::more(frame, center, p.text_muted, bar),
         }
         hits.push((rect, hit));

@@ -24,7 +24,7 @@ const ICON_W: f32 = 22.0;
 const NOTE_H: f32 = 26.0;
 
 /// 状态的颜色：进行中是绿的，合并了是紫的，关掉是红的，草稿和还没查到的是灰的。
-fn color(p: &winc_theme::Palette, state: Option<PullState>) -> Color {
+pub(super) fn color(p: &winc_theme::Palette, state: Option<PullState>) -> Color {
     match state {
         Some(PullState::Open) => p.git_added,
         Some(PullState::Merged) => p.ansi[5],
@@ -33,13 +33,25 @@ fn color(p: &winc_theme::Palette, state: Option<PullState>) -> Color {
     }
 }
 
-fn label(state: PullState) -> &'static str {
+pub(super) fn label(state: PullState) -> &'static str {
     match state {
         PullState::Open => t!("agent-pull-state-open"),
         PullState::Draft => t!("agent-pull-state-draft"),
         PullState::Merged => t!("agent-pull-state-merged"),
         PullState::Closed => t!("agent-pull-state-closed"),
     }
+}
+
+/// 对话顶栏的图标：开过 PR 时用它们的状态的颜色。
+pub(super) fn bar_icon(
+    app: &App,
+    frame: &mut Frame<'_>,
+    pulls: Option<&[Pull]>,
+    center: (f32, f32),
+    clip: Rect,
+) {
+    let ink = color(&app.palette, pulls.and_then(overall));
+    icons::pull_request(frame, center, ink, clip);
 }
 
 /// 在右边界 `right`、基线 `base` 处画图标和数量，返回占了多宽；没有 PR 时不画。
@@ -72,7 +84,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let window = app.layout.window;
     let note_h = if card.note.is_some() { NOTE_H } else { 0.0 };
     // 窗口放不下时先列最新的，其余在右键菜单里。
-    let room = window.h - 4.0 * GAP - note_h;
+    let room = window.h - 4.0 * GAP - note_h - NOTE_H;
     let fit = ((room / ROW_H) as usize).max(1);
     let hidden = if card.pulls.len() > fit {
         card.pulls.len() - (((room - NOTE_H) / ROW_H) as usize).max(1)
@@ -82,7 +94,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let more_h = if hidden > 0 { NOTE_H } else { 0.0 };
     let shown = card.pulls.len() - hidden;
     let w = CARD_W.min(window.w - 2.0 * GAP);
-    let h = shown as f32 * ROW_H + more_h + note_h + 2.0 * GAP;
+    let h = shown as f32 * ROW_H + more_h + note_h + NOTE_H + 2.0 * GAP;
     // 紧挨着会话的一行；右边放不下时（侧栏在右边）放在左边。
     let beside = card.row.right() + GAP;
     let x = if beside + w + GAP <= window.right() {
@@ -120,6 +132,15 @@ fn draw_card(app: &App, frame: &mut Frame<'_>, card: &mut PullCard, hidden: usiz
         frame.text(small, (rect.x + PAD + 4.0, base), &text, p.text_dim, rect);
         y += NOTE_H;
     }
+    let row = Rect::new(rect.x + 4.0, y, rect.w - 8.0, NOTE_H);
+    let (mx, my) = app.mouse_position();
+    if row.contains(mx, my) {
+        frame.rounded(row, 5.0, p.hover);
+    }
+    let base = (y + NOTE_H / 2.0 + small.size * 0.36).round();
+    let at = (rect.x + PAD + 4.0, base);
+    frame.text(small, at, t!("agent-pull-look"), p.accent, row);
+    card.look = row;
 }
 
 /// 一个 PR：上面是标题，下面是状态、仓库和编号，右边是增减行数。还没查到时只有仓库和编号。

@@ -16,6 +16,7 @@ pub(crate) mod claim;
 mod event;
 mod mount;
 pub(crate) mod phone;
+pub(crate) mod pulls;
 pub(crate) mod review;
 pub(crate) mod tasks;
 pub(crate) mod tray;

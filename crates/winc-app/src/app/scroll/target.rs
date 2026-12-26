@@ -114,7 +114,7 @@ impl App {
         if self.popup().is_some() {
             return ScrollTarget::Popup;
         }
-        if self.overlays.phone.is_some() || self.overlays.plugin_input.is_some() {
+        if self.overlays.agent_panel() || self.overlays.plugin_input.is_some() {
             return ScrollTarget::Dialog;
         }
         if self.overlays.form_dialog.is_some() {
@@ -296,7 +296,7 @@ impl App {
                 self.pointer.mouse = mouse;
             }
             ScrollTarget::Dialog => {
-                if self.wheel_phone_panel(dy) {
+                if self.wheel_agent_panel(dy) {
                 } else if self.overlays.plugin_input.is_some() {
                     self.wheel_plugin_input(dy);
                 } else {

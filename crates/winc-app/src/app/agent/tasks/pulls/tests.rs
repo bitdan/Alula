@@ -175,6 +175,21 @@ fn the_mouse_can_move_onto_the_card_and_open_one() {
 }
 
 #[test]
+fn the_card_leads_to_the_checks() {
+    let (mut app, _dir) = listed(false);
+    let live = center(row(&app, "live"));
+    rest_at(&mut app, live, "agent-pulls-look");
+    let look = app.agent.tasks.pull_card.as_ref().unwrap().look;
+    rest_at(&mut app, center(look), "agent-pulls-look-on");
+    assert!(app.over_pull_row(center(look).0, center(look).1));
+    app.on_mouse_down(MouseButton::Left);
+    assert!(app.agent.tasks.pull_card.is_none());
+    let panel = app.overlays.pulls.as_ref().unwrap();
+    assert_eq!(panel.pulls.len(), 4);
+    saved::use_file_for_test(None);
+}
+
+#[test]
 fn the_card_goes_away_a_moment_after_the_mouse_does() {
     let (mut app, _dir) = listed(false);
     let at = center(row(&app, "live"));
@@ -258,5 +273,15 @@ fn the_menu_starts_with_opening_the_pull_request() {
 
     app.open_context_menu(saved("none"), (100.0, 100.0));
     assert!(!has_pull(&entries(&app)), "没有 PR 时不显示");
+    // 没开过的能从这里开，开过的看检查。
+    let panel = |on| {
+        MenuEntry::Item(
+            MenuCommand::AgentSession(SessionCommand::PullPanel(on)),
+            true,
+        )
+    };
+    assert_eq!(entries(&app)[0], panel(false));
+    app.open_context_menu(saved("one"), (100.0, 100.0));
+    assert_eq!(entries(&app)[1], panel(true));
     saved::use_file_for_test(None);
 }

@@ -38,6 +38,8 @@ pub(crate) struct PullCard {
     pub(crate) rect: Rect,
     /// 上一帧画出的各个 PR。
     pub(crate) hits: Vec<(Rect, PullLink)>,
+    /// 上一帧画出的「PR 检查和评审」。
+    pub(crate) look: Rect,
     /// 从什么时候起鼠标不在会话和卡片上。
     leaving: Option<Instant>,
 }
@@ -54,23 +56,33 @@ impl PullCard {
         self.rect.contains(x, y) || bridge.contains(x, y)
     }
 
+    /// 第几个点得动的地方；最后一个是「PR 检查和评审」。
     fn at(&self, x: f32, y: f32) -> Option<usize> {
-        self.hits.iter().position(|(r, _)| r.contains(x, y))
+        let rows = self.hits.iter().map(|(rect, _)| rect);
+        rows.chain([&self.look]).position(|r| r.contains(x, y))
     }
 }
 
-/// 右键菜单开头的「打开 PR」和分隔线，有几个时是子菜单，最新的在前；没有 PR 时什么也没有。
-pub(in crate::app::agent) fn menu(pulls: &[Pull]) -> Vec<MenuEntry> {
-    let item = |i| MenuEntry::Item(MenuCommand::AgentSession(SessionCommand::Pull(i)), true);
-    let open = match pulls.len() {
-        0 => return Vec::new(),
-        1 => item(None),
-        n => MenuEntry::Submenu(
+/// 右键菜单开头的「打开 PR」和分隔线，有几个时是子菜单，最新的在前；没有 PR 时没有这一项。`panel` 时
+/// 还有「开 PR」或「PR 检查和评审」，打开 `agent::pulls` 的卡片。
+pub(in crate::app::agent) fn menu(pulls: &[Pull], panel: bool) -> Vec<MenuEntry> {
+    let item = |command| MenuEntry::Item(MenuCommand::AgentSession(command), true);
+    let open = |i| item(SessionCommand::Pull(i));
+    let mut menu = match pulls.len() {
+        0 => Vec::new(),
+        1 => vec![open(None)],
+        n => vec![MenuEntry::Submenu(
             t!("agent-pull-open").to_owned(),
-            (0..n).rev().map(|i| item(Some(i))).collect(),
-        ),
+            (0..n).rev().map(|i| open(Some(i))).collect(),
+        )],
     };
-    vec![open, MenuEntry::Separator]
+    if panel {
+        menu.push(item(SessionCommand::PullPanel(!pulls.is_empty())));
+    }
+    if !menu.is_empty() {
+        menu.push(MenuEntry::Separator);
+    }
+    menu
 }
 
 impl App {
@@ -115,14 +127,37 @@ impl App {
         }
     }
 
-    /// 在浏览器中打开；网址由仓库和编号拼出来。
-    fn open_pull(&mut self, link: &PullLink) {
+    /// 打开卡片说的那一行的「PR」卡片。
+    fn open_line_pulls(&mut self, key: &LineKey) {
+        let lines = self
+            .agent
+            .tasks
+            .hits
+            .iter()
+            .filter_map(|(_, hit)| match hit {
+                TaskHit::Line(line) if line.key().as_ref() == Some(key) => Some(line.clone()),
+                _ => None,
+            });
+        match lines.into_iter().next() {
+            Some(Line::Live(live)) => self.open_row_pulls(&live.row),
+            Some(Line::Saved(saved)) => self.open_record_pulls(&saved.record),
+            _ => {}
+        }
+    }
+
+    /// 打开网页 `url`：检查、评审意见和 PR 的。
+    pub(in crate::app::agent) fn open_pull_page(&mut self, url: String) {
         #[cfg(test)]
         {
-            self.agent.tasks.opened_pull = Some(link.url());
+            self.agent.tasks.opened_pull = Some(url);
         }
         #[cfg(not(test))]
-        self.open_web_link(link.url(), false);
+        self.open_web_link(url, false);
+    }
+
+    /// 在浏览器中打开；网址由仓库和编号拼出来。
+    fn open_pull(&mut self, link: &PullLink) {
+        self.open_pull_page(link.url());
     }
 
     /// 一行画了出来：它的会话要不要查 PR 的情况。
@@ -216,6 +251,7 @@ impl App {
                 note,
                 rect: Rect::default(),
                 hits: Vec::new(),
+                look: Rect::default(),
                 leaving: None,
             });
             return;
@@ -277,7 +313,12 @@ impl App {
             return false;
         };
         let inside = card.rect.contains(x, y);
-        let link = card.at(x, y).map(|i| card.hits[i].1.clone());
+        let link = (card.at(x, y).and_then(|i| card.hits.get(i))).map(|(_, link)| link.clone());
+        if button == MouseButton::Left && card.look.contains(x, y) {
+            let key = card.key.clone();
+            self.open_line_pulls(&key);
+            return true;
+        }
         match link {
             Some(link) if button == MouseButton::Left => self.open_pull(&link),
             _ if inside => return true,

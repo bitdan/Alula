@@ -1,5 +1,6 @@
 //! 会话开过的 PR：从命令的输出里认出来（[`found`]），和会话一起记下（`chat::saved`），在后台用本机的
-//! `gh` 查标题和状态（[`check`]）。
+//! `gh` 查标题和状态（[`check`]）。从会话的分支开 PR 见 [`open`]，检查结果和评审意见见 [`status`]，把它们
+//! 交给会话的 Agent 见 [`handoff`]。
 //!
 //! 数据在 [`Record::pulls`] 里，电脑和手机的会话列表都从那里取；开着的会话按
 //! [`TaskRow::matches`](crate::tasks::TaskRow::matches) 找到自己的记录，见 [`Records::pulls`]。
@@ -15,7 +16,17 @@ use crate::tasks::TaskRow;
 
 pub mod check;
 pub mod found;
+mod gh;
+pub mod handoff;
+pub mod open;
+pub mod status;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
+pub use gh::GhError;
+
+#[cfg(test)]
+mod gh_tests;
 #[cfg(test)]
 mod tests;
 

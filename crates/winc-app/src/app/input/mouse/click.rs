@@ -215,7 +215,7 @@ impl App {
             return;
         }
 
-        if self.click_phone_panel(button == MouseButton::Left, x, y) {
+        if self.click_agent_panel(button == MouseButton::Left, x, y) {
             return;
         }
         let control_click = cfg!(target_os = "macos")
