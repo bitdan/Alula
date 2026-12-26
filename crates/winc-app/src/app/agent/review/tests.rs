@@ -141,12 +141,13 @@ fn the_answer_can_be_carried_into_the_main_session() {
     let mut app = diff_open(dir.path());
     let main = app.agent.chat.get().id;
     ask(&mut app, "问");
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.push_for_test(EntryKind::User, "为什么");
     assert!(!chat.side_answered(), "还没有回答");
     chat.apply(Event::Text("因为统一风格".into()));
     chat.apply(done());
     assert!(chat.side_answered());
+    drop(chat);
     app.show_agent_chat_tab();
     shoot_if_asked(&mut app, "agent-side-answered");
     app.press_agent_chat(ChatHit::SideUse);

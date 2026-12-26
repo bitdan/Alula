@@ -202,6 +202,7 @@ fn a_saved_session_is_brought_over_without_opening_or_changing_it() {
         "还没读完就已经收紧"
     );
     assert!(chat.incoming.is_some() && chat.record_id().is_none());
+    drop(chat);
     // 读好之前不启动、不发消息，写的字留着。
     app.warm_agent_chat();
     assert!(app.agent.chat.get().entries.is_empty());
@@ -231,6 +232,7 @@ fn a_saved_session_is_brought_over_without_opening_or_changing_it() {
     let settings = Saved::load().settings;
     let claude = settings.iter().find(|(b, _)| *b == Backend::Claude);
     assert_eq!(claude.unwrap().1.mode.as_deref(), Some("bypassPermissions"));
+    drop(chat);
     drop(winc);
 
     // 没问就重启：还用收紧后的权限。
@@ -313,6 +315,7 @@ fn a_summary_arrives_in_the_new_session_and_goes_with_the_first_question() {
     assert!(tool.open && tool.detail.contains("修复登录超时"));
     assert_eq!(app.agent.view.attachments.len(), 1);
     assert_eq!(record("old"), original);
+    drop(chat);
     app.show_agent_chat_tab();
     shoot_if_asked(app, "agent-pass-summary-ready");
     use_file_for_test(None);
@@ -352,8 +355,8 @@ fn a_failure_is_said_in_the_new_session_and_can_be_tried_again() {
     pick(app, Backend::Codex, Pass::Full(Backend::Claude));
     let id = app.agent.chat.get().id;
     app.agent_passed(Passed::Read(id, Err("timed out".into())));
-    let said = &app.agent.chat.get().entries.last().unwrap().text;
-    assert_eq!(*said, t!("agent-chat-carry-failed", error = "timed out"));
+    let said = (app.agent.chat.get().entries.last().unwrap().text).clone();
+    assert_eq!(said, t!("agent-chat-carry-failed", error = "timed out"));
     assert!(app.agent.chat.get().incoming.is_none());
     let menu = app.agent_session_context_menu(&target(Backend::Codex));
     assert!(offered(&menu).is_some());

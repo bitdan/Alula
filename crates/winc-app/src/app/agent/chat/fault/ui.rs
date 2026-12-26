@@ -97,7 +97,8 @@ impl App {
                 }
             }
             FaultHit::Copy => {
-                if let Some(raw) = self.agent.chat.get().fault().map(|f| f.raw.clone()) {
+                let raw = self.agent.chat.get().fault().map(|f| f.raw.clone());
+                if let Some(raw) = raw {
                     self.set_clipboard(raw, false);
                     self.flash(t!("agent-fault-copied"));
                 }

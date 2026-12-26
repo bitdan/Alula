@@ -72,7 +72,8 @@ fn startup_interruption_and_report_removal_are_durable() {
     let mut app = blank_app(false);
     *app.agent.chat.get_mut() = lead("one");
     app.agent.chat.get_mut().restore_links(r);
-    let flow = &mut app.agent.chat.get_mut().flow;
+    let mut chat = app.agent.chat.get_mut();
+    let flow = &mut chat.flow;
     assert!(flow.can_resume());
     assert!(flow.take_next().is_none());
     flow.enqueue("question".into(), vec![Input::Text("question".into())]);
@@ -83,8 +84,10 @@ fn startup_interruption_and_report_removal_are_durable() {
     );
     let text = &r.reports[0].1;
     assert_eq!(report::summary(text).unwrap(), r.reports[0].0);
+    drop(chat);
     app.press_agent_chat(super::super::ChatHit::RemoveNext);
-    let flow = &mut app.agent.chat.get_mut().flow;
+    let mut chat = app.agent.chat.get_mut();
+    let flow = &mut chat.flow;
     assert!(flow.can_resume());
     flow.send_one();
     assert_eq!(flow.take_next().unwrap().shown, "question");
@@ -100,7 +103,7 @@ fn latest_skips_worker_and_saving_choices_keeps_original_mode() {
     app.sync_agent_folder();
     app.agent.chat.get_mut().backend = Backend::Codex;
     app.agent.chat.get_mut().session = Some("ordinary".into());
-    saved::remember(app.agent.chat.get(), None);
+    saved::remember(&app.agent.chat.get(), None);
     let mut h = AgentHub::default();
     let mut s = lead("one");
     s.dir = app.agent_cwd();
@@ -172,12 +175,13 @@ fn delegation_frames() {
     assert_eq!(items.first().unwrap().detail, t!("agent-lead-busy"));
     app.agent.chat.get_mut().links.unfinished = false;
     let mut h = AgentHub::default();
-    call(app.agent.chat.get_mut(), "delegate");
-    run(&mut h, app.agent.chat.get_mut());
-    let s = app.agent.chat.get_mut();
+    call(&mut app.agent.chat.get_mut(), "delegate");
+    run(&mut h, &mut app.agent.chat.get_mut());
+    let mut s = app.agent.chat.get_mut();
     if let ApprovalKind::Delegation { text, .. } = &mut s.approvals[0].what {
         *text = "检查登录请求的超时设置。\n补充测试，验证重试逻辑。\n".repeat(60);
     }
+    drop(s);
     let allow = ChatHit::Approve(Decision::Allow);
     for (width, name) in [(480., "normal"), (280., "narrow")] {
         app.terminal.width = width;
@@ -214,7 +218,7 @@ fn delegation_frames() {
     app.agent.chat.get_mut().approvals[0].what = old;
     app.agent.chat.get_mut().approvals[0].id = Json::String("call".into());
     app.agent.chat.get_mut().approve(Decision::Allow);
-    run(&mut h, app.agent.chat.get_mut());
+    run(&mut h, &mut app.agent.chat.get_mut());
     let mut w = h.parked.pop().unwrap();
     let id = w.id;
     w.apply(Event::Text("检查登录请求".into()));
@@ -274,7 +278,7 @@ fn delegation_frames() {
     let (x, y) = (r.x + r.w / 2., r.y + r.h / 2.);
     assert!(app.click_agent_chat(x, y));
     assert_eq!(app.agent.chat.get().id, id);
-    assert_eq!(lead_badge(app.agent.chat.get()), Some(ChatHit::BackToLead));
+    assert_eq!(lead_badge(&app.agent.chat.get()), Some(ChatHit::BackToLead));
     saved::use_file_for_test(None);
 }
 
@@ -297,7 +301,7 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
     });
     assert!(app.delegation_dirty());
     let mut h = AgentHub::default();
-    start(&mut h, app.agent.chat.get_mut());
+    start(&mut h, &mut app.agent.chat.get_mut());
     app.agent.chat.get_mut().push(EntryKind::Agent, "review");
     let update = |app: &App, w: &Session, state| {
         let mut row = w.row(None);
@@ -329,8 +333,8 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
         update(&app, w, TaskState::Idle).state,
         t!("agent-tasks-done")
     );
-    call(app.agent.chat.get_mut(), "follow_up");
-    run(&mut h, app.agent.chat.get_mut());
+    call(&mut app.agent.chat.get_mut(), "follow_up");
+    run(&mut h, &mut app.agent.chat.get_mut());
     let w = &mut h.parked[0];
     assert!(update(&app, w, TaskState::Running).counts.contains('1'));
     w.stop();
@@ -376,14 +380,14 @@ fn finished_tasks_and_dirty_rework() {
         .get_mut()
         .push(EntryKind::User, "修复登录超时，再检查重试逻辑。");
     let mut h = AgentHub::default();
-    start(&mut h, app.agent.chat.get_mut());
+    start(&mut h, &mut app.agent.chat.get_mut());
     finish(&mut h.parked[0]);
     let w = h.parked[0].links.worker.as_mut().unwrap();
     w.title = "修复登录超时".into();
     w.files.push("login.rs".into());
     w.left = 0;
-    call(app.agent.chat.get_mut(), "delegate");
-    run(&mut h, app.agent.chat.get_mut());
+    call(&mut app.agent.chat.get_mut(), "delegate");
+    run(&mut h, &mut app.agent.chat.get_mut());
     h.parked[1].end_worker("failed");
     h.parked[1].links.worker.as_mut().unwrap().title = "检查重试逻辑".into();
     let rows = h.parked.iter().map(|s| s.row(None)).collect();
@@ -406,8 +410,8 @@ fn finished_tasks_and_dirty_rework() {
         }],
         ..Default::default()
     });
-    call(app.agent.chat.get_mut(), "follow_up");
-    run(&mut h, app.agent.chat.get_mut());
+    call(&mut app.agent.chat.get_mut(), "follow_up");
+    run(&mut h, &mut app.agent.chat.get_mut());
     if let ApprovalKind::Delegation { text, .. } = &mut app.agent.chat.get_mut().approvals[0].what {
         *text = "请补上超时后的重试测试。\n保留现有的登录流程。".into();
     }
@@ -1654,7 +1658,8 @@ fn user_conflict_and_card_states() {
     frame.show_agent_chat_tab();
     frame.terminal.width = 480.;
     frame.relayout();
-    std::mem::swap(frame.agent.chat.get_mut(), app.agent.chat.get_mut());
+    let here = app.agent.chat.replace(Session::default());
+    app.agent.chat.replace(frame.agent.chat.replace(here));
     frame.agent.chat.get_mut().saved_loaded = true;
     frame.agent.chat.get_mut().push(EntryKind::Agent, "Review");
     worker_menu(&frame, &w);
@@ -1705,10 +1710,10 @@ fn user_conflict_and_card_states() {
     std::fs::write(dir.join("file"), "resolved").unwrap();
     std::fs::write(frame.agent.chat.get().dir.join("file"), "new conflict").unwrap();
     h.parked.push(w);
-    call(frame.agent.chat.get_mut(), "integrate");
-    steps(&mut app, &mut h, frame.agent.chat.get_mut(), 3);
+    call(&mut frame.agent.chat.get_mut(), "integrate");
+    steps(&mut app, &mut h, &mut frame.agent.chat.get_mut(), 3);
     assert!(
-        result(frame.agent.chat.get_mut())
+        result(&mut frame.agent.chat.get_mut())
             .unwrap()
             .contains("Conflict markers")
     );

@@ -47,6 +47,7 @@ fn a_resumed_conversation_folds_its_commands_like_a_live_one() {
     assert!(chat.changes.is_empty(), "以前的改动不算这次的");
     let users = (chat.entries.iter()).filter(|e| e.kind == EntryKind::User);
     assert_eq!(users.count(), 1);
+    drop(chat);
     app.show_agent_chat_tab();
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-restored");
 }

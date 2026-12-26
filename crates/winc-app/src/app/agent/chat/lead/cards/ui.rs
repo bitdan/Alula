@@ -173,6 +173,7 @@ impl App {
             .find(|r| matches(r.backend, r.session.as_deref(), r.worker.as_deref()))
             .cloned();
         if let Some(row) = row {
+            drop(s);
             self.open_agent_task(&row);
         } else if let Some(record) = self
             .agent
@@ -183,6 +184,7 @@ impl App {
             .find(|r| matches(r.backend, Some(&r.session), r.worker.as_deref()))
             .cloned()
         {
+            drop(s);
             self.resume_agent_record(&record);
         }
     }

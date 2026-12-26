@@ -37,7 +37,8 @@ impl App {
     ) {
         let cwd = self.agent_cwd();
         let here = self.sent_from_here(from);
-        match (self.agent.chat.get_mut()).summary_done(here, &cwd, &pending, written) {
+        let done = (self.agent.chat.get_mut()).summary_done(here, &cwd, &pending, written);
+        match done {
             Summed::Ignored => {}
             Summed::Failed => self.agent.view.follow = true,
             Summed::Ready(written) => self.start_from_summary(pending.to, written),
@@ -50,6 +51,7 @@ impl App {
         let chat = self.agent.chat.get();
         let from = chat.backend;
         let next = chat.summarized(to, &written);
+        drop(chat);
         self.show_agent_session(next);
         self.attach_summary(from, &written);
     }

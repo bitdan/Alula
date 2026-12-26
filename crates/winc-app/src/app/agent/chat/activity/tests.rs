@@ -23,16 +23,20 @@ fn identical_commands_have_distinct_live_blocks() {
     app.agent_chat_event(command("a", None));
     app.agent_chat_event(command("b", None));
     assert_eq!(app.agent.chat.get().entries.len(), 2);
-    let first = &mut app.agent.chat.get_mut().entries[0];
+    let mut chat = app.agent.chat.get_mut();
+    let first = &mut chat.entries[0];
     first.tool.as_mut().unwrap().open = true;
     let revision = first.revision;
+    drop(chat);
     app.agent_chat_event(delta("a", "abc \n"));
     app.agent_chat_event(delta("b", "第二个"));
     app.agent_chat_event(delta("a", "def"));
-    let entries = &app.agent.chat.get().entries;
+    let chat = app.agent.chat.get();
+    let entries = &chat.entries;
     assert!(entries[0].revision > revision);
     assert_eq!(entries[0].tool.as_ref().unwrap().detail, "abc \ndef");
     assert_eq!(entries[1].tool.as_ref().unwrap().detail, "第二个");
+    drop(chat);
     app.agent_chat_event(command(
         "b",
         Some(ToolOutcome {
@@ -50,7 +54,8 @@ fn identical_commands_have_distinct_live_blocks() {
         }),
     ));
     app.agent_chat_event(delta("a", "late"));
-    let entries = &app.agent.chat.get().entries;
+    let chat = app.agent.chat.get();
+    let entries = &chat.entries;
     assert_eq!(entries.len(), 2);
     let a = entries[0].tool.as_ref().unwrap();
     let b = entries[1].tool.as_ref().unwrap();

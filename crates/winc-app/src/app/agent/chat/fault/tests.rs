@@ -243,12 +243,12 @@ fn cards_fit_wide_and_narrow_panels_and_every_button_has_a_tip() {
             .chat
             .get_mut()
             .apply(Event::Text("先看看登录的代码。".into()));
-        fail(app.agent.chat.get_mut(), Some(cause), raw);
+        fail(&mut app.agent.chat.get_mut(), Some(cause), raw);
         for (width, size) in [(480.0, "wide"), (280.0, "narrow")] {
             app.terminal.width = width;
             app.relayout();
             shoot_if_asked(&mut app, &format!("agent-fault-{name}-{size}"));
-            let mut want = buttons(app.agent.chat.get());
+            let mut want = buttons(&app.agent.chat.get());
             want.extend([FaultHit::Details, FaultHit::Close].map(ChatHit::Fault));
             for hit in want {
                 let rect = app.agent_hit_rect(hit).unwrap();
@@ -296,7 +296,7 @@ fn the_buttons_open_the_model_list_and_a_terminal_with_the_login_command() {
     *app.agent.chat.get_mut() = asked(Backend::Codex);
     app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
-    fail(app.agent.chat.get_mut(), Some(Cause::Forbidden), "403");
+    fail(&mut app.agent.chat.get_mut(), Some(Cause::Forbidden), "403");
     app.agent.chat.get_mut().changes.clear();
     assert!(
         app.agent
@@ -322,7 +322,7 @@ fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
     app.agent.chat.get_mut().backend = Backend::Codex;
     app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.apply(Event::Ready {
         model: "gpt".into(),
     });
@@ -333,7 +333,7 @@ fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
     let (title, advice) = chat.fault_text(fault);
     assert_eq!(title, t!("agent-fault-signed-out", agent = "Codex"));
     assert!(advice.contains("codex login"), "{advice}");
-    let shown = buttons(chat);
+    let shown = buttons(&chat);
     assert_eq!(
         shown[..2],
         [ChatHit::Login, ChatHit::Fault(FaultHit::Retry)]
@@ -342,6 +342,7 @@ fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
     // 重试是重新启动、再看一次，不会替用户发「继续」。
     assert!(chat.fault_restarts() && !chat.prepare_retry());
     assert!(chat.flow.waiting_for_test().is_empty());
+    drop(chat);
     for (width, size) in [(480.0, "wide"), (280.0, "narrow")] {
         app.terminal.width = width;
         app.relayout();
@@ -349,6 +350,6 @@ fn a_signed_out_codex_shows_the_login_card_as_soon_as_it_opens() {
         assert!(app.agent_hit_rect(ChatHit::Login).is_some());
     }
     // 照样能提问：真的失败了再按那次的错误说。
-    ask(app.agent.chat.get_mut(), "改一下登录");
+    ask(&mut app.agent.chat.get_mut(), "改一下登录");
     assert!(app.agent.chat.get().fault().is_none());
 }

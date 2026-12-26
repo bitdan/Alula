@@ -144,7 +144,8 @@ fn a_stop_that_failed_says_so_under_the_task() {
     click(&mut app, ChatHit::Background(BackgroundHit::Stop(1)));
     shoot_if_asked(&mut app, "background-stop-failed");
     assert!(app.agent.view.background.card.unwrap().h > before);
-    let task = app.agent.chat.get().background.get(1).unwrap();
+    let chat = app.agent.chat.get();
+    let task = chat.background.get(1).unwrap();
     assert!(task.running() && task.stop_error.is_some());
 }
 

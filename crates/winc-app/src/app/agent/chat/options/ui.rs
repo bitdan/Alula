@@ -323,24 +323,20 @@ impl App {
 
     /// 按菜单 `kind` 的第 `index` 项改设置。
     pub(in crate::app::agent::chat) fn apply_agent_menu(&mut self, kind: MenuKind, index: usize) {
-        let chat = self.agent.chat.get_mut();
         match kind {
             MenuKind::Agent => {
                 if let Some(&backend) = Backend::ALL.get(index) {
                     self.switch_agent(backend);
                 }
             }
-            MenuKind::More => {
-                self.pick_more(index);
-            }
+            MenuKind::More => self.pick_more(index),
             MenuKind::Carry => {
-                if let Some(action) = chat.carry_actions().get(index).copied() {
+                let action = (self.agent.chat.get().carry_actions().get(index)).copied();
+                if let Some(action) = action {
                     self.run_more(action);
                 }
             }
-            MenuKind::Add => {
-                self.pick_add_item(index);
-            }
+            MenuKind::Add => self.pick_add_item(index),
             MenuKind::Context => {}
             // 见 `agent_place_items`。
             MenuKind::Place if index == 2 => self.open_issue_panel(),

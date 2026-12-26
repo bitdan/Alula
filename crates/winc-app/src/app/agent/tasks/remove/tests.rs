@@ -86,10 +86,11 @@ impl Case {
             branch: BRANCH.into(),
             base: base.into(),
         };
-        let chat = app.agent.chat.get_mut();
+        let mut chat = app.agent.chat.get_mut();
         chat.dir.clone_from(&self.dir);
         chat.links.worker = Some(Box::new(Worker::in_tree_for_test(&self.dir, &task)));
         chat.task = Some(task);
+        drop(chat);
         let row = app.agent_task_row().unwrap();
         app.link.shared.agents.borrow_mut().overview.sessions = vec![row.clone()];
         (app, row)
@@ -225,7 +226,7 @@ fn the_agent_goes_on_until_the_removal_is_confirmed() {
     other.push_for_test(EntryKind::User, "问");
     let id = other.id;
     let agent = |s: &mut Session| s.chat = Some(c.agent());
-    agent(app.agent.chat.get_mut());
+    agent(&mut app.agent.chat.get_mut());
     agent(&mut other);
     {
         let mut hub = app.link.shared.agents.borrow_mut();
@@ -288,7 +289,8 @@ fn a_session_shown_in_another_window_ends_before_its_worktree_goes() {
     let mut shown = opened(&c.repo);
     // 会话在另一个窗口里看着。
     shown.sync_agent_folder();
-    std::mem::swap(app.agent.chat.get_mut(), shown.agent.chat.get_mut());
+    let here = app.agent.chat.replace(Session::default());
+    app.agent.chat.replace(shown.agent.chat.replace(here));
     shown
         .agent
         .chat

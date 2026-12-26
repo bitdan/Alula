@@ -128,6 +128,7 @@ pub(super) fn draw(
     bar: &[(Rect, ChatHit)],
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> bool {
+    let chat = app.agent.chat.get();
     let view = &mut app.agent.view;
     if !view
         .menu
@@ -138,7 +139,7 @@ pub(super) fn draw(
     }
     let (Some((anchor, _)), Some(usage)) = (
         bar.iter().find(|(_, hit)| *hit == BUTTON),
-        app.agent.chat.get().context.as_deref(),
+        chat.context.as_deref(),
     ) else {
         view.menu = None;
         return true;

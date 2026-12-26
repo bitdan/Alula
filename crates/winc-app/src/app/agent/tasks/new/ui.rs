@@ -80,7 +80,7 @@ impl App {
             .then(|| self.approved(&repo))
             .flatten();
         let task = TaskInfo { repo, branch, base };
-        let chat = self.agent.chat.get_mut();
+        let mut chat = self.agent.chat.get_mut();
         let job = chat.begin_tree_task(Some(waker.clone()), &settings, prompt, task, dir, setup);
         chat.flow.enqueue(shown, input);
         self.agent.view.new_worktree = false;

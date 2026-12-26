@@ -323,16 +323,11 @@ fn antigravity_compacts_only_when_the_session_offers_it() {
         error: None,
     });
     assert!(!app.agent.chat.get().busy() && app.agent.chat.get().can_compact());
-    let texts: Vec<_> = app
-        .agent
-        .chat
-        .get()
-        .entries
-        .iter()
-        .map(|e| e.text.as_str())
-        .collect();
+    let chat = app.agent.chat.get();
+    let texts: Vec<_> = chat.entries.iter().map(|e| e.text.as_str()).collect();
     assert!(texts.contains(&winc_i18n::t!("agent-chat-compacting")));
     assert!(texts.contains(&winc_i18n::t!("agent-chat-compacted-later")));
+    drop(chat);
     app.close_agent_menu();
     shoot_if_asked(&mut app, "acp-compacted");
 }

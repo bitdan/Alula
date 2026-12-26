@@ -11,7 +11,8 @@ use crate::app::{App, UserEvent};
 impl App {
     /// 选了「⋯」菜单的第 `index` 项。
     pub(in crate::app::agent) fn pick_more(&mut self, index: usize) {
-        if let Some(action) = self.agent.chat.get().more_rows().get(index).copied() {
+        let action = self.agent.chat.get().more_rows().get(index).copied();
+        if let Some(action) = action {
             self.run_more(action);
         }
     }
@@ -21,34 +22,63 @@ impl App {
         let chat = self.agent.chat.get();
         match action {
             MoreAction::Fork if !chat.side && !chat.active() && chat.prep.is_none() => {
-                self.fork_task(&chat.row(self.agent_window()))
+                let row = chat.row(self.agent_window());
+                drop(chat);
+                self.fork_task(&row);
             }
-            MoreAction::Lead => self.toggle_agent_leads(),
-            MoreAction::Rename => self.ask_rename_task(chat.id),
-            MoreAction::Export => self.export_agent_chat(),
-            MoreAction::Compact => self.compact_agent_chat(),
-            MoreAction::Review if !chat.busy() => self.review_agent_changes(),
-            MoreAction::Carry(to) => self.carry_agent_chat(to),
-            MoreAction::CarrySummary(to) => self.summarize_agent_chat(to),
+            MoreAction::Lead => {
+                drop(chat);
+                self.toggle_agent_leads();
+            }
+            MoreAction::Rename => {
+                let id = chat.id;
+                drop(chat);
+                self.ask_rename_task(id);
+            }
+            MoreAction::Export => {
+                drop(chat);
+                self.export_agent_chat();
+            }
+            MoreAction::Compact => {
+                drop(chat);
+                self.compact_agent_chat();
+            }
+            MoreAction::Review if !chat.busy() => {
+                drop(chat);
+                self.review_agent_changes();
+            }
+            MoreAction::Carry(to) => {
+                drop(chat);
+                self.carry_agent_chat(to);
+            }
+            MoreAction::CarrySummary(to) => {
+                drop(chat);
+                self.summarize_agent_chat(to);
+            }
             MoreAction::HandoffFile => {
                 if let Some(id) = chat.known_session().map(str::to_owned) {
                     let title = chat.title().unwrap_or_default();
-                    self.save_handoff(chat.backend, id, chat.dir.clone(), title);
+                    let (backend, dir) = (chat.backend, chat.dir.clone());
+                    drop(chat);
+                    self.save_handoff(backend, id, dir, title);
                 }
             }
             MoreAction::Delete => {
                 let row = chat.row(self.agent_window());
+                drop(chat);
                 self.ask_delete_session((&row).into(), &row.title, row.branch.is_some());
             }
             MoreAction::Pin => {
                 if let Some(id) = chat.record_id() {
                     saved::edit(chat.backend, id, |r| r.set_pinned(!r.pinned));
+                    drop(chat);
                     self.request_redraw();
                 }
             }
             MoreAction::CopyResume => {
                 if let Some(id) = chat.known_session().map(str::to_owned) {
                     let command = resume_command(chat.backend, &id);
+                    drop(chat);
                     self.set_clipboard(command, false);
                     self.flash(t!("agent-chat-resume-copied"));
                 }
@@ -66,7 +96,9 @@ impl App {
             }
             return;
         }
-        if chat.chat.is_none() && !self.start_agent_chat(None) {
+        let started = chat.chat.is_some();
+        drop(chat);
+        if !started && !self.start_agent_chat(None) {
             return;
         }
         // 输入框里的草稿和附件留着。
@@ -168,8 +200,9 @@ impl App {
         carried: &alula_agent::carry::Carried,
     ) {
         let launcher = self.agent_launcher();
-        let chat = self.agent.chat.get_mut();
+        let mut chat = self.agent.chat.get_mut();
         let started = chat.enter_carried(from, before, title, carried, &launcher);
+        drop(chat);
         self.forget_agent_page();
         self.tell_agent_not_started(&started);
         self.request_redraw();

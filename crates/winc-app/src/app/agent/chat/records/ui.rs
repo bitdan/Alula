@@ -10,7 +10,8 @@ use winc_i18n::t;
 
 use super::{SessionTarget, find_projects};
 use crate::app::agent::AgentEvent;
-use crate::app::agent::chat::lead::{AgentIntegrateTarget, integration_menu};
+use crate::app::agent::chat::Session;
+use crate::app::agent::chat::lead::{AgentIntegrateTarget, Worker, integration_menu};
 use crate::app::agent::hub::Integration;
 use crate::app::agent::tasks::{Page, TaskAction};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
@@ -294,6 +295,12 @@ impl App {
         menu
     }
 
+    /// 从记录里还原执行者 `worker`；对不上时为 `None`。
+    fn saved_worker(&self, worker: &Worker) -> Option<Session> {
+        let chat = self.agent.chat.get();
+        chat.saved_worker(&worker.lead, worker.id).ok()
+    }
+
     /// 执行只有记录的会话的右键菜单。
     pub(in crate::app) fn run_agent_session_menu(
         &mut self,
@@ -318,7 +325,7 @@ impl App {
                     .sessions
                     .iter()
                     .any(|row| row.matches(&record))
-                && let Ok(s) = self.agent.chat.get().saved_worker(&w.lead, w.id)
+                && let Some(s) = self.saved_worker(w)
                 && s.record_id() == Some(record.session.as_str())
             {
                 let row = s.row(None);

@@ -32,12 +32,13 @@ impl App {
     /// 开着的会话 `id` 用着自己的权限模式。
     fn has_own_mode(&self, id: u64) -> bool {
         let hub = self.link.shared.agents.borrow();
-        (hub.parked().chain([self.agent.chat.get()])).any(|s| s.id == id && s.own_mode.is_some())
+        (hub.parked().chain([&*self.agent.chat.get()])).any(|s| s.id == id && s.own_mode.is_some())
     }
 
     fn agent_raiser(&self, id: u64) -> Option<String> {
         let hub = self.link.shared.agents.borrow();
-        let session = (hub.parked().chain([self.agent.chat.get()])).find(|s| s.id == id)?;
+        let here = self.agent.chat.get();
+        let session = (hub.parked().chain([&*here])).find(|s| s.id == id)?;
         session.raiser().map(str::to_owned)
     }
 

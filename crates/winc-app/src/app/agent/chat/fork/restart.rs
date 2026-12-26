@@ -16,12 +16,13 @@ fn starting_over_never_returns_to_the_resumed_session() {
     let resumed = || {
         let mut app = opened(dir.path());
         app.sync_agent_folder();
-        let chat = app.agent.chat.get_mut();
+        let mut chat = app.agent.chat.get_mut();
         chat.saved_loaded = true;
         chat.backend = Backend::Claude;
         chat.flow.resume = Some("X".into());
         chat.apply(history());
         assert_eq!(chat.restart_id(), Some("X"));
+        drop(chat);
         app
     };
     let mut app = resumed();

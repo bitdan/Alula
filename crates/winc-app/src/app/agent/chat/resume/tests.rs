@@ -31,6 +31,7 @@ fn a_used_up_limit_can_be_set_to_continue_after_the_reset() {
     let chat = app.agent.chat.get();
     assert!(chat.limit_hit().is_some());
     assert_eq!(chat.auto_resume_at(), None);
+    drop(chat);
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-limit-reached");
     let hit = super::super::ChatHit::AutoResume;
     assert!(app.agent.view.hits.iter().any(|(_, h)| *h == hit));

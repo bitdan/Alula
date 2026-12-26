@@ -59,7 +59,7 @@ fn reading(dir: &std::path::Path) -> (Winc, crate::winc::WindowKey, PendingCarry
     let mut winc = Winc::new(None, None);
     let key = winc.add_detached(opened(dir));
     saved::use_file_for_test(Some(dir.join("chat.json")));
-    let chat = winc.app(key).agent.chat.get_mut();
+    let mut chat = winc.app(key).agent.chat.get_mut();
     chat.backend = Backend::Antigravity;
     chat.session = Some("source".into());
     chat.dir = dir.to_path_buf();
@@ -73,6 +73,7 @@ fn reading(dir: &std::path::Path) -> (Winc, crate::winc::WindowKey, PendingCarry
         turns: chat.flow.turn(),
     };
     chat.carrying = Some(pending.clone());
+    drop(chat);
     (winc, key, pending)
 }
 
@@ -171,6 +172,7 @@ fn a_read_that_finishes_after_parking_and_reopening_writes_nothing() {
         chat.more_actions()
             .contains(&MoreAction::Carry(Backend::Claude))
     );
+    drop(chat);
     // 迟到的结果：不写、不切，但要告诉用户。
     winc.app(key)
         .agent_carry_read(Some(key), pending, Ok(items()));
@@ -216,10 +218,12 @@ fn a_failed_read_leaves_the_source_usable_and_the_switch_retryable() {
         chat.more_actions()
             .contains(&MoreAction::Carry(Backend::Claude))
     );
+    drop(chat);
     failed_shown(winc.app(key), "timed out");
     // 再读一次成功。
-    let chat = winc.app(key).agent.chat.get_mut();
+    let mut chat = winc.app(key).agent.chat.get_mut();
     chat.carrying = Some(pending.clone());
+    drop(chat);
     winc.app(key)
         .agent_carry_read(Some(key), pending, Ok(items()));
     assert_eq!(winc.app(key).agent.chat.get().backend, Backend::Claude);
@@ -239,14 +243,10 @@ fn carried_from(
     app.agent.chat.get_mut().backend = Backend::Antigravity;
     app.agent.chat.get_mut().agent_mode = before.map(str::to_owned);
     app.agent.chat.get_mut().options.current.mode = before.map(str::to_owned);
-    let claude = app
-        .agent
-        .chat
-        .get_mut()
-        .settings
-        .entry(Backend::Claude)
-        .or_default();
+    let mut chat = app.agent.chat.get_mut();
+    let claude = chat.settings.entry(Backend::Claude).or_default();
     claude.mode = last.map(str::to_owned);
+    drop(chat);
     app.agent_carry_read(Some(key), pending, Ok(items()));
     assert_eq!(app.agent.chat.get().backend, Backend::Claude);
     (dir, winc, key)

@@ -139,6 +139,7 @@ impl App {
         let Some(repo) = chat.task.as_ref().map(|t| t.repo.clone()) else {
             return;
         };
+        drop(chat);
         if self.ask_agent_setup(&repo, true) {
             return;
         }

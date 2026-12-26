@@ -106,7 +106,7 @@ impl Stage {
         if self.winc.keys().contains(&self.first) {
             let app = self.winc.app(self.first);
             assert_eq!(app.agent.chat.get().id, id);
-            return f(app.agent.chat.get_mut());
+            return f(&mut app.agent.chat.get_mut());
         }
         let mut hub = self.winc.app(self.second).link.shared.agents.borrow_mut();
         f(hub.parked_mut().find(|s| s.id == id).unwrap())

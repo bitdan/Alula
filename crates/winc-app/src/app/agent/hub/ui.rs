@@ -71,7 +71,7 @@ impl App {
         let next = {
             let mut hub = self.link.shared.agents.borrow_mut();
             fork = fork || hub.forking_in(&dir);
-            hub.enter_folder(&dir, self.agent.chat.get(), first, fork)
+            hub.enter_folder(&dir, &self.agent.chat.get(), first, fork)
         };
         let Some(next) = next else {
             self.agent.chat.get_mut().dir = dir;

@@ -19,6 +19,7 @@ impl App {
             hub.take_opened(&dir, backend)
         };
         if let Some(opened) = opened {
+            drop(chat);
             self.show_agent_session(opened);
         }
     }
@@ -52,6 +53,7 @@ impl App {
             hub.take_record(&dir, backend, id)
         };
         let next = parked.unwrap_or_else(|| self.agent.chat.get().opening(record, dir));
+        drop(chat);
         self.show_and_warm(next);
     }
 

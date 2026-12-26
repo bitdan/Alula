@@ -23,14 +23,8 @@ impl App {
     }
 
     pub(in crate::app::agent::chat) fn toggle_context_group(&mut self, index: usize) {
-        let Some(group) = self
-            .agent
-            .chat
-            .get()
-            .context
-            .as_ref()
-            .and_then(|u| u.details.get(index))
-        else {
+        let chat = self.agent.chat.get();
+        let Some(group) = chat.context.as_ref().and_then(|u| u.details.get(index)) else {
             return;
         };
         let expanded = &mut self.agent.view.context.expanded;
@@ -59,9 +53,10 @@ impl App {
 
     /// 「更多」和上下文面板共用。按下时再检查一次，避免绘制之后刚好开始了新一轮。
     pub(in crate::app::agent::chat) fn compact_agent_chat(&mut self) {
-        let chat = self.agent.chat.get_mut();
+        let mut chat = self.agent.chat.get_mut();
         if chat.can_compact() && chat.chat.as_ref().is_some_and(|s| s.compact_context()) {
             chat.compaction_requested();
+            drop(chat);
             self.close_agent_menu();
         }
     }

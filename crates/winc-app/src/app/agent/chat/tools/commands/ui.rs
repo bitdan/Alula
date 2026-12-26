@@ -21,6 +21,7 @@ impl App {
             return;
         };
         let (id, path) = (chat.id, change.path.clone());
+        drop(chat);
         self.show_alert(
             question,
             t!("agent-chat-discard-guess-detail"),
@@ -49,6 +50,7 @@ impl App {
         let index = (chat.changes.iter()).position(|c| c.path == path && c.doubt == Doubt::Guessed);
         // 确认期间可能换了会话，或者用户又动了这个文件。
         if let Some(index) = index.filter(|_| chat.id == id) {
+            drop(chat);
             self.discard_checked(index, true);
         }
     }

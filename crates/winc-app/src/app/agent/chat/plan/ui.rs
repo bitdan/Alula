@@ -15,7 +15,8 @@ impl App {
             self.flash(t!("agent-chat-revise-hint"));
             return;
         }
-        if let Some(card) = self.agent.chat.get().approval_card() {
+        let card = self.agent.chat.get().approval_card();
+        if let Some(card) = card {
             // 没答成时卡片已经换掉，不用另外提示。
             let _ = self.run_agent_op(Op::Approve { card, decision });
         }

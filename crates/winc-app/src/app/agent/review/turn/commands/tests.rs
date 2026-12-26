@@ -59,7 +59,7 @@ fn open(dir: &Path) -> App {
     app.sync_agent_folder();
     app.config.agent_enabled = Some(true);
     app.agent.chat.get_mut().saved_loaded = true;
-    connect(app.agent.chat.get_mut());
+    connect(&mut app.agent.chat.get_mut());
     app
 }
 
@@ -108,7 +108,7 @@ fn finish(app: &mut App) {
 
 /// 一轮里只有一条命令，它做的事是 `work`。
 fn turn(app: &mut App, work: impl FnOnce()) {
-    begin(app.agent.chat.get_mut());
+    begin(&mut app.agent.chat.get_mut());
     work();
     app.agent.chat.get_mut().apply(command());
     finish(app);
@@ -225,7 +225,7 @@ fn a_file_the_edit_tool_reported_is_not_counted_twice() {
         }])
     };
     // 只有编辑工具改过：和以前一样，不标「可能」。
-    begin(app.agent.chat.get_mut());
+    begin(&mut app.agent.chat.get_mut());
     let event = edit("one\ntwo\nthree\n", "one\nTWO\nthree\n");
     app.agent.chat.get_mut().apply(event);
     finish(&mut app);
@@ -233,7 +233,7 @@ fn a_file_the_edit_tool_reported_is_not_counted_twice() {
     assert_eq!(app.agent.chat.get().turn.files[0].guess, Guess::None);
 
     // 命令先改、编辑工具再改、命令又格式化一遍：一个文件，原文是这一轮开始时的。
-    begin(app.agent.chat.get_mut());
+    begin(&mut app.agent.chat.get_mut());
     fs::write(&path, "ONE\nTWO\nthree\n").unwrap();
     app.agent.chat.get_mut().apply(command());
     let event = edit("ONE\nTWO\nthree\n", "ONE\nTWO\n three\n");
@@ -304,7 +304,7 @@ fn what_the_user_saves_during_the_turn_is_not_the_agents() {
     let dir = repo();
     let at = dir.path();
     let mut app = open(at);
-    begin(app.agent.chat.get_mut());
+    begin(&mut app.agent.chat.get_mut());
     let save = |app: &mut App, name: &str| {
         app.open_path(&at.join(name));
         app.select(0, 0);
@@ -335,7 +335,7 @@ fn another_session_in_the_same_folder_blocks_the_discard() {
     let mut other = Session::default();
     other.dir = at.to_path_buf();
     connect(&mut other);
-    begin(app.agent.chat.get_mut());
+    begin(&mut app.agent.chat.get_mut());
     begin(&mut other);
     // 另一段会话的编辑工具写的，知道是它的。
     fs::write(at.join("b.txt"), "theirs\n").unwrap();
@@ -361,7 +361,7 @@ fn a_turn_without_tools_or_with_an_early_tool_adds_nothing() {
     let at = dir.path();
     let mut app = open(at);
     // 只聊天、只读文件：这期间变的不是 Agent 改的。
-    begin(app.agent.chat.get_mut());
+    begin(&mut app.agent.chat.get_mut());
     fs::write(at.join("a.txt"), "mine\n").unwrap();
     app.agent.chat.get_mut().apply(Event::Step {
         text: "Read a.txt".into(),
@@ -477,7 +477,8 @@ fn live(backend: alula_agent::chat::Backend) {
             "src/old.txt"
         ]
     );
-    let notes = (app.agent.chat.get().turn.files.iter()).find(|f| f.path.ends_with("notes.txt"));
+    let chat = app.agent.chat.get();
+    let notes = (chat.turn.files.iter()).find(|f| f.path.ends_with("notes.txt"));
     assert_eq!(notes.unwrap().original.as_deref(), Some("draft\n"));
 }
 

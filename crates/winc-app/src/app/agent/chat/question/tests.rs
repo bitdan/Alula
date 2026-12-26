@@ -24,9 +24,10 @@ fn resolving_a_request_does_not_retarget_old_buttons_to_the_next_card() {
     let mut app = crate::app::snapshot::blank_app(false);
     app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.approvals.push_back(approval(Json::Number(1.0)));
     chat.approvals.push_back(approval(Json::Number(2.0)));
+    drop(chat);
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-two-approvals");
     let at = |app: &App, wanted: ChatHit| {
         let (rect, _) = (app.agent.view.hits.iter())

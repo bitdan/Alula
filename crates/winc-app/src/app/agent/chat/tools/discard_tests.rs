@@ -38,10 +38,12 @@ fn the_first_original_and_latest_snapshot_are_kept_across_edits() {
         "@@ -1 +1 @@\n-two\n+three",
     )]);
     assert_eq!(app.agent.chat.get().changes.len(), 1);
-    let change = &app.agent.chat.get().changes[0];
+    let chat = app.agent.chat.get();
+    let change = &chat.changes[0];
     assert_eq!(change.original.as_deref(), Some("one"));
     assert_eq!((change.added, change.deleted), (2, 2));
     assert!(!change.created);
+    drop(chat);
     assert!(app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "one");
 }

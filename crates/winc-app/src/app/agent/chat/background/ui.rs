@@ -81,7 +81,7 @@ impl App {
     pub(crate) fn prepare_agent_background(&mut self) {
         if let Some(key) = self.agent.view.background.open {
             let waker = self.agent_waker();
-            let chat = self.agent.chat.get_mut();
+            let mut chat = self.agent.chat.get_mut();
             chat.refresh_background(key, Instant::now(), waker.as_ref());
         }
         if self.agent.chat.get().background.running().next().is_some() {

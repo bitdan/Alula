@@ -20,7 +20,7 @@ impl App {
     /// 启动选中的 Agent，`resume` 是要续上的历史会话；失败时提示，返回是否启动了。
     pub(in crate::app::agent) fn start_agent_chat(&mut self, resume: Option<&str>) -> bool {
         let launcher = self.agent_launcher();
-        let started = launcher.start(self.agent.chat.get_mut(), resume);
+        let started = launcher.start(&mut self.agent.chat.get_mut(), resume);
         self.tell_agent_not_started(&started);
         started.is_ok()
     }
@@ -123,6 +123,7 @@ impl App {
     fn load_agent_saved_if_blank(&mut self) {
         let chat = self.agent.chat.get();
         if chat.entries.is_empty() && chat.chat.is_none() && chat.record_id().is_none() {
+            drop(chat);
             self.load_agent_saved();
         }
     }

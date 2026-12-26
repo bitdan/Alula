@@ -104,7 +104,7 @@ fn two_sessions_in_one_folder_answer_side_by_side_and_keep_their_drafts() {
         (EntryKind::Agent, "two"),
     ]
     .map(|(k, t)| (k, t.to_owned()));
-    assert_eq!(says(app.agent.chat.get()), talk, "两段互不影响");
+    assert_eq!(says(&app.agent.chat.get()), talk, "两段互不影响");
     let parked = app.link.shared.agents.borrow_mut().take_id(two).unwrap();
     assert_eq!(says(&parked), talk);
     assert_eq!(parked.draft.as_ref().unwrap().0.text(), "草稿二");
@@ -198,6 +198,7 @@ fn every_saved_session_of_the_folder_can_be_resumed_after_a_restart() {
     assert_eq!(chat.record_id(), Some("x1"));
     assert_eq!(chat.title().as_deref(), Some("新的"));
     assert!(Path::new(&chat.dir) == app.agent_cwd());
+    drop(chat);
     let current =
         (lines(app).iter()).any(|l| matches!(l, Line::Saved(s) if s.current && s.title == "新的"));
     assert!(current, "对话还没读回来时也看得出选的是它");
@@ -352,7 +353,7 @@ fn a_row_can_be_renamed_and_taken_off_the_list() {
         .chat
         .get_mut()
         .push_for_test(EntryKind::User, "停放的");
-    remember(app.agent.chat.get(), None);
+    remember(&app.agent.chat.get(), None);
     let id = app.agent.chat.get().id;
     app.new_agent_session();
     winc.settle_for_test();

@@ -17,7 +17,7 @@ impl App {
         let records = &self.agent.tasks.records.list;
         (self.link.shared.agents.borrow()).delete_place(
             target,
-            Some(self.agent.chat.get()),
+            Some(&self.agent.chat.get()),
             records,
         )
     }
@@ -28,7 +28,7 @@ impl App {
 
     /// 归档或删除 `target` 会结束正在跑的后台任务。
     pub(in crate::app::agent::tasks) fn ends_background(&self, target: &DeleteTarget) -> bool {
-        (self.link.shared.agents.borrow()).background_in(target, Some(self.agent.chat.get()))
+        (self.link.shared.agents.borrow()).background_in(target, Some(&self.agent.chat.get()))
     }
 
     /// 问用户要不要删除标题为 `title` 的会话；`tree` 表示它在单独的工作树里。

@@ -14,7 +14,7 @@ fn setup() -> (tempfile::TempDir, App) {
     let mut app = opened(dir.path());
     app.sync_agent_folder();
     app.load_agent_saved();
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.backend = Backend::Codex;
     for event in [
         Event::Ready {
@@ -36,6 +36,7 @@ fn setup() -> (tempfile::TempDir, App) {
     ] {
         chat.apply(event);
     }
+    drop(chat);
     (dir, app)
 }
 
@@ -116,6 +117,7 @@ fn forking_at_a_question_leaves_the_original_and_puts_the_question_back() {
         assert_eq!(old.draft.as_ref().unwrap().0.text(), "原来的草稿");
         assert!(old.entries.iter().any(|e| e.text == "也好了"));
     }
+    drop(chat);
     // 失败了重试，仍然只到那条提问之前。
     app.agent_chat_event(Event::OpenFailed("turn not found".into()));
     assert_eq!(app.agent.chat.get().pending_fork(), Some("one"));
@@ -170,6 +172,7 @@ fn a_finished_revert_drops_the_later_talk_only() {
 
     // 没成：对话和输入框都不变。
     let entries = app.agent.chat.get().entries.clone();
+    drop(chat);
     app.agent_chat_event(Event::RevertFailed("no".into()));
     assert_eq!(app.agent.chat.get().entries, entries);
     assert!(app.notices.text().unwrap().contains("no"));

@@ -135,7 +135,7 @@ fn questions_sit_on_the_right_and_answers_on_the_left() {
         app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         let long = "把历史会话的搜索改成按标题和首条消息筛选，结果为空时写一句说明，".repeat(3);
-        let chat = app.agent.chat.get_mut();
+        let mut chat = app.agent.chat.get_mut();
         chat.push(EntryKind::User, "391 是质数吗");
         chat.push(
             EntryKind::Agent,
@@ -152,6 +152,7 @@ fn questions_sit_on_the_right_and_answers_on_the_left() {
         } else {
             "agent-talk"
         };
+        drop(chat);
         crate::app::snapshot::shoot_if_asked(&mut app, name);
         let view = &app.agent.view;
         let (left, right) = (view.area.x + 12.0, view.area.right() - 12.0);

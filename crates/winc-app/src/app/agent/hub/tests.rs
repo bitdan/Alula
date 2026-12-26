@@ -21,7 +21,7 @@ pub(in crate::app::agent) fn start_two_turns(app: &mut App, dir: &Path) {
     let settings = Settings::default();
     let chat = Chat::start(Backend::Claude, dir, &settings, None, Some(&program), || {});
     app.sync_agent_folder();
-    let session = app.agent.chat.get_mut();
+    let mut session = app.agent.chat.get_mut();
     session.chat = Some(chat.unwrap());
     for text in ["问一", "问二"] {
         session.queue_for_test(text);
@@ -72,7 +72,7 @@ fn an_agent_keeps_answering_after_its_window_closes_and_comes_back_whole() {
         (EntryKind::Agent, "two"),
     ];
     assert_eq!(
-        says(app.agent.chat.get()),
+        says(&app.agent.chat.get()),
         talk.map(|(k, t)| (k, t.to_owned()))
     );
     assert_eq!(app.agent.view.input.text(), "写到一半");

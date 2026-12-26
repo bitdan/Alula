@@ -79,10 +79,11 @@ impl App {
             question = question
         );
         let shown = format!("{question}\n\n↳ {}", quote.label());
-        let flow = &mut self.agent.chat.get_mut().flow;
-        flow.enqueue(shown, vec![Input::Text(message)]);
+        let mut chat = self.agent.chat.get_mut();
+        chat.flow.enqueue(shown, vec![Input::Text(message)]);
         // 停过回答的，再问就是要接着发。
-        flow.deliver();
+        chat.flow.deliver();
+        drop(chat);
         self.agent.view.follow = true;
         if self.agent.chat.get().chat.is_none() {
             self.start_agent_chat(None);

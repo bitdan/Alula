@@ -85,7 +85,7 @@ impl Desk {
         let program = claude(dir.path(), script);
         let app = winc.app(first);
         app.sync_agent_folder();
-        let chat = app.agent.chat.get_mut();
+        let mut chat = app.agent.chat.get_mut();
         chat.push_for_test(EntryKind::User, "以前问的");
         chat.agent_mode = Some("default".to_owned());
         let settings = Settings::default();
@@ -99,6 +99,7 @@ impl Desk {
         );
         chat.chat = Some(started.unwrap());
         let id = chat.id;
+        drop(chat);
         let view = &mut app.agent.view;
         view.input.set_text("写到一半");
         view.attachments.push(Attachment::File("a.txt".into()));
@@ -124,7 +125,7 @@ impl Desk {
     fn look<R>(&mut self, f: impl FnOnce(&mut Session) -> R) -> R {
         let id = self.id;
         if self.winc.keys().contains(&self.first) {
-            return f(self.winc.app(self.first).agent.chat.get_mut());
+            return f(&mut self.winc.app(self.first).agent.chat.get_mut());
         }
         self.hub(|hub| f(hub.parked_mut().find(|s| s.id == id).unwrap()))
     }

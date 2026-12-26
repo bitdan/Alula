@@ -1,5 +1,7 @@
 //! 对话搜索条的测试。
 
+use std::cell::RefMut;
+
 use alula_agent::chat::Backend;
 use winc_keymap::Action;
 use winit::event::Ime;
@@ -67,9 +69,10 @@ fn seen(app: &App) -> f32 {
     view.transcript.y + at
 }
 
-fn entry(app: &mut App, index: usize) -> &mut Entry {
+fn entry(app: &mut App, index: usize) -> RefMut<'_, Entry> {
     let revision = app.agent.chat.get_mut().bump_revision();
-    let entry = &mut app.agent.chat.get_mut().entries[index];
+    let chat = app.agent.chat.get_mut();
+    let mut entry = RefMut::map(chat, |chat| &mut chat.entries[index]);
     entry.revision = revision;
     entry
 }

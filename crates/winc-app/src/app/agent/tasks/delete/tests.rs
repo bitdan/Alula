@@ -22,11 +22,12 @@ fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {
     let app = winc.app(key);
     app.sync_agent_folder();
     app.load_agent_saved();
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.backend = backend;
     chat.session = Some("one".into());
     chat.push_for_test(EntryKind::User, "修复登录超时");
-    saved::remember(chat, None);
+    saved::remember(&chat, None);
+    drop(chat);
     app.refresh_agent_records();
     (dir, winc, key)
 }

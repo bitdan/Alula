@@ -120,7 +120,7 @@ impl Fold {
 impl App {
     /// 点了折起来的那一行：点开或收起。
     pub(super) fn toggle_agent_fold(&mut self, index: usize) {
-        let chat = self.agent.chat.get_mut();
+        let mut chat = self.agent.chat.get_mut();
         chat.next_revision += 1;
         if let Some(entry) = chat.entries.get_mut(index) {
             entry.unfolded = !entry.unfolded;
@@ -128,6 +128,7 @@ impl App {
             self.agent.view.follow = false;
             self.agent.view.release_find();
         }
+        drop(chat);
         self.request_redraw();
     }
 }
@@ -266,6 +267,7 @@ mod tests {
                 .iter()
                 .any(|(_, h)| matches!(h, super::super::ChatHit::Toggle(_)))
         );
+        drop(chat);
 
         app.toggle_agent_fold(fold.start);
         crate::app::snapshot::shoot_if_asked(&mut app, "agent-fold-open");

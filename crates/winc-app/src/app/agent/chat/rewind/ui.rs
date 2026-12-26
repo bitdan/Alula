@@ -80,6 +80,7 @@ impl App {
         let line = before.question.lines().next().unwrap_or_default();
         let question: String = line.chars().take(60).collect();
         let id = chat.id;
+        drop(chat);
         self.show_alert(
             &t!("agent-chat-revert-confirm", question = question),
             &t!("agent-chat-revert-detail", count = count),
@@ -99,6 +100,7 @@ impl App {
         let chat = self.agent.chat.get();
         // 确认期间可能换了会话，或又开始回答了。
         let sent = chat.id == id && chat.revert(turn);
+        drop(chat);
         if !sent {
             self.flash(t!("agent-chat-rewind-busy"));
         }

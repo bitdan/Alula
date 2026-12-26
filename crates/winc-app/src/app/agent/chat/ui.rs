@@ -247,14 +247,16 @@ impl App {
 
     /// 「Agent：停止回答」。
     pub(in crate::app) fn stop_agent(&mut self) {
-        let chat = self.agent.chat.get_mut();
+        let mut chat = self.agent.chat.get_mut();
         // 执行者的进程还没打开：这里只让排着的先不发，侧栏上的「停止」才结束它。
         if chat.worker_running() && chat.flow.opening && chat.prep.is_none() {
             chat.flow.pause();
             chat.mark_interrupted();
+            drop(chat);
             self.flash(t!("agent-chat-not-busy"));
             return;
         }
+        drop(chat);
         if self.run_agent_op(Op::Stop).is_err() {
             self.flash(t!("agent-chat-not-busy"));
         }
@@ -262,16 +264,18 @@ impl App {
 
     /// 选中的 Agent 换成 `backend`：正在进行的对话结束，另起一段。
     pub(super) fn switch_agent(&mut self, backend: Backend) {
-        let chat = self.agent.chat.get_mut();
+        let mut chat = self.agent.chat.get_mut();
         if chat.backend == backend {
             return;
         }
         if chat.worker_running() {
+            drop(chat);
             self.flash(t!("agent-lead-busy"));
             return;
         }
         chat.switch_to(backend);
         self.agent.view.forget_conversation();
+        drop(chat);
         self.save_agent_choices();
         if self.agent_chat_shown() {
             self.warm_agent_chat();
@@ -281,10 +285,11 @@ impl App {
 
     /// 在这段会话里从头开始：停下 Agent，清空对话（记录留着，会话列表里还能续上原来的）。
     pub(super) fn new_agent_chat(&mut self) {
-        let chat = self.agent.chat.get_mut();
+        let mut chat = self.agent.chat.get_mut();
         chat.stop();
         chat.reset_conversation();
         chat.entries.clear();
+        drop(chat);
         self.forget_agent_page();
         self.request_redraw();
     }
@@ -326,6 +331,7 @@ impl App {
         let title = t!("agent-chat-export-title");
         let index = self.editor.show_output(title, &text);
         self.editor.documents[index].set_language("chat.md");
+        drop(chat);
         self.set_focus(Focus::Editor);
         self.relayout();
         self.request_redraw();
@@ -362,7 +368,7 @@ impl App {
             ChatHit::RetryOpen => self.retry_agent_open(false),
             ChatHit::FreshSession => self.retry_agent_open(true),
             ChatHit::RemoveNext => {
-                let s = self.agent.chat.get_mut();
+                let s = &mut *self.agent.chat.get_mut();
                 if let Some(next) = s.flow.waiting.front()
                     && let Some(body) = lead::report::body(&next.input)
                 {
@@ -377,7 +383,10 @@ impl App {
             }
             ChatHit::New if self.agent.chat.get().flow.failed => self.retry_agent_open(true),
             ChatHit::New => self.new_agent_session(),
-            ChatHit::Title => self.ask_rename_task(self.agent.chat.get().id),
+            ChatHit::Title => {
+                let id = self.agent.chat.get().id;
+                self.ask_rename_task(id);
+            }
             ChatHit::History => self.find_agent_sessions(),
             ChatHit::Find if self.agent.view.find.is_none() => self.open_agent_find(),
             ChatHit::Find | ChatHit::FindClose => self.close_agent_find(),
@@ -573,7 +582,8 @@ impl App {
         if matches!(event, Event::Files(_) | Event::TurnDone { .. }) {
             self.agent.view.refs.forget_missing();
         }
-        for effect in self.agent.chat.get_mut().apply(event) {
+        let effects = self.agent.chat.get_mut().apply(event);
+        for effect in effects {
             match effect {
                 Effect::Flash(message) => self.flash(message),
                 Effect::Warn(message) => self.notify(NoticeKind::Warning, message),
@@ -582,7 +592,7 @@ impl App {
                 Effect::Follow => self.agent.view.follow = true,
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),
-                Effect::Remember(old) => remember(self.agent.chat.get(), old.as_deref()),
+                Effect::Remember(old) => remember(&self.agent.chat.get(), old.as_deref()),
                 Effect::Forget(backend, id) => {
                     forget(backend, &id);
                     self.link
@@ -605,7 +615,8 @@ impl App {
     pub(crate) fn poll_agent_chat(&mut self) {
         let before = self.agent.chat.get().task_state();
         self.poll_agent_prep();
-        for event in self.agent.chat.get().received() {
+        let received = self.agent.chat.get().received();
+        for event in received {
             self.agent_chat_event(event);
             if self.agent.chat.get().chat.is_none() {
                 break;
@@ -619,8 +630,10 @@ impl App {
             self.agent.view.confirm_discard = false;
         }
         self.refresh_agent_turn();
-        if let Some(news) = self.agent.chat.get().news_since(before) {
-            self.tell_agent_news(self.agent.chat.get().id, news);
+        let news = self.agent.chat.get().news_since(before);
+        if let Some(news) = news {
+            let id = self.agent.chat.get().id;
+            self.tell_agent_news(id, news);
         }
         self.request_redraw();
     }

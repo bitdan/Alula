@@ -515,7 +515,8 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     app.agent.view.background.card = None;
     if strip_top < bottom {
         bottom = strip_top - 4.0;
-        match app.agent.chat.get().open_strip(app.agent.view.strip) {
+        let strip = app.agent.chat.get().open_strip(app.agent.view.strip);
+        match strip {
             Some(crate::app::agent::chat::Strip::Changes) => {
                 bottom = draw_changes(app, frame, (col, bottom), &mut hits) - 6.0;
             }
@@ -531,7 +532,8 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     // 问题卡片。
-    if let Some(asking) = app.agent.chat.get().questions.front().cloned() {
+    let asking = app.agent.chat.get().questions.front().cloned();
+    if let Some(asking) = asking {
         bottom = draw_question(app, frame, &asking, (col, bottom), &mut hits) - 6.0;
     }
 
@@ -542,7 +544,8 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     ) {
         app.agent.view.delegation = None;
     }
-    if let Some(approval) = app.agent.chat.get().approvals.front().cloned() {
+    let approval = app.agent.chat.get().approvals.front().cloned();
+    if let Some(approval) = approval {
         bottom = draw_approval(app, frame, &approval, (col, bottom), &mut hits) - 6.0;
     }
 
@@ -715,7 +718,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         hits.push((rect, hit));
         right = rect.x - 2.0;
     }
-    if let Some(hit) = lead_badge(chat) {
+    if let Some(hit) = lead_badge(&chat) {
         let font = Font::ui(app.fonts.ui_small);
         let label = if hit == ChatHit::Lead {
             let full = t!("agent-lead-badge");

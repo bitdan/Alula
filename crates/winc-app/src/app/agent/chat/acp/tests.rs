@@ -23,7 +23,7 @@ fn login_card_preserves_queue_resume_and_unsent_draft() {
     app.agent.chat.get_mut().backend = Backend::Antigravity;
     app.show_agent_chat_tab();
     app.agent.view.input.set_text("草稿");
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.flow.resume = Some("s".into());
     chat.flow.auto_resume = true;
     chat.flow.opening = true;
@@ -39,6 +39,7 @@ fn login_card_preserves_queue_resume_and_unsent_draft() {
             .text
             .contains(r#""modelProvider": "gemini""#)
     );
+    drop(chat);
     shoot_if_asked(&mut app, "acp-login");
     let has = |hit| app.agent.view.hits.iter().any(|(_, h)| *h == hit);
     assert!(has(ChatHit::Login) && has(ChatHit::RetryOpen));
@@ -213,7 +214,7 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     options.efforts = vec![choice("high", "High", ""), choice("xhigh", "Extra", "")];
     options.current.effort = Some("xhigh".into());
     options.current.mode = Some(FULL_AUTO.into());
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.apply(Event::SessionOptions(Box::new(options)));
     chat.push(EntryKind::User, "跑一下测试");
     let label = t!("agent-mode-bypass");
@@ -236,11 +237,12 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     let next = chat.fresh();
     assert_eq!(next.settings(), Settings::default());
     assert_eq!(next.mode(), None);
+    drop(chat);
 
     shoot_if_asked(&mut app, "acp-full-auto");
     app.press_agent_chat(ChatHit::Menu(MenuKind::Mode));
     shoot_if_asked(&mut app, "acp-full-auto-menu");
-    let chat = app.agent.chat.get_mut();
+    let mut chat = app.agent.chat.get_mut();
     chat.stop();
     assert_eq!(chat.settings(), Settings::default());
     chat.reset_session_options();
@@ -354,7 +356,8 @@ fn a_finished_plan_offers_to_start_or_revise() {
             "还没写意见，卡片留着"
         );
         // 不碰 Codex 的权限设置。
-        let codex = app.agent.chat.get().settings.get(&Backend::Codex);
+        let chat = app.agent.chat.get();
+        let codex = chat.settings.get(&Backend::Codex);
         assert!(codex.is_none_or(|s| s.mode.is_none()));
     }
 }
