@@ -5,6 +5,7 @@
 //! 有一个 `↗`。
 
 use alula_agent::chat::{Backend, Decision};
+use alula_host::pulls::Pull;
 use cpui_render::{Color, Font, Frame, Rect};
 use winc_i18n::t;
 
@@ -113,6 +114,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     }
     app.agent.tasks.scroll = scroll;
 
+    let mut watched = Vec::new();
     let mut y = list.y - scroll;
     for (at, line) in lines.into_iter().enumerate() {
         let h = line_height(&line);
@@ -134,6 +136,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
         {
             app.watch_elapsed(live.row.since);
         }
+        watched.extend(app.watched_pulls(&line));
         let hovered = line.key().is_some() && shown.contains(mx, my);
         let mut row = RowPen {
             app,
@@ -167,10 +170,13 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
         frame.rect_clipped(thumb, 1.5, p.text_dim.alpha(0.5), list);
     }
     app.agent.tasks.hits = hits;
+    app.check_pulls(&watched);
 }
 
 /// 会话标题旁边的标记。
-struct Marks {
+struct Marks<'a> {
+    /// 开过的 PR：下面一行的右侧是图标和数量。
+    pulls: &'a [Pull],
     /// 本窗口正在看它。
     current: bool,
     pinned: bool,
@@ -295,10 +301,11 @@ impl RowPen<'_, '_> {
     }
 
     /// 一段会话的两行字：标题和右边的时间、`↗`，下面的说明。收藏的标题前有星标。
-    fn session(&mut self, title: &str, marks: Marks, time: &str, detail: &str) {
+    fn session(&mut self, title: &str, marks: Marks<'_>, time: &str, detail: &str) {
         let p = self.app.palette.clone();
         let small = self.small();
         let Marks {
+            pulls,
             current,
             pinned,
             away,
@@ -329,7 +336,9 @@ impl RowPen<'_, '_> {
         );
         self.frame
             .text(font, (left, base), &title, p.text, self.clip);
-        let (mut left, right) = self.span();
+        let (mut left, mut right) = self.span();
+        right -=
+            super::agent_pulls::badge(self.app, self.frame, pulls, (right, base + 18.0), self.clip);
         let center = (left + 6.0, self.rect.y + 32.0);
         icons::agent(self.frame, backend, center, 12.0, p.text_muted, self.clip);
         left += 16.0;
@@ -364,6 +373,7 @@ impl RowPen<'_, '_> {
         self.session(
             &row.title,
             Marks {
+                pulls: &live.pulls,
                 current: live.current,
                 pinned: live.pinned,
                 away: live.away,
@@ -447,6 +457,7 @@ impl RowPen<'_, '_> {
         self.session(
             &saved.title,
             Marks {
+                pulls: &record.pulls,
                 current: saved.current,
                 pinned: record.pinned,
                 away: saved.away,

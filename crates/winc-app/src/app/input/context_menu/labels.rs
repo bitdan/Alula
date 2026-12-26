@@ -3,6 +3,7 @@
 use winc_i18n::t;
 
 use super::*;
+use crate::app::agent::chat::records::SessionCommand;
 
 impl App {
     /// 返回命令 `command` 的菜单项文字。
@@ -10,6 +11,9 @@ impl App {
         match command {
             MenuCommand::PluginContribution(index) => {
                 MenuLabel::plain(self.plugin_menu_title(index))
+            }
+            MenuCommand::AgentSession(SessionCommand::Pull(Some(i))) => {
+                MenuLabel::plain(&self.pull_menu_title(i))
             }
             MenuCommand::Locale(i) => MenuLabel::plain(
                 self.locale_choices()

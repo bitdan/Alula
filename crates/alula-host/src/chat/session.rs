@@ -126,6 +126,8 @@ pub struct Session {
     pub agent_effort: Option<String>,
     /// Agent 送来的 `/` 命令列表，属于哪个 Agent。
     pub commands: Option<(Backend, Vec<SlashCommand>)>,
+    /// 本次运行里开的 PR，见 `pulls`；以前开的在记录里。
+    pub pulls: Vec<crate::pulls::PullLink>,
     /// 本次会话改过的文件。
     pub changes: Vec<tools::SessionChange>,
     /// 最近一次改过文件的那一轮里的改动。
@@ -190,6 +192,7 @@ impl Default for Session {
             after_history: None,
             agent_effort: None,
             commands: None,
+            pulls: Vec::new(),
             changes: Vec::new(),
             turn: Default::default(),
             commands_watch: Default::default(),
@@ -387,6 +390,7 @@ impl Session {
         let mut effects = Vec::new();
         let fault = self.note_fault(&event);
         self.commands_watch.saw(&event);
+        self.saw_pulls(&event, &mut effects);
         self.worker_event(&event);
         self.touched = Some(Instant::now());
         match &event {

@@ -40,6 +40,19 @@ pub fn phone(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect
     );
 }
 
+/// 绘制 PR 图标，约 11×11，和列表里的小字一样粗细。
+pub fn pull_request(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
+    draw(
+        frame,
+        Icon::GitPullRequest,
+        center,
+        11.0,
+        STROKE,
+        color,
+        clip,
+    );
+}
+
 /// 从中心散开的十二道芒，长短交错。
 fn burst(frame: &mut Frame<'_>, (cx, cy): (f32, f32), r: f32, clip: Rect) {
     const REACH: [f32; 12] = [

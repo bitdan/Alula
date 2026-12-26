@@ -254,9 +254,10 @@ impl App {
         }
     }
 
-    /// (`x`, `y`) 在浮在差异上的卡片、意见的标记上：下面的部件不响应。
+    /// (`x`, `y`) 在浮在差异上的卡片、意见的标记和会话的 PR 卡片上：下面的部件不响应。
     pub(in crate::app) fn over_review_card(&self, x: f32, y: f32) -> bool {
-        (self.agent.review.cards.iter()).any(|card| card.contains(x, y))
+        self.over_pull_card(x, y)
+            || (self.agent.review.cards.iter()).any(|card| card.contains(x, y))
             || self.review_mark_at(x, y).is_some()
     }
 

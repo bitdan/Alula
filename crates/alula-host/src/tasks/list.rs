@@ -34,6 +34,7 @@ use winc_i18n::t;
 use super::{TaskRow, TaskState, TermRow, WindowId};
 use crate::chat::Record;
 use crate::chat::records::Records;
+use crate::pulls::Pull;
 
 /// 「会话」视图的哪一页。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +93,8 @@ pub struct LiveLine {
     pub nested: bool,
     /// 收藏了，标题前有星标。
     pub pinned: bool,
+    /// 开过的 PR。
+    pub pulls: Vec<Pull>,
     /// 点了在别的窗口打开。
     pub away: bool,
     /// 不在自己的项目下面时写上项目名。
@@ -165,6 +168,15 @@ impl Line {
     /// 是一段会话或终端，不是标题之类。
     pub fn is_session(&self) -> bool {
         matches!(self, Line::Live(_) | Line::Terminal { .. } | Line::Saved(_))
+    }
+
+    /// 会话开过的 PR，最早的在前。
+    pub fn pulls(&self) -> &[Pull] {
+        match self {
+            Line::Live(live) => &live.pulls,
+            Line::Saved(saved) => &saved.record.pulls,
+            _ => &[],
+        }
     }
 
     /// 点了会切到哪个目录的窗口；就在本窗口打开时为 `None`。

@@ -13,12 +13,14 @@ use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::lead::{AgentIntegrateTarget, integration_menu};
 use crate::app::agent::hub::Integration;
 use crate::app::agent::tasks::{Page, TaskAction};
-use crate::app::input::context_menu::{MenuCommand, MenuEntry};
+use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, NoticeKind, UserEvent};
 
 /// 只有记录的会话的右键菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionCommand {
+    /// 打开会话开过的 PR：只有一个时为 `None`，否则是第几个。
+    Pull(Option<usize>),
     Open,
     OpenWindow,
     Reveal,
@@ -40,6 +42,7 @@ pub enum SessionCommand {
 impl SessionCommand {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            SessionCommand::Pull(_) => t!("agent-pull-open"),
             SessionCommand::OpenWindow => t!("workspace-open-folder-new-window"),
             SessionCommand::Reveal => crate::system::reveal_label(),
             SessionCommand::Terminal => t!("settings-page-terminal"),
@@ -253,7 +256,8 @@ impl App {
         use SessionCommand::*;
         let away = !winc_editor::same_folder(Path::new(&r.dir), &self.agent_cwd());
         let window = MenuEntry::Item(MenuCommand::AgentSession(OpenWindow), away);
-        let mut menu = vec![item(Open), open_in(window), MenuEntry::Separator];
+        let mut menu = crate::app::agent::tasks::pull_menu(&r.pulls);
+        menu.extend([item(Open), open_in(window), MenuEntry::Separator]);
         // 归档后不能再收藏，已经收藏的仍能取消。
         if !r.archived || r.pinned {
             menu.push(item(Pin(!r.pinned)));
@@ -351,6 +355,9 @@ impl App {
             return;
         };
         match command {
+            SessionCommand::Pull(which) => {
+                self.open_menu_pull(&MenuTarget::AgentSession(target), which);
+            }
             SessionCommand::Open | SessionCommand::OpenWindow => self.open_saved_session(&record),
             SessionCommand::Fork => self.fork_record(&record),
             SessionCommand::Pass(pass) => self.pass_record(&record, pass),

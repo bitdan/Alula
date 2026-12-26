@@ -73,6 +73,13 @@ pub(crate) struct TasksView {
     pub(in crate::app::agent) page: Page,
     /// 只有记录的会话。
     pub(in crate::app::agent) records: chat::records::Records,
+    /// 悬停出来的 PR 卡片，见 [`super::pulls`]。
+    pub pull_card: Option<super::PullCard>,
+    /// 什么时候再看一遍 PR 的状态。
+    pub(super) pulls_at: Option<Instant>,
+    /// 测试里不打开浏览器，只记下网址。
+    #[cfg(test)]
+    pub(super) opened_pull: Option<String>,
     /// 正在移除的任务工作树。
     pub(super) removal: remove::Removal,
 }
@@ -187,6 +194,12 @@ impl App {
             return None;
         }
         let hit = (self.agent.tasks.hits.iter()).position(|(rect, _)| rect.contains(x, y));
+        if let Some(at) = hit
+            && let TaskHit::Line(line) = &self.agent.tasks.hits[at].1
+            && !line.pulls().is_empty()
+        {
+            return Some(Hover::Agent(AgentHover::Pulls(at)));
+        }
         let tip = hit.filter(|&at| match &self.agent.tasks.hits[at].1 {
             TaskHit::Cli => true,
             TaskHit::Line(line) => line.elsewhere().is_some(),
@@ -311,6 +324,7 @@ impl App {
             }
         };
         self.agent.tasks.scroll = (self.agent.tasks.scroll + dy).max(0.0);
+        self.agent.tasks.pull_card = None;
         self.request_redraw();
         true
     }

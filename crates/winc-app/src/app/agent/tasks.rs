@@ -11,6 +11,7 @@
 //! 汇总和规则在 `alula_host::tasks`，这里是窗口的一侧。
 
 mod menu;
+mod pulls;
 mod ui;
 
 mod archive {
@@ -77,6 +78,8 @@ mod setup {
 pub(crate) use alula_host::tasks::*;
 pub(crate) use menu::COMPARE_WAIT;
 pub use menu::TaskCommand;
+pub(crate) use pulls::PullCard;
+pub(in crate::app::agent) use pulls::menu as pull_menu;
 pub(crate) use setup::SetupAnswer;
 pub(crate) use ui::{TaskHit, TasksView};
 
