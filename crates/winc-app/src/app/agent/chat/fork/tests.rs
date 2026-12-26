@@ -324,8 +324,8 @@ fn every_backend_offers_fork() {
         let mut chat = app.agent.chat.get_mut();
         chat.backend = backend;
         let row = chat.row(None);
-        app.link.shared.agents.borrow_mut().overview.sessions = vec![row.clone()];
         drop(chat);
+        app.link.shared.agents.borrow_mut().overview.sessions = vec![row.clone()];
         let live = app.agent_task_menu(row.id);
         assert!(live.iter().any(|item| matches!(
             item,

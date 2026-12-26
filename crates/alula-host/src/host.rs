@@ -9,8 +9,8 @@
 //!   → Host::tick 做到点的事，返回下次叫我的时刻
 //! ```
 //!
-//! 退出时用 [`Host::stop`]。窗口正在看的会话还归窗口（见 [`crate::hub`]），所以 [`Shell`] 里有一半是
-//! 只有窗口才要实现的；没有窗口的外壳不用管它们，全部会话都停放着。
+//! 退出时用 [`Host::stop`]。会话都归核心（见 [`crate::hub`]），但窗口正在看的那些，草稿和怎么显示
+//! 还在窗口里，所以 [`Shell`] 里有一半是只有窗口才要实现的；没有窗口的外壳不用管它们，全部会话都停放着。
 
 use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
@@ -57,8 +57,6 @@ pub struct Lent<'a, H> {
     pub hub: H,
     /// 启动 Agent 要用的设置。
     pub settings: &'a AgentSettings,
-    /// 各窗口正在看的会话；没有窗口时是空的。
-    pub windows: Vec<&'a mut Session>,
 }
 
 /// 核心要外壳帮忙的事。
@@ -68,7 +66,7 @@ pub trait Shell {
     /// 准备命令的批准记录。
     type Approvals: SetupApprovals;
 
-    /// 借出核心的状态、设置和各窗口正在看的会话。
+    /// 借出核心的状态和设置。
     fn lend(&mut self) -> Lent<'_, impl DerefMut<Target = AgentHub>>;
 
     /// 借出核心的状态、设置和准备命令的批准记录。
@@ -356,20 +354,11 @@ impl<'a, S: Shell> Host<'a, S> {
         }
         let mut checks = self.check_integrations(enabled);
         let notices = {
-            let Lent {
-                mut hub,
-                settings,
-                windows,
-            } = self.0.lend();
-            hub.settle_leads(windows.into_iter(), enabled, settings, waker.clone())
+            let Lent { mut hub, settings } = self.0.lend();
+            hub.settle_leads(enabled, settings, waker.clone())
         };
-        {
-            let Lent {
-                mut hub, windows, ..
-            } = self.0.lend();
-            for s in windows.into_iter().chain(hub.parked_mut()) {
-                checks.start(s);
-            }
+        for s in self.hub().open_mut() {
+            checks.start(s);
         }
         self.tell_all(std::mem::take(&mut checks.notices));
         if checks.refresh {
@@ -423,16 +412,12 @@ impl<'a, S: Shell> Host<'a, S> {
 
     /// 用户答复了准备命令的卡片：同意的记下来、建工作树，拒绝的整段丢掉。
     fn settle_setups(&mut self, enabled: bool) {
-        let answered: Vec<(u64, bool, PathBuf, _)> = {
-            let Lent { hub, windows, .. } = self.0.lend();
-            (windows.iter().map(|s| &**s))
-                .chain(hub.parked())
-                .filter_map(|s| {
-                    let (repo, shown) = s.asked_setup()?;
-                    Some((s.id, s.setup_answer()?, repo, shown))
-                })
-                .collect()
-        };
+        let answered: Vec<(u64, bool, PathBuf, _)> = (self.hub().open())
+            .filter_map(|s| {
+                let (repo, shown) = s.asked_setup()?;
+                Some((s.id, s.setup_answer()?, repo, shown))
+            })
+            .collect();
         for (id, yes, repo, shown) in answered {
             if !yes {
                 if !self.0.drop_shown(id) {
@@ -469,27 +454,19 @@ impl<'a, S: Shell> Host<'a, S> {
     fn check_integrations(&mut self, enabled: bool) -> Windows {
         let mut checks = Windows::default();
         let wanted = {
-            let Lent { hub, windows, .. } = self.0.lend();
-            !hub.integrations.is_empty()
-                || windows.iter().any(|s| s.integrating())
-                || hub.parked().any(Session::integrating)
+            let hub = self.hub();
+            !hub.integrations.is_empty() || hub.open().any(Session::integrating)
         };
         if !wanted {
             return checks;
         }
         self.0.occupied(&mut checks);
-        let Lent {
-            mut hub,
-            mut windows,
-            ..
-        } = self.0.lend();
-        for s in (windows.iter_mut().map(|s| &mut **s)).chain(hub.parked_mut()) {
+        let mut hub = self.hub();
+        for s in hub.open_mut() {
             checks.advance(s, enabled, false);
         }
         for integration in std::mem::take(&mut hub.integrations) {
-            let mut live = (windows.iter_mut().map(|s| &mut **s))
-                .chain(hub.parked_mut())
-                .collect::<Vec<_>>();
+            let mut live = hub.open_mut().collect::<Vec<_>>();
             checks.request(
                 &mut live,
                 integration.id,
@@ -502,10 +479,8 @@ impl<'a, S: Shell> Host<'a, S> {
 
     /// 数一遍各窗口里没做完的会话。
     pub fn count_active(&mut self) {
-        let Lent {
-            mut hub, windows, ..
-        } = self.0.lend();
-        let count = windows.iter().filter(|s| s.has_work()).count();
+        let mut hub = self.hub();
+        let count = hub.shown().filter(|s| s.has_work()).count();
         hub.set_in_windows(count);
     }
 
@@ -513,13 +488,9 @@ impl<'a, S: Shell> Host<'a, S> {
     fn sync_sessions(&mut self) {
         let job = {
             let post = self.0.post();
-            let Lent {
-                mut hub,
-                settings,
-                windows,
-            } = self.0.lend();
+            let Lent { mut hub, settings } = self.0.lend();
             let mut renamed = Vec::new();
-            for s in windows.into_iter().chain(hub.parked_mut()) {
+            for s in hub.open_mut() {
                 let backend = s.backend;
                 renamed.extend(s.sync_name().map(|(id, name)| (backend, id, name)));
             }
@@ -567,10 +538,8 @@ impl<'a, S: Shell> Host<'a, S> {
 
     /// 对会话 `id` 做 `f`，不管它在哪个窗口里还是停放着。
     fn with_session(&mut self, id: u64, f: impl FnOnce(&mut Session)) {
-        let Lent {
-            mut hub, windows, ..
-        } = self.0.lend();
-        let found = (windows.into_iter().chain(hub.parked_mut())).find(|s| s.id == id);
+        let mut hub = self.hub();
+        let found = hub.open_mut().find(|s| s.id == id);
         if let Some(session) = found {
             f(session);
         }
@@ -622,21 +591,13 @@ impl<'a, S: Shell> Host<'a, S> {
     /// 退出：等写到一半的并入收尾，告诉各设备，结束全部会话的进程。
     pub fn stop(&mut self) {
         // 写入期间原文件可能还在备份目录，等写回或回滚结束。
-        {
-            let Lent {
-                mut hub, windows, ..
-            } = self.0.lend();
-            for s in windows.into_iter().chain(hub.parked_mut()) {
-                Windows::default().advance(s, false, true);
-            }
+        for s in self.hub().open_mut() {
+            Windows::default().advance(s, false, true);
         }
         self.quit_phone();
-        let Lent {
-            mut hub, windows, ..
-        } = self.0.lend();
+        let mut hub = self.hub();
         hub.set_quitting(true);
-        hub.stop_all();
-        for session in windows {
+        for session in hub.open_mut() {
             session.release();
         }
     }

@@ -43,9 +43,6 @@ impl Shell for Winc {
         Lent {
             hub: core(&self.shared.agents),
             settings: &self.agent_settings,
-            windows: (self.windows.iter_mut())
-                .map(|slot| slot.app.agent.chat.lend())
-                .collect(),
         }
     }
 

@@ -624,7 +624,8 @@ fn preparation_failure_stop_and_restart_report_once() {
                 assert_eq!(restored.dir, w.dir);
                 assert!(!restored.active());
                 let mut restarted = AgentHub::default();
-                restarted.restore_unopened_trees(&s);
+                let seat = restarted.seat(s.fresh());
+                restarted.restore_unopened_trees(&seat);
                 assert_eq!(restarted.parked.len(), 1);
                 assert_eq!(restarted.parked[0].task, w.task);
                 assert!(!restarted.parked[0].active());
@@ -2251,7 +2252,8 @@ fn markerless_menu_asks_and_windows_requires_consent() {
     for open in [false, true] {
         // 停放的任务和本窗口正开着的任务都要询问。
         if open {
-            *app.agent.chat.get_mut() = app.link.shared.agents.borrow_mut().take_id(id).unwrap();
+            let taken = app.link.shared.agents.borrow_mut().take_id(id);
+            app.agent.chat.replace(taken.unwrap());
         }
         app.run_agent_task_menu(menu, id);
         assert_eq!(queued(&app), 0);

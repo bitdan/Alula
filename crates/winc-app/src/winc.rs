@@ -250,7 +250,7 @@ pub struct Shared {
     pub(crate) lsp_asked: RefCell<std::collections::HashSet<String>>,
     /// 各窗口共用的语言服务器进程：每个根目录和命令只启动一个进程。
     pub(crate) lsp: Rc<RefCell<crate::app::lsp::Hub>>,
-    /// 没有窗口在看的 Agent 会话。
+    /// 开着的 Agent 会话，见 `agents`。
     pub(crate) agents: RefCell<crate::app::agent::hub::DeskHub>,
     /// 各窗口共同使用的语言服务器许可。
     pub(crate) lsp_policy: crate::app::lsp::Policy,
@@ -601,7 +601,7 @@ impl Winc {
         app.ask_on_quit = Arc::clone(&self.shared.ask_on_quit);
         (app.clipboard).share_writes(Arc::clone(&self.shared.clipboard_writes));
         self.active.get_or_insert(key);
-        self.first_agent_settings(&app);
+        self.join_agents(&mut app);
         let config_rev = app.store.config_rev;
         self.windows.push(Slot {
             key,

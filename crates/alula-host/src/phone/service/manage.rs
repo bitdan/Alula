@@ -9,7 +9,7 @@ use alula_remote::{Call, Can, Code, Failure, Manage, Reply, RequestKey, Server};
 use crate::chat::fork::record_source;
 use crate::chat::phone::{phone_id, record_in, session_id};
 use crate::chat::{Record, Session, saved};
-use crate::host::{Event, Host, Lent, Shell, blank};
+use crate::host::{Event, Host, Shell, blank};
 use crate::phone::shelf::RecordKey;
 use crate::tasks::DeleteTarget;
 use crate::tasks::delete::DeletePlace;
@@ -117,10 +117,8 @@ impl<S: Shell> Host<'_, S> {
         let id = session_id(id).ok_or_else(gone)?;
         let key = self.hub().phone.shelf.key(id).cloned().ok_or_else(gone)?;
         // 列出以后可能刚在电脑上打开，那时它有新的编号。
-        let Lent { hub, windows, .. } = self.0.lend();
-        let open = (windows.iter().map(|session| &**session))
-            .chain(hub.parked())
-            .any(|session| session.record_key().as_ref() == Some(&key));
+        let hub = self.hub();
+        let open = hub.open().any(|s| s.record_key().as_ref() == Some(&key));
         if open || hub.deleting(key.0, &key.1) {
             return Err(gone());
         }
@@ -245,8 +243,8 @@ impl<S: Shell> Host<'_, S> {
         let record = (target.session.as_ref())
             .and_then(|id| find_record(&(target.backend, id.clone())).ok());
         let place = {
-            let Lent { hub, windows, .. } = self.0.lend();
-            let here = (windows.iter().map(|session| &**session)).find(|s| target.is(s));
+            let hub = self.hub();
+            let here = hub.shown().find(|s| target.is(s));
             let can = hub.can_delete(target, here, record.as_deref());
             let need = match forever {
                 true => Can::DeleteForever,

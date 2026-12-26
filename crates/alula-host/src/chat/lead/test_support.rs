@@ -43,6 +43,17 @@ pub fn run(h: &mut AgentHub, s: &mut Session) {
     h.parked.extend(added);
 }
 
+/// 指挥会话 `s` 在窗口里看着时，核心收一次尾。
+///
+/// # Panics
+///
+/// 不会：刚放上的座位一定在。
+pub fn settle_leads(h: &mut AgentHub, s: &mut Session, enabled: bool) {
+    let seat = h.seat(std::mem::take(s));
+    h.settle_leads(enabled, &Default::default(), None);
+    *s = h.unseat(&seat).unwrap();
+}
+
 /// 最近一次答复。
 ///
 /// # Errors

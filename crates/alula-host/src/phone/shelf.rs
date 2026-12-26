@@ -105,9 +105,9 @@ impl AgentHub {
         &self.deleting
     }
 
-    /// 把编号是 `id` 的记录停放起来，准备续上，返回有没有这条。`open` 是各窗口开着的：上次列出以后可能
-    /// 刚在电脑上打开或删掉，那时不再开一份。
-    pub(crate) fn unshelve(&mut self, id: u64, open: &[RecordKey]) -> bool {
+    /// 把编号是 `id` 的记录停放起来，准备续上，返回有没有这条。上次列出以后可能刚在电脑上打开或删掉，
+    /// 那时不再开一份。
+    pub(crate) fn unshelve(&mut self, id: u64) -> bool {
         let shelf = &mut self.phone.shelf;
         let Some(at) = shelf.rows.iter().position(|row| row.session.id == id) else {
             return false;
@@ -116,9 +116,8 @@ impl AgentHub {
             key, mut session, ..
         } = shelf.rows.swap_remove(at);
         shelf.built = None;
-        let taken = open.contains(&key)
-            || self.deleting.contains(&key)
-            || self.parked().any(|s| s.record_key().as_ref() == Some(&key));
+        let taken = self.deleting.contains(&key)
+            || self.open().any(|s| s.record_key().as_ref() == Some(&key));
         // 目录已经不在了的续不上。
         if taken || !winc_backend::fs::is_dir(&session.dir) {
             return false;

@@ -297,6 +297,7 @@ impl App {
                 handoff: None,
             },
         };
+        app.agent.chat.join(&app.link.shared);
         if app.config.vim_enabled == Some(true) {
             app.vim_apply_config();
         }

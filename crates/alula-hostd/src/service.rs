@@ -49,7 +49,6 @@ impl Shell for Core {
         Lent {
             hub: &mut self.hub,
             settings: &self.settings,
-            windows: Vec::new(),
         }
     }
 

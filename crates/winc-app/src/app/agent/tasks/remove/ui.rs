@@ -196,6 +196,7 @@ impl App {
             return false;
         };
         let mut elsewhere = false;
+        let here = self.agent.chat.get().id;
         for row in related {
             let mut hub = self.link.shared.agents.borrow_mut();
             hub.removing.push(Removing {
@@ -203,7 +204,7 @@ impl App {
                 dir: root.clone(),
                 since: Instant::now(),
             });
-            if self.agent.chat.get().id == row.id {
+            if here == row.id {
                 drop(hub);
                 self.stop_agent_session();
             } else if hub.parked().any(|s| s.id == row.id) {

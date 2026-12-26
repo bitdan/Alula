@@ -14,12 +14,12 @@ impl App {
             return;
         }
         let (backend, dir) = (chat.backend, self.agent_cwd());
+        drop(chat);
         let opened = {
             let mut hub = self.link.shared.agents.borrow_mut();
             hub.take_opened(&dir, backend)
         };
         if let Some(opened) = opened {
-            drop(chat);
             self.show_agent_session(opened);
         }
     }
@@ -47,13 +47,13 @@ impl App {
             saved::opened(backend, id);
             return;
         }
+        drop(chat);
         let dir = self.agent_cwd();
         let parked = {
             let mut hub = self.link.shared.agents.borrow_mut();
             hub.take_record(&dir, backend, id)
         };
         let next = parked.unwrap_or_else(|| self.agent.chat.get().opening(record, dir));
-        drop(chat);
         self.show_and_warm(next);
     }
 

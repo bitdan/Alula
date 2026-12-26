@@ -33,7 +33,7 @@ use crate::chat::phone::{Talk, mode_in, phone_id, refused_out, sent_out, session
 use crate::chat::remote::{Op, Refused};
 use crate::chat::{Session, raised, take_back};
 use crate::data::testing;
-use crate::host::{Event, Host, Lent, Post, Shell};
+use crate::host::{Event, Host, Post, Shell};
 use crate::hub::NoticeKind;
 
 /// 两次送状态至少隔这么久，中间的变化合并：流式回答每来几个字就有一个事件，不值得每次都把会话和
@@ -108,13 +108,8 @@ impl<S: Shell> Host<'_, S> {
 
     /// 服务开着、有会话没做完时不让电脑休眠，都做完了就撤回。
     fn keep_awake(&mut self) {
-        let Lent {
-            mut hub, windows, ..
-        } = self.0.lend();
-        let needed = hub.phone.server.is_some()
-            && (windows.iter().map(|session| &**session))
-                .chain(hub.parked())
-                .any(awake::needs);
+        let mut hub = self.hub();
+        let needed = hub.phone.server.is_some() && hub.open().any(awake::needs);
         if needed != hub.phone.awake.is_some() {
             hub.phone.awake = needed.then(Awake::new);
         }
@@ -243,9 +238,7 @@ impl<S: Shell> Host<'_, S> {
         let at = Instant::now();
         let focused = self.0.focused();
         let post = self.0.post();
-        let Lent {
-            mut hub, windows, ..
-        } = self.0.lend();
+        let mut hub = self.hub();
         let hub = &mut *hub;
         if let Some(next) = (hub.phone.published)
             .map(|last| last + PUBLISH)
@@ -259,8 +252,7 @@ impl<S: Shell> Host<'_, S> {
         hub.phone.present = focused && (hub.phone.touched).is_some_and(|last| at < last + AWAY);
         server.set_present(hub.phone.present);
         let base = hub.phone.base;
-        let open = windows.iter().map(|session| &**session);
-        let live = (open.chain(hub.parked()).filter_map(Session::record_key))
+        let live = (hub.open().filter_map(Session::record_key))
             .chain(hub.being_deleted().iter().cloned())
             .collect();
         let relisted = hub.phone.shelf.refresh(live);
@@ -271,8 +263,8 @@ impl<S: Shell> Host<'_, S> {
         let records = std::mem::take(&mut hub.phone.records);
         let mut known = std::mem::take(&mut hub.phone.shown);
         let mut homes = std::mem::take(&mut hub.phone.homes);
-        let sessions: Vec<(&Session, bool)> = (windows.iter())
-            .map(|session| (&**session, true))
+        let sessions: Vec<(&Session, bool)> = (hub.shown())
+            .map(|session| (session, true))
             .chain(hub.parked().map(|session| (session, false)))
             .filter(|(session, _)| session.listed())
             .collect();
@@ -381,11 +373,7 @@ impl<S: Shell> Host<'_, S> {
     ) -> Result<R, Failure> {
         let gone = || Failure::new(Code::NotFound, "no such session");
         let id = session_id(id).ok_or_else(gone)?;
-        let Lent {
-            mut hub, windows, ..
-        } = self.0.lend();
-        (windows.into_iter())
-            .chain(hub.parked_mut())
+        (self.hub().open_mut())
             .find(|session| session.id == id && session.listed())
             .map(f)
             .ok_or_else(gone)
@@ -396,13 +384,7 @@ impl<S: Shell> Host<'_, S> {
         let Some(id) = call.session().and_then(session_id) else {
             return;
         };
-        let found = {
-            let Lent {
-                mut hub, windows, ..
-            } = self.0.lend();
-            let open: Vec<_> = windows.iter().filter_map(|s| s.record_key()).collect();
-            hub.unshelve(id, &open)
-        };
+        let found = self.hub().unshelve(id);
         if found && matches!(call, Call::Load { .. }) {
             // 启动不了时原因写在对话里，手机上看得到。
             let _ = self.warm(id);
@@ -622,14 +604,10 @@ impl<S: Shell> Host<'_, S> {
     ///
     /// 记录写不进去时返回错误；开着的已经切回。
     fn take_back_full_auto(&mut self, device: Option<&str>) -> io::Result<()> {
-        let live: Vec<(u64, Op)> = {
-            let Lent { hub, windows, .. } = self.0.lend();
-            (windows.iter().map(|session| &**session))
-                .chain(hub.parked())
-                .filter(|s| (s.raiser()).is_some_and(|by| device.is_none_or(|d| d == by)))
-                .map(|s| (s.id, s.mode_after_revoke()))
-                .collect()
-        };
+        let live: Vec<(u64, Op)> = (self.hub().open())
+            .filter(|s| (s.raiser()).is_some_and(|by| device.is_none_or(|d| d == by)))
+            .map(|s| (s.id, s.mode_after_revoke()))
+            .collect();
         for (id, op) in live {
             // 进程已经结束的 Antigravity 会话切不了，它的全自动也随连接结束了。
             let _ = self.op(id, op);
@@ -658,8 +636,7 @@ impl<S: Shell> Host<'_, S> {
     fn count_raised(&mut self) -> std::collections::HashMap<String, usize> {
         let mut live = std::collections::HashSet::new();
         let mut found: Vec<String> = Vec::new();
-        let Lent { hub, windows, .. } = self.0.lend();
-        for session in (windows.iter().map(|session| &**session)).chain(hub.parked()) {
+        for session in self.hub().open() {
             found.extend(session.raiser().map(str::to_owned));
             live.extend(session.record_key());
         }

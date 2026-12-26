@@ -1,5 +1,6 @@
 //! 派活前核对仓库和准备命令，接受后由后台建树。
 use super::*;
+use crate::hub::Seat;
 use crate::tasks::{Setup, SetupApprovals, TaskInfo, TreeJob};
 use crate::{AgentSettings, Waker};
 use std::path::Path;
@@ -468,17 +469,19 @@ impl AgentHub {
         }
     }
 
-    /// 没拿到 Codex 编号就退出的工作树也能打开和移除，不自动发问。
-    pub fn restore_unopened_trees(&mut self, session: &Session) {
+    /// 没拿到 Codex 编号就退出的工作树也能打开和移除，不自动发问。选项照座位
+    /// `seat` 上的那段。
+    pub fn restore_unopened_trees(&mut self, seat: &Seat) {
         for record in saved::Saved::load().sessions {
             for w in record.unopened {
                 if w.cleanup.is_some() {
-                    self.hold(session.unopened_worker(w, &record.dir));
+                    let worker = self.seated(seat).unopened_worker(w, &record.dir);
+                    self.hold(worker);
                 } else if w
                     .tree_root()
                     .is_some_and(|root| local(root) && git::is_repository(root))
                 {
-                    let mut worker = session.unopened_worker(w, &record.dir);
+                    let mut worker = self.seated(seat).unopened_worker(w, &record.dir);
                     worker.unseen = Some(true);
                     self.hold(worker);
                 }
