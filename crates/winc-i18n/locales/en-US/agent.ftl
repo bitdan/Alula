@@ -224,6 +224,26 @@ agent-chat-effort = Thinking level
 agent-strip-plan = Plan { $done }/{ $total }
 agent-strip-agents = Subagents { $count }
 agent-strip-agents-running = { $count } subagents running
+agent-strip-background = Background tasks { $count }
+agent-strip-background-running = { $count } background { $count ->
+    [one] task
+   *[other] tasks
+} running
+agent-background-running = Running { $count }
+agent-background-finished = Finished { $count }
+agent-background-clear = Clear
+agent-background-tip-clear = Remove finished tasks from this list. No files are deleted.
+agent-background-stop = Stop
+agent-background-stopping = Stopping…
+agent-background-tip-stop = Stop only this background task. The current answer continues.
+agent-background-stopped = Stopped
+agent-background-unknown = Ended
+agent-background-stop-failed = It did not stop and is still running
+agent-background-stop-failed-with = It did not stop: { $error }
+agent-background-no-output = No output yet
+agent-background-ended-silent = No output
+agent-background-unreadable = The output file cannot be read
+agent-background-cut = Showing only the end of the output
 agent-strip-changes = Changes { $count } +{ $added } −{ $deleted }
 agent-chat-resumed = Resumed an earlier session; ask away
 agent-time-hours-ago = { $count } h ago

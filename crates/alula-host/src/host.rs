@@ -477,7 +477,7 @@ impl<'a, S: Shell> Host<'a, S> {
         let Lent {
             mut hub, windows, ..
         } = self.0.lend();
-        let count = windows.iter().filter(|s| s.active()).count();
+        let count = windows.iter().filter(|s| s.has_work()).count();
         hub.set_in_windows(count);
     }
 

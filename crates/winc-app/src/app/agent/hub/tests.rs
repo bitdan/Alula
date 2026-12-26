@@ -106,6 +106,59 @@ fn closing_the_tab_does_not_stop_the_agent_until_it_has_been_idle_for_long() {
 }
 
 #[test]
+fn a_background_task_keeps_the_agent_running_and_counts_when_quitting() {
+    use alula_agent::chat::{Background, BackgroundEnd, BackgroundKind};
+    let dir = tempfile::tempdir().unwrap();
+    let mut winc = Winc::new(None, None);
+    let a = winc.add_detached(opened(dir.path()));
+    let b = winc.add_detached(blank_app(false));
+    let app = winc.app(a);
+    app.show_agent_chat_tab();
+    start_two_turns(app, dir.path());
+    let start = Instant::now();
+    while app.agent.chat.busy() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(50));
+        app.poll_agent_chat();
+    }
+    app.agent.chat.apply(Event::Background(Background::Started {
+        id: "b".into(),
+        kind: BackgroundKind::Command,
+        title: "Dev server".into(),
+        command: "npm run dev".into(),
+        ran: Duration::ZERO,
+    }));
+    let id = app.agent.chat.id;
+    winc.settle_for_test();
+    assert_eq!(winc.app(b).agents_to_interrupt(), 1);
+
+    // 关掉窗口，会话停放起来：进程留着，照样收到结束的消息。
+    winc.app(a).request_close_window();
+    winc.settle_for_test();
+    let now = Instant::now();
+    let shared = winc.app(b).link.shared.clone();
+    let mut hub = shared.agents.borrow_mut();
+    assert_eq!((hub.active(), hub.rest(now)), (1, None));
+    assert_eq!(hub.rest(now + IDLE * 5), None);
+    let session = hub.parked_mut().find(|s| s.id == id).unwrap();
+    assert!(session.chat.is_some());
+    session.apply(Event::Background(Background::Ended {
+        id: "b".into(),
+        end: BackgroundEnd::Done,
+        exit: Some(0),
+        error: None,
+        took: None,
+        output: None,
+    }));
+    assert_eq!(session.background.finished().count(), 1);
+    // 从跑完时起才算闲着。
+    assert_eq!((hub.active(), hub.rest(now)), (0, Some(now + IDLE)));
+    assert_eq!(hub.rest(now + IDLE), None);
+    let session = hub.parked().find(|s| s.id == id).unwrap();
+    assert!(session.chat.is_none());
+}
+
+#[test]
 fn switching_folders_switches_the_conversation_and_back() {
     let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut app = opened(one.path());

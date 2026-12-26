@@ -10,7 +10,7 @@
 //!   `control_request`（`subtype` 为 `can_use_tool`），本端答 `control_response`（`allow` 带原样的
 //!   参数，或 `deny`）。
 //!
-//! 其他控制请求（批准计划、MCP 要输入、收回请求）见 `requests`，提示类消息见 `notes`。
+//! 后台任务见 `background`。其他控制请求（批准计划、MCP 要输入、收回请求）见 `requests`，提示类消息见 `notes`。
 //!
 //! 计划：Claude 用 `TodoWrite`（每次给出完整的清单），或者 `TaskCreate`、`TaskUpdate`（逐条加、改，
 //! 编号从 1 起依次给）记待办，本端从工具的参数整理出 [`Event::Plan`]。子代理是 `Agent`（旧名
@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 
 use winc_config::Json;
 
+mod background;
 mod context;
 mod history;
 mod host;
@@ -123,6 +124,8 @@ pub(crate) struct Session {
     questions: HashMap<String, Vec<String>>,
     /// `TaskCreate` 记下的待办：编号和这一步。
     tasks: Vec<(String, PlanStep)>,
+    /// 后台任务，见 [`background`]。
+    background: background::Tasks,
     /// 等待答复的 MCP 表单。
     elicitations: HashMap<String, Question>,
     /// 说过的提示，不重复说。
@@ -317,6 +320,10 @@ impl Protocol for Session {
         out
     }
 
+    fn stop_background(&mut self, id: &str) -> Option<String> {
+        self.stop_task(id)
+    }
+
     fn request_context_usage(&mut self) -> Option<String> {
         self.usage_request()
     }
@@ -443,7 +450,9 @@ impl Protocol for Session {
                             if name == requests::EXIT_PLAN || self.host.owns(&name) {
                                 continue;
                             }
-                            if is_agent(&name) {
+                            self.task_output(result, &mut out);
+                            // 放到后台的子代理刚开始，做完了另有通知。
+                            if is_agent(&name) && !self.background.agent_running(id) {
                                 out.events.push(Event::SubAgent {
                                     id: id.to_owned(),
                                     title: field(&input, "description").to_owned(),

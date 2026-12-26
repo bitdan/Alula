@@ -136,6 +136,8 @@ pub struct Session {
     pub commands_watch: crate::review::turn::commands::CommandWatch,
     /// Agent 现在的计划。
     pub plan: Vec<PlanStep>,
+    /// 后台任务，见 `background`。
+    pub background: super::BackgroundTasks,
     /// 这次会话的子代理。
     pub agents: Vec<AgentRun>,
     /// 下一次改动用的 `revision`。
@@ -197,6 +199,7 @@ impl Default for Session {
             turn: Default::default(),
             commands_watch: Default::default(),
             plan: Vec::new(),
+            background: Default::default(),
             agents: Vec::new(),
             next_revision: 0,
         }
@@ -367,6 +370,7 @@ impl Session {
         self.links.calls.clear();
         self.links.reminded = false;
         self.finish_commands();
+        self.interrupt_background();
         self.flow.stop();
         self.commands_watch.end();
         for agent in &mut self.agents {
@@ -585,7 +589,10 @@ impl Session {
                 action,
                 outcome,
             } => self.tool_activity(id, action, outcome),
-            Event::CommandDelta { id, delta } => self.command_delta(&id, &delta),
+            Event::CommandDelta { id, delta } => {
+                self.background_delta(&id, &delta);
+                self.command_delta(&id, &delta);
+            }
             Event::CommandDone {
                 command,
                 exit,
@@ -611,7 +618,7 @@ impl Session {
                 if status == "completed" && error.is_none() {
                     self.limit_cleared();
                 }
-                self.finish_commands();
+                self.finish_turn_commands();
                 self.clear_turn_requests();
                 self.finish_turn(&status);
                 match (status.as_str(), error) {
@@ -651,6 +658,7 @@ impl Session {
                 self.push(EntryKind::Error, self.open_error(message));
             }
             Event::Plan(plan) => self.set_plan(plan),
+            Event::Background(update) => self.background_update(update),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
             // 列会话时另外去读，见 `records`。
             Event::Sessions(_) | Event::SessionDeleted | Event::SessionChanged => {}

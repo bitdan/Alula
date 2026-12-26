@@ -20,7 +20,7 @@ use super::chat::lead::Consent;
 use super::chat::{Effect, Session};
 
 /// 会话闲着、又没有窗口在看时，过这么久结束 Agent 的进程（每个约占 250 MB）。对话留着，再提问时
-/// 续上。不马上结束：Claude 可能还有后台命令，跑完会自己接着说。
+/// 续上。还有后台任务在跑时不算闲着，跑完了从那时算起。
 pub const IDLE: Duration = Duration::from_secs(10 * 60);
 
 /// 要告诉用户的话有多要紧；怎么显示由界面决定。
@@ -168,13 +168,13 @@ impl AgentHub {
         Some(session.poll_parked(&mut self.removed_links))
     }
 
-    /// 有几段会话没做完（在回答，或等用户处理），包括各窗口里的。
+    /// 有几段会话没做完（在回答、等用户处理，或有后台任务在跑），包括各窗口里的。
     pub fn active(&self) -> usize {
         self.in_windows + self.parked_active()
     }
 
     fn parked_active(&self) -> usize {
-        self.parked.iter().filter(|s| s.active()).count()
+        self.parked.iter().filter(|s| s.has_work()).count()
     }
 
     /// 刷新各窗口里没做完的会话数。
@@ -277,7 +277,7 @@ impl Session {
             self.idle_since = None;
             return wake;
         }
-        if watched || self.links.unfinished || self.chat.is_none() || self.active() {
+        if watched || self.links.unfinished || self.chat.is_none() || self.has_work() {
             self.idle_since = None;
             return None;
         }

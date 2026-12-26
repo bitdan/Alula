@@ -37,6 +37,7 @@ use winc_config::Json;
 mod account;
 mod activity;
 mod approvals;
+mod background;
 mod elicitation;
 mod hints;
 mod history;
@@ -62,6 +63,9 @@ enum Pending {
     Fork(String),
     /// 一页已有的各轮，见 [`turns`]。
     Turns,
+    /// 核对这些后台命令还在不在，见 [`background`]。
+    Background(Vec<String>),
+    StopBackground(String),
     /// 不支持分页时一次读全部。
     AllTurns,
     TurnStart(Vec<Input>),
@@ -179,6 +183,8 @@ pub(crate) struct Session {
     settings: Settings,
     /// 开始了、还没结束的改文件的项：审批请求只带项的编号。
     changes: HashMap<String, Vec<FileChange>>,
+    /// 还没结束的命令。
+    background: background::Commands,
     /// 等待答复的问题：请求编号（紧凑的 JSON）→ 各问题的编号。
     questions: HashMap<String, Vec<String>>,
     elicitations: HashMap<String, Question>,
@@ -442,10 +448,17 @@ impl Session {
         };
         if let Some(error) = message.get("error") {
             // 旧版本没有这些请求：不知道登录没有、支持什么，不打扰。
-            if matches!(kind, Pending::Account | Pending::Modes) {
+            if matches!(
+                kind,
+                Pending::Account | Pending::Modes | Pending::Background(_)
+            ) {
                 return;
             }
             let text = error.get("message").and_then(Json::as_str).unwrap_or("?");
+            if let Pending::StopBackground(id) = kind {
+                self.command_stopped(id, &Json::Null, Some(text), out);
+                return;
+            }
             let cause = crate::failure::codex(error);
             if matches!(kind, Pending::ThreadStart | Pending::Fork(_))
                 && self.unarchive_to_open(text, out)
@@ -503,6 +516,8 @@ impl Session {
                     out.events.push(Event::PlanMode(plan));
                 }
             }
+            Pending::Background(asked) => self.background_listed(&asked, result, out),
+            Pending::StopBackground(id) => self.command_stopped(id, result, None, out),
             Pending::Delete => out.events.push(Event::SessionDeleted),
             Pending::Revert(turn) => out.events.push(Event::Reverted(turn)),
             Pending::Unarchive(reopen, _) => self.unarchived(reopen, out),
@@ -772,6 +787,7 @@ impl Session {
                 out.send.extend(self.clear_turn_requests());
                 self.turn = None;
                 self.review_turn = None;
+                self.keep_background(out);
                 let turn = params.get("turn").unwrap_or(&Json::Null);
                 let status = turn.get("status").and_then(Json::as_str).unwrap_or("");
                 let cause = turn.get("error").and_then(crate::failure::codex);
@@ -843,6 +859,9 @@ impl Session {
         };
         let field = |key: &str| item.get(key).and_then(Json::as_str).unwrap_or("");
         let id = field("id").to_owned();
+        if !done {
+            self.background.started(item, out);
+        }
         match (field("type"), done) {
             ("contextCompaction", false) => {
                 self.compacted_turn = None;
@@ -875,6 +894,9 @@ impl Session {
                 _,
             ) => {
                 activity::tool(item, id, done, out);
+                if done {
+                    self.background.completed(item, out);
+                }
             }
             ("collabAgentToolCall", _) => activity::collab(item, done, out),
             ("subAgentActivity", _) => activity::sub_agent(item, out),
@@ -1159,6 +1181,10 @@ impl Protocol for Session {
 
     fn interrupt(&mut self) -> Vec<String> {
         Session::interrupt(self)
+    }
+
+    fn stop_background(&mut self, id: &str) -> Option<String> {
+        self.stop_command(id)
     }
 
     fn approve(&mut self, id: &Json, decision: Decision) -> Vec<String> {

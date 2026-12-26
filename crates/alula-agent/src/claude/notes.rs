@@ -12,6 +12,9 @@ const HINT_LIMIT: usize = 300;
 
 impl Session {
     pub(super) fn system(&mut self, message: &Json, out: &mut Handled) {
+        if self.background(message, out) {
+            return;
+        }
         let text = |key: &str| field(message, key);
         match text("subtype") {
             "init" => {

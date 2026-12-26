@@ -5,6 +5,7 @@
 
 pub mod acp;
 pub mod activity;
+pub mod background;
 pub mod context;
 pub mod draft;
 pub mod fault;
@@ -34,6 +35,7 @@ pub mod tools;
 pub mod unasked;
 pub mod wording;
 
+pub use background::{BackgroundState, BackgroundTask, BackgroundTasks};
 pub use draft::Attachment;
 pub use footer::{tokens_text, took_text};
 pub use options::{MenuItem, mode_label};

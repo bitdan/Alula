@@ -50,6 +50,14 @@ mod acp {
     mod tests;
 }
 
+pub(crate) mod background {
+    mod ui;
+    pub(crate) use ui::{BackgroundHit, BackgroundView};
+
+    #[cfg(test)]
+    mod tests;
+}
+
 mod context {
     mod ui;
     pub(crate) use ui::Panel;

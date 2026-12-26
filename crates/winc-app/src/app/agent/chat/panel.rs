@@ -64,6 +64,8 @@ pub(crate) struct ChatView {
     pub mention_closed: Option<usize>,
     /// 状态条上展开着的一项。
     pub strip: Option<Strip>,
+    /// 「后台任务」列表的滚动和展开状态。
+    pub background: super::background::BackgroundView,
     /// 点了一次「全部丢弃」，等再点一次确认。
     pub confirm_discard: bool,
     /// 上下文面板的滚动和展开状态。
@@ -106,6 +108,7 @@ impl Default for ChatView {
             mention: None,
             mention_closed: None,
             strip: None,
+            background: Default::default(),
             confirm_discard: false,
             context: Default::default(),
             sel: None,
@@ -146,6 +149,7 @@ impl ChatView {
         self.delegation = None;
         self.menu = None;
         self.strip = None;
+        self.background = Default::default();
         self.find = None;
         self.confirm_discard = false;
     }

@@ -23,7 +23,7 @@ const BAR: f32 = 32.0;
 /// 左右留白。
 const PAD: f32 = 12.0;
 /// 小字和代码的行高。
-const SMALL_LINE: f32 = 17.0;
+pub(crate) const SMALL_LINE: f32 = 17.0;
 /// 段与段的间距。
 const GAP: f32 = 12.0;
 /// 挨着的工具块之间的距离：成一组，比段间距小。
@@ -35,6 +35,7 @@ const INPUT_ROWS: f32 = 12.0;
 /// 按钮的高度。
 const BUTTON_H: f32 = 22.0;
 
+mod background;
 mod context;
 mod fault;
 mod find;
@@ -510,11 +511,16 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
 
     // 状态条：计划、子代理、改动；展开的一项画在它上方。
     let strip_top = status::draw_strip(app, frame, (col, bottom), &mut hits);
+    app.agent.view.background.card = None;
     if strip_top < bottom {
         bottom = strip_top - 4.0;
         match app.agent.chat.open_strip(app.agent.view.strip) {
             Some(crate::app::agent::chat::Strip::Changes) => {
                 bottom = draw_changes(app, frame, (col, bottom), &mut hits) - 6.0;
+            }
+            Some(crate::app::agent::chat::Strip::Background) => {
+                let top = area.y + BAR + 8.0;
+                bottom = background::draw(app, frame, (col, bottom, top), &mut hits) - 6.0;
             }
             Some(item) => {
                 bottom = status::draw_list(app, frame, item, (col, bottom), &mut hits) - 6.0;
