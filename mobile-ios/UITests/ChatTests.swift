@@ -144,8 +144,21 @@ final class ChatTests: XCTestCase {
 
     /// Everything short of a decision: nothing is opened, taken back or removed.
     private func checkFinishing(_ session: XCUIElement) {
-        let opening = app.staticTexts["收尾：开 PR，移除工作树"]
-        for _ in 0..<4 where !opening.isHittable { app.swipeUp() }
+        let opening = app.cells.containing(.staticText, identifier: "收尾：开 PR，移除工作树").firstMatch
+        let frame = app.frame
+        let visibleRows = (frame.minY + frame.height * 0.28)...(frame.minY + frame.height * 0.75)
+        let higher = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        for _ in 0..<6 {
+            let center = opening.frame.midY
+            if opening.isHittable && visibleRows.contains(center) { break }
+            if opening.exists && center < visibleRows.lowerBound {
+                higher.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .slow, thenHoldForDuration: 0.2)
+            } else {
+                lower.press(forDuration: 0.05, thenDragTo: higher, withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+        }
+        XCTAssertTrue(opening.isHittable && visibleRows.contains(opening.frame.midY))
         opening.press(forDuration: 1)
         let open = app.buttons["开 PR"]
         XCTAssert(open.waitForExistence(timeout: 5))
