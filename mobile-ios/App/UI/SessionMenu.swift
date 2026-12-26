@@ -17,6 +17,7 @@ struct Doomed {
     let hasRecord: Bool
     let hasTree: Bool
     let hasUnsent: Bool
+    var hasBackground: Bool
     let canForever: Bool
 }
 
@@ -37,6 +38,7 @@ final class SessionActions {
     var leaving: String?
     fileprivate var renaming: LocalSession?
     fileprivate var newName = ""
+    fileprivate var archiving: LocalSession?
     fileprivate var doomed: Doomed?
     fileprivate var notice: Notice?
 
@@ -56,8 +58,7 @@ final class SessionActions {
             renaming = local
         case .fork: open { [computer] in computer.forkWhole(key, onResult: $0) }
         case .archive:
-            leaving = key
-            run { [computer] in computer.archiveSession(key, onResult: $0) }
+            if local.session.background { archiving = local } else { archive(local, isWarned: false) }
         case .delete:
             let session = local.session
             doomed = Doomed(
@@ -67,6 +68,7 @@ final class SessionActions {
                 hasRecord: session.record != nil,
                 hasTree: session.branch != nil,
                 hasUnsent: hasUnsent(key),
+                hasBackground: session.background,
                 canForever: session.abilities.contains(.deleteForever)
             )
         }
@@ -85,6 +87,7 @@ final class SessionActions {
             hasRecord: true,
             hasTree: archived.branch != nil,
             hasUnsent: gone.map { hasUnsent($0.key) } ?? false,
+            hasBackground: false,
             canForever: archived.abilities.contains(.deleteForever)
         )
     }
@@ -94,11 +97,24 @@ final class SessionActions {
         run { [computer, newName] in computer.renameSession(local.key, newName, onResult: $0) }
     }
 
+    fileprivate func archive(_ local: LocalSession, isWarned: Bool) {
+        let key = local.key
+        leaving = key
+        run(onBackground: { [self] in archiving = local }) { [computer] in computer.archiveSession(key, isWarned: isWarned, onResult: $0) }
+    }
+
     fileprivate func delete(_ doomed: Doomed, forever: Bool) {
         switch doomed.target {
         case .session(let key):
             leaving = key
-            run(whenFailed: "delete_failed") { [computer] in computer.deleteSession(key, forever: forever, onResult: $0) }
+            let askAgain: @MainActor () -> Void = { [self] in
+                var known = doomed
+                known.hasBackground = true
+                self.doomed = known
+            }
+            run(whenFailed: "delete_failed", onBackground: askAgain) { [computer, isWarned = doomed.hasBackground] in
+                computer.deleteSession(key, forever: forever, isWarned: isWarned, onResult: $0)
+            }
         case .archived(let record):
             run(whenFailed: "delete_failed") { [computer] in computer.deleteArchived(record, forever: forever, onResult: $0) }
         }
@@ -109,13 +125,16 @@ final class SessionActions {
         return observed.drafts[key] != nil || observed.outbox.contains { $0.sessionKey == key && $0.state != .delivered }
     }
 
+    /// `onBackground`: a background task has started that the user was not told about, so ask again.
     private func run(
         whenFailed: String = "error_failed",
+        onBackground: (@MainActor () -> Void)? = nil,
         _ action: @escaping @LogicActor @Sendable (@escaping @LogicActor (ActionResult) -> Void) -> Void
     ) {
         Task {
             let result: ActionResult = await queue.ask(action)
             archiveChanges += 1
+            if result == .refused(.backgroundRunning), let onBackground { return onBackground() }
             if let failure = result == .refused(.failed) ? Notice(id: whenFailed) : describe(result) { notice = failure }
         }
     }
@@ -144,6 +163,7 @@ struct SessionDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         let isRenaming = Binding { isOnTop && actions.renaming != nil } set: { if !$0 { actions.renaming = nil } }
+        let isArchiving = Binding { isOnTop && actions.archiving != nil } set: { if !$0 { actions.archiving = nil } }
         let isDeleting = Binding { isOnTop && actions.doomed != nil } set: { if !$0 { actions.doomed = nil } }
         content
             .alert("rename_session", isPresented: isRenaming, presenting: actions.renaming) { local in
@@ -152,6 +172,14 @@ struct SessionDialogs: ViewModifier {
                 Button("cancel", role: .cancel) {}
             } message: { _ in
                 Text("rename_hint")
+            }
+            .alert(
+                text("archive_confirm", actions.archiving?.session.title ?? ""), isPresented: isArchiving, presenting: actions.archiving
+            ) { local in
+                Button("archive", role: .destructive) { actions.archive(local, isWarned: true) }
+                Button("cancel", role: .cancel) {}
+            } message: { _ in
+                Text("archive_background")
             }
             .alert(text("delete_confirm", actions.doomed?.title ?? ""), isPresented: isDeleting, presenting: actions.doomed) { doomed in
                 if doomed.canForever { Button("delete_forever", role: .destructive) { actions.delete(doomed, forever: true) } }
@@ -172,7 +200,7 @@ struct SessionDialogs: ViewModifier {
             text(doomed.canForever ? "delete_forever_detail" : "delete_list_detail", agent)
         }
         let more = [doomed.hasTree ? text("delete_keeps_tree") : "", doomed.hasUnsent ? text("delete_unsent") : ""]
-        return ([what] + more).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return ([doomed.hasBackground ? text("delete_background") : "", what] + more).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 }
 

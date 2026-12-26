@@ -235,8 +235,9 @@ final class Script {
         case "pin": computer.setPinned(session, step["pinned"].flag, onResult: report)
         case "unread": computer.setUnread(session, step["unread"].flag, onResult: report)
         case "rename": computer.renameSession(session, step["name"].text, onResult: report)
-        case "archive": computer.archiveSession(session, onResult: report)
-        case "delete": computer.deleteSession(session, forever: step["forever"].flag, onResult: report)
+        case "archive": computer.archiveSession(session, isWarned: step["warned"].flag, onResult: report)
+        case "delete":
+            computer.deleteSession(session, forever: step["forever"].flag, isWarned: step["warned"].flag, onResult: report)
         case "archive_list": computer.getArchive(onResult: reportAnswer(step) { list(of: $0.sessions.map(\.record)) })
         case "restore": computer.restoreArchived(step["record"].text, onResult: reportAnswer(step) { .string($0) })
         case "delete_archived": computer.deleteArchived(step["record"].text, forever: step["forever"].flag, onResult: report)

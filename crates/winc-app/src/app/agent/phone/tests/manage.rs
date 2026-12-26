@@ -140,6 +140,53 @@ fn an_open_session_is_deleted_wherever_it_is() {
     }
 }
 
+/// 手机列出以后才开始跑的后台任务，手机没提醒过用户就不做；旧的 App 不说有没有提醒过，照做。
+#[test]
+fn background_tasks_are_ended_only_after_a_warning() {
+    use alula_agent::chat::{Background, BackgroundKind, Event};
+    let _records = Records::new();
+    let mut desk = Desk::new(false, &[]);
+    desk.recorded();
+    let id = desk.session();
+    let (_, mut client, hello) = desk.pair(Access::Operate);
+    // 没有后台任务时不写这一项。
+    let running = |s: &Json| s.get("background").and_then(Json::as_bool) == Some(true);
+    assert!(!running(&list(&hello, "sessions")[0]));
+    desk.look(|s| {
+        s.apply(Event::Background(Background::Started {
+            id: "dev".into(),
+            kind: BackgroundKind::Command,
+            title: "开发服务器".into(),
+            command: "npm run dev".into(),
+            ran: Duration::ZERO,
+        }));
+    });
+    desk.while_phone(|| {
+        let archive = format!(r#"{{"session":"{id}","warned":false}}"#);
+        let delete = format!(r#"{{"session":"{id}","forever":false,"warned":false}}"#);
+        assert_eq!(
+            client.err("session.archive", &archive),
+            "background_running"
+        );
+        assert_eq!(client.err("session.delete", &delete), "background_running");
+    });
+    assert!(!record("rec1").unwrap().archived);
+    assert!(desk.look(|s| s.background_running()));
+
+    desk.while_phone(|| {
+        client.ok(
+            "session.rename",
+            &format!(r#"{{"session":"{id}","name":"还在"}}"#),
+        );
+        until(&mut client, &id, running);
+        client.ok("session.archive", &format!(r#"{{"session":"{id}"}}"#));
+        until_removed(&mut client, &id);
+    });
+    assert!(record("rec1").unwrap().archived);
+    let first = desk.first;
+    desk.id = desk.winc.app(first).agent.chat.id;
+}
+
 /// 只有记录的直接改记录：不停放起来，未读也留着。
 #[test]
 fn a_session_from_the_history_is_managed_without_opening_it() {

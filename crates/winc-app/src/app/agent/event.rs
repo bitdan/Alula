@@ -48,6 +48,8 @@ pub enum AgentEvent {
     TreeChecked,
     /// 确认移除任务的工作树；有分支时连它一起删。
     RemoveTree(PathBuf, Option<SnapshotBranch>),
+    /// 确认框中确认了归档还有后台任务的会话（本进程里的编号）。
+    Archive(u64),
     /// 确认框中确认了删除会话；布尔值为真时用 Agent 自己的接口永久删除。
     Delete(Box<DeleteTarget>, bool),
     /// 确认框中确认了把会话（本进程里的编号）回退到这一轮之前，见 `agent::chat::rewind`。
@@ -95,6 +97,7 @@ impl App {
             AgentEvent::DiscardGuess(id, path) => self.discard_guess(id, &path),
             AgentEvent::TreeChecked => self.agent_tree_checked(),
             AgentEvent::RemoveTree(path, branch) => self.remove_agent_tree(&path, branch),
+            AgentEvent::Archive(id) => self.archive_confirmed(id),
             AgentEvent::Delete(target, forever) => self.delete_session(&target, forever),
             AgentEvent::CarryRead(from, read) => {
                 let (pending, items) = *read;

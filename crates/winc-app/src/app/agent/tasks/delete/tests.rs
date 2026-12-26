@@ -85,6 +85,28 @@ fn agents_without_deletion_only_leave_the_list_and_say_so() {
 }
 
 #[test]
+fn deleting_warns_that_background_tasks_end() {
+    use alula_agent::chat::{Background, BackgroundKind};
+    let (_dir, mut winc, key) = setup(Backend::Claude);
+    let app = winc.app(key);
+    let warning = t!("agent-session-delete-background");
+    let warned = |app: &App| (app.overlays.alert.as_ref().unwrap().detail).starts_with(warning);
+    pick(app);
+    assert!(!warned(app));
+    app.press_alert_for_test(t!("common-cancel"));
+    app.agent.chat.apply(Event::Background(Background::Started {
+        id: "dev".into(),
+        kind: BackgroundKind::Command,
+        title: "开发服务器".into(),
+        command: "npm run dev".into(),
+        ran: std::time::Duration::ZERO,
+    }));
+    pick(app);
+    assert!(warned(app));
+    saved::use_file_for_test(None);
+}
+
+#[test]
 fn deleting_forever_takes_a_deliberate_choice() {
     use winit::keyboard::{Key, NamedKey};
     let forever = t!("agent-session-delete-forever");

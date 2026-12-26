@@ -167,6 +167,7 @@ public fun decodeSession(value: JsonElement?): Session {
         abilities = decodeAbilities(session["can"]),
         pinned = session["pinned"].flag(),
         unread = session["unread"].flag(),
+        background = session["background"].flag(),
     )
 }
 

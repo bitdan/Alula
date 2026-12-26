@@ -469,22 +469,25 @@ public class Computer(
     public fun renameSession(key: String, name: String, onResult: (ActionResult) -> Unit = {}): Unit =
         act(key, onResult) { RemoteOperation.SessionRename(it, name) }
 
-    /** What was not sent stays, for when it is brought back. */
-    public fun archiveSession(key: String, onResult: (ActionResult) -> Unit = {}): Unit = act(key, { result ->
+    /**
+     * What was not sent stays, for when it is brought back. Unless [isWarned], it is refused with
+     * [ErrorCode.BackgroundRunning] when that would stop background tasks.
+     */
+    public fun archiveSession(key: String, isWarned: Boolean, onResult: (ActionResult) -> Unit = {}): Unit = act(key, { result ->
         val end = doneWhenGone(result)
         if (end == ActionResult.Done) leave(key)
         onResult(end)
-    }, RemoteOperation::SessionArchive)
+    }) { RemoteOperation.SessionArchive(it, isWarned) }
 
-    /** Also drops what was not sent. [forever]: the agent's own copy goes as well. */
-    public fun deleteSession(key: String, forever: Boolean, onResult: (ActionResult) -> Unit = {}): Unit = act(key, { result ->
+    /** Also drops what was not sent. [forever]: the agent's own copy goes as well. [isWarned]: as in [archiveSession]. */
+    public fun deleteSession(key: String, forever: Boolean, isWarned: Boolean, onResult: (ActionResult) -> Unit = {}): Unit = act(key, { result ->
         val end = doneWhenGone(result)
         if (end == ActionResult.Done) {
             dropUnsent(key)
             leave(key)
         }
         onResult(end)
-    }) { RemoteOperation.SessionDelete(it, forever) }
+    }) { RemoteOperation.SessionDelete(it, forever, isWarned) }
 
     public fun getArchive(onResult: (Answer<Archive>) -> Unit): Unit = ask(RemoteOperation.ArchiveList, onResult, ::decodeArchive)
 

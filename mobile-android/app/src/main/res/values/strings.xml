@@ -214,6 +214,8 @@
     <string name="fork_whole">Fork session</string>
     <string name="unmute">Unmute</string>
     <string name="archive">Archive</string>
+    <string name="archive_confirm">Archive “%1$s”?</string>
+    <string name="archive_background">This session still has background tasks running. Archiving it stops them.</string>
     <string name="archived">Archived</string>
     <string name="no_archived">No archived sessions.</string>
     <string name="more_archived">Older ones are not listed here. Look on the computer.</string>
@@ -226,6 +228,7 @@
     <string name="delete_list_detail">%1$s cannot delete a single chat, so this only removes it from the list. %1$s keeps its own record, and you can get it back on the computer. The favorite mark and the name you gave it are not kept.</string>
     <string name="delete_forever_detail">Deleting permanently removes this chat from %1$s and cannot be undone. Forked sessions are not affected. If you only remove it from the list, %1$s keeps the chat.</string>
     <string name="delete_unsaved">This chat has not been saved and cannot be recovered.</string>
+    <string name="delete_background">This session still has background tasks running. Deleting it stops them.</string>
     <string name="delete_keeps_tree">The worktree and branch are kept.</string>
     <string name="delete_unsent">What was not sent from here is deleted too.</string>
     <string name="delete_failed">It could not be deleted and is still in the list.</string>

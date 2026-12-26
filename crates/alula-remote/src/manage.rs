@@ -51,11 +51,16 @@ pub enum Manage {
     /// 改名，没整理过；空的是改回原来的标题。
     Rename(String),
     /// 归档。
-    Archive,
+    Archive {
+        /// 见 [`Manage::unwarned`]。
+        warned: Option<bool>,
+    },
     /// 删除。
     Delete {
         /// 连 Agent 自己存的一起永久删除。
         forever: bool,
+        /// 见 [`Manage::unwarned`]。
+        warned: Option<bool>,
     },
 }
 
@@ -66,10 +71,24 @@ impl Manage {
             Manage::Pin(_) => Can::Pin,
             Manage::Unread(_) => Can::Unread,
             Manage::Rename(_) => Can::Rename,
-            Manage::Archive => Can::Archive,
-            Manage::Delete { forever: false } => Can::Delete,
-            Manage::Delete { forever: true } => Can::DeleteForever,
+            Manage::Archive { .. } => Can::Archive,
+            Manage::Delete { forever: false, .. } => Can::Delete,
+            Manage::Delete { forever: true, .. } => Can::DeleteForever,
         }
+    }
+
+    /// 会结束后台任务，而用户没有被提醒过：还有后台任务在跑时答复 [`crate::Code::BackgroundRunning`]，什么都不做。
+    /// 旧的 App 不会说有没有提醒过，照做。
+    pub fn unwarned(&self) -> bool {
+        matches!(
+            self,
+            Manage::Archive {
+                warned: Some(false)
+            } | Manage::Delete {
+                warned: Some(false),
+                ..
+            }
+        )
     }
 }
 

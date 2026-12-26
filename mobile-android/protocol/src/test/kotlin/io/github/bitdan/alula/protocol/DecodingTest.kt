@@ -109,6 +109,7 @@ class DecodingTest {
         "记下了" to done("req-session-seen"),
         "静音了" to done("req-session-mute"),
         "收藏了" to done("req-session-pin"),
+        "还有后台任务在跑，没有归档" to failed("req-session-archive", ErrorCode.BackgroundRunning),
         "正在回答，不能归档" to failed("req-session-archive", ErrorCode.NotPossible),
         "没删成" to failed("req-session-delete-2", ErrorCode.Failed),
         "没有这个请求" to failed("req-future", ErrorCode.UnknownOp),
@@ -165,6 +166,8 @@ class DecodingTest {
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, held = true)), emptyList()),
         "卡片没了，会话移除" to
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Running, queue = emptyList())), listOf("s3")),
+        "有后台任务在跑" to
+            ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, queue = emptyList(), background = true)), emptyList()),
     )
 
     private class Answer<T>(val expected: T, val decode: (JsonElement?) -> T) {

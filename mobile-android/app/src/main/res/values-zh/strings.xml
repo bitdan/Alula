@@ -214,6 +214,8 @@
     <string name="fork_whole">分叉整段会话</string>
     <string name="unmute">取消静音</string>
     <string name="archive">归档</string>
+    <string name="archive_confirm">要归档「%1$s」吗？</string>
+    <string name="archive_background">这段会话还有后台任务在运行，归档会停止它们。</string>
     <string name="archived">已归档</string>
     <string name="no_archived">没有已归档的会话。</string>
     <string name="more_archived">更早的没有列出，请到电脑上看。</string>
@@ -226,6 +228,7 @@
     <string name="delete_list_detail">%1$s 没有删除单段对话的功能，这里只从列表移除：它自己的记录还在，以后可以在电脑上找回。收藏和自己起的名字不会保留。</string>
     <string name="delete_forever_detail">永久删除会把这段对话从 %1$s 里删掉，不能恢复，分叉出去的会话不受影响。只从列表移除时，%1$s 仍保留这段对话。</string>
     <string name="delete_unsaved">这段对话还没有保存，移除后不能找回。</string>
+    <string name="delete_background">这段会话还有后台任务在运行，删除会停止它们。</string>
     <string name="delete_keeps_tree">工作树和分支会保留。</string>
     <string name="delete_unsent">这里没发出的内容会一起删除。</string>
     <string name="delete_failed">没有删成，会话还在列表里。</string>

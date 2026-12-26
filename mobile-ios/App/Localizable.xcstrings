@@ -562,6 +562,40 @@
         }
       }
     },
+    "archive_background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This session still has background tasks running. Archiving it stops them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这段会话还有后台任务在运行，归档会停止它们。"
+          }
+        }
+      }
+    },
+    "archive_confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive “%1$s”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要归档「%1$s」吗？"
+          }
+        }
+      }
+    },
     "archived" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1170,6 +1204,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除"
+          }
+        }
+      }
+    },
+    "delete_background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This session still has background tasks running. Deleting it stops them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这段会话还有后台任务在运行，删除会停止它们。"
           }
         }
       }

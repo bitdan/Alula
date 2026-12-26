@@ -3,8 +3,12 @@
 use crate::app::agent::tasks::TaskRow;
 use std::time::Instant;
 
-use crate::app::App;
+use winc_i18n::t;
+
+use crate::app::agent::AgentEvent;
 use crate::app::agent::chat::{Restore, saved};
+use crate::app::lifecycle::alert::AlertButton;
+use crate::app::{App, UserEvent};
 
 impl App {
     pub(crate) fn archive_days(&self) -> u16 {
@@ -35,6 +39,36 @@ impl App {
     /// 只允许归档有编号、已停下且不在别的窗口显示的会话。
     pub(in crate::app::agent::tasks) fn can_archive(&self, row: &TaskRow) -> bool {
         row.can_archive(Some(self.agent.chat.id))
+    }
+
+    /// 归档 `row`；会结束正在跑的后台任务时先问用户。
+    pub(in crate::app::agent) fn ask_archive_task(&mut self, row: &TaskRow) {
+        if !self.can_archive(row) || !self.ends_background(&row.into()) {
+            self.archive_task(row);
+            return;
+        }
+        let id = row.id;
+        let name: String = (row.title.lines().next().unwrap_or_default().chars())
+            .take(60)
+            .collect();
+        self.show_alert(
+            &t!("agent-session-archive-confirm", name = name),
+            t!("agent-session-archive-background"),
+            vec![
+                AlertButton::destructive(t!("agent-session-archive")),
+                AlertButton::cancel(t!("common-cancel")),
+            ],
+            None,
+            move |i, _| (i == 0).then_some(UserEvent::Agent(AgentEvent::Archive(id))),
+        );
+    }
+
+    /// 确认了归档会话 `id`；确认期间它可能又开始回答，或者已经不在了，那时不归档。
+    pub(in crate::app::agent) fn archive_confirmed(&mut self, id: u64) {
+        if let Some(row) = self.agent_task_by_id(id) {
+            self.archive_task(&row);
+            self.request_redraw();
+        }
     }
 
     /// 归档并结束会话进程，当前窗口改看新会话。
