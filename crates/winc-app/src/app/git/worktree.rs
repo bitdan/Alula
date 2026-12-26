@@ -651,9 +651,12 @@ impl App {
             self.ask_close_worktree_window(&name, path);
             return;
         }
+        if !self.end_agents_in_tree(path, branch.as_ref()) {
+            return;
+        }
         // 远端主机上的目录留给下面的 `git worktree remove --force` 删除。
         if !winc_backend::is_remote(path)
-            && let Err(e) = (self.trash)(path)
+            && let Err(e) = self.trash_worktree(path)
         {
             let error = e.to_string();
             self.notify(

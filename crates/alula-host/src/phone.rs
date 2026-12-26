@@ -229,6 +229,13 @@ impl Default for Phone {
     }
 }
 
+/// 测试用：等 Agent 回退的会话。
+#[cfg(test)]
+pub(crate) fn reverting_for_test(hub: &crate::hub::AgentHub) -> Vec<String> {
+    let desk = finish::lock(&hub.phone.finish);
+    (desk.reverting.iter()).map(|(_, id)| id.clone()).collect()
+}
+
 impl Phone {
     /// `at` 是哪个 Unix 毫秒。
     fn millis(base: (Instant, u64), at: Instant) -> u64 {

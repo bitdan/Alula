@@ -3,6 +3,7 @@ package io.github.bitdan.alula.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,11 +24,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -38,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -77,7 +82,13 @@ class ItemActions(
     /** Copies all answers of the turn that ends with this one. */
     val copyAnswer: (Entry) -> Unit,
     val fork: (Entry) -> Unit,
+    val quote: (String) -> Unit,
+    /** Asks before the conversation goes back to before this question. */
+    val revert: (Entry) -> Unit,
 )
+
+/** Whether a conversation can go back to before a question: not at all, not at the moment, or now. */
+val LocalRevert = compositionLocalOf { ForkState.Hidden }
 
 /** Whether a session can be forked after an answer: not at all, not at the moment, or now. */
 enum class ForkState { Hidden, Disabled, Enabled }
@@ -97,7 +108,7 @@ fun ItemView(item: ChatItem, isOnline: Boolean, actions: ItemActions, fork: Fork
 @Composable
 private fun Content(item: ChatItem, actions: ItemActions) {
     when (item) {
-        is ChatItem.Question -> Bubble(item.text)
+        is ChatItem.Question -> QuestionView(item.entry, actions)
         is ChatItem.Answer -> Column {
             if (item.isPlan && item.part.index == 0) {
                 DisableSelection {
@@ -153,12 +164,39 @@ private fun SummaryView(entry: Entry, actions: ItemActions, fork: ForkState) {
     }
 }
 
+/** Pressed for long it opens a menu where the conversation can go back to it, and otherwise selects words like all the rest. */
 @Composable
-private fun Bubble(text: String) {
+private fun QuestionView(entry: Entry, actions: ItemActions) {
+    val revert = LocalRevert.current
+    if (!entry.canRevert || revert == ForkState.Hidden) return Bubble(entry.text)
+    var isOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val copy = rememberCopy()
+    val haptics = LocalHapticFeedback.current
+    val open = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        isOpen = true
+    }
+    DisableSelection {
+        Bubble(entry.text, Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.question_menu), onLongClick = open, onClick = {})) {
+            DropdownMenu(isOpen, { isOpen = false }, containerColor = palette.surface) {
+                val close = { isOpen = false }
+                MenuItem(R.string.copy, onClose = close) { copy(entry.text) }
+                MenuItem(R.string.quote, onClose = close) { actions.quote(entry.text) }
+                MenuItem(R.string.select_text, onClose = close) { scope.launch { actions.showAll(entry) } }
+                MenuItem(R.string.revert_here, isDangerous = true, enabled = revert == ForkState.Enabled, note = R.string.revert_not_now.takeIf { revert != ForkState.Enabled }, onClose = close) { actions.revert(entry) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(text: String, modifier: Modifier = Modifier, menu: @Composable () -> Unit = {}) {
     BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+        menu()
         Text(
             text,
-            Modifier.widthIn(max = maxWidth * 0.88f).background(palette.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.widthIn(max = maxWidth * 0.88f).clip(RoundedCornerShape(16.dp)).then(modifier).background(palette.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
             style = MessageStyle,
         )
     }

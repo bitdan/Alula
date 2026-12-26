@@ -319,7 +319,11 @@ impl RemoveJob {
 }
 
 /// 做 `job`，没成而目录 `root` 还在时隔一会儿再试；用户在系统的询问里取消了的不再问。
-fn retried<T>(root: &Path, job: impl Fn() -> io::Result<T>) -> io::Result<T> {
+///
+/// # Errors
+///
+/// 一直没成时返回最后一次的原因。
+pub fn retried<T>(root: &Path, job: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut done = job();
     for pause in TRASH_RETRIES {
         let Err(error) = &done else {

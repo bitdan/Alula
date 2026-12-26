@@ -150,7 +150,7 @@ private fun ManageGroup(session: Session, access: Access, enabled: Boolean, onCh
     val actions = actionsFor(session, access, isInView = true) - setOf(SessionAction.Mute, SessionAction.Unmute, SessionAction.MarkSeen)
     if (actions.isEmpty()) return
     Column {
-        Group { GroupRows(actions) { GroupRow(stringResource(nameOf(it)), enabled = enabled, isDangerous = it == SessionAction.Delete) { onChoose(it) } } }
+        Group { GroupRows(actions) { GroupRow(stringResource(nameOf(it)), enabled = enabled, isDangerous = it.isDangerous) { onChoose(it) } } }
         val isBusy = session.state == SessionState.Running || session.state == SessionState.Asking || session.state == SessionState.Preparing
         if (isBusy && SessionAction.Delete !in actions) Hint(stringResource(R.string.stop_first), Modifier.padding(top = 6.dp))
     }

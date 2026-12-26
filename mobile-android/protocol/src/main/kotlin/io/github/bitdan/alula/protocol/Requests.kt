@@ -88,6 +88,38 @@ public sealed interface RemoteOperation {
 
     public data class PullList(val session: String) : RemoteOperation
 
+    /** Whether a pull request can be opened, and what it would be. Changes nothing. */
+    public data class PullReady(val session: String) : RemoteOperation
+
+    /** Has an agent write the title and the description. */
+    public data class PullWrite(val session: String, val mark: String) : RemoteOperation
+
+    /** Pushes the branch and opens the pull request, if it is still what [mark] names. */
+    public data class PullCreate(
+        val session: String,
+        val mark: String,
+        val title: String,
+        val body: String,
+        val base: String,
+        val draft: Boolean,
+    ) : RemoteOperation
+
+    public data class PullChecks(val session: String, val url: String) : RemoteOperation
+
+    /** Prepares what would be sent to the agent. */
+    public data class PullHand(val session: String, val mark: String, val what: HandOverKind) : RemoteOperation
+
+    /** Sends what was prepared, as it was shown. */
+    public data class PullSend(val session: String, val hand: String) : RemoteOperation
+
+    /** Takes back the question [entry] and all that came after it. Files stay as they are. */
+    public data class SessionRevert(val session: String, val gen: String, val entry: String) : RemoteOperation
+
+    /** What would be lost with the worktree. Changes nothing. */
+    public data class TreeCheck(val session: String) : RemoteOperation
+
+    public data class TreeRemove(val session: String, val mark: String, val deletesBranch: Boolean) : RemoteOperation
+
     /** What is null is as usual on the computer. */
     public data class SessionStart(
         val project: String,
@@ -172,6 +204,23 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.TaskOutputGet -> "task.output" to record("session" to text(session), "task" to text(task), "mark" to text(mark))
         is RemoteOperation.TaskStop -> "task.stop" to record("session" to text(session), "task" to text(task))
         is RemoteOperation.PullList -> "pull.list" to record("session" to text(session))
+        is RemoteOperation.PullReady -> "pull.ready" to record("session" to text(session))
+        is RemoteOperation.PullWrite -> "pull.write" to record("session" to text(session), "mark" to text(mark))
+        is RemoteOperation.PullCreate -> "pull.create" to record(
+            "session" to text(session),
+            "mark" to text(mark),
+            "title" to text(title),
+            "body" to text(body),
+            "base" to text(base),
+            "draft" to JsonPrimitive(draft),
+        )
+        is RemoteOperation.PullChecks -> "pull.checks" to record("session" to text(session), "url" to text(url))
+        is RemoteOperation.PullHand -> "pull.hand" to record("session" to text(session), "mark" to text(mark), "what" to text(what.wire))
+        is RemoteOperation.PullSend -> "pull.send" to record("session" to text(session), "hand" to text(hand))
+        is RemoteOperation.SessionRevert -> "session.revert" to record("session" to text(session), "gen" to text(gen), "entry" to text(entry))
+        is RemoteOperation.TreeCheck -> "tree.check" to record("session" to text(session))
+        is RemoteOperation.TreeRemove ->
+            "tree.remove" to record("session" to text(session), "mark" to text(mark), "delete_branch" to JsonPrimitive(deletesBranch))
         is RemoteOperation.SessionStart -> "session.start" to record(
             "project" to text(project),
             "agent" to text(agent),

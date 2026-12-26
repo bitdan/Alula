@@ -194,6 +194,16 @@ impl Shell for Winc {
                     app.show_terminal_by_id(tab);
                 }
             }
+            TaskAction::RemoveTree {
+                window,
+                dir,
+                branch,
+                snapshot,
+            } => {
+                if let Some(app) = self.by_key(window.into()) {
+                    app.remove_ended_tree(&dir, branch, snapshot);
+                }
+            }
             action => return Some(action),
         }
         None

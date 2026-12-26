@@ -121,7 +121,7 @@ pub struct Session {
     /// 这个会话能回退，见 `rewind`。
     pub can_revert: bool,
     /// 手机要的回退。
-    pub(crate) phone_revert: Option<super::rewind::PhoneRevert>,
+    pub phone_revert: Option<super::rewind::PhoneRevert>,
     /// 历史读回来以后接着说的一句。
     pub after_history: Option<String>,
     /// Agent 说的现在的思考强度。

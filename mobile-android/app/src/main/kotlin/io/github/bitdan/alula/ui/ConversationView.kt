@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
+import io.github.bitdan.alula.protocol.Ability
 import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.ForkScope
 import io.github.bitdan.alula.protocol.Session
@@ -58,6 +60,7 @@ import io.github.bitdan.alula.sync.ViewState
 import io.github.bitdan.alula.sync.answersOf
 import io.github.bitdan.alula.sync.buildRows
 import io.github.bitdan.alula.sync.forkable
+import io.github.bitdan.alula.sync.questionsFrom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -166,6 +169,7 @@ private fun Items(
     val forkable = remember(entries, session?.fork) { forkable(entries, session?.fork ?: ForkScope.None) }
     val isBusy = session?.state == SessionState.Running || session?.state == SessionState.Asking || session?.state == SessionState.Preparing
     val fork = if (isOnline && !isBusy && !isForking) ForkState.Enabled else ForkState.Disabled
+    var reverting by remember { mutableStateOf<Entry?>(null) }
     val actions = remember(computer, sessionKey) {
         ItemActions(
             computer,
@@ -203,7 +207,16 @@ private fun Items(
                     }
                 }
             },
+            quote = { logic.post { computer.addQuote(sessionKey, it) } },
+            revert = { reverting = it },
         )
+    }
+    val canFinish by computer.state.watch { it.canFinish }
+    val revert = when {
+        // Whoever may only read can not quote either.
+        !canQuote || !canFinish -> ForkState.Hidden
+        isOnline && session?.abilities?.contains(Ability.Revert) == true -> ForkState.Enabled
+        else -> ForkState.Disabled
     }
     val selection = remember { SelectionState() }
     val quote = stringResource(R.string.quote)
@@ -231,7 +244,7 @@ private fun Items(
                     Box(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = space)) {
                         // Whoever may only read can not quote either.
                         val canFork = canQuote && item is ChatItem.Summary && item.entry.id in forkable
-                        ItemView(item, isOnline, actions, if (canFork) fork else ForkState.Hidden)
+                        CompositionLocalProvider(LocalRevert provides revert) { ItemView(item, isOnline, actions, if (canFork) fork else ForkState.Hidden) }
                     }
                 }
             }
@@ -246,6 +259,7 @@ private fun Items(
         }
     }
     whole?.let { WholeText(it) { whole = null } }
+    reverting?.let { entry -> RevertDialog(computer, sessionKey, entry, questionsFrom(entries, entry.id), revert == ForkState.Enabled) { reverting = null } }
 }
 
 /**

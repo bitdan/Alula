@@ -62,6 +62,7 @@ public fun decodeHello(data: JsonElement?): Hello {
         canSeeArchive = hello["archive"].flag(),
         canSeeFiles = hello["files"].flag(),
         canSeeProgress = hello["progress"].flag(),
+        canFinish = hello["finish"].flag(),
     )
 }
 
@@ -203,7 +204,7 @@ public fun decodeTaskOutput(data: JsonElement?, known: TaskOutput? = null): Task
 public fun decodePulls(data: JsonElement?): PullRequests =
     PullRequests(data.fields()["pulls"].list().map(::decodePull), data.fields()["more"].flag())
 
-private fun decodePull(value: JsonElement): PullRequest {
+internal fun decodePull(value: JsonElement?): PullRequest {
     val pull = value.fields()
     return PullRequest(
         number = pull["number"].count(),
@@ -336,6 +337,7 @@ public fun decodeEntry(value: JsonElement?): Entry {
         took = entry["took"].numberOrNull(),
         tokens = entry["tokens"].fieldsOrNull()?.let { Tokens(it["input"].count(), it["output"].count()) },
         ended = entry["ended"].numberOrNull(),
+        canRevert = entry["revert"].flag(),
     )
 }
 

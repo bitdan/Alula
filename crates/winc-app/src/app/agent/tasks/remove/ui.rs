@@ -1,16 +1,20 @@
 //! 移除并行任务的工作树：分支查好以后的确认框，和接进窗口「移除工作树」流程的两处。
 
-use crate::app::agent::tasks::TaskRow;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::time::Instant;
 
 use winc_editor::format::Cancel;
 use winc_editor::git::{SnapshotBranch, WorktreeCheck};
 use winc_i18n::t;
 
+use super::{Removing, removable, retried};
 use crate::app::agent::AgentEvent;
+use crate::app::agent::chat::Session;
+use crate::app::agent::tasks::{TaskAction, TaskRow};
 use crate::app::lifecycle::alert::AlertButton;
-use crate::app::{App, UserEvent};
+use crate::app::{App, NoticeKind, UserEvent};
 
 /// 移除进行到哪一步。
 #[derive(Debug, Default)]
@@ -18,6 +22,8 @@ pub(crate) struct Removal {
     /// 刚请求移除的工作树和任务记录的分支，等移除前的检查。
     asked: Option<(PathBuf, String)>,
     checking: Option<Checking>,
+    /// 要移除的工作树和它的任务：用户确认以后结束里面的 Agent。
+    task: Option<(PathBuf, TaskRow)>,
     /// 用户确认要删的分支，交给紧接着的移除操作。
     delete: Option<SnapshotBranch>,
 }
@@ -37,6 +43,8 @@ impl Removal {
     pub(in crate::app::agent::tasks) fn expect(&mut self, row: &TaskRow) {
         let root = row.worker.as_ref().and_then(|w| w.tree_root());
         self.asked = root.map(Path::to_owned).zip(row.branch.clone());
+        let root = root.unwrap_or(&row.dir).to_owned();
+        self.task = Some((root, row.clone()));
     }
 }
 
@@ -159,6 +167,98 @@ impl App {
         self.remove_worktree_now(path, None);
         // 没有开始移除（例如移到废纸篓失败）时不留给下一次。
         self.agent.tasks.removal.delete = None;
+    }
+
+    /// 用户确认了、马上要移走工作树 `path`：是任务的就先结束里面的 Agent。返回能不能接着移除。
+    ///
+    /// 有会话正在别的窗口里看着时，要等外壳结束它，随后由 [`TaskAction::RemoveTree`] 再来一次。
+    pub(in crate::app) fn end_agents_in_tree(
+        &mut self,
+        path: &Path,
+        branch: Option<&String>,
+    ) -> bool {
+        let task = self.agent.tasks.removal.task.take();
+        let Some((root, row)) = task.filter(|(root, _)| winc_editor::same_folder(root, path))
+        else {
+            return true;
+        };
+        // 确认框弹着的时候可能又开始回答了。
+        let row = self.agent_task_by_id(row.id).unwrap_or(row);
+        let found = removable(
+            &row,
+            &root,
+            &self.git.worktrees,
+            self.git.current_worktree(),
+            &self.link.shared.agents.borrow().overview().sessions,
+        );
+        let Ok((_, related)) = found else {
+            self.notify(NoticeKind::Warning, t!("agent-task-stop-first").to_owned());
+            return false;
+        };
+        let mut elsewhere = false;
+        for row in related {
+            let mut hub = self.link.shared.agents.borrow_mut();
+            hub.removing.push(Removing {
+                id: row.id,
+                dir: root.clone(),
+                since: Instant::now(),
+            });
+            if self.agent.chat.id == row.id {
+                drop(hub);
+                self.stop_agent_session();
+            } else if hub.parked().any(|s| s.id == row.id) {
+                hub.with_parked(row.id, Session::release);
+            } else if row.window.is_some() {
+                hub.push_action(TaskAction::Release { id: row.id });
+                elsewhere = true;
+            }
+        }
+        let Some(window) = self.agent_window().filter(|_| elsewhere) else {
+            return true;
+        };
+        let action = TaskAction::RemoveTree {
+            window,
+            dir: path.to_owned(),
+            branch: branch.cloned(),
+            snapshot: self.agent.tasks.removal.delete.take(),
+        };
+        self.link.shared.agents.borrow_mut().push_action(action);
+        false
+    }
+
+    /// 别的窗口里的会话也结束了：接着移除，见 [`Self::end_agents_in_tree`]。
+    pub(crate) fn remove_ended_tree(
+        &mut self,
+        path: &Path,
+        branch: Option<String>,
+        snapshot: Option<SnapshotBranch>,
+    ) {
+        self.agent.tasks.removal.delete = snapshot;
+        self.remove_worktree_now(path, branch);
+        self.agent.tasks.removal.delete = None;
+        self.keep_agents_of(path);
+    }
+
+    /// 把工作树 `path` 移到废纸篓。刚结束的 Agent 可能还占着目录，没成就隔一会儿再试；到底没成时那些会话接着能用。
+    pub(in crate::app) fn trash_worktree(&mut self, path: &Path) -> io::Result<()> {
+        let ended = (self.link.shared.agents.borrow().removing.iter())
+            .any(|r| winc_editor::same_folder(&r.dir, path));
+        if !ended {
+            return (self.trash)(path);
+        }
+        let done = retried(path, || (self.trash)(path));
+        if done.is_err() {
+            self.keep_agents_of(path);
+        }
+        done
+    }
+
+    /// 工作树 `path` 还在：里面的会话不用去掉。
+    fn keep_agents_of(&mut self, path: &Path) {
+        if winc_backend::fs::is_dir(path) {
+            let mut hub = self.link.shared.agents.borrow_mut();
+            (hub.removing).retain(|r| !winc_editor::same_folder(&r.dir, path));
+        }
     }
 
     /// 移除工作树后要一起删的快照分支。

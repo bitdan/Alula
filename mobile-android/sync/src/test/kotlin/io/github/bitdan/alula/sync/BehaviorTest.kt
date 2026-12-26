@@ -14,7 +14,7 @@ class BehaviorTest(@Suppress("unused") private val name: String, private val scr
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun scripts(): List<Array<Any>> = listOf("connection", "messages", "sessions", "actions", "images", "notices")
+        fun scripts(): List<Array<Any>> = listOf("connection", "messages", "sessions", "actions", "finish", "images", "notices")
             .flatMap { readBehavior(it).list() }
             .map(::Script)
             .map { arrayOf(it.name, it) }

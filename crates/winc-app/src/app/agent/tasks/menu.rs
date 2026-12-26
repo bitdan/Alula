@@ -7,9 +7,9 @@
 //!
 //! 删除会话见 `delete`，工作树和分支留着。
 //!
-//! 移除工作树任务：会话在回答或等你处理时先要停下。然后结束 Agent 的进程（它的工作
-//! 目录在工作树里，Windows 上占着目录就移不走），走位置选择器「移除工作树」的同一套流程：工作树在
-//! 别的窗口开着时先请用户关掉，检查没提交的改动和没合并的提交，确认后目录移到废纸篓。工作树没了
+//! 移除工作树任务：会话在回答或等你处理时先要停下。走位置选择器「移除工作树」的同一套流程：工作树在
+//! 别的窗口开着时先请用户关掉，检查没提交的改动和没合并的提交。用户确认以后才结束 Agent 的进程（它的工作
+//! 目录在工作树里，Windows 上占着目录就移不走），再把目录移到废纸篓，见 `remove`。工作树没了
 //! 以后，会话从总览里去掉、记录删掉，不能再续（`Winc::settle_agents` 每次看一眼目录还在不在）。
 
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use winc_i18n::t;
 
-use super::remove::{NoRemove, Removing, discard, removable};
+use super::remove::{NoRemove, discard, removable};
 use super::{Line, TaskAction, TaskHit, TaskRow, TaskState};
 use crate::app::agent::chat::{
     lead::integration_menu,
@@ -374,8 +374,8 @@ impl App {
             self.git.current_worktree(),
             &self.link.shared.agents.borrow().overview().sessions,
         );
-        let (i, related) = match found {
-            Ok(found) => found,
+        let i = match found {
+            Ok((i, _)) => i,
             Err(reason) => {
                 let text = match reason {
                     NoRemove::Elsewhere => {
@@ -390,25 +390,7 @@ impl App {
                 return false;
             }
         };
-        // 先结束 Agent 的进程：它的工作目录在工作树里。
-        for row in related {
-            if self.agent.chat.id == row.id {
-                self.stop_agent_session();
-            } else {
-                let action = TaskAction::Release { id: row.id };
-                self.link.shared.agents.borrow_mut().push_action(action);
-            }
-            self.link
-                .shared
-                .agents
-                .borrow_mut()
-                .removing
-                .push(Removing {
-                    id: row.id,
-                    dir: root.to_owned(),
-                    since: Instant::now(),
-                });
-        }
+        // 还没问用户：Agent 和它的后台任务照样跑，确认以后才结束，见 `end_agents_in_tree`。
         self.agent.tasks.removal.expect(row);
         self.remove_worktree(i);
         true
@@ -439,6 +421,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::remove::Removing;
     use super::*;
     use crate::app::agent::hub::tests::opened;
     use crate::app::agent::tasks::TaskInfo;

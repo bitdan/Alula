@@ -276,6 +276,9 @@ public enum class Ability(override val wire: String) : Wire {
     Archive("archive"),
     Delete("delete"),
     DeleteForever("delete_forever"),
+    OpenPull("open_pull"),
+    Revert("revert"),
+    RemoveTree("remove_tree"),
 }
 
 /** Has no session id: [record] names it. */
@@ -334,6 +337,8 @@ public data class Entry(
     val tokens: Tokens?,
     /** The last answer of a turn: when it was given in Unix milliseconds, 0 when not known. */
     val ended: Long? = null,
+    /** The conversation can go back to before this question. */
+    val canRevert: Boolean = false,
 )
 
 public data class EntryAppend(
@@ -383,6 +388,8 @@ public data class Hello(
     val canSeeFiles: Boolean = false,
     /** False from a computer too old to show progress and pull requests. */
     val canSeeProgress: Boolean = false,
+    /** False from a computer too old to open pull requests, go back and remove worktrees. */
+    val canFinish: Boolean = false,
 )
 
 public enum class ErrorCode(override val wire: String) : Wire {

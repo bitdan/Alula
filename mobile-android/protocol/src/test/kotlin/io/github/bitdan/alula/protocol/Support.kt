@@ -11,7 +11,7 @@ class Example(val name: String, val from: String, val message: JsonObject)
 
 /** The files in crates/alula-remote/protocol/examples, which the computer is tested against too. */
 object Examples {
-    val messages: List<Example> = listOf("connect", "conversation", "actions", "cards").flatMap { file ->
+    val messages: List<Example> = listOf("connect", "conversation", "actions", "cards", "finish").flatMap { file ->
         read(file).list().map { Example(it.fields()["name"].text(), it.fields()["from"].text(), it.fields()["message"] as JsonObject) }
     }
 

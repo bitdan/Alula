@@ -42,7 +42,7 @@ impl From<Before> for Start {
 
 /// 手机要的回退到哪一步了。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PhoneRevert {
+pub enum PhoneRevert {
     /// 请 Agent 退到这一轮之前了。
     Asked(String),
     /// 有了结果：退掉的提问；没退成时为 `None`。

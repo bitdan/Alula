@@ -101,7 +101,15 @@ fun ChatPane(
     }
     val live = local?.takeUnless { it.isGone }
     files?.let { FilesView(computer, sessionKey, it) { files = null } }
-    progressPage?.let { ProgressView(computer, sessionKey, it) { progressPage = null } }
+    progressPage?.let { page ->
+        val openPull = live?.let {
+            {
+                progressPage = null
+                onAction(it, SessionAction.OpenPull)
+            }
+        }
+        ProgressView(computer, sessionKey, page, openPull) { progressPage = null }
+    }
     if (isChoosing && live != null) {
         val session = live.session
         val newChat = { agent: String -> onNewChat(NewChatStart(session.project, session.folder, agent)) }

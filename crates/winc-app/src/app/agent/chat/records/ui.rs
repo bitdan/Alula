@@ -338,15 +338,13 @@ impl App {
                     self.confirm_markerless(AgentIntegrateTarget::Saved(target.clone()), consent);
                     return;
                 }
-                let mut hub = self.link.shared.agents.borrow_mut();
                 if action == TaskCommand::Remove {
-                    drop(hub);
-                    if row.worker.as_ref().is_some_and(|w| w.tree_root().is_some())
-                        && self.remove_agent_task(&row)
-                    {
-                        self.link.shared.agents.borrow_mut().hold(s);
+                    // 只有记录，没有进程：工作树没了以后记录跟着去掉，取消时什么都不变。
+                    if row.worker.as_ref().is_some_and(|w| w.tree_root().is_some()) {
+                        self.remove_agent_task(&row);
                     }
                 } else {
+                    let mut hub = self.link.shared.agents.borrow_mut();
                     hub.hold(s);
                     hub.integrations.push(Integration {
                         id: row.id,

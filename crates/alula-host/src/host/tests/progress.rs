@@ -123,6 +123,17 @@ fn a_phone_sees_how_far_a_session_is_and_stops_one_task() {
     });
 }
 
+/// 先在 `dir` 里找程序的环境。
+pub(super) fn with_path(dir: PathBuf) -> winc_editor::shell::Shell {
+    let mut vars: Vec<_> = (std::env::vars_os())
+        .filter(|(name, _)| !name.eq_ignore_ascii_case("PATH"))
+        .collect();
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::iter::once(dir).chain(std::env::split_paths(&old));
+    vars.push(("PATH".into(), std::env::join_paths(path).unwrap()));
+    winc_editor::shell::Shell::with_vars(vars)
+}
+
 /// 假的 `gh`：问一次记一行，答复都是合并了。
 fn gh(service: &mut Service) -> PathBuf {
     let dir = service.dir.path().join("bin");
@@ -142,13 +153,7 @@ fn gh(service: &mut Service) -> PathBuf {
         ),
     };
     winc_backend::testing::write_script(&dir.join(name), &script);
-    let mut vars: Vec<_> = (std::env::vars_os())
-        .filter(|(name, _)| !name.eq_ignore_ascii_case("PATH"))
-        .collect();
-    let old = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::iter::once(dir).chain(std::env::split_paths(&old));
-    vars.push(("PATH".into(), std::env::join_paths(path).unwrap()));
-    service.shell.settings.tools.shell = winc_editor::shell::Shell::with_vars(vars);
+    service.shell.settings.tools.shell = with_path(dir);
     asked
 }
 

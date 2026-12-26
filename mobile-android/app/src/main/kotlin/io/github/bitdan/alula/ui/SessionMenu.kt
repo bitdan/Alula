@@ -3,6 +3,7 @@ package io.github.bitdan.alula.ui
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -16,8 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.platform.LogicThread
 import io.github.bitdan.alula.protocol.Ability
@@ -62,6 +65,9 @@ class SessionActions(
     private var renaming by mutableStateOf<LocalSession?>(null)
     private var archiving by mutableStateOf<LocalSession?>(null)
     private var doomed by mutableStateOf<Doomed?>(null)
+    private var openingPull by mutableStateOf<LocalSession?>(null)
+    private var openedPull by mutableStateOf<Pair<String, String>?>(null)
+    private var removingTree by mutableStateOf<LocalSession?>(null)
 
     /** Goes up when the archive may have changed. */
     var archiveChanges by mutableIntStateOf(0)
@@ -75,6 +81,8 @@ class SessionActions(
             SessionAction.Mute, SessionAction.Unmute -> run { computer.setMuted(key, action == SessionAction.Mute, it) }
             SessionAction.Rename -> renaming = local
             SessionAction.Fork -> open { computer.forkWhole(key, it) }
+            SessionAction.OpenPull -> openingPull = local
+            SessionAction.RemoveTree -> removingTree = local
             SessionAction.Archive -> if (local.session.background) archiving = local else archive(local, isWarned = false)
             SessionAction.Delete -> askToDelete(local)
         }
@@ -146,6 +154,16 @@ class SessionActions(
 
     @Composable
     internal fun Dialogs() {
+        openingPull?.let { local ->
+            OpenPullView(computer, local.key, onClose = { openingPull = null }) { url ->
+                openingPull = null
+                openedPull = local.key to url
+            }
+        }
+        openedPull?.let { (key, url) -> ProgressView(computer, key, ProgressPage.Pull(url)) { openedPull = null } }
+        removingTree?.let { local ->
+            RemoveTreeSheet(computer, local, hasUnsent(local.key), onClose = { removingTree = null }) { onLeave(local.key) }
+        }
         renaming?.let { local ->
             RenameDialog(local.session.title, onClose = { renaming = null }) { name -> run { computer.renameSession(local.key, name, it) } }
         }
@@ -181,25 +199,47 @@ fun nameOf(action: SessionAction): Int = when (action) {
     SessionAction.MarkSeen -> R.string.mark_seen
     SessionAction.Rename -> R.string.rename
     SessionAction.Fork -> R.string.fork_whole
+    SessionAction.OpenPull -> R.string.open_pull
+    SessionAction.RemoveTree -> R.string.remove_tree
     SessionAction.Mute -> R.string.mute
     SessionAction.Unmute -> R.string.unmute
     SessionAction.Archive -> R.string.archive
     SessionAction.Delete -> R.string.delete_session
 }
 
+val SessionAction.isDangerous: Boolean get() = this == SessionAction.Delete || this == SessionAction.RemoveTree
+
 @Composable
 fun SessionMenu(isOpen: Boolean, actions: List<SessionAction>, onClose: () -> Unit, onChoose: (SessionAction) -> Unit) {
     DropdownMenu(isOpen, onClose, containerColor = palette.surface) {
-        for (action in actions) MenuItem(nameOf(action), isDangerous = action == SessionAction.Delete, onClose) { onChoose(action) }
+        for (action in actions) MenuItem(nameOf(action), isDangerous = action.isDangerous, onClose) { onChoose(action) }
     }
 }
 
 @Composable
-fun MenuItem(@StringRes label: Int, isDangerous: Boolean = false, onClose: () -> Unit, onClick: () -> Unit) {
-    DropdownMenuItem({ Text(stringResource(label), color = if (isDangerous) palette.danger else palette.text) }, {
-        onClose()
-        onClick()
-    })
+fun MenuItem(
+    @StringRes label: Int,
+    isDangerous: Boolean = false,
+    enabled: Boolean = true,
+    /** Why it cannot be chosen. */
+    @StringRes note: Int? = null,
+    onClose: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val color = if (!enabled) palette.muted else if (isDangerous) palette.danger else palette.text
+    DropdownMenuItem(
+        {
+            Column {
+                Text(stringResource(label), color = color)
+                if (note != null) Text(stringResource(note), Modifier.widthIn(max = 220.dp), color = palette.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        },
+        {
+            onClose()
+            onClick()
+        },
+        enabled = enabled,
+    )
 }
 
 @Composable

@@ -64,9 +64,9 @@
     {"app": "revert", "session": "claude:1", "entry": "e0", "result": "back"},
     {"request": "session.revert", "args": {"session": "s1", "gen": "g1", "entry": "e0"}, "id": "$r"},
     {"event": "entries", "data": {"session": "s1", "gen": "g2", "rev": 2, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 2, "kind": "note", "text": "已回退到这里"}], "append": []}},
-    {"expect": {"drafts": {"claude:1": "写到一半"}}},
+    {"expect": {"drafts": {"claude:1": {"text": "写到一半"}}}},
     {"answer": "$r", "data": {"question": "问题"}},
-    {"expect": {"results": {"back": "done"}, "drafts": {"claude:1": "问题\n\n写到一半"}, "entries": {"claude:1": ["已回退到这里"]}}}
+    {"expect": {"results": {"back": "done"}, "drafts": {"claude:1": {"text": "问题\n\n写到一半"}}, "entries": {"claude:1": ["已回退到这里"]}}}
   ]},
   {"name": "没退成，输入框和对话都不变", "after": "open", "steps": [
     {"app": "draft", "session": "claude:1", "text": "写到一半"},
@@ -74,7 +74,7 @@
     {"request": "session.revert", "error": {"code": "failed", "message": ""}},
     {"app": "revert", "session": "claude:1", "entry": "e0", "result": "busy"},
     {"request": "session.revert", "error": {"code": "not_possible", "message": ""}},
-    {"expect": {"results": {"back": "failed", "busy": "not_possible"}, "drafts": {"claude:1": "写到一半"}, "entries": {"claude:1": ["问题"]}}}
+    {"expect": {"results": {"back": "failed", "busy": "not_possible"}, "drafts": {"claude:1": {"text": "写到一半"}}, "entries": {"claude:1": ["问题"]}}}
   ]},
   {"name": "移除工作树，会话不再列出，没发出的一起丢掉", "after": "open", "steps": [
     {"app": "draft", "session": "claude:1", "text": "写到一半"},
