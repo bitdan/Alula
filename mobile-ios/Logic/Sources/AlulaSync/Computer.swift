@@ -1095,6 +1095,10 @@ extension Computer: LinkEvents {
             } else if view(key).state == .current {
                 requestOpen(key)
             }
+        case .progress(let session, let progress):
+            guard let key = state.sessions.first(where: { $0.session.id == session && !$0.isGone })?.key, openSessions.contains(key)
+            else { return }
+            changeView(key) { $0.progress = progress }
         case .addressesChanged(let addresses):
             let reachedAt = state.address ?? ""
             onAddresses { afterListing($0, reachedAt: reachedAt, listed: addresses) }
