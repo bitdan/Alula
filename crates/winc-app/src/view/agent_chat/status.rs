@@ -23,7 +23,7 @@ pub(super) fn draw_strip(
     (area, bottom): (Rect, f32),
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> f32 {
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     let items = chat.strip_items();
     let turn = chat.turn_files() > 0;
     if items.is_empty() && !turn {
@@ -139,7 +139,7 @@ pub(super) fn draw_list(
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> f32 {
     let p = &*app.palette;
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     // 每行：状态记号的颜色和种类、文字、文字是否淡。
     let rows: Vec<(Mark, String, bool)> = match item {
         Strip::Plan => (chat.plan.iter())

@@ -15,7 +15,11 @@ use crate::app::{App, NoticeKind, UserEvent};
 impl App {
     fn delete_place(&self, target: &DeleteTarget) -> Option<DeletePlace> {
         let records = &self.agent.tasks.records.list;
-        (self.link.shared.agents.borrow()).delete_place(target, Some(&self.agent.chat), records)
+        (self.link.shared.agents.borrow()).delete_place(
+            target,
+            Some(&self.agent.chat.get()),
+            records,
+        )
     }
 
     pub(in crate::app::agent) fn can_delete_session(&self, target: &DeleteTarget) -> bool {
@@ -24,7 +28,7 @@ impl App {
 
     /// 归档或删除 `target` 会结束正在跑的后台任务。
     pub(in crate::app::agent::tasks) fn ends_background(&self, target: &DeleteTarget) -> bool {
-        (self.link.shared.agents.borrow()).background_in(target, Some(&self.agent.chat))
+        (self.link.shared.agents.borrow()).background_in(target, Some(&self.agent.chat.get()))
     }
 
     /// 问用户要不要删除标题为 `title` 的会话；`tree` 表示它在单独的工作树里。
@@ -100,7 +104,7 @@ impl App {
 
     /// 正在看的会话不要了：换成新的一段，返回原来的。
     pub(crate) fn leave_removed_session(&mut self) -> Session {
-        let mut next = self.agent.chat.fresh();
+        let mut next = self.agent.chat.get().fresh();
         next.restore = Restore::Nothing;
         next.dir = self.agent_cwd();
         let mut old = self.swap_agent_session(next);

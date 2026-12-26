@@ -216,7 +216,7 @@ impl App {
 
     /// 绘制之后：画出来的引用里还没查过的文件，交给后台查。
     pub(crate) fn check_agent_refs(&mut self) {
-        let dir = self.agent.chat.dir.clone();
+        let dir = self.agent.chat.get().dir.clone();
         let view = &mut self.agent.view;
         if view.refs.dir != dir {
             view.refs = Refs {
@@ -257,7 +257,7 @@ impl App {
             self.agent.view.refs.known.extend(found);
             return;
         };
-        let wake = waker.session(self.agent.chat.id);
+        let wake = waker.session(self.agent.chat.get().id);
         let (sender, receiver) = mpsc::channel();
         self.agent.view.refs.checking = Some(receiver);
         std::thread::spawn(move || {

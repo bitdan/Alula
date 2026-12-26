@@ -120,7 +120,7 @@ impl Fold {
 impl App {
     /// 点了折起来的那一行：点开或收起。
     pub(super) fn toggle_agent_fold(&mut self, index: usize) {
-        let chat = &mut self.agent.chat;
+        let mut chat = self.agent.chat.get_mut();
         chat.next_revision += 1;
         if let Some(entry) = chat.entries.get_mut(index) {
             entry.unfolded = !entry.unfolded;
@@ -128,6 +128,7 @@ impl App {
             self.agent.view.follow = false;
             self.agent.view.release_find();
         }
+        drop(chat);
         self.request_redraw();
     }
 }
@@ -209,10 +210,10 @@ mod tests {
     fn a_turn_folds_its_tools_and_shows_tokens_under_the_answer() {
         use alula_agent::chat::{Event, ToolAction, ToolOutcome, TurnUsage};
         let mut app = crate::app::snapshot::blank_app(false);
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
-        app.agent.chat.push(EntryKind::User, "跑一下测试");
-        app.agent.chat.flow.begin_turn();
+        app.agent.chat.get_mut().push(EntryKind::User, "跑一下测试");
+        app.agent.chat.get_mut().flow.begin_turn();
         let command = |command: &str, exit: i64| Event::ToolActivity {
             id: command.into(),
             action: ToolAction::Command(command.into()),
@@ -245,7 +246,7 @@ mod tests {
             app.agent_chat_event(event);
         }
         crate::app::snapshot::shoot_if_asked(&mut app, "agent-fold-tokens");
-        let chat = &app.agent.chat;
+        let chat = app.agent.chat.get();
         let folds = folds(&chat.entries);
         assert_eq!(folds.len(), 1);
         let fold = &folds[0];
@@ -266,6 +267,7 @@ mod tests {
                 .iter()
                 .any(|(_, h)| matches!(h, super::super::ChatHit::Toggle(_)))
         );
+        drop(chat);
 
         app.toggle_agent_fold(fold.start);
         crate::app::snapshot::shoot_if_asked(&mut app, "agent-fold-open");

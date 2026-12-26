@@ -11,6 +11,7 @@ use winc_config::Json;
 use winit::event::WindowEvent;
 
 mod manage;
+mod order;
 
 use super::panel::{PhoneHit, PhoneLight};
 use super::*;
@@ -84,7 +85,7 @@ impl Desk {
         let program = claude(dir.path(), script);
         let app = winc.app(first);
         app.sync_agent_folder();
-        let chat = &mut app.agent.chat;
+        let mut chat = app.agent.chat.get_mut();
         chat.push_for_test(EntryKind::User, "以前问的");
         chat.agent_mode = Some("default".to_owned());
         let settings = Settings::default();
@@ -98,6 +99,7 @@ impl Desk {
         );
         chat.chat = Some(started.unwrap());
         let id = chat.id;
+        drop(chat);
         let view = &mut app.agent.view;
         view.input.set_text("写到一半");
         view.attachments.push(Attachment::File("a.txt".into()));
@@ -123,7 +125,7 @@ impl Desk {
     fn look<R>(&mut self, f: impl FnOnce(&mut Session) -> R) -> R {
         let id = self.id;
         if self.winc.keys().contains(&self.first) {
-            return f(&mut self.winc.app(self.first).agent.chat);
+            return f(&mut self.winc.app(self.first).agent.chat.get_mut());
         }
         self.hub(|hub| f(hub.parked_mut().find(|s| s.id == id).unwrap()))
     }
@@ -855,7 +857,7 @@ fn full_auto_is_taken_back_after_a_restart() {
         if reopened {
             winc.app(key).resume_agent_record(&stale);
             winc.settle_for_test();
-            assert_eq!(winc.app(key).agent.chat.mode().as_deref(), Some(FULL));
+            assert_eq!(winc.app(key).agent.chat.get().mode().as_deref(), Some(FULL));
         }
         revoke(&mut winc, key, 0);
         assert_eq!(devices(&mut winc, key), 0);
@@ -864,7 +866,7 @@ fn full_auto_is_taken_back_after_a_restart() {
             // 列表里画着的还是旧的那条，点开也不会又是全自动。
             winc.app(key).resume_agent_record(&stale);
         }
-        let chat = &winc.app(key).agent.chat;
+        let chat = winc.app(key).agent.chat.get();
         assert_eq!(chat.mode().as_deref(), Some("default"));
     }
 }

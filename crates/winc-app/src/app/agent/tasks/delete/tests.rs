@@ -22,18 +22,25 @@ fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {
     let app = winc.app(key);
     app.sync_agent_folder();
     app.load_agent_saved();
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.backend = backend;
     chat.session = Some("one".into());
     chat.push_for_test(EntryKind::User, "修复登录超时");
-    saved::remember(chat, None);
+    saved::remember(&chat, None);
+    drop(chat);
     app.refresh_agent_records();
     (dir, winc, key)
 }
 
 /// 从「⋯」菜单里点删除。
 fn pick(app: &mut App) {
-    assert!(app.agent.chat.more_actions().contains(&MoreAction::Delete));
+    assert!(
+        app.agent
+            .chat
+            .get()
+            .more_actions()
+            .contains(&MoreAction::Delete)
+    );
     app.run_more(MoreAction::Delete);
 }
 
@@ -51,7 +58,7 @@ fn agents_without_deletion_only_leave_the_list_and_say_so() {
     for backend in [Backend::Claude, Backend::Antigravity] {
         let (dir, mut winc, key) = setup(backend);
         let app = winc.app(key);
-        app.agent.chat.task = Some(TaskInfo {
+        app.agent.chat.get_mut().task = Some(TaskInfo {
             repo: dir.path().into(),
             base: "main".into(),
             branch: "agent/login".into(),
@@ -71,12 +78,14 @@ fn agents_without_deletion_only_leave_the_list_and_say_so() {
         shoot_if_asked(app, &format!("agent-delete-{}", backend.key()));
         app.press_alert_for_test(t!("common-cancel"));
         assert_eq!(ids(), ["one"]);
-        assert_eq!(app.agent.chat.session.as_deref(), Some("one"));
+        assert_eq!(app.agent.chat.get().session.as_deref(), Some("one"));
 
         pick(app);
         app.press_alert_for_test(t!("agent-session-menu-remove"));
         assert!(ids().is_empty());
-        assert!(app.agent.chat.record_id().is_none() && app.agent.chat.entries.is_empty());
+        assert!(
+            app.agent.chat.get().record_id().is_none() && app.agent.chat.get().entries.is_empty()
+        );
         assert_eq!(app.agent.view.input.text(), "还没发");
         assert!(dir.path().exists());
         assert!(app.link.shared.agents.borrow().deleting.is_empty());
@@ -94,13 +103,16 @@ fn deleting_warns_that_background_tasks_end() {
     pick(app);
     assert!(!warned(app));
     app.press_alert_for_test(t!("common-cancel"));
-    app.agent.chat.apply(Event::Background(Background::Started {
-        id: "dev".into(),
-        kind: BackgroundKind::Command,
-        title: "开发服务器".into(),
-        command: "npm run dev".into(),
-        ran: std::time::Duration::ZERO,
-    }));
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Background(Background::Started {
+            id: "dev".into(),
+            kind: BackgroundKind::Command,
+            title: "开发服务器".into(),
+            command: "npm run dev".into(),
+            ran: std::time::Duration::ZERO,
+        }));
     pick(app);
     assert!(warned(app));
     saved::use_file_for_test(None);
@@ -125,7 +137,7 @@ fn deleting_forever_takes_a_deliberate_choice() {
         assert!(app.alert_key(&Key::Named(pressed), false));
         assert!(app.overlays.alert.is_none());
         assert_eq!(ids(), ["one"]);
-        assert_eq!(app.agent.chat.session.as_deref(), Some("one"));
+        assert_eq!(app.agent.chat.get().session.as_deref(), Some("one"));
         assert!(!deleting(app));
     }
     saved::use_file_for_test(None);
@@ -183,9 +195,9 @@ fn codex_keeps_the_row_until_the_deletion_succeeds() {
     let row = line(app).unwrap();
     assert_eq!(row.detail_label(), Some(t!("agent-session-deleting")));
     app.open_saved_session(&row.record);
-    assert!(app.agent.chat.record_id().is_none());
+    assert!(app.agent.chat.get().record_id().is_none());
     assert!(app.agent_session_context_menu(&target).is_empty());
-    app.agent.chat.backend = Backend::Codex;
+    app.agent.chat.get_mut().backend = Backend::Codex;
     assert!(app.latest_agent_record().is_none());
 
     // 失败：说明原因，记录原样，还能再删。
@@ -209,23 +221,23 @@ fn a_session_in_use_cannot_be_deleted_even_after_the_question() {
     let app = winc.app(key);
     pick(app);
     // 确认框开着时又开始回答了。
-    app.agent.chat.apply(Event::TurnStarted);
+    app.agent.chat.get_mut().apply(Event::TurnStarted);
     app.press_alert_for_test(t!("agent-session-menu-remove"));
     assert_eq!(ids(), ["one"]);
-    assert_eq!(app.agent.chat.session.as_deref(), Some("one"));
+    assert_eq!(app.agent.chat.get().session.as_deref(), Some("one"));
     assert_eq!(notice(app), t!("agent-session-delete-busy"));
-    let items = app.agent.chat.more_items();
+    let items = app.agent.chat.get().more_items();
     let item = (items.iter()).find(|i| i.label == t!("agent-session-delete"));
     assert!(item.unwrap().disabled);
     pick(app);
     assert!(app.overlays.alert.is_none());
 
     // 停放后闲着的可以从会话列表里删。
-    app.agent.chat.apply(Event::TurnDone {
+    app.agent.chat.get_mut().apply(Event::TurnDone {
         status: "completed".into(),
         error: None,
     });
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     app.new_agent_session();
     winc.settle_for_test();
     let app = winc.app(key);

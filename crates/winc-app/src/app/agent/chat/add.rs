@@ -68,7 +68,7 @@ impl App {
             Some(AddItem::File) => self.pick(Pick::AgentAttach { folder: false }),
             Some(AddItem::Folder) => self.pick(Pick::AgentAttach { folder: true }),
             Some(AddItem::Mention) => self.type_into_agent_input("@", false),
-            Some(AddItem::Command) if self.agent.chat.offers_commands() => {
+            Some(AddItem::Command) if self.agent.chat.get().offers_commands() => {
                 self.type_into_agent_input("/", true)
             }
             _ => {}

@@ -25,7 +25,7 @@ impl App {
         let mut hub = self.link.shared.agents.borrow_mut();
         if hub.archive_check.is_none() {
             crate::app::agent::chat::lead::recover();
-            hub.restore_unopened_trees(&self.agent.chat);
+            hub.restore_unopened_trees(self.agent.chat.seat());
         }
         if hub.archive_check.is_some_and(|(_, old)| old == days) {
             return;
@@ -38,7 +38,7 @@ impl App {
 
     /// 只允许归档有编号、已停下且不在别的窗口显示的会话。
     pub(in crate::app::agent::tasks) fn can_archive(&self, row: &TaskRow) -> bool {
-        row.can_archive(Some(self.agent.chat.id))
+        row.can_archive(Some(self.agent.chat.get().id))
     }
 
     /// 归档 `row`；会结束正在跑的后台任务时先问用户。
@@ -73,17 +73,17 @@ impl App {
 
     /// 归档并结束会话进程，当前窗口改看新会话。
     pub(in crate::app::agent) fn archive_task(&mut self, row: &TaskRow) {
-        if self.agent.chat.id != row.id {
+        if self.agent.chat.get().id != row.id {
             self.link.shared.agents.borrow_mut().archive_parked(row);
             return;
         }
         if !self.can_archive(row) {
             return;
         }
-        let Some(id) = self.agent.chat.archive() else {
+        let Some(id) = self.agent.chat.get().archive() else {
             return;
         };
-        let mut next = self.agent.chat.fresh();
+        let mut next = self.agent.chat.get().fresh();
         next.restore = Restore::Nothing;
         next.dir = self.agent_cwd();
         let mut old = self.swap_agent_session(next);

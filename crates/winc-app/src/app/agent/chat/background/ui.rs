@@ -45,11 +45,11 @@ impl App {
             }
             // 没停成的原因写在那一条下面。
             BackgroundHit::Stop(key) => {
-                self.agent.chat.stop_background(key);
+                self.agent.chat.get_mut().stop_background(key);
             }
             BackgroundHit::Clear => {
-                self.agent.chat.clear_background();
-                if self.agent.chat.background.is_empty() {
+                self.agent.chat.get_mut().clear_background();
+                if self.agent.chat.get().background.is_empty() {
                     self.agent.view.strip = None;
                 }
             }
@@ -81,10 +81,10 @@ impl App {
     pub(crate) fn prepare_agent_background(&mut self) {
         if let Some(key) = self.agent.view.background.open {
             let waker = self.agent_waker();
-            let chat = &mut self.agent.chat;
+            let mut chat = self.agent.chat.get_mut();
             chat.refresh_background(key, Instant::now(), waker.as_ref());
         }
-        if self.agent.chat.background.running().next().is_some() {
+        if self.agent.chat.get().background.running().next().is_some() {
             self.watch_working();
         }
     }

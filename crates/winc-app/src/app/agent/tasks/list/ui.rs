@@ -55,7 +55,7 @@ impl App {
         groups.of(&cwd);
 
         // 追问不在总览里，只在自己的窗口里列。
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let side = if chat.side {
             Some(chat.row(self.agent_window()))
         } else {

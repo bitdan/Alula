@@ -37,7 +37,7 @@ fn setup(backend: Backend, mode: Option<&str>) -> (tempfile::TempDir, Winc, Wind
     app.config.agent_enabled = Some(true);
     app.sync_agent_folder();
     app.load_agent_saved();
-    let mut old = app.agent.chat.fresh();
+    let mut old = app.agent.chat.get().fresh();
     old.backend = backend;
     old.session = Some("old".into());
     old.dir = dir.path().to_path_buf();
@@ -68,7 +68,7 @@ fn usual(app: &mut App, backend: Backend, mode: Option<&str>) {
         mode: mode.map(str::to_owned),
         ..Settings::default()
     };
-    app.agent.chat.settings.insert(backend, settings);
+    app.agent.chat.get_mut().settings.insert(backend, settings);
     app.save_agent_choices();
 }
 
@@ -134,7 +134,7 @@ fn every_saved_session_offers_the_other_agents_and_a_file_but_never_antigravity(
 fn a_session_that_is_busy_or_being_read_is_not_offered() {
     let (_dir, mut winc, key) = setup(Backend::Claude, None);
     let app = winc.app(key);
-    let mut chat = app.agent.chat.fresh();
+    let mut chat = app.agent.chat.get().fresh();
     chat.session = Some("live".into());
     chat.push_for_test(EntryKind::User, "问");
     let row = chat.row(None);
@@ -150,9 +150,9 @@ fn a_session_that_is_busy_or_being_read_is_not_offered() {
         };
         assert_eq!(menu(app, &busy), None, "{state:?}");
         // 菜单开着时才开始忙的，点了也不做。
-        let before = app.agent.chat.id;
+        let before = app.agent.chat.get().id;
         app.pass_task(&busy, Pass::Full(Backend::Codex));
-        assert_eq!(app.agent.chat.id, before);
+        assert_eq!(app.agent.chat.get().id, before);
     }
     let reading = TaskRow {
         carrying: true,
@@ -192,7 +192,7 @@ fn a_saved_session_is_brought_over_without_opening_or_changing_it() {
     usual(app, Backend::Claude, Some("bypassPermissions"));
     let original = record("old");
     pick(app, Backend::Codex, Pass::Full(Backend::Claude));
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     let id = chat.id;
     assert_eq!(chat.backend, Backend::Claude);
     assert_eq!(chat.title().as_deref(), Some("修复登录超时"));
@@ -202,14 +202,15 @@ fn a_saved_session_is_brought_over_without_opening_or_changing_it() {
         "还没读完就已经收紧"
     );
     assert!(chat.incoming.is_some() && chat.record_id().is_none());
+    drop(chat);
     // 读好之前不启动、不发消息，写的字留着。
     app.warm_agent_chat();
-    assert!(app.agent.chat.entries.is_empty());
+    assert!(app.agent.chat.get().entries.is_empty());
     app.agent.view.input.set_text("接着改");
     app.send_agent_input(false);
     assert_eq!(app.agent.view.input.text(), "接着改");
-    assert!(app.agent.chat.entries.is_empty() && app.agent.chat.incoming.is_some());
-    let progress = app.agent.chat.summary_progress();
+    assert!(app.agent.chat.get().entries.is_empty() && app.agent.chat.get().incoming.is_some());
+    let progress = app.agent.chat.get().summary_progress();
     assert_eq!(
         progress,
         Some(t!("agent-chat-carry-reading", agent = "Claude"))
@@ -219,7 +220,7 @@ fn a_saved_session_is_brought_over_without_opening_or_changing_it() {
 
     app.agent_passed(Passed::Read(id, Ok(items())));
     assert_eq!(homes.written(), 1);
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     assert_eq!((chat.id, chat.backend), (id, Backend::Claude));
     assert!(chat.incoming.is_none());
     assert_eq!(chat.task, original.task, "还在原来的工作树里");
@@ -231,6 +232,7 @@ fn a_saved_session_is_brought_over_without_opening_or_changing_it() {
     let settings = Saved::load().settings;
     let claude = settings.iter().find(|(b, _)| *b == Backend::Claude);
     assert_eq!(claude.unwrap().1.mode.as_deref(), Some("bypassPermissions"));
+    drop(chat);
     drop(winc);
 
     // 没问就重启：还用收紧后的权限。
@@ -240,9 +242,12 @@ fn a_saved_session_is_brought_over_without_opening_or_changing_it() {
     app.sync_agent_folder();
     app.load_agent_saved();
     app.refresh_agent_records();
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("bypassPermissions"));
+    assert_eq!(
+        app.agent.chat.get().mode().as_deref(),
+        Some("bypassPermissions")
+    );
     app.open_agent_record(&record(&new));
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("default"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("default"));
     use_file_for_test(None);
 }
 
@@ -276,9 +281,9 @@ fn unknown_permissions_start_in_plan_mode() {
     let app = winc.app(key);
     usual(app, Backend::Claude, Some("bypassPermissions"));
     pick(app, Backend::Codex, Pass::Full(Backend::Claude));
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     app.agent_passed(Passed::Read(id, Ok(items())));
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("plan"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("plan"));
     use_file_for_test(None);
 }
 
@@ -289,10 +294,10 @@ fn a_summary_arrives_in_the_new_session_and_goes_with_the_first_question() {
     usual(app, Backend::Codex, Some("full-access"));
     let original = record("old");
     pick(app, Backend::Antigravity, Pass::Summary(Backend::Codex));
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     // Antigravity 拦不住写文件，摘要由要换到的 Agent 写。
     assert_eq!(
-        app.agent.chat.summary_progress(),
+        app.agent.chat.get().summary_progress(),
         Some(t!("agent-chat-summary-running", agent = "Codex"))
     );
     app.show_agent_chat_tab();
@@ -302,7 +307,7 @@ fn a_summary_arrives_in_the_new_session_and_goes_with_the_first_question() {
         text: "## 目标\n修复登录超时".into(),
     };
     app.agent_passed(Passed::Summary(id, Ok(written)));
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     assert_eq!((chat.id, chat.backend), (id, Backend::Codex));
     assert_eq!(chat.mode().as_deref(), Some("read-only"));
     assert_eq!(chat.title().as_deref(), Some("修复登录超时"));
@@ -310,6 +315,7 @@ fn a_summary_arrives_in_the_new_session_and_goes_with_the_first_question() {
     assert!(tool.open && tool.detail.contains("修复登录超时"));
     assert_eq!(app.agent.view.attachments.len(), 1);
     assert_eq!(record("old"), original);
+    drop(chat);
     app.show_agent_chat_tab();
     shoot_if_asked(app, "agent-pass-summary-ready");
     use_file_for_test(None);
@@ -322,21 +328,21 @@ fn leaving_or_cancelling_drops_a_late_result() {
         let (_dir, mut winc, key) = setup(Backend::Codex, Some("read-only"));
         let app = winc.app(key);
         pick(app, Backend::Codex, Pass::Full(Backend::Claude));
-        let id = app.agent.chat.id;
-        let alive = Arc::downgrade(app.agent.chat.summing.as_ref().unwrap());
+        let id = app.agent.chat.get().id;
+        let alive = Arc::downgrade(app.agent.chat.get().summing.as_ref().unwrap());
         if leave {
             app.new_agent_session();
-            assert_ne!(app.agent.chat.id, id, "「＋」不能拿它当新会话");
+            assert_ne!(app.agent.chat.get().id, id, "「＋」不能拿它当新会话");
             let hub = app.link.shared.agents.borrow();
             assert!(!hub.parked().any(|s| s.id == id), "空的不留");
         } else {
             app.press_agent_chat(super::super::ChatHit::CancelSummary);
-            assert_eq!(app.agent.chat.entries.len(), 1);
+            assert_eq!(app.agent.chat.get().entries.len(), 1);
         }
         assert_eq!(alive.strong_count(), 0, "后台要停下");
         app.agent_passed(Passed::Read(id, Ok(items())));
         assert_eq!(homes.written(), 0);
-        assert!(app.agent.chat.session.is_none());
+        assert!(app.agent.chat.get().session.is_none());
         use_file_for_test(None);
     }
 }
@@ -347,11 +353,11 @@ fn a_failure_is_said_in_the_new_session_and_can_be_tried_again() {
     let (_dir, mut winc, key) = setup(Backend::Codex, Some("read-only"));
     let app = winc.app(key);
     pick(app, Backend::Codex, Pass::Full(Backend::Claude));
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     app.agent_passed(Passed::Read(id, Err("timed out".into())));
-    let said = &app.agent.chat.entries.last().unwrap().text;
-    assert_eq!(*said, t!("agent-chat-carry-failed", error = "timed out"));
-    assert!(app.agent.chat.incoming.is_none());
+    let said = (app.agent.chat.get().entries.last().unwrap().text).clone();
+    assert_eq!(said, t!("agent-chat-carry-failed", error = "timed out"));
+    assert!(app.agent.chat.get().incoming.is_none());
     let menu = app.agent_session_context_menu(&target(Backend::Codex));
     assert!(offered(&menu).is_some());
     use_file_for_test(None);
@@ -363,7 +369,7 @@ fn a_parked_session_keeps_running_state_and_its_own_permissions_count() {
     let (dir, mut winc, key) = setup(Backend::Codex, None);
     let app = winc.app(key);
     usual(app, Backend::Codex, Some("full-access"));
-    let mut live = app.agent.chat.fresh();
+    let mut live = app.agent.chat.get().fresh();
     live.backend = Backend::Codex;
     live.session = Some("live".into());
     live.dir = dir.path().to_path_buf();
@@ -374,9 +380,9 @@ fn a_parked_session_keeps_running_state_and_its_own_permissions_count() {
     app.link.shared.agents.borrow_mut().overview.sessions = vec![row];
     let command = MenuCommand::AgentTask(TaskCommand::Pass(Pass::Full(Backend::Claude)));
     app.run_agent_task_menu(command, id);
-    let new = app.agent.chat.id;
+    let new = app.agent.chat.get().id;
     app.agent_passed(Passed::Read(new, Ok(items())));
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("plan"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("plan"));
     let hub = app.link.shared.agents.borrow();
     let parked = hub.parked().find(|s| s.id == id).unwrap();
     assert_eq!(parked.session.as_deref(), Some("live"));
@@ -403,7 +409,7 @@ fn a_saved_file_is_pointed_to_from_the_clipboard() {
 fn approvals_waiting_in_a_live_session_hide_the_menu() {
     let (_dir, mut winc, key) = setup(Backend::Claude, None);
     let app = winc.app(key);
-    let mut chat = app.agent.chat.fresh();
+    let mut chat = app.agent.chat.get().fresh();
     chat.session = Some("live".into());
     chat.push_for_test(EntryKind::User, "问");
     chat.apply(Event::Approval(alula_agent::chat::Approval {

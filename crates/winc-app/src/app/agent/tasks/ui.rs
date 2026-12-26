@@ -1,5 +1,6 @@
 //! 「会话」视图在一个窗口里的显示状态和操作。
 
+use crate::app::agent::chat::Record;
 use crate::app::agent::chat::remote::Op;
 use crate::app::agent::hub::NoticeKind;
 use std::path::Path;
@@ -344,7 +345,7 @@ impl App {
 
     /// 本窗口的会话在总览里的一行。
     pub(crate) fn agent_task_row(&self) -> Option<TaskRow> {
-        self.agent.chat.task_row(self.agent_window())
+        self.agent.chat.get().task_row(self.agent_window())
     }
 
     /// 本窗口终端里报告状态的 Agent。
@@ -377,11 +378,11 @@ impl App {
     /// 本窗口的会话正被看着：窗口在前台、聊天标签显示着。看过以后「出错」「已完成」回到「空闲」。
     pub(crate) fn mark_agent_seen(&mut self) {
         if self.window.focused && self.agent_chat_shown() {
-            self.agent.chat.unseen = None;
+            self.agent.chat.get_mut().unseen = None;
         }
     }
 
-    /// 点了列表里的会话 `row`：在本窗口里能显示就显示，否则交给开着那个目录的窗口。
+    /// 点了列表里的会话 `row`：在本窗口里能显示就显示，否则交给正在看它的、或开着那个目录的窗口。
     pub(crate) fn open_agent_task(&mut self, row: &TaskRow) {
         let here = match row.window {
             Some(window) => Some(window) == self.agent_window(),
@@ -396,22 +397,33 @@ impl App {
             dir: row.dir.clone(),
         };
         self.link.shared.agents.borrow_mut().push_action(action);
-        let request = crate::winc::Request::NewWindow(Some(row.dir.clone()));
+        let request = match row.window {
+            Some(window) => crate::winc::Request::Focus(window.into(), None),
+            None => crate::winc::Request::NewWindow(Some(row.dir.clone())),
+        };
         self.link.shared.request(request);
+    }
+
+    /// 别的窗口正在看的 `record`。
+    pub(in crate::app::agent) fn shown_elsewhere(&self, record: &Record) -> Option<TaskRow> {
+        let hub = self.link.shared.agents.borrow();
+        let mut rows = hub.overview().sessions.iter();
+        rows.find(|r| r.window.is_some() && r.window != self.agent_window() && r.matches(record))
+            .cloned()
     }
 
     /// 在本窗口显示会话 `id`：正在看的就打开聊天，停放着的就接回来。返回是否找到了它。
     pub(crate) fn show_agent_task(&mut self, id: u64) -> bool {
-        if self.agent.chat.id != id {
+        if self.agent.chat.get().id != id {
             let parked = self.link.shared.agents.borrow_mut().take_id(id);
             let Some(session) = parked else {
                 return false;
             };
             self.show_agent_session(session);
-        } else if !self.agent.chat.side
-            && let Some(id) = self.agent.chat.record_id()
+        } else if !self.agent.chat.get().side
+            && let Some(id) = self.agent.chat.get().record_id()
         {
-            chat::saved::opened(self.agent.chat.backend, id);
+            chat::saved::opened(self.agent.chat.get().backend, id);
         }
         self.open_agent_chat();
         true
@@ -423,7 +435,7 @@ impl App {
             return;
         };
         let card = card.request.clone();
-        if self.agent.chat.id == row.id {
+        if self.agent.chat.get().id == row.id {
             // 已经答过、换成了别的请求时不答，列表会跟着刷新。
             let _ = self.run_agent_op_by_id(Op::Approve { card, decision }, None);
             return;
@@ -463,7 +475,7 @@ impl App {
     /// 会话 `id` 有要用户知道的事（`news`）：没在看着它时提示，带「查看」；窗口不在前台时
     /// 让任务栏图标闪一下。
     pub(crate) fn tell_agent_news(&mut self, id: u64, (kind, text): (NoticeKind, String)) {
-        let watching = self.agent.chat.id == id && self.agent_chat_shown();
+        let watching = self.agent.chat.get().id == id && self.agent_chat_shown();
         if watching && self.window.focused {
             return;
         }
@@ -481,7 +493,7 @@ impl App {
 
     /// 提示条上的「查看」：显示会话 `id`。
     pub(crate) fn show_agent_news(&mut self, id: u64) {
-        if self.agent.chat.id == id {
+        if self.agent.chat.get().id == id {
             self.open_agent_chat();
             return;
         }

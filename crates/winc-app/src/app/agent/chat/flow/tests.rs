@@ -6,12 +6,13 @@ use alula_agent::chat::{Backend, Event, Input};
 #[test]
 fn codex_panel_offers_actions_only_for_the_matching_state() {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.backend = Backend::Codex;
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().backend = Backend::Codex;
     app.show_agent_chat_tab();
-    app.agent.chat.saved_loaded = false;
+    app.agent.chat.get_mut().saved_loaded = false;
     app.agent
         .chat
+        .get_mut()
         .push(EntryKind::User, "为历史会话增加搜索，先给我计划");
     app.agent_chat_event(Event::TurnStarted);
     app.agent_chat_event(Event::Proposal {
@@ -38,7 +39,7 @@ fn codex_panel_offers_actions_only_for_the_matching_state() {
     shoot_if_asked(&mut app, "codex-plan");
     assert!(has(&app, ChatHit::RevisePlan) && has(&app, ChatHit::ExecutePlan));
     app.press_agent_chat(ChatHit::RevisePlan);
-    assert_eq!(app.agent.chat.mode().as_deref(), Some("plan"));
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("plan"));
     assert_eq!(app.agent.view.input.text(), "也要支持英文");
     app.agent_chat_event(Event::OpenFailed("thread not found".into()));
     shoot_if_asked(&mut app, "codex-retry");
@@ -49,11 +50,11 @@ fn codex_panel_offers_actions_only_for_the_matching_state() {
 #[test]
 fn claude_can_queue_or_steer_while_answering() {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.backend = Backend::Claude;
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().backend = Backend::Claude;
     app.show_agent_chat_tab();
-    app.agent.chat.saved_loaded = false;
-    app.agent.chat.flow.begin_turn();
+    app.agent.chat.get_mut().saved_loaded = false;
+    app.agent.chat.get_mut().flow.begin_turn();
     app.agent.view.input.set_text("再加一个测试");
     shoot_if_asked(&mut app, "claude-queue");
     let hits: Vec<ChatHit> = app.agent.view.hits.iter().map(|(_, hit)| *hit).collect();
@@ -62,11 +63,12 @@ fn claude_can_queue_or_steer_while_answering() {
 
     app.agent
         .chat
+        .get_mut()
         .flow
         .enqueue("再加一个测试".into(), vec![Input::Text("x".into())]);
     app.flush_agent_queue();
     assert!(
-        app.agent.chat.flow.next_label().is_some(),
+        app.agent.chat.get().flow.next_label().is_some(),
         "waits for the turn"
     );
 }
@@ -74,8 +76,8 @@ fn claude_can_queue_or_steer_while_answering() {
 #[test]
 fn failed_resume_keeps_its_target_and_draft_when_browsing_menus() {
     let mut app = blank_app(false);
-    app.agent.chat.backend = Backend::Codex;
-    app.agent.chat.flow.resume = Some("gone".into());
+    app.agent.chat.get_mut().backend = Backend::Codex;
+    app.agent.chat.get_mut().flow.resume = Some("gone".into());
     app.agent
         .view
         .input
@@ -84,8 +86,8 @@ fn failed_resume_keeps_its_target_and_draft_when_browsing_menus() {
     let anchor = cpui_render::Rect::new(0.0, 0.0, 1.0, 1.0);
     app.toggle_agent_menu(super::super::MenuKind::Agent, anchor);
     assert!(app.agent.view.menu.is_some());
-    assert_eq!(app.agent.chat.flow.resume.as_deref(), Some("gone"));
-    assert!(app.agent.chat.flow.failed);
+    assert_eq!(app.agent.chat.get().flow.resume.as_deref(), Some("gone"));
+    assert!(app.agent.chat.get().flow.failed);
     assert_eq!(
         app.agent.view.input.text(),
         "do not send to a different thread"

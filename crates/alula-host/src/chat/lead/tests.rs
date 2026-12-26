@@ -311,7 +311,7 @@ fn restart_rebind_remove_and_preferences() {
     assert_eq!(h.parked[0].record_id(), Some("thread"));
     saved::forget(Backend::Codex, "thread");
     h.removed_links.push((Backend::Codex, "thread".into()));
-    h.settle_leads(std::iter::once(&mut s), true, &Default::default(), None);
+    settle_leads(&mut h, &mut s, true);
     call(&mut s, "status");
     run(&mut h, &mut s);
     assert!(result(&mut s).is_err());
@@ -421,7 +421,7 @@ fn disabled_or_quitting_only_queues_reports() {
         h.parked[0].stop();
         call(&mut s, "delegate");
         h.set_quitting(quitting);
-        h.settle_leads(std::iter::once(&mut s), quitting, &Default::default(), None);
+        settle_leads(&mut h, &mut s, quitting);
         assert_eq!(h.parked.len(), 1);
         assert_eq!(s.flow.waiting.len(), 1);
         assert!(s.flow.can_resume());

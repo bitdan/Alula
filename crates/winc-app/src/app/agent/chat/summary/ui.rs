@@ -15,7 +15,7 @@ impl App {
             return;
         };
         let (cwd, settings) = (self.agent_cwd(), self.agent_settings());
-        let Some(job) = self.agent.chat.begin_summary(to, &cwd, &settings) else {
+        let Some(job) = self.agent.chat.get_mut().begin_summary(to, &cwd, &settings) else {
             return;
         };
         self.agent.view.follow = true;
@@ -37,7 +37,8 @@ impl App {
     ) {
         let cwd = self.agent_cwd();
         let here = self.sent_from_here(from);
-        match (self.agent.chat).summary_done(here, &cwd, &pending, written) {
+        let done = (self.agent.chat.get_mut()).summary_done(here, &cwd, &pending, written);
+        match done {
             Summed::Ignored => {}
             Summed::Failed => self.agent.view.follow = true,
             Summed::Ready(written) => self.start_from_summary(pending.to, written),
@@ -47,9 +48,10 @@ impl App {
 
     /// 另起一段 `to` 的会话，摘要显示在对话里，也放进输入框的附件。原会话停放起来。
     fn start_from_summary(&mut self, to: Backend, written: Written) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let from = chat.backend;
         let next = chat.summarized(to, &written);
+        drop(chat);
         self.show_agent_session(next);
         self.attach_summary(from, &written);
     }

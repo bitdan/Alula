@@ -163,19 +163,22 @@ impl App {
     /// 面板显示出来、换了 Agent 时：先显示上次记下的模型列表，在后台启动会话（只握手，不提问），
     /// 模型菜单和第一次提问就不用等 Agent 启动。
     pub(in crate::app::agent) fn warm_agent_chat(&mut self) {
-        if !self.agent_wanted() || self.agent.chat.chat.is_some() || self.agent.chat.flow.failed {
+        if !self.agent_wanted()
+            || self.agent.chat.get().chat.is_some()
+            || self.agent.chat.get().flow.failed
+        {
             return;
         }
         // 正等着接过来的对话，读好了再启动。
-        if self.agent.chat.incoming.is_some() {
+        if self.agent.chat.get().incoming.is_some() {
             return;
         }
         self.take_opened_by_phone();
-        if self.agent.chat.chat.is_some() {
+        if self.agent.chat.get().chat.is_some() {
             return;
         }
-        if !self.agent.chat.models_fresh {
-            self.agent.chat.load_cached_models();
+        if !self.agent.chat.get().models_fresh {
+            self.agent.chat.get_mut().load_cached_models();
         }
         let resume = self.take_restore();
         self.start_agent_chat(resume.as_deref());
@@ -183,25 +186,25 @@ impl App {
 
     /// 对话是空的：取出要续上的会话（见 `Restore`），记录里的内容一起放回去；没有时另起。
     pub(in crate::app::agent) fn take_restore(&mut self) -> Option<String> {
-        let restore = std::mem::replace(&mut self.agent.chat.restore, Restore::Nothing);
+        let restore = std::mem::replace(&mut self.agent.chat.get_mut().restore, Restore::Nothing);
         let auto = matches!(restore, Restore::Latest);
         let resume = match restore {
-            _ if !self.agent.chat.entries.is_empty() => None,
+            _ if !self.agent.chat.get().entries.is_empty() => None,
             Restore::Latest => self.latest_agent_record().map(|record| {
                 // 自动续上的工作树任务也能继续分叉。
-                self.agent.chat.restore_links(&record);
-                self.agent.chat.restore_mode(&record);
-                self.agent.chat.dir = record.dir.into();
-                self.agent.chat.task = record.task;
+                self.agent.chat.get_mut().restore_links(&record);
+                self.agent.chat.get_mut().restore_mode(&record);
+                self.agent.chat.get_mut().dir = record.dir.into();
+                self.agent.chat.get_mut().task = record.task;
                 record.session
             }),
             Restore::Id(id) => Some(id),
             Restore::Nothing => None,
         };
         if auto && let Some(id) = &resume {
-            saved::opened(self.agent.chat.backend, id);
+            saved::opened(self.agent.chat.get().backend, id);
         }
-        self.agent.chat.flow.auto_resume = auto && resume.is_some();
+        self.agent.chat.get_mut().flow.auto_resume = auto && resume.is_some();
         resume
     }
 
@@ -244,14 +247,16 @@ impl App {
 
     /// 「Agent：停止回答」。
     pub(in crate::app) fn stop_agent(&mut self) {
-        let chat = &mut self.agent.chat;
+        let mut chat = self.agent.chat.get_mut();
         // 执行者的进程还没打开：这里只让排着的先不发，侧栏上的「停止」才结束它。
         if chat.worker_running() && chat.flow.opening && chat.prep.is_none() {
             chat.flow.pause();
             chat.mark_interrupted();
+            drop(chat);
             self.flash(t!("agent-chat-not-busy"));
             return;
         }
+        drop(chat);
         if self.run_agent_op(Op::Stop).is_err() {
             self.flash(t!("agent-chat-not-busy"));
         }
@@ -259,16 +264,18 @@ impl App {
 
     /// 选中的 Agent 换成 `backend`：正在进行的对话结束，另起一段。
     pub(super) fn switch_agent(&mut self, backend: Backend) {
-        let chat = &mut self.agent.chat;
+        let mut chat = self.agent.chat.get_mut();
         if chat.backend == backend {
             return;
         }
         if chat.worker_running() {
+            drop(chat);
             self.flash(t!("agent-lead-busy"));
             return;
         }
         chat.switch_to(backend);
         self.agent.view.forget_conversation();
+        drop(chat);
         self.save_agent_choices();
         if self.agent_chat_shown() {
             self.warm_agent_chat();
@@ -278,10 +285,11 @@ impl App {
 
     /// 在这段会话里从头开始：停下 Agent，清空对话（记录留着，会话列表里还能续上原来的）。
     pub(super) fn new_agent_chat(&mut self) {
-        let chat = &mut self.agent.chat;
+        let mut chat = self.agent.chat.get_mut();
         chat.stop();
         chat.reset_conversation();
         chat.entries.clear();
+        drop(chat);
         self.forget_agent_page();
         self.request_redraw();
     }
@@ -297,7 +305,7 @@ impl App {
 
     /// 在编辑器里打开整段对话（只读的 Markdown），可以选中、复制、搜索。
     pub(super) fn export_agent_chat(&mut self) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let mut text = String::new();
         for entry in &chat.entries {
             let block = match entry.kind {
@@ -323,6 +331,7 @@ impl App {
         let title = t!("agent-chat-export-title");
         let index = self.editor.show_output(title, &text);
         self.editor.documents[index].set_language("chat.md");
+        drop(chat);
         self.set_focus(Focus::Editor);
         self.relayout();
         self.request_redraw();
@@ -350,7 +359,7 @@ impl App {
             ChatHit::Compact => self.compact_agent_chat(),
             ChatHit::Fault(hit) => self.press_agent_fault(hit),
             ChatHit::SubPick(index) => self.pick_agent_submenu(index),
-            ChatHit::Send if self.agent.chat.busy() => self.stop_agent(),
+            ChatHit::Send if self.agent.chat.get().busy() => self.stop_agent(),
             ChatHit::Send | ChatHit::Queue => self.send_agent_input(false),
             ChatHit::Steer => self.send_agent_input(true),
             ChatHit::RevisePlan => self.act_on_proposal(false),
@@ -359,7 +368,7 @@ impl App {
             ChatHit::RetryOpen => self.retry_agent_open(false),
             ChatHit::FreshSession => self.retry_agent_open(true),
             ChatHit::RemoveNext => {
-                let s = &mut self.agent.chat;
+                let s = &mut *self.agent.chat.get_mut();
                 if let Some(next) = s.flow.waiting.front()
                     && let Some(body) = lead::report::body(&next.input)
                 {
@@ -372,9 +381,12 @@ impl App {
                     self.agent.view.follow = true;
                 }
             }
-            ChatHit::New if self.agent.chat.flow.failed => self.retry_agent_open(true),
+            ChatHit::New if self.agent.chat.get().flow.failed => self.retry_agent_open(true),
             ChatHit::New => self.new_agent_session(),
-            ChatHit::Title => self.ask_rename_task(self.agent.chat.id),
+            ChatHit::Title => {
+                let id = self.agent.chat.get().id;
+                self.ask_rename_task(id);
+            }
             ChatHit::History => self.find_agent_sessions(),
             ChatHit::Find if self.agent.view.find.is_none() => self.open_agent_find(),
             ChatHit::Find | ChatHit::FindClose => self.close_agent_find(),
@@ -401,6 +413,7 @@ impl App {
             ChatHit::CancelSummary => {
                 self.agent
                     .chat
+                    .get_mut()
                     .cancel_carry(t!("agent-chat-summary-cancelled-reason"));
             }
             ChatHit::ToBottom => {
@@ -450,10 +463,12 @@ impl App {
             Key::Named(NamedKey::Enter) if shift => {
                 self.edit_field(|f| f.insert("\n"));
             }
-            Key::Named(NamedKey::Enter) => self.send_agent_input(cmd && self.agent.chat.busy()),
+            Key::Named(NamedKey::Enter) => {
+                self.send_agent_input(cmd && self.agent.chat.get().busy())
+            }
             // 回答中、输入框空着时 `Esc` 停止回答（同「Agent：停止回答」）；否则回到编辑区。
             Key::Named(NamedKey::Escape)
-                if self.agent.chat.busy() && self.agent.view.input.text().is_empty() =>
+                if self.agent.chat.get().busy() && self.agent.view.input.text().is_empty() =>
             {
                 self.stop_agent();
             }
@@ -485,7 +500,7 @@ impl App {
             self.open_cli_sessions();
             return;
         }
-        if self.agent.chat.incoming.is_some() {
+        if self.agent.chat.get().incoming.is_some() {
             self.flash(t!("agent-pass-wait"));
             return;
         }
@@ -499,7 +514,7 @@ impl App {
             self.agent.view.input.set_text("");
             return;
         }
-        if self.agent.chat.flow.failed {
+        if self.agent.chat.get().flow.failed {
             self.retry_agent_open(false);
             return;
         }
@@ -524,7 +539,7 @@ impl App {
         }
         // 正在回答的会话不会要新工作树，追加和新建任务碰不到一起。
         if self.agent_wants_worktree() {
-            input.extend(self.agent.chat.skill_input(&text));
+            input.extend(self.agent.chat.get().skill_input(&text));
             self.clear_agent_input();
             self.start_agent_task(&text, shown, input);
             self.request_redraw();
@@ -567,7 +582,8 @@ impl App {
         if matches!(event, Event::Files(_) | Event::TurnDone { .. }) {
             self.agent.view.refs.forget_missing();
         }
-        for effect in self.agent.chat.apply(event) {
+        let effects = self.agent.chat.get_mut().apply(event);
+        for effect in effects {
             match effect {
                 Effect::Flash(message) => self.flash(message),
                 Effect::Warn(message) => self.notify(NoticeKind::Warning, message),
@@ -576,7 +592,7 @@ impl App {
                 Effect::Follow => self.agent.view.follow = true,
                 Effect::ChangesRecorded => self.agent.view.confirm_discard = false,
                 Effect::ModelsChanged => self.refresh_agent_menu(),
-                Effect::Remember(old) => remember(&self.agent.chat, old.as_deref()),
+                Effect::Remember(old) => remember(&self.agent.chat.get(), old.as_deref()),
                 Effect::Forget(backend, id) => {
                     forget(backend, &id);
                     self.link
@@ -597,34 +613,38 @@ impl App {
 
     /// 取走 Agent 送来的事件（[`AgentEvent::Session`]）。
     pub(crate) fn poll_agent_chat(&mut self) {
-        let before = self.agent.chat.task_state();
+        let before = self.agent.chat.get().task_state();
         self.poll_agent_prep();
-        for event in self.agent.chat.received() {
+        let received = self.agent.chat.get().received();
+        for event in received {
             self.agent_chat_event(event);
-            if self.agent.chat.chat.is_none() {
+            if self.agent.chat.get().chat.is_none() {
                 break;
             }
         }
-        if !self.agent.chat.flow.waiting.is_empty() {
+        if !self.agent.chat.get().flow.waiting.is_empty() {
             self.flush_agent_queue();
         }
-        if self.agent.chat.take_command_edits() {
+        if self.agent.chat.get_mut().take_command_edits() {
             self.agent.view.refs.forget_missing();
             self.agent.view.confirm_discard = false;
         }
         self.refresh_agent_turn();
-        if let Some(news) = self.agent.chat.news_since(before) {
-            self.tell_agent_news(self.agent.chat.id, news);
+        let news = self.agent.chat.get().news_since(before);
+        if let Some(news) = news {
+            let id = self.agent.chat.get().id;
+            self.tell_agent_news(id, news);
         }
         self.request_redraw();
     }
 
     /// 每帧：设置关掉时停下会话。
     pub(in crate::app) fn agent_chat_tick(&mut self) {
-        if self.agent.chat.chat.is_some() && !self.agent_wanted() {
-            self.agent.chat.stop();
+        if self.agent.chat.get().chat.is_some() && !self.agent_wanted() {
+            self.agent.chat.get_mut().stop();
         }
-        if self.agent.chat.links.last_task > 0 || self.agent.chat.links.worker.is_some() {
+        if self.agent.chat.get().links.last_task > 0 || self.agent.chat.get().links.worker.is_some()
+        {
             self.agent.tasks.records.refresh_list();
         }
         self.update_agent_mention();
@@ -693,7 +713,7 @@ impl App {
         }
         let view = &self.agent.view;
         // 卡片在上一帧之后换过：画着的按钮说的是前一个请求，不能落到后面那个上。
-        let stale = view.cards != self.agent.chat.cards;
+        let stale = view.cards != self.agent.chat.get().cards;
         (view.hits.iter())
             .find(|(rect, hit)| rect.contains(x, y) && !(stale && hit.on_card()))
             .map(|&(_, hit)| hit)

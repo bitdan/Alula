@@ -43,14 +43,15 @@ impl App {
             self.flash(t!("agent-chat-disabled"));
             return;
         }
-        if !self.agent.chat.side
+        if !self.agent.chat.get().side
             && !self
                 .agent
                 .chat
+                .get()
                 .backend
                 .supports(Capability::ReadOnlySession)
         {
-            let agent = self.agent.chat.backend.name();
+            let agent = self.agent.chat.get().backend.name();
             self.flash(t!("agent-side-unsupported", agent = agent));
             return;
         }
@@ -78,12 +79,13 @@ impl App {
             question = question
         );
         let shown = format!("{question}\n\n↳ {}", quote.label());
-        let flow = &mut self.agent.chat.flow;
-        flow.enqueue(shown, vec![Input::Text(message)]);
+        let mut chat = self.agent.chat.get_mut();
+        chat.flow.enqueue(shown, vec![Input::Text(message)]);
         // 停过回答的，再问就是要接着发。
-        flow.deliver();
+        chat.flow.deliver();
+        drop(chat);
         self.agent.view.follow = true;
-        if self.agent.chat.chat.is_none() {
+        if self.agent.chat.get().chat.is_none() {
             self.start_agent_chat(None);
         }
         self.flush_agent_queue();
@@ -93,15 +95,15 @@ impl App {
 
     /// 聊天面板换成显示追问会话，没有时新开一段；原来的会话停放起来接着跑。
     pub(in crate::app::agent::review) fn show_side_session(&mut self) {
-        if self.agent.chat.side {
+        if self.agent.chat.get().side {
             return;
         }
         let parked = (self.agent.review.side.id)
             .and_then(|id| self.link.shared.agents.borrow_mut().take_id(id));
         let next = parked
-            .filter(|s| s.backend == self.agent.chat.backend)
+            .filter(|s| s.backend == self.agent.chat.get().backend)
             .unwrap_or_else(|| {
-                let mut next = self.agent.chat.fresh();
+                let mut next = self.agent.chat.get().fresh();
                 next.side = true;
                 next.restore = Restore::Nothing;
                 next.dir = self.agent_cwd();
@@ -130,7 +132,7 @@ impl App {
 
     /// 聊天面板从追问换回原来的会话，追问停放起来。
     pub(in crate::app::agent::review) fn leave_side_session(&mut self) {
-        if !self.agent.chat.side {
+        if !self.agent.chat.get().side {
             return;
         }
         let dir = self.agent_cwd();
@@ -141,7 +143,7 @@ impl App {
                 .or_else(|| hub.take(&dir))
         };
         let main = main.unwrap_or_else(|| {
-            let mut main = self.agent.chat.fresh();
+            let mut main = self.agent.chat.get().fresh();
             main.dir = dir;
             main
         });
@@ -172,7 +174,7 @@ impl App {
 
     /// 「用到主会话」：最近一问一答作为附件放进主会话的输入框。
     pub(in crate::app::agent) fn use_side_answer(&mut self) {
-        let Some((question, answer)) = self.agent.chat.last_answer() else {
+        let Some((question, answer)) = self.agent.chat.get().last_answer() else {
             return;
         };
         self.leave_side_session();

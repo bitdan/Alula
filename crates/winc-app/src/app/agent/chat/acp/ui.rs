@@ -7,7 +7,7 @@ use crate::app::App;
 
 impl App {
     pub(in crate::app::agent::chat) fn prefill_agent_login(&mut self) {
-        let backend = self.agent.chat.backend;
+        let backend = self.agent.chat.get().backend;
         let command = login_command(backend, self.agent_program(backend).as_deref());
         // 只在新标签里预填，不向已有程序输入，也不附加回车。
         self.terminal.pending_input = Some(command.into_bytes());

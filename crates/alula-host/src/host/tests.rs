@@ -47,7 +47,6 @@ impl Shell for Bare {
         Lent {
             hub: &mut self.hub,
             settings: &self.settings,
-            windows: Vec::new(),
         }
     }
 

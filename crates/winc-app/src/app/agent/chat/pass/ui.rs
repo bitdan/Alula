@@ -1,5 +1,6 @@
 //! 右键菜单里的「换 Agent 继续」，以及读好、写好以后窗口要做的事，见 [`super`]。
 
+use std::cell::RefMut;
 use std::path::PathBuf;
 
 use alula_agent::carry::Item;
@@ -35,7 +36,7 @@ impl App {
     }
 
     fn can_pass_task(&self, row: &TaskRow) -> bool {
-        row.can_pass(Some(&self.agent.chat))
+        row.can_pass(Some(&self.agent.chat.get()))
     }
 
     /// 只有记录的会话 `r` 的「换 Agent 继续」。
@@ -48,7 +49,7 @@ impl App {
     }
 
     fn can_pass_record(&self, r: &Record) -> bool {
-        (self.link.shared.agents.borrow()).can_pass_record(r, Some(&self.agent.chat))
+        (self.link.shared.agents.borrow()).can_pass_record(r, Some(&self.agent.chat.get()))
     }
 
     /// 对开着的会话 `row` 做 `pass`。
@@ -63,7 +64,8 @@ impl App {
         };
         let writer = |to| {
             let hub = self.link.shared.agents.borrow();
-            let found = (hub.parked().chain([&self.agent.chat])).find(|s| s.id == row.id);
+            let here = self.agent.chat.get();
+            let found = (hub.parked().chain([&*here])).find(|s| s.id == row.id);
             found.map_or_else(|| usual_writer(row.backend, to), |s| s.summary_writer(to))
         };
         let order = pass.order(row.access, writer);
@@ -93,7 +95,7 @@ impl App {
     /// 在开着原会话目录的窗口里：开一段目标 Agent 的空会话，在后台读原来的对话。
     pub(in crate::app::agent::chat) fn begin_pass(&mut self, source: Source, order: Order) {
         let settings = self.agent_settings();
-        let (next, job) = self.agent.chat.receiving(source, order, &settings);
+        let (next, job) = self.agent.chat.get().receiving(source, order, &settings);
         self.reset_session_page();
         self.show_agent_session(next);
         self.open_agent_chat();
@@ -118,16 +120,18 @@ impl App {
     }
 
     /// 窗口还看着会话 `chat` 时返回它；已经离开的，那时已经说过了。
-    fn receiving_chat(&mut self, chat: u64) -> Option<&mut Session> {
-        Some(&mut self.agent.chat).filter(|s| s.id == chat)
+    fn receiving_chat(&mut self, chat: u64) -> Option<RefMut<'_, Session>> {
+        Some(self.agent.chat.get_mut()).filter(|s| s.id == chat)
     }
 
     fn pass_read(&mut self, chat: u64, items: Result<Vec<Item>, String>) {
         let cwd = self.agent_cwd();
-        let Some(session) = self.receiving_chat(chat) else {
+        let Some(mut session) = self.receiving_chat(chat) else {
             return;
         };
-        match session.receive_read(items, &cwd) {
+        let received = session.receive_read(items, &cwd);
+        drop(session);
+        match received {
             Ok((incoming, carried)) => {
                 let title = Some(incoming.title).filter(|t| !t.trim().is_empty());
                 self.enter_carried(incoming.from, incoming.order.before, title, &carried);
@@ -138,10 +142,12 @@ impl App {
     }
 
     fn pass_summarized(&mut self, chat: u64, written: Result<Written, Option<String>>) {
-        let Some(session) = self.receiving_chat(chat) else {
+        let Some(mut session) = self.receiving_chat(chat) else {
             return;
         };
-        match session.receive_written(written) {
+        let received = session.receive_written(written);
+        drop(session);
+        match received {
             Ok((from, written)) => self.attach_summary(from, &written),
             Err(why) => self.pass_failed(why),
         }

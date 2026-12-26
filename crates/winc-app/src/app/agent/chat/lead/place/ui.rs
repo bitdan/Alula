@@ -15,9 +15,13 @@ impl App {
     }
 
     pub(crate) fn prepare_lead_calls(&mut self) {
-        if self.agent.chat.needs_plan() {
-            let plan = self.agent.chat.tree_plan(&self.agent_settings(), self);
-            self.agent.chat.links.plan = Some(plan);
+        if self.agent.chat.get().needs_plan() {
+            let plan = self
+                .agent
+                .chat
+                .get()
+                .tree_plan(&self.agent_settings(), self);
+            self.agent.chat.get_mut().links.plan = Some(plan);
         }
     }
 

@@ -11,6 +11,8 @@ use alula_agent::chat::{
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+mod windows;
+
 pub(in crate::app::agent) use alula_host::hub::test_support::{fake_claude, says};
 
 /// 让窗口的会话接上假的 `claude`，排好两条消息，第一条已经发出。
@@ -19,7 +21,7 @@ pub(in crate::app::agent) fn start_two_turns(app: &mut App, dir: &Path) {
     let settings = Settings::default();
     let chat = Chat::start(Backend::Claude, dir, &settings, None, Some(&program), || {});
     app.sync_agent_folder();
-    let session = &mut app.agent.chat;
+    let mut session = app.agent.chat.get_mut();
     session.chat = Some(chat.unwrap());
     for text in ["问一", "问二"] {
         session.queue_for_test(text);
@@ -40,7 +42,7 @@ fn an_agent_keeps_answering_after_its_window_closes_and_comes_back_whole() {
     let a = winc.add_detached(opened(dir.path()));
     let b = winc.add_detached(blank_app(false));
     start_two_turns(winc.app(a), dir.path());
-    let id = winc.app(a).agent.chat.id;
+    let id = winc.app(a).agent.chat.get().id;
     winc.app(a).agent.view.input.set_text("写到一半");
     winc.settle_for_test();
 
@@ -62,16 +64,19 @@ fn an_agent_keeps_answering_after_its_window_closes_and_comes_back_whole() {
     winc.app(b).open_folder_now(dir.path());
     winc.app(b).sync_agent_folder();
     let app = winc.app(b);
-    assert_eq!(app.agent.chat.id, id);
+    assert_eq!(app.agent.chat.get().id, id);
     let talk = [
         (EntryKind::User, "问一"),
         (EntryKind::Agent, "one"),
         (EntryKind::User, "问二"),
         (EntryKind::Agent, "two"),
     ];
-    assert_eq!(says(&app.agent.chat), talk.map(|(k, t)| (k, t.to_owned())));
+    assert_eq!(
+        says(&app.agent.chat.get()),
+        talk.map(|(k, t)| (k, t.to_owned()))
+    );
     assert_eq!(app.agent.view.input.text(), "写到一半");
-    assert!(app.agent.chat.chat.is_some());
+    assert!(app.agent.chat.get().chat.is_some());
     app.stop_agent_session();
 }
 
@@ -84,11 +89,11 @@ fn closing_the_tab_does_not_stop_the_agent_until_it_has_been_idle_for_long() {
     app.close_agent_chat_tab();
     let now = Instant::now();
     assert_eq!(app.rest_agent(now + IDLE * 2), None);
-    assert!(app.agent.chat.chat.is_some(), "还在回答");
+    assert!(app.agent.chat.get().chat.is_some(), "还在回答");
 
     // 答完了：从这时起闲够 `IDLE` 才结束，其间打开标签就重新算。
     let start = Instant::now();
-    while app.agent.chat.busy() {
+    while app.agent.chat.get().busy() {
         assert!(start.elapsed() < Duration::from_secs(30));
         std::thread::sleep(Duration::from_millis(50));
         app.poll_agent_chat();
@@ -99,10 +104,10 @@ fn closing_the_tab_does_not_stop_the_agent_until_it_has_been_idle_for_long() {
     app.agent.view.open = false;
     let later = now + IDLE;
     assert_eq!(app.rest_agent(later), Some(later + IDLE));
-    assert!(app.agent.chat.chat.is_some());
+    assert!(app.agent.chat.get().chat.is_some());
     assert_eq!(app.rest_agent(later + IDLE), None);
-    assert!(app.agent.chat.chat.is_none());
-    assert!(!app.agent.chat.entries.is_empty(), "对话留着");
+    assert!(app.agent.chat.get().chat.is_none());
+    assert!(!app.agent.chat.get().entries.is_empty(), "对话留着");
 }
 
 #[test]
@@ -116,19 +121,22 @@ fn a_background_task_keeps_the_agent_running_and_counts_when_quitting() {
     app.show_agent_chat_tab();
     start_two_turns(app, dir.path());
     let start = Instant::now();
-    while app.agent.chat.busy() {
+    while app.agent.chat.get().busy() {
         assert!(start.elapsed() < Duration::from_secs(30));
         std::thread::sleep(Duration::from_millis(50));
         app.poll_agent_chat();
     }
-    app.agent.chat.apply(Event::Background(Background::Started {
-        id: "b".into(),
-        kind: BackgroundKind::Command,
-        title: "Dev server".into(),
-        command: "npm run dev".into(),
-        ran: Duration::ZERO,
-    }));
-    let id = app.agent.chat.id;
+    app.agent
+        .chat
+        .get_mut()
+        .apply(Event::Background(Background::Started {
+            id: "b".into(),
+            kind: BackgroundKind::Command,
+            title: "Dev server".into(),
+            command: "npm run dev".into(),
+            ran: Duration::ZERO,
+        }));
+    let id = app.agent.chat.get().id;
     winc.settle_for_test();
     assert_eq!(winc.app(b).agents_to_interrupt(), 1);
 
@@ -163,22 +171,32 @@ fn switching_folders_switches_the_conversation_and_back() {
     let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut app = opened(one.path());
     app.sync_agent_folder();
-    app.agent.chat.backend = Backend::Codex;
-    app.agent.chat.push_for_test(EntryKind::User, "在一里问的");
+    app.agent.chat.get_mut().backend = Backend::Codex;
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "在一里问的");
     app.agent.view.input.set_text("草稿一");
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
 
     app.open_folder_now(two.path());
     app.sync_agent_folder();
-    assert!(app.agent.chat.entries.is_empty() && app.agent.view.input.text().is_empty());
-    assert_eq!(app.agent.chat.backend, Backend::Codex, "选的 Agent 不变");
-    assert!(winc_editor::same_folder(&app.agent.chat.dir, two.path()));
+    assert!(app.agent.chat.get().entries.is_empty() && app.agent.view.input.text().is_empty());
+    assert_eq!(
+        app.agent.chat.get().backend,
+        Backend::Codex,
+        "选的 Agent 不变"
+    );
+    assert!(winc_editor::same_folder(
+        &app.agent.chat.get().dir,
+        two.path()
+    ));
     app.agent.view.input.set_text("草稿二");
 
     app.open_folder_now(one.path());
     app.sync_agent_folder();
-    assert_eq!(app.agent.chat.id, id);
-    assert_eq!(app.agent.chat.entries.len(), 1);
+    assert_eq!(app.agent.chat.get().id, id);
+    assert_eq!(app.agent.chat.get().entries.len(), 1);
     assert_eq!(app.agent.view.input.text(), "草稿一");
 
     // 只有草稿、没说过话的也留着。
@@ -195,21 +213,25 @@ fn quitting_counts_every_unfinished_agent_and_asks_only_once() {
     let b = winc.add_detached(blank_app(false));
     assert!(!winc.app(a).asks_before_quit());
     winc.app(a).sync_agent_folder();
-    winc.app(a).agent.chat.apply(Event::TurnStarted);
+    winc.app(a).agent.chat.get_mut().apply(Event::TurnStarted);
     winc.settle_for_test();
     assert!(winc.app(b).asks_before_quit(), "哪个窗口退出都要问");
     assert_eq!(winc.app(b).agents_to_interrupt(), 1);
 
     // 停放起来、在等审批的也算。
-    winc.app(a).agent.chat.apply(Event::Approval(Approval {
-        id: winc_config::Json::Number(1.0),
-        what: ApprovalKind::Tool {
-            name: "Bash".into(),
-            detail: String::new(),
-        },
-        remember: Remember::No,
-        decisions: vec![Decision::Allow, Decision::Deny],
-    }));
+    winc.app(a)
+        .agent
+        .chat
+        .get_mut()
+        .apply(Event::Approval(Approval {
+            id: winc_config::Json::Number(1.0),
+            what: ApprovalKind::Tool {
+                name: "Bash".into(),
+                detail: String::new(),
+            },
+            remember: Remember::No,
+            decisions: vec![Decision::Allow, Decision::Deny],
+        }));
     winc.app(a).request_close_window();
     winc.settle_for_test();
     assert_eq!(winc.app(b).agents_to_interrupt(), 1);

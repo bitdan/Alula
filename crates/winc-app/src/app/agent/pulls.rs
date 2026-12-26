@@ -277,7 +277,7 @@ fn current(pulls: &[Pull]) -> Option<&Pull> {
 impl App {
     /// 本窗口正在看的会话能打开卡片时是它。追问、执行者和还没有编号的不能。
     pub(in crate::app::agent) fn chat_pull_target(&self) -> Option<Target> {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         if chat.side || chat.links.worker.is_some() || chat.prep.is_some() {
             return None;
         }

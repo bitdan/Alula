@@ -20,14 +20,15 @@ fn staged(dark: bool, pulls: &[Pull]) -> (App, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(dir.path().join("chat.json")));
     let mut app = blank_app(dark);
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.saved_loaded = true;
     chat.backend = Backend::Claude;
     chat.session = Some("one".into());
     chat.push_for_test(EntryKind::User, "修登录");
-    saved::remember(chat, None);
+    saved::remember(&chat, None);
     saved::edit(Backend::Claude, "one", |r| r.pulls = pulls.to_vec());
     app.agent.tasks.records.refresh_list();
+    drop(chat);
     app.show_agent_chat_tab();
     (app, dir)
 }
@@ -260,7 +261,7 @@ fn nothing_reaches_the_agent_before_the_preview_is_confirmed() {
     assert!(actions(&app).is_empty(), "看过才发");
     shoot_if_asked(&mut app, "pull-panel-hand-reviews");
     click(&mut app, &PullHit::Send);
-    let id = app.agent.chat.id;
+    let id = app.agent.chat.get().id;
     let to = Addressee {
         id: Some(id),
         record: Some((Backend::Claude, "one".into())),

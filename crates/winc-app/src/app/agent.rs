@@ -25,7 +25,9 @@ pub(crate) mod tray;
 pub(crate) mod hub {
     pub(crate) use alula_host::hub::*;
 
+    mod shown;
     mod ui;
+    pub(crate) use shown::Shown;
     pub(crate) use ui::{DeskHub, Place};
 
     #[cfg(test)]
@@ -113,8 +115,8 @@ pub(crate) struct AgentState {
     last_selection: Option<(DocumentId, u64, usize, usize)>,
     /// 等待用户审查的差异，最新的在末尾。
     diffs: Vec<PendingDiff>,
-    /// Agent 聊天的会话，见 [`chat`]。
-    pub(crate) chat: chat::Session,
+    /// 正在看的会话，见 [`chat`]。
+    pub(crate) chat: hub::Shown,
     /// 本窗口的聊天面板怎么显示它。
     pub(crate) view: chat::ChatView,
     /// `chat` 是按哪个目录选的，见 [`hub`]。

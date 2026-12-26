@@ -45,9 +45,10 @@ impl From<WindowId> for WindowKey {
 impl Winc {
     // ---- 启动设置 ----
 
-    /// 加入第一个窗口 `app` 时取它的设置；之后的窗口和它的配置一样，改了时见
-    /// [`Winc::adopt_agent_settings`]。
-    pub(super) fn first_agent_settings(&mut self, app: &App) {
+    /// 加入窗口 `app`：它正在看的会话搬到共用的状态里。第一个窗口还要取它的设置；之后的窗口和它的配置
+    /// 一样，改了时见 [`Winc::adopt_agent_settings`]。
+    pub(super) fn join_agents(&mut self, app: &mut App) {
+        app.agent.chat.join(&self.shared);
         if self.windows.is_empty() {
             self.agent_settings = app.agent_settings();
         }

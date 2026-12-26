@@ -20,7 +20,7 @@ impl App {
     /// 启动选中的 Agent，`resume` 是要续上的历史会话；失败时提示，返回是否启动了。
     pub(in crate::app::agent) fn start_agent_chat(&mut self, resume: Option<&str>) -> bool {
         let launcher = self.agent_launcher();
-        let started = launcher.start(&mut self.agent.chat, resume);
+        let started = launcher.start(&mut self.agent.chat.get_mut(), resume);
         self.tell_agent_not_started(&started);
         started.is_ok()
     }
@@ -28,7 +28,7 @@ impl App {
     /// 上次没打开成，再打开一次。
     pub(in crate::app::agent::chat) fn reopen_agent_chat(&mut self) {
         let launcher = self.agent_launcher();
-        let started = self.agent.chat.retry_open(&launcher);
+        let started = self.agent.chat.get_mut().retry_open(&launcher);
         self.tell_agent_not_started(&started);
     }
 
@@ -51,7 +51,7 @@ impl App {
     /// 没做时返回原因。
     pub(in crate::app::agent::chat) fn run_agent_op(&mut self, op: Op) -> Result<Done, Refused> {
         let launcher = self.agent_launcher();
-        let result = self.agent.chat.run(op, &launcher);
+        let result = self.agent.chat.get_mut().run(op, &launcher);
         self.tell_agent_not_started(&result);
         self.request_redraw();
         result
@@ -64,7 +64,11 @@ impl App {
         index: usize,
     ) {
         let launcher = self.agent_launcher();
-        let _ = self.agent.chat.choose_option(kind, index, &launcher);
+        let _ = self
+            .agent
+            .chat
+            .get_mut()
+            .choose_option(kind, index, &launcher);
         self.request_redraw();
     }
 
@@ -82,7 +86,7 @@ impl App {
             self.load_agent_saved_if_blank();
         }
         let launcher = self.agent_launcher_by_id(denied);
-        let result = self.agent.chat.run_by_id(op, &launcher);
+        let result = self.agent.chat.get_mut().run_by_id(op, &launcher);
         self.request_redraw();
         result
     }
@@ -97,13 +101,13 @@ impl App {
         op: &Op,
         denied: Option<Refused>,
     ) -> Result<bool, Refused> {
-        if !self.agent.chat.needs_process(op) {
+        if !self.agent.chat.get().needs_process(op) {
             return Ok(false);
         }
         self.load_agent_saved_if_blank();
         let launcher = self.agent_launcher_by_id(denied);
         self.request_redraw();
-        self.agent.chat.ensure_open(&launcher)
+        self.agent.chat.get_mut().ensure_open(&launcher)
     }
 
     fn agent_launcher_by_id(&self, denied: Option<Refused>) -> Launcher {
@@ -117,8 +121,9 @@ impl App {
 
     /// 面板还没打开过的空白会话：先读出记下来的 Agent 和权限，不然会用上默认的。
     fn load_agent_saved_if_blank(&mut self) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         if chat.entries.is_empty() && chat.chat.is_none() && chat.record_id().is_none() {
+            drop(chat);
             self.load_agent_saved();
         }
     }

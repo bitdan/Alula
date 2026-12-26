@@ -25,7 +25,7 @@ fn core(hub: &RefCell<DeskHub>) -> RefMut<'_, AgentHub> {
 impl Winc {
     /// 正在看会话 `id` 的窗口。
     fn watching(&mut self, id: u64) -> Option<&mut App> {
-        let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.id == id);
+        let slot = (self.windows.iter_mut()).find(|slot| slot.app.agent.chat.get().id == id);
         slot.map(|slot| &mut slot.app)
     }
 
@@ -43,9 +43,6 @@ impl Shell for Winc {
         Lent {
             hub: core(&self.shared.agents),
             settings: &self.agent_settings,
-            windows: (self.windows.iter_mut())
-                .map(|slot| &mut slot.app.agent.chat)
-                .collect(),
         }
     }
 
@@ -106,7 +103,7 @@ impl Shell for Winc {
     }
 
     fn shows(&self, id: u64) -> bool {
-        (self.windows.iter()).any(|slot| slot.app.agent.chat.id == id)
+        (self.windows.iter()).any(|slot| slot.app.agent.chat.get().id == id)
     }
 
     fn poll_shown(&mut self, id: u64) -> bool {
@@ -145,12 +142,16 @@ impl Shell for Winc {
     /// 要在开着那个目录的窗口里做，窗口还没建好（或还没读好 Git 状态）时下次再做，太久了就算了。
     fn act(&mut self, action: TaskAction) -> Option<TaskAction> {
         match action {
-            TaskAction::Show { id, dir } => match showing(&mut self.windows, &dir) {
-                Some(app) => {
+            TaskAction::Show { id, dir } => {
+                // 有窗口正在看的就在那里，它可能没打开文件夹。
+                if let Some(app) = self.watching(id) {
                     app.show_agent_task(id);
+                } else if let Some(app) = showing(&mut self.windows, &dir) {
+                    app.show_agent_task(id);
+                } else {
+                    self.act_later(TaskAction::Show { id, dir });
                 }
-                None => self.act_later(TaskAction::Show { id, dir }),
-            },
+            }
             TaskAction::Fork { source, since } => {
                 if let Some(app) = showing(&mut self.windows, &source.dir) {
                     app.begin_fork(*source);

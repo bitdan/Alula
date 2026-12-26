@@ -254,7 +254,7 @@ impl App {
 
     /// `/查询` 的候选：当前 Agent 送来的全部命令（列表可以滚动）。
     fn command_candidates(&self, query: &str) -> Vec<Candidate> {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let mut commands = chat
             .commands
             .as_ref()
@@ -435,12 +435,12 @@ mod tests {
     #[test]
     fn choosing_a_command_writes_it_and_codex_skills_ride_along() {
         let mut app = crate::app::snapshot::blank_app(false);
-        app.agent.chat.saved_loaded = true;
-        app.agent.chat.backend = alula_agent::chat::Backend::Codex;
+        app.agent.chat.get_mut().saved_loaded = true;
+        app.agent.chat.get_mut().backend = alula_agent::chat::Backend::Codex;
         app.show_agent_chat_tab();
         let mut skill = command("pdf", "PDF tools");
         skill.skill = Some("C:/s/pdf/SKILL.md".into());
-        app.agent.chat.commands = Some((alula_agent::chat::Backend::Codex, vec![skill]));
+        app.agent.chat.get_mut().commands = Some((alula_agent::chat::Backend::Codex, vec![skill]));
         app.focus = crate::app::Focus::Agent(AgentFocus::Input);
         app.agent.view.input.set_text("/p");
         app.update_agent_mention();
@@ -449,13 +449,13 @@ mod tests {
         app.accept_agent_mention(0);
         assert_eq!(app.agent.view.input.text(), "/pdf ");
         assert_eq!(
-            app.agent.chat.skill_input("/pdf 合并"),
+            app.agent.chat.get().skill_input("/pdf 合并"),
             Some(alula_agent::chat::Input::Skill {
                 name: "pdf".into(),
                 path: "C:/s/pdf/SKILL.md".into()
             })
         );
-        assert_eq!(app.agent.chat.skill_input("/other"), None);
+        assert_eq!(app.agent.chat.get().skill_input("/other"), None);
     }
 
     #[test]
@@ -529,15 +529,15 @@ mod tests {
         use crate::app::agent::tasks::Page;
         for backend in alula_agent::chat::Backend::ALL {
             let mut app = crate::app::snapshot::blank_app(false);
-            app.agent.chat.backend = backend;
-            app.agent.chat.commands = Some((backend, vec![command("resume", "remote")]));
+            app.agent.chat.get_mut().backend = backend;
+            app.agent.chat.get_mut().commands = Some((backend, vec![command("resume", "remote")]));
             let list = app.command_candidates("resume");
             assert_eq!(list.len(), 1);
             assert_ne!(list[0].detail.as_deref(), Some("remote"));
             app.agent.view.input.set_text("/resume");
             app.send_agent_input(false);
             assert_eq!(app.agent.tasks.page, Page::Cli);
-            assert!(app.agent.chat.entries.is_empty());
+            assert!(app.agent.chat.get().entries.is_empty());
             assert!(app.agent.view.input.text().is_empty());
             app.reset_session_page();
             app.show_agent_chat_tab();

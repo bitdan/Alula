@@ -86,10 +86,11 @@ impl Case {
             branch: BRANCH.into(),
             base: base.into(),
         };
-        let chat = &mut app.agent.chat;
+        let mut chat = app.agent.chat.get_mut();
         chat.dir.clone_from(&self.dir);
         chat.links.worker = Some(Box::new(Worker::in_tree_for_test(&self.dir, &task)));
         chat.task = Some(task);
+        drop(chat);
         let row = app.agent_task_row().unwrap();
         app.link.shared.agents.borrow_mut().overview.sessions = vec![row.clone()];
         (app, row)
@@ -207,7 +208,7 @@ fn a_task_on_another_branch_only_offers_to_keep_the_recorded_one() {
 fn an_ordinary_worktree_task_keeps_the_usual_flow() {
     let c = Case::new();
     let (mut app, mut row) = c.open(&c.repo, "main");
-    app.agent.chat.links.worker = None;
+    app.agent.chat.get_mut().links.worker = None;
     row.worker = None;
     assert!(app.remove_agent_task(&row));
     // 没有窗口时沿用原来的流程，直接移除；没合并的分支留着。
@@ -220,12 +221,12 @@ fn the_agent_goes_on_until_the_removal_is_confirmed() {
     let c = Case::new();
     let (mut app, row) = c.open(&c.repo, &c.base);
     // 停放着的另一段会话也在这个工作树里，有后台任务在跑。
-    let mut other = app.agent.chat.fresh();
+    let mut other = app.agent.chat.get().fresh();
     other.dir.clone_from(&c.dir);
     other.push_for_test(EntryKind::User, "问");
     let id = other.id;
     let agent = |s: &mut Session| s.chat = Some(c.agent());
-    agent(&mut app.agent.chat);
+    agent(&mut app.agent.chat.get_mut());
     agent(&mut other);
     {
         let mut hub = app.link.shared.agents.borrow_mut();
@@ -235,7 +236,11 @@ fn the_agent_goes_on_until_the_removal_is_confirmed() {
     let running = |app: &App| {
         let hub = app.link.shared.agents.borrow();
         let parked = hub.parked().find(|s| s.id == id).unwrap().chat.is_some();
-        (app.agent.chat.chat.is_some(), parked, hub.removing.len())
+        (
+            app.agent.chat.get().chat.is_some(),
+            parked,
+            hub.removing.len(),
+        )
     };
     ask(&mut app, &row);
     assert_eq!(running(&app), (true, true, 0), "还没确认");
@@ -245,7 +250,10 @@ fn the_agent_goes_on_until_the_removal_is_confirmed() {
 
     // 确认框弹着的时候又开始回答了：不移除。
     ask(&mut app, &row);
-    app.agent.chat.apply(alula_agent::chat::Event::TurnStarted);
+    app.agent
+        .chat
+        .get_mut()
+        .apply(alula_agent::chat::Event::TurnStarted);
     let busy = app.agent_task_row().unwrap();
     app.link.shared.agents.borrow_mut().overview.sessions[0] = busy;
     app.alert_key(&Key::Named(NamedKey::Enter), false);
@@ -254,10 +262,13 @@ fn the_agent_goes_on_until_the_removal_is_confirmed() {
     assert_eq!(running(&app), (true, true, 0));
 
     // 移到废纸篓没成：会话还在，能接着用。
-    app.agent.chat.apply(alula_agent::chat::Event::TurnDone {
-        status: "completed".into(),
-        error: None,
-    });
+    app.agent
+        .chat
+        .get_mut()
+        .apply(alula_agent::chat::Event::TurnDone {
+            status: "completed".into(),
+            error: None,
+        });
     app.link.shared.agents.borrow_mut().overview.sessions[0] = app.agent_task_row().unwrap();
     app.trash = |_| Err(std::io::Error::other("in use"));
     ask(&mut app, &row);
@@ -278,23 +289,28 @@ fn a_session_shown_in_another_window_ends_before_its_worktree_goes() {
     let mut shown = opened(&c.repo);
     // 会话在另一个窗口里看着。
     shown.sync_agent_folder();
-    std::mem::swap(&mut app.agent.chat, &mut shown.agent.chat);
-    shown.agent.chat.push_for_test(EntryKind::User, "问");
-    shown.agent.chat.chat = Some(c.agent());
-    let id = shown.agent.chat.id;
+    let here = app.agent.chat.replace(Session::default());
+    app.agent.chat.replace(shown.agent.chat.replace(here));
+    shown
+        .agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "问");
+    shown.agent.chat.get_mut().chat = Some(c.agent());
+    let id = shown.agent.chat.get().id;
     let main = winc.add_detached(app);
     let other = winc.add_detached(shown);
     winc.settle_for_test();
     let row = winc.app(main).agent_task_by_id(id).unwrap();
     assert!(row.window.is_some());
     ask(winc.app(main), &row);
-    assert!(winc.app(other).agent.chat.chat.is_some());
+    assert!(winc.app(other).agent.chat.get().chat.is_some());
     (winc.app(main)).alert_key(&Key::Named(NamedKey::Enter), false);
     assert!(c.dir.exists(), "先等那个窗口里的结束");
     winc.settle_for_test();
     wait(winc.app(main), "移除", |app| idle(app) && !c.dir.exists());
     winc.settle_for_test();
-    assert_ne!(winc.app(other).agent.chat.id, id, "换成了新的一段");
+    assert_ne!(winc.app(other).agent.chat.get().id, id, "换成了新的一段");
 }
 
 fn compare_item(app: &App, id: u64) -> (TaskCommand, bool) {

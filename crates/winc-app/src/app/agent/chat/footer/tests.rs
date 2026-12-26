@@ -4,12 +4,16 @@ use alula_agent::chat::{Backend, Cut, Event, Past, TurnEnd};
 #[test]
 fn a_finished_turn_shows_a_copy_button_under_its_answer() {
     let mut app = crate::app::snapshot::blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
-    app.agent.chat.push(EntryKind::User, "391 是质数吗");
-    app.agent.chat.flow.begin_turn();
     app.agent
         .chat
+        .get_mut()
+        .push(EntryKind::User, "391 是质数吗");
+    app.agent.chat.get_mut().flow.begin_turn();
+    app.agent
+        .chat
+        .get_mut()
         .push(EntryKind::Agent, "不是，391 = 17 × 23。");
     app.agent_chat_event(alula_agent::chat::Event::TurnDone {
         status: "completed".into(),
@@ -24,11 +28,11 @@ fn a_finished_turn_shows_a_copy_button_under_its_answer() {
 /// 续上一段两轮的会话，Agent 报来各轮的结束时间；`numbered` 是提问带着编号。
 fn resumed(backend: Backend) -> crate::app::App {
     let mut app = crate::app::snapshot::blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     app.terminal.width = 480.0;
     app.relayout();
-    app.agent.chat.backend = backend;
+    app.agent.chat.get_mut().backend = backend;
     let now = alula_host::chat::saved_now();
     let mut past = Vec::new();
     for (name, ago) in [("一", 7200), ("二", 120)] {
@@ -74,7 +78,7 @@ fn old_sessions_offer_to_fork_after_each_answer_the_agent_can_stop_at() {
         let name = format!("agent-answer-fork-{}", backend.key());
         crate::app::snapshot::shoot_if_asked(&mut app, &name);
         let at = |text: &str| {
-            let entries = &app.agent.chat.entries;
+            let entries = &app.agent.chat.get().entries;
             entries.iter().position(|e| e.text == text).unwrap()
         };
         let (first, last) = (at("答一"), at("答二"));
@@ -90,17 +94,17 @@ fn old_sessions_offer_to_fork_after_each_answer_the_agent_can_stop_at() {
             backend != Backend::Antigravity
         );
 
-        let source = app.agent.chat.id;
+        let source = app.agent.chat.get().id;
         app.agent.view.input.set_text("");
         // 正在回答时不分叉。
-        app.agent.chat.flow.in_turn = true;
+        app.agent.chat.get_mut().flow.in_turn = true;
         app.press_agent_chat(ChatHit::ForkAnswer(last));
-        assert_eq!(app.agent.chat.id, source);
-        app.agent.chat.flow.in_turn = false;
+        assert_eq!(app.agent.chat.get().id, source);
+        app.agent.chat.get_mut().flow.in_turn = false;
 
         let index = if middle.is_some() { first } else { last };
         app.press_agent_chat(ChatHit::ForkAnswer(index));
-        let chat = &app.agent.chat;
+        let chat = app.agent.chat.get();
         assert_ne!(chat.id, source, "{backend:?}");
         assert_eq!(chat.pending_fork(), Some("one"));
         assert_eq!(chat.flow.fork_cut, middle);
@@ -115,23 +119,23 @@ fn old_sessions_offer_to_fork_after_each_answer_the_agent_can_stop_at() {
 fn compacting_leaves_only_the_whole_session_to_fork() {
     let mut app = resumed(Backend::Claude);
     let at = |app: &crate::app::App, text: &str| {
-        let entries = &app.agent.chat.entries;
+        let entries = &app.agent.chat.get().entries;
         entries.iter().position(|e| e.text == text).unwrap()
     };
     let (first, last) = (at(&app, "答一"), at(&app, "答二"));
     app.agent_chat_event(Event::Compaction(true));
-    assert!(app.agent.chat.fork_after(first).is_none());
-    assert_eq!(app.agent.chat.fork_after(last).unwrap().cut, None);
+    assert!(app.agent.chat.get().fork_after(first).is_none());
+    assert_eq!(app.agent.chat.get().fork_after(last).unwrap().cut, None);
 }
 
 #[test]
 fn questions_sit_on_the_right_and_answers_on_the_left() {
     for dark in [false, true] {
         let mut app = crate::app::snapshot::blank_app(dark);
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         let long = "把历史会话的搜索改成按标题和首条消息筛选，结果为空时写一句说明，".repeat(3);
-        let chat = &mut app.agent.chat;
+        let mut chat = app.agent.chat.get_mut();
         chat.push(EntryKind::User, "391 是质数吗");
         chat.push(
             EntryKind::Agent,
@@ -148,6 +152,7 @@ fn questions_sit_on_the_right_and_answers_on_the_left() {
         } else {
             "agent-talk"
         };
+        drop(chat);
         crate::app::snapshot::shoot_if_asked(&mut app, name);
         let view = &app.agent.view;
         let (left, right) = (view.area.x + 12.0, view.area.right() - 12.0);

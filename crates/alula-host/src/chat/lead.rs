@@ -791,16 +791,16 @@ fn handle(
 
 impl AgentHub {
     /// 汇合窗口和停放的会话，处理完再把新执行者交给后台。
-    pub fn settle_leads<'a>(
+    pub fn settle_leads(
         &mut self,
-        windows: impl Iterator<Item = &'a mut Session>,
         enabled: bool,
         settings: &AgentSettings,
         waker: Option<Waker>,
     ) -> Vec<Notice> {
-        let mut live: Vec<_> = windows.collect();
-        live.extend(self.parked.iter_mut());
-        if self.removed_links.is_empty()
+        let removed = std::mem::take(&mut self.removed_links);
+        let enabled = enabled && !self.quitting;
+        let mut live: Vec<_> = self.open_mut().collect();
+        if removed.is_empty()
             && live.iter().all(|s| {
                 s.links.worker.is_none()
                     && !s.links.unfinished
@@ -827,7 +827,7 @@ impl AgentHub {
             s.launch(waker.session(s.id), program, resume.as_deref())
                 .is_ok()
         };
-        for (backend, id) in self.removed_links.drain(..) {
+        for (backend, id) in removed {
             for s in &mut live {
                 if s.integrating()
                     || s.links.worker.as_ref().is_some_and(|w| {
@@ -845,7 +845,7 @@ impl AgentHub {
                 }
             }
         }
-        let notices = settle(&mut live, &mut added, enabled && !self.quitting, start);
+        let notices = settle(&mut live, &mut added, enabled, start);
         self.parked.extend(added);
         (notices.into_iter())
             .map(|text| (NoticeKind::Warning, text))

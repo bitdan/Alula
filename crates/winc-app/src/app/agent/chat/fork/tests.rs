@@ -22,11 +22,12 @@ fn setup() -> (tempfile::TempDir, App) {
     let mut app = opened(dir.path());
     app.sync_agent_folder();
     app.load_agent_saved();
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.session = Some("original".into());
     chat.push_for_test(EntryKind::User, "修复登录超时");
+    let backend = chat.backend;
     chat.settings.insert(
-        chat.backend,
+        backend,
         Settings {
             model: Some("test-model".into()),
             mode: Some("plan".into()),
@@ -38,7 +39,8 @@ fn setup() -> (tempfile::TempDir, App) {
         base: "main".into(),
         branch: "agent/login".into(),
     });
-    saved::remember(chat, None);
+    saved::remember(&chat, None);
+    drop(chat);
     app.refresh_agent_records();
     (dir, app)
 }
@@ -47,7 +49,7 @@ fn setup() -> (tempfile::TempDir, App) {
 fn source_survives_pending_failure_retry_and_new_identity() {
     let (dir, mut app) = setup();
     app.new_agent_session();
-    let backend = app.agent.chat.backend;
+    let backend = app.agent.chat.get().backend;
     saved::edit(backend, "original", |r| {
         r.pinned = true;
         r.unread = true;
@@ -58,7 +60,7 @@ fn source_survives_pending_failure_retry_and_new_identity() {
     // 只留下记录，模拟重启后的归档页。
     app.link.shared.agents.borrow_mut().parked.clear();
     app.fork_record(&original);
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     let title = fork_title(&original.title);
     assert_eq!(chat.title(), Some(title.clone()));
     assert_eq!(fork_title(&title), title);
@@ -69,11 +71,13 @@ fn source_survives_pending_failure_retry_and_new_identity() {
     assert_eq!(chat.pending_fork(), Some("original"));
     assert_eq!(chat.restart_id(), None);
     chat.rename("独立名字");
+    drop(chat);
     app.agent_chat_event(Event::OpenFailed("unsupported".into()));
-    assert!(app.agent.chat.flow.failed);
+    assert!(app.agent.chat.get().flow.failed);
     assert!(
         app.agent
             .chat
+            .get()
             .entries
             .last()
             .unwrap()
@@ -82,11 +86,11 @@ fn source_survives_pending_failure_retry_and_new_identity() {
     );
     app.agent_chat_event(Event::Exited(None));
     app.agent_chat_event(Event::Session("original".into()));
-    assert_eq!(app.agent.chat.pending_fork(), Some("original"));
-    assert!(app.agent.chat.record_id().is_none());
+    assert_eq!(app.agent.chat.get().pending_fork(), Some("original"));
+    assert!(app.agent.chat.get().record_id().is_none());
     assert_eq!(before, std::fs::read(dir.path().join("chat.json")).unwrap());
     app.agent_chat_event(Event::Session("child".into()));
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.stop();
     assert_eq!(chat.restart_id(), Some("child"));
     assert_eq!(chat.pending_fork(), None);
@@ -103,7 +107,7 @@ fn source_survives_pending_failure_retry_and_new_identity() {
 #[test]
 fn live_fork_parks_original_and_archive_is_independent() {
     let (_dir, mut app) = setup();
-    let source = app.agent.chat.row(None);
+    let source = app.agent.chat.get().row(None);
     let original = Saved::load().sessions.remove(0);
     app.fork_task(&source);
     assert_eq!(
@@ -112,7 +116,7 @@ fn live_fork_parks_original_and_archive_is_independent() {
     );
     app.agent_chat_event(Event::History(vec![Past::User("旧问题".into())]));
     app.agent_chat_event(Event::Session("child".into()));
-    let child = app.agent.chat.row(None);
+    let child = app.agent.chat.get().row(None);
     assert_eq!(child.title, fork_title(&source.title));
     app.link.shared.agents.borrow_mut().overview.sessions = vec![child.clone(), source.clone()];
     app.refresh_agent_records();
@@ -149,12 +153,15 @@ fn fork_routes_to_project_and_rejects_a_missing_directory() {
     w.app(key).fork_record(&record);
     let other = w.add_detached(opened(elsewhere.path()));
     w.settle_for_test();
-    assert_eq!(w.app(other).agent.chat.pending_fork(), Some("original"));
+    assert_eq!(
+        w.app(other).agent.chat.get().pending_fork(),
+        Some("original")
+    );
     record.dir = dir.path().join("missing").to_string_lossy().into_owned();
     w.app(key).fork_record(&record);
     assert!(w.app(key).notices.top().unwrap().text.contains("missing"));
     assert!(w.app(key).link.shared.agents.borrow().actions.is_empty());
-    assert_eq!(w.app(key).agent.chat.record_id(), Some("original"));
+    assert_eq!(w.app(key).agent.chat.get().record_id(), Some("original"));
     saved::use_file_for_test(None);
 }
 
@@ -172,7 +179,7 @@ fn session_keys_and_menus() {
     app.show_agent_chat_tab();
     app.show_agent_tasks();
     app.relayout();
-    let mut row = app.agent.chat.row(None);
+    let mut row = app.agent.chat.get().row(None);
     let id = row.id;
     let at = (110., 120.);
     let press =
@@ -215,7 +222,7 @@ fn session_keys_and_menus() {
         press(&mut app, "f");
         press(&mut app, "A");
         assert!(app.popup().is_some());
-        assert_eq!(app.agent.chat.id, id);
+        assert_eq!(app.agent.chat.get().id, id);
         app.dismiss_popup();
     }
     app.link
@@ -255,7 +262,7 @@ fn session_keys_and_menus() {
     assert_eq!(app.clipboard_text().as_deref(), Some("original"));
     show(&mut app);
     press(&mut app, "f");
-    assert_eq!(app.agent.chat.pending_fork(), Some("original"));
+    assert_eq!(app.agent.chat.get().pending_fork(), Some("original"));
     saved::use_file_for_test(None);
 }
 
@@ -265,29 +272,31 @@ fn every_backend_can_be_favorited_from_the_more_menu() {
     use crate::app::agent::tasks::Line;
     let (_dir, mut app) = setup();
     let pick = |app: &mut App| {
-        let chat = &app.agent.chat;
+        let chat = app.agent.chat.get();
         let at = (chat.more_rows().iter())
             .position(|a| *a == MoreAction::Pin)
             .unwrap();
         let item = chat.more_items().swap_remove(at);
+        drop(chat);
         app.pick_more(at);
         (item.label, item.disabled)
     };
     for backend in Backend::ALL {
         let id = format!("fav-{}", backend.name());
-        let chat = &mut app.agent.chat;
+        let mut chat = app.agent.chat.get_mut();
         chat.backend = backend;
         chat.session = Some(id.clone());
+        drop(chat);
         // 还没有记录时点不了。
         assert!(pick(&mut app).1);
-        saved::remember(&app.agent.chat, None);
+        saved::remember(&app.agent.chat.get(), None);
         assert_eq!(pick(&mut app), (t!("agent-session-pin").into(), false));
         // 从文件重新读出来，和重启后一样。
         let saved = |id: &str| (Saved::load().sessions.into_iter()).find(|r| r.session == id);
         assert!(saved(&id).unwrap().pinned);
 
         // 开着的和只有记录的行都带星标，排在最前面。
-        let row = app.agent.chat.row(None);
+        let row = app.agent.chat.get().row(None);
         app.link.shared.agents.borrow_mut().overview.sessions = vec![row];
         app.refresh_agent_records();
         let lines = app.agent_session_lines();
@@ -312,9 +321,10 @@ fn every_backend_can_be_favorited_from_the_more_menu() {
 fn every_backend_offers_fork() {
     let (_dir, mut app) = setup();
     for backend in Backend::ALL {
-        let chat = &mut app.agent.chat;
+        let mut chat = app.agent.chat.get_mut();
         chat.backend = backend;
         let row = chat.row(None);
+        drop(chat);
         app.link.shared.agents.borrow_mut().overview.sessions = vec![row.clone()];
         let live = app.agent_task_menu(row.id);
         assert!(live.iter().any(|item| matches!(
@@ -335,10 +345,10 @@ fn every_backend_offers_fork() {
                 .iter()
                 .any(|i| i.label == t!("agent-session-fork"))
         };
-        assert!(has_fork(&app.agent.chat));
-        app.agent.chat.side = true;
-        assert!(!has_fork(&app.agent.chat));
-        app.agent.chat.side = false;
+        assert!(has_fork(&app.agent.chat.get()));
+        app.agent.chat.get_mut().side = true;
+        assert!(!has_fork(&app.agent.chat.get()));
+        app.agent.chat.get_mut().side = false;
     }
     saved::use_file_for_test(None);
 }
@@ -346,12 +356,13 @@ fn every_backend_offers_fork() {
 #[test]
 fn antigravity_rows_can_be_forked_without_touching_the_original() {
     let (_dir, mut app) = setup();
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.backend = Backend::Antigravity;
-    saved::remember(chat, None);
+    saved::remember(&chat, None);
     saved::edit(Backend::Claude, "original", |r| r.archived = true);
+    drop(chat);
     app.refresh_agent_records();
-    let source = app.agent.chat.row(None);
+    let source = app.agent.chat.get().row(None);
     assert!(source.can_fork());
     let before = Saved::load().sessions;
     let original = before
@@ -359,14 +370,15 @@ fn antigravity_rows_can_be_forked_without_touching_the_original() {
         .find(|r| r.backend == Backend::Antigravity)
         .unwrap();
     app.fork_task(&source);
-    let chat = &mut app.agent.chat;
+    let chat = app.agent.chat.get_mut();
     assert_eq!(chat.backend, Backend::Antigravity);
     assert_eq!(chat.pending_fork(), Some("original"));
     assert_eq!(chat.record_id(), None);
+    drop(chat);
     app.agent_chat_event(Event::History(vec![Past::User("修复登录超时".into())]));
     app.agent_chat_event(Event::Session("child".into()));
-    assert_eq!(app.agent.chat.record_id(), Some("child"));
-    assert_eq!(app.agent.chat.pending_fork(), None);
+    assert_eq!(app.agent.chat.get().record_id(), Some("child"));
+    assert_eq!(app.agent.chat.get().pending_fork(), None);
     let rows = Saved::load().sessions;
     assert_eq!(rows[0].session, "child");
     assert_eq!(rows[0].backend, Backend::Antigravity);
@@ -381,14 +393,14 @@ fn a_fork_of_a_leading_session_is_told_that_leading_is_off() {
     let input = [Input::Text("继续".into())];
     let plain = Saved::load().sessions.remove(0);
     app.fork_record(&plain);
-    assert_eq!(app.agent.chat.lead_note(&input), None);
+    assert_eq!(app.agent.chat.get().lead_note(&input), None);
     saved::edit(Backend::Claude, "original", |r| {
         r.leads = true;
         r.announced = true;
     });
     let leading = Saved::load().sessions.remove(0);
     app.fork_record(&leading);
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     assert!(!chat.links.leads && chat.pending_fork().is_some());
     assert_eq!(chat.restart_id(), None);
     assert_eq!(chat.lead_note(&input), Some(LeadNote::Disabled));

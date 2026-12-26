@@ -38,8 +38,8 @@ impl App {
 
     /// 在窗口的主会话上运行 `f`：面板显示追问时，它停放着。
     fn with_main_session<T>(&self, f: impl FnOnce(&Session) -> T) -> Option<T> {
-        if !self.agent.chat.side {
-            return Some(f(&self.agent.chat));
+        if !self.agent.chat.get().side {
+            return Some(f(&self.agent.chat.get()));
         }
         let hub = self.link.shared.agents.borrow();
         self.agent.review.parked_main(&hub).map(f)

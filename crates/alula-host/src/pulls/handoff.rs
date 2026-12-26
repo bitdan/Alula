@@ -19,7 +19,7 @@ use crate::Tools;
 use crate::chat::remote::{Done, Message, Op, Refused};
 use crate::chat::saved::{self, Saved};
 use crate::chat::{Record, Session};
-use crate::host::{Host, Lent, Shell, blank};
+use crate::host::{Host, Shell, blank};
 use crate::hub::NoticeKind;
 
 /// 最多取几项失败的检查的日志，其余只写名字。
@@ -425,9 +425,7 @@ impl<S: Shell> Host<'_, S> {
 
     /// 开着或停放着的 `to`。编号对不上时再按记录找：面板开着时会话可能重新打开过。
     fn find(&mut self, to: &Addressee) -> Option<u64> {
-        let Lent { hub, windows, .. } = self.0.lend();
-        let all: Vec<(u64, Option<Owner>)> = (windows.iter().map(|s| &**s))
-            .chain(hub.parked())
+        let all: Vec<(u64, Option<Owner>)> = (self.hub().open())
             .filter(|s| !s.side)
             .map(|s: &Session| (s.id, s.record_key()))
             .collect();

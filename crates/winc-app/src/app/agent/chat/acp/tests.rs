@@ -19,11 +19,11 @@ use winc_config::Json;
 #[test]
 fn login_card_preserves_queue_resume_and_unsent_draft() {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.backend = Backend::Antigravity;
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().backend = Backend::Antigravity;
     app.show_agent_chat_tab();
     app.agent.view.input.set_text("草稿");
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.flow.resume = Some("s".into());
     chat.flow.auto_resume = true;
     chat.flow.opening = true;
@@ -39,6 +39,7 @@ fn login_card_preserves_queue_resume_and_unsent_draft() {
             .text
             .contains(r#""modelProvider": "gemini""#)
     );
+    drop(chat);
     shoot_if_asked(&mut app, "acp-login");
     let has = |hit| app.agent.view.hits.iter().any(|(_, h)| *h == hit);
     assert!(has(ChatHit::Login) && has(ChatHit::RetryOpen));
@@ -54,7 +55,7 @@ fn login_card_preserves_queue_resume_and_unsent_draft() {
     assert_eq!(custom("D:/my bin/codex.cmd"), "codex login");
     app.press_agent_chat(ChatHit::RetryOpen);
     assert_eq!(app.agent.view.input.text(), "草稿");
-    assert_eq!(app.agent.chat.flow.waiting[0].shown, "原来的问题");
+    assert_eq!(app.agent.chat.get().flow.waiting[0].shown, "原来的问题");
 }
 
 #[test]
@@ -176,9 +177,9 @@ fn discard_uses_the_absolute_path_from_an_acp_diff() {
     };
     assert!(Path::new(&files[0].path).is_absolute());
     let mut app = App::for_test(Default::default(), Default::default());
-    app.agent.chat.dir = dir.path().join("workspace");
-    app.agent.chat.files_changed(&files);
-    assert_eq!(app.agent.chat.changes[0].path, path);
+    app.agent.chat.get_mut().dir = dir.path().join("workspace");
+    app.agent.chat.get_mut().files_changed(&files);
+    assert_eq!(app.agent.chat.get().changes[0].path, path);
     assert!(app.discard_agent_change(0));
     assert_eq!(fs::read_to_string(&path).unwrap(), "before");
 }
@@ -186,8 +187,8 @@ fn discard_uses_the_absolute_path_from_an_acp_diff() {
 #[test]
 fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.backend = Backend::Antigravity;
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().backend = Backend::Antigravity;
     app.show_agent_chat_tab();
     let mut options = SessionOptions::default();
     let choice = |value: &str, name: &str, description: &str| Choice {
@@ -213,7 +214,7 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     options.efforts = vec![choice("high", "High", ""), choice("xhigh", "Extra", "")];
     options.current.effort = Some("xhigh".into());
     options.current.mode = Some(FULL_AUTO.into());
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.apply(Event::SessionOptions(Box::new(options)));
     chat.push(EntryKind::User, "跑一下测试");
     let label = t!("agent-mode-bypass");
@@ -236,11 +237,12 @@ fn full_auto_is_offered_in_the_menu_and_not_remembered() {
     let next = chat.fresh();
     assert_eq!(next.settings(), Settings::default());
     assert_eq!(next.mode(), None);
+    drop(chat);
 
     shoot_if_asked(&mut app, "acp-full-auto");
     app.press_agent_chat(ChatHit::Menu(MenuKind::Mode));
     shoot_if_asked(&mut app, "acp-full-auto-menu");
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.stop();
     assert_eq!(chat.settings(), Settings::default());
     chat.reset_session_options();
@@ -321,8 +323,8 @@ fn picking_the_old_mode_again_cancels_a_pending_full_auto() {
 fn a_finished_plan_offers_to_start_or_revise() {
     for dark in [false, true] {
         let mut app = blank_app(dark);
-        app.agent.chat.saved_loaded = true;
-        app.agent.chat.backend = Backend::Antigravity;
+        app.agent.chat.get_mut().saved_loaded = true;
+        app.agent.chat.get_mut().backend = Backend::Antigravity;
         app.show_agent_chat_tab();
         app.agent.view.input.set_text("草稿");
         for event in [
@@ -349,9 +351,13 @@ fn a_finished_plan_offers_to_start_or_revise() {
         assert!(app.agent_hit_rect(ChatHit::ExecutePlan).is_some());
         app.press_agent_chat(ChatHit::RevisePlan);
         assert_eq!(app.agent.view.input.text(), "草稿");
-        assert!(app.agent.chat.can_use_proposal(), "还没写意见，卡片留着");
+        assert!(
+            app.agent.chat.get().can_use_proposal(),
+            "还没写意见，卡片留着"
+        );
         // 不碰 Codex 的权限设置。
-        let codex = app.agent.chat.settings.get(&Backend::Codex);
+        let chat = app.agent.chat.get();
+        let codex = chat.settings.get(&Backend::Codex);
         assert!(codex.is_none_or(|s| s.mode.is_none()));
     }
 }

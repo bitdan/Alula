@@ -32,11 +32,14 @@ fn end(app: &mut App, id: &str, end: BackgroundEnd, exit: Option<i64>, took: u64
 /// 两个在跑、三个结束了，第一个在跑的有一段输出。
 fn busy(dark: bool, width: f32) -> App {
     let mut app = blank_app(dark);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     app.terminal.width = width;
     app.relayout();
-    app.agent.chat.push(EntryKind::User, "把开发服务器跑起来");
+    app.agent
+        .chat
+        .get_mut()
+        .push(EntryKind::User, "把开发服务器跑起来");
     let dev =
         "cd web && npm install --no-audit --no-fund && npm run dev -- --host 127.0.0.1 --port 5173";
     start(&mut app, "dev", "开发服务器", dev, 83);
@@ -110,7 +113,7 @@ fn the_list_opens_from_the_strip_in_both_themes_and_widths() {
 #[test]
 fn nothing_shows_without_tasks_and_clearing_closes_the_list() {
     let mut app = blank_app(false);
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     shoot_if_asked(&mut app, "background-none");
     assert!(spot(&app, STRIP).is_none());
@@ -121,7 +124,7 @@ fn nothing_shows_without_tasks_and_clearing_closes_the_list() {
     click(&mut app, ChatHit::Background(BackgroundHit::Clear));
     shoot_if_asked(&mut app, "background-cleared");
     assert!(spot(&app, ChatHit::Background(BackgroundHit::Clear)).is_none());
-    assert_eq!(app.agent.chat.background.running().count(), 2);
+    assert_eq!(app.agent.chat.get().background.running().count(), 2);
     end(&mut app, "dev", BackgroundEnd::Done, None, 90);
     end(&mut app, "watch", BackgroundEnd::Done, None, 90);
     shoot_if_asked(&mut app, "background-all-done");
@@ -141,7 +144,8 @@ fn a_stop_that_failed_says_so_under_the_task() {
     click(&mut app, ChatHit::Background(BackgroundHit::Stop(1)));
     shoot_if_asked(&mut app, "background-stop-failed");
     assert!(app.agent.view.background.card.unwrap().h > before);
-    let task = app.agent.chat.background.get(1).unwrap();
+    let chat = app.agent.chat.get();
+    let task = chat.background.get(1).unwrap();
     assert!(task.running() && task.stop_error.is_some());
 }
 
@@ -188,7 +192,7 @@ fn another_conversation_starts_with_the_list_closed() {
     let mut app = busy(false, 480.0);
     app.press_agent_chat(STRIP);
     app.press_agent_chat(ChatHit::Background(BackgroundHit::Toggle(1)));
-    let next = app.agent.chat.fresh();
+    let next = app.agent.chat.get().fresh();
     let old = app.swap_agent_session(next);
     assert_eq!(app.agent.view.background.open, None);
     assert_eq!(old.background.running().count(), 2, "停放着照样在跑");

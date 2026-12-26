@@ -66,8 +66,8 @@ impl App {
         } else {
             // 模型列表要有会话才有：先启动（只握手）。
             if kind == MenuKind::Model
-                && self.agent.chat.chat.is_none()
-                && !self.agent.chat.flow.failed
+                && self.agent.chat.get().chat.is_none()
+                && !self.agent.chat.get().flow.failed
             {
                 self.start_agent_chat(None);
             }
@@ -94,7 +94,7 @@ impl App {
         let Some(kind) = self.agent.view.menu.as_ref().map(|m| m.kind) else {
             return;
         };
-        if !self.agent.chat.offers(kind) {
+        if !self.agent.chat.get().offers(kind) {
             self.agent.view.menu = None;
             return;
         }
@@ -109,7 +109,7 @@ impl App {
             menu.items = items;
             menu.empty = empty;
             menu.note = note;
-            if kind == MenuKind::Model && !self.agent.chat.offers(MenuKind::Effort) {
+            if kind == MenuKind::Model && !self.agent.chat.get().offers(MenuKind::Effort) {
                 menu.sub = None;
             }
             if let (Some(open), Some((items, empty))) = (menu.sub.as_mut(), sub) {
@@ -121,7 +121,7 @@ impl App {
 
     /// 菜单 `kind` 底下的说明：模型列表还是上次记下的时，注明正在向 Agent 要最新的。
     fn agent_menu_note(&self, kind: MenuKind) -> String {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         if kind == MenuKind::Model
             && !chat.flow.failed
             && !chat.models_fresh
@@ -161,7 +161,7 @@ impl App {
 
     /// 菜单 `kind` 的各项，和没有项时的话。
     fn agent_menu_items(&self, kind: MenuKind) -> (Vec<MenuItem>, String) {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let item = MenuItem::new;
         if let Some(items) = chat.session_menu(kind) {
             return (items, String::new());
@@ -323,24 +323,20 @@ impl App {
 
     /// 按菜单 `kind` 的第 `index` 项改设置。
     pub(in crate::app::agent::chat) fn apply_agent_menu(&mut self, kind: MenuKind, index: usize) {
-        let chat = &mut self.agent.chat;
         match kind {
             MenuKind::Agent => {
                 if let Some(&backend) = Backend::ALL.get(index) {
                     self.switch_agent(backend);
                 }
             }
-            MenuKind::More => {
-                self.pick_more(index);
-            }
+            MenuKind::More => self.pick_more(index),
             MenuKind::Carry => {
-                if let Some(action) = chat.carry_actions().get(index).copied() {
+                let action = (self.agent.chat.get().carry_actions().get(index)).copied();
+                if let Some(action) = action {
                     self.run_more(action);
                 }
             }
-            MenuKind::Add => {
-                self.pick_add_item(index);
-            }
+            MenuKind::Add => self.pick_add_item(index),
             MenuKind::Context => {}
             // 见 `agent_place_items`。
             MenuKind::Place if index == 2 => self.open_issue_panel(),

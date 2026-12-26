@@ -70,10 +70,13 @@ fn clicking_a_reference_opens_the_file_at_the_line() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.rs"), "one\ntwo\nthree\nfour\n").unwrap();
     let mut app = opened(dir.path());
-    app.agent.chat.saved_loaded = true;
+    app.agent.chat.get_mut().saved_loaded = true;
     app.show_agent_chat_tab();
     let text = "看 `a.rs:2-3` 和 missing.rs";
-    app.agent.chat.push_for_test(EntryKind::Agent, text);
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::Agent, text);
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-refs");
     let seen = app.agent.view.seen_refs.clone();
     assert_eq!(seen.len(), 2);
@@ -116,14 +119,17 @@ fn another_worktree_does_not_inherit_the_files_found_before() {
     let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     std::fs::write(one.path().join("a.rs"), "x").unwrap();
     let mut app = opened(one.path());
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.dir = one.path().to_path_buf();
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().dir = one.path().to_path_buf();
     app.show_agent_chat_tab();
-    app.agent.chat.push_for_test(EntryKind::Agent, "a.rs");
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::Agent, "a.rs");
     crate::app::snapshot::shoot_if_asked(&mut app, "agent-refs-one");
     assert!(app.agent.view.refs.file("a.rs").is_some());
 
-    app.agent.chat.dir = two.path().to_path_buf();
+    app.agent.chat.get_mut().dir = two.path().to_path_buf();
     app.check_agent_refs();
     assert!(app.agent.view.refs.file("a.rs").is_none());
 }

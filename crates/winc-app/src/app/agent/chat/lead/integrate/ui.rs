@@ -66,15 +66,20 @@ impl App {
                     .sessions
                     .iter()
                     .any(|row| row.matches(&record));
-                let own_live = self.agent.chat.backend == record.backend
-                    && self.agent.chat.record_id() == Some(record.session.as_str());
+                let own_live = self.agent.chat.get().backend == record.backend
+                    && self.agent.chat.get().record_id() == Some(record.session.as_str());
                 let parked_live = self.link.shared.agents.borrow().parked().any(|s| {
                     s.backend == record.backend && s.record_id() == Some(record.session.as_str())
                 });
                 if overview_live || own_live || parked_live {
                     return None;
                 }
-                let session = self.agent.chat.saved_worker(&worker.lead, worker.id).ok()?;
+                let session = self
+                    .agent
+                    .chat
+                    .get()
+                    .saved_worker(&worker.lead, worker.id)
+                    .ok()?;
                 if session.record_id() != Some(record.session.as_str())
                     || session.links.worker.as_ref().and_then(|w| w.consent())
                         != Some(consent.clone())

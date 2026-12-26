@@ -20,7 +20,7 @@ pub(crate) fn lead_badge(chat: &Session) -> Option<ChatHit> {
 impl App {
     /// 只使用当前目录已知的 Git 状态，不能拿主目录代替别的工作树。
     pub(crate) fn delegation_dirty(&self) -> bool {
-        let dir = &self.agent.chat.dir;
+        let dir = &self.agent.chat.get().dir;
         self.git.status.as_ref().is_some_and(|status| {
             status.entries.iter().any(|e| {
                 e.path.starts_with(dir) || e.from.as_ref().is_some_and(|p| p.starts_with(dir))
@@ -30,7 +30,7 @@ impl App {
 
     /// 按任务编号合并记录和总览。实时进度优先。
     pub(crate) fn work_cards(&self) -> Vec<WorkCard> {
-        let s = &self.agent.chat;
+        let s = self.agent.chat.get();
         let Some(owner) = s
             .record_id()
             .filter(|_| s.backend == Backend::Claude && s.links.last_task > 0)
@@ -149,7 +149,7 @@ impl App {
 
     /// 按任务编号打开执行者。没有编号时返回指挥会话。
     pub(in crate::app::agent::chat) fn open_agent_link(&mut self, id: Option<u32>) {
-        let s = &self.agent.chat;
+        let s = self.agent.chat.get();
         let matches = |backend, session: Option<&str>, worker: Option<&Worker>| match id {
             Some(id) => {
                 worker.is_some_and(|w| Some(w.lead.as_str()) == s.record_id() && w.id == id)
@@ -173,6 +173,7 @@ impl App {
             .find(|r| matches(r.backend, r.session.as_deref(), r.worker.as_deref()))
             .cloned();
         if let Some(row) = row {
+            drop(s);
             self.open_agent_task(&row);
         } else if let Some(record) = self
             .agent
@@ -183,6 +184,7 @@ impl App {
             .find(|r| matches(r.backend, Some(&r.session), r.worker.as_deref()))
             .cloned()
         {
+            drop(s);
             self.resume_agent_record(&record);
         }
     }

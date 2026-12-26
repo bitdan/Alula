@@ -54,7 +54,7 @@ impl App {
 
     /// 按钮 `hit` 的位置和提示；它不在面板上时为 `None`。
     pub(crate) fn agent_chat_tip(&self, hit: ChatHit) -> Option<(Rect, String)> {
-        let chat = &self.agent.chat;
+        let chat = self.agent.chat.get();
         let rect = self.agent.view.hits.iter().find(|(_, h)| *h == hit)?.0;
         let text = match hit {
             ChatHit::Pulls => super::super::pulls::entry_label(self.chat_pulls()?).into(),
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(at, rect);
         assert!(text.starts_with(t!("agent-panel-show")), "{text}");
 
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         app.agent.view.button = Some(rect);
         let (_, text) = app.agent_tip(AgentHover::Button).unwrap();
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn icon_buttons_in_the_panel_have_tips() {
         let mut app = blank_app(false);
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         shoot_if_asked(&mut app, "agent-tips");
         let (rect, _) = *app

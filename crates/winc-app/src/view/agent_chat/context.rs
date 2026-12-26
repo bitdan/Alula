@@ -52,7 +52,7 @@ pub(super) fn button(
     pad: f32,
     hits: &mut Vec<(Rect, ChatHit)>,
 ) {
-    let Some(usage) = &app.agent.chat.context else {
+    let Some(usage) = &app.agent.chat.get().context else {
         return;
     };
     let label = usage
@@ -128,6 +128,7 @@ pub(super) fn draw(
     bar: &[(Rect, ChatHit)],
     hits: &mut Vec<(Rect, ChatHit)>,
 ) -> bool {
+    let chat = app.agent.chat.get();
     let view = &mut app.agent.view;
     if !view
         .menu
@@ -138,7 +139,7 @@ pub(super) fn draw(
     }
     let (Some((anchor, _)), Some(usage)) = (
         bar.iter().find(|(_, hit)| *hit == BUTTON),
-        app.agent.chat.context.as_deref(),
+        chat.context.as_deref(),
     ) else {
         view.menu = None;
         return true;
@@ -405,7 +406,7 @@ fn draw_footer(
         w,
         BUTTON_H,
     );
-    let disabled = !app.agent.chat.can_compact();
+    let disabled = !app.agent.chat.get().can_compact();
     let (fill, ink) = if disabled {
         (p.hover, p.text_dim)
     } else {

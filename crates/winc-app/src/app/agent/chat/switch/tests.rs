@@ -50,22 +50,22 @@ fn two_sessions_in_one_folder_answer_side_by_side_and_keep_their_drafts() {
     let a = winc.add_detached(opened(dir.path()));
     let app = winc.app(a);
     start_two_turns(app, dir.path());
-    let one = app.agent.chat.id;
+    let one = app.agent.chat.get().id;
     app.agent.view.input.set_text("草稿一");
 
     // 「＋」：第一段停放起来接着跑，第二段从空白开始。
     app.new_agent_session();
-    let two = app.agent.chat.id;
+    let two = app.agent.chat.get().id;
     assert_ne!(one, two);
     assert!(app.agent.view.input.text().is_empty());
-    assert!(app.agent.chat.entries.is_empty());
+    assert!(app.agent.chat.get().entries.is_empty());
     start_two_turns(app, dir.path());
     app.agent.view.input.set_text("草稿二");
     assert_eq!(app.link.shared.agents.borrow().active(), 1, "第一段在后台");
 
     let start = Instant::now();
     loop {
-        let busy = winc.app(a).agent.chat.active() || {
+        let busy = winc.app(a).agent.chat.get().active() || {
             let hub = winc.app(a).link.shared.agents.borrow();
             hub.in_dir(dir.path()).any(Session::active)
         };
@@ -94,7 +94,7 @@ fn two_sessions_in_one_folder_answer_side_by_side_and_keep_their_drafts() {
         .find(|l| matches!(l, Line::Live(l) if l.row.id == one))
         .unwrap();
     app.open_agent_line(first);
-    assert_eq!(app.agent.chat.id, one);
+    assert_eq!(app.agent.chat.get().id, one);
     assert_eq!(app.agent.view.input.text(), "草稿一");
 
     let talk = [
@@ -104,7 +104,7 @@ fn two_sessions_in_one_folder_answer_side_by_side_and_keep_their_drafts() {
         (EntryKind::Agent, "two"),
     ]
     .map(|(k, t)| (k, t.to_owned()));
-    assert_eq!(says(&app.agent.chat), talk, "两段互不影响");
+    assert_eq!(says(&app.agent.chat.get()), talk, "两段互不影响");
     let parked = app.link.shared.agents.borrow_mut().take_id(two).unwrap();
     assert_eq!(says(&parked), talk);
     assert_eq!(parked.draft.as_ref().unwrap().0.text(), "草稿二");
@@ -116,18 +116,25 @@ fn a_new_session_reuses_an_untouched_one_and_blank_ones_are_not_kept() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = opened(dir.path());
     app.sync_agent_folder();
-    let first = app.agent.chat.id;
+    let first = app.agent.chat.get().id;
     app.new_agent_session();
-    assert_eq!(app.agent.chat.id, first, "还什么都没做：就用它");
-    assert_eq!(app.agent.chat.restore, Restore::Nothing, "也不再续上记录");
+    assert_eq!(app.agent.chat.get().id, first, "还什么都没做：就用它");
+    assert_eq!(
+        app.agent.chat.get().restore,
+        Restore::Nothing,
+        "也不再续上记录"
+    );
 
-    app.agent.chat.push_for_test(EntryKind::User, "问过了");
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "问过了");
     app.new_agent_session();
-    let second = app.agent.chat.id;
+    let second = app.agent.chat.get().id;
     assert_ne!(second, first);
     // 空白的第二段换下来时不留。
     assert!(app.show_agent_task(first));
-    assert_eq!(app.agent.chat.id, first);
+    assert_eq!(app.agent.chat.get().id, first);
     assert!(
         app.link
             .shared
@@ -165,7 +172,7 @@ fn every_saved_session_of_the_folder_can_be_resumed_after_a_restart() {
     let app = winc.app(a);
     app.sync_agent_folder();
     // 窗口刚打开时续上最近一段（Agent 是选的那个时）。
-    assert_eq!(app.agent.chat.restore, Restore::Latest);
+    assert_eq!(app.agent.chat.get().restore, Restore::Latest);
     assert_eq!(
         app.latest_agent_record().map(|r| r.session).as_deref(),
         Some("c1")
@@ -186,17 +193,21 @@ fn every_saved_session_of_the_folder_can_be_resumed_after_a_restart() {
 
     // 选 Codex 那段：另开一段，Agent 换成 Codex，启动时续上它。
     open(app, "新的");
-    let chat = &app.agent.chat;
+    let chat = app.agent.chat.get();
     assert_eq!(chat.backend, Backend::Codex);
     assert_eq!(chat.record_id(), Some("x1"));
     assert_eq!(chat.title().as_deref(), Some("新的"));
     assert!(Path::new(&chat.dir) == app.agent_cwd());
+    drop(chat);
     let current =
         (lines(app).iter()).any(|l| matches!(l, Line::Saved(s) if s.current && s.title == "新的"));
     assert!(current, "对话还没读回来时也看得出选的是它");
 
     // 对话读回来以后它算开着的，不列两遍。
-    app.agent.chat.push_for_test(EntryKind::User, "新的");
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "新的");
     winc.settle_for_test();
     assert_eq!(titles(winc.app(a)), ["新的", "旧的"]);
     use_file_for_test(None);
@@ -226,9 +237,12 @@ fn searching_finds_sessions_of_every_project_and_agent() {
     let a = winc.add_detached(opened(dir.path()));
     let app = winc.app(a);
     app.sync_agent_folder();
-    app.agent.chat.saved_loaded = true;
-    app.agent.chat.restore = Restore::Nothing;
-    app.agent.chat.push_for_test(EntryKind::User, "现在这段");
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.agent.chat.get_mut().restore = Restore::Nothing;
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "现在这段");
     winc.settle_for_test();
     let app = winc.app(a);
     let all = [
@@ -250,10 +264,13 @@ fn searching_finds_sessions_of_every_project_and_agent() {
     // 别的项目的交给那个目录的窗口。
     open(app, found[1]);
     winc.settle_for_test();
-    assert!(winc.app(a).agent.chat.record_id().is_none(), "本窗口不动");
+    assert!(
+        winc.app(a).agent.chat.get().record_id().is_none(),
+        "本窗口不动"
+    );
     let b = winc.add_detached(opened(other.path()));
     winc.settle_for_test();
-    let chat = &winc.app(b).agent.chat;
+    let chat = winc.app(b).agent.chat.get();
     assert_eq!(chat.backend, Backend::Codex);
     assert_eq!(chat.title().as_deref(), Some("别处的登录问题"));
     use_file_for_test(None);
@@ -301,7 +318,7 @@ fn cli_lists_what_the_agent_kept_itself_without_repeating() {
     );
     app.agent.tasks.search.set_text("");
     open(&mut app, "命令行里聊的");
-    assert_eq!(app.agent.chat.record_id(), Some("z"));
+    assert_eq!(app.agent.chat.get().record_id(), Some("z"));
     assert_eq!(titles(&mut app), ["命令行里聊的"]);
     use_file_for_test(None);
 }
@@ -330,11 +347,14 @@ fn a_row_can_be_renamed_and_taken_off_the_list() {
     assert_eq!(titles(app), ["修登录"]);
 
     // 停放着、闲着的也能移除，记录一起删掉。
-    app.agent.chat.restore = Restore::Nothing;
-    app.agent.chat.session = Some("live".into());
-    app.agent.chat.push_for_test(EntryKind::User, "停放的");
-    remember(&app.agent.chat, None);
-    let id = app.agent.chat.id;
+    app.agent.chat.get_mut().restore = Restore::Nothing;
+    app.agent.chat.get_mut().session = Some("live".into());
+    app.agent
+        .chat
+        .get_mut()
+        .push_for_test(EntryKind::User, "停放的");
+    remember(&app.agent.chat.get(), None);
+    let id = app.agent.chat.get().id;
     app.new_agent_session();
     winc.settle_for_test();
     let app = winc.app(a);
@@ -362,8 +382,8 @@ fn chosen_session_shows_its_saved_title_before_history_arrives() {
         }
         let expected = name.unwrap_or("第一个问题");
         open(app, expected);
-        assert!(app.agent.chat.entries.is_empty());
-        assert_eq!(app.agent.chat.restore, Restore::Id(id.into()));
+        assert!(app.agent.chat.get().entries.is_empty());
+        assert_eq!(app.agent.chat.get().restore, Restore::Id(id.into()));
         winc.settle_for_test();
         let rows = lines(winc.app(key));
         let row = rows
@@ -422,9 +442,9 @@ fn the_panel_takes_over_what_a_phone_opened_first() {
     let key = winc.add_detached(opened(dir.path()));
     let app = winc.app(key);
     app.sync_agent_folder();
-    let own = app.agent.chat.id;
+    let own = app.agent.chat.get().id;
     let park = |app: &App, backend: Backend| {
-        let mut session = app.agent.chat.fresh();
+        let mut session = app.agent.chat.get().fresh();
         session.backend = backend;
         session.dir = dir.path().to_path_buf();
         session.restore = Restore::Id("opened".to_owned());
@@ -434,16 +454,16 @@ fn the_panel_takes_over_what_a_phone_opened_first() {
     };
     // 别的 Agent 的不接，写到一半的不换掉。
     park(app, Backend::Codex);
-    app.agent.chat.backend = Backend::Claude;
+    app.agent.chat.get_mut().backend = Backend::Claude;
     app.take_opened_by_phone();
-    assert_eq!(app.agent.chat.id, own);
+    assert_eq!(app.agent.chat.get().id, own);
     let phone = park(app, Backend::Claude);
     app.agent.view.input.set_text("写到一半");
     app.take_opened_by_phone();
-    assert_eq!(app.agent.chat.id, own);
+    assert_eq!(app.agent.chat.get().id, own);
 
     app.agent.view.input.set_text("");
     app.take_opened_by_phone();
-    assert_eq!(app.agent.chat.id, phone);
+    assert_eq!(app.agent.chat.get().id, phone);
     assert_eq!(app.link.shared.agents.borrow().parked().count(), 1);
 }

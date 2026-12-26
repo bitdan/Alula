@@ -1,11 +1,11 @@
-//! 没有窗口在看的 Agent 会话，归整个进程管。
+//! 开着的 Agent 会话，都归这里，整个进程一份。
 //!
-//! 会话同一时刻只有一个主人：窗口在看时是那个窗口（`App::agent` 的 `chat`），窗口关掉、换到别的
-//! 目录时连同输入到一半的草稿停放到这里（[`AgentHub::park`]），Agent 接着干活；再有窗口打开那个
-//! 目录时接回去（[`AgentHub::take`]）。同一个目录只会开在一个窗口里，不会有两个窗口要同一段。
+//! 一段会话同一时刻只在一处：有窗口在看时在那个窗口的座位上（见 [`Seat`]），窗口关掉、换到别的
+//! 目录时连同输入到一半的草稿停放起来（[`AgentHub::park`]），Agent 接着干活；再有窗口打开那个
+//! 目录时取回去（[`AgentHub::take`]）。同一个目录只会开在一个窗口里，不会有两个窗口要同一段。
 //!
 //! 一个目录可以有几段会话：窗口一次只看一段，在会话列表里换到别的一段、或点「＋」新开一段时，
-//! 原来那段也停放到这里（见 `chat::switch`），按编号取回（[`AgentHub::take_id`]）。
+//! 原来那段也停放起来（见 `chat::switch`），按编号取回（[`AgentHub::take_id`]）。
 //!
 //! 停放期间照样收事件、记改动、发出排队的消息，只是没有界面。Agent 来了新事件时
 //! `AgentEvent::Session` 带着会话的编号，由 `winc_app::winc` 交给现在的主人。
@@ -18,6 +18,10 @@ use winc_i18n::t;
 
 use super::chat::lead::Consent;
 use super::chat::{Effect, Session};
+
+mod shown;
+
+pub use shown::Seat;
 
 /// 会话闲着、又没有窗口在看时，过这么久结束 Agent 的进程（每个约占 250 MB）。对话留着，再提问时
 /// 续上。还有后台任务在跑时不算闲着，跑完了从那时算起。
@@ -39,7 +43,7 @@ pub enum NoticeKind {
 /// 要告诉用户的一句话。核心只把它送出来，在哪里、怎么显示由外壳决定。
 pub type Notice = (NoticeKind, String);
 
-/// 停放的会话，连同各窗口合起来的一点情况。只在界面线程上用。
+/// 开着的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub struct AgentHub {
     /// 排着的并入。
@@ -54,6 +58,8 @@ pub struct AgentHub {
     pub archive_check: Option<(std::time::Instant, u16)>,
     /// 会话开过的 PR 什么时候查过，见 `pulls`。
     pub pull_checks: super::pulls::check::Checks,
+    /// 各窗口正在看的会话。
+    shown: shown::Shown,
     /// 停放的会话，最近停放的在末尾。
     pub parked: Vec<Session>,
     /// 各窗口正在看的会话里有几段没做完；每处理完一个事件刷新一次。
@@ -114,13 +120,13 @@ impl AgentHub {
         })
     }
 
-    /// 窗口打开了目录 `dir`：返回要换成的一段，原来看着的 `now` 由窗口停放起来。停放着的接回来，没有
-    /// 时另起一段。`fresh` 时不接回来（要在这里分叉）；`first` 是窗口第一次选，没有能接回来的就接着
-    /// 用 `now`，返回 `None`。
+    /// 座位是 `seat` 的窗口打开了目录 `dir`：返回要换成的一段，原来看着的由窗口停放起来。停放着的接
+    /// 回来，没有时另起一段。`fresh` 时不接回来（要在这里分叉）；`first` 是窗口第一次选，没有能接回来
+    /// 的就接着用原来的，返回 `None`。
     pub fn enter_folder(
         &mut self,
         dir: &Path,
-        now: &Session,
+        seat: &Seat,
         first: bool,
         fresh: bool,
     ) -> Option<Session> {
@@ -131,7 +137,7 @@ impl AgentHub {
         if first && parked.is_none() {
             return None;
         }
-        let mut next = parked.unwrap_or_else(|| now.fresh());
+        let mut next = parked.unwrap_or_else(|| self.seated(seat).fresh());
         next.dir = dir.to_path_buf();
         Some(next)
     }
@@ -157,9 +163,9 @@ impl AgentHub {
         (self.parked.iter().rev()).filter(move |s| !s.side && winc_editor::same_folder(&s.dir, dir))
     }
 
-    /// 停放着的会话里有续上了 `backend` 的会话 `id` 的。
-    pub(crate) fn has_agent_session(&self, backend: Backend, id: &str) -> bool {
-        (self.parked.iter()).any(|s| s.backend == backend && s.session.as_deref() == Some(id))
+    /// 除了 `except`，开着的会话里有续上了 `backend` 的会话 `id` 的，或正要续上它的。
+    pub(crate) fn has_agent_session(&self, backend: Backend, id: &str, except: u64) -> bool {
+        (self.open()).any(|s| s.id != except && s.backend == backend && s.record_id() == Some(id))
     }
 
     /// 停放着的会话 `id` 来了事件：处理它们，返回要告诉用户的话；不在这里时为 `None`。

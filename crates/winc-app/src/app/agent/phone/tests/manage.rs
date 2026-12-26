@@ -96,9 +96,9 @@ fn an_open_session_is_managed_wherever_it_is() {
             // 窗口换成新的一段，写到一半的留着。
             let first = desk.first;
             let app = desk.winc.app(first);
-            assert_eq!(app.agent.chat.record_id(), None);
+            assert_eq!(app.agent.chat.get().record_id(), None);
             assert_eq!(app.agent.view.input.text(), "写到一半");
-            desk.id = app.agent.chat.id;
+            desk.id = app.agent.chat.get().id;
         }
 
         // 现在只有记录，删掉。
@@ -135,7 +135,7 @@ fn an_open_session_is_deleted_wherever_it_is() {
             std::mem::forget(desk);
         } else {
             let first = desk.first;
-            desk.id = desk.winc.app(first).agent.chat.id;
+            desk.id = desk.winc.app(first).agent.chat.get().id;
         }
     }
 }
@@ -184,7 +184,7 @@ fn background_tasks_are_ended_only_after_a_warning() {
     });
     assert!(record("rec1").unwrap().archived);
     let first = desk.first;
-    desk.id = desk.winc.app(first).agent.chat.id;
+    desk.id = desk.winc.app(first).agent.chat.get().id;
 }
 
 /// 只有记录的直接改记录：不停放起来，未读也留着。

@@ -73,7 +73,7 @@ mod tests {
     #[test]
     fn the_shown_panel_is_a_drop_target_for_files() {
         let mut app = blank_app(false);
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         shoot_if_asked(&mut app, "agent-drop");
         let area = app.agent.view.area;
@@ -90,7 +90,7 @@ mod tests {
         use crate::app::Focus;
         use crate::app::agent::AgentFocus;
         let mut app = blank_app(false);
-        app.agent.chat.saved_loaded = true;
+        app.agent.chat.get_mut().saved_loaded = true;
         app.show_agent_chat_tab();
         app.set_focus(Focus::Agent(AgentFocus::Input));
         let text = "已经实现，参考现有的选人功能。\r\n\r\n在提交弹窗中：\r\n- 展示名称和状态。\r\n\
@@ -117,6 +117,7 @@ mod tests {
         assert_eq!(app.agent.view.input.text(), "一\n二");
         app.agent
             .chat
+            .get_mut()
             .push(crate::app::agent::chat::EntryKind::User, whole);
         shoot_if_asked(&mut app, "agent-paste-sent");
     }

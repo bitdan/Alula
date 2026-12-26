@@ -20,11 +20,12 @@ fn setup(backend: Backend) -> (tempfile::TempDir, Winc, WindowKey) {
     let app = winc.app(key);
     app.sync_agent_folder();
     app.load_agent_saved();
-    let chat = &mut app.agent.chat;
+    let mut chat = app.agent.chat.get_mut();
     chat.backend = backend;
     chat.session = Some("one".into());
     chat.push_for_test(EntryKind::User, "修复登录超时");
-    saved::remember(chat, None);
+    saved::remember(&chat, None);
+    drop(chat);
     app.refresh_agent_records();
     (dir, winc, key)
 }
@@ -39,7 +40,7 @@ fn waiting(winc: &mut Winc, key: WindowKey) -> Vec<Change> {
 #[test]
 fn the_users_name_goes_to_codex_and_beats_the_one_codex_makes_up() {
     let (_dir, mut winc, key) = setup(Backend::Codex);
-    let chat = &mut winc.app(key).agent.chat;
+    let mut chat = winc.app(key).agent.chat.get_mut();
     chat.apply(Event::SessionTitle("Codex 起的".into()));
     assert_eq!(chat.title().as_deref(), Some("Codex 起的"));
     assert_eq!(
@@ -51,16 +52,18 @@ fn the_users_name_goes_to_codex_and_beats_the_one_codex_makes_up() {
     chat.apply(Event::SessionTitle("Codex 又起的".into()));
     assert_eq!(chat.title().as_deref(), Some("我的名字"));
     let renamed = |name: &str| vec![Change::Rename(name.into())];
+    drop(chat);
     assert_eq!(waiting(&mut winc, key), renamed("我的名字"));
     // 没再改就不再排。
     winc.app(key).link.shared.agents.borrow_mut().syncs = Queue::default();
     assert!(waiting(&mut winc, key).is_empty());
 
     // 重新打开时 Codex 报回来的就是这个名字：去掉名字以后不能又显示它。
-    let chat = &mut winc.app(key).agent.chat;
+    let mut chat = winc.app(key).agent.chat.get_mut();
     chat.apply(Event::SessionTitle("我的名字".into()));
     chat.rename("  ");
     assert_eq!(chat.title().as_deref(), Some("Codex 又起的"));
+    drop(chat);
     // Codex 不收空的名字，给它现在显示的标题。
     assert_eq!(waiting(&mut winc, key), renamed("Codex 又起的"));
     saved::use_file_for_test(None);
@@ -69,17 +72,18 @@ fn the_users_name_goes_to_codex_and_beats_the_one_codex_makes_up() {
 #[test]
 fn a_name_waits_until_the_session_exists_and_the_last_one_wins() {
     let (_dir, mut winc, key) = setup(Backend::Codex);
-    let chat = &mut winc.app(key).agent.chat;
+    let mut chat = winc.app(key).agent.chat.get_mut();
     chat.session = None;
     chat.restore = crate::app::agent::chat::Restore::Nothing;
     chat.rename("早起的名字");
+    drop(chat);
     assert!(waiting(&mut winc, key).is_empty(), "还没有编号");
-    winc.app(key).agent.chat.session = Some("one".into());
+    winc.app(key).agent.chat.get_mut().session = Some("one".into());
     assert_eq!(
         waiting(&mut winc, key),
         [Change::Rename("早起的名字".into())]
     );
-    winc.app(key).agent.chat.rename("后来的名字");
+    winc.app(key).agent.chat.get_mut().rename("后来的名字");
     assert_eq!(
         waiting(&mut winc, key),
         [Change::Rename("后来的名字".into())]
@@ -91,7 +95,7 @@ fn a_name_waits_until_the_session_exists_and_the_last_one_wins() {
 fn only_what_the_user_archives_is_synced_in_order() {
     let (_dir, mut winc, key) = setup(Backend::Codex);
     let app = winc.app(key);
-    let row = app.agent.chat.row(Some(key.into()));
+    let row = app.agent.chat.get().row(Some(key.into()));
     app.archive_task(&row);
     assert_eq!(saved::archived(Backend::Codex, "one"), Some(true));
     assert_eq!(waiting(&mut winc, key), [Change::Archive(true)]);
@@ -163,8 +167,8 @@ fn agents_without_a_way_to_sync_are_left_alone() {
     for backend in [Backend::Claude, Backend::Antigravity] {
         let (_dir, mut winc, key) = setup(backend);
         let app = winc.app(key);
-        app.agent.chat.rename("名字");
-        let row = app.agent.chat.row(Some(key.into()));
+        app.agent.chat.get_mut().rename("名字");
+        let row = app.agent.chat.get().row(Some(key.into()));
         app.archive_task(&row);
         assert!(waiting(&mut winc, key).is_empty(), "{backend:?}");
         saved::use_file_for_test(None);
