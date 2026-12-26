@@ -7289,7 +7289,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分支还没有合并，删掉以后上面的提交找不回来。"
+            "value" : "分支还没有合并，删掉以后分支上的提交找不回来。"
           }
         }
       }

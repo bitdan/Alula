@@ -474,7 +474,7 @@
     <string name="tree_merged">分支「%1$s」已经合并。</string>
     <string name="tree_not_merged">分支「%1$s」还没有合并。</string>
     <string name="tree_sessions">同一个目录里的 %1$d 段会话都会从列表里去掉。</string>
-    <string name="tree_branch_lost">分支还没有合并，删掉以后上面的提交找不回来。</string>
+    <string name="tree_branch_lost">分支还没有合并，删掉以后分支上的提交找不回来。</string>
     <string name="tree_branch_goes">分支也会删掉，它的提交已经合并。</string>
     <string name="stop_no_repo">会话的目录不在 Git 仓库里。</string>
     <string name="stop_detached">现在没有在分支上，先在电脑上切到一个分支。</string>

@@ -161,7 +161,7 @@ fun OpenPullView(computer: Computer, sessionKey: String, onClose: () -> Unit, on
     Dialog({ if (!isCreating) onClose() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) {
             Column(Modifier.safeDrawingPadding().imePadding()) {
-                PageHeader(stringResource(R.string.open_pull), "", null, onClose)
+                PageHeader(stringResource(R.string.open_pull), "", null) { if (!isCreating) onClose() }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp)) {
                     val seen = ready
                     if (seen == null && problem == null) Progressing(if (isOnline) R.string.pull_looking else R.string.error_offline)
