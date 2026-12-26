@@ -50,7 +50,7 @@ impl App {
             Focus::Prompt => self.prompt_field_mut(),
             Focus::GlobalQuery => Some(&mut self.panels.global.query),
             Focus::CommitMessage => Some(&mut self.git.commit.message),
-            Focus::Agent(focus) => self.agent.field_mut(focus),
+            Focus::Agent(focus) => self.agent_field_mut(focus),
             Focus::GlobalReplace => Some(&mut self.panels.global.replace),
             Focus::GlobalInclude => Some(&mut self.panels.global.include),
             Focus::GlobalExclude => Some(&mut self.panels.global.exclude),

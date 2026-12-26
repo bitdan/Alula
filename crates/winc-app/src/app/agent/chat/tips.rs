@@ -12,7 +12,8 @@ use crate::app::App;
 pub(crate) fn has_tip(hit: ChatHit) -> bool {
     matches!(
         hit,
-        ChatHit::New
+        ChatHit::Pulls
+            | ChatHit::New
             | ChatHit::Background(BackgroundHit::Stop(_) | BackgroundHit::Clear)
             | ChatHit::Lead
             | ChatHit::BackToLead
@@ -56,6 +57,7 @@ impl App {
         let chat = &self.agent.chat;
         let rect = self.agent.view.hits.iter().find(|(_, h)| *h == hit)?.0;
         let text = match hit {
+            ChatHit::Pulls => super::super::pulls::entry_label(self.chat_pulls()?).into(),
             ChatHit::Lead => t!("agent-lead-detail").into(),
             ChatHit::BackToLead => t!("agent-lead-back").into(),
             ChatHit::Background(_) => Self::agent_background_tip(hit)?.to_owned(),

@@ -256,6 +256,11 @@ impl Overview {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum TaskAction {
+    /// 用户看过以后，把 PR 的检查或评审意见交给一段会话，见 `pulls::handoff`。
+    HandOver {
+        to: crate::pulls::handoff::Addressee,
+        handoff: Box<crate::pulls::handoff::Handoff>,
+    },
     /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
     Show { id: u64, dir: PathBuf },
     /// 答复会话 `id` 卡片上的审批。

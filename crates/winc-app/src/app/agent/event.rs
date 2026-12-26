@@ -42,6 +42,8 @@ pub enum AgentEvent {
     ProjectsFound(Vec<(String, Option<PathBuf>)>),
     /// 会话开过的 PR 的情况已在后台查好，见 `agent::tasks::pulls`。
     PullsChecked(alula_host::pulls::check::Report),
+    /// 「PR」卡片在后台做的事做完了，见 [`super::pulls`]。
+    Pull(Box<super::pulls::PullAnswer>),
     /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
     SessionsListed(Backend, PathBuf, Result<Vec<SessionInfo>, ErrorKind>),
     /// 要移除的任务的快照分支查好了，见 `agent::tasks::remove`。
@@ -88,6 +90,7 @@ impl App {
             AgentEvent::ImageSaved(result) => self.agent_image_saved(result),
             AgentEvent::ProjectsFound(found) => self.agent_projects_found(found),
             AgentEvent::PullsChecked(report) => self.pulls_checked(report),
+            AgentEvent::Pull(answer) => self.pull_answered(*answer),
             AgentEvent::SessionsListed(backend, dir, list) => {
                 self.agent_sessions_listed(backend, &dir, list);
             }

@@ -4,6 +4,7 @@
 
 mod files;
 mod manage;
+mod pulls;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};

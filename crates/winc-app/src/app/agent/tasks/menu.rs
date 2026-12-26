@@ -137,7 +137,8 @@ impl App {
         let here = row.window.is_some() && row.window == self.agent_window();
         let busy = matches!(row.state, TaskState::Running | TaskState::Asking)
             || row.worker.as_ref().is_some_and(|w| w.running) && row.state == TaskState::Preparing;
-        let mut menu = super::pull_menu(self.agent.tasks.records.pulls(&row));
+        let panel = row.session.is_some() && row.worker.is_none();
+        let mut menu = super::pull_menu(self.agent.tasks.records.pulls(&row), panel);
         menu.extend([
             item(TaskCommand::Open, true),
             open_in(item(TaskCommand::OpenWindow, !here)),
@@ -198,7 +199,9 @@ impl App {
             return;
         };
         let MenuCommand::AgentTask(command) = command else {
-            if let MenuCommand::AgentSession(SessionCommand::Pull(which)) = command {
+            if let MenuCommand::AgentSession(SessionCommand::PullPanel(_)) = command {
+                self.open_row_pulls(&row);
+            } else if let MenuCommand::AgentSession(SessionCommand::Pull(which)) = command {
                 self.open_menu_pull(&MenuTarget::AgentTask(id), which);
             } else if let MenuCommand::AgentSession(action) = command {
                 self.session_directory_action(action, &row.dir);

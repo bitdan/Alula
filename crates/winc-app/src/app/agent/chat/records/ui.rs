@@ -21,6 +21,8 @@ use crate::app::{App, NoticeKind, UserEvent};
 pub enum SessionCommand {
     /// 打开会话开过的 PR：只有一个时为 `None`，否则是第几个。
     Pull(Option<usize>),
+    /// 打开「PR」卡片，见 `agent::pulls`；参数是会话已经开过 PR。
+    PullPanel(bool),
     Open,
     OpenWindow,
     Reveal,
@@ -43,6 +45,8 @@ impl SessionCommand {
     pub(crate) fn label(self) -> &'static str {
         match self {
             SessionCommand::Pull(_) => t!("agent-pull-open"),
+            SessionCommand::PullPanel(false) => t!("agent-pull-new"),
+            SessionCommand::PullPanel(true) => t!("agent-pull-look"),
             SessionCommand::OpenWindow => t!("workspace-open-folder-new-window"),
             SessionCommand::Reveal => crate::system::reveal_label(),
             SessionCommand::Terminal => t!("settings-page-terminal"),
@@ -256,7 +260,7 @@ impl App {
         use SessionCommand::*;
         let away = !winc_editor::same_folder(Path::new(&r.dir), &self.agent_cwd());
         let window = MenuEntry::Item(MenuCommand::AgentSession(OpenWindow), away);
-        let mut menu = crate::app::agent::tasks::pull_menu(&r.pulls);
+        let mut menu = crate::app::agent::tasks::pull_menu(&r.pulls, r.worker.is_none());
         menu.extend([item(Open), open_in(window), MenuEntry::Separator]);
         // 归档后不能再收藏，已经收藏的仍能取消。
         if !r.archived || r.pinned {
@@ -358,6 +362,7 @@ impl App {
             SessionCommand::Pull(which) => {
                 self.open_menu_pull(&MenuTarget::AgentSession(target), which);
             }
+            SessionCommand::PullPanel(_) => self.open_record_pulls(&record),
             SessionCommand::Open | SessionCommand::OpenWindow => self.open_saved_session(&record),
             SessionCommand::Fork => self.fork_record(&record),
             SessionCommand::Pass(pass) => self.pass_record(&record, pass),

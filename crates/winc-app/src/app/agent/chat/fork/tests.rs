@@ -191,7 +191,9 @@ fn session_keys_and_menus() {
     app.open_context_menu(MenuTarget::AgentTask(id), at);
     assert_eq!(keys(&app), ["P", "U", "R", "F", "A"]);
     shoot_if_asked(&mut app, "agent-menu-live");
+    // 依次经过 PR、打开，到「打开方式」。
     for key in [
+        winit::keyboard::NamedKey::ArrowDown,
         winit::keyboard::NamedKey::ArrowDown,
         winit::keyboard::NamedKey::ArrowDown,
         winit::keyboard::NamedKey::ArrowRight,

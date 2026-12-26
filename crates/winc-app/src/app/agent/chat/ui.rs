@@ -16,6 +16,8 @@ use crate::field::TextField;
 /// 聊天面板上能点的地方。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChatHit {
+    /// 顶栏的 PR 图标：打开这段会话的「PR」卡片，见 `agent::pulls`。
+    Pulls,
     /// 点指挥标记打开会话菜单。
     Lead,
     /// 从执行者回到指挥会话。
@@ -376,6 +378,7 @@ impl App {
             ChatHit::History => self.find_agent_sessions(),
             ChatHit::Find if self.agent.view.find.is_none() => self.open_agent_find(),
             ChatHit::Find | ChatHit::FindClose => self.close_agent_find(),
+            ChatHit::Pulls => self.open_chat_pulls(),
             ChatHit::FindPrevious => self.step_agent_find(false),
             ChatHit::FindNext => self.step_agent_find(true),
             ChatHit::Toggle(index) => self.toggle_agent_tool(index),
