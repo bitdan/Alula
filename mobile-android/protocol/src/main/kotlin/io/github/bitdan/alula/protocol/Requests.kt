@@ -72,6 +72,12 @@ public sealed interface RemoteOperation {
 
     public data class FolderList(val path: String? = null) : RemoteOperation
 
+    /** Without a [repo] that of the user, and without words to [search] for the latest. */
+    public data class IssueList(val project: String, val repo: String? = null, val search: String? = null) : RemoteOperation
+
+    /** [issue] is a number, `#7` or a link. */
+    public data class IssueGet(val project: String, val repo: String?, val issue: String) : RemoteOperation
+
     public data class ChangesList(val session: String) : RemoteOperation
 
     /** [path] as it was listed. */
@@ -130,6 +136,8 @@ public sealed interface RemoteOperation {
         val mode: String? = null,
         val worktree: Boolean = false,
         val images: List<String> = emptyList(),
+        /** Only together with [worktree]. */
+        val issue: StartIssue? = null,
     ) : RemoteOperation
 
     public data class SessionCarry(val session: String, val agent: String) : RemoteOperation
@@ -198,6 +206,8 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.ModelSet -> "model.set" to record("session" to text(session), "model" to text(model), "effort" to text(effort))
         is RemoteOperation.StartOptions -> "start.options" to record()
         is RemoteOperation.FolderList -> "folder.list" to record("path" to text(path))
+        is RemoteOperation.IssueList -> "issue.list" to record("project" to text(project), "repo" to text(repo), "search" to text(search))
+        is RemoteOperation.IssueGet -> "issue.get" to record("project" to text(project), "repo" to text(repo), "issue" to text(issue))
         is RemoteOperation.ChangesList -> "changes.list" to record("session" to text(session))
         is RemoteOperation.ChangesDiff -> "changes.diff" to record("session" to text(session), "path" to text(path))
         is RemoteOperation.FileRead -> "file.read" to record("session" to text(session), "path" to text(path))
@@ -230,6 +240,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
             "mode" to text(mode),
             "worktree" to trueOrLeftOut(worktree),
             "images" to idsOrLeftOut(images),
+            "issue" to issue?.let { record("mark" to text(it.mark), "branch" to text(it.branch)) },
         )
         is RemoteOperation.SessionCarry -> "session.carry" to record("session" to text(session), "agent" to text(agent))
         is RemoteOperation.SessionFork -> "session.fork" to record("session" to text(session), "gen" to text(gen), "entry" to text(entry))

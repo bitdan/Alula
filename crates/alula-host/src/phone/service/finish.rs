@@ -37,7 +37,7 @@ fn not_now() -> Failure {
     Failure::new(Code::NotPossible, "not possible now")
 }
 
-fn halt(why: impl Into<alula_remote::Halt>) -> Reply {
+pub(super) fn halt(why: impl Into<alula_remote::Halt>) -> Reply {
     Reply::Finish(Finished::Halt(why.into()))
 }
 
@@ -103,11 +103,11 @@ impl<S: Shell> Host<'_, S> {
         None
     }
 
-    fn desk(&mut self) -> Shared {
+    pub(super) fn desk(&mut self) -> Shared {
         Arc::clone(&self.hub().phone.finish)
     }
 
-    fn tools(&mut self) -> Tools {
+    pub(super) fn tools(&mut self) -> Tools {
         self.0.lend().settings.tools.clone()
     }
 

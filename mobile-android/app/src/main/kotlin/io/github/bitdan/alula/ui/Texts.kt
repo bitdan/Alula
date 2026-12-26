@@ -122,6 +122,13 @@ fun describe(stop: Stop, resources: Resources): String {
         StopReason.Trash -> resources.getString(R.string.stop_trash)
         StopReason.LeftRecord -> resources.getString(R.string.stop_left_record)
         StopReason.LeftBranch -> resources.getString(R.string.stop_left_branch)
+        StopReason.NoGitHub -> resources.getString(R.string.stop_no_github)
+        StopReason.IssuesOff -> resources.getString(R.string.stop_issues_off)
+        StopReason.BadIssue -> resources.getString(R.string.stop_bad_issue)
+        StopReason.OtherRepo -> resources.getString(R.string.stop_other_repo, name)
+        StopReason.IsPull -> resources.getString(R.string.stop_is_pull, name)
+        StopReason.BadBranch -> resources.getString(R.string.stop_bad_branch, name)
+        StopReason.Offline -> resources.getString(R.string.stop_offline)
         StopReason.Other -> resources.getString(R.string.stop_other)
     }
 }

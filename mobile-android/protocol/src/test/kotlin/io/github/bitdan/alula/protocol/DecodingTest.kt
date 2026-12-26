@@ -286,6 +286,7 @@ class DecodingTest {
                 agent = "claude",
                 canUseWorktree = true,
                 canUseImages = true,
+                canUseIssues = true,
             ),
             ::decodeStartOptions,
         ),
@@ -356,7 +357,7 @@ class DecodingTest {
             ::decodePulls,
         ),
         "回到列表里了" to Answer("s11", ::decodeStarted),
-    ) + FinishExamples.answers
+    ) + FinishExamples.answers + IssueExamples.answers
 
     @Test
     fun understandsEveryExample() {

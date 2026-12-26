@@ -209,11 +209,25 @@ pub enum Why {
     LeftRecord,
     /// 移除了，分支没删掉。
     LeftBranch,
+    /// 项目没有 GitHub 上的远程仓库。
+    NoGithub,
+    /// 仓库没有开启 Issue。
+    IssuesOff,
+    /// 看不懂写的是哪个 Issue。
+    BadIssue,
+    /// 那个仓库不是项目的。
+    OtherRepo,
+    /// 是 PR，不是 Issue。
+    IsPull,
+    /// 分支名不能用。
+    BadBranch,
+    /// 连不上 GitHub。
+    Offline,
 }
 
 impl Why {
     /// 全部原因。
-    pub const ALL: [Why; 27] = [
+    pub const ALL: [Why; 34] = [
         Why::NoRepo,
         Why::Detached,
         Why::OnDefault,
@@ -241,6 +255,13 @@ impl Why {
         Why::Trash,
         Why::LeftRecord,
         Why::LeftBranch,
+        Why::NoGithub,
+        Why::IssuesOff,
+        Why::BadIssue,
+        Why::OtherRepo,
+        Why::IsPull,
+        Why::BadBranch,
+        Why::Offline,
     ];
 
     /// 约定里的名字。
@@ -273,6 +294,13 @@ impl Why {
             Why::Trash => "trash",
             Why::LeftRecord => "left_record",
             Why::LeftBranch => "left_branch",
+            Why::NoGithub => "no_github",
+            Why::IssuesOff => "issues_off",
+            Why::BadIssue => "bad_issue",
+            Why::OtherRepo => "other_repo",
+            Why::IsPull => "is_pull",
+            Why::BadBranch => "bad_branch",
+            Why::Offline => "offline",
         }
     }
 }
@@ -540,7 +568,7 @@ impl Finished {
 }
 
 impl Halt {
-    fn json(&self) -> String {
+    pub(crate) fn json(&self) -> String {
         let detail = self.detail.as_deref().map(|text| clip_line(text, DETAIL));
         Object::new()
             .text("why", self.why.name())

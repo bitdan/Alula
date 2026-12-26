@@ -333,7 +333,7 @@ fn opened(gh: &impl Ask, repo: &str, branch: &str) -> Result<Option<Pull>, GhErr
 }
 
 /// 能当分支名的：按 `git check-ref-format` 的主要规则，免得拼出别的东西。
-fn valid_branch(name: &str) -> bool {
+pub(crate) fn valid_branch(name: &str) -> bool {
     let bad = |c: char| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c);
     !name.is_empty()
         && !name.starts_with(['-', '/', '.'])

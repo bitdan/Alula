@@ -20,6 +20,7 @@ mod files;
 mod finish;
 mod hub;
 mod images;
+mod issues;
 mod limits;
 mod manage;
 mod message;
@@ -42,6 +43,7 @@ pub use finish::{
     PullReady, TreeCheck, Verdict, Why,
 };
 pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
+pub use issues::{IssueList, IssueRow, IssueView, StartIssue};
 pub use limits::{DEFAULT_PORT, FILE_TEXT};
 pub use manage::{Archive, Archived, Can, Manage};
 pub use message::{Answer, Choice, Code, Decision, Failure};

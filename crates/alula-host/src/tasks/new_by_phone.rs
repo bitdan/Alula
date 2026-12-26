@@ -74,6 +74,8 @@ pub struct PhoneTree {
     place: Place,
     /// 建好后运行的准备命令，只会是用户同意过的。
     pub setup: Option<Setup>,
+    /// 用户定的分支名；没定时从第一条消息里取。
+    pub(crate) branch: Option<String>,
 }
 
 impl PhoneTree {
@@ -123,6 +125,7 @@ impl PhoneTree {
                 home: settings.home.clone(),
             },
             repo,
+            branch: None,
         };
         Ok((tree, unapproved))
     }
@@ -165,9 +168,14 @@ impl PhoneTree {
         settings: &AgentSettings,
         waker: Option<Waker>,
     ) -> TreeJob {
-        let PhoneTree { repo, place, setup } = self;
+        let PhoneTree {
+            repo,
+            place,
+            setup,
+            branch,
+        } = self;
         // 先按没有重名的显示，后台定下来以后再改。
-        let branch = branch_name(text, |_| false);
+        let branch = branch.unwrap_or_else(|| branch_name(text, |_| false));
         let dir = place.dir(&repo, &branch);
         session.dir.clone_from(&dir);
         session.task = Some(TaskInfo {

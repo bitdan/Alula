@@ -11,6 +11,7 @@ use winit::event::{KeyEvent, MouseButton};
 
 use super::AgentState;
 use super::chat::ChatHit;
+use super::issues::IssueField;
 use super::pulls::PullField;
 use crate::app::input::Overlays;
 use crate::app::{App, AuxTab, Drag, Focus, Hover, NoticeKind};
@@ -19,6 +20,8 @@ use crate::field::TextField;
 /// Agent 的哪个输入框持有焦点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentFocus {
+    /// 「从 Issue 新建」卡片的输入框，见 `agent::issues`。
+    Issue(IssueField),
     /// 「PR」卡片的表单，见 `agent::pulls`。
     Pull(PullField),
     /// 聊天的输入框。
@@ -87,7 +90,7 @@ impl AgentState {
     pub(in crate::app) fn field_mut(&mut self, focus: AgentFocus) -> Option<&mut TextField> {
         match focus {
             // 在 `Overlays` 里，见 [`App::agent_field_mut`]。
-            AgentFocus::Pull(_) => None,
+            AgentFocus::Pull(_) | AgentFocus::Issue(_) => None,
             AgentFocus::Input => Some(&mut self.view.input),
             AgentFocus::Find => self.view.find.as_mut().map(|f| &mut f.field),
             AgentFocus::Sessions => Some(&mut self.tasks.search),
@@ -99,15 +102,17 @@ impl AgentState {
 impl Overlays {
     /// Agent 的模态卡片开着。
     pub(in crate::app) fn agent_panel(&self) -> bool {
-        self.phone.is_some() || self.pulls.is_some()
+        self.phone.is_some() || self.pulls.is_some() || self.issues.is_some()
     }
 }
 
-/// 盖在窗口上的模态卡片：「手机远程」和「PR」，同时只开一张。
+/// 盖在窗口上的模态卡片：「手机远程」「PR」和「从 Issue 新建」，同时只开一张。
 impl App {
     /// 在卡片打开时按下鼠标，返回是否处理了。
     pub(in crate::app) fn click_agent_panel(&mut self, left: bool, x: f32, y: f32) -> bool {
-        self.click_phone_panel(left, x, y) || self.click_pull_panel(left, x, y)
+        self.click_phone_panel(left, x, y)
+            || self.click_pull_panel(left, x, y)
+            || self.click_issue_panel(left, x, y)
     }
 
     /// 卡片打开时的按键，返回是否处理了。
@@ -117,12 +122,14 @@ impl App {
         base: &str,
         cmd: bool,
     ) -> bool {
-        self.phone_panel_key(&event.logical_key) || self.pull_panel_key(event, base, cmd)
+        self.phone_panel_key(&event.logical_key)
+            || self.pull_panel_key(event, base, cmd)
+            || self.issue_panel_key(event, base, cmd)
     }
 
     /// 在卡片上滚动，返回是否处理了。
     pub(in crate::app) fn wheel_agent_panel(&mut self, dy: f32) -> bool {
-        self.wheel_phone_panel(dy) || self.wheel_pull_panel(dy)
+        self.wheel_phone_panel(dy) || self.wheel_pull_panel(dy) || self.wheel_issue_panel(dy)
     }
 }
 
@@ -130,6 +137,7 @@ impl App {
     /// `focus` 对应的输入框；没有打开时为 `None`。
     pub(in crate::app) fn agent_field_mut(&mut self, focus: AgentFocus) -> Option<&mut TextField> {
         match focus {
+            AgentFocus::Issue(field) => self.overlays.issues.as_mut()?.field_mut(field),
             AgentFocus::Pull(field) => self.overlays.pulls.as_mut()?.field_mut(field),
             focus => self.agent.field_mut(focus),
         }
@@ -145,7 +153,7 @@ impl App {
     ) {
         match focus {
             // 卡片是模态的，按键在 `agent_panel_key` 里就处理了。
-            AgentFocus::Pull(_) => {}
+            AgentFocus::Pull(_) | AgentFocus::Issue(_) => {}
             AgentFocus::Input => self.on_key_agent_input(event, base, cmd),
             AgentFocus::Find => self.on_key_agent_find(event, base, cmd),
             AgentFocus::Sessions => self.on_key_session_search(event, base, cmd),
@@ -161,6 +169,10 @@ impl App {
             return;
         };
         match focus {
+            AgentFocus::Issue(_) if self.agent_field_mut(focus).is_none() => {
+                let before = self.overlays.issues.as_ref().map(|panel| panel.before());
+                self.focus = before.unwrap_or(Focus::Editor);
+            }
             AgentFocus::Pull(_) if self.agent_field_mut(focus).is_none() => {
                 let before = self.overlays.pulls.as_ref().map(|panel| panel.before());
                 self.focus = before.unwrap_or(Focus::Editor);
@@ -218,7 +230,10 @@ impl App {
 
     /// 鼠标从 `from` 移到了浮在界面上的面板、卡片上：下面的部件不响应，返回 `true`。
     pub(in crate::app) fn hover_agent_overlay(&mut self, from: (f32, f32)) -> bool {
-        self.hover_phone_panel() || self.hover_pull_panel() || self.hover_pull_card(from)
+        self.hover_phone_panel()
+            || self.hover_pull_panel()
+            || self.hover_issue_panel()
+            || self.hover_pull_card(from)
     }
 
     /// 在浮在差异上的输入框（见 `agent::review`）、会话的 PR 卡片上按下：它们挡住下面的部件。返回

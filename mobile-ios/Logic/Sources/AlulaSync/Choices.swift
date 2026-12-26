@@ -1,4 +1,5 @@
 import AlulaProtocol
+import Foundation
 
 // What the user may choose, and what a choice means for the others.
 
@@ -28,6 +29,10 @@ public struct NewChat: Equatable, Sendable {
     public var effort: String?
     public var mode: String?
     public var isWorktree = false
+    /// What it is about. Always done in a new worktree.
+    public var issue: IssueView?
+    /// The branch for the `issue`. Blank is what the computer proposed.
+    public var branch = ""
 
     /// Another agent has other models and modes.
     public func with(_ agent: AgentOptions, access: Access) -> NewChat {
@@ -51,11 +56,27 @@ public struct NewChat: Equatable, Sendable {
         return next
     }
 
+    /// An issue belongs to its project.
+    public func withProject(_ project: Project) -> NewChat {
+        var next = self
+        next.project = project
+        if project.path != self.project?.path { next.issue = nil }
+        return next
+    }
+
     /// Nil without a project.
     public func start(_ text: String) -> RemoteOperation? {
         project.map {
-            .sessionStart(project: $0.path, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: isWorktree)
+            .sessionStart(
+                project: $0.path, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: isWorktree || issue != nil,
+                issue: startIssue
+            )
         }
+    }
+
+    private var startIssue: StartIssue? {
+        let own = branch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return issue.map { StartIssue(mark: $0.mark, branch: own.isEmpty ? $0.branch : own) }
     }
 }
 
@@ -66,6 +87,12 @@ public func firstChoice(_ options: StartOptions, _ start: NewChatStart, access: 
     let wanted = installed.first { $0.id == start.agent } ?? installed.first { $0.id == options.agent }
     guard let agent = wanted ?? installed.first else { return nil }
     return NewChat(project: project, agent: agent.id).with(agent, access: access)
+}
+
+/// Whether somebody means one issue, and does not look for words. The computer decides which one.
+public func namesIssue(_ typed: String) -> Bool {
+    let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.hasPrefix("https://github.com/") || name.wholeMatch(of: /([^\s\/#]+\/[^\s\/#]+)?#?[1-9][0-9]*/) != nil
 }
 
 public func folderName(_ path: String) -> String {

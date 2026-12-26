@@ -40,6 +40,8 @@ pub enum AgentEvent {
     ImageSaved(Result<PathBuf, String>),
     /// 会话的目录所属的仓库已在后台查出：目录和主工作树，不在仓库里时为 `None`。
     ProjectsFound(Vec<(String, Option<PathBuf>)>),
+    /// 「从 Issue 新建」卡片在后台查完了，见 [`super::issues`]。
+    Issue(Box<super::issues::IssueAnswer>),
     /// 「PR」卡片在后台做的事做完了，见 [`super::pulls`]。
     Pull(Box<super::pulls::PullAnswer>),
     /// 目录下一个 Agent 自己的会话已在后台读出：Agent、目录、各段会话或失败的原因。
@@ -87,6 +89,7 @@ impl App {
             AgentEvent::Setup(answer) => self.agent_setup_answered(*answer),
             AgentEvent::ImageSaved(result) => self.agent_image_saved(result),
             AgentEvent::ProjectsFound(found) => self.agent_projects_found(found),
+            AgentEvent::Issue(answer) => self.issue_answered(*answer),
             AgentEvent::Pull(answer) => self.pull_answered(*answer),
             AgentEvent::SessionsListed(backend, dir, list) => {
                 self.agent_sessions_listed(backend, &dir, list);

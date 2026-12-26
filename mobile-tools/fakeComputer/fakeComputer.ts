@@ -3,6 +3,7 @@ import { keyPairFrom, respond, type KeyPair, type Transport } from '../protocol/
 import { toBase64Url } from '../protocol/bytes';
 import { answerFiles, FILING, type FakeFiles } from './files';
 import { finish, FINISHING, FINISHING_ONCE, finishesOf, type FakeTree } from './finishing';
+import { answerIssues, ISSUING, startFrom } from './issues';
 import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
 import { answerProgress, describeProgress, describePulls, PROGRESSING, type FakeProgress, type FakePull, type FakeTask } from './progress';
 
@@ -484,7 +485,12 @@ export class FakeComputer {
     }
     if (request.op === 'start.options' || request.op === 'session.start') {
       if (device.access === 'read') return refuse('forbidden');
-      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true, images: this.imageLimits !== undefined });
+      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true, images: this.imageLimits !== undefined, issues: this.canFinish });
+    }
+    if (ISSUING.includes(request.op)) {
+      if (!this.canFinish) return refuse('unknown_op');
+      if (device.access === 'read') return refuse('forbidden');
+      return answerIssues(request.op, args, this.takeFailure());
     }
     if (request.op === 'folder.list') {
       if (device.access === 'read') return refuse('forbidden');
@@ -646,8 +652,13 @@ export class FakeComputer {
     if (!mode || !AGENTS.some((agent) => agent.id === args.agent)) return refuse('bad_request');
     if (mode.full_auto && device.access !== 'full_auto') return refuse('forbidden');
     if (args.worktree === true && project.name === 'unused') return refuse('not_possible');
-    const text = this.takeMessage(device, args);
-    if (text === undefined) return refuse('image_missing');
+    // An older computer does not know the field, and sends the words alone.
+    const issue = args.issue !== undefined && this.canFinish ? startFrom(args.issue, this.takeFailure()) : undefined;
+    if (issue && 'ok' in issue) return issue;
+    if (issue && args.worktree !== true) return refuse('bad_request');
+    const said = this.takeMessage(device, args);
+    if (said === undefined) return refuse('image_missing');
+    const text = issue ? `${said}\n\n↳ ${issue.title}` : said;
     const effort = EFFORTS.find((candidate) => candidate.id === args.effort)?.name ?? '';
     const id = this.nextId('s');
     const record = `${String(args.agent)}:${id}`;
@@ -655,7 +666,7 @@ export class FakeComputer {
     const session = this.addSession({
       id,
       ...(asks ? {} : { record }),
-      title: String(args.text),
+      title: issue?.title ?? String(args.text),
       agent: String(args.agent),
       folder: project.name,
       project,
@@ -665,7 +676,7 @@ export class FakeComputer {
     });
     if (args.worktree === true) {
       const prepare = () => {
-        this.setSession(session, { state: 'preparing', branch: 'agent/task', cards: [] });
+        this.setSession(session, { state: 'preparing', branch: issue?.branch ?? 'agent/task', cards: [] });
         this.finishWorktree = () => {
           if (session.state !== 'preparing') return;
           this.setSession(session, { record, queue: session.queue.slice(1) });
@@ -798,6 +809,13 @@ export class FakeComputer {
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
     const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session), ...(this.canFinish ? finishesOf(session) : [])], pinned: session.pinned ?? false, unread: session.unread ?? false };
     return { modes: MODES, ...shown, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
+  }
+
+  /** The reason that the next step was told to go wrong for. */
+  private takeFailure(): string | undefined {
+    const why = this.failure ?? undefined;
+    this.failure = null;
+    return why;
   }
 
   /** Remembers what a device is about to see, and returns its mark. */

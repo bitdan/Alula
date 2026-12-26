@@ -220,16 +220,63 @@ fn read_pull(pull: &Json) -> Pull {
 }
 
 /// 收尾的答复照原样写一遍；不是这几样时为 `None`。
+fn read_halt(stop: &Json) -> Option<Halt> {
+    Some(Halt {
+        why: named(stop, "why", Why::ALL, Why::name)?,
+        name: maybe(stop, "name"),
+        count: number(stop, "count").unwrap_or_default() as usize,
+        pull: stop.get("pull").map(read_pull),
+        detail: maybe(stop, "detail"),
+    })
+}
+
+/// `issue.list` 或 `issue.get` 的答复，照原样写一遍；不是这两样时为 `None`。
+fn rewrite_issues(json: &Json) -> Option<String> {
+    let texts = |json: &Json, key| {
+        let all = items(json, key).iter();
+        all.map(|one| one.as_str().unwrap().to_owned()).collect()
+    };
+    if json.get("ask").is_some() {
+        let view = IssueView {
+            mark: owned(json, "mark"),
+            repo: owned(json, "repo"),
+            number: number(json, "number")?,
+            url: owned(json, "url"),
+            title: owned(json, "title"),
+            author: owned(json, "author"),
+            open: text(json, "state") == "open",
+            text: owned(json, "text"),
+            comments: number(json, "comments")?,
+            ask: owned(json, "ask"),
+            branch: owned(json, "branch"),
+        };
+        return Some(view.json());
+    }
+    json.get("repos")?;
+    let row = |row: &Json| IssueRow {
+        number: number(row, "number").unwrap(),
+        title: owned(row, "title"),
+        labels: texts(row, "labels"),
+        at: number(row, "at").unwrap_or_default(),
+    };
+    let list = IssueList {
+        repos: texts(json, "repos"),
+        repo: owned(json, "repo"),
+        rows: match json.get("stop") {
+            Some(stop) => Err(read_halt(stop)?),
+            None => Ok((
+                items(json, "issues").iter().map(row).collect(),
+                flag(json, "more"),
+            )),
+        },
+    };
+    Some(list.json())
+}
+
 fn rewrite_finish(json: &Json) -> Option<String> {
     let count = |key| number(json, key).unwrap_or_default() as usize;
     let finished = if let Some(stop) = json.get("stop") {
-        Finished::Halt(Halt {
-            why: named(stop, "why", Why::ALL, Why::name)?,
-            name: maybe(stop, "name"),
-            count: number(stop, "count").unwrap_or_default() as usize,
-            pull: stop.get("pull").map(read_pull),
-            detail: maybe(stop, "detail"),
-        })
+        Finished::Halt(read_halt(stop)?)
     } else if json.get("commits").is_some() {
         Finished::Ready(PullReady {
             mark: owned(json, "mark"),
@@ -541,6 +588,7 @@ fn read_start(json: &Json) -> StartOptions {
         agent: owned(json, "agent"),
         worktree: flag(json, "worktree"),
         images: flag(json, "images"),
+        issues: flag(json, "issues"),
     }
 }
 
@@ -641,6 +689,11 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"model.set","args":{"session":"s","model":1}}"#,
         r#"{"t":"req","id":"1","op":"session.start","args":{"project":"p","agent":"claude","text":" "}}"#,
+        r#"{"t":"req","id":"1","op":"session.start","args":{"project":"p","agent":"claude","text":"x","worktree":true,"issue":{"mark":"m"}}}"#,
+        r#"{"t":"req","id":"1","op":"session.start","args":{"project":"p","agent":"claude","text":"x","worktree":true,"issue":"m"}}"#,
+        r#"{"t":"req","id":"1","op":"issue.list","args":{"project":"p","repo":1}}"#,
+        r#"{"t":"req","id":"1","op":"issue.list","args":{"project":"p","search":1}}"#,
+        r#"{"t":"req","id":"1","op":"issue.get","args":{"project":"p"}}"#,
         r#"{"t":"req","id":"1","op":"session.fork","args":{"session":"s","gen":"g"}}"#,
         r#"{"t":"req","id":"1","op":"session.fork","args":{"session":"s","entry":"e1"}}"#,
         r#"{"t":"req","id":"1","op":"session.pin","args":{"session":"s"}}"#,
@@ -700,6 +753,10 @@ fn what_the_computer_writes_looks_like_the_examples() {
         let is_archive = data.get("more").is_some() && data.get("sessions").is_some();
         if is_archive {
             assert_eq!(json(&read_archive(data).json()), *data);
+            continue;
+        }
+        if let Some(written) = rewrite_issues(data) {
+            assert_eq!(json(&written), *data);
             continue;
         }
         if let Some(written) = rewrite_finish(data) {

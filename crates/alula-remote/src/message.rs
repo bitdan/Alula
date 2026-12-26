@@ -6,6 +6,7 @@ use winc_config::Json;
 use crate::device::decode;
 use crate::finish::{Finish, HandOver, PullOrder};
 use crate::images::Chunk;
+use crate::issues::StartIssue;
 use crate::limits::{ID_LEN, IMAGE_COUNT, PATH_LEN, PULL_BODY, PULL_LINE, SECRET_LEN};
 use crate::manage::Manage;
 use crate::options::Start;
@@ -260,6 +261,16 @@ pub(crate) enum Op {
     Folders {
         path: Option<String>,
     },
+    Issues {
+        project: String,
+        repo: Option<String>,
+        search: String,
+    },
+    Issue {
+        project: String,
+        repo: Option<String>,
+        issue: String,
+    },
     Changes {
         session: String,
     },
@@ -296,7 +307,7 @@ pub(crate) enum Op {
     },
     /// 图片是传完的编号，还没有取出来。
     Start {
-        start: Start,
+        start: Box<Start>,
         images: Vec<String>,
     },
     Carry {
@@ -399,6 +410,28 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         long if long.len() > most => Err(bad(&format!("{key} is too long"))),
         text => Ok(text),
     };
+    let folder = || within("project", PATH_LEN);
+    let repo = || match args.get("repo") {
+        None | Some(Json::Null) => Ok(None),
+        Some(_) => within("repo", PULL_LINE).map(Some),
+    };
+    // 只有一半不能当成没有：那样发给 Agent 的就少了 Issue。
+    let issue = || match args.get("issue") {
+        None | Some(Json::Null) => Ok(None),
+        Some(issue) => {
+            let text = |key: &str| issue.get(key).and_then(Json::as_str);
+            let (Some(mark), Some(branch)) = (text("mark"), text("branch")) else {
+                return Err(bad("wrong issue"));
+            };
+            if branch.len() > PULL_LINE {
+                return Err(bad("branch is too long"));
+            }
+            Ok(Some(StartIssue {
+                mark: mark.to_owned(),
+                branch: branch.to_owned(),
+            }))
+        }
+    };
     let words = || match text("text")? {
         text if text.trim().is_empty() => Err(bad("empty text")),
         text => Ok(text),
@@ -486,6 +519,19 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "folder.list" => Op::Folders {
             path: maybe("path")?,
         },
+        "issue.list" => Op::Issues {
+            project: folder()?,
+            repo: repo()?,
+            search: match args.get("search") {
+                None | Some(Json::Null) => String::new(),
+                Some(_) => within("search", PULL_LINE)?,
+            },
+        },
+        "issue.get" => Op::Issue {
+            project: folder()?,
+            repo: repo()?,
+            issue: within("issue", PULL_LINE)?,
+        },
         "changes.list" => Op::Changes {
             session: session()?,
         },
@@ -547,7 +593,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             delete_branch: switch("delete_branch")?,
         })?,
         "session.start" => Op::Start {
-            start: Start {
+            start: Box::new(Start {
                 project: text("project")?,
                 agent: text("agent")?,
                 model: maybe("model")?,
@@ -559,7 +605,8 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
                     None | Some(Json::Null) => false,
                     Some(flag) => flag.as_bool().ok_or_else(|| bad("wrong worktree"))?,
                 },
-            },
+                issue: issue()?,
+            }),
             images: parse_images(args.get("images"))?,
         },
         "session.carry" => Op::Carry {

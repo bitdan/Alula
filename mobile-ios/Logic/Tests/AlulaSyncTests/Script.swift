@@ -225,10 +225,18 @@ final class Script {
         case "model_options": computer.getModelOptions(session, onResult: reportAnswer(step) { list(of: $0.models.map(\.id)) })
         case "start_options": computer.getStartOptions(onResult: reportAnswer(step) { list(of: $0.projects.map(\.path)) })
         case "folders": computer.getFolders(step["path"].textOrNil, onResult: reportAnswer(step) { list(of: $0.folders.map(\.path)) })
+        case "issues":
+            computer.getIssues(step["project"].text, step["repo"].textOrNil, search: step["search"].text, onResult: reportAnswer(step) { found in
+                if let stop = found.stop { return list(of: ["\(found.repo): \(stop.code)"]) }
+                return list(of: found.issues.map { "\(found.repo)#\($0.number)" })
+            })
+        case "issue":
+            computer.getIssue(step["project"].text, step["repo"].textOrNil, step["issue"].text, onResult: reportAnswer(step) { .string($0.title) })
         case "start":
             let chat = RemoteOperation.sessionStart(
                 project: step["project"].text, agent: step["agent"].text, text: step["text"].text, model: step["model"].textOrNil,
-                worktree: step["worktree"].flag
+                worktree: step["worktree"].flag,
+                issue: step["issue"].map { StartIssue(mark: JSONValue?($0).fields["mark"].text, branch: JSONValue?($0).fields["branch"].text) }
             )
             computer.startSession(chat, onResult: reportAnswer(step) { .string($0) })
         case "fork": computer.forkSession(session, step["entry"].text, onResult: reportAnswer(step) { .string($0) })

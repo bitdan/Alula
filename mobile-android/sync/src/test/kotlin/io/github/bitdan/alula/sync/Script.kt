@@ -17,6 +17,7 @@ import io.github.bitdan.alula.protocol.HandOverKind
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.protocol.QuestionAnswer
 import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.StartIssue
 import io.github.bitdan.alula.protocol.TaskOutput
 import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.fields
@@ -183,10 +184,16 @@ class Script(script: JsonElement) {
             "model_options" -> computer.getModelOptions(session, reportAnswer(step) { options -> namesOf(options.models.map { it.id }) })
             "start_options" -> computer.getStartOptions(reportAnswer(step) { options -> namesOf(options.projects.map { it.path }) })
             "folders" -> computer.getFolders(step["path"].textOrNull(), reportAnswer(step) { all -> namesOf(all.folders.map { it.path }) })
+            "issues" -> computer.getIssues(
+                step["project"].text(), step["repo"].textOrNull(), step["search"].text(),
+                reportAnswer(step) { list -> namesOf(list.stop?.let { listOf("${list.repo}: ${it.code}") } ?: list.issues.map { "${list.repo}#${it.number}" }) },
+            )
+            "issue" -> computer.getIssue(step["project"].text(), step["repo"].textOrNull(), step["issue"].text(), reportAnswer(step) { JsonPrimitive(it.title) })
             "start" -> {
                 val chat = RemoteOperation.SessionStart(
                     step["project"].text(), step["agent"].text(), step["text"].text(), step["model"].textOrNull(),
                     worktree = step["worktree"].flag(),
+                    issue = step["issue"]?.fields()?.let { StartIssue(it["mark"].text(), it["branch"].text()) },
                 )
                 computer.startSession(chat, reportAnswer(step, ::JsonPrimitive))
             }

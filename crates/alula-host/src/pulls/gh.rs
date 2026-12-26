@@ -16,7 +16,7 @@ use winc_i18n::t;
 use crate::Tools;
 
 /// `gh api` 前面总要写的：只访问 GitHub，不管 `GH_HOST` 是什么。
-pub(super) const API: [&str; 3] = ["api", "--hostname", "github.com"];
+pub(crate) const API: [&str; 3] = ["api", "--hostname", "github.com"];
 
 /// `gh` 没有登录时的退出码。
 const NOT_SIGNED_IN: i32 = 4;
@@ -52,7 +52,7 @@ impl GhError {
     }
 
     /// 从退出码、标准输出和标准错误里看出原因。
-    pub(super) fn of(code: Option<i32>, stdout: &str, stderr: &str) -> Self {
+    pub(crate) fn of(code: Option<i32>, stdout: &str, stderr: &str) -> Self {
         let signed_out = ["gh auth login", "HTTP 401", "Bad credentials"];
         if code == Some(NOT_SIGNED_IN) || signed_out.iter().any(|s| stderr.contains(s)) {
             return Self::SignIn;
@@ -86,7 +86,7 @@ fn api_message(json: &Json) -> String {
 
 /// 一条 `gh` 命令。
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Call<'a> {
+pub(crate) struct Call<'a> {
     pub args: &'a [&'a str],
     /// 写给标准输入的。
     pub input: &'a str,
@@ -97,7 +97,7 @@ pub(super) struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    pub(super) fn new(args: &'a [&'a str]) -> Self {
+    pub(crate) fn new(args: &'a [&'a str]) -> Self {
         Self {
             args,
             input: "",
@@ -108,7 +108,7 @@ impl<'a> Call<'a> {
 }
 
 /// 运行 `gh` 的办法；测试里换成假的。
-pub(super) trait Ask {
+pub(crate) trait Ask {
     /// 运行一条命令，返回标准输出。
     fn ask(&self, call: Call<'_>) -> Result<String, GhError>;
 
@@ -121,14 +121,14 @@ pub(super) trait Ask {
 
 /// 本机的 `gh`。
 #[derive(Debug)]
-pub(super) struct Gh {
+pub(crate) struct Gh {
     shell: Shell,
     program: PathBuf,
 }
 
 impl Gh {
     /// 在 `PATH` 里找；第一次要等 shell 的环境，只在后台调用。
-    pub(super) fn find(tools: &Tools) -> Result<Self, GhError> {
+    pub(crate) fn find(tools: &Tools) -> Result<Self, GhError> {
         let shell = tools.shell.clone();
         let program = shell.find("gh").ok_or(GhError::Missing)?;
         Ok(Self { shell, program })
@@ -188,7 +188,7 @@ impl Ask for Gh {
 }
 
 /// 写进网址路径里的一段：保留 `/`，其余不是字母、数字和 `-._~` 的按百分号编码。
-pub(super) fn path(text: &str) -> String {
+pub(crate) fn path(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         match byte {

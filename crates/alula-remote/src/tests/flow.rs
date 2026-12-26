@@ -905,6 +905,8 @@ fn models_and_agents_are_changed_only_with_enough_access() {
         ("session.start", start),
         ("start.options", "{}"),
         ("folder.list", "{}"),
+        ("issue.list", r#"{"project":"p"}"#),
+        ("issue.get", r#"{"project":"p","issue":"1"}"#),
     ] {
         assert_eq!(viewer.err(op, args), "forbidden", "{op}");
     }

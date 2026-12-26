@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use alula_remote::{Code, Failure, Reply, Start};
 use winc_i18n::t;
 
+use super::finish::halt;
 use super::forbidden;
 use crate::chat::phone::start::{projects, start_options, started};
 use crate::chat::phone::{mode_in, phone_id, refused_out};
@@ -26,6 +27,17 @@ impl<S: Shell> Host<'_, S> {
         Reply::StartOptions(start_options(folders, missing))
     }
 
+    /// 列出过的项目，或者手机上能选到的文件夹。
+    pub(super) fn phone_project(&mut self, path: &str) -> Result<PathBuf, Failure> {
+        let project = PathBuf::from(path);
+        let offered = browsable(&project)
+            || (projects(self.0.folders()).iter()).any(|known| known.path == path);
+        match offered && winc_backend::fs::is_dir(&project) {
+            true => Ok(project),
+            false => Err(Failure::new(Code::NotFound, "no such project")),
+        }
+    }
+
     /// 新建对话并发出第一条消息 `first`；没成时什么都不留下。
     pub(super) fn phone_start(
         &mut self,
@@ -34,23 +46,32 @@ impl<S: Shell> Host<'_, S> {
         device: &str,
         full_auto: impl Fn() -> bool,
     ) -> Result<Reply, Failure> {
-        // 列出过的项目，或者手机上能选到的文件夹。
-        let project = PathBuf::from(&start.project);
-        let offered = browsable(&project)
-            || (projects(self.0.folders()).iter()).any(|p| p.path == start.project);
-        if !offered || !winc_backend::fs::is_dir(&project) {
-            return Err(Failure::new(Code::NotFound, "no such project"));
-        }
+        let project = self.phone_project(&start.project)?;
+        let (issue, first) = match &start.issue {
+            None => (None, first),
+            Some(_) if !start.worktree => {
+                let why = "an issue needs a new worktree";
+                return Err(Failure::new(Code::BadRequest, why));
+            }
+            Some(issue) => match self.phone_chosen_issue(&start.project, issue, first) {
+                Ok(chosen) => chosen,
+                Err(why) => return Ok(halt(*why)),
+            },
+        };
         let tree = match start.worktree {
             true => Some(self.phone_tree(&project)?),
             false => None,
         };
-        let session = started(&start.agent, project)
+        let mut session = started(&start.agent, project)
             .ok_or_else(|| Failure::new(Code::BadRequest, "unknown agent"))?;
         let unasked = session.starts_unasked(start.mode.as_deref());
         if unasked && !full_auto() {
             return Err(forbidden());
         }
+        let branch = issue.map(|(name, branch)| {
+            session.rename(&name);
+            branch
+        });
         let mut ops = Vec::new();
         if start.model.is_some() || start.effort.is_some() {
             ops.push(Op::Model {
@@ -71,8 +92,7 @@ impl<S: Shell> Host<'_, S> {
             done = done.and_then(|()| self.op(id, op).map(drop));
         }
         done = done.and_then(|()| match tree {
-            Some((tree, None)) => self.start_phone_tree(id, tree, first),
-            Some((tree, Some(setup))) => self.ask_phone_setup(id, tree, &setup, first),
+            Some(tree) => self.begin_tree(id, tree, branch, first),
             None => self.op(id, Op::Send(first)).map(drop),
         });
         if let Err(refused) = done {
@@ -93,7 +113,7 @@ impl<S: Shell> Host<'_, S> {
     }
 
     /// 停放着的会话 `id` 停在卡片上，问要不要运行 `setup`；同意以后的事见 `Host::settle`。
-    fn ask_phone_setup(
+    pub(crate) fn ask_phone_setup(
         &mut self,
         id: u64,
         tree: PhoneTree,
@@ -116,7 +136,7 @@ impl<S: Shell> Host<'_, S> {
     }
 
     /// 停放着的会话 `id` 在新工作树里开始：建好以后发出 `first`。
-    fn start_phone_tree(
+    pub(crate) fn start_phone_tree(
         &mut self,
         id: u64,
         tree: PhoneTree,

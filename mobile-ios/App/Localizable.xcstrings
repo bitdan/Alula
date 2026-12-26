@@ -1191,6 +1191,23 @@
         }
       }
     },
+    "choose_issue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose an issue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选 Issue"
+          }
+        }
+      }
+    },
     "choose_session" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2496,6 +2513,312 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一条消息带不了这么多图片，多的没有加上。"
+          }
+        }
+      }
+    },
+    "issue_branch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Branch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支"
+          }
+        }
+      }
+    },
+    "issue_changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer no longer has the issue as you saw it, so nothing was started. It was read again: please look at it once more."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑上已经没有刚才看过的 Issue，没有开始。已经重新读取，请再看一遍。"
+          }
+        }
+      }
+    },
+    "issue_closed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭"
+          }
+        }
+      }
+    },
+    "issue_comments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comments left out: %1$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %1$lld 条评论没有带上。"
+          }
+        }
+      }
+    },
+    "issue_filter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search, or paste a number or link"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索，或粘贴编号、链接"
+          }
+        }
+      }
+    },
+    "issue_find" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search GitHub for “%1$@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 上搜「%1$@」"
+          }
+        }
+      }
+    },
+    "issue_listing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listing issues…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在列出 Issue…"
+          }
+        }
+      }
+    },
+    "issue_more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These are not all of them. Search to find others."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有全部列出，搜一下能找到别的。"
+          }
+        }
+      }
+    },
+    "issue_no_body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It has no description."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有写正文。"
+          }
+        }
+      }
+    },
+    "issue_no_match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching issues."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的 Issue。"
+          }
+        }
+      }
+    },
+    "issue_none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No open issues. Choose another repository, or type a number."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有开着的 Issue。可以换一个仓库，或者输入编号。"
+          }
+        }
+      }
+    },
+    "issue_none_chosen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选一个"
+          }
+        }
+      }
+    },
+    "issue_open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open “%1$@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开「%1$@」"
+          }
+        }
+      }
+    },
+    "issue_read_all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read all of it. It goes to the agent too"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看全文，会一起发给 Agent"
+          }
+        }
+      }
+    },
+    "issue_reading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading the issue…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取 Issue…"
+          }
+        }
+      }
+    },
+    "issue_remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this issue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去掉这个 Issue"
+          }
+        }
+      }
+    },
+    "issue_repo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repository"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仓库"
+          }
+        }
+      }
+    },
+    "issue_text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The issue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue 内容"
           }
         }
       }
@@ -6308,6 +6631,40 @@
         }
       }
     },
+    "stop_bad_branch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The branch name “%1$@” cannot be used. Choose another one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分支名「%1$@」不能用，换一个。"
+          }
+        }
+      }
+    },
+    "stop_bad_issue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not clear which issue this is. Type its number or paste its link."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看不懂是哪个 Issue。写编号，或者粘贴它的链接。"
+          }
+        }
+      }
+    },
     "stop_busy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6529,6 +6886,40 @@
         }
       }
     },
+    "stop_is_pull" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "#%1$@ is a pull request, not an issue."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "#%1$@ 是 PR，不是 Issue。"
+          }
+        }
+      }
+    },
+    "stop_issues_off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This repository has issues turned off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个仓库没有开启 Issue。"
+          }
+        }
+      }
+    },
     "stop_left_branch" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6597,6 +6988,23 @@
         }
       }
     },
+    "stop_no_github" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project has no remote repository on github.com."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个项目没有 github.com 上的远程仓库。"
+          }
+        }
+      }
+    },
     "stop_no_remote" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6620,13 +7028,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The folder of the session is not in a Git repository."
+            "value" : "This folder is not in a Git repository."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会话的目录不在 Git 仓库里。"
+            "value" : "这个目录不在 Git 仓库里。"
           }
         }
       }
@@ -6699,6 +7107,23 @@
         }
       }
     },
+    "stop_offline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer cannot reach GitHub. Check its connection and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑连不上 GitHub。检查电脑的网络后再试。"
+          }
+        }
+      }
+    },
     "stop_on_default" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6746,6 +7171,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有做成。请到电脑上看看。"
+          }
+        }
+      }
+    },
+    "stop_other_repo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is not a repository of this project."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 不是这个项目的仓库。"
           }
         }
       }

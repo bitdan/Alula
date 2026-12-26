@@ -14,6 +14,7 @@
 pub(crate) mod chat;
 pub(crate) mod claim;
 mod event;
+pub(crate) mod issues;
 mod mount;
 pub(crate) mod phone;
 pub(crate) mod pulls;

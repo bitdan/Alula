@@ -56,7 +56,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let mut hits = Vec::new();
 
     // 最上面一行「＋ 新会话」和搜索框，不跟着滚动。
-    let new = Rect::new(area.x + 4.0, area.y + 4.0, area.w - 38.0, NEW_H - 4.0);
+    let new = Rect::new(area.x + 4.0, area.y + 4.0, area.w - 68.0, NEW_H - 4.0);
     let (mx, my) = app.mouse_position();
     if new.contains(mx, my) {
         frame.rect_clipped(new, 5.0, p.hover, area);
@@ -66,7 +66,16 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let at = (area.x + PAD + INDENT, (mid + size * 0.36).round());
     frame.text(Font::ui(size), at, t!("agent-task-new"), p.text, area);
     hits.push((new, TaskHit::New));
-    let cli = Rect::new(new.right() + 2., new.y, 28., new.h);
+    let issue = Rect::new(new.right() + 2., new.y, 28., new.h);
+    if issue.contains(mx, my) {
+        frame.rect_clipped(issue, 5., p.hover, area);
+    }
+    let at = (issue.x + 14., mid);
+    icons::progress_ring(frame, at, 0., p.text_muted, p.text_muted, area);
+    let dot = Rect::new(at.0 - 1.5, at.1 - 1.5, 3., 3.);
+    frame.rect_clipped(dot, 1.5, p.text_muted, area);
+    hits.push((issue, TaskHit::Issue));
+    let cli = Rect::new(issue.right() + 2., new.y, 28., new.h);
     if cli.contains(mx, my) {
         frame.rect_clipped(cli, 5., p.hover, area);
     }

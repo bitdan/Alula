@@ -17,6 +17,7 @@ use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, wri
 use crate::files::{Changes as ChangedFiles, FileDiff, FileText};
 use crate::finish::{Finish, Finished};
 use crate::images::Images;
+use crate::issues::{IssueList, IssueView};
 use crate::limits::*;
 use crate::manage::{Archive, Can, Manage};
 use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
@@ -124,6 +125,24 @@ pub enum Call {
         /// 哪个目录，没核对过；`None` 是最上面一层。
         path: Option<String>,
     },
+    /// 项目里开着的 Issue。答复 [`Reply::Issues`]，连有哪些仓库都不知道时是 [`Finished::Halt`]。
+    Issues {
+        /// [`crate::Project::path`]，没核对过。
+        project: String,
+        /// 哪个仓库，没核对过：只能是项目自己的。没说时是自己的那个。
+        repo: Option<String>,
+        /// 要搜的字，空的是全部。
+        search: String,
+    },
+    /// 一个 Issue 的内容。答复 [`Reply::Issue`] 或 [`Finished::Halt`]。
+    Issue {
+        /// 同上。
+        project: String,
+        /// 同上。
+        repo: Option<String>,
+        /// 编号、`#编号` 或链接，没核对过。
+        issue: String,
+    },
     /// 会话改了哪些文件。答复 [`Reply::Changes`]。
     Changes {
         /// 会话编号。
@@ -171,7 +190,7 @@ pub enum Call {
         /// 做什么。
         what: Finish,
     },
-    /// 新建对话并发出第一条消息。答复 [`Reply::Started`]。
+    /// 新建对话并发出第一条消息。答复 [`Reply::Started`]；带着 Issue 没开始时可能是 [`Finished::Halt`]。
     ///
     /// 里面的都没核对过，**权限也是**：结果是全自动时要看设备有没有 [`Access::FullAuto`]。
     Start {
@@ -240,6 +259,8 @@ impl std::fmt::Debug for Call {
             Call::SetModel { .. } => "SetModel",
             Call::StartOptions => "StartOptions",
             Call::Folders { .. } => "Folders",
+            Call::Issues { .. } => "Issues",
+            Call::Issue { .. } => "Issue",
             Call::Changes { .. } => "Changes",
             Call::Diff { .. } => "Diff",
             Call::File { .. } => "File",
@@ -296,6 +317,7 @@ impl Call {
             | Call::Manage { session, .. }
             | Call::Seen { session } => Some(session),
             Call::StartOptions | Call::Folders { .. } | Call::Start { .. } => None,
+            Call::Issues { .. } | Call::Issue { .. } => None,
             Call::Archived | Call::Restore { .. } | Call::DeleteArchived { .. } => None,
         }
     }
@@ -329,6 +351,10 @@ pub enum Reply {
     StartOptions(StartOptions),
     /// 目录里的子目录。
     Folders(Folders),
+    /// 开着的 Issue。
+    Issues(Box<IssueList>),
+    /// 一个 Issue 的内容。
+    Issue(Box<IssueView>),
     /// 改过的文件。
     Changes(ChangedFiles),
     /// 一个文件的差异。
@@ -360,6 +386,8 @@ impl Reply {
             Reply::Options(options) => return options.json(),
             Reply::StartOptions(options) => return options.json(),
             Reply::Folders(folders) => return folders.json(),
+            Reply::Issues(issues) => return issues.json(),
+            Reply::Issue(issue) => return issue.json(),
             Reply::Changes(changes) => return changes.json(),
             Reply::Diff(diff) => return diff.json(),
             Reply::File(file) => return file.json(),
@@ -1472,6 +1500,36 @@ impl Hub {
                 }
                 (Call::Folders { path }, Want::Once(conn), Access::Operate)
             }
+            Op::Issues {
+                project,
+                repo,
+                search,
+            } => {
+                if access < Access::Operate {
+                    return refuse(&needs(Access::Operate));
+                }
+                let call = Call::Issues {
+                    project,
+                    repo,
+                    search,
+                };
+                (call, Want::Once(conn), Access::Operate)
+            }
+            Op::Issue {
+                project,
+                repo,
+                issue,
+            } => {
+                if access < Access::Operate {
+                    return refuse(&needs(Access::Operate));
+                }
+                let call = Call::Issue {
+                    project,
+                    repo,
+                    issue,
+                };
+                (call, Want::Once(conn), Access::Operate)
+            }
             Op::Archived => (Call::Archived, Want::Once(conn), Access::Read),
             Op::Entry {
                 session,
@@ -1603,7 +1661,7 @@ impl Hub {
             Op::Start { start, images } => {
                 wanted = images;
                 let call = Call::Start {
-                    start,
+                    start: *start,
                     sent: id.to_owned(),
                     images: Vec::new(),
                 };

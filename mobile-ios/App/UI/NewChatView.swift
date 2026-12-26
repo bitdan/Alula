@@ -11,6 +11,8 @@ struct NewChatRequest: Identifiable {
 private enum Page: Hashable {
     case project
     case folder
+    case issue
+    case issueText
     case place
     case agent
     case model
@@ -29,6 +31,8 @@ struct NewChatView: View {
     @State private var options: StartOptions?
     @State private var chat: NewChat?
     @State private var message = ""
+    @State private var branch = ""
+    @State private var problem: String?
     @State private var query = ""
     @State private var isFailed = false
     @State private var isStarting = false
@@ -53,7 +57,14 @@ struct NewChatView: View {
                     if let hint { Text(text(hint)) }
                 }
                 if isFailed && isOnline { Button("retry") { isFailed = false } }
+                if let issue = chat?.issue {
+                    IssueCard(issue: issue, page: Page.issueText) { choose { $0.issue = nil } }
+                }
                 if let options, let chat { summary(options, chat) }
+                if chat?.issue != nil {
+                    Section("issue_branch") { TextField("issue_branch", text: $branch).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                }
+                if let problem { Section { Failure(words: problem) } }
             }
             .modifier(OptionsPage(title: "new_chat", isEnabled: !isStarting))
             .toolbar {
@@ -100,7 +111,13 @@ struct NewChatView: View {
     @ViewBuilder private func summary(_ options: StartOptions, _ chat: NewChat) -> some View {
         Section {
             ValueRow(label: text("project"), value: chat.project?.name ?? text("choose_folder"), page: Page.project)
-            if options.canUseWorktree {
+            if options.canUseIssues && chat.project != nil {
+                ValueRow(label: "Issue", value: chat.issue.map { "#\($0.number)" } ?? text("issue_none_chosen"), page: Page.issue)
+            }
+            if chat.issue != nil {
+                // An issue is always worked on in a worktree of its own.
+                LabeledContent("work_in") { Text("new_worktree") }
+            } else if options.canUseWorktree {
                 ValueRow(label: text("work_in"), value: text(chat.isWorktree ? "new_worktree" : "project_folder"), page: Page.place)
             }
             ValueRow(label: text("agent"), value: agentName(chat.agent), page: Page.agent)
@@ -118,8 +135,15 @@ struct NewChatView: View {
         switch page {
         case .project: List { projects(options, chat) }.modifier(OptionsPage(title: "project", isEnabled: true))
         case .folder:
-            FolderPicker(queue: queue, computer: computer) { project in choose { $0.project = project } }
+            FolderPicker(queue: queue, computer: computer) { project in choose { $0 = $0.withProject(project) } }
                 .modifier(OptionsPage(title: "choose_folder", isEnabled: true))
+        case .issue:
+            if let project = chat.project {
+                IssuePicker(queue: queue, computer: computer, project: project, onChoose: chooseIssue)
+                    .modifier(OptionsPage(title: "choose_issue", isEnabled: true))
+            }
+        case .issueText:
+            if let issue = chat.issue { IssueText(issue: issue).modifier(OptionsPage(title: "issue_text", isEnabled: true)) }
         case .place:
             List {
                 ChoiceRow(label: text("project_folder"), note: text("project_folder_note"), isChosen: !chat.isWorktree) { choose { $0.isWorktree = false } }
@@ -158,7 +182,7 @@ struct NewChatView: View {
         Section {
             if all.count >= searchedFrom { SearchRow(query: $query) }
             ForEach(all.filter { matches(query, $0.name, $0.path) }, id: \.path) { project in
-                ChoiceRow(label: project.name, note: project.path, isChosen: project.path == chat.project?.path) { choose { $0.project = project } }
+                ChoiceRow(label: project.name, note: project.path, isChosen: project.path == chat.project?.path) { choose { $0 = $0.withProject(project) } }
             }
         }
     }
@@ -166,10 +190,19 @@ struct NewChatView: View {
     private func choose(_ change: (inout NewChat) -> Void) {
         if var next = chat {
             change(&next)
+            // Words that nobody touched go with the issue they are about.
+            if next.issue == nil && message == chat?.issue?.ask { message = "" }
             chat = next
         }
+        problem = nil
         query = ""
         pages = []
+    }
+
+    private func chooseIssue(_ issue: IssueView) {
+        if trimmed.isEmpty || message == chat?.issue?.ask { message = issue.ask }
+        branch = issue.branch
+        choose { $0.issue = issue }
     }
 
     private func load() async {
@@ -186,8 +219,12 @@ struct NewChatView: View {
     }
 
     private func send() {
-        guard let chat, let operation = chat.start(trimmed.isEmpty ? text("look_at_images") : trimmed) else { return }
+        guard var chat else { return }
+        chat.branch = branch
+        guard let operation = chat.start(trimmed.isEmpty ? text("look_at_images") : trimmed) else { return }
         isStarting = true
+        problem = nil
+        let sent = chat
         Task {
             defer { isStarting = false }
             let answer: Answer<String> = await queue.ask { [computer] in computer.startSession(operation, onResult: $0) }
@@ -195,8 +232,26 @@ struct NewChatView: View {
             case .got(let key):
                 dismiss()
                 onOpen(key)
-            case .failed(let result): notice = whyNotStarted(result, isWorktree: chat.isWorktree)
+            case .failed(.stopped(let stop)):
+                if stop.why == .changed, let seen = sent.issue {
+                    await readAgain(seen, sent)
+                } else {
+                    problem = fullReason(of: .stopped(stop))
+                }
+            case .failed(let result): notice = whyNotStarted(result, isWorktree: sent.isWorktree || sent.issue != nil)
             }
+        }
+    }
+
+    /// Nothing starts from an issue that the user did not see.
+    private func readAgain(_ seen: IssueView, _ sent: NewChat) async {
+        let project = sent.project?.path ?? ""
+        let answer: Answer<IssueView> = await queue.ask { [computer] in computer.getIssue(project, seen.repo, String(seen.number), onResult: $0) }
+        switch answer {
+        case .got(let issue):
+            chat?.issue = issue
+            problem = text("issue_changed")
+        case .failed(let result): problem = fullReason(of: result, whenMissing: "project_gone")
         }
     }
 }

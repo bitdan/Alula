@@ -65,7 +65,7 @@ class RequestsTest {
         "回答提问" to answer("c18", CardAnswer.Answer(listOf(QuestionAnswer(listOf(0), "")))),
         "自己写答案" to answer("c18", CardAnswer.Answer(listOf(QuestionAnswer(emptyList(), "只改后端")))),
         "跳过提问" to answer("c18", CardAnswer.Skip),
-    ) + FinishExamples.requests
+    ) + FinishExamples.requests + IssueExamples.requests
 
     private fun answer(card: String, answer: CardAnswer) = RemoteOperation.AnswerCard("s7", card, answer)
 

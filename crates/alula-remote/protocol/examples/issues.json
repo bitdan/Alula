@@ -1,0 +1,16 @@
+[
+  {"name": "有哪些 Issue", "from": "app", "message": {"t": "req", "id": "req-issue-list", "op": "issue.list", "args": {"project": "F:\\project\\Winc"}}},
+  {"name": "在另一个仓库里搜", "from": "app", "message": {"t": "req", "id": "req-issue-list-2", "op": "issue.list", "args": {"project": "F:\\project\\Winc", "repo": "DEEIX-AI/Winc", "search": "行高"}}},
+  {"name": "开着的 Issue", "from": "computer", "message": {"t": "res", "id": "req-issue-list-2", "ok": true, "data": {"repos": ["bitdan/Alula", "DEEIX-AI/Winc"], "repo": "DEEIX-AI/Winc", "issues": [{"number": 2933, "title": "支持指定 UI 的行高", "labels": ["area: settings"], "at": 1798278933000}, {"number": 2931, "title": "总是新建独立窗口", "labels": []}], "more": false}}},
+  {"name": "这个仓库没有开启 Issue", "from": "computer", "message": {"t": "res", "id": "req-issue-list", "ok": true, "data": {"repos": ["bitdan/Alula", "DEEIX-AI/Winc"], "repo": "bitdan/Alula", "stop": {"why": "issues_off"}}}},
+  {"name": "项目不在 GitHub 上", "from": "computer", "message": {"t": "res", "id": "req-issue-list", "ok": true, "data": {"stop": {"why": "no_github"}}}},
+  {"name": "连不上 GitHub", "from": "computer", "message": {"t": "res", "id": "req-issue-list", "ok": true, "data": {"stop": {"why": "offline"}}}},
+  {"name": "看一个 Issue", "from": "app", "message": {"t": "req", "id": "req-issue-get", "op": "issue.get", "args": {"project": "F:\\project\\Winc", "repo": "DEEIX-AI/Winc", "issue": "2933"}}},
+  {"name": "Issue 的内容", "from": "computer", "message": {"t": "res", "id": "req-issue-get", "ok": true, "data": {"mark": "9a0c", "repo": "DEEIX-AI/Winc", "number": 2933, "url": "https://github.com/DEEIX-AI/Winc/issues/2933", "title": "支持指定 UI 的行高", "author": "li", "state": "open", "text": "现在的行高太小。\n\n- 设置里加一项", "comments": 2, "ask": "处理这个 Issue。", "branch": "agent/issue-2933-ui"}}},
+  {"name": "已经关闭的 Issue", "from": "computer", "message": {"t": "res", "id": "req-issue-get", "ok": true, "data": {"mark": "9a0d", "repo": "DEEIX-AI/Winc", "number": 12, "url": "https://github.com/DEEIX-AI/Winc/issues/12", "title": "闪退", "author": "wang", "state": "closed", "text": "", "comments": 0, "ask": "处理这个 Issue。", "branch": "agent/issue-12"}}},
+  {"name": "看不懂是哪个 Issue", "from": "computer", "message": {"t": "res", "id": "req-issue-get", "ok": true, "data": {"stop": {"why": "bad_issue"}}}},
+  {"name": "不是这个项目的仓库", "from": "computer", "message": {"t": "res", "id": "req-issue-get", "ok": true, "data": {"stop": {"why": "other_repo", "name": "li/app"}}}},
+  {"name": "是 PR，不是 Issue", "from": "computer", "message": {"t": "res", "id": "req-issue-get", "ok": true, "data": {"stop": {"why": "is_pull", "name": "98"}}}},
+  {"name": "从 Issue 新建", "from": "app", "message": {"t": "req", "id": "req-session-start-5", "op": "session.start", "args": {"project": "F:\\project\\Winc", "agent": "claude", "text": "处理这个 Issue。", "worktree": true, "issue": {"mark": "9a0c", "branch": "agent/issue-2933-ui"}}}},
+  {"name": "分支名不能用", "from": "computer", "message": {"t": "res", "id": "req-session-start-5", "ok": true, "data": {"stop": {"why": "bad_branch", "name": "a..b"}}}}
+]

@@ -85,7 +85,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 | 权限 | 能做什么 |
 |---|---|
 | `read` | 看会话，它改了哪些文件、改了什么，做到哪一步，后台任务的输出，开过的 PR 和它的检查结果、评审意见 |
-| `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止回答和后台任务、答复卡片、换模型、切换到不是全自动的权限模式，推送分支和开 PR、把检查结果和评审意见交给 Agent、回退对话、移除工作树 |
+| `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、从 Issue 新建、发消息和图片、停止回答和后台任务、答复卡片、换模型、切换到不是全自动的权限模式，推送分支和开 PR、把检查结果和评审意见交给 Agent、回退对话、移除工作树 |
 | `full_auto` | 再加上切换到全自动 |
 
 App 收到不认识的权限时按 `read`。
@@ -179,6 +179,8 @@ App 收到不认识的权限时按 `read`。
 | `model.set` | 改 | `operate` | `session` `model`? `effort`? | |
 | `start.options` | | `operate` | | 见「选项」 |
 | `folder.list` | | `operate` | `path`? | 见下 |
+| `issue.list` | | `operate` | `project` `repo`? `search`? | 见「从 Issue 新建」 |
+| `issue.get` | | `operate` | `project` `repo`? `issue` | 同上 |
 | `changes.list` | | `read` | `session` | 见「改动和文件」 |
 | `changes.diff` | | `read` | `session` `path` | 同上 |
 | `file.read` | | `operate` | `session` `path` | 同上 |
@@ -191,7 +193,7 @@ App 收到不认识的权限时按 `read`。
 | `pull.checks` | | `read` | `session` `url` | 见「检查结果和评审意见」 |
 | `pull.hand` | | `operate` | `session` `mark` `what` | 同上 |
 | `pull.send` | 改 | `operate` | `session` `hand` | 同上 |
-| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? | `session` |
+| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? `issue`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.fork` | 改 | `operate` | `session` `gen`? `entry`? | `session` |
 | `session.revert` | 改 | `operate` | `session` `gen` `entry` | 见「回退对话」 |
@@ -292,7 +294,7 @@ App 收到不认识的权限时按 `read`。
 {"projects": [{"path": "F:\\project\\Winc", "name": "Winc"}],
  "agents": [{"id": "claude", "missing": false, "models": [], "model": "opus", "effort": "high",
              "modes": [{"id": "default", "name": "默认", "full_auto": false}], "mode": "default"}],
- "agent": "claude", "worktree": true, "images": true}
+ "agent": "claude", "worktree": true, "images": true, "issues": true}
 ```
 
 - `projects` 是电脑上开着的和以前用过的文件夹，最近用过的在前，最多 50 个。`agent` 是平时用的那家，各家的 `model`、
@@ -302,6 +304,7 @@ App 收到不认识的权限时按 `read`。
   `worktree`，直接在 `project` 里开始。
 - `images` 为真时，`session.start` 能带图片，张数和大小的上限在 `hello` 的 `images` 里。电脑版本旧时没有，这时 App 不能给出
   加图片的按钮：旧版会忽略 `images`，只发出文字。
+- `issues` 为真时能从 Issue 新建，见「从 Issue 新建」。电脑版本旧时没有，这时 App 不能给出这个选项：旧版会忽略 `issue`，只发出要求。
 - `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。
 
 ### `folder.list`
@@ -316,6 +319,43 @@ App 收到不认识的权限时按 `read`。
 - 没有 `path` 时列最上面一层：主目录和各个盘，答复里也没有 `path`。有 `path` 而没有 `parent` 时，上一层就是它。
 - `path` 原样用收到过的，App 不自己拼。只有文件夹，没有文件，不含隐藏的；最多 500 个，没列全时 `more` 为真。
 - 只能看电脑本机盘上的。不在了、读不了或不是本机的回 `not_found`。电脑版本旧时回 `unknown_op`。
+
+### 从 Issue 新建
+
+选一个 GitHub 上的 Issue，看过内容、写好要求，在新工作树里让 Agent 处理。都要 `operate`：它们只在新建对话时有用。电脑用自己的 `gh` 去查，
+可能要几秒，App 要有进行中的样子。只读，不评论也不关闭。
+
+`issue.list` 列出项目 `project`（写法和 `session.start` 的一样）的 GitHub 仓库和其中一个里开着的 Issue：
+
+```json
+{"repos": ["bitdan/Alula", "DEEIX-AI/Winc"], "repo": "DEEIX-AI/Winc",
+ "issues": [{"number": 2933, "title": "支持指定 UI 的行高", "labels": ["area: settings"], "at": 1798278933000}],
+ "more": false}
+```
+
+- `repo` 只能是 `repos` 里的，没说时是自己的那个。App 让用户在 `repos` 里选，不自己换。
+- `search` 不空时去 GitHub 上搜，没有时是最新的。最多 50 个，没列全时 `more` 为真。`at` 是最近更新的时刻，不知道时没有。
+- 这个仓库没列出来时没有 `issues` 和 `more`，有 `stop`，用户仍能换一个仓库；连有哪些仓库都不知道时只有 `stop`。
+
+`issue.get` 读一个，`issue` 是编号、`#编号` 或 `https://github.com/<owner>/<repo>/issues/<数字>`，链接里的仓库也要是这个项目的：
+
+```json
+{"mark": "9a0c…", "repo": "DEEIX-AI/Winc", "number": 2933, "url": "https://github.com/DEEIX-AI/Winc/issues/2933",
+ "title": "支持指定 UI 的行高", "author": "li", "state": "open", "text": "现在的行高太小。", "comments": 2,
+ "ask": "处理这个 Issue。……", "branch": "agent/issue-2933-ui"}
+```
+
+- **标题、正文和标签是别人写的，只当文字显示**，不解析 Markdown 和里面的链接。看不见的字符电脑已经去掉，太长的已经截断并写明。
+  **App 要让用户能看到全文**：发给 Agent 的就是这些。
+- `state` 是 `open` 或 `closed`，不认识的按 `open`。`comments` 是有几条评论，它们不带上。
+- `ask` 和 `branch` 是要求和分支名的初值，用户都能改。读不到时回 `stop`。
+
+开始时用 `session.start`，`text` 是用户写的要求，`worktree` 必须为真，`issue` 是 `{"mark": "9a0c…", "branch": "agent/issue-2933-ui"}`：
+
+- 电脑把要求和用户看过的那一份 Issue 拼成第一条消息，写明哪些是外来的资料，前后有记号隔开。App 不把正文传回来，所以别人不能借这个请求
+  冒充 Issue 的内容。
+- 分支重名时电脑在后面加序号。没开始时回 `stop`：`mark` 不在了是 `changed`，App 重新 `issue.get` 请用户再看一次；分支名不能用是
+  `bad_branch`。其余和平时新建一样，准备命令没同意过时先出 `setup` 卡片。
 
 ### 改动和文件
 
@@ -407,7 +447,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 
 ### 没做成的原因
 
-开 PR、看检查结果和移除工作树没做成时，多半要用户自己做一件事再来。这时请求本身算成功，`data` 里只有 `stop`：
+开 PR、看检查结果、移除工作树和从 Issue 新建没做成时，多半要用户自己做一件事再来。这时请求本身算成功，`data` 里只有 `stop`：
 
 ```json
 {"stop": {"why": "on_default", "name": "main"}}
@@ -448,6 +488,13 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 | `trash` | `detail` | 目录没能移走（没有废纸篓时是没能删掉），还在原处 |
 | `left_record` | `detail` | 目录已经移走，Git 里的记录没去掉 |
 | `left_branch` | `detail` | 工作树已经移除，分支没有删掉 |
+| `no_github` | | 项目没有 github.com 上的远程仓库 |
+| `issues_off` | | 这个仓库没有开启 Issue |
+| `bad_issue` | | 看不懂写的是哪个 Issue |
+| `other_repo` | `name` | `name` 不是这个项目的仓库 |
+| `is_pull` | `name` | 编号 `name` 是 PR，不是 Issue |
+| `bad_branch` | `name` | 分支名 `name` 不能用 |
+| `offline` | | 电脑连不上 GitHub |
 
 ### 开 PR
 

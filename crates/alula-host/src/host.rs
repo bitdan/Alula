@@ -543,6 +543,7 @@ impl<'a, S: Shell> Host<'a, S> {
     /// 做在会话列表里点的事（见 [`crate::tasks`]）。
     fn task_action(&mut self, action: TaskAction) {
         match action {
+            TaskAction::StartIssue(order) => self.start_issue_and_show(*order),
             TaskAction::HandOver { to, handoff } => self.hand_over_and_tell(&to, *handoff),
             TaskAction::Answer { id, card, decision } => {
                 // 已经答过、换成了别的请求时不答，列表会跟着刷新。

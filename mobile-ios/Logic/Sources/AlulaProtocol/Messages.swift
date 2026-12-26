@@ -76,6 +76,8 @@ public struct StartOptions: Equatable, Sendable {
     public var canUseWorktree: Bool
     /// False from an older computer, which would send the words alone.
     public var canUseImages = false
+    /// False from an older computer, which would send the words without the issue.
+    public var canUseIssues = false
 }
 
 public struct QueuedMessage: Equatable, Sendable {

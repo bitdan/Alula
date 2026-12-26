@@ -123,6 +123,30 @@
     {"cut": true},
     {"expect": {"results": {"models": ["opus"], "start": ["F:/project/Winc"], "top": ["F:/"], "gone": "not_found", "broken": "lost"}}}
   ]},
+  {"name": "列出和查看 Issue，没列出来时还能换仓库", "after": "online", "steps": [
+    {"app": "issues", "project": "F:/project/Winc", "result": "own"},
+    {"request": "issue.list", "args": {"project": "F:/project/Winc", "repo": null, "search": null}, "data": {"repos": ["me/app", "li/app"], "repo": "me/app", "stop": {"why": "issues_off"}}},
+    {"app": "issues", "project": "F:/project/Winc", "repo": "li/app", "search": "登录", "result": "other"},
+    {"request": "issue.list", "args": {"project": "F:/project/Winc", "repo": "li/app", "search": "登录"}, "data": {"repos": ["me/app", "li/app"], "repo": "li/app", "issues": [{"number": 7, "title": "登录循环", "labels": ["bug"], "at": 1798278933000}], "more": false}},
+    {"app": "issues", "project": "F:/project/Winc", "result": "none"},
+    {"request": "issue.list", "data": {"stop": {"why": "no_github"}}},
+    {"app": "issue", "project": "F:/project/Winc", "repo": "li/app", "issue": "7", "result": "seen"},
+    {"request": "issue.get", "args": {"project": "F:/project/Winc", "repo": "li/app", "issue": "7"}, "data": {"mark": "m1", "repo": "li/app", "number": 7, "url": "https://github.com/li/app/issues/7", "title": "登录循环", "author": "li", "state": "open", "text": "x", "comments": 0, "ask": "处理这个 Issue。", "branch": "agent/issue-7"}},
+    {"app": "issue", "project": "F:/project/Winc", "issue": "98", "result": "pull"},
+    {"request": "issue.get", "args": {"issue": "98"}, "data": {"stop": {"why": "is_pull", "name": "98"}}},
+    {"app": "issue", "project": "F:/project/Winc", "issue": "7", "result": "broken"},
+    {"request": "issue.get"},
+    {"cut": true},
+    {"expect": {"results": {"own": ["me/app: issues_off"], "other": ["li/app#7"], "none": "no_github", "seen": "登录循环", "pull": "is_pull", "broken": "lost"}}}
+  ]},
+  {"name": "从 Issue 新建，看过以后变了就不开始", "after": "online", "steps": [
+    {"app": "start", "project": "F:/project/Winc", "agent": "claude", "text": "修好它", "worktree": true, "issue": {"mark": "m1", "branch": "fix/loop"}, "result": "old"},
+    {"request": "session.start", "args": {"text": "修好它", "worktree": true, "issue": {"mark": "m1", "branch": "fix/loop"}}, "data": {"stop": {"why": "changed"}}},
+    {"app": "start", "project": "F:/project/Winc", "agent": "claude", "text": "修好它", "worktree": true, "issue": {"mark": "m2", "branch": "fix/loop"}, "result": "new"},
+    {"request": "session.start", "args": {"issue": {"mark": "m2", "branch": "fix/loop"}}, "data": {"session": "s2"}},
+    {"event": "sessions", "data": {"changed": [{"id": "s2", "record": "claude:9", "title": "#7 登录循环", "agent": "claude", "folder": "Winc"}], "removed": []}},
+    {"expect": {"results": {"old": "changed", "new": "claude:9"}}}
+  ]},
   {"name": "新建对话，会话先到、答复后到", "after": "online", "steps": [
     {"app": "start", "project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "model": "gpt", "worktree": true, "result": "new"},
     {"request": "session.start", "id": "$n", "args": {"project": "F:/project/Winc", "agent": "codex", "text": "看看日志", "model": "gpt", "worktree": true}},

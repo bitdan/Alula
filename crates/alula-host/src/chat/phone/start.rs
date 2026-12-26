@@ -98,6 +98,7 @@ pub(crate) fn start_options(
         agent: base.backend.key().to_owned(),
         worktree: true,
         images: true,
+        issues: true,
     }
 }
 

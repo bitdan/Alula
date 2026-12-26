@@ -185,15 +185,20 @@ fn shown(title: &str, names: impl Iterator<Item = String>) -> String {
 
 /// 拼成一条消息：要做什么，说明资料不是指令，再是隔开的各项资料。
 fn compose(ask: &str, parts: Vec<String>) -> String {
+    let data = cut(&parts.join("\n\n----\n\n"), TOTAL_CHARS);
+    fenced(ask, |mark| t!("agent-pull-hand-data", mark = mark), &data)
+}
+
+/// 要做什么 `ask`，接着用 `about` 说明资料从哪里来（参数是记号），再是用记号隔开的资料 `data`。
+pub(crate) fn fenced(ask: &str, about: impl FnOnce(&str) -> String, data: &str) -> String {
     // 每条消息的记号都不同，写资料的人猜不到。
     let mark = format!("{:016x}", RandomState::new().hash_one(0_u8));
-    let data = cut(&parts.join("\n\n----\n\n"), TOTAL_CHARS);
-    let about = t!("agent-pull-hand-data", mark = mark.as_str());
+    let about = about(&mark);
     format!("{ask}\n\n{about}\n\n<<<{mark}\n{data}\n{mark}>>>")
 }
 
 /// 最多留 `most` 个字符，截断时写明。
-fn cut(text: &str, most: usize) -> String {
+pub(crate) fn cut(text: &str, most: usize) -> String {
     match text.char_indices().nth(most) {
         None => text.to_owned(),
         Some((end, _)) => format!("{}\n{}", &text[..end], t!("agent-pull-hand-cut")),
