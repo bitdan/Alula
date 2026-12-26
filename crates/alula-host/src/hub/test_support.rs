@@ -43,7 +43,7 @@ pub fn fake_claude(dir: &Path) -> PathBuf {
         "claude"
     });
     // 已经有了就用它：另一段会话可能正在跑，`sh` 边读边执行，原地重写会让它读到一半就结束。
-    if !file.exists() {
+    if !winc_backend::fs::is_file(&file) {
         winc_backend::testing::write_script(&file, &script.concat());
     }
     file
