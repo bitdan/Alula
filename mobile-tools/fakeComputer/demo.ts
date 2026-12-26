@@ -1,5 +1,6 @@
 import type { FakeCard, FakeComputer, FakeSession, FakeSetup } from './fakeComputer';
 import { demoFiles } from './files';
+import { addFinishing } from './finishing';
 import { demoProgress, demoPulls } from './progress';
 import { createRandom } from './random';
 import { makeReply } from './replies';
@@ -16,7 +17,10 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **准备**：之后在新工作树里开新对话，会先问要不要运行准备命令。再发一次就换一份内容，已经问着的要重新答
 - **长准备**：同上，命令很长
 - **进度**：做完一份三步的计划，中间有一个子代理和一个后台任务
-- **旧版**：变成看不了改动、文件、进度和 PR 的旧电脑，再发一次变回来
+- **旧版**：变成看不了改动、文件、进度和 PR，也不能收尾的旧电脑，再发一次变回来
+- **失败 push**：下一步收尾按这个原因没做成。原因是协议里的 why，如 create、gh_missing、busy、trash、left_branch、future_reason，或者 failed
+- **很慢**：收尾的每一步等 12 秒，再发一次变回 1.5 秒
+- **变了**：收尾那几段的工作树里又多了一个文件
 - **存不下**：之后切到全自动都会失败
 
 别的都会得到一段普通回答。`;
@@ -113,6 +117,8 @@ export function startDemo(fake: FakeComputer): void {
     fake.archive.push({ session: old });
     fake.removeSession(old.id);
   }
+  addFinishing(fake);
+  fake.finishDelay = 1500;
   const help = fake.addSession({ id: 'help', record: 'claude:help', title: '试试这里：怎么用这个假电脑端' });
   fake.addEntry(help, { kind: 'agent', text: HELP });
 
@@ -160,13 +166,19 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     },
     回退: () => fake.rewind(session, 3),
     进度: () => walkThrough(fake, session),
+    很慢: () => (fake.finishDelay = fake.finishDelay > 1500 ? 1500 : 12_000),
+    变了: () => {
+      for (const { tree } of fake.sessions) if (tree) tree.untracked += 1;
+    },
     旧版: () => {
       fake.canShowFiles = !fake.canShowFiles;
       fake.canShowProgress = fake.canShowFiles;
+      fake.canFinish = fake.canShowFiles;
       fake.cutConnections();
     },
   };
-  const action = actions[text];
+  const why = /^失败 (\w+)$/.exec(text)?.[1];
+  const action = why ? () => (fake.failure = why) : actions[text];
   if (action) {
     finish();
     later(action);
