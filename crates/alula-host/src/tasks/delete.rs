@@ -121,6 +121,12 @@ impl AgentHub {
         (!elsewhere && target.session.is_some()).then_some(DeletePlace::Saved)
     }
 
+    /// `target` 开着，还有后台任务在跑：归档或删除会结束它们。`here` 同 [`AgentHub::delete_place`]。
+    pub fn background_in(&self, target: &DeleteTarget, here: Option<&Session>) -> bool {
+        (here.into_iter().chain(self.parked()))
+            .any(|session| target.is(session) && session.background_running())
+    }
+
     /// 删除 `target`，`old` 是从它的主人那里取下来的会话。`forever` 时返回要在后台做的，做完以前记录
     /// 留着；否则只从列表移除。
     pub fn begin_delete(

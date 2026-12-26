@@ -35,14 +35,15 @@ import kotlinx.coroutines.launch
 // What can be done with a whole session, from the list, from its options and from the archive.
 
 /** What is about to be deleted, listed or archived. */
-private class Doomed(
+private data class Doomed(
     val title: String,
     val agent: String,
     val hasRecord: Boolean,
     val hasTree: Boolean,
     val hasUnsent: Boolean,
+    val hasBackground: Boolean,
     val canForever: Boolean,
-    val delete: (forever: Boolean, onResult: (ActionResult) -> Unit) -> Unit,
+    val delete: (forever: Boolean, isWarned: Boolean, onResult: (ActionResult) -> Unit) -> Unit,
 )
 
 /**
@@ -59,6 +60,7 @@ class SessionActions(
     private val onLeave: (String) -> Unit,
 ) {
     private var renaming by mutableStateOf<LocalSession?>(null)
+    private var archiving by mutableStateOf<LocalSession?>(null)
     private var doomed by mutableStateOf<Doomed?>(null)
 
     /** Goes up when the archive may have changed. */
@@ -73,12 +75,14 @@ class SessionActions(
             SessionAction.Mute, SessionAction.Unmute -> run { computer.setMuted(key, action == SessionAction.Mute, it) }
             SessionAction.Rename -> renaming = local
             SessionAction.Fork -> open { computer.forkWhole(key, it) }
-            SessionAction.Archive -> {
-                onLeave(key)
-                run { computer.archiveSession(key, it) }
-            }
+            SessionAction.Archive -> if (local.session.background) archiving = local else archive(local, isWarned = false)
             SessionAction.Delete -> askToDelete(local)
         }
+    }
+
+    private fun archive(local: LocalSession, isWarned: Boolean) {
+        onLeave(local.key)
+        run(onBackground = { archiving = local }) { computer.archiveSession(local.key, isWarned, it) }
     }
 
     fun restore(archived: ArchivedSession, opens: Boolean): Unit = open(opens) { computer.restoreArchived(archived.record, it) }
@@ -90,8 +94,9 @@ class SessionActions(
             hasRecord = true,
             hasTree = archived.branch != null,
             hasUnsent = hasUnsent(computer.state.value.sessions.find { it.isGone && it.session.record == archived.record }?.key),
+            hasBackground = false,
             canForever = Ability.DeleteForever in archived.abilities,
-        ) { forever, onResult -> computer.deleteArchived(archived.record, forever, onResult) }
+        ) { forever, _, onResult -> computer.deleteArchived(archived.record, forever, onResult) }
     }
 
     private fun askToDelete(local: LocalSession) {
@@ -102,10 +107,11 @@ class SessionActions(
             hasRecord = session.record != null,
             hasTree = session.branch != null,
             hasUnsent = hasUnsent(local.key),
+            hasBackground = session.background,
             canForever = Ability.DeleteForever in session.abilities,
-        ) { forever, onResult ->
+        ) { forever, isWarned, onResult ->
             onLeave(local.key)
-            computer.deleteSession(local.key, forever, onResult)
+            computer.deleteSession(local.key, forever, isWarned, onResult)
         }
     }
 
@@ -114,11 +120,16 @@ class SessionActions(
         return key in state.drafts || state.outbox.any { it.sessionKey == key && it.state != SendState.Delivered }
     }
 
-    private fun run(@StringRes whenFailed: Int = R.string.error_failed, action: ((ActionResult) -> Unit) -> Unit) {
+    /** [onBackground]: a background task has started that the user was not told about, so ask again. */
+    private fun run(@StringRes whenFailed: Int = R.string.error_failed, onBackground: (() -> Unit)? = null, action: ((ActionResult) -> Unit) -> Unit) {
         scope.launch {
             val result = logic.ask(action)
             archiveChanges += 1
-            if (result == ActionResult.Refused(ErrorCode.Failed)) notice(whenFailed) else describe(result)?.let(notice)
+            when {
+                result == ActionResult.Refused(ErrorCode.BackgroundRunning) && onBackground != null -> onBackground()
+                result == ActionResult.Refused(ErrorCode.Failed) -> notice(whenFailed)
+                else -> describe(result)?.let(notice)
+            }
         }
     }
 
@@ -138,8 +149,13 @@ class SessionActions(
         renaming?.let { local ->
             RenameDialog(local.session.title, onClose = { renaming = null }) { name -> run { computer.renameSession(local.key, name, it) } }
         }
+        archiving?.let { local ->
+            ArchiveDialog(local.session.title, onClose = { archiving = null }) { archive(local, isWarned = true) }
+        }
         doomed?.let { one ->
-            DeleteDialog(one, onClose = { doomed = null }) { forever -> run(R.string.delete_failed) { one.delete(forever, it) } }
+            DeleteDialog(one, onClose = { doomed = null }) { forever ->
+                run(R.string.delete_failed, onBackground = { doomed = one.copy(hasBackground = true) }) { one.delete(forever, one.hasBackground, it) }
+            }
         }
     }
 }
@@ -209,6 +225,24 @@ private fun RenameDialog(title: String, onClose: () -> Unit, onRename: (String) 
     )
 }
 
+/** Only when something would stop: archiving can be undone, that cannot. */
+@Composable
+private fun ArchiveDialog(title: String, onClose: () -> Unit, onArchive: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = {
+            PlainButton(stringResource(R.string.archive), color = palette.danger) {
+                onClose()
+                onArchive()
+            }
+        },
+        dismissButton = { PlainButton(stringResource(R.string.cancel), onClick = onClose) },
+        title = { Text(stringResource(R.string.archive_confirm, title)) },
+        text = { Text(stringResource(R.string.archive_background)) },
+        containerColor = palette.surface,
+    )
+}
+
 /** Says which one it is and what stays, like on the computer: nothing brings it back. */
 @Composable
 private fun DeleteDialog(doomed: Doomed, onClose: () -> Unit, onDelete: (forever: Boolean) -> Unit) {
@@ -232,6 +266,7 @@ private fun DeleteDialog(doomed: Doomed, onClose: () -> Unit, onDelete: (forever
         title = { Text(stringResource(R.string.delete_confirm, doomed.title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (doomed.hasBackground) Text(stringResource(R.string.delete_background))
                 Text(what)
                 if (doomed.hasTree) Text(stringResource(R.string.delete_keeps_tree))
                 if (doomed.hasUnsent) Text(stringResource(R.string.delete_unsent))

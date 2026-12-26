@@ -30,7 +30,7 @@ private func key(of code: ErrorCode) -> String {
     case .notPaired: "error_not_paired"
     case .forbidden: "error_forbidden"
     case .notFound: "missing"
-    case .notPossible, .alreadyHandled: "error_not_possible"
+    case .notPossible, .alreadyHandled, .backgroundRunning: "error_not_possible"
     case .needsComputer: "error_needs_computer"
     case .imageMissing: "error_image_missing"
     case .pairFailed, .failed: "error_failed"

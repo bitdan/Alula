@@ -85,9 +85,10 @@ public enum RemoteOperation: Equatable, Sendable {
     case sessionUnread(session: String, unread: Bool)
     /// An empty name brings back the title it had by itself.
     case sessionRename(session: String, name: String)
-    case sessionArchive(session: String)
-    /// `forever`: also what the agent keeps of it.
-    case sessionDelete(session: String, forever: Bool)
+    /// `warned`: the user knows that background tasks stop.
+    case sessionArchive(session: String, warned: Bool)
+    /// `forever`: also what the agent keeps of it. `warned`: as in `sessionArchive`.
+    case sessionDelete(session: String, forever: Bool, warned: Bool)
     case archiveList
     case archiveRestore(record: String)
     case archiveDelete(record: String, forever: Bool)
@@ -179,10 +180,10 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("session.unread", ["session": text(session), "unread": .bool(unread)])
     case .sessionRename(let session, let name):
         ("session.rename", ["session": text(session), "name": text(name)])
-    case .sessionArchive(let session):
-        ("session.archive", ["session": text(session)])
-    case .sessionDelete(let session, let forever):
-        ("session.delete", ["session": text(session), "forever": .bool(forever)])
+    case .sessionArchive(let session, let warned):
+        ("session.archive", ["session": text(session), "warned": .bool(warned)])
+    case .sessionDelete(let session, let forever, let warned):
+        ("session.delete", ["session": text(session), "forever": .bool(forever), "warned": .bool(warned)])
     case .archiveList:
         ("archive.list", [:])
     case .archiveRestore(let record):

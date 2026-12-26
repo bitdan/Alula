@@ -43,6 +43,7 @@ export type FakeSession = {
   can: string[];
   pinned?: boolean;
   unread?: boolean;
+  background?: boolean;
   queue: { text: string; sent?: string }[];
   held: boolean;
   cards: FakeCard[];

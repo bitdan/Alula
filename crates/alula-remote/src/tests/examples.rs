@@ -178,6 +178,7 @@ fn read_session(json: &Json) -> Session {
         can: read_can(json),
         pinned: flag(json, "pinned"),
         unread: flag(json, "unread"),
+        background: flag(json, "background"),
         queue: (items(json, "queue").iter())
             .map(|queued| Queued {
                 text: owned(queued, "text"),
@@ -432,6 +433,7 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"changes.list","args":{}}"#,
         r#"{"t":"req","id":"1","op":"changes.diff","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"file.read","args":{"session":"s","path":""}}"#,
+        r#"{"t":"req","id":"1","op":"session.archive","args":{"session":"s","warned":1}}"#,
         r#"{"t":"req","id":"1","op":"archive.delete","args":{"record":"claude:1","forever":1}}"#,
     ] {
         assert!(matches!(request(bad), Some(Err(Code::BadRequest))), "{bad}");

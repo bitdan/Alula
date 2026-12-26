@@ -49,7 +49,7 @@
 （取全文）、`draft`、`send`（`when`，`times` 是把文字重复几遍）、`retry_message`、`discard_message`、`stop_turn`、
 `next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
 `model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`fork`（`entry`）、`fork_all`、
-`pin`（`pinned`）、`unread`（`unread`）、`rename`（`name`）、`archive`、`delete`（`forever`）、`archive_list`、`restore`（`record`）、
+`pin`（`pinned`）、`unread`（`unread`）、`rename`（`name`）、`archive`（`warned`）、`delete`（`forever`、`warned`）、`archive_list`、`restore`（`record`）、
 `delete_archived`（`record`、`forever`）、`changes`、`diff`（`path`）、`file`（`path`）、`quote`、`remove_quote`（`index`）、`add_images`
 （`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`delete_draft`、`send_draft`（`for_images`：只有图片时的文字）、
 `look_at`（眼前只有这一段会话；不写 `session` 是会话列表，什么都看得到）、`open_notice`（点了那段会话的提醒）、`opened`

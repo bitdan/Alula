@@ -201,3 +201,47 @@ fn parked_session_can_be_marked_read_reopened_and_archived() {
     );
     saved::use_file_for_test(None);
 }
+
+#[test]
+fn archiving_asks_first_only_when_it_ends_background_tasks() {
+    use alula_agent::chat::{Background, BackgroundKind, Event};
+    use winc_i18n::t;
+    let dir = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(dir.path().join("chat.json")));
+    for background in [false, true] {
+        let mut w = Winc::new(None, None);
+        let key = w.add_detached(opened(dir.path()));
+        let app = w.app(key);
+        app.sync_agent_folder();
+        let chat = &mut app.agent.chat;
+        chat.session = Some("x".into());
+        chat.push_for_test(EntryKind::User, "hello");
+        saved::remember(chat, None);
+        saved::edit(chat.backend, "x", |r| r.archived = false);
+        if background {
+            chat.apply(Event::Background(Background::Started {
+                id: "dev".into(),
+                kind: BackgroundKind::Command,
+                title: "开发服务器".into(),
+                command: "npm run dev".into(),
+                ran: std::time::Duration::ZERO,
+            }));
+        }
+        let row = chat.row(Some(key.into()));
+        w.settle_for_test();
+        let app = w.app(key);
+        let archived = || saved::Saved::load().sessions[0].archived;
+        app.ask_archive_task(&row);
+        assert_eq!(app.overlays.alert.is_some(), background);
+        if background {
+            assert!(!archived());
+            app.press_alert_for_test(t!("common-cancel"));
+            assert!(!archived() && app.agent.chat.background_running());
+            app.ask_archive_task(&row);
+            app.press_alert_for_test(t!("agent-session-archive"));
+        }
+        assert!(archived());
+        assert_ne!(app.agent.chat.id, row.id);
+    }
+    saved::use_file_for_test(None);
+}

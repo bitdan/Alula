@@ -102,6 +102,8 @@ pub struct Session {
     pub pinned: bool,
     /// 用户标为未读。
     pub unread: bool,
+    /// 有后台任务在跑，归档和删除会结束它们。
+    pub background: bool,
     /// 排队的消息。
     pub queue: Vec<Queued>,
     /// `queue` 里的消息停着，要用户一条一条放行（见 [`crate::Call::SendNext`]）才会发；没有排队的消息时为假。
@@ -557,6 +559,7 @@ impl Published {
             )
             .flag("pinned", session.pinned)
             .flag("unread", session.unread)
+            .maybe_raw("background", session.background.then(|| "true".to_owned()))
             .unfinished();
         let queue = (session.queue.iter().take(QUEUE_ITEMS))
             .map(|queued| {

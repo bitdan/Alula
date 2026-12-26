@@ -111,6 +111,7 @@ impl Session {
             can: Vec::new(),
             pinned: false,
             unread: false,
+            background: self.background_running(),
             queue: waiting
                 .map(|next| remote::Queued {
                     text: next.shown.clone(),

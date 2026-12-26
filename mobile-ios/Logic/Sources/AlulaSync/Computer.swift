@@ -512,17 +512,20 @@ public final class Computer {
         act(key, onResult) { .sessionRename(session: $0, name: name) }
     }
 
-    /// What was not sent stays, for when it is brought back.
-    public func archiveSession(_ key: String, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+    /// What was not sent stays, for when it is brought back. Unless `isWarned`, it is refused with
+    /// `ErrorCode.backgroundRunning` when that would stop background tasks.
+    public func archiveSession(_ key: String, isWarned: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
         act(key, { [weak self] result in
             let end = doneWhenGone(result)
             if end == .done { self?.leave(key) }
             onResult(end)
-        }) { .sessionArchive(session: $0) }
+        }) { .sessionArchive(session: $0, warned: isWarned) }
     }
 
-    /// Also drops what was not sent. `forever`: the agent's own copy goes as well.
-    public func deleteSession(_ key: String, forever: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }) {
+    /// Also drops what was not sent. `forever`: the agent's own copy goes as well. `isWarned`: as in `archiveSession`.
+    public func deleteSession(
+        _ key: String, forever: Bool, isWarned: Bool, onResult: @escaping @LogicActor (ActionResult) -> Void = { _ in }
+    ) {
         act(key, { [weak self] result in
             let end = doneWhenGone(result)
             if end == .done {
@@ -530,7 +533,7 @@ public final class Computer {
                 self?.leave(key)
             }
             onResult(end)
-        }) { .sessionDelete(session: $0, forever: forever) }
+        }) { .sessionDelete(session: $0, forever: forever, warned: isWarned) }
     }
 
     public func getArchive(onResult: @escaping @LogicActor (Answer<Archive>) -> Void) {

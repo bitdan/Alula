@@ -169,6 +169,7 @@ private fun encodeSession(session: Session): JsonElement = record(
     "muted" to flag(session.muted),
     "pinned" to flag(session.pinned),
     "unread" to flag(session.unread),
+    "background" to flag(session.background),
 )
 
 private fun encodeMode(mode: PermissionMode): JsonElement =

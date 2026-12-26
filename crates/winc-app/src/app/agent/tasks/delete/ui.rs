@@ -22,6 +22,11 @@ impl App {
         self.delete_place(target).is_some()
     }
 
+    /// 归档或删除 `target` 会结束正在跑的后台任务。
+    pub(in crate::app::agent::tasks) fn ends_background(&self, target: &DeleteTarget) -> bool {
+        (self.link.shared.agents.borrow()).background_in(target, Some(&self.agent.chat))
+    }
+
     /// 问用户要不要删除标题为 `title` 的会话；`tree` 表示它在单独的工作树里。
     pub(in crate::app::agent) fn ask_delete_session(
         &mut self,
@@ -47,6 +52,10 @@ impl App {
         } else {
             t!("agent-session-delete-unsaved").to_owned()
         };
+        if self.ends_background(&target) {
+            detail.insert(0, '\n');
+            detail.insert_str(0, t!("agent-session-delete-background"));
+        }
         if tree {
             detail.push('\n');
             detail.push_str(t!("agent-session-delete-tree"));

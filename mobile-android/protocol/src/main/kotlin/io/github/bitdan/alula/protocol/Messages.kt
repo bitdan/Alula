@@ -184,6 +184,8 @@ public data class Session(
     val pinned: Boolean = false,
     /** The user marked it on purpose, unlike [SessionState.Done]. */
     val unread: Boolean = false,
+    /** Something still runs in the background, and stops when this is archived or deleted. */
+    val background: Boolean = false,
 )
 
 /** What can be done with a whole session right now. */
@@ -313,6 +315,7 @@ public enum class ErrorCode(override val wire: String) : Wire {
     AlreadyHandled("already_handled"),
     ImageMissing("image_missing"),
     NotPossible("not_possible"),
+    BackgroundRunning("background_running"),
     NeedsComputer("needs_computer"),
     Failed("failed"),
 }

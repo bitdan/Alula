@@ -227,7 +227,7 @@ impl App {
                     self.copy_session_id(id);
                 }
             }
-            TaskCommand::Archive => self.archive_task(&row),
+            TaskCommand::Archive => self.ask_archive_task(&row),
             TaskCommand::Pin(on) => {
                 if let Some(id) = &row.session {
                     saved::edit(row.backend, id, |r| r.set_pinned(on));

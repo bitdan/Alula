@@ -333,7 +333,7 @@
   ]},
   {"name": "归档以后不再列出，打开着的也关上", "after": "open", "steps": [
     {"app": "archive", "session": "claude:1", "result": "archived"},
-    {"request": "session.archive", "args": {"session": "s1"}, "id": "$a"},
+    {"request": "session.archive", "args": {"session": "s1", "warned": false}, "id": "$a"},
     {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
     {"answer": "$a", "data": {}},
     {"no_requests": true},
@@ -363,10 +363,19 @@
     {"request": "session.archive", "error": {"code": "not_possible", "message": ""}},
     {"expect": {"results": {"archived": "not_possible"}, "sessions": [{"key": "claude:1"}], "views": {"claude:1": "current"}}}
   ]},
+  {"name": "刚开始跑后台任务，没提醒过就不归档，提醒以后再归档", "after": "open", "steps": [
+    {"app": "archive", "session": "claude:1", "result": "first"},
+    {"request": "session.archive", "args": {"session": "s1", "warned": false}, "error": {"code": "background_running", "message": ""}},
+    {"expect": {"results": {"first": "background_running"}, "sessions": [{"key": "claude:1"}], "views": {"claude:1": "current"}}},
+    {"app": "archive", "session": "claude:1", "warned": true, "result": "second"},
+    {"request": "session.archive", "args": {"session": "s1", "warned": true}, "data": {}},
+    {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
+    {"expect": {"results": {"second": "done"}, "sessions": [], "views": {"claude:1": null}}}
+  ]},
   {"name": "删除时没发出的一起丢掉", "after": "open", "steps": [
     {"app": "draft", "session": "claude:1", "text": "不要了"},
     {"app": "delete", "session": "claude:1", "forever": false, "result": "deleted"},
-    {"request": "session.delete", "args": {"session": "s1", "forever": false}, "id": "$d"},
+    {"request": "session.delete", "args": {"session": "s1", "forever": false, "warned": false}, "id": "$d"},
     {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
     {"expect": {"sessions": [{"key": "claude:1", "gone": true}]}},
     {"answer": "$d", "data": {}},
@@ -375,7 +384,7 @@
   ]},
   {"name": "没删成，会话换了编号回来，打开着的接着看", "after": "open", "steps": [
     {"app": "delete", "session": "claude:1", "forever": true, "result": "deleted"},
-    {"request": "session.delete", "args": {"session": "s1", "forever": true}, "id": "$d"},
+    {"request": "session.delete", "args": {"session": "s1", "forever": true, "warned": false}, "id": "$d"},
     {"event": "sessions", "data": {"changed": [], "removed": ["s1"]}},
     {"expect": {"sessions": [], "views": {"claude:1": "missing"}}},
     {"event": "sessions", "data": {"changed": [{"id": "s5", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}], "removed": []}},

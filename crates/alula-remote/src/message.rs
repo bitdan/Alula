@@ -33,6 +33,8 @@ pub enum Code {
     ImageMissing,
     /// 现在做不了，例如这家 Agent 不能追加。
     NotPossible,
+    /// 有后台任务在跑，要先提醒用户它们会停止。
+    BackgroundRunning,
     /// 要在电脑上先确认。
     NeedsComputer,
     /// 做了但没成功。
@@ -41,7 +43,7 @@ pub enum Code {
 
 impl Code {
     /// 全部错误码。
-    pub const ALL: [Code; 12] = [
+    pub const ALL: [Code; 13] = [
         Code::BadRequest,
         Code::UnknownOp,
         Code::UnsupportedVersion,
@@ -52,6 +54,7 @@ impl Code {
         Code::AlreadyHandled,
         Code::ImageMissing,
         Code::NotPossible,
+        Code::BackgroundRunning,
         Code::NeedsComputer,
         Code::Failed,
     ];
@@ -69,6 +72,7 @@ impl Code {
             Code::AlreadyHandled => "already_handled",
             Code::ImageMissing => "image_missing",
             Code::NotPossible => "not_possible",
+            Code::BackgroundRunning => "background_running",
             Code::NeedsComputer => "needs_computer",
             Code::Failed => "failed",
         }
@@ -347,6 +351,11 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
     let switch = |key: &str| {
         (args.get(key).and_then(Json::as_bool)).ok_or_else(|| bad(&format!("missing {key}")))
     };
+    // 旧的 App 没有；写错了不能当成没有：那样会不提醒就结束后台任务。
+    let warned = || match args.get("warned") {
+        None | Some(Json::Null) => Ok(None),
+        Some(flag) => (flag.as_bool().map(Some)).ok_or_else(|| bad("wrong warned")),
+    };
     let manage = |what| {
         let session = session()?;
         Ok(Op::Manage { session, what })
@@ -484,9 +493,10 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "session.pin" => manage(Manage::Pin(switch("pinned")?))?,
         "session.unread" => manage(Manage::Unread(switch("unread")?))?,
         "session.rename" => manage(Manage::Rename(text("name")?))?,
-        "session.archive" => manage(Manage::Archive)?,
+        "session.archive" => manage(Manage::Archive { warned: warned()? })?,
         "session.delete" => manage(Manage::Delete {
             forever: switch("forever")?,
+            warned: warned()?,
         })?,
         "archive.list" => Op::Archived,
         "archive.restore" => Op::Restore {
