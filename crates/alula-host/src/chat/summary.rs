@@ -113,6 +113,7 @@ impl Session {
             detail: written.text.clone(),
             diff: false,
             file: None,
+            edits: None,
             open: true,
             thinking: false,
         });

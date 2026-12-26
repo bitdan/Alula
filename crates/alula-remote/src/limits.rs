@@ -100,5 +100,10 @@ pub(crate) const IMAGE_CHUNK: usize = 256 * 1024;
 /// 传来的图片这么久没有动静就丢掉。
 pub(crate) const IMAGE_AGE: Duration = Duration::from_secs(10 * 60);
 
+/// 一个文件的内容或差异最多送这么多字节。写成 JSON 最多变成 6 倍，仍放得进一条消息。
+pub const FILE_TEXT: usize = 256 * 1024;
+/// 设备送来的文件路径最长这么多字节。
+pub(crate) const PATH_LEN: usize = 4 * 1024;
+
 /// 没有设备打开着的会话，最多留着这么多段的副本，重连时才能只补变过的。
 pub(crate) const IDLE_MIRRORS: usize = 16;

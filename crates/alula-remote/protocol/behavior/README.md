@@ -14,6 +14,7 @@
 | `setups.json` | 上面几个文件共用的开头 | 同上 |
 | `choices.json` | 提问的答法、引用的写法、能选哪些模式、新建时先选什么 | `ChoicesTest(s)` |
 | `lists.json` | 分组、一段会话能做什么、搜索、行的顺序、一轮的回答、时间和数字的写法 | `ListsTest(s)` |
+| `files.json` | 回答里哪些文字是文件、在第几行，内容和差异怎么分成一行一行 | `FilesTest(s)` |
 | `markdown.json` | Markdown 解析成什么 | `MarkdownTest(s)` |
 
 ## 一步一步的用例
@@ -49,7 +50,7 @@
 `next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
 `model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`fork`（`entry`）、`fork_all`、
 `pin`（`pinned`）、`unread`（`unread`）、`rename`（`name`）、`archive`、`delete`（`forever`）、`archive_list`、`restore`（`record`）、
-`delete_archived`（`record`、`forever`）、`quote`、`remove_quote`（`index`）、`add_images`
+`delete_archived`（`record`、`forever`）、`changes`、`diff`（`path`）、`file`（`path`）、`quote`、`remove_quote`（`index`）、`add_images`
 （`sizes` 是各张的字节数，`ids` 依次给留下的起名）、`remove_image`、`delete_draft`、`send_draft`（`for_images`：只有图片时的文字）、
 `look_at`（眼前只有这一段会话；不写 `session` 是会话列表，什么都看得到）、`open_notice`（点了那段会话的提醒）、`opened`
 （那段会话已经到眼前）、`settings`（`stays_connected`、`notifies_done`）、`forget`（解除配对）。
@@ -63,9 +64,9 @@
 | `computers` `removed_by` | 配对过的电脑的名字；刚把这台设备撤销的那台 |
 | `addresses` `in_use` | 存着的这台电脑的地址，按存着的次序；现在连着用的是哪个，没连着时为空 |
 | `name` `access` `present` `drafts` `outbox` `sessions` | 这台电脑的状态。`sessions` 里 `key` 是 App 自己的编号，`gone` 是已经不在电脑上 |
-| `limits` `archive` `upload` `answered` | 能带多少图片；能不能看已归档的；正在传的消息和进度；已经答过、还没消失的卡片 |
+| `limits` `archive` `sees_files` `upload` `answered` | 能带多少图片；能不能看已归档的；能不能看改动和文件；正在传的消息和进度；已经答过、还没消失的卡片 |
 | `views` `entries` `more` | 各段对话：手里的是 `cached`、`opening`、`current` 还是 `missing`；各条的文字；前面还有没有 |
-| `results` | 有答复的操作的结果，按 `result` 里起的名字。配对的叫 `pair`；问选项的是各项的 `id` 或 `path`；已归档的是各段的 `record`；新建的是新会话的 `key` |
+| `results` | 有答复的操作的结果，按 `result` 里起的名字。配对的叫 `pair`；问选项的是各项的 `id` 或 `path`；已归档的是各段的 `record`；改动是各个文件的 `path`；差异和文件是内容，没有时是 `why`；新建的是新会话的 `key` |
 | `pings` | 上次看过以后收到的 `ping` 的参数 |
 | `attempts` `connections` | 一共打开过几次网络连接；现在握过手的有几个 |
 | `notices` `told` | 现在显示着的提醒；上次看过以后一共响了几次 |
@@ -73,6 +74,12 @@
 | `selected` `opening` | 选着的会话；是不是刚从提醒点进来、还没到眼前 |
 | `settings` | 提醒的选择 |
 | `files` | 这台电脑在手机上存了几个文件 |
+
+## `files.json`
+
+- `links`：Markdown 链接的地址、它指的文件和行号，都为空的不是文件。`code`：同样，是行内代码里的文字，写法要更像路径才算。
+- `lines`：`text` 分成的各行和行号。长于 `limit` 的一行分成几段，后面几段没有行号。
+- `marks`：差异里的一行是什么：`place`（`@@` 开头，在哪一处）、`added`、`deleted`、`same`。
 
 ## `markdown.json`
 

@@ -149,6 +149,7 @@ mod tests {
                 detail: String::new(),
                 diff: false,
                 file: file.then(|| "a.rs".into()),
+                edits: None,
                 open: false,
                 thinking,
             })),

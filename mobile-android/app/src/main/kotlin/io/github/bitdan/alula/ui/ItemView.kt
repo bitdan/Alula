@@ -61,6 +61,7 @@ import io.github.bitdan.alula.protocol.ToolDetail
 import io.github.bitdan.alula.protocol.ToolFormat
 import io.github.bitdan.alula.protocol.ToolState
 import io.github.bitdan.alula.sync.Computer
+import io.github.bitdan.alula.sync.FileLink
 import io.github.bitdan.alula.sync.OutgoingMessage
 import io.github.bitdan.alula.sync.SendState
 import io.github.bitdan.alula.sync.splitIntoChunks
@@ -193,6 +194,9 @@ private fun ToolView(entry: Entry, tool: ToolDetail, actions: ItemActions) {
                     overflow = TextOverflow.MiddleEllipsis.takeUnless { isOpen } ?: TextOverflow.Clip,
                 )
                 Text(tool.result.ifEmpty { stringResource(state) }, Modifier.widthIn(max = 140.dp), color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val file = tool.file
+                val open = LocalOpenFile.current
+                if (file != null && open != null) SymbolButton(R.drawable.ic_file, stringResource(R.string.open_file), Modifier.size(40.dp), isQuiet = true) { open(FileLink(file, null)) }
             }
         }
         if (isOpen) {

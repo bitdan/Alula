@@ -94,32 +94,43 @@ private struct ToolView: View {
     let tool: ToolDetail
     let actions: ItemActions
     @State private var isOpen = false
+    @Environment(\.openFile) private var openFile
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { isOpen.toggle() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.appMuted).rotationEffect(.degrees(isOpen ? 90 : 0))
-                    Text(tool.title.isEmpty && tool.format == .thinking ? text("thinking") : tool.title)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(Color.appText)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(isOpen ? nil : 1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    Text(tool.result.isEmpty ? text("tool_\(tool.state.rawValue)") : tool.result)
-                        .font(.caption)
-                        .foregroundStyle(stateColor)
-                        .lineLimit(1)
-                        .frame(maxWidth: 140, alignment: .trailing)
-                        .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 0) {
+                Button { isOpen.toggle() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.appMuted).rotationEffect(.degrees(isOpen ? 90 : 0))
+                        Text(tool.title.isEmpty && tool.format == .thinking ? text("thinking") : tool.title)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(Color.appText)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(isOpen ? nil : 1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Text(tool.result.isEmpty ? text("tool_\(tool.state.rawValue)") : tool.result)
+                            .font(.caption)
+                            .foregroundStyle(stateColor)
+                            .lineLimit(1)
+                            .frame(maxWidth: 140, alignment: .trailing)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(minHeight: 44)
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                if let file = tool.file, let openFile {
+                    Button("open_file", systemImage: "doc.text") { openFile(FileLink(path: file)) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .font(.footnote)
+                        .foregroundStyle(Color.appMuted)
+                        .frame(width: 44, height: 44)
+                }
             }
-            .buttonStyle(.plain)
             if isOpen {
                 VStack(alignment: .leading, spacing: 4) {
                     if tool.format == .diff && !tool.detail.isEmpty {

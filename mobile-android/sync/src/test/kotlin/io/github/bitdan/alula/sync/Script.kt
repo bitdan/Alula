@@ -12,6 +12,7 @@ import io.github.bitdan.alula.notify.isBusy
 import io.github.bitdan.alula.protocol.CardAnswer
 import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.Delivery
+import io.github.bitdan.alula.protocol.FileContent
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.protocol.QuestionAnswer
 import io.github.bitdan.alula.protocol.RemoteOperation
@@ -196,6 +197,9 @@ class Script(script: JsonElement) {
             "archive_list" -> computer.getArchive(reportAnswer(step) { archive -> namesOf(archive.sessions.map { it.record }) })
             "restore" -> computer.restoreArchived(step["record"].text(), reportAnswer(step, ::JsonPrimitive))
             "delete_archived" -> computer.deleteArchived(step["record"].text(), step["forever"].flag(), report)
+            "changes" -> computer.getChanges(session, reportAnswer(step) { changes -> namesOf(changes.files.map { it.path }) })
+            "diff" -> computer.getDiff(session, step["path"].text(), reportAnswer(step, ::contentOf))
+            "file" -> computer.readFile(session, step["path"].text(), reportAnswer(step, ::contentOf))
             "carry" -> computer.carrySession(session, step["agent"].text(), reportAnswer(step, ::JsonPrimitive))
             "quote" -> computer.addQuote(session, step["text"].text())
             "remove_quote" -> computer.removeQuote(session, step["index"].count().toInt())
@@ -218,6 +222,8 @@ class Script(script: JsonElement) {
             is Answer.Failed -> JsonPrimitive(describe(answer.result))
         }
     }
+
+    private fun contentOf(content: FileContent) = JsonPrimitive(content.unseen?.wire ?: content.text)
 
     private fun namesOf(ids: List<String>) = JsonArray(ids.map(::JsonPrimitive))
 
@@ -304,6 +310,7 @@ class Script(script: JsonElement) {
             "outbox" -> encodeOutbox(state.outbox)
             "limits" -> JsonPrimitive(state.imageLimits?.count)
             "archive" -> JsonPrimitive(state.canSeeArchive)
+            "sees_files" -> JsonPrimitive(state.canSeeFiles)
             "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress)) } ?: JsonNull
             "answered" -> namesOf(state.answeredCards.sorted())
             "sessions" -> encodeComputer("", state).fields().getValue("sessions")

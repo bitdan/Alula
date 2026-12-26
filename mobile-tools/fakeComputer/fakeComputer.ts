@@ -1,6 +1,7 @@
 import { MessageJoiner, splitMessage } from '../protocol/framing';
 import { keyPairFrom, respond, type KeyPair, type Transport } from '../protocol/noise';
 import { toBase64Url } from '../protocol/bytes';
+import { answerFiles, FILING, type FakeFiles } from './files';
 import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
 
 /** Stands in for Alula on the desktop, written from crates/alula-remote/protocol/README.md. For tests and for trying the app. */
@@ -16,7 +17,7 @@ export type FakeEntry = {
   ended?: number;
   cut?: number;
   tokens?: { input: number; output: number };
-  tool?: { title: string; result: string; state: string; detail: string; format: string; cut?: number };
+  tool?: { title: string; result: string; state: string; detail: string; format: string; file?: string; cut?: number };
 };
 
 export type FakeCard = { id: string; kind: string; decisions?: string[]; [field: string]: unknown };
@@ -50,6 +51,7 @@ export type FakeSession = {
   entries: FakeEntry[];
   /** Full details of tools whose `detail` was cut, by entry. */
   full: Map<string, string>;
+  files?: FakeFiles;
 };
 
 /** What a `setup` card asks about. */
@@ -143,6 +145,8 @@ export class FakeComputer {
   archive: FakeArchived[] = [];
   /** Whether it can pin, rename, archive and delete. An older computer can not. */
   canManage = true;
+  /** Whether it shows changes and files. An older computer does not. */
+  canShowFiles = true;
   readonly devices = new Map<string, Device>();
   readonly connections = new Set<Connection>();
   /** Every state-changing request that was really carried out, for counting. */
@@ -407,6 +411,7 @@ export class FakeComputer {
       present: this.isPresent,
       ...(this.imageLimits && { images: this.imageLimits }),
       ...(this.canManage && { archive: true }),
+      ...(this.canShowFiles && { files: true }),
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
@@ -438,6 +443,7 @@ export class FakeComputer {
     const operating = ['model.set', 'session.carry', 'session.fork', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');
     if (!session) return refuse('not_found');
+    if (FILING.includes(request.op)) return this.canShowFiles ? answerFiles(session, device.access, request.op, args) : refuse('unknown_op');
     switch (request.op) {
       case 'session.open':
         return this.openSession(connection, session, args);
@@ -715,7 +721,7 @@ export class FakeComputer {
   }
 
   private describe(session: FakeSession, connection: Connection): object {
-    const { gen: _gen, rev: _rev, entries: _entries, full: _full, ...shown } = session;
+    const { gen: _gen, rev: _rev, entries: _entries, full: _full, files: _files, ...shown } = session;
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
     const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session)], pinned: session.pinned ?? false, unread: session.unread ?? false };
     return { modes: MODES, ...shown, ...managing, full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };

@@ -511,6 +511,9 @@ impl Talk<'_> {
                 (false, true) => remote::Format::Diff,
                 (false, false) => remote::Format::Output,
             },
+            file: (tool.edits.as_deref())
+                .and_then(|path| session.phone_place().name(path))
+                .map(Cow::Owned),
         }
     }
 }

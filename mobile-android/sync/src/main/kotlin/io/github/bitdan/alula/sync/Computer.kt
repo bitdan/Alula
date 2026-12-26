@@ -12,11 +12,13 @@ import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Archive
 import io.github.bitdan.alula.protocol.CardAnswer
 import io.github.bitdan.alula.protocol.CardContent
+import io.github.bitdan.alula.protocol.Changes
 import io.github.bitdan.alula.protocol.ComputerMessage
 import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.FileContent
 import io.github.bitdan.alula.protocol.Folders
 import io.github.bitdan.alula.protocol.Hello
 import io.github.bitdan.alula.protocol.ImageLimits
@@ -27,8 +29,11 @@ import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.StartOptions
 import io.github.bitdan.alula.protocol.decodeArchive
+import io.github.bitdan.alula.protocol.decodeChanges
+import io.github.bitdan.alula.protocol.decodeDiff
 import io.github.bitdan.alula.protocol.decodeEarlier
 import io.github.bitdan.alula.protocol.decodeEntries
+import io.github.bitdan.alula.protocol.decodeFile
 import io.github.bitdan.alula.protocol.decodeFolders
 import io.github.bitdan.alula.protocol.decodeFullEntry
 import io.github.bitdan.alula.protocol.decodeModelOptions
@@ -80,6 +85,8 @@ public data class ComputerState(
     val imageLimits: ImageLimits? = null,
     /** False when the computer is too old to list what is archived. */
     val canSeeArchive: Boolean = false,
+    /** False when the computer is too old to show changes and files. */
+    val canSeeFiles: Boolean = false,
     val upload: Upload? = null,
     /** Cards answered here that the computer has not taken away yet. */
     val answeredCards: Set<String> = emptySet(),
@@ -540,15 +547,29 @@ public class Computer(
 
     // --- Questions. Asking again does no harm, so they are not repeated on the next connection.
 
-    public fun getModelOptions(key: String, onResult: (Answer<ModelOptions>) -> Unit) {
-        val session = session(key) ?: return onResult(Answer.Failed(ActionResult.Refused(ErrorCode.NotFound)))
-        ask(RemoteOperation.SessionOptions(session.id), onResult, ::decodeModelOptions)
-    }
+    public fun getModelOptions(key: String, onResult: (Answer<ModelOptions>) -> Unit): Unit =
+        askAbout(key, RemoteOperation::SessionOptions, onResult, ::decodeModelOptions)
+
+    public fun getChanges(key: String, onResult: (Answer<Changes>) -> Unit): Unit = askAbout(key, RemoteOperation::ChangesList, onResult, ::decodeChanges)
+
+    /** What was changed in a file, with its [path] as [getChanges] lists it. */
+    public fun getDiff(key: String, path: String, onResult: (Answer<FileContent>) -> Unit): Unit =
+        askAbout(key, { RemoteOperation.ChangesDiff(it, path) }, onResult, ::decodeDiff)
+
+    /** A file in the folder of the session. */
+    public fun readFile(key: String, path: String, onResult: (Answer<FileContent>) -> Unit): Unit =
+        askAbout(key, { RemoteOperation.FileRead(it, path) }, onResult, ::decodeFile)
 
     public fun getStartOptions(onResult: (Answer<StartOptions>) -> Unit): Unit = ask(RemoteOperation.StartOptions, onResult, ::decodeStartOptions)
 
     /** Without a path, the top: the home folder and the drives. */
     public fun getFolders(path: String?, onResult: (Answer<Folders>) -> Unit): Unit = ask(RemoteOperation.FolderList(path), onResult, ::decodeFolders)
+
+    private fun <T> askAbout(key: String, operation: (String) -> RemoteOperation, onResult: (Answer<T>) -> Unit, decode: (JsonElement?) -> T) {
+        if (!isOnline) return onResult(Answer.Failed(ActionResult.Offline))
+        val session = session(key) ?: return onResult(Answer.Failed(ActionResult.Refused(ErrorCode.NotFound)))
+        ask(operation(session.id), onResult, decode)
+    }
 
     private fun <T> ask(operation: RemoteOperation, onResult: (Answer<T>) -> Unit, decode: (JsonElement?) -> T) {
         if (!isOnline) return onResult(Answer.Failed(ActionResult.Offline))
@@ -602,6 +623,7 @@ public class Computer(
                 isPresent = hello.present,
                 imageLimits = hello.images,
                 canSeeArchive = hello.canSeeArchive,
+                canSeeFiles = hello.canSeeFiles,
                 // An answer still on its way is sent again below. Until then the card must not be answered twice.
                 answeredCards = answering.toSet(),
                 sessions = sessions + withUnsent(left),

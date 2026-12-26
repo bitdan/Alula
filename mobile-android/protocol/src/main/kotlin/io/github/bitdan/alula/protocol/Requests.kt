@@ -71,6 +71,14 @@ public sealed interface RemoteOperation {
 
     public data class FolderList(val path: String? = null) : RemoteOperation
 
+    public data class ChangesList(val session: String) : RemoteOperation
+
+    /** [path] as it was listed. */
+    public data class ChangesDiff(val session: String, val path: String) : RemoteOperation
+
+    /** [path] starts at the folder of the session, or is a full one inside of it. */
+    public data class FileRead(val session: String, val path: String) : RemoteOperation
+
     /** What is null is as usual on the computer. */
     public data class SessionStart(
         val project: String,
@@ -148,6 +156,9 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.ModelSet -> "model.set" to record("session" to text(session), "model" to text(model), "effort" to text(effort))
         is RemoteOperation.StartOptions -> "start.options" to record()
         is RemoteOperation.FolderList -> "folder.list" to record("path" to text(path))
+        is RemoteOperation.ChangesList -> "changes.list" to record("session" to text(session))
+        is RemoteOperation.ChangesDiff -> "changes.diff" to record("session" to text(session), "path" to text(path))
+        is RemoteOperation.FileRead -> "file.read" to record("session" to text(session), "path" to text(path))
         is RemoteOperation.SessionStart -> "session.start" to record(
             "project" to text(project),
             "agent" to text(agent),

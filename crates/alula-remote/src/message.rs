@@ -5,7 +5,7 @@ use winc_config::Json;
 
 use crate::device::decode;
 use crate::images::Chunk;
-use crate::limits::{ID_LEN, IMAGE_COUNT, SECRET_LEN};
+use crate::limits::{ID_LEN, IMAGE_COUNT, PATH_LEN, SECRET_LEN};
 use crate::manage::Manage;
 use crate::options::Start;
 use crate::write::Object;
@@ -253,6 +253,17 @@ pub(crate) enum Op {
     Folders {
         path: Option<String>,
     },
+    Changes {
+        session: String,
+    },
+    Diff {
+        session: String,
+        path: String,
+    },
+    File {
+        session: String,
+        path: String,
+    },
     /// 图片是传完的编号，还没有取出来。
     Start {
         start: Start,
@@ -340,6 +351,10 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         let session = session()?;
         Ok(Op::Manage { session, what })
     };
+    let path = || match text("path")? {
+        path if path.is_empty() || path.len() > PATH_LEN => Err(bad("wrong path")),
+        path => Ok(path),
+    };
     let words = || match text("text")? {
         text if text.trim().is_empty() => Err(bad("empty text")),
         text => Ok(text),
@@ -425,6 +440,17 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "start.options" => Op::StartOptions,
         "folder.list" => Op::Folders {
             path: maybe("path")?,
+        },
+        "changes.list" => Op::Changes {
+            session: session()?,
+        },
+        "changes.diff" => Op::Diff {
+            session: session()?,
+            path: path()?,
+        },
+        "file.read" => Op::File {
+            session: session()?,
+            path: path()?,
         },
         "session.start" => Op::Start {
             start: Start {

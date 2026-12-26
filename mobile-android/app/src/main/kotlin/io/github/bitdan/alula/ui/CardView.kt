@@ -51,7 +51,6 @@ import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Card
 import io.github.bitdan.alula.protocol.CardAnswer
 import io.github.bitdan.alula.protocol.CardContent
-import io.github.bitdan.alula.protocol.ChangeKind
 import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.PermissionRequest
 import io.github.bitdan.alula.protocol.Question
@@ -165,12 +164,7 @@ private fun CardBody(content: CardContent) {
             Words(content.reason)
             for (file in content.files) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val change = when (file.change) {
-                        ChangeKind.Add -> R.string.change_add
-                        ChangeKind.Update -> R.string.change_update
-                        ChangeKind.Delete -> R.string.change_delete
-                    }
-                    Text("${stringResource(change)} ${file.path}", style = CodeStyle)
+                    Text("${stringResource(describe(file.change))} ${file.path}", style = CodeStyle)
                     if (file.diff.isNotEmpty()) DiffView(file.diff)
                     if (file.cut != null) Text(stringResource(R.string.diff_cut), color = palette.danger, fontSize = 13.sp, lineHeight = 18.sp)
                 }

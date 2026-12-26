@@ -34,6 +34,8 @@ pub struct Tool {
     pub diff: bool,
     /// 改的文件：块上有「差异」按钮。
     pub file: Option<PathBuf>,
+    /// 改的是哪个文件；续上以前的对话时也有，那时没有原文，`file` 是空的。
+    pub edits: Option<PathBuf>,
     /// 点开了。
     pub open: bool,
     /// 这是思考过程（点开是思考的内容，按文字排而不是按代码）。
@@ -212,6 +214,7 @@ impl Session {
             detail: clip_lines(output),
             diff: false,
             file: None,
+            edits: None,
             open: false,
             thinking: false,
         });
@@ -256,7 +259,8 @@ impl Session {
             ok: true,
             detail: clip_lines(&change.diff),
             diff: true,
-            file: compare.then_some(path),
+            file: compare.then(|| path.clone()),
+            edits: Some(path),
             open: false,
             thinking: false,
         });

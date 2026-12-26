@@ -66,6 +66,7 @@ fn tool(detail: &str, state: ToolState) -> Entry<'static> {
             state,
             detail: Cow::Owned(detail.to_owned()),
             format: Format::Output,
+            file: None,
         }),
         ..entry(EntryKind::Tool, "")
     }

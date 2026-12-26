@@ -59,6 +59,7 @@ public fun decodeHello(data: JsonElement?): Hello {
         images = decodeImageLimits(hello["images"]),
         sessions = hello["sessions"].list().map(::decodeSession),
         canSeeArchive = hello["archive"].flag(),
+        canSeeFiles = hello["files"].flag(),
     )
 }
 
@@ -115,6 +116,38 @@ public fun decodeFolders(data: JsonElement?): Folders {
         parent = folders["parent"].textOrNull(),
         folders = folders["folders"].list().map(::decodeProject),
         more = folders["more"].flag(),
+    )
+}
+
+/** The answer to `changes.list`. */
+public fun decodeChanges(data: JsonElement?): Changes {
+    val changes = data.fields()
+    return Changes(changes["base"].textOrNull(), changes["files"].list().map(::decodeChangedFile), changes["more"].flag())
+}
+
+/** The answer to `changes.diff`. */
+public fun decodeDiff(data: JsonElement?): FileContent = decodeContent(data, "diff")
+
+/** The answer to `file.read`. */
+public fun decodeFile(data: JsonElement?): FileContent = decodeContent(data, "text")
+
+private fun decodeContent(data: JsonElement?, name: String): FileContent {
+    val content = data.fields()
+    val text = content[name].textOrNull()
+    val unseen = if (text == null) known<Unseen>(content["why"]) ?: Unseen.Other else null
+    return FileContent(content["path"].text(), text.orEmpty(), content["cut"].numberOrNull(), unseen)
+}
+
+private fun decodeChangedFile(value: JsonElement): ChangedFile {
+    val file = value.fields()
+    return ChangedFile(
+        path = file["path"].text(),
+        from = file["from"].textOrNull(),
+        change = known<ChangeKind>(file["change"]) ?: ChangeKind.Update,
+        added = file["added"].numberOrNull(),
+        deleted = file["deleted"].numberOrNull(),
+        isGuess = file["guess"].flag(),
+        isOutside = file["outside"].flag(),
     )
 }
 
@@ -245,6 +278,7 @@ private fun decodeTool(value: JsonElement?): ToolDetail {
         detail = tool["detail"].text(),
         format = known<ToolFormat>(tool["format"]) ?: ToolFormat.Output,
         cut = tool["cut"].numberOrNull(),
+        file = tool["file"].textOrNull(),
     )
 }
 

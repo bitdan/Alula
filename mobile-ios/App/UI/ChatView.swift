@@ -14,6 +14,7 @@ struct ChatView: View {
     let onDiagnose: () -> Void
     let onAction: (LocalSession, SessionAction) -> Void
     @State private var isChoosing = false
+    @State private var files: FilesPage?
     /// Where to go once the options are gone: the system shows only one sheet at a time.
     @State private var next: (() -> Void)?
     @Environment(\.scenePhase) private var phase
@@ -21,13 +22,19 @@ struct ChatView: View {
     var body: some View {
         let local = computer.observed.sessions.first { $0.key == sessionKey }
         let isUnseen = local?.session.isUnseen == true && computer.observed.status == .online && phase == .active
+        let canSeeFiles = computer.observed.canSeeFiles && local?.isGone == false
+        let canOpen = canSeeFiles && computer.observed.access != .read
         ConversationPane(queue: queue, computer: computer, sessionKey: sessionKey, local: local, anchor: $anchor, onOpen: onOpen)
+            .openingFiles(canOpen ? { files = .text($0) } : nil)
             .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: computer, onDiagnose: onDiagnose) }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom(local).background(Color.appBackground) }
             .background(Color.appBackground)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { 
                 ToolbarItem(placement: .principal) { ChatTitle(session: local?.session) }
+                if canSeeFiles {
+                    ToolbarItem(placement: .topBarTrailing) { Button("changes", systemImage: "plus.forwardslash.minus") { files = .list } }
+                }
                 if local?.isGone == false {
                     ToolbarItem(placement: .topBarTrailing) { Button("session_options", systemImage: "slider.horizontal.3") { isChoosing = true } }
                 }
@@ -38,6 +45,7 @@ struct ChatView: View {
             } content: {
                 if let local { options(local) }
             }
+            .sheet(item: $files) { FilesView(queue: queue, computer: computer, sessionKey: sessionKey, first: $0) }
             .onAppear { queue.post { [computer, sessionKey] in computer.openSession(sessionKey) } }
             .onDisappear { queue.post { [computer, sessionKey] in computer.closeSession(sessionKey) } }
             .onChange(of: isUnseen, initial: true) {

@@ -150,6 +150,7 @@ impl Tool {
             detail: String::new(),
             diff: false,
             file: None,
+            edits: None,
             open: false,
             thinking: false,
         }

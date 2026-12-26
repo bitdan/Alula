@@ -63,7 +63,8 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         present: hello["present"].flag,
         images: decodeImageLimits(hello["images"]),
         sessions: hello["sessions"].list.map(decodeSession),
-        canSeeArchive: hello["archive"].flag
+        canSeeArchive: hello["archive"].flag,
+        canSeeFiles: hello["files"].flag
     )
 }
 
@@ -133,6 +134,42 @@ public func decodeFolders(_ data: JSONValue?) -> Folders {
         parent: folders["parent"].textOrNil,
         folders: folders["folders"].list.map(decodeProject),
         more: folders["more"].flag
+    )
+}
+
+/// The answer to `changes.list`.
+public func decodeChanges(_ data: JSONValue?) -> Changes {
+    let changes = data.fields
+    return Changes(base: changes["base"].textOrNil, files: changes["files"].list.map(decodeChangedFile), more: changes["more"].flag)
+}
+
+/// The answer to `changes.diff`.
+public func decodeDiff(_ data: JSONValue?) -> FileContent {
+    decodeContent(data, "diff")
+}
+
+/// The answer to `file.read`.
+public func decodeFile(_ data: JSONValue?) -> FileContent {
+    decodeContent(data, "text")
+}
+
+private func decodeContent(_ data: JSONValue?, _ name: String) -> FileContent {
+    let content = data.fields
+    let text = content[name].textOrNil
+    let unseen: Unseen? = text == nil ? known(content["why"]) ?? .other : nil
+    return FileContent(path: content["path"].text, text: text ?? "", cut: content["cut"].numberOrNil, unseen: unseen)
+}
+
+private func decodeChangedFile(_ value: JSONValue?) -> ChangedFile {
+    let file = value.fields
+    return ChangedFile(
+        path: file["path"].text,
+        from: file["from"].textOrNil,
+        change: known(file["change"]) ?? .update,
+        added: file["added"].numberOrNil,
+        deleted: file["deleted"].numberOrNil,
+        isGuess: file["guess"].flag,
+        isOutside: file["outside"].flag
     )
 }
 
@@ -291,7 +328,8 @@ private func decodeTool(_ value: JSONValue?) -> ToolDetail {
         state: known(tool["state"]) ?? .ok,
         detail: tool["detail"].text,
         format: known(tool["format"]) ?? .output,
-        cut: tool["cut"].numberOrNil
+        cut: tool["cut"].numberOrNil,
+        file: tool["file"].textOrNil
     )
 }
 

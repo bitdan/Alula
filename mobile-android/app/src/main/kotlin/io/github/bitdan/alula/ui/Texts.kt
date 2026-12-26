@@ -9,10 +9,12 @@ import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.connection.ProbeOutcome
 import io.github.bitdan.alula.connection.ProbeResult
 import io.github.bitdan.alula.protocol.CardContent
+import io.github.bitdan.alula.protocol.ChangeKind
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.PairingLinkError
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.Tokens
+import io.github.bitdan.alula.protocol.Unseen
 import io.github.bitdan.alula.sync.ActionResult
 import io.github.bitdan.alula.sync.AddressProblem
 import io.github.bitdan.alula.sync.AddressSource
@@ -95,6 +97,22 @@ fun describe(message: OutgoingMessage, isOnline: Boolean): String {
     }
     val why = if (message.state == SendState.Unsure) R.string.unsure_hint else message.failure?.let(::describe)
     return listOfNotNull(state, why).map { stringResource(it) }.joinToString(" · ")
+}
+
+@StringRes
+fun describe(change: ChangeKind): Int = when (change) {
+    ChangeKind.Add -> R.string.change_add
+    ChangeKind.Update -> R.string.change_update
+    ChangeKind.Delete -> R.string.change_delete
+}
+
+/** Why a file or a diff can not be read here. */
+@StringRes
+fun describe(unseen: Unseen): Int = when (unseen) {
+    Unseen.Binary -> R.string.unseen_binary
+    Unseen.Large -> R.string.unseen_large
+    Unseen.Unknown -> R.string.unseen_unknown
+    Unseen.Other -> R.string.unseen_other
 }
 
 @StringRes

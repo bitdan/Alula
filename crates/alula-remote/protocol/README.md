@@ -84,11 +84,14 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 | 权限 | 能做什么 |
 |---|---|
-| `read` | 看会话 |
-| `operate` | 再加上看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
+| `read` | 看会话，和它改了哪些文件、改了什么 |
+| `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、发消息和图片、停止、答复卡片、换模型、切换到不是全自动的权限模式 |
 | `full_auto` | 再加上切换到全自动 |
 
 App 收到不认识的权限时按 `read`。
+
+看差异只要 `read`：改动是会话的一部分，对话里的工具块本来就带着差异。看文件要 `operate`：目录里有对话从没提到过的
+内容，例如 `.env`，而能发消息的设备本来就能让 Agent 把它读出来，所以没有多给什么。
 
 撤销设备时，电脑立刻断开它，并把由它开启、还在全自动的会话切回各自的默认模式。已经选着那个全自动模式、它又
 选了一次的不算它开启的；后来在电脑上或由别的设备换过模式的也不算。哪台设备开的和会话的权限模式存在一起，重启、
@@ -173,6 +176,9 @@ App 收到不认识的权限时按 `read`。
 | `model.set` | 改 | `operate` | `session` `model`? `effort`? | |
 | `start.options` | | `operate` | | 见「选项」 |
 | `folder.list` | | `operate` | `path`? | 见下 |
+| `changes.list` | | `read` | `session` | 见「改动和文件」 |
+| `changes.diff` | | `read` | `session` `path` | 同上 |
+| `file.read` | | `operate` | `session` `path` | 同上 |
 | `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.fork` | 改 | `operate` | `session` `gen`? `entry`? | `session` |
@@ -204,7 +210,8 @@ App 收到不认识的权限时按 `read`。
 {"protocol": 1, "epoch": "…", "access": "operate",
  "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"},
  "addresses": ["192.168.1.20:27866", "100.101.2.3:27866"],
- "present": false, "images": {"count": 6, "bytes": 2097152}, "archive": true, "sessions": []}
+ "present": false, "images": {"count": 6, "bytes": 2097152}, "archive": true,
+ "files": true, "sessions": []}
 ```
 
 - `addresses`：电脑现在的地址，见第 3 节的「地址的更新」。可能没有。
@@ -212,6 +219,7 @@ App 收到不认识的权限时按 `read`。
 - `images`：能随消息发图片，一条消息最多 `count` 张，每张最多 `bytes` 字节。电脑版本旧时没有，这时 App 不能给出加图片的
   按钮：旧版会忽略 `message.send` 的 `images`，只发出文字。
 - `archive` 为真时能看已归档的会话（`archive.list`）。电脑版本旧时没有，这时 App 不给出入口。
+- `files` 为真时能看改动和文件（`changes.list`、`changes.diff`、`file.read`）。电脑版本旧时没有，这时 App 不给出入口。
 - `present`：有人正在用电脑上的 Alula，见第 11 节。没有时按假。
 - `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段，收藏的都在。`computer.platform`：`windows`、`macos`、`linux`。
 - 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
@@ -290,6 +298,53 @@ App 收到不认识的权限时按 `read`。
 - 没有 `path` 时列最上面一层：主目录和各个盘，答复里也没有 `path`。有 `path` 而没有 `parent` 时，上一层就是它。
 - `path` 原样用收到过的，App 不自己拼。只有文件夹，没有文件，不含隐藏的；最多 500 个，没列全时 `more` 为真。
 - 只能看电脑本机盘上的。不在了、读不了或不是本机的回 `not_found`。电脑版本旧时回 `unknown_op`。
+
+### 改动和文件
+
+只读。都不用先打开会话，历史记录里的也能看，看了不算打开过。
+
+`changes.list` 说这段会话改了哪些文件：
+
+```json
+{"base": "main",
+ "files": [{"path": "src/login.rs", "change": "update", "added": 12, "deleted": 3},
+           {"path": "src/retry.rs", "from": "src/again.rs", "change": "update", "added": 1, "deleted": 1}],
+ "more": false}
+```
+
+- 有 `base` 时是工作树任务：整个工作树和建它的分支（或提交）分叉的地方比，没提交的和未跟踪的都算，忽略的不算。`base` 是那个分支
+  或提交显示的名字。
+- 没有 `base` 时是会话自己记下的，和电脑上「改动」的列表相同：只有电脑上这次续上以后的改动，保留或丢弃过的不在里面。空的不等于
+  从来没改过，App 要说清楚。工作树任务用不了 Git、没有可比的分支时也是这样。
+- `change`：`add`、`update`、`delete`，不认识的按 `update`。`from` 是改名以前的路径。`added`、`deleted` 是行数，二进制文件没有。
+- `guess` 为真时可能是命令改的，也可能是别的程序，电脑分不清。`outside` 为真的不在会话的目录里，只列出来，看不了。
+- 最多 500 个，没列全时 `more` 为真。
+- 有变化时没有事件，App 打开这一页时和会话的 `state` 变了以后重新问。
+
+`changes.diff` 是其中一个文件的差异。`path` 原样用列表里的，不在列表里的、`outside` 的回 `not_found`：
+
+```json
+{"path": "src/login.rs", "change": "update", "added": 1, "deleted": 1,
+ "diff": "@@ -1,2 +1,2 @@\n fn login() {\n-    once();\n+    retry();\n"}
+```
+
+- 前面几项和列表里的一样。`diff` 是统一格式，没有文件头，前后各带 3 行。只是换行符的写法不同时是空的。
+- 比的是磁盘上现在的内容，不含电脑的编辑器里还没保存的。
+
+`file.read` 是会话目录里一个文件的内容：
+
+```json
+{"path": "src/login.rs", "size": 29, "text": "fn login() {\n    retry();\n}\n"}
+```
+
+- `path` 从会话的目录算起，也收目录里的绝对路径：Agent 在回答里常这样写。`size` 是整个文件的字节数。
+- **`path` 不可信。** 只给会话目录里的普通文件，工作树任务是它的整个工作树。先只按写法判断，在外面的不去碰磁盘，免得去连
+  `\\server\share`；再解析 `..`、符号链接和目录联接，指到外面的也不行。Windows 的设备名（`NUL`、`COM1`）、`\\?\` 和
+  `\\.\` 开头的、带数据流的（`a.txt:x`）一律不行。
+- 不在、不是文件、在目录外面都回 `not_found`，不说是哪一种：不能用来打听别处有哪些文件。
+
+`diff` 和 `text` 各最多 256 KiB，在一行的末尾截断，截断时 `cut` 是原来的字节数，App 要说明只显示了一部分。看不了时没有它们，`why`
+说明原因：`binary`（二进制，或者不是 UTF-8）、`large`（差异的一边超过 2 MiB）、`unknown`（不知道改之前是什么）。不认识的 `why` 只说看不了。
 
 ### `model.set`
 
@@ -496,6 +551,7 @@ App 收到不认识的权限时按 `read`。
   分隔，不显示。
 - `tool.state`：`running`、`ok`、`failed`，不认识的按 `ok`。`tool.format`：`output`、`diff`、`thinking`，不认识的按
   `output`。
+- `tool.file` 是这一步改的文件，能用 `file.read` 看；不在会话的目录里时没有。电脑版本旧时也没有。
 - `took`（毫秒）和 `tokens`（`input`、`output`）只在一轮的最后一条上有。
 - `ended` 说明这一条是一轮的最后一段回答，值是答完的时间（Unix 毫秒），不知道时是 0。App 在它下面放复制和分叉的按钮。电脑版本
   旧时没有。
@@ -569,7 +625,7 @@ App 收到不认识的权限时按 `read`。
 | `not_paired` | 设备没配对或已撤销 |
 | `pair_failed` | 一次性密码不对、过期、作废或用过；不说明是哪一种 |
 | `forbidden` | 设备的权限不够 |
-| `not_found` | 会话、条目或这个 `gen` 不在了 |
+| `not_found` | 会话、条目或这个 `gen` 不在了；文件不在，或者不能看 |
 | `already_handled` | 卡片已经处理过 |
 | `image_missing` | 消息里的图片电脑上没有，要重新传 |
 | `not_possible` | 现在做不了，例如这家 Agent 不能追加 |
@@ -592,6 +648,6 @@ App 收到不认识的权限时按 `read`。
 这几条电脑无法检查：
 
 - 切换到全自动的选项要和别的分得开，不能误触。配对过就能切换，不再验证指纹或锁屏密码。
-- 批准前，命令能完整展开看到；`diff` 被截断时说明只显示了一部分。
+- 批准前，命令能完整展开看到；`diff` 和文件的内容被截断时说明只显示了一部分。
 - 对话、草稿、待发消息和还没发出的图片，本地缓存要加密或放在系统保护的位置，解除配对时一起删掉。
 - 经过第三方的推送以后另行约定，v1 没有。

@@ -56,6 +56,7 @@ impl Session {
                 ok: true,
                 thinking: true,
                 file: None,
+                edits: None,
                 diff: false,
                 result: String::new(),
             });

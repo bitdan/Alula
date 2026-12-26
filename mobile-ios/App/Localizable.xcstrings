@@ -851,6 +851,40 @@
         }
       }
     },
+    "change_guess" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed by a command, or perhaps by another program"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能是命令改的，也可能是别的程序"
+          }
+        }
+      }
+    },
+    "change_outside" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outside the folder of the session, so it cannot be shown here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在会话的文件夹外面，不能在这里看"
+          }
+        }
+      }
+    },
     "change_update" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -864,6 +898,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "修改"
+          }
+        }
+      }
+    },
+    "changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改动"
+          }
+        }
+      }
+    },
+    "changes_noted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed since the session was last opened on the computer. Earlier changes, and those already kept or discarded, are not listed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑上这次打开会话以后改过的。更早的、已经保留或丢弃的不在里面。"
+          }
+        }
+      }
+    },
+    "changes_since" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with %@, including what is not committed yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "和 %@ 相比，还没提交的也算在内。"
           }
         }
       }
@@ -1034,6 +1119,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接"
+          }
+        }
+      }
+    },
+    "content_cut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is too long (%@ in all). Only the beginning is shown."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内容太长（共 %@），只显示了开头一部分。"
           }
         }
       }
@@ -1429,6 +1531,23 @@
         }
       }
     },
+    "diff_empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The text did not change."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字内容没有变化。"
+          }
+        }
+      }
+    },
     "effort" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1714,6 +1833,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "说说要怎么改（可以不写）"
+          }
+        }
+      }
+    },
+    "file_empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is empty."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是空文件。"
+          }
+        }
+      }
+    },
+    "file_missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not found. It may be gone, or outside the folder of this session."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到。它可能已经不在，或者不在这段会话的文件夹里。"
           }
         }
       }
@@ -2449,6 +2602,23 @@
         }
       }
     },
+    "more_changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are too many changes. Only some are listed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改动太多，只列出了一部分。"
+          }
+        }
+      }
+    },
     "more_folders" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2683,6 +2853,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有相机权限。可以在系统设置里打开，或从相册选。"
+          }
+        }
+      }
+    },
+    "no_changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changes. Only those made since the session was last opened on the computer are listed, without the ones already kept or discarded."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有改动。这里只有电脑上这次打开会话以后改过的；更早的、已经保留或丢弃的不在里面。"
+          }
+        }
+      }
+    },
+    "no_changes_since" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changes compared with %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "和 %@ 相比没有改动。"
           }
         }
       }
@@ -3006,6 +3210,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在电脑上处理。"
+          }
+        }
+      }
+    },
+    "open_file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开文件"
           }
         }
       }
@@ -3822,6 +4043,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重命名会话"
+          }
+        }
+      }
+    },
+    "renamed_from" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原来是 %@"
           }
         }
       }
@@ -4791,6 +5029,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未读"
+          }
+        }
+      }
+    },
+    "unseen_binary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a binary file and cannot be shown."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是二进制文件，不能显示。"
+          }
+        }
+      }
+    },
+    "unseen_large" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file is too large to show its changes here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件太大，不能在这里看差异。"
+          }
+        }
+      }
+    },
+    "unseen_other" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This cannot be shown here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不能在这里显示。"
+          }
+        }
+      }
+    },
+    "unseen_unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What it was before is not known, so its changes cannot be shown."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不知道改之前是什么，显示不了差异。"
           }
         }
       }

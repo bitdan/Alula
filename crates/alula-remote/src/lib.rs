@@ -16,6 +16,7 @@
 
 mod conn;
 mod device;
+mod files;
 mod hub;
 mod images;
 mod limits;
@@ -33,8 +34,9 @@ mod via;
 mod write;
 
 pub use device::{Access, Device, Storage};
+pub use files::{ChangedFile, Changes, FileDiff, FileText, Unseen};
 pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
-pub use limits::DEFAULT_PORT;
+pub use limits::{DEFAULT_PORT, FILE_TEXT};
 pub use manage::{Archive, Archived, Can, Manage};
 pub use message::{Answer, Choice, Code, Decision, Failure};
 pub use mirror::{Conversation, Entry, EntryKind, Format, Tool, ToolState};

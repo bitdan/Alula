@@ -15,6 +15,7 @@ pub mod chat;
 pub mod data;
 pub mod host;
 pub mod hub;
+pub mod inside;
 pub mod oneshot;
 pub mod phone;
 pub mod pulls;

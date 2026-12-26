@@ -150,6 +150,24 @@ class DecodingTest {
             ),
             emptyList(),
         ),
+        "改了文件的工具" to ComputerMessage.Entries(
+            "s7",
+            EntriesUpdate(
+                "g3",
+                114,
+                reset = false,
+                more = false,
+                entries = listOf(
+                    Entry(
+                        "e46", 46, 114, EntryKind.Tool, "", null, null,
+                        ToolDetail("修改 src/login.rs", "+1 −1", ToolState.Ok, "@@ -2 +2 @@\n-    once();\n+    retry();", ToolFormat.Diff, null, "src/login.rs"),
+                        null, null,
+                    ),
+                ),
+                append = emptyList(),
+            ),
+        ),
+        "文件不在，或者不在会话的目录里" to failed("req-file-read", ErrorCode.NotFound),
         "计划" to card(CardContent.Plan("1. 加上限\n2. 补测试"), "c17", Decision.Allow, Decision.Deny),
         "提问" to card(
             CardContent.Questions(
@@ -185,6 +203,7 @@ class DecodingTest {
                 images = ImageLimits(6, 2097152),
                 sessions = listOf(session.copy(state = SessionState.Running, project = project)),
                 canSeeArchive = true,
+                canSeeFiles = true,
             ),
             ::decodeHello,
         ),
@@ -254,6 +273,35 @@ class DecodingTest {
             ),
             ::decodeArchive,
         ),
+        "改过的文件，和分支比的" to Answer(
+            Changes(
+                "main",
+                listOf(
+                    ChangedFile("assets/logo.png", null, ChangeKind.Add, null, null, isGuess = false, isOutside = false),
+                    ChangedFile("src/login.rs", null, ChangeKind.Update, 12, 3, isGuess = false, isOutside = false),
+                    ChangedFile("src/retry.rs", "src/again.rs", ChangeKind.Update, 1, 1, isGuess = false, isOutside = false),
+                ),
+                false,
+            ),
+            ::decodeChanges,
+        ),
+        "改过的文件，会话记下的" to Answer(
+            Changes(
+                null,
+                listOf(
+                    ChangedFile("src/old.rs", null, ChangeKind.Delete, 0, 40, isGuess = true, isOutside = false),
+                    ChangedFile("C:\\Users\\me\\notes.md", null, ChangeKind.Update, 1, 0, isGuess = false, isOutside = true),
+                ),
+                false,
+            ),
+            ::decodeChanges,
+        ),
+        "差异" to
+            Answer(FileContent("src/login.rs", "@@ -1,2 +1,2 @@\n fn login() {\n-    once();\n+    retry();\n", null, null), ::decodeDiff),
+        "差异看不了" to Answer(FileContent("assets/logo.png", "", null, Unseen.Binary), ::decodeDiff),
+        "文件的内容" to Answer(FileContent("src/login.rs", "fn login() {\n    retry();\n}\n", null, null), ::decodeFile),
+        "文件只有开头一段" to Answer(FileContent("big.log", "first line\n", 9000000, null), ::decodeFile),
+        "文件是二进制的" to Answer(FileContent("assets/logo.png", "", null, Unseen.Binary), ::decodeFile),
         "回到列表里了" to Answer("s11", ::decodeStarted),
     )
 
@@ -289,6 +337,9 @@ class DecodingTest {
         val entry = decodeFullEntry(json("""{"entry":{"kind":"tool","tool":{"state":"new","format":"new"}}}"""))
         assertEquals(ToolDetail("", "", ToolState.Ok, "", ToolFormat.Output, null), entry.tool)
 
+        assertEquals(Unseen.Other, decodeFile(json("""{"path":"a","why":"new"}""")).unseen)
+        assertEquals(ChangeKind.Update, decodeChanges(json("""{"files":[{"change":"new"}]}""")).files.single().change)
+
         val changed = """{"t":"event","event":"sessions","data":{"changed":[{"state":"new","cards":[
             {"id":"c1","kind":"new","text":"x","decisions":["allow"],"remember":"always"},
             {"id":"c2","kind":"files","files":[{"change":"new"}],"decisions":["new","deny"],"remember":"new"}]}]}}"""
@@ -309,6 +360,7 @@ class DecodingTest {
         assertEquals(null, hello.sessions[0].project)
         assertEquals(emptySet<Ability>(), hello.sessions[0].abilities)
         assertEquals(false, hello.canSeeArchive)
+        assertEquals(false, hello.canSeeFiles)
         assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
         val agents = decodeStartOptions(json("""{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}""")).agents
         assertEquals(listOf("npm i -g codex", "", ""), agents.map { it.help })
@@ -325,6 +377,7 @@ class DecodingTest {
         val decoders = listOf(
             ::decodePaired, ::decodeHello, ::decodeEntries, ::decodeEarlier, ::decodeFullEntry, ::decodeHave, ::decodeSentAs,
             ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted, ::decodeArchive,
+            ::decodeChanges, ::decodeDiff, ::decodeFile,
         )
         for (decode in decoders) for (data in listOf(null, JsonNull, json("[1]"), json("{}"))) decode(data)
     }

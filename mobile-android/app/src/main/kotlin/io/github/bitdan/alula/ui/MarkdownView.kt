@@ -46,6 +46,9 @@ import io.github.bitdan.alula.markdown.Block
 import io.github.bitdan.alula.markdown.Item
 import io.github.bitdan.alula.markdown.Span
 import io.github.bitdan.alula.markdown.markOf
+import io.github.bitdan.alula.sync.FileLink
+import io.github.bitdan.alula.sync.fileInCode
+import io.github.bitdan.alula.sync.fileLink
 
 val MessageStyle = TextStyle(fontSize = 16.sp, lineHeight = 25.sp)
 val CodeStyle = TextStyle(fontSize = 13.sp, lineHeight = 20.sp, fontFamily = FontFamily.Monospace)
@@ -98,11 +101,12 @@ private fun ItemView(mark: String, item: Item, depth: Int) {
 @Composable
 private fun SpansView(spans: List<Span>, style: TextStyle, modifier: Modifier = Modifier) {
     val colors = palette
-    val text = remember(spans, colors) { styled(spans, colors) }
+    val open = LocalOpenFile.current
+    val text = remember(spans, colors, open) { styled(spans, colors, open) }
     Text(text, modifier, color = colors.text, style = style)
 }
 
-private fun styled(spans: List<Span>, colors: Palette): AnnotatedString = buildAnnotatedString {
+private fun styled(spans: List<Span>, colors: Palette, open: ((FileLink) -> Unit)?): AnnotatedString = buildAnnotatedString {
     for (span in spans) {
         val style = SpanStyle(
             fontWeight = if (span.isBold) FontWeight.SemiBold else null,
@@ -113,10 +117,13 @@ private fun styled(spans: List<Span>, colors: Palette): AnnotatedString = buildA
             background = if (span.isCode) colors.code else SpanStyle().background,
         )
         val link = span.link
-        // Agents also link to files of the project, which are not here.
+        // Agents also link to files of the project, or only name them.
+        val file = if (open == null) null else if (link != null) fileLink(link) else if (span.isCode) fileInCode(span.text) else null
+        val underlined = style.copy(color = colors.accent, textDecoration = TextDecoration.Underline)
         if (link != null && (link.startsWith("https://") || link.startsWith("http://"))) {
-            val underlined = style.copy(color = colors.accent, textDecoration = TextDecoration.Underline)
             withLink(LinkAnnotation.Url(link, TextLinkStyles(underlined))) { append(span.text) }
+        } else if (file != null) {
+            withLink(LinkAnnotation.Clickable(file.path, TextLinkStyles(underlined)) { open?.invoke(file) }) { append(span.text) }
         } else {
             withStyle(style) { append(span.text) }
         }

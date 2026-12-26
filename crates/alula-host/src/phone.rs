@@ -6,6 +6,7 @@
 
 pub mod address;
 mod awake;
+pub(crate) mod files;
 mod folders;
 mod homes;
 mod images;
@@ -122,7 +123,7 @@ pub enum PhoneAction {
     Reset,
 }
 
-/// 要答复的请求，和读到的文件夹。
+/// 要答复的请求，和在后台读到的。
 type Listed = (RequestKey, Result<Reply, Failure>);
 
 /// 上次送给服务的一段会话。
@@ -177,7 +178,7 @@ pub struct Phone {
     pub(crate) watch: Option<Watch>,
     /// 本机的地址，或者为什么没有；还没读到，或只听回环地址时没有。
     pub addresses: Option<Result<Vec<LocalAddress>, NoAddress>>,
-    /// 后台读好、还没答复的文件夹。
+    /// 后台读好、还没答复的文件夹、改动和文件。
     pub(crate) listed: Arc<Mutex<Vec<Listed>>>,
     /// 把时刻换成 Unix 毫秒的基准；固定一个，同一时刻每次换算的结果才一样。
     pub(crate) base: (Instant, u64),

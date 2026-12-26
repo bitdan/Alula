@@ -130,6 +130,7 @@ impl Conversation for Talk {
             state: tool.state,
             detail: Cow::Borrowed(&*tool.detail),
             format: tool.format,
+            file: tool.file.clone(),
         });
         Entry {
             kind: entry.kind,
@@ -140,6 +141,17 @@ impl Conversation for Talk {
             tokens: entry.tokens,
             ended: entry.ended,
         }
+    }
+}
+
+fn changed(path: &str) -> ChangedFile {
+    ChangedFile {
+        path: path.to_owned(),
+        from: None,
+        change: Change::Update,
+        lines: Some((1, 0)),
+        guess: false,
+        outside: false,
     }
 }
 
@@ -332,6 +344,20 @@ impl Fake {
                 None => "fork".to_owned(),
             })),
             Call::Restore { record } => Ok(Reply::Started(record)),
+            Call::Changes { .. } => Ok(Reply::Changes(Changes {
+                files: vec![changed("a.rs")],
+                ..Changes::default()
+            })),
+            Call::Diff { path, .. } => Ok(Reply::Diff(FileDiff {
+                file: changed(&path),
+                diff: Ok("+x\n".repeat(FILE_TEXT / 2)),
+            })),
+            Call::File { path, .. } => Ok(Reply::File(FileText {
+                path,
+                size: 9,
+                text: Err(Unseen::Binary),
+                cut: false,
+            })),
             Call::Archived => Ok(Reply::Archive(Archive {
                 sessions: Vec::new(),
                 more: false,

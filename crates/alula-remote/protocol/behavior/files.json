@@ -1,0 +1,61 @@
+{
+  "links": [
+    ["src/a.rs", "src/a.rs", null],
+    ["./src/a.rs", "src/a.rs", null],
+    ["<src/my file.rs>", "src/my file.rs", null],
+    ["src/my%20file.rs#L12", "src/my file.rs", 12],
+    ["src/%E8%AF%B4%E6%98%8E.md", "src/说明.md", null],
+    ["100%.txt", "100%.txt", null],
+    ["src/a.rs#L12-L30", "src/a.rs", 12],
+    ["src/a.rs:12", "src/a.rs", 12],
+    ["src/a.rs:12-30", "src/a.rs", 12],
+    ["src/a.rs:12:5", "src/a.rs", 12],
+    ["src/a.rs:0", null, null],
+    ["Makefile", "Makefile", null],
+    ["/home/me/work/a.rs:3", "/home/me/work/a.rs", 3],
+    ["F:\\work\\a.rs:3", "F:\\work\\a.rs", 3],
+    ["/F:/work/a.rs:3", "F:/work/a.rs", 3],
+    ["file:///F:/work/a.rs", "F:/work/a.rs", null],
+    ["file:///home/me/a.rs#L4", "/home/me/a.rs", 4],
+    ["../other/a.rs", "../other/a.rs", null],
+    ["https://x.dev/a.rs", null, null],
+    ["mailto:me@x.dev", null, null],
+    ["javascript:alert(1)", null, null],
+    ["#usage", null, null],
+    ["src/", null, null],
+    ["", null, null]
+  ],
+  "code": [
+    ["src/a.rs", "src/a.rs", null],
+    ["src/a.rs:12", "src/a.rs", 12],
+    ["src\\ui\\a.kt", "src\\ui\\a.kt", null],
+    ["a.rs:12", "a.rs", 12],
+    ["F:\\work\\a.rs", "F:\\work\\a.rs", null],
+    [".github/workflows/ci.yml", ".github/workflows/ci.yml", null],
+    ["a.rs", null, null],
+    ["session.changes", null, null],
+    ["and/or", null, null],
+    ["1.2/3.4", null, null],
+    ["std::fs", null, null],
+    ["cargo test src/a.rs", null, null],
+    ["load(src/a.rs)", null, null],
+    ["src/*.rs", null, null],
+    ["--out/a.rs", null, null],
+    ["https://x.dev/a.rs", null, null]
+  ],
+  "lines": [
+    {"text": "a\n\nb\n", "limit": 100, "lines": [[1, "a"], [2, ""], [3, "b"]]},
+    {"text": "a\r\nb", "limit": 100, "lines": [[1, "a"], [2, "b"]]},
+    {"text": "一二三四五\nx", "limit": 2, "lines": [[1, "一二"], [null, "三四"], [null, "五"], [2, "x"]]},
+    {"text": "ab", "limit": 2, "lines": [[1, "ab"]]},
+    {"text": "", "limit": 2, "lines": []}
+  ],
+  "marks": [
+    ["@@ -1,2 +1,2 @@", "place"],
+    ["+new", "added"],
+    ["-old", "deleted"],
+    [" same", "same"],
+    ["", "same"],
+    ["\\ No newline at end of file", "same"]
+  ]
+}
