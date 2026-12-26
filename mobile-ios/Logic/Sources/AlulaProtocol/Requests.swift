@@ -62,6 +62,11 @@ public enum RemoteOperation: Equatable, Sendable {
     case modelSet(session: String, model: String? = nil, effort: String? = nil)
     case startOptions
     case folderList(path: String? = nil)
+    case changesList(session: String)
+    /// `path` as it was listed.
+    case changesDiff(session: String, path: String)
+    /// `path` starts at the folder of the session, or is a full one inside of it.
+    case fileRead(session: String, path: String)
     /// What is nil is as usual on the computer.
     case sessionStart(
         project: String,
@@ -148,6 +153,12 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("start.options", [:])
     case .folderList(let path):
         ("folder.list", ["path": text(path)])
+    case .changesList(let session):
+        ("changes.list", ["session": text(session)])
+    case .changesDiff(let session, let path):
+        ("changes.diff", ["session": text(session), "path": text(path)])
+    case .fileRead(let session, let path):
+        ("file.read", ["session": text(session), "path": text(path)])
     case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images):
         ("session.start", [
             "project": text(project),

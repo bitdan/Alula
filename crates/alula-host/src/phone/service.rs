@@ -4,6 +4,7 @@
 //! 服务的线程不碰会话：它只发一个事件叫醒主线程（[`Event::Phone`]），请求在这里取、在这里答。
 
 mod browse;
+mod files;
 mod manage;
 mod start;
 
@@ -398,6 +399,9 @@ impl<S: Shell> Host<'_, S> {
         let Some((key, call)) = self.phone_manage(server, key, call) else {
             return;
         };
+        let Some((key, call)) = self.phone_files(key, call) else {
+            return;
+        };
         self.open_record(&call);
         if let Call::Load { session } = &call {
             // 找到了就在里面答复；没找到时编号还在，另外答复。
@@ -450,6 +454,9 @@ impl<S: Shell> Host<'_, S> {
             Call::SetModel { model, effort, .. } => (Op::Model { model, effort }, None),
             Call::Load { .. }
             | Call::Folders { .. }
+            | Call::Changes { .. }
+            | Call::Diff { .. }
+            | Call::File { .. }
             | Call::Fork { .. }
             | Call::Manage { .. }
             | Call::Archived

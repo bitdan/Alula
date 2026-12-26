@@ -29,6 +29,7 @@ fn tool(app: &mut App, title: &str, detail: &str) {
         detail: detail.into(),
         diff: false,
         file: None,
+        edits: None,
         open: false,
         thinking: false,
     }));

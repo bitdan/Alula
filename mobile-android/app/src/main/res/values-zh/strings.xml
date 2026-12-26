@@ -336,4 +336,22 @@
     <string name="update_problem_signer">新版的签名和现在装的不一致，系统不让覆盖安装。要先卸载再装新版，然后重新配对。</string>
     <string name="update_problem_blocked">系统或设备管理员不允许安装。</string>
     <string name="update_problem_failed">系统没能装上，还是原来的版本。</string>
+    <string name="changes">改动</string>
+    <string name="changes_since">和 %1$s 相比，还没提交的也算在内。</string>
+    <string name="no_changes_since">和 %1$s 相比没有改动。</string>
+    <string name="changes_noted">电脑上这次打开会话以后改过的。更早的、已经保留或丢弃的不在里面。</string>
+    <string name="no_changes">没有改动。这里只有电脑上这次打开会话以后改过的；更早的、已经保留或丢弃的不在里面。</string>
+    <string name="more_changes">改动太多，只列出了一部分。</string>
+    <string name="renamed_from">原来是 %1$s</string>
+    <string name="change_guess">可能是命令改的，也可能是别的程序</string>
+    <string name="change_outside">在会话的文件夹外面，不能在这里看</string>
+    <string name="open_file">打开文件</string>
+    <string name="diff_empty">文字内容没有变化。</string>
+    <string name="file_empty">这是空文件。</string>
+    <string name="content_cut">内容太长（共 %1$s），只显示了开头一部分。</string>
+    <string name="file_missing">找不到。它可能已经不在，或者不在这段会话的文件夹里。</string>
+    <string name="unseen_binary">这是二进制文件，不能显示。</string>
+    <string name="unseen_large">文件太大，不能在这里看差异。</string>
+    <string name="unseen_unknown">不知道改之前是什么，显示不了差异。</string>
+    <string name="unseen_other">不能在这里显示。</string>
 </resources>

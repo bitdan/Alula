@@ -429,5 +429,31 @@
     {"app": "restore", "record": "claude:9", "result": "restored"},
     {"request": "archive.restore", "error": {"code": "not_found", "message": ""}},
     {"expect": {"results": {"deleted": "done", "restored": "not_found"}}}
+  ]},
+  {"name": "看改动、差异和文件", "after": "open", "steps": [
+    {"app": "changes", "session": "claude:1", "result": "changes"},
+    {"request": "changes.list", "args": {"session": "s1"}, "data": {"base": "main", "files": [{"path": "src/a.rs", "change": "update", "added": 1, "deleted": 0}, {"path": "logo.png", "change": "add"}], "more": false}},
+    {"app": "diff", "session": "claude:1", "path": "src/a.rs", "result": "diff"},
+    {"request": "changes.diff", "args": {"session": "s1", "path": "src/a.rs"}, "data": {"path": "src/a.rs", "change": "update", "added": 1, "deleted": 0, "diff": "@@ -0,0 +1,1 @@\n+a\n"}},
+    {"app": "file", "session": "claude:1", "path": "logo.png", "result": "picture"},
+    {"request": "file.read", "args": {"session": "s1", "path": "logo.png"}, "data": {"path": "logo.png", "size": 10, "why": "binary"}},
+    {"app": "file", "session": "claude:1", "path": "../x", "result": "outside"},
+    {"request": "file.read", "args": {"session": "s1", "path": "../x"}, "error": {"code": "not_found"}},
+    {"expect": {"results": {"changes": ["src/a.rs", "logo.png"], "diff": "@@ -0,0 +1,1 @@\n+a\n", "picture": "binary", "outside": "not_found"}}}
+  ]},
+  {"name": "断线时不留着，重连以后不再问", "after": "open", "steps": [
+    {"app": "file", "session": "claude:1", "path": "a", "result": "lost"},
+    {"request": "file.read", "args": {"session": "s1", "path": "a"}},
+    {"cut": true},
+    {"expect": {"results": {"lost": "lost"}}},
+    {"app": "changes", "session": "claude:1", "result": "offline"},
+    {"expect": {"results": {"offline": "offline"}}},
+    {"hello": {"files": true, "sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 1, "reset": true, "more": false, "entries": []}},
+    {"no_requests": true},
+    {"expect": {"sees_files": true}}
+  ]},
+  {"name": "旧的电脑没有改动和文件", "after": "open", "steps": [
+    {"expect": {"sees_files": false}}
   ]}
 ]

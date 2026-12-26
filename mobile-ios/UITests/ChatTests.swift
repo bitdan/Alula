@@ -26,6 +26,7 @@ final class ChatTests: XCTestCase {
         keepPicture("2-sessions")
         checkAddresses()
         checkManaging(session)
+        checkFiles(session)
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
@@ -75,6 +76,29 @@ final class ChatTests: XCTestCase {
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
         for _ in 0..<4 where !session.isHittable { app.swipeDown() }
+    }
+
+    private func checkFiles(_ session: XCUIElement) {
+        app.staticTexts["登录失败时重试：看改动和文件"].tap()
+        let changes = app.buttons["改动"]
+        XCTAssert(changes.waitForExistence(timeout: 10))
+        keepPicture("2-file-links")
+        changes.tap()
+        let changed = app.staticTexts["login.rs"]
+        XCTAssert(changed.waitForExistence(timeout: 5))
+        keepPicture("2-changes")
+        changed.tap()
+        XCTAssert(app.buttons["打开文件"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["+use crate::retry::retry;"].waitForExistence(timeout: 5))
+        keepPicture("2-diff")
+        app.buttons["打开文件"].tap()
+        XCTAssert(app.staticTexts["use crate::retry::retry;"].waitForExistence(timeout: 5))
+        keepPicture("2-file")
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        // On a phone the list is one step back.
+        if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssert(session.waitForExistence(timeout: 5))
     }
 
     private func checkAddresses() {

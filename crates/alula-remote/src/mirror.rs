@@ -70,6 +70,8 @@ pub struct Tool<'a> {
     pub detail: Cow<'a, str>,
     /// `detail` 是什么。
     pub format: Format,
+    /// 改的是哪个文件，能用 [`crate::Call::File`] 看；不是改文件的，或者看不了时为 `None`。
+    pub file: Option<Cow<'a, str>>,
 }
 
 /// 内容是对话，`Debug` 只显示种类。
@@ -221,6 +223,7 @@ struct ShownTool {
     state: ToolState,
     detail: Clipped,
     format: Format,
+    file: Option<String>,
 }
 
 impl Shown {
@@ -232,6 +235,7 @@ impl Shown {
             state: tool.state,
             detail: Clipped::new(&tool.detail, ENTRY_DETAIL),
             format: tool.format,
+            file: tool.file.as_deref().map(str::to_owned),
         });
         let tool_weight = tool.as_ref().map_or(0, |tool| {
             quoted_len(&tool.title) + quoted_len(&tool.result) + quoted_len(&tool.detail.text)
@@ -256,6 +260,7 @@ impl Shown {
                 old.title == clip_line(&new.title, LINE)
                     && old.result == clip_line(&new.result, LINE)
                     && (old.state, old.format) == (new.state, new.format)
+                    && old.file.as_deref() == new.file.as_deref()
                     && old.detail.grows_to(&new.detail)
             }
             _ => false,
@@ -285,6 +290,7 @@ struct WrittenTool<'a> {
     state: ToolState,
     detail: (&'a str, Option<u64>),
     format: Format,
+    file: Option<&'a str>,
 }
 
 /// 一个条目写成 JSON 要的。文字后面的数是截断以前的字节数。
@@ -309,6 +315,7 @@ impl Written<'_> {
                 .text("state", tool.state.name())
                 .text("detail", tool.detail.0)
                 .text("format", tool.format.name())
+                .maybe_text("file", tool.file)
                 .maybe_number("cut", tool.detail.1)
                 .done()
         });
@@ -371,6 +378,7 @@ impl Item {
                 state: tool.state,
                 detail: (&tool.detail.text, tool.detail.cut()),
                 format: tool.format,
+                file: tool.file.as_deref(),
             }),
             took: shown.took,
             tokens: shown.tokens,
@@ -734,6 +742,7 @@ impl Mirror {
                 state: tool.state,
                 detail: (detail, cut(detail, &tool.detail)),
                 format: tool.format,
+                file: tool.file.as_deref(),
             }
         });
         Written {

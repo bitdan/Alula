@@ -1,4 +1,5 @@
 import AlulaMarkdown
+import AlulaSync
 import SwiftUI
 
 struct MarkdownView: View {
@@ -15,13 +16,14 @@ struct MarkdownView: View {
 private struct BlockView: View {
     let block: Block
     let depth: Int
+    @Environment(\.openFile) private var openFile
 
     var body: some View {
         switch block {
         case .paragraph(let spans):
-            Text(styled(spans)).lineSpacing(4)
+            Text(styled(spans, linksFiles: openFile != nil)).lineSpacing(4)
         case .heading(let level, let spans):
-            Text(styled(spans))
+            Text(styled(spans, linksFiles: openFile != nil))
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
@@ -51,7 +53,7 @@ private struct BlockView: View {
     }
 }
 
-private func styled(_ spans: [Span]) -> AttributedString {
+private func styled(_ spans: [Span], linksFiles: Bool) -> AttributedString {
     spans.reduce(into: AttributedString()) { whole, span in
         var part = AttributedString(span.text)
         var intent: InlinePresentationIntent = []
@@ -63,14 +65,20 @@ private func styled(_ spans: [Span]) -> AttributedString {
             part.backgroundColor = .appCode
         }
         if !intent.isEmpty { part.inlinePresentationIntent = intent }
-        // Agents also link to files of the project, which are not here.
-        if let link = span.link, link.hasPrefix("https://") || link.hasPrefix("http://"), let url = URL(string: link) {
+        if let url = target(of: span, linksFiles: linksFiles) {
             part.link = url
             part.foregroundColor = .appAccent
             part.underlineStyle = .single
         }
         whole.append(part)
     }
+}
+
+/// Agents also link to files of the project, or only name them.
+private func target(of span: Span, linksFiles: Bool) -> URL? {
+    if let link = span.link, link.hasPrefix("https://") || link.hasPrefix("http://") { return URL(string: link) }
+    if !linksFiles { return nil }
+    return (span.link.map(fileLink) ?? (span.isCode ? fileInCode(span.text) : nil)).flatMap(address(of:))
 }
 
 /// Long lines are not wrapped: code is read by its shape.
@@ -106,6 +114,7 @@ struct CodeView: View {
 /// As wide as its content needs, and scrolled sideways when that is wider than the screen.
 private struct TableView: View {
     let rows: [[[Span]]]
+    @Environment(\.openFile) private var openFile
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -114,7 +123,7 @@ private struct TableView: View {
                     if row > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
                     GridRow {
                         ForEach(rows[row].indices, id: \.self) { column in
-                            AtMost(width: 260) { Text(styled(rows[row][column])) }
+                            AtMost(width: 260) { Text(styled(rows[row][column], linksFiles: openFile != nil)) }
                                 .font(.subheadline.weight(row == 0 ? .semibold : .regular))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)

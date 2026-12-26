@@ -120,6 +120,13 @@ struct DecodingTests {
         )),
         "不认识的条目按说明文字显示":
             entries(117, gen: "g4", entry: Entry(id: "e41", at: 41, rev: 117, kind: .note, text: "新版本才有的内容")),
+        "改了文件的工具": entries(114, entry: Entry(
+            id: "e46", at: 46, rev: 114, kind: .tool, text: "",
+            tool: ToolDetail(
+                title: "修改 src/login.rs", result: "+1 −1", state: .ok, detail: "@@ -2 +2 @@\n-    once();\n+    retry();",
+                format: .diff, cut: nil, file: "src/login.rs"
+            )
+        )),
         "关上了": done("req-session-close"),
         "会话不在了": failed("req-session-open", .notFound),
     ]
@@ -140,6 +147,7 @@ struct DecodingTests {
         "还有后台任务在跑，没有归档": failed("req-session-archive", .backgroundRunning),
         "正在回答，不能归档": failed("req-session-archive", .notPossible),
         "没删成": failed("req-session-delete-2", .failed),
+        "文件不在，或者不在会话的目录里": failed("req-file-read", .notFound),
         "没有这个请求": failed("req-future", .unknownOp),
         "参数不对": failed("req-turn-stop", .badRequest),
     ]
@@ -237,8 +245,22 @@ struct DecodingTests {
             present: true,
             images: ImageLimits(count: 6, bytes: 2_097_152),
             sessions: [session],
-            canSeeArchive: true
+            canSeeArchive: true,
+            canSeeFiles: true
         )
+    }
+
+    private static func compared() -> Changes {
+        let logo = ChangedFile(path: "assets/logo.png", from: nil, change: .add, added: nil, deleted: nil, isGuess: false, isOutside: false)
+        let login = ChangedFile(path: "src/login.rs", from: nil, change: .update, added: 12, deleted: 3, isGuess: false, isOutside: false)
+        let retry = ChangedFile(path: "src/retry.rs", from: "src/again.rs", change: .update, added: 1, deleted: 1, isGuess: false, isOutside: false)
+        return Changes(base: "main", files: [logo, login, retry], more: false)
+    }
+
+    private static func noted() -> Changes {
+        let old = ChangedFile(path: "src/old.rs", from: nil, change: .delete, added: 0, deleted: 40, isGuess: true, isOutside: false)
+        let notes = ChangedFile(path: #"C:\Users\me\notes.md"#, from: nil, change: .update, added: 1, deleted: 0, isGuess: false, isOutside: true)
+        return Changes(base: nil, files: [old, notes], more: false)
     }
 
     private static func archive() -> Archive {
@@ -302,6 +324,14 @@ struct DecodingTests {
         checks["换好了，是新的一段"] = answer("s9", decodeStarted)
         checks["分叉好了"] = answer("s10", decodeStarted)
         checks["已归档的"] = answer(archive(), decodeArchive)
+        checks["改过的文件，和分支比的"] = answer(compared(), decodeChanges)
+        checks["改过的文件，会话记下的"] = answer(noted(), decodeChanges)
+        let diff = "@@ -1,2 +1,2 @@\n fn login() {\n-    once();\n+    retry();\n"
+        checks["差异"] = answer(FileContent(path: "src/login.rs", text: diff), decodeDiff)
+        checks["差异看不了"] = answer(FileContent(path: "assets/logo.png", text: "", unseen: .binary), decodeDiff)
+        checks["文件的内容"] = answer(FileContent(path: "src/login.rs", text: "fn login() {\n    retry();\n}\n"), decodeFile)
+        checks["文件只有开头一段"] = answer(FileContent(path: "big.log", text: "first line\n", cut: 9_000_000), decodeFile)
+        checks["文件是二进制的"] = answer(FileContent(path: "assets/logo.png", text: "", unseen: .binary), decodeFile)
         checks["回到列表里了"] = answer("s11", decodeStarted)
         return checks
     }
@@ -341,6 +371,9 @@ struct DecodingTests {
         let entry = try decodeFullEntry(json(#"{"entry":{"kind":"tool","tool":{"state":"new","format":"new"}}}"#))
         #expect(entry.tool == ToolDetail(title: "", result: "", state: .ok, detail: "", format: .output, cut: nil))
 
+        #expect(decodeFile(try json(#"{"path":"a","why":"new"}"#)).unseen == .other)
+        #expect(decodeChanges(try json(#"{"files":[{"change":"new"}]}"#)).files.first?.change == .update)
+
         let changed = """
             {"t":"event","event":"sessions","data":{"changed":[{"state":"new","cards":[
             {"id":"c1","kind":"new","text":"x","decisions":["allow"],"remember":"always"},
@@ -369,6 +402,7 @@ struct DecodingTests {
         #expect(session.project == nil)
         #expect(session.abilities.isEmpty)
         #expect(!hello.canSeeArchive)
+        #expect(!hello.canSeeFiles)
         #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
         let agents = decodeStartOptions(try json(#"{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}"#)).agents
         #expect(agents.map(\.help) == ["npm i -g codex", "", ""])
@@ -389,6 +423,7 @@ struct DecodingTests {
             _ = (decodePaired(data), decodeHello(data), decodeEntries(data), decodeEarlier(data), decodeFullEntry(data))
             _ = (decodeHave(data), decodeSentAs(data), decodeModeSet(data), decodeModelOptions(data))
             _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data), decodeArchive(data))
+            _ = (decodeChanges(data), decodeDiff(data), decodeFile(data))
         }
     }
 

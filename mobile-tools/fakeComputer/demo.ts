@@ -1,4 +1,5 @@
 import type { FakeCard, FakeComputer, FakeSession, FakeSetup } from './fakeComputer';
+import { demoFiles } from './files';
 import { createRandom } from './random';
 import { makeReply } from './replies';
 
@@ -16,6 +17,14 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **存不下**：之后切到全自动都会失败
 
 别的都会得到一段普通回答。`;
+
+const FILES = `右上角的「改动」列出改过的文件，每种情况各有一个。这里的文件名也能点：
+
+- 链接：[login.rs 第 6 行](src/login.rs#L6)、[完整路径](F:/project/Winc/src/retry.rs)
+- 代码：\`src/retry.rs\`、\`docs/notes.md:42\`、\`cargo test\`（不是文件）
+- 只有开头一段：\`src/data/huge.json\`；空文件：\`src/empty.rs\`；二进制：\`assets/logo.png\`
+- 打不开：[不在了](src/gone.rs)、[在外面](../secret.txt)
+- 网页照旧：[example.com](https://example.com)`;
 
 const CARDS: Record<string, Omit<FakeCard, 'id'>> = {
   命令: { kind: 'command', command: 'cargo test -p alula-remote -- --nocapture', folder: 'F:/project/Winc', reason: '跑一遍连接层的测试', decisions: ['allow', 'allow_remember', 'deny'], remember: 'always' },
@@ -68,6 +77,10 @@ export function startDemo(fake: FakeComputer): void {
     if (isCut) long.full.set(tool.id, Array.from({ length: 6000 }, (_, line) => `line ${line}: running the whole suite again`).join('\n'));
     fake.addEntry(long, { kind: 'agent', text: makeReply(random, 1 + (index % 3)), took: 42_000, tokens: { input: 18_200, output: 640 }, ended: Date.now() - (200 - index) * 60_000 });
   }
+  const changed = fake.addSession({ id: 'changed', record: 'claude:changed', title: '登录失败时重试：看改动和文件', branch: 'agent/login', touched: Date.now() - 30_000, files: demoFiles() });
+  fake.addEntry(changed, { kind: 'user', text: '登录失败时重试' });
+  fake.addEntry(changed, { kind: 'tool', tool: { title: '修改 src/login.rs', result: '+4 −1', state: 'ok', detail: '@@ -5 +7 @@\n-    send(&account)\n+    retry(3, || send(&account))\n', format: 'diff', file: 'src/login.rs' } });
+  fake.addEntry(changed, { kind: 'agent', text: FILES, took: 42_000, tokens: { input: 18_200, output: 640 }, ended: Date.now() - 30_000 });
   const asking = fake.addSession({ id: 'asking', record: 'codex:1', title: '清理旧的日志文件', agent: 'codex', can: [], touched: Date.now() - 3_600_000 });
   fake.addEntry(asking, { kind: 'user', text: '把三十天前的日志删掉' });
   fake.setSession(asking, { state: 'asking', cards: [cardOf(fake, '命令')], touched: Date.now() - 3_600_000 });

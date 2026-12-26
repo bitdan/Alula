@@ -12,6 +12,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.sync.Computer
 import io.github.bitdan.alula.sync.ComputerState
 import io.github.bitdan.alula.sync.Draft
+import io.github.bitdan.alula.sync.FileLink
 import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.NewChatStart
 import io.github.bitdan.alula.sync.SessionAction
@@ -73,10 +75,16 @@ fun ChatPane(
     }
 
     var isChoosing by remember { mutableStateOf(false) }
+    var files by remember { mutableStateOf<FilesPage?>(null) }
+    val canSeeFiles by computer.state.watch { it.canSeeFiles }
+    val open = remember { { file: FileLink -> files = FilesPage.Text(file) } }
     Column {
-        Header(local, onShowList) { isChoosing = true }
+        Header(local, onShowList, { files = FilesPage.List }.takeIf { canSeeFiles }) { isChoosing = true }
         StatusBanner(computer, onDiagnose)
-        Box(Modifier.weight(1f)) { ConversationView(computer, sessionKey, local, isOnline, canQuote = access != Access.Read && local?.isGone == false, onOpen) }
+        val canAct = access != Access.Read && local?.isGone == false
+        CompositionLocalProvider(LocalOpenFile provides open.takeIf { canSeeFiles && canAct }) {
+            Box(Modifier.weight(1f)) { ConversationView(computer, sessionKey, local, isOnline, canQuote = canAct, onOpen) }
+        }
         val live = local?.takeUnless { it.isGone }
         when {
             local == null -> Unit
@@ -89,6 +97,7 @@ fun ChatPane(
         }
     }
     val live = local?.takeUnless { it.isGone }
+    files?.let { FilesView(computer, sessionKey, it) { files = null } }
     if (isChoosing && live != null) {
         val session = live.session
         val newChat = { agent: String -> onNewChat(NewChatStart(session.project, session.folder, agent)) }
@@ -106,7 +115,7 @@ fun FullAutoMark() {
 }
 
 @Composable
-private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onOptions: () -> Unit) {
+private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onChanges: (() -> Unit)?, onOptions: () -> Unit) {
     val session = local?.session
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp)) {
@@ -127,6 +136,7 @@ private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onOptions: (
                 Text(session?.let(::placeOf).orEmpty(), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (onChanges != null && session != null && !local.isGone) SymbolButton(R.drawable.ic_changes, stringResource(R.string.changes), onClick = onChanges)
         Box(Modifier.size(48.dp)) {
             if (session != null && !local.isGone) SymbolButton(R.drawable.ic_options, stringResource(R.string.session_options), onClick = onOptions)
         }

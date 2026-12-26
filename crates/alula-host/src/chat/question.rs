@@ -98,6 +98,7 @@ impl Session {
             detail: text.to_owned(),
             diff: false,
             file: None,
+            edits: None,
             open: false,
             thinking: true,
         });

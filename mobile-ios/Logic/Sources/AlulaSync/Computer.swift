@@ -43,6 +43,8 @@ public struct ComputerState: Equatable, Sendable {
     public var imageLimits: ImageLimits?
     /// False when the computer is too old to list what is archived.
     public var canSeeArchive = false
+    /// False when the computer is too old to show changes and files.
+    public var canSeeFiles = false
     public var upload: Upload?
     /// Cards answered here that the computer has not taken away yet.
     public var answeredCards: Set<String> = []
@@ -595,8 +597,21 @@ public final class Computer {
     // MARK: Questions. Asking again does no harm, so they are not repeated on the next connection.
 
     public func getModelOptions(_ key: String, onResult: @escaping @LogicActor (Answer<ModelOptions>) -> Void) {
-        guard let session = session(key) else { return onResult(.failed(.refused(.notFound))) }
-        ask(.sessionOptions(session: session.id), onResult, decodeModelOptions)
+        askAbout(key, { .sessionOptions(session: $0) }, onResult, decodeModelOptions)
+    }
+
+    public func getChanges(_ key: String, onResult: @escaping @LogicActor (Answer<Changes>) -> Void) {
+        askAbout(key, { .changesList(session: $0) }, onResult, decodeChanges)
+    }
+
+    /// What was changed in a file, with its `path` as `getChanges` lists it.
+    public func getDiff(_ key: String, _ path: String, onResult: @escaping @LogicActor (Answer<FileContent>) -> Void) {
+        askAbout(key, { .changesDiff(session: $0, path: path) }, onResult, decodeDiff)
+    }
+
+    /// A file in the folder of the session.
+    public func readFile(_ key: String, _ path: String, onResult: @escaping @LogicActor (Answer<FileContent>) -> Void) {
+        askAbout(key, { .fileRead(session: $0, path: path) }, onResult, decodeFile)
     }
 
     public func getStartOptions(onResult: @escaping @LogicActor (Answer<StartOptions>) -> Void) {
@@ -606,6 +621,17 @@ public final class Computer {
     /// Without a path, the top: the home folder and the drives.
     public func getFolders(_ path: String?, onResult: @escaping @LogicActor (Answer<Folders>) -> Void) {
         ask(.folderList(path: path), onResult, decodeFolders)
+    }
+
+    private func askAbout<Value>(
+        _ key: String,
+        _ operation: (String) -> RemoteOperation,
+        _ onResult: @escaping @LogicActor (Answer<Value>) -> Void,
+        _ decode: @escaping @Sendable (JSONValue?) -> Value
+    ) {
+        guard isOnline else { return onResult(.failed(.offline)) }
+        guard let session = session(key) else { return onResult(.failed(.refused(.notFound))) }
+        ask(operation(session.id), onResult, decode)
     }
 
     private func ask<Value>(
@@ -662,6 +688,7 @@ public final class Computer {
         next.isPresent = hello.present
         next.imageLimits = hello.images
         next.canSeeArchive = hello.canSeeArchive
+        next.canSeeFiles = hello.canSeeFiles
         // An answer still on its way is sent again below. Until then the card must not be answered twice.
         next.answeredCards = answering
         next.sessions = sessions + withUnsent(left)

@@ -109,6 +109,46 @@ public struct FileChange: Equatable, Sendable {
     public var cut: Int64?
 }
 
+/// What a session changed.
+public struct Changes: Equatable, Sendable {
+    /// The branch or commit that a worktree was compared with. Nil when these are the changes the session itself noted.
+    public var base: String?
+    public var files: [ChangedFile]
+    public var more: Bool
+}
+
+public struct ChangedFile: Equatable, Hashable, Sendable {
+    public var path: String
+    /// Its name before, when it was renamed.
+    public var from: String?
+    public var change: ChangeKind
+    /// Lines. Nil for what is not text.
+    public var added: Int64?
+    public var deleted: Int64?
+    /// Perhaps changed by a command, or by another program.
+    public var isGuess: Bool
+    /// Not in the folder of the session, so it is listed but cannot be looked at.
+    public var isOutside: Bool
+}
+
+/// Why there is nothing to read.
+public enum Unseen: String, Sendable {
+    case binary
+    case large
+    case unknown
+    /// For what this version does not know.
+    case other = ""
+}
+
+/// The text of a file or a diff. `cut` is the size of the whole, in bytes, when this is only its beginning.
+public struct FileContent: Equatable, Sendable {
+    public var path: String
+    public var text: String
+    public var cut: Int64?
+    /// Not nil when there is no text.
+    public var unseen: Unseen?
+}
+
 public struct PermissionRequest: Equatable, Sendable {
     public var kind: String
     public var path: String?
@@ -240,6 +280,8 @@ public struct ToolDetail: Equatable, Sendable {
     public var detail: String
     public var format: ToolFormat
     public var cut: Int64?
+    /// The file that this step changed.
+    public var file: String?
 }
 
 /// After which answers a session can be forked.
@@ -328,6 +370,8 @@ public struct Hello: Equatable, Sendable {
     public var sessions: [Session]
     /// False from a computer too old to list what is archived.
     public var canSeeArchive = false
+    /// False from a computer too old to show changes and files.
+    public var canSeeFiles = false
 }
 
 public enum ErrorCode: String, Sendable {

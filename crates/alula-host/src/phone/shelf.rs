@@ -81,6 +81,11 @@ impl Shelf {
         (self.rows.iter().find(|row| row.session.id == id)).map(|row| &row.key)
     }
 
+    /// 编号是 `id` 的，做成会话的样子。
+    pub(crate) fn session(&self, id: u64) -> Option<&Session> {
+        (self.rows.iter().map(|row| &row.session)).find(|session| session.id == id)
+    }
+
     /// 记录 `key` 的编号。
     pub(crate) fn id(&self, key: &RecordKey) -> Option<u64> {
         (self.rows.iter().find(|row| row.key == *key)).map(|row| row.session.id)

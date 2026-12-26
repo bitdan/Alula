@@ -19,6 +19,7 @@ public final class ObservedComputer {
     public private(set) var outbox: [OutgoingMessage] = []
     public private(set) var imageLimits: ImageLimits?
     public private(set) var canSeeArchive = false
+    public private(set) var canSeeFiles = false
     public private(set) var upload: Upload?
     public private(set) var answeredCards: Set<String> = []
 
@@ -36,6 +37,7 @@ public final class ObservedComputer {
         if outbox != state.outbox { outbox = state.outbox }
         if imageLimits != state.imageLimits { imageLimits = state.imageLimits }
         if canSeeArchive != state.canSeeArchive { canSeeArchive = state.canSeeArchive }
+        if canSeeFiles != state.canSeeFiles { canSeeFiles = state.canSeeFiles }
         if upload != state.upload { upload = state.upload }
         if answeredCards != state.answeredCards { answeredCards = state.answeredCards }
     }

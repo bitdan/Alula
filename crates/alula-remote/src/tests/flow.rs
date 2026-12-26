@@ -695,6 +695,30 @@ fn sessions_are_managed_only_as_far_as_they_can_be() {
 }
 
 #[test]
+fn files_are_read_only_with_enough_access() {
+    let desk = Desk::new();
+    desk.change(|app| app.sessions = vec![session("s1")]);
+    let (_, mut viewer) = desk.join(Access::Read);
+    let (_, mut client) = desk.join(Access::Operate);
+    let one = r#"{"session":"s1","path":"a.rs"}"#;
+    // 改动在对话里本来就看得到，别的文件不是。
+    viewer.ok("changes.list", r#"{"session":"s1"}"#);
+    let diff = viewer.ok("changes.diff", one);
+    let shown = text(&diff, "diff");
+    assert!(shown.len() <= FILE_TEXT && shown.ends_with("+x\n"));
+    let cut = diff.get("cut").and_then(Json::as_number);
+    assert_eq!(cut, Some((FILE_TEXT / 2 * 3) as f64));
+    assert_eq!(viewer.err("file.read", one), "forbidden");
+    assert_eq!(text(&client.ok("file.read", one), "why"), "binary");
+    let gone = one.replace("s1", "s9");
+    for op in ["changes.list", "changes.diff", "file.read"] {
+        assert_eq!(client.err(op, &gone), "not_found", "{op}");
+    }
+    let long = format!(r#"{{"session":"s1","path":"{}"}}"#, "a".repeat(5000));
+    assert_eq!(client.err("file.read", &long), "bad_request");
+}
+
+#[test]
 fn models_and_agents_are_changed_only_with_enough_access() {
     let desk = Desk::new();
     desk.change(|app| app.sessions = vec![session("s1")]);

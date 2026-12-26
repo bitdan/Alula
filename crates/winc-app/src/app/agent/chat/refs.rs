@@ -5,7 +5,7 @@
 //! 以后，原来不存在的再查一遍。
 
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
@@ -193,52 +193,8 @@ fn word_char(c: char) -> bool {
 }
 
 /// 会话目录 `dir` 里的文件 `path`；不存在、不是文件、在目录之外时为 `None`。
-///
-/// 先只按写法判断是否在目录之内，再去碰磁盘：回答里的 `\\server\share` 不能让本机去连它。
 fn resolve(dir: &Path, path: &str) -> Option<PathBuf> {
-    if winc_backend::is_remote(dir) {
-        return None;
-    }
-    let dir = lexical(dir)?;
-    let full = lexical(&dir.join(path))?;
-    let inside = within(&full, &dir) && winc_backend::fs::is_file(&full);
-    if !inside {
-        return None;
-    }
-    // 符号链接不能指到目录外面去。
-    let real = |p: &Path| winc_config::files::canonicalize(p).ok();
-    within(&real(&full)?, &real(&dir)?).then_some(full)
-}
-
-/// 去掉 `.` 和 `..`，不访问磁盘；退到根以上时为 `None`。
-fn lexical(path: &Path) -> Option<PathBuf> {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    return None;
-                }
-                out.pop();
-            }
-            part => out.push(part),
-        }
-    }
-    Some(out)
-}
-
-/// `path` 在目录 `dir` 里；Windows 上不分大小写。
-fn within(path: &Path, dir: &Path) -> bool {
-    let mut parts = path.components();
-    dir.components().all(|want| {
-        parts.next().is_some_and(|got| {
-            got == want
-                || cfg!(windows)
-                    && got.as_os_str().to_string_lossy().to_lowercase()
-                        == want.as_os_str().to_string_lossy().to_lowercase()
-        })
-    }) && parts.next().is_some()
+    alula_host::inside::find(dir, dir, path).map(|file| file.path)
 }
 
 impl App {

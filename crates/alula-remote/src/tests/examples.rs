@@ -258,6 +258,50 @@ fn read_project(json: &Json) -> Project {
     }
 }
 
+fn read_changed(json: &Json) -> ChangedFile {
+    let changes = [Change::Add, Change::Update, Change::Delete];
+    let count = |key| number(json, key).map(|n| n as usize);
+    ChangedFile {
+        path: owned(json, "path"),
+        from: maybe(json, "from"),
+        change: named(json, "change", changes, Change::name).unwrap(),
+        lines: count("added").zip(count("deleted")),
+        guess: flag(json, "guess"),
+        outside: flag(json, "outside"),
+    }
+}
+
+/// `changes.list`、`changes.diff` 或 `file.read` 的答复，照原样写一遍；不是这几样时为 `None`。
+fn rewrite_files(json: &Json) -> Option<String> {
+    let reasons = [Unseen::Binary, Unseen::Large, Unseen::Unknown];
+    let text =
+        |key| maybe(json, key).ok_or_else(|| named(json, "why", reasons, Unseen::name).unwrap());
+    if json.get("files").and_then(Json::as_array).is_some() {
+        let changes = Changes {
+            base: maybe(json, "base"),
+            files: items(json, "files").iter().map(read_changed).collect(),
+            more: flag(json, "more"),
+        };
+        return Some(changes.json());
+    }
+    json.get("path")?;
+    if let Some(size) = number(json, "size") {
+        let file = FileText {
+            path: owned(json, "path"),
+            size,
+            text: text("text"),
+            cut: json.get("cut").is_some(),
+        };
+        return Some(file.json());
+    }
+    json.get("change")?;
+    let diff = FileDiff {
+        file: read_changed(json),
+        diff: text("diff"),
+    };
+    Some(diff.json())
+}
+
 fn read_folders(json: &Json) -> Folders {
     Folders {
         path: maybe(json, "path"),
@@ -308,6 +352,7 @@ fn read_entry(json: &Json) -> Entry<'static> {
             state: named(tool, "state", states, ToolState::name).unwrap(),
             detail: owned(tool, "detail").into(),
             format: named(tool, "format", formats, Format::name).unwrap(),
+            file: maybe(tool, "file").map(Cow::Owned),
         }),
         took: number(json, "took"),
         tokens: (json.get("tokens"))
@@ -385,6 +430,9 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"session.fork","args":{"session":"s","entry":"e1"}}"#,
         r#"{"t":"req","id":"1","op":"session.pin","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"session.delete","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"changes.list","args":{}}"#,
+        r#"{"t":"req","id":"1","op":"changes.diff","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"file.read","args":{"session":"s","path":""}}"#,
         r#"{"t":"req","id":"1","op":"session.archive","args":{"session":"s","warned":1}}"#,
         r#"{"t":"req","id":"1","op":"archive.delete","args":{"record":"claude:1","forever":1}}"#,
     ] {
@@ -430,6 +478,11 @@ fn what_the_computer_writes_looks_like_the_examples() {
         let is_archive = data.get("more").is_some() && data.get("sessions").is_some();
         if is_archive {
             assert_eq!(json(&read_archive(data).json()), *data);
+            continue;
+        }
+        if let Some(written) = rewrite_files(data) {
+            // 示例没有那么长，截断的写不出 `cut`。
+            assert_eq!(json(&written), *data);
             continue;
         }
         // 会话和卡片。

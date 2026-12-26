@@ -241,6 +241,9 @@ final class Script {
         case "archive_list": computer.getArchive(onResult: reportAnswer(step) { list(of: $0.sessions.map(\.record)) })
         case "restore": computer.restoreArchived(step["record"].text, onResult: reportAnswer(step) { .string($0) })
         case "delete_archived": computer.deleteArchived(step["record"].text, forever: step["forever"].flag, onResult: report)
+        case "changes": computer.getChanges(session, onResult: reportAnswer(step) { list(of: $0.files.map(\.path)) })
+        case "diff": computer.getDiff(session, step["path"].text, onResult: reportAnswer(step) { .string($0.unseen?.rawValue ?? $0.text) })
+        case "file": computer.readFile(session, step["path"].text, onResult: reportAnswer(step) { .string($0.unseen?.rawValue ?? $0.text) })
         case "carry": computer.carrySession(session, step["agent"].text, onResult: reportAnswer(step) { .string($0) })
         case "quote": computer.addQuote(session, step["text"].text)
         case "remove_quote": computer.removeQuote(session, Int(step["index"].count))
@@ -376,6 +379,7 @@ final class Script {
         case "outbox": encodeOutbox(state.outbox)
         case "limits": state.imageLimits.map { .number(Double($0.count)) } ?? .null
         case "archive": .bool(state.canSeeArchive)
+        case "sees_files": .bool(state.canSeeFiles)
         case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress)]) } ?? .null
         case "answered": list(of: state.answeredCards.sorted())
         case "sessions": JSONValue?(encodeComputer(epoch: "", state)).fields["sessions"] ?? .null

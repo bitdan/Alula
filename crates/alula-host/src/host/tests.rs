@@ -2,6 +2,7 @@
 //!
 //! [`Service`] 的主循环就是后台服务该写的那样，见 [`super`]。
 
+mod files;
 mod manage;
 
 use std::path::Path;

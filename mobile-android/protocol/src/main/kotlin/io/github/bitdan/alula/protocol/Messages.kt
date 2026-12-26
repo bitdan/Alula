@@ -69,6 +69,47 @@ public enum class ChangeKind(override val wire: String) : Wire { Add("add"), Upd
 
 public data class FileChange(val path: String, val change: ChangeKind, val diff: String, val cut: Long?)
 
+/** What a session changed. */
+public data class Changes(
+    /** The branch or commit that a worktree was compared with. Null when these are the changes the session itself noted. */
+    val base: String?,
+    val files: List<ChangedFile>,
+    val more: Boolean,
+)
+
+public data class ChangedFile(
+    val path: String,
+    /** Its name before, when it was renamed. */
+    val from: String?,
+    val change: ChangeKind,
+    /** Lines. Null for what is not text. */
+    val added: Long?,
+    val deleted: Long?,
+    /** Perhaps changed by a command, or by another program. */
+    val isGuess: Boolean,
+    /** Not in the folder of the session, so it is listed but cannot be looked at. */
+    val isOutside: Boolean,
+)
+
+/** Why there is nothing to read. */
+public enum class Unseen(override val wire: String) : Wire {
+    Binary("binary"),
+    Large("large"),
+    Unknown("unknown"),
+
+    /** For what this version does not know. */
+    Other(""),
+}
+
+/** The text of a file or a diff. [cut] is the size of the whole, in bytes, when this is only its beginning. */
+public data class FileContent(
+    val path: String,
+    val text: String,
+    val cut: Long?,
+    /** Not null when there is no text. */
+    val unseen: Unseen?,
+)
+
 public data class PermissionRequest(val kind: String, val path: String?)
 
 public data class QuestionOption(val label: String, val description: String)
@@ -195,6 +236,8 @@ public data class ToolDetail(
     val detail: String,
     val format: ToolFormat,
     val cut: Long?,
+    /** The file that this step changed. */
+    val file: String? = null,
 )
 
 public data class Tokens(val input: Long, val output: Long)
@@ -257,6 +300,8 @@ public data class Hello(
     val sessions: List<Session>,
     /** False from a computer too old to list what is archived. */
     val canSeeArchive: Boolean = false,
+    /** False from a computer too old to show changes and files. */
+    val canSeeFiles: Boolean = false,
 )
 
 public enum class ErrorCode(override val wire: String) : Wire {

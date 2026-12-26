@@ -336,4 +336,22 @@
     <string name="update_problem_signer">The new version is signed with another key, so the system will not install it over this one. Uninstall the app, install the new version and pair again.</string>
     <string name="update_problem_blocked">The system or an administrator does not allow the installation.</string>
     <string name="update_problem_failed">The system could not install it. You still have the earlier version.</string>
+    <string name="changes">Changes</string>
+    <string name="changes_since">Compared with %1$s, including what is not committed yet.</string>
+    <string name="no_changes_since">No changes compared with %1$s.</string>
+    <string name="changes_noted">Changed since the session was last opened on the computer. Earlier changes, and those already kept or discarded, are not listed.</string>
+    <string name="no_changes">No changes. Only those made since the session was last opened on the computer are listed, without the ones already kept or discarded.</string>
+    <string name="more_changes">There are too many changes. Only some are listed.</string>
+    <string name="renamed_from">Was %1$s</string>
+    <string name="change_guess">Changed by a command, or perhaps by another program</string>
+    <string name="change_outside">Outside the folder of the session, so it cannot be shown here</string>
+    <string name="open_file">Open file</string>
+    <string name="diff_empty">The text did not change.</string>
+    <string name="file_empty">This file is empty.</string>
+    <string name="content_cut">This is too long (%1$s in all). Only the beginning is shown.</string>
+    <string name="file_missing">Not found. It may be gone, or outside the folder of this session.</string>
+    <string name="unseen_binary">This is a binary file and cannot be shown.</string>
+    <string name="unseen_large">The file is too large to show its changes here.</string>
+    <string name="unseen_unknown">What it was before is not known, so its changes cannot be shown.</string>
+    <string name="unseen_other">This cannot be shown here.</string>
 </resources>

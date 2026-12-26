@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use mio::Waker;
 
 use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, write_devices};
+use crate::files::{Changes as ChangedFiles, FileDiff, FileText};
 use crate::images::Images;
 use crate::limits::*;
 use crate::manage::{Archive, Can, Manage};
@@ -121,6 +122,25 @@ pub enum Call {
         /// 哪个目录，没核对过；`None` 是最上面一层。
         path: Option<String>,
     },
+    /// 会话改了哪些文件。答复 [`Reply::Changes`]。
+    Changes {
+        /// 会话编号。
+        session: String,
+    },
+    /// 会话改过的一个文件的差异。答复 [`Reply::Diff`]；不在改动里时是 [`Code::NotFound`]。
+    Diff {
+        /// 会话编号。
+        session: String,
+        /// [`crate::ChangedFile::path`]，**没核对过**。
+        path: String,
+    },
+    /// 会话目录里一个文件的内容。答复 [`Reply::File`]；不在目录里、不存在时都是 [`Code::NotFound`]。
+    File {
+        /// 会话编号。
+        session: String,
+        /// 哪个文件，**没核对过**：可能指到目录外面，也可能是设备或别的电脑。
+        path: String,
+    },
     /// 新建对话并发出第一条消息。答复 [`Reply::Started`]。
     ///
     /// 里面的都没核对过，**权限也是**：结果是全自动时要看设备有没有 [`Access::FullAuto`]。
@@ -190,6 +210,9 @@ impl std::fmt::Debug for Call {
             Call::SetModel { .. } => "SetModel",
             Call::StartOptions => "StartOptions",
             Call::Folders { .. } => "Folders",
+            Call::Changes { .. } => "Changes",
+            Call::Diff { .. } => "Diff",
+            Call::File { .. } => "File",
             Call::Start { .. } => "Start",
             Call::Carry { .. } => "Carry",
             Call::Fork { .. } => "Fork",
@@ -224,6 +247,9 @@ impl Call {
             | Call::Answer { session, .. }
             | Call::SetMode { session, .. }
             | Call::Options { session }
+            | Call::Changes { session }
+            | Call::Diff { session, .. }
+            | Call::File { session, .. }
             | Call::SetModel { session, .. }
             | Call::Carry { session, .. }
             | Call::Fork { session, .. }
@@ -263,6 +289,12 @@ pub enum Reply {
     StartOptions(StartOptions),
     /// 目录里的子目录。
     Folders(Folders),
+    /// 改过的文件。
+    Changes(ChangedFiles),
+    /// 一个文件的差异。
+    Diff(FileDiff),
+    /// 一个文件的内容。
+    File(FileText),
     /// 已经归档的会话。
     Archive(Archive),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
@@ -282,6 +314,9 @@ impl Reply {
             Reply::Options(options) => return options.json(),
             Reply::StartOptions(options) => return options.json(),
             Reply::Folders(folders) => return folders.json(),
+            Reply::Changes(changes) => return changes.json(),
+            Reply::Diff(diff) => return diff.json(),
+            Reply::File(file) => return file.json(),
             Reply::Archive(archive) => return archive.json(),
             Reply::Started(session) => out.text("session", session),
         }
@@ -1193,6 +1228,7 @@ impl Hub {
                 .flag("present", state.present)
                 .raw("images", &image_limits())
                 .flag("archive", true)
+                .flag("files", true)
                 .list("sessions", sessions)
                 .done()
         };
@@ -1262,6 +1298,29 @@ impl Hub {
                     return refuse(&no_session());
                 }
                 (Call::Options { session }, Want::Once(conn), Access::Read)
+            }
+            Op::Changes { session } => {
+                if !state.sessions.contains_key(&session) {
+                    return refuse(&no_session());
+                }
+                (Call::Changes { session }, Want::Once(conn), Access::Read)
+            }
+            Op::Diff { session, path } => {
+                if !state.sessions.contains_key(&session) {
+                    return refuse(&no_session());
+                }
+                let call = Call::Diff { session, path };
+                (call, Want::Once(conn), Access::Read)
+            }
+            Op::File { session, path } => {
+                if access < Access::Operate {
+                    return refuse(&needs(Access::Operate));
+                }
+                if !state.sessions.contains_key(&session) {
+                    return refuse(&no_session());
+                }
+                let call = Call::File { session, path };
+                (call, Want::Once(conn), Access::Operate)
             }
             Op::StartOptions => {
                 if access < Access::Operate {

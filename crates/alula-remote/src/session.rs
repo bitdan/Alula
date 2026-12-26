@@ -251,6 +251,17 @@ pub enum Change {
     Delete,
 }
 
+impl Change {
+    /// 约定里的名字。
+    pub fn name(self) -> &'static str {
+        match self {
+            Change::Add => "add",
+            Change::Update => "update",
+            Change::Delete => "delete",
+        }
+    }
+}
+
 /// 要的一项权限。
 #[derive(Clone, PartialEq, Eq)]
 pub enum Permission {
@@ -393,14 +404,7 @@ impl CardFile {
         let diff = clip(&self.diff, CARD_DIFF);
         Object::new()
             .text("path", &self.path)
-            .text(
-                "change",
-                match self.change {
-                    Change::Add => "add",
-                    Change::Update => "update",
-                    Change::Delete => "delete",
-                },
-            )
+            .text("change", self.change.name())
             .text("diff", diff)
             .maybe_number(
                 "cut",
