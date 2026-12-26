@@ -203,6 +203,7 @@ private func encodeEntry(_ entry: Entry) -> JSONValue {
         "took": number(entry.took),
         "tokens": entry.tokens.map { record(["input": number($0.input), "output": number($0.output)]) },
         "ended": number(entry.ended),
+        "revert": entry.canRevert ? .bool(true) : nil,
     ]
     return record(fields)
 }

@@ -121,6 +121,12 @@ fn create(id: &str, mark: &str, title: &str) -> String {
     )
 }
 
+/// 太久没有消息的设备会被断开，机器忙时这一整条走得比那还久。
+fn awake(one: &mut Client, other: &mut Client) {
+    one.ok("ping", "{}");
+    other.ok("ping", "{}");
+}
+
 #[test]
 fn a_pull_request_is_opened_once_and_its_checks_go_to_the_agent() {
     let mut service = Service::new(&[]);
@@ -158,6 +164,7 @@ fn a_pull_request_is_opened_once_and_its_checks_go_to_the_agent() {
 
     // 没写标题、编号不对：什么都不推。
     service.serve(|| {
+        awake(&mut other, &mut viewer);
         assert_eq!(
             stop(&client.ok("pull.create", &create(&id, &mark, " "))),
             "no_title"
@@ -172,6 +179,7 @@ fn a_pull_request_is_opened_once_and_its_checks_go_to_the_agent() {
     // 推上去了，PR 没开成：说清楚做到了哪一步，再来一次能接着开。
     std::fs::write(gh.dir.join("broken"), "").unwrap();
     service.serve(|| {
+        awake(&mut other, &mut viewer);
         let failed = client.ok("pull.create", &create(&id, &mark, "one"));
         assert_eq!(stop(&failed), "create");
         assert!(text(failed.get("stop").unwrap(), "detail").contains("422"));
@@ -184,6 +192,7 @@ fn a_pull_request_is_opened_once_and_its_checks_go_to_the_agent() {
     let elsewhere = create(&id, &second, "other");
     let url = |data: &Json| text(data.get("pull").unwrap(), "url").to_owned();
     service.serve(|| {
+        awake(&mut other, &mut viewer);
         client.send("same", "pull.create", &args);
         client.send("same", "pull.create", &args);
         other.send("theirs", "pull.create", &elsewhere);
@@ -202,6 +211,7 @@ fn a_pull_request_is_opened_once_and_its_checks_go_to_the_agent() {
                 }
             }
         }
+        awake(&mut other, &mut viewer);
         client.ok("pull.create", &args);
     });
     assert_eq!(gh.made(), 1);
@@ -470,8 +480,10 @@ fn going_back_gives_the_question_to_the_phone_and_keeps_the_draft_here() {
         user("b")
     );
     let answers = |answer: &str| {
-        // 不知道是第几个请求：每个编号都答一次，没有的不理会。
-        let lines = (4..12).map(|id| Step::Say(format!(r#"{{"id":{id},{answer}}}"#)));
+        // 不知道是第几个请求：每个编号都答一次，没有的不理会。从大到小，剩下的就不会答到下一个请求上。
+        let lines = (4..12)
+            .rev()
+            .map(|id| Step::Say(format!(r#"{{"id":{id},{answer}}}"#)));
         lines.collect::<Vec<_>>()
     };
     let mut steps = vec![

@@ -17,7 +17,7 @@ struct SavingTests {
         "queue": [{"text": "跑一下", "sent": "x", "cut": 9}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true, "pinned": true, "unread": true, "background": true, "pulls": {"count": 2, "state": "open"}}
         """#.utf8)))
         entry = decodeEntry(try parseJson([UInt8](#"""
-        {"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6}, "ended": 8,
+        {"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6}, "ended": 8, "revert": true,
         "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7}}
         """#.utf8)))
     }

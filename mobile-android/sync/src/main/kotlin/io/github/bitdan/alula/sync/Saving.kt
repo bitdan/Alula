@@ -200,6 +200,7 @@ private fun encodeEntry(entry: Entry): JsonElement = record(
     "took" to number(entry.took),
     "tokens" to entry.tokens?.let { record("input" to number(it.input), "output" to number(it.output)) },
     "ended" to number(entry.ended),
+    "revert" to flag(true).takeIf { entry.canRevert },
 )
 
 internal fun record(vararg fields: Pair<String, JsonElement?>): JsonObject =
