@@ -170,6 +170,8 @@ fn the_desktop_starts_the_same_way_and_leaves_nothing_when_it_cannot() {
     assert_eq!(trees(&fork.repo), 1, "准备命令没同意过，先问");
     assert!(waiting(&service).contains("wait an hour"));
     service.host().settle();
+    // 送给手机的有限流：等到真的送出去。
+    service.until(|s| s.shell.hub.phone.due.is_none());
     let (_, mut client, hello) = service.pair(Access::Operate);
     let session = &list(&hello, "sessions")[0];
     let allow = answer(text(session, "id"), &list(session, "cards")[0], "allow");
