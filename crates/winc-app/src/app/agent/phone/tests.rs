@@ -11,6 +11,7 @@ use winc_config::Json;
 use winit::event::WindowEvent;
 
 mod manage;
+mod order;
 
 use super::panel::{PhoneHit, PhoneLight};
 use super::*;

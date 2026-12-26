@@ -29,6 +29,8 @@ mod ui;
 
 #[cfg(test)]
 mod look_tests;
+#[cfg(test)]
+mod open_tests;
 
 #[cfg(test)]
 mod activity {

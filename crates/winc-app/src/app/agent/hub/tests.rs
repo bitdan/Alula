@@ -11,6 +11,8 @@ use alula_agent::chat::{
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+mod windows;
+
 pub(in crate::app::agent) use alula_host::hub::test_support::{fake_claude, says};
 
 /// 让窗口的会话接上假的 `claude`，排好两条消息，第一条已经发出。
