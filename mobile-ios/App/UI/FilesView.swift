@@ -1,3 +1,4 @@
+import AlulaConnection
 import AlulaProtocol
 import AlulaSync
 import SwiftUI
@@ -181,7 +182,11 @@ private struct DiffBar: View {
             Text(text("change_\(file.change.rawValue)")).font(.footnote).foregroundStyle(Color.appMuted)
             Counts(file: file)
             Spacer(minLength: 0)
-            if let onOpen { Button("open_file", action: onOpen).font(.subheadline.weight(.semibold)) }
+            if let onOpen {
+                Button("open_file", action: onOpen)
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("open_changed_file")
+            }
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 44)

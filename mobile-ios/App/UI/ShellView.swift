@@ -13,6 +13,7 @@ struct ShellView: View {
     let onAddComputer: () -> Void
     @Environment(\.horizontalSizeClass) private var width
     @State private var sessionKey: String?
+    @State private var subscribedSession: String?
     @State private var column: NavigationSplitViewColumn
     @State private var isSettingsOpen = false
     @State private var isDiagnosing = false
@@ -85,10 +86,12 @@ struct ShellView: View {
                 column = .sidebar
             }
         }
-        .onChange(of: sessionKey) {
-            guard let sessionKey else { return }
-            queue.post { [paired, selected] in paired.rememberSession(selected.id, sessionKey) }
+        .onChange(of: sessionKey) { _, key in
+            subscribe(to: key)
+            if let key { queue.post { [paired, selected] in paired.rememberSession(selected.id, key) } }
         }
+        .onAppear { subscribe(to: sessionKey) }
+        .onDisappear { subscribe(to: nil) }
         .onChange(of: inView, initial: true) { onLook(inView) }
         // Another computer comes with a new view, which starts at its last session.
         .onChange(of: state.isOpening, initial: true) {
@@ -138,6 +141,17 @@ struct ShellView: View {
     private func isKnown(_ key: String) -> Bool {
         let observed = selected.computer.observed
         return observed.conversations[key] != nil || observed.sessions.contains { $0.key == key }
+    }
+
+    // The split view can recreate its detail during navigation. The selection owns the subscription.
+    private func subscribe(to key: String?) {
+        let previous = subscribedSession
+        guard previous != key else { return }
+        subscribedSession = key
+        queue.post { [computer = selected.computer] in
+            if let previous { computer.closeSession(previous) }
+            if let key { computer.openSession(key) }
+        }
     }
 
     /// Next to each other, the list says it all. The user may have hidden it there, which the system does not tell.

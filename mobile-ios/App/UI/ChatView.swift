@@ -26,7 +26,7 @@ struct ChatView: View {
         let canSeeFiles = computer.observed.canSeeFiles && local?.isGone == false
         let canOpen = canSeeFiles && computer.observed.access != .read
         ConversationPane(queue: queue, computer: computer, sessionKey: sessionKey, local: local, anchor: $anchor, onOpen: onOpen)
-            .openingFiles(canOpen ? { files = .text($0) } : nil)
+            .openingFiles(canOpen ? { @MainActor file in files = .text(file) } : nil)
             .safeAreaInset(edge: .top, spacing: 0) { StatusBanner(queue: queue, computer: computer, onDiagnose: onDiagnose) }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
@@ -64,8 +64,6 @@ struct ChatView: View {
                     progressPage = nil
                 }
             }
-            .onAppear { queue.post { [computer, sessionKey] in computer.openSession(sessionKey) } }
-            .onDisappear { queue.post { [computer, sessionKey] in computer.closeSession(sessionKey) } }
             .onChange(of: isUnseen, initial: true) {
                 if isUnseen { queue.post { [computer, sessionKey] in computer.markSeen(sessionKey) } }
             }

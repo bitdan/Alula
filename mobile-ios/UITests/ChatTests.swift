@@ -22,7 +22,10 @@ final class ChatTests: XCTestCase {
         app.buttons["连接"].tap()
 
         let session = app.staticTexts["重构同步层，消息不丢不重"]
-        XCTAssert(session.waitForExistence(timeout: 20))
+        XCTAssert(app.staticTexts["Winc"].firstMatch.waitForExistence(timeout: 20))
+        // Newer demo sessions can put the long conversation below the visible list.
+        for _ in 0..<8 where !session.exists { app.swipeUp() }
+        XCTAssert(session.waitForExistence(timeout: 5))
         keepPicture("2-sessions")
         checkAddresses()
         checkManaging(session)
@@ -46,6 +49,15 @@ final class ChatTests: XCTestCase {
         app.buttons["回到最新"].tap()
         XCTAssert(app.buttons["回到最新"].waitForNonExistence(timeout: 5))
         app.buttons["停止"].tap()
+
+        // Updates must be visible while streaming, and the final snapshot must arrive.
+        XCTAssertTrue(app.buttons["发送"].waitForExistence(timeout: 10))
+        send("流式验证", to: input)
+        let streaming = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'STREAMBEGIN'")).firstMatch
+        XCTAssertTrue(streaming.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["停止"].exists)
+        let complete = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'STREAMEND'")).firstMatch
+        XCTAssertTrue(complete.waitForExistence(timeout: 30))
 
         // The connection breaks while the message is on its way at the latest. It arrives once.
         XCTAssert(app.buttons["发送"].waitForExistence(timeout: 10))
@@ -90,10 +102,12 @@ final class ChatTests: XCTestCase {
         XCTAssert(changed.waitForExistence(timeout: 5))
         keepPicture("2-changes")
         changed.tap()
-        XCTAssert(app.buttons["打开文件"].waitForExistence(timeout: 5))
+        let openFile = app.buttons["open_changed_file"]
+        XCTAssert(openFile.waitForExistence(timeout: 5))
+        XCTAssertEqual(openFile.label, "打开文件")
         XCTAssert(app.staticTexts["+use crate::retry::retry;"].waitForExistence(timeout: 5))
         keepPicture("2-diff")
-        app.buttons["打开文件"].tap()
+        openFile.tap()
         XCTAssert(app.staticTexts["use crate::retry::retry;"].waitForExistence(timeout: 5))
         keepPicture("2-file")
         app.buttons["关闭"].tap()
@@ -130,8 +144,21 @@ final class ChatTests: XCTestCase {
 
     /// Everything short of a decision: nothing is opened, taken back or removed.
     private func checkFinishing(_ session: XCUIElement) {
-        let opening = app.staticTexts["收尾：开 PR，移除工作树"]
-        for _ in 0..<4 where !opening.isHittable { app.swipeUp() }
+        let opening = app.cells.containing(.staticText, identifier: "收尾：开 PR，移除工作树").firstMatch
+        let frame = app.frame
+        let visibleRows = (frame.minY + frame.height * 0.28)...(frame.minY + frame.height * 0.75)
+        let higher = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        for _ in 0..<6 {
+            let center = opening.frame.midY
+            if opening.isHittable && visibleRows.contains(center) { break }
+            if opening.exists && center < visibleRows.lowerBound {
+                higher.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .slow, thenHoldForDuration: 0.2)
+            } else {
+                lower.press(forDuration: 0.05, thenDragTo: higher, withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+        }
+        XCTAssertTrue(opening.isHittable && visibleRows.contains(opening.frame.midY))
         opening.press(forDuration: 1)
         let open = app.buttons["开 PR"]
         XCTAssert(open.waitForExistence(timeout: 5))
@@ -173,14 +200,14 @@ final class ChatTests: XCTestCase {
         field.typeText("127.0.0.1:27899\n")
         XCTAssert(app.staticTexts["被拒绝"].waitForExistence(timeout: 10))
         keepPicture("2-refused")
-        app.navigationBars.buttons["设置"].tap()
+        app.navigationBars["连接诊断"].buttons["设置"].tap()
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
     }
 
     /// The list goes on behind the keyboard, where a swipe across its middle would end up.
     private func scrollUp() {
-        let list = app.scrollViews.firstMatch
+        let list = app.scrollViews["conversation_list"]
         let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
         start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
     }

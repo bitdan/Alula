@@ -185,7 +185,11 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     later(action);
     return;
   }
-  stream(fake, session, makeReply(random, text === '长回答' ? 40 : 2));
+  // A predictable streaming reply for UI regression tests.
+  const answer = text === '流式验证'
+    ? `STREAMBEGIN ${'update '.repeat(500)}STREAMEND`
+    : makeReply(random, text === '长回答' ? 40 : 2);
+  stream(fake, session, answer);
 }
 
 /** A plan of three steps, one after the other, with a subagent and a background task. */
