@@ -198,9 +198,13 @@ impl App {
         deleting
     }
 
-    /// 续上 `record`：是本窗口的目录时在这里，否则交给开着那个目录的窗口，没有时新开一个。
+    /// 续上 `record`：别的窗口正在看时到那里去；是本窗口的目录时在这里，否则交给开着那个目录的窗口，没有时新开一个。
     pub(in crate::app::agent) fn open_saved_session(&mut self, record: &Record) {
         if self.session_deleting(record) {
+            return;
+        }
+        if let Some(row) = self.shown_elsewhere(record) {
+            self.open_agent_task(&row);
             return;
         }
         let dir = PathBuf::from(&record.dir);

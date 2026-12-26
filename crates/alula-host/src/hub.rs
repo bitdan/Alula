@@ -1,6 +1,6 @@
 //! 开着的 Agent 会话，都归这里，整个进程一份。
 //!
-//! 一段会话同一时刻只在一处：有窗口在看时在那个窗口的座位上（见 [`shown`]），窗口关掉、换到别的
+//! 一段会话同一时刻只在一处：有窗口在看时在那个窗口的座位上（见 [`Seat`]），窗口关掉、换到别的
 //! 目录时连同输入到一半的草稿停放起来（[`AgentHub::park`]），Agent 接着干活；再有窗口打开那个
 //! 目录时取回去（[`AgentHub::take`]）。同一个目录只会开在一个窗口里，不会有两个窗口要同一段。
 //!
@@ -163,9 +163,9 @@ impl AgentHub {
         (self.parked.iter().rev()).filter(move |s| !s.side && winc_editor::same_folder(&s.dir, dir))
     }
 
-    /// 停放着的会话里有续上了 `backend` 的会话 `id` 的。
-    pub(crate) fn has_agent_session(&self, backend: Backend, id: &str) -> bool {
-        (self.parked.iter()).any(|s| s.backend == backend && s.session.as_deref() == Some(id))
+    /// 除了 `except`，开着的会话里有续上了 `backend` 的会话 `id` 的，或正要续上它的。
+    pub(crate) fn has_agent_session(&self, backend: Backend, id: &str, except: u64) -> bool {
+        (self.open()).any(|s| s.id != except && s.backend == backend && s.record_id() == Some(id))
     }
 
     /// 停放着的会话 `id` 来了事件：处理它们，返回要告诉用户的话；不在这里时为 `None`。

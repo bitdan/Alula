@@ -19,7 +19,7 @@ use alula_agent::chat::{Backend, Settings};
 use winc_config::Json;
 
 use super::Session;
-use crate::hub::AgentHub;
+use crate::hub::{AgentHub, Seat};
 use crate::tasks::TaskInfo;
 
 /// 现在写的格式。读到更新的版本时只读不写，免得旧版 Winc 把它覆盖成自己的格式。
@@ -790,8 +790,11 @@ impl Session {
 }
 
 impl AgentHub {
-    /// 目录 `dir` 最近的一段 `backend` 的会话，又没有正开着时。
-    pub fn latest_record(&self, dir: &Path, backend: Backend) -> Option<Record> {
+    /// 目录 `dir` 最近的一段会话，给座位是 `seat` 的窗口续上：Agent 是座位上选的那个，又没有停放着或
+    /// 正被别的窗口看着时。
+    pub fn latest_record(&self, dir: &Path, seat: &Seat) -> Option<Record> {
+        let here = self.seated(seat);
+        let backend = here.backend;
         let saved = Saved::load();
         let dir = dir_key(dir);
         saved
@@ -800,7 +803,7 @@ impl AgentHub {
                 r.worker.is_none()
                     && !r.archived
                     && r.backend == backend
-                    && !self.has_agent_session(backend, &r.session)
+                    && !self.has_agent_session(backend, &r.session, here.id)
                     && !self.deleting(backend, &r.session)
             })
             .cloned()

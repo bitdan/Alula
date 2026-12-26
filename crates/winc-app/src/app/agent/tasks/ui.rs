@@ -1,5 +1,6 @@
 //! 「会话」视图在一个窗口里的显示状态和操作。
 
+use crate::app::agent::chat::Record;
 use crate::app::agent::chat::remote::Op;
 use crate::app::agent::hub::NoticeKind;
 use std::path::Path;
@@ -381,7 +382,7 @@ impl App {
         }
     }
 
-    /// 点了列表里的会话 `row`：在本窗口里能显示就显示，否则交给开着那个目录的窗口。
+    /// 点了列表里的会话 `row`：在本窗口里能显示就显示，否则交给正在看它的、或开着那个目录的窗口。
     pub(crate) fn open_agent_task(&mut self, row: &TaskRow) {
         let here = match row.window {
             Some(window) => Some(window) == self.agent_window(),
@@ -396,8 +397,19 @@ impl App {
             dir: row.dir.clone(),
         };
         self.link.shared.agents.borrow_mut().push_action(action);
-        let request = crate::winc::Request::NewWindow(Some(row.dir.clone()));
+        let request = match row.window {
+            Some(window) => crate::winc::Request::Focus(window.into(), None),
+            None => crate::winc::Request::NewWindow(Some(row.dir.clone())),
+        };
         self.link.shared.request(request);
+    }
+
+    /// 别的窗口正在看的 `record`。
+    pub(in crate::app::agent) fn shown_elsewhere(&self, record: &Record) -> Option<TaskRow> {
+        let hub = self.link.shared.agents.borrow();
+        let mut rows = hub.overview().sessions.iter();
+        rows.find(|r| r.window.is_some() && r.window != self.agent_window() && r.matches(record))
+            .cloned()
     }
 
     /// 在本窗口显示会话 `id`：正在看的就打开聊天，停放着的就接回来。返回是否找到了它。

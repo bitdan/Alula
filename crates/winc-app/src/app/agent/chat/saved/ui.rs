@@ -23,6 +23,6 @@ impl App {
     /// 这个目录最近的一段会话，Agent 是现在选的那个、又没有正开着时。
     pub(in crate::app::agent) fn latest_agent_record(&self) -> Option<Record> {
         let hub = self.link.shared.agents.borrow();
-        hub.latest_record(&self.agent_cwd(), self.agent.chat.get().backend)
+        hub.latest_record(&self.agent_cwd(), self.agent.chat.seat())
     }
 }
