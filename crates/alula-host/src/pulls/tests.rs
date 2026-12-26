@@ -321,9 +321,17 @@ fn states_are_asked_with_the_repository_and_written_down() {
     );
     assert_eq!(info.title, "feat: fork from any answer");
     assert_eq!(pulls[1], Pull::new(link(5)), "没答复的还是只有编号");
-    let version = saved::version();
+    // 只看这个测试自己的文件：`saved::version()` 是全局的，并行的测试也会改。写一次会换成紧凑的
+    // 格式，末尾多出来的换行就没了。
+    let file = dir.path().join("agent-chat.json");
+    let kept = std::fs::read_to_string(&file).unwrap() + "\n";
+    std::fs::write(&file, &kept).unwrap();
     Report::default().save();
-    assert_eq!(saved::version(), version, "没有变化时不写");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        kept,
+        "没有变化时不写"
+    );
     use_file_for_test(None);
 }
 
