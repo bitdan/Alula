@@ -256,6 +256,8 @@ impl Overview {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum TaskAction {
+    /// 用户看过一个 Issue 以后，在新工作树里开始处理它，见 `issues`。
+    StartIssue(Box<crate::issues::Order>),
     /// 用户看过以后，把 PR 的检查或评审意见交给一段会话，见 `pulls::handoff`。
     HandOver {
         to: crate::pulls::handoff::Addressee,

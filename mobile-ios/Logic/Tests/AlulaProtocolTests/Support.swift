@@ -12,7 +12,7 @@ struct Example {
 /// The files in crates/alula-remote/protocol/examples, which the computer is tested against too.
 enum Examples {
     static func messages() throws -> [Example] {
-        try ["connect", "conversation", "actions", "cards", "finish"].flatMap { file in
+        try ["connect", "conversation", "actions", "cards", "finish", "issues"].flatMap { file in
             try JSONValue?(read(file)).list.map { value in
                 let example = JSONValue?(value).fields
                 return Example(name: example["name"].text, from: example["from"].text, message: try #require(example["message"]))

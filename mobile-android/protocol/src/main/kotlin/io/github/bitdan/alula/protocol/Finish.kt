@@ -34,6 +34,13 @@ public enum class StopReason(override val wire: String) : Wire {
     Trash("trash"),
     LeftRecord("left_record"),
     LeftBranch("left_branch"),
+    NoGitHub("no_github"),
+    IssuesOff("issues_off"),
+    BadIssue("bad_issue"),
+    OtherRepo("other_repo"),
+    IsPull("is_pull"),
+    BadBranch("bad_branch"),
+    Offline("offline"),
 
     /** For what this version does not know. */
     Other(""),

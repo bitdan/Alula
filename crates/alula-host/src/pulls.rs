@@ -16,7 +16,7 @@ use crate::tasks::TaskRow;
 
 pub mod check;
 pub mod found;
-mod gh;
+pub(crate) mod gh;
 pub mod handoff;
 pub mod open;
 pub mod status;
@@ -31,7 +31,7 @@ pub(crate) mod gh_tests;
 mod tests;
 
 /// PR 的网址的开头。
-const SITE: &str = "https://github.com/";
+pub(crate) const SITE: &str = "https://github.com/";
 
 /// 一个 PR 在哪里。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -78,7 +78,7 @@ impl PullLink {
 }
 
 /// GitHub 上能有的用户名和仓库名。
-fn valid_repo(owner: &str, repo: &str) -> bool {
+pub(crate) fn valid_repo(owner: &str, repo: &str) -> bool {
     let word = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
     !owner.is_empty()
         && !owner.starts_with('-')

@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.sync
 
+import io.github.bitdan.alula.protocol.IssueView
 import io.github.bitdan.alula.protocol.PermissionMode
 import io.github.bitdan.alula.protocol.Project
 import io.github.bitdan.alula.protocol.Question
@@ -63,6 +64,24 @@ class ChoicesTest {
             for ((what, expected) in case["choice"].fields()) assertEquals(what, expected.textOrNull(), actual[what])
         }
         assertNull(firstChoice(options.copy(agents = emptyList()), NewChatStart(), decodeAccess(null)))
+    }
+
+    @Test
+    fun knowsWhenOneIssueIsMeant() = casesOf("issue_names").forEach { (typed, isOne) -> assertEquals(typed.text(), isOne.flag(), namesIssue(typed.text())) }
+
+    @Test
+    fun startsFromAnIssue() {
+        val issue = IssueView("m", "li/app", 7, "", "", "li", true, "", 0, "", "agent/issue-7")
+        for (case in cases["issue_starts"].list().map { it.fields() }) {
+            var chat = NewChat(Project("F:/a", "a"), "claude", null, null, null, issue = issue, branch = case["branch"].text())
+            case["project"].textOrNull()?.let { chat = chat.withProject(Project(it, it)) }
+            val start = checkNotNull(chat.start(case["text"].text()))
+            val expected = case["start"].fields()
+            assertEquals(expected["text"].text(), start.text)
+            assertEquals(expected["worktree"].flag(), start.worktree)
+            assertEquals(expected["mark"].textOrNull(), start.issue?.mark)
+            assertEquals(expected["branch"].textOrNull(), start.issue?.branch)
+        }
     }
 
     @Test

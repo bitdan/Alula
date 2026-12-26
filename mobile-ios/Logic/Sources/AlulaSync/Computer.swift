@@ -478,7 +478,7 @@ public final class Computer {
                 if result == .refused(.imageMissing) && losses < maxImageLosses {
                     return start(chat, pictures, losses: losses + 1, onResult)
                 }
-                if result == .done && !pictures.isEmpty { deleteDraft(newChatKey) }
+                if result == .done && decodeStop(data) == nil && !pictures.isEmpty { deleteDraft(newChatKey) }
                 started(result, data, onResult)
             }
         }
@@ -603,6 +603,7 @@ public final class Computer {
 
     private func started(_ result: ActionResult, _ data: JSONValue?, _ onResult: @escaping @LogicActor (Answer<String>) -> Void) {
         if result != .done { return onResult(.failed(result)) }
+        if let stop = decodeStop(data) { return onResult(.failed(.stopped(stop))) }
         let id = tools.createId()
         let timer = tools.after(listedWithin) { [weak self] in self?.stopWaiting(id, nil) }
         awaited.append(Awaited(id: id, session: decodeStarted(data), timer: timer) { key in
@@ -741,6 +742,17 @@ public final class Computer {
         ask(.folderList(path: path), onResult, decodeFolders)
     }
 
+    /// Asks GitHub, which can take a while. Empty words to `search` for bring the latest.
+    public func getIssues(_ project: String, _ repo: String?, search: String, onResult: @escaping @LogicActor (Answer<IssueList>) -> Void) {
+        let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        ask(.issueList(project: project, repo: repo, search: words.isEmpty ? nil : words), onResult, decodeIssues, stopIn: decodeIssuesStop)
+    }
+
+    /// `issue` is a number, `#7` or a link.
+    public func getIssue(_ project: String, _ repo: String?, _ issue: String, onResult: @escaping @LogicActor (Answer<IssueView>) -> Void) {
+        ask(.issueGet(project: project, repo: repo, issue: issue.trimmingCharacters(in: .whitespacesAndNewlines)), onResult, decodeIssue)
+    }
+
     private func askAbout<Value>(
         _ key: String,
         _ operation: (String) -> RemoteOperation,
@@ -755,12 +767,13 @@ public final class Computer {
     private func ask<Value>(
         _ operation: RemoteOperation,
         _ onResult: @escaping @LogicActor (Answer<Value>) -> Void,
-        _ decode: @escaping @Sendable (JSONValue?) -> Value
+        _ decode: @escaping @Sendable (JSONValue?) -> Value,
+        stopIn: @escaping @Sendable (JSONValue?) -> Stop? = decodeStop
     ) {
         guard isOnline else { return onResult(.failed(.offline)) }
         link.request(operation) { reply in
             switch reply {
-            case .success(let data): onResult(answer(of: .done, data, decode))
+            case .success(let data): onResult(answer(of: .done, data, decode, stopIn: stopIn))
             case .failure(let error): onResult(.failed(.refused(error.code)))
             case .tooLong: onResult(.failed(.refused(.badRequest)))
             case .lost: onResult(.failed(.lost))
@@ -1225,9 +1238,11 @@ private func doneWhenGone(_ result: ActionResult) -> ActionResult {
     result == .refused(.notFound) ? .done : result
 }
 
-private func answer<Value: Sendable>(of result: ActionResult, _ data: JSONValue?, _ decode: (JSONValue?) -> Value) -> Answer<Value> {
+private func answer<Value: Sendable>(
+    of result: ActionResult, _ data: JSONValue?, _ decode: (JSONValue?) -> Value, stopIn: (JSONValue?) -> Stop? = decodeStop
+) -> Answer<Value> {
     if result != .done { return .failed(result) }
-    if let stop = decodeStop(data) { return .failed(.stopped(stop)) }
+    if let stop = stopIn(data) { return .failed(.stopped(stop)) }
     return .got(decode(data))
 }
 

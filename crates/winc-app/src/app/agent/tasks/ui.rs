@@ -45,6 +45,8 @@ impl App {
 pub(crate) enum TaskHit {
     /// 「新会话」。
     New,
+    /// 「从 Issue 新建」，见 `agent::issues`。
+    Issue,
     Cli,
     /// 列表里的一行。
     Line(Line),
@@ -142,6 +144,7 @@ impl App {
                 self.reset_session_page();
                 self.new_agent_task()
             }
+            Some(TaskHit::Issue) => self.open_issue_panel(),
             Some(TaskHit::Cli) => self.open_cli_sessions(),
             Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
             Some(TaskHit::Line(line)) => {
@@ -199,16 +202,19 @@ impl App {
             return Some(Hover::Agent(AgentHover::Pulls(at)));
         }
         let tip = hit.filter(|&at| match &self.agent.tasks.hits[at].1 {
-            TaskHit::Cli => true,
+            TaskHit::Issue | TaskHit::Cli => true,
             TaskHit::Line(line) => line.elsewhere().is_some(),
             _ => false,
         });
         Some(tip.map_or(Hover::None, |at| Hover::Agent(AgentHover::Elsewhere(at))))
     }
 
-    /// 命令行入口和跨窗口会话的提示。
+    /// Issue 和命令行入口、跨窗口会话的提示。
     pub(crate) fn agent_elsewhere_tip(&self, index: usize) -> Option<(cpui_render::Rect, String)> {
         let (rect, hit) = self.agent.tasks.hits.get(index)?;
+        if matches!(hit, TaskHit::Issue) {
+            return Some((*rect, t!("agent-issue-new").into()));
+        }
         if matches!(hit, TaskHit::Cli) {
             return Some((*rect, t!("agent-sessions-cli").into()));
         }

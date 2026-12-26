@@ -185,6 +185,7 @@ impl App {
                 definitions: None,
             },
             overlays: crate::app::input::Overlays {
+                issues: None,
                 pulls: None,
                 phone: None,
                 form_dialog: None,

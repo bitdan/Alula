@@ -63,6 +63,10 @@ public enum RemoteOperation: Equatable, Sendable {
     case modelSet(session: String, model: String? = nil, effort: String? = nil)
     case startOptions
     case folderList(path: String? = nil)
+    /// Without a `repo` that of the user, and without words to `search` for the latest.
+    case issueList(project: String, repo: String? = nil, search: String? = nil)
+    /// `issue` is a number, `#7` or a link.
+    case issueGet(project: String, repo: String?, issue: String)
     case changesList(session: String)
     /// `path` as it was listed.
     case changesDiff(session: String, path: String)
@@ -89,7 +93,7 @@ public enum RemoteOperation: Equatable, Sendable {
     /// What would be lost with the worktree. Changes nothing.
     case treeCheck(session: String)
     case treeRemove(session: String, mark: String, deletesBranch: Bool)
-    /// What is nil is as usual on the computer.
+    /// What is nil is as usual on the computer. `issue` only together with `worktree`.
     case sessionStart(
         project: String,
         agent: String,
@@ -98,7 +102,8 @@ public enum RemoteOperation: Equatable, Sendable {
         effort: String? = nil,
         mode: String? = nil,
         worktree: Bool = false,
-        images: [String] = []
+        images: [String] = [],
+        issue: StartIssue? = nil
     )
     case sessionCarry(session: String, agent: String)
     /// `entry` is the last answer of a turn. Without it and `gen` it is the whole session.
@@ -180,6 +185,10 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("start.options", [:])
     case .folderList(let path):
         ("folder.list", ["path": text(path)])
+    case .issueList(let project, let repo, let search):
+        ("issue.list", ["project": text(project), "repo": text(repo), "search": text(search)])
+    case .issueGet(let project, let repo, let issue):
+        ("issue.get", ["project": text(project), "repo": text(repo), "issue": text(issue)])
     case .changesList(let session):
         ("changes.list", ["session": text(session)])
     case .changesDiff(let session, let path):
@@ -217,7 +226,7 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("tree.check", ["session": text(session)])
     case .treeRemove(let session, let mark, let deletesBranch):
         ("tree.remove", ["session": text(session), "mark": text(mark), "delete_branch": .bool(deletesBranch)])
-    case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images):
+    case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images, let issue):
         ("session.start", [
             "project": text(project),
             "agent": text(agent),
@@ -227,6 +236,7 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
             "mode": text(mode),
             "worktree": trueOrLeftOut(worktree),
             "images": idsOrLeftOut(images),
+            "issue": issue.map { record(["mark": text($0.mark), "branch": text($0.branch)]) },
         ])
     case .sessionCarry(let session, let agent):
         ("session.carry", ["session": text(session), "agent": text(agent)])
@@ -283,9 +293,10 @@ private func number(_ value: (some BinaryInteger)?) -> JSONValue? {
 extension RemoteOperation {
     /// A `sessionStart` with these images. Everything else stays as it is.
     public func with(images: [String]) -> RemoteOperation {
-        guard case .sessionStart(let project, let agent, let text, let model, let effort, let mode, let worktree, _) = self else { return self }
+        guard case .sessionStart(let project, let agent, let text, let model, let effort, let mode, let worktree, _, let issue) = self else { return self }
         return .sessionStart(
-            project: project, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: worktree, images: images
+            project: project, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: worktree, images: images,
+            issue: issue
         )
     }
 }

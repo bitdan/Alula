@@ -6,6 +6,7 @@
 mod browse;
 mod files;
 mod finish;
+mod issues;
 mod manage;
 mod progress;
 mod start;
@@ -422,6 +423,9 @@ impl<S: Shell> Host<'_, S> {
         let Some((key, call)) = self.phone_finish(key, call) else {
             return;
         };
+        let Some((key, call)) = self.phone_issues(key, call) else {
+            return;
+        };
         self.open_record(&call);
         if let Call::Load { session } = &call {
             // 找到了就在里面答复；没找到时编号还在，另外答复。
@@ -474,6 +478,8 @@ impl<S: Shell> Host<'_, S> {
             Call::SetModel { model, effort, .. } => (Op::Model { model, effort }, None),
             Call::Load { .. }
             | Call::Folders { .. }
+            | Call::Issues { .. }
+            | Call::Issue { .. }
             | Call::Changes { .. }
             | Call::Diff { .. }
             | Call::File { .. }

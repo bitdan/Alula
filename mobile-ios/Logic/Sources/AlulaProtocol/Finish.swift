@@ -30,6 +30,13 @@ public enum StopReason: String, Sendable, CaseIterable {
     case trash
     case leftRecord = "left_record"
     case leftBranch = "left_branch"
+    case noGitHub = "no_github"
+    case issuesOff = "issues_off"
+    case badIssue = "bad_issue"
+    case otherRepo = "other_repo"
+    case isPull = "is_pull"
+    case badBranch = "bad_branch"
+    case offline
     /// For what this version does not know.
     case other
 

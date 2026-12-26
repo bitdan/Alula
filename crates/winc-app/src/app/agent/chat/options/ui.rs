@@ -280,6 +280,11 @@ impl App {
                 !worktree,
             ),
             MenuItem::new(t!("agent-task-place-worktree").to_owned(), detail, worktree),
+            MenuItem::new(
+                t!("agent-issue-new-menu").to_owned(),
+                t!("agent-issue-new-detail").to_owned(),
+                false,
+            ),
         ]
     }
 
@@ -337,6 +342,8 @@ impl App {
                 self.pick_add_item(index);
             }
             MenuKind::Context => {}
+            // 见 `agent_place_items`。
+            MenuKind::Place if index == 2 => self.open_issue_panel(),
             MenuKind::Place => {
                 self.agent.view.new_worktree = index == 1;
                 self.set_focus(crate::app::Focus::Agent(AgentFocus::Input));
@@ -348,6 +355,12 @@ impl App {
                 }
             }
         }
+    }
+
+    /// 测试用：选「当前目录 / 新工作树」菜单的第 `index` 项。
+    #[cfg(test)]
+    pub(in crate::app::agent) fn pick_place_for_test(&mut self, index: usize) {
+        self.apply_agent_menu(MenuKind::Place, index);
     }
 
     /// 点在聊天面板里但不在菜单上：关掉菜单。返回是否关了。

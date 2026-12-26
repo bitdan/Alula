@@ -47,5 +47,23 @@
     ["opus", "high"],
     ["haiku", null],
     ["没有", null]
+  ],
+  "issue_names": [
+    ["2933", true],
+    [" #7 ", true],
+    ["DEEIX-AI/Winc#2933", true],
+    ["https://github.com/DEEIX-AI/Winc/issues/2933#issuecomment-1", true],
+    ["https://github.com/DEEIX-AI/Winc/pull/7", true],
+    ["", false],
+    ["0", false],
+    ["12 行高", false],
+    ["login loop", false],
+    ["C#7 语法", false]
+  ],
+  "issue_starts": [
+    {"text": "修好它", "branch": " fix/loop ", "start": {"text": "修好它", "worktree": true, "mark": "m", "branch": "fix/loop"}},
+    {"text": "修好它", "branch": " ", "start": {"text": "修好它", "worktree": true, "mark": "m", "branch": "agent/issue-7"}},
+    {"text": "修好它", "branch": "fix/loop", "project": "F:/b", "start": {"text": "修好它", "worktree": false, "mark": null, "branch": null}},
+    {"text": "修好它", "branch": "fix/loop", "project": "F:/a", "start": {"text": "修好它", "worktree": true, "mark": "m", "branch": "fix/loop"}}
   ]
 }

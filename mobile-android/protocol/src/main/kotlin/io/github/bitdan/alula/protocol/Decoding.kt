@@ -109,6 +109,7 @@ public fun decodeStartOptions(data: JsonElement?): StartOptions {
         agent = options["agent"].text(),
         canUseWorktree = options["worktree"].flag(),
         canUseImages = options["images"].flag(),
+        canUseIssues = options["issues"].flag(),
     )
 }
 

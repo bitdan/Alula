@@ -351,7 +351,7 @@ struct DecodingTests {
             id: "antigravity", isMissing: true, options: ModelOptions(models: [], model: nil, effort: nil), modes: [], mode: "",
             help: "WORK-PC 上找不到 Antigravity，请在那台电脑上安装。"
         )
-        return StartOptions(projects: [project], agents: [claude, antigravity], agent: "claude", canUseWorktree: true, canUseImages: true)
+        return StartOptions(projects: [project], agents: [claude, antigravity], agent: "claude", canUseWorktree: true, canUseImages: true, canUseIssues: true)
     }
 
     private static func modelOptions() -> ModelOptions {
@@ -403,7 +403,7 @@ struct DecodingTests {
         checks["输出读不了"] = answer(TaskOutput(task: "1", mark: "77e0", output: "", isUnreadable: true)) { decodeTaskOutput($0) }
         checks["开过的 PR，新的在前"] = answer(pulls(), decodePulls)
         checks["回到列表里了"] = answer("s11", decodeStarted)
-        return checks.merging(FinishExamples.answers()) { one, _ in one }
+        return checks.merging(FinishExamples.answers()) { one, _ in one }.merging(IssueExamples.answers()) { one, _ in one }
     }
 
     @Test func understandsEveryExample() throws {

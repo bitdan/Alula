@@ -63,6 +63,30 @@ struct ChoicesTests {
         #expect(firstChoice(options, NewChatStart(), access: .operate) == nil)
     }
 
+    @Test func knowsWhenOneIssueIsMeant() {
+        for one in cases(of: "issue_names") { #expect(namesIssue(one[0].text) == one[1].flag, "\(one[0].text)") }
+    }
+
+    @Test func startsFromAnIssue() throws {
+        let issue = decodeIssue(try parseJson(Array(#"{"mark":"m","repo":"li/app","number":7,"branch":"agent/issue-7"}"#.utf8)))
+        for item in cases["issue_starts"].list {
+            let one = JSONValue?(item).fields
+            var chat = NewChat(project: Project(path: "F:/a", name: "a"), agent: "claude")
+            chat.issue = issue
+            chat.branch = one["branch"].text
+            if let path = one["project"].textOrNil { chat = chat.withProject(Project(path: path, name: path)) }
+            guard case .sessionStart(_, _, let text, _, _, _, let worktree, _, let start) = chat.start(one["text"].text) else {
+                Issue.record("No start")
+                continue
+            }
+            let expected = one["start"].fields
+            #expect(text == expected["text"].text)
+            #expect(worktree == expected["worktree"].flag)
+            #expect(start?.mark == expected["mark"].textOrNil)
+            #expect(start?.branch == expected["branch"].textOrNil)
+        }
+    }
+
     @Test func keepsTheEffortIfItCan() {
         let options = decodeStartOptions(cases["start_options"])
         let choice = NewChat(project: nil, agent: "claude", model: "opus", effort: "high", mode: nil)

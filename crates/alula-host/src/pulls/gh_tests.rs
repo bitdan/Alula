@@ -16,13 +16,13 @@ use crate::testing::{git, repo};
 
 /// 假的 `gh`：按命令里的几个字挑答复，记下每条命令。
 #[derive(Default)]
-struct Fake {
-    answers: Vec<(&'static str, Result<String, GhError>)>,
+pub(crate) struct Fake {
+    pub(crate) answers: Vec<(&'static str, Result<String, GhError>)>,
     asked: RefCell<Vec<(String, String)>>,
 }
 
 impl Fake {
-    fn new(answers: &[(&'static str, &str)]) -> Self {
+    pub(crate) fn new(answers: &[(&'static str, &str)]) -> Self {
         let answers = answers.iter().map(|(key, text)| (*key, Ok((*text).into())));
         Self {
             answers: answers.collect(),
@@ -30,7 +30,7 @@ impl Fake {
         }
     }
 
-    fn asked(&self) -> Vec<String> {
+    pub(crate) fn asked(&self) -> Vec<String> {
         self.asked.borrow().iter().map(|(a, _)| a.clone()).collect()
     }
 

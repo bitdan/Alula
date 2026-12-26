@@ -2,11 +2,13 @@ package io.github.bitdan.alula.sync
 
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.AgentOptions
+import io.github.bitdan.alula.protocol.IssueView
 import io.github.bitdan.alula.protocol.PermissionMode
 import io.github.bitdan.alula.protocol.Project
 import io.github.bitdan.alula.protocol.Question
 import io.github.bitdan.alula.protocol.QuestionAnswer
 import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.StartIssue
 import io.github.bitdan.alula.protocol.StartOptions
 
 // What the user may choose, and what a choice means for the others.
@@ -30,6 +32,10 @@ public data class NewChat(
     val effort: String?,
     val mode: String?,
     val isWorktree: Boolean = false,
+    /** What it is about. Always done in a new worktree. */
+    val issue: IssueView? = null,
+    /** The branch for the [issue]. Blank is what the computer proposed. */
+    val branch: String = "",
 ) {
     /** Another agent has other models and modes. */
     public fun with(agent: AgentOptions, access: Access): NewChat {
@@ -45,9 +51,14 @@ public data class NewChat(
         return copy(model = id, effort = effort?.takeIf { known -> efforts.any { it.id == known } })
     }
 
+    /** An issue belongs to its project. */
+    public fun withProject(next: Project): NewChat = copy(project = next, issue = issue?.takeIf { next.path == project?.path })
+
     /** Null without a project. */
     public fun start(text: String): RemoteOperation.SessionStart? =
-        project?.let { RemoteOperation.SessionStart(it.path, agent, text, model, effort, mode, isWorktree) }
+        project?.let { RemoteOperation.SessionStart(it.path, agent, text, model, effort, mode, isWorktree || issue != null, issue = startIssue) }
+
+    private val startIssue get() = issue?.let { StartIssue(it.mark, branch.trim().ifEmpty { it.branch }) }
 }
 
 /** Null when no agent is installed. */
@@ -56,6 +67,14 @@ public fun firstChoice(options: StartOptions, start: NewChatStart, access: Acces
     val installed = options.agents.filterNot { it.isMissing }
     val agent = installed.find { it.id == start.agent } ?: installed.find { it.id == options.agent } ?: installed.firstOrNull() ?: return null
     return NewChat(project, agent.id, null, null, null).with(agent, access)
+}
+
+private val ISSUE_NAME = Regex("""([^\s/#]+/[^\s/#]+)?#?[1-9][0-9]*""")
+
+/** Whether somebody means one issue, and does not look for words. The computer decides which one. */
+public fun namesIssue(typed: String): Boolean {
+    val name = typed.trim()
+    return name.startsWith("https://github.com/") || ISSUE_NAME.matches(name)
 }
 
 public fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isNotEmpty() } ?: path

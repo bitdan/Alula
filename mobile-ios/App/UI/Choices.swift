@@ -126,11 +126,12 @@ struct EffortChoices: View {
 
 struct SearchRow: View {
     @Binding var query: String
+    var label = "search"
 
     var body: some View {
         HStack {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.appMuted)
-            TextField("search", text: $query).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField(text(label), text: $query).autocorrectionDisabled().textInputAutocapitalization(.never)
         }
     }
 }

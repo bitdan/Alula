@@ -4,6 +4,7 @@
 
 mod files;
 mod finish;
+mod issues;
 mod manage;
 mod progress;
 mod pulls;

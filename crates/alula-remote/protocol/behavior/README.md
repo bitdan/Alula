@@ -13,7 +13,7 @@
 | `images.json` | 引用和图片：分块传、断线续传、什么时候删 | 同上 |
 | `notices.json` | 什么时候提醒、什么时候撤回 | 同上 |
 | `setups.json` | 上面几个文件共用的开头 | 同上 |
-| `choices.json` | 提问的答法、引用的写法、能选哪些模式、新建时先选什么 | `ChoicesTest(s)` |
+| `choices.json` | 提问的答法、引用的写法、能选哪些模式、新建时先选什么、哪些字是在说一个 Issue | `ChoicesTest(s)` |
 | `lists.json` | 分组、一段会话能做什么、搜索、行的顺序、一轮的回答、时间和数字的写法 | `ListsTest(s)` |
 | `files.json` | 回答里哪些文字是文件、在第几行，内容和差异怎么分成一行一行 | `FilesTest(s)` |
 | `progress.json` | 哪些链接是 PR 的网页，计划、子代理和后台任务各数出多少，用时怎么算 | `ProgressTest(s)` |
@@ -50,7 +50,7 @@
 `background`（`kept`：系统允许留在后台）、`network`（`on`）、`retry`、`open`、`close`、`earlier`（往前翻）、`fetch`
 （取全文）、`draft`、`send`（`when`，`times` 是把文字重复几遍）、`retry_message`、`discard_message`、`stop_turn`、
 `next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
-`model_options`、`start_options`、`folders`（`path`）、`start`、`carry`、`fork`（`entry`）、`fork_all`、
+`model_options`、`start_options`、`folders`（`path`）、`issues`（`project`、`repo`、`search`）、`issue`（`project`、`repo`、`issue`）、`start`（可以带 `issue`）、`carry`、`fork`（`entry`）、`fork_all`、
 `pin`（`pinned`）、`unread`（`unread`）、`rename`（`name`）、`archive`（`warned`）、`delete`（`forever`、`warned`）、`archive_list`、`restore`（`record`）、
 `delete_archived`（`record`、`forever`）、`changes`、`diff`（`path`）、`file`（`path`）、`task_output`（`task`，
 `known` 是哪个结果里的，当作手里的）、`stop_task`（`task`）、`pulls`、`prepare_pull`、`write_pull`（`mark`）、
@@ -72,7 +72,7 @@
 | `limits` `archive` `sees_files` `sees_progress` `can_finish` `upload` `answered` | 能带多少图片；能不能看已归档的；能不能看改动和文件；能不能看进度和 PR；能不能收尾；正在传的消息和进度；已经答过、还没消失的卡片 |
 | `views` `entries` `more` | 各段对话：手里的是 `cached`、`opening`、`current` 还是 `missing`；各条的文字；前面还有没有 |
 | `progress` | 各段会话的进度：计划和子代理是各项的 `state`，后台任务是各项的 `id`。还没收到的是空的 |
-| `results` | 有答复的操作的结果，按 `result` 里起的名字。配对的叫 `pair`；问选项的是各项的 `id` 或 `path`；已归档的是各段的 `record`；改动是各个文件的 `path`；差异和文件是内容，没有时是 `why`；后台任务的输出是文字；PR 是各个的 `url`；能不能开 PR 和移除工作树是 `branch`，写好的是标题，开好的 PR 是 `url`，检查结果是各项的「名字: 状态」，要交给 Agent 的是全文，这几样没做成时是 `why`；新建的是新会话的 `key` |
+| `results` | 有答复的操作的结果，按 `result` 里起的名字。配对的叫 `pair`；问选项的是各项的 `id` 或 `path`；已归档的是各段的 `record`；改动是各个文件的 `path`；差异和文件是内容，没有时是 `why`；后台任务的输出是文字；PR 是各个的 `url`；能不能开 PR 和移除工作树是 `branch`，写好的是标题，开好的 PR 是 `url`，检查结果是各项的「名字: 状态」，要交给 Agent 的是全文，这几样没做成时是 `why`；列出的 Issue 是各项的「仓库#编号」，没列出来时只有「仓库: `why`」；一个 Issue 是它的标题；新建的是新会话的 `key`，没开始时是 `why` |
 | `pings` | 上次看过以后收到的 `ping` 的参数 |
 | `attempts` `connections` | 一共打开过几次网络连接；现在握过手的有几个 |
 | `notices` `told` | 现在显示着的提醒；上次看过以后一共响了几次 |

@@ -20,6 +20,8 @@ import io.github.bitdan.alula.protocol.Entry
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.FileContent
 import io.github.bitdan.alula.protocol.Folders
+import io.github.bitdan.alula.protocol.IssueList
+import io.github.bitdan.alula.protocol.IssueView
 import io.github.bitdan.alula.protocol.HandOver
 import io.github.bitdan.alula.protocol.HandOverKind
 import io.github.bitdan.alula.protocol.Hello
@@ -55,6 +57,9 @@ import io.github.bitdan.alula.protocol.decodePullReady
 import io.github.bitdan.alula.protocol.decodePullWords
 import io.github.bitdan.alula.protocol.decodePulls
 import io.github.bitdan.alula.protocol.decodeReverted
+import io.github.bitdan.alula.protocol.decodeIssue
+import io.github.bitdan.alula.protocol.decodeIssues
+import io.github.bitdan.alula.protocol.decodeIssuesStop
 import io.github.bitdan.alula.protocol.decodeStartOptions
 import io.github.bitdan.alula.protocol.decodeStarted
 import io.github.bitdan.alula.protocol.decodeStop
@@ -469,7 +474,7 @@ public class Computer(
             perform(null, { chat }) { result, data ->
                 val isMissing = result == ActionResult.Refused(ErrorCode.ImageMissing)
                 if (isMissing && losses < MAX_IMAGE_LOSSES) return@perform startWith(pictures, chat, losses + 1, onResult)
-                if (result == ActionResult.Done && pictures.isNotEmpty()) deleteDraft(NEW_CHAT)
+                if (result == ActionResult.Done && decodeStop(data) == null && pictures.isNotEmpty()) deleteDraft(NEW_CHAT)
                 started(result, data, onResult)
             }
         }
@@ -571,6 +576,7 @@ public class Computer(
 
     private fun started(result: ActionResult, data: JsonElement?, onResult: (Answer<String>) -> Unit) {
         if (result != ActionResult.Done) return onResult(Answer.Failed(result))
+        decodeStop(data)?.let { return onResult(Answer.Failed(ActionResult.Stopped(it))) }
         var waiting: Awaited? = null
         val timer = tools.after(LISTED_WITHIN) { waiting?.let { stopWaiting(it, null) } }
         waiting = Awaited(decodeStarted(data), timer) { key -> onResult(if (key == null) Answer.Failed(ActionResult.Lost) else Answer.Got(key)) }
@@ -634,7 +640,7 @@ public class Computer(
     /** Also drops what was not sent. The sessions in it leave the list. */
     public fun removeTree(key: String, mark: String, deletesBranch: Boolean, onResult: (ActionResult) -> Unit): Unit =
         perform(key, { RemoteOperation.TreeRemove(it, mark, deletesBranch) }) { result, data ->
-            val end = doneWhenGone((answerOf(result, data) {} as? Answer.Failed)?.result ?: result)
+            val end = doneWhenGone((answerOf(result, data, {}) as? Answer.Failed)?.result ?: result)
             if (end == ActionResult.Done || end is ActionResult.Stopped && end.stop.why.isRemoved) {
                 dropUnsent(key)
                 leave(key)
@@ -668,18 +674,31 @@ public class Computer(
     /** Without a path, the top: the home folder and the drives. */
     public fun getFolders(path: String?, onResult: (Answer<Folders>) -> Unit): Unit = ask(RemoteOperation.FolderList(path), onResult, ::decodeFolders)
 
+    /** Asks GitHub, which can take a while. Empty words to [search] for bring the latest. */
+    public fun getIssues(project: String, repo: String?, search: String, onResult: (Answer<IssueList>) -> Unit): Unit =
+        ask(RemoteOperation.IssueList(project, repo, search.trim().ifEmpty { null }), onResult, ::decodeIssues, ::decodeIssuesStop)
+
+    /** [issue] is a number, `#7` or a link. */
+    public fun getIssue(project: String, repo: String?, issue: String, onResult: (Answer<IssueView>) -> Unit): Unit =
+        ask(RemoteOperation.IssueGet(project, repo, issue.trim()), onResult, ::decodeIssue)
+
     private fun <T> askAbout(key: String, operation: (String) -> RemoteOperation, onResult: (Answer<T>) -> Unit, decode: (JsonElement?) -> T) {
         if (!isOnline) return onResult(Answer.Failed(ActionResult.Offline))
         val session = session(key) ?: return onResult(Answer.Failed(ActionResult.Refused(ErrorCode.NotFound)))
         ask(operation(session.id), onResult, decode)
     }
 
-    private fun <T> ask(operation: RemoteOperation, onResult: (Answer<T>) -> Unit, decode: (JsonElement?) -> T) {
+    private fun <T> ask(
+        operation: RemoteOperation,
+        onResult: (Answer<T>) -> Unit,
+        decode: (JsonElement?) -> T,
+        stopIn: (JsonElement?) -> Stop? = ::decodeStop,
+    ) {
         if (!isOnline) return onResult(Answer.Failed(ActionResult.Offline))
         link.request(operation) { reply ->
             onResult(
                 when (reply) {
-                    is Reply.Success -> answerOf(ActionResult.Done, reply.data, decode)
+                    is Reply.Success -> answerOf(ActionResult.Done, reply.data, decode, stopIn)
                     is Reply.Failure -> Answer.Failed(ActionResult.Refused(reply.error.code))
                     Reply.TooLong -> Answer.Failed(ActionResult.Refused(ErrorCode.BadRequest))
                     Reply.Lost -> Answer.Failed(ActionResult.Lost)
@@ -1048,9 +1067,14 @@ public class Computer(
     }
 }
 
-private fun <T> answerOf(result: ActionResult, data: JsonElement?, decode: (JsonElement?) -> T): Answer<T> {
+private fun <T> answerOf(
+    result: ActionResult,
+    data: JsonElement?,
+    decode: (JsonElement?) -> T,
+    stopIn: (JsonElement?) -> Stop? = ::decodeStop,
+): Answer<T> {
     if (result != ActionResult.Done) return Answer.Failed(result)
-    return decodeStop(data)?.let { Answer.Failed(ActionResult.Stopped(it)) } ?: Answer.Got(decode(data))
+    return stopIn(data)?.let { Answer.Failed(ActionResult.Stopped(it)) } ?: Answer.Got(decode(data))
 }
 
 private val CardAnswer.isPlainRefusal: Boolean

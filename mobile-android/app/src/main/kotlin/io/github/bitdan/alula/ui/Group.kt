@@ -144,8 +144,7 @@ fun <T> GroupRows(items: List<T>, row: @Composable (T) -> Unit) = items.forEachI
 fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, modifier.padding(horizontal = 14.dp), color = palette.muted, fontSize = 14.sp, lineHeight = 20.sp)
 
 @Composable
-fun SearchBox(query: TextFieldState, modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.search)
+fun SearchBox(query: TextFieldState, modifier: Modifier = Modifier, label: String = stringResource(R.string.search)) {
     Row(
         modifier.fillMaxWidth().clip(CircleShape).background(palette.surface).heightIn(min = 48.dp).padding(start = 14.dp),
         Arrangement.spacedBy(8.dp),

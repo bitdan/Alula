@@ -318,7 +318,7 @@ impl Job {
 }
 
 /// 远程地址 `urls` 里在 GitHub 上的仓库：`<owner>/<repo>`，不重复。
-fn github_repos(urls: &[String]) -> Vec<String> {
+pub(crate) fn github_repos(urls: &[String]) -> Vec<String> {
     let mut repos: Vec<String> = Vec::new();
     for url in urls {
         let Some(repo) = github_repo(url) else {
@@ -332,7 +332,7 @@ fn github_repos(urls: &[String]) -> Vec<String> {
 }
 
 /// 远程地址 `url` 是 GitHub 上的哪个仓库：`<owner>/<repo>`；不在 GitHub 上时为 `None`。
-pub(super) fn github_repo(url: &str) -> Option<String> {
+pub(crate) fn github_repo(url: &str) -> Option<String> {
     let web = WebRepo::of(url, |_| None)?;
     let repo = web.base.strip_prefix(SITE)?;
     let (owner, name) = repo.split_once('/')?;

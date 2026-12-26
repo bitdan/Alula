@@ -11,7 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -31,7 +34,9 @@ import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.ErrorCode
+import io.github.bitdan.alula.protocol.IssueView
 import io.github.bitdan.alula.protocol.StartOptions
+import io.github.bitdan.alula.protocol.StopReason
 import io.github.bitdan.alula.sync.ActionResult
 import io.github.bitdan.alula.sync.Answer
 import io.github.bitdan.alula.sync.Computer
@@ -46,6 +51,8 @@ private enum class ChatPage(@param:StringRes val title: Int) {
     Main(R.string.new_chat),
     Project(R.string.project),
     Folder(R.string.choose_folder),
+    Issue(R.string.choose_issue),
+    IssueText(R.string.issue_text),
     Place(R.string.work_in),
     Agent(R.string.agent),
     Model(R.string.model),
@@ -68,6 +75,9 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
     var isStarting by remember { mutableStateOf(false) }
     var isAdding by remember { mutableStateOf(false) }
     val text = rememberTextFieldState()
+    val branch = rememberTextFieldState()
+    var problem by remember { mutableStateOf<String?>(null) }
+    val resources = LocalResources.current
     val images by computer.state.watch { it.drafts[NEW_CHAT]?.images.orEmpty() }
     val limits by computer.state.watch { it.imageLimits }
     val forImages = stringResource(R.string.look_at_images)
@@ -90,16 +100,40 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
     val choice = chat
     val back = { page = if (page == ChatPage.Folder) ChatPage.Project else ChatPage.Main }
     val choose = { next: NewChat ->
+        // Words that nobody touched go with the issue they are about.
+        if (next.issue == null && text.text.toString() == choice?.issue?.ask) text.clearText()
         chat = next
+        problem = null
         page = ChatPage.Main
+    }
+    val chooseIssue = { issue: IssueView ->
+        if (text.text.isBlank() || text.text.toString() == choice?.issue?.ask) text.setTextAndPlaceCursorAtEnd(issue.ask)
+        branch.setTextAndPlaceCursorAtEnd(issue.branch)
+        choice?.let { choose(it.copy(issue = issue)) }
+        Unit
     }
     val send = {
         isStarting = true
+        problem = null
         scope.launch {
             try {
-                val operation = choice?.start(text.text.trim().toString().ifEmpty { forImages }) ?: return@launch
+                val operation = choice?.copy(branch = branch.text.toString())?.start(text.text.trim().toString().ifEmpty { forImages }) ?: return@launch
                 when (val answer = logic.ask<Answer<String>> { computer.startSession(operation, it) }) {
-                    is Answer.Failed -> whyNotStarted(answer.result, choice.isWorktree)?.let(notice)
+                    is Answer.Failed -> {
+                        val stop = (answer.result as? ActionResult.Stopped)?.stop
+                        val seen = choice.issue
+                        if (stop?.why == StopReason.Changed && seen != null) {
+                            problem = resources.getString(R.string.issue_changed)
+                            when (val again = logic.ask<Answer<IssueView>> { computer.getIssue(choice.project?.path.orEmpty(), seen.repo, seen.number.toString(), it) }) {
+                                is Answer.Got -> chat = choice.copy(issue = again.value)
+                                is Answer.Failed -> problem = describe(again.result, resources, R.string.project_gone)
+                            }
+                        } else if (stop != null) {
+                            problem = describe(answer.result, resources)
+                        } else {
+                            whyNotStarted(answer.result, choice.isWorktree || seen != null)?.let(notice)
+                        }
+                    }
                     is Answer.Got -> {
                         onClose()
                         onOpen(answer.value)
@@ -112,9 +146,13 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
         Unit
     }
 
+    val project = choice?.project
+    val issue = choice?.issue
     Sheet(stringResource(page.title), onClose, onBack = if (page == ChatPage.Main) null else back) {
         when {
-            page == ChatPage.Folder && choice != null -> FolderPicker(computer) { choose(choice.copy(project = it)) }
+            page == ChatPage.Folder && choice != null -> FolderPicker(computer) { choose(choice.withProject(it)) }
+            page == ChatPage.Issue && project != null -> IssuePicker(computer, project, chooseIssue)
+            page == ChatPage.IssueText && issue != null -> IssueText(issue)
             page == ChatPage.Main || known == null || choice == null -> SheetPage {
                 Message(text) {
                     if (images.isNotEmpty()) {
@@ -137,7 +175,11 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
                     known.projects.isEmpty() && choice?.project == null -> Hint(stringResource(R.string.no_projects))
                 }
                 // Leaving this page would drop the pictures that are not ready yet.
-                if (known != null && choice != null) Summary(known, choice) { if (!isAdding) page = it }
+                val open = { next: ChatPage -> if (!isAdding && !isStarting) page = next }
+                if (issue != null) IssueCard(issue, enabled = !isStarting, onRead = { open(ChatPage.IssueText) }) { choose(choice.copy(issue = null)) }
+                if (known != null && choice != null) Summary(known, choice, open)
+                if (issue != null) BranchField(branch, enabled = !isStarting)
+                problem?.let { Failure(it) }
                 val hasContent = text.text.isNotBlank() || images.isNotEmpty()
                 val canStart = hasContent && !isAdding && choice?.project != null && isOnline && !isStarting
                 MainButton(stringResource(if (isStarting) R.string.starting else R.string.start), Modifier.fillMaxWidth(), canStart, send)
@@ -169,7 +211,8 @@ private fun Summary(options: StartOptions, chat: NewChat, onOpen: (ChatPage) -> 
     val mode = agent.modes.find { it.id == chat.mode }
     val rows = listOfNotNull(
         ChatPage.Project to (chat.project?.name ?: stringResource(R.string.choose_folder)),
-        if (options.canUseWorktree) ChatPage.Place to stringResource(if (chat.isWorktree) R.string.new_worktree else R.string.project_folder) else null,
+        if (options.canUseIssues && chat.project != null) ChatPage.Issue to (chat.issue?.let { "#${it.number}" } ?: stringResource(R.string.issue_none_chosen)) else null,
+        if (options.canUseWorktree) ChatPage.Place to stringResource(if (chat.isWorktree || chat.issue != null) R.string.new_worktree else R.string.project_folder) else null,
         ChatPage.Agent to agentName(agent.id),
         if (agent.options.models.isEmpty()) null else ChatPage.Model to (model?.name ?: usual),
         if (model?.efforts.isNullOrEmpty()) null else ChatPage.Effort to (model.efforts.find { it.id == chat.effort }?.name ?: usual),
@@ -178,7 +221,10 @@ private fun Summary(options: StartOptions, chat: NewChat, onOpen: (ChatPage) -> 
     Group {
         GroupRows(rows) { (page, value) ->
             val isFullAuto = page == ChatPage.Mode && mode?.fullAuto == true
-            GroupRow(stringResource(page.title), value, icon = R.drawable.ic_full_auto.takeIf { isFullAuto }, isWarning = isFullAuto) { onOpen(page) }
+            val label = if (page == ChatPage.Issue) "Issue" else stringResource(page.title)
+            // An issue is always worked on in a worktree of its own.
+            if (page == ChatPage.Place && chat.issue != null) return@GroupRows InfoRow(label, value)
+            GroupRow(label, value, icon = R.drawable.ic_full_auto.takeIf { isFullAuto }, isWarning = isFullAuto) { onOpen(page) }
         }
     }
 }
@@ -196,7 +242,7 @@ private fun ColumnScope.Choices(page: ChatPage, options: StartOptions, chat: New
             if (projects.size >= SEARCHED_FROM) SearchBox(query)
             Group {
                 GroupRows(projects.filter { matches(query.text.toString(), it.name, it.path) }) {
-                    GroupRow(it.name, note = it.path, isChosen = it.path == project?.path) { onChoose(chat.copy(project = it)) }
+                    GroupRow(it.name, note = it.path, isChosen = it.path == project?.path) { onChoose(chat.withProject(it)) }
                 }
             }
         }
@@ -214,7 +260,7 @@ private fun ColumnScope.Choices(page: ChatPage, options: StartOptions, chat: New
         ChatPage.Model -> ModelChoices(models, chat.model, enabled = true) { onChoose(chat.withModel(it.id, options)) }
         ChatPage.Effort -> EffortChoices(models.find { it.id == chat.model }?.efforts.orEmpty(), chat.effort, enabled = true) { onChoose(chat.copy(effort = it.id)) }
         ChatPage.Mode -> ModeChoices(agent?.modes.orEmpty(), chat.mode, access, enabled = true) { onChoose(chat.copy(mode = it.id)) }
-        ChatPage.Main, ChatPage.Folder -> Unit
+        ChatPage.Main, ChatPage.Folder, ChatPage.Issue, ChatPage.IssueText -> Unit
     }
 }
 

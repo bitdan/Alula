@@ -12,6 +12,7 @@ use alula_remote as remote;
 use alula_remote::{Finished, Halt, RequestKey, Why};
 
 use crate::chat::phone::progress::pull_out;
+use crate::issues::Issue;
 use crate::pulls::check::Report;
 use crate::pulls::handoff::{Handoff, clean, line, place};
 use crate::pulls::open::{Ready, Stop};
@@ -36,6 +37,8 @@ pub(crate) struct Desk {
     pub(crate) hands: Kept<Handoff>,
     /// 能移除的工作树。
     pub(crate) trees: Kept<RemovePlan>,
+    /// 看过的 Issue，按项目留着。
+    pub(crate) issues: Kept<Issue>,
     /// 新开的或查到的 PR，等主线程写进记录。
     pub(crate) found: Vec<Report>,
     /// 等 Agent 回退的：请求和会话在约定里的编号。

@@ -52,6 +52,8 @@ public data class StartOptions(
     val canUseWorktree: Boolean,
     /** False from an older computer, which would send the words alone. */
     val canUseImages: Boolean = false,
+    /** False from an older computer, which would send the words without the issue. */
+    val canUseIssues: Boolean = false,
 )
 
 public data class QueuedMessage(val text: String, val sent: String?, val cut: Long?)

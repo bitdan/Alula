@@ -62,7 +62,7 @@ func describe(_ stop: Stop) -> String {
     case .nothing:
         if let count = stop.count, count > 0 { return text("stop_nothing_committed", name, count) }
         return text(key, name)
-    case .onDefault, .notGitHub, .badBase: return text(key, name)
+    case .onDefault, .notGitHub, .badBase, .otherRepo, .isPull, .badBranch: return text(key, name)
     default: return text(key)
     }
 }
