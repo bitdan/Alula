@@ -109,8 +109,11 @@ private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
 
     // Comes last, however the connection ended.
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let reason = CloseReason(error: error, response: task.response)
-        queue.post { [events] in events.closed(reason) }
+        let (response, url) = (task.response, task.originalRequest?.url)
+        Task { [events, queue] in
+            let reason = await CloseReason.find(error: error, response: response, url: url)
+            queue.post { events.closed(reason) }
+        }
     }
 
     private func receive(from task: URLSessionWebSocketTask) {

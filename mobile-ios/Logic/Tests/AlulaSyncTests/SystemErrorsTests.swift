@@ -19,7 +19,11 @@ struct SystemErrorsTests {
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-            ends.yield(End(reason: CloseReason(error: error, response: task.response), words: String(describing: error)))
+            let (response, url) = (task.response, task.originalRequest?.url)
+            Task { [ends] in
+                let reason = await CloseReason.find(error: error, response: response, url: url)
+                ends.yield(End(reason: reason, words: String(describing: error)))
+            }
         }
     }
 
