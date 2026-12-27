@@ -344,6 +344,7 @@ impl<'a, S: Shell> Host<'a, S> {
             self.phone_action(action);
         }
         self.sync_sessions();
+        crate::media::clean_later(self.0.lend().settings.image_days);
         // 工作树已经移除的任务：会话不要了。
         self.drop_removed();
         let waker = self.waker();

@@ -56,6 +56,8 @@ pub struct Queued {
     pub text: String,
     /// 从 App 发来的，是 [`crate::Call::Send`] 里的 `sent`。
     pub sent: Option<String>,
+    /// 带着几张图片。
+    pub images: usize,
 }
 
 /// 一段会话现在的样子，不含对话内容（见 [`crate::Conversation`]）。
@@ -572,6 +574,10 @@ impl Published {
                 Object::new()
                     .text("text", text)
                     .maybe_text("sent", queued.sent.as_deref())
+                    .maybe_number(
+                        "images",
+                        (queued.images > 0).then_some(queued.images as u64),
+                    )
                     .maybe_number("cut", cut)
                     .done()
             })

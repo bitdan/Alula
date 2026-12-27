@@ -20,6 +20,7 @@ pub mod no_plan;
 pub mod options;
 pub mod pass;
 pub(crate) mod phone;
+pub mod pictures;
 pub mod plan;
 pub mod question;
 pub mod records;
@@ -39,6 +40,7 @@ pub use background::{BackgroundState, BackgroundTask, BackgroundTasks};
 pub use draft::Attachment;
 pub use footer::{tokens_text, took_text};
 pub use options::{MenuItem, mode_label};
+pub use pictures::{Picture, PictureState};
 pub(crate) use plan::{limit_window, resets_text};
 pub use question::Asking;
 pub use resume::limit_row_text;
@@ -85,6 +87,8 @@ pub struct Entry {
     pub unfolded: bool,
     /// 手机上发来的提问：手机给的编号，它据此认出自己发的，见 `crate::phone`。
     pub sent: Option<String>,
+    /// 提问带的图片，见 [`pictures`]。
+    pub images: Vec<Picture>,
 }
 
 /// 对话里一段的种类。

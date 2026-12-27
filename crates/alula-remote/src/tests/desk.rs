@@ -83,6 +83,7 @@ pub(super) fn entry(kind: EntryKind, text: impl Into<String>) -> Entry<'static> 
         tokens: None,
         ended: None,
         revert: false,
+        images: Vec::new(),
     }
 }
 
@@ -143,6 +144,7 @@ impl Conversation for Talk {
             tokens: entry.tokens,
             ended: entry.ended,
             revert: entry.revert,
+            images: entry.images.clone(),
         }
     }
 }
@@ -292,7 +294,11 @@ impl Fake {
                 text, now, sent, ..
             } if self.session(&id).held && !now => {
                 let sent = Some(sent);
-                self.session(&id).queue.push(Queued { text, sent });
+                self.session(&id).queue.push(Queued {
+                    text,
+                    sent,
+                    images: 0,
+                });
                 Ok(Reply::Sent(Sent::Held))
             }
             Call::SendNext { .. } => {
@@ -466,6 +472,7 @@ pub(super) fn options() -> Options {
         version: "0.0.0".to_owned(),
         too_large_text: "请到电脑上处理".to_owned(),
         courier: None,
+        gallery: None,
     }
 }
 
@@ -475,10 +482,14 @@ impl Desk {
     }
 
     pub(super) fn with(storage: Arc<Memory>, timing: Timing) -> Self {
+        Self::start(options(), storage, timing)
+    }
+
+    pub(super) fn start(options: Options, storage: Arc<Memory>, timing: Timing) -> Self {
         let (messages, inbox) = channel();
         let wake = messages.clone();
         let wake = Box::new(move || drop(wake.send(Message::Wake)));
-        let server = Server::start_with(options(), storage.clone(), wake, timing).unwrap();
+        let server = Server::start_with(options, storage.clone(), wake, timing).unwrap();
         let port = server.port();
         let private = lock(&storage.key).clone().unwrap();
         let key = Identity::from_private(&private).unwrap().public;

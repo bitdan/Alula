@@ -77,12 +77,22 @@ pub enum AgentPick {
     Transfer(String),
     /// 「互传」：选接收文件夹。
     TransferFolder,
+    /// 看图时另存这个文件。
+    SavePicture(std::path::PathBuf),
 }
 
 impl AgentPick {
     /// 选的是文件夹。
     pub(in crate::app) fn folder(&self) -> bool {
         matches!(self, Self::Attach { folder: true } | Self::TransferFolder)
+    }
+
+    /// 选的是存到哪里：默认的文件名。
+    pub(in crate::app) fn save_name(&self) -> Option<String> {
+        match self {
+            Self::SavePicture(path) => Some(super::chat::viewer::save_name(path)),
+            _ => None,
+        }
     }
 
     /// 可以一次选几个；只有 Windows 的对话框会。
@@ -98,6 +108,7 @@ impl AgentPick {
             Self::Attach { folder } => super::chat::attach_title(*folder),
             Self::Transfer(_) => t!("agent-transfer-choose"),
             Self::TransferFolder => t!("agent-transfer-choose-folder"),
+            Self::SavePicture(_) => t!("agent-picture-save-as"),
         }
     }
 }
@@ -107,7 +118,7 @@ impl App {
     pub(in crate::app) fn agent_pick_dir(&self, pick: &AgentPick) -> Option<std::path::PathBuf> {
         match pick {
             AgentPick::Attach { .. } => self.editor.root().map(std::path::Path::to_path_buf),
-            AgentPick::Transfer(_) => None,
+            AgentPick::Transfer(_) | AgentPick::SavePicture(_) => None,
             AgentPick::TransferFolder => self.transfer_folder_shown(),
         }
     }
@@ -118,6 +129,7 @@ impl App {
             AgentPick::Attach { .. } => self.attach_path_to_agent(&path),
             AgentPick::Transfer(device) => self.send_files_to(device, vec![path]),
             AgentPick::TransferFolder => self.set_transfer_folder(path),
+            AgentPick::SavePicture(from) => self.save_picture(from, path),
         }
     }
 }
@@ -162,17 +174,19 @@ impl Overlays {
     /// Agent 的模态卡片开着。
     pub(in crate::app) fn agent_panel(&self) -> bool {
         self.phone.is_some()
+            || self.picture.is_some()
             || self.transfer.is_some()
             || self.pulls.is_some()
             || self.issues.is_some()
     }
 }
 
-/// 盖在窗口上的模态卡片：「手机远程」「互传」「PR」和「从 Issue 新建」，同时只开一张。
+/// 盖在窗口上的模态卡片：「手机远程」「互传」「PR」和「从 Issue 新建」，还有看图，同时只开一张。
 impl App {
     /// 在卡片打开时按下鼠标，返回是否处理了。
     pub(in crate::app) fn click_agent_panel(&mut self, left: bool, x: f32, y: f32) -> bool {
         self.click_phone_panel(left, x, y)
+            || self.click_viewer(left, x, y)
             || self.click_transfer_panel(left, x, y)
             || self.click_pull_panel(left, x, y)
             || self.click_issue_panel(left, x, y)
@@ -186,6 +200,7 @@ impl App {
         cmd: bool,
     ) -> bool {
         self.phone_panel_key(&event.logical_key)
+            || self.picture_key(event, base, cmd)
             || self.transfer_panel_key(event, base, cmd)
             || self.pull_panel_key(event, base, cmd)
             || self.issue_panel_key(event, base, cmd)
@@ -194,6 +209,7 @@ impl App {
     /// 在卡片上滚动，返回是否处理了。
     pub(in crate::app) fn wheel_agent_panel(&mut self, dy: f32) -> bool {
         self.wheel_phone_panel(dy)
+            || self.wheel_picture(dy)
             || self.wheel_transfer_panel(dy)
             || self.wheel_pull_panel(dy)
             || self.wheel_issue_panel(dy)
@@ -300,6 +316,7 @@ impl App {
     /// 鼠标从 `from` 移到了浮在界面上的面板、卡片上：下面的部件不响应，返回 `true`。
     pub(in crate::app) fn hover_agent_overlay(&mut self, from: (f32, f32)) -> bool {
         self.hover_phone_panel()
+            || self.hover_picture()
             || self.hover_transfer_panel()
             || self.hover_pull_panel()
             || self.hover_issue_panel()

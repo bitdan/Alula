@@ -5,6 +5,8 @@ use winc_config::Json;
 use super::{Client, Closed, Phone, receive, send, text};
 use crate::limits::{FILES_PATH, SEGMENT_BODY};
 use crate::noise::Frame;
+#[cfg(test)]
+use crate::noise::{Identity, PublicKey};
 
 /// 一条文件的连接。
 pub struct Files(Client);
@@ -23,6 +25,12 @@ pub enum Got {
 }
 
 impl Phone {
+    /// 已经配过对的手机 `me`，电脑在本机端口 `port` 上。
+    #[cfg(test)]
+    pub(crate) fn of(port: u16, computer: PublicKey, me: Identity) -> Self {
+        Self { me, computer, port }
+    }
+
     /// 电脑换了端口（重启过）。
     pub fn move_to(&mut self, port: u16) {
         self.port = port;

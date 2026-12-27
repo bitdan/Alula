@@ -7,7 +7,7 @@
 use winc_config::Json;
 
 use super::{activity, file_changes};
-use crate::chat::{Event, Handled, Past, TurnEnd};
+use crate::chat::{Event, Handled, Past, PastPicture, TurnEnd};
 use std::time::Duration;
 
 fn field<'a>(json: &'a Json, key: &str) -> &'a str {
@@ -22,6 +22,19 @@ fn is_review(turn: &Json) -> bool {
     items(turn)
         .iter()
         .any(|item| field(item, "type") == "enteredReviewMode")
+}
+
+/// 提问里的一张图片：本机的文件，或者直接带着内容。网上的不去取。
+fn picture(part: &Json) -> Option<PastPicture> {
+    match field(part, "type") {
+        "localImage" => Some(PastPicture::File(field(part, "path").into())),
+        "image" => {
+            let (head, data) = field(part, "url").split_once(',')?;
+            let inline = head.starts_with("data:image/") && head.ends_with(";base64");
+            inline.then(|| PastPicture::Data(data.to_owned()))
+        }
+        _ => None,
+    }
 }
 
 /// `turns` 是已有的各轮，从早到晚。
@@ -50,9 +63,13 @@ pub(super) fn past(turns: &[Json]) -> Vec<Past> {
                         .filter_map(|p| p.get("text").and_then(Json::as_str))
                         .collect();
                     let id = id.take();
-                    if !said.is_empty() {
+                    let pictures: Vec<PastPicture> = parts.iter().filter_map(picture).collect();
+                    if !said.is_empty() || !pictures.is_empty() {
                         out.extend(id.map(|id| Past::Turn(id.to_owned())));
                         out.push(Past::User(said.join("\n")));
+                    }
+                    if !pictures.is_empty() {
+                        out.push(Past::Pictures(pictures));
                     }
                 }
                 "agentMessage" if !text.trim().is_empty() => {
@@ -138,6 +155,30 @@ mod tests {
                 }),
                 Past::Turn("02".into()),
                 Past::User("又问".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_question_comes_back_with_its_pictures() {
+        let turns = Json::parse(
+            r#"[{"id":"01","items":[{"type":"userMessage","content":[{"type":"text","text":"看图"},
+                {"type":"localImage","path":"/a.png"},{"type":"image","url":"data:image/png;base64,AA=="},
+                {"type":"image","url":"https://example.com/a.png"},{"type":"image","fileId":"f"}]},
+                {"type":"userMessage","content":[{"type":"localImage","path":"/b.png"}]}]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            past(turns.as_array().unwrap()),
+            [
+                Past::Turn("01".into()),
+                Past::User("看图".into()),
+                Past::Pictures(vec![
+                    PastPicture::File("/a.png".into()),
+                    PastPicture::Data("AA==".into())
+                ]),
+                Past::User(String::new()),
+                Past::Pictures(vec![PastPicture::File("/b.png".into())]),
             ]
         );
     }

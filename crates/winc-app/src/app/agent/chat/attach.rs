@@ -32,6 +32,9 @@ impl App {
             Attachment::File(path) if winc_backend::fs::is_dir(path) => {
                 format!("{}/", self.agent_display_path(path))
             }
+            Attachment::Image(path) if super::pictures::is_stored(path) => {
+                t!("agent-picture").to_owned()
+            }
             Attachment::File(path) | Attachment::Image(path) => {
                 winc_editor::display_name(path).into_owned()
             }

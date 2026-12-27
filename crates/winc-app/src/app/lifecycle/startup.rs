@@ -188,6 +188,7 @@ impl App {
                 issues: None,
                 pulls: None,
                 transfer: None,
+                picture: None,
                 phone: None,
                 form_dialog: None,
                 parked_dialog: None,

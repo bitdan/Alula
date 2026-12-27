@@ -240,9 +240,9 @@ pub fn code(reply: &Json) -> String {
     text(error, "code").to_owned()
 }
 
-/// 一张能通过核对的小图片，用一条 `image.put` 传完的参数。
+/// 一张能通过核对的小图片，编号不同内容也不同，用一条 `image.put` 传完的参数。
 pub fn image_args(image: &str) -> String {
-    let jpeg = crate::images::tiny_jpeg(4, 3);
+    let jpeg = crate::images::tiny_jpeg(image.bytes().map(u16::from).sum(), 3);
     let data = data_encoding::BASE64.encode(&jpeg);
     let size = jpeg.len();
     format!(r#"{{"image":"{image}","size":{size},"at":0,"data":"{data}"}}"#)

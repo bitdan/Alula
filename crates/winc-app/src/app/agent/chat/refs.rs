@@ -283,6 +283,9 @@ impl App {
 
     /// 在对话的字上松开左键：没有拖选时打开鼠标下的引用。
     pub(in crate::app) fn release_agent_text(&mut self) {
+        if self.release_picture() {
+            return;
+        }
         let (x, y) = self.pointer.mouse;
         let still = self.agent.view.sel.is_some_and(|(a, b)| a == b);
         if still && let Some(reference) = self.agent_ref_at(x, y).cloned() {

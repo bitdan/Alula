@@ -41,6 +41,7 @@ mod fault;
 mod find;
 mod markdown;
 mod phone_status;
+mod pictures;
 mod quota;
 mod side;
 mod status;
@@ -279,13 +280,17 @@ fn layout_entry(app: &App, frame: &mut Frame<'_>, entry: &Entry, width: f32) -> 
 const TOOL_H: f32 = 24.0;
 
 /// 一段的高度（不含段间距）。
-fn entry_height(entry: &Entry, rows: &[Row]) -> f32 {
+fn entry_height(entry: &Entry, rows: &[Row], width: f32) -> f32 {
     let body: f32 = rows.iter().map(|r| r.h).sum();
     let foot = if entry.end.is_some() { FOOT } else { 0.0 };
     foot + match entry.kind {
         EntryKind::User => {
             let (top, bottom) = ask_insets(rows);
-            top + body + bottom
+            let text = top + body + bottom;
+            match pictures::height(entry, width) {
+                Some(above) if entry.text.is_empty() => above,
+                above => above.unwrap_or(0.0) + text,
+            }
         }
         EntryKind::Proposal => body + 2.0 * (BUBBLE - 2.0),
         EntryKind::Tool if rows.is_empty() => TOOL_H,
@@ -1789,7 +1794,10 @@ fn draw_transcript(
         let rows = cache.entries[i]
             .as_ref()
             .map_or(&[][..], |(_, _, r)| r.as_slice());
-        if entry.kind != EntryKind::Tool && (rows.is_empty() || entry.text.is_empty()) {
+        if entry.kind != EntryKind::Tool
+            && (rows.is_empty() || entry.text.is_empty())
+            && entry.images.is_empty()
+        {
             continue;
         }
         let tool = entry.kind == EntryKind::Tool;
@@ -1803,7 +1811,7 @@ fn draw_transcript(
         if entry.kind == EntryKind::Proposal {
             y += SMALL_LINE;
         }
-        let h = entry_height(entry, rows);
+        let h = entry_height(entry, rows, width);
         blocks.push((i, y, h));
         y += h + if tool { TOOL_GAP } else { GAP };
     }
@@ -1902,10 +1910,11 @@ fn draw_transcript(
             } else if entry.kind == EntryKind::User {
                 // 提问：靠右的浅色气泡，右边和输入框对齐。
                 let text_w = rows_width(frame, rows, ask_width(width));
-                let w = text_w + 2.0 * ASK_PAD.0;
+                let w = pictures::bubble_width(entry, width, text_w + 2.0 * ASK_PAD.0);
                 let bubble = Rect::new(x + width - w, y, w, h);
                 frame.rounded(bubble, 12.0, p.hover);
-                let inner = (bubble.x + ASK_PAD.0, y + ask_insets(rows).0);
+                let above = pictures::draw(app, frame, (i, entry), (bubble, width), area, hits);
+                let inner = (bubble.x + ASK_PAD.0, y + above + ask_insets(rows).0);
                 let pick = Pick {
                     entry: i,
                     sel,
@@ -1961,6 +1970,7 @@ fn draw_transcript(
     if max - scroll > SMALL_LINE * 2.0 {
         draw_to_bottom(app, frame, area, hits);
     }
+    app.agent.view.pictures.end_frame();
     app.agent.chat.get_mut().entries = entries;
     app.agent.view.layout = cache;
     app.agent.view.find = finding;

@@ -188,6 +188,7 @@ fn read_session(json: &Json) -> Session {
             .map(|queued| Queued {
                 text: owned(queued, "text"),
                 sent: maybe(queued, "sent"),
+                images: number(queued, "images").unwrap_or(0) as usize,
             })
             .collect(),
         held: flag(json, "held"),
@@ -621,7 +622,40 @@ fn read_entry(json: &Json) -> Entry<'static> {
             .map(|t| (number(t, "input").unwrap(), number(t, "output").unwrap())),
         ended: number(json, "ended"),
         revert: flag(json, "revert"),
+        images: items(json, "images").iter().map(read_image).collect(),
     }
+}
+
+fn read_image(json: &Json) -> EntryImage {
+    let size = |key| number(json, key).map(|n| n as u32);
+    let (width, height) = (size("width"), size("height"));
+    match (maybe(json, "image"), read_missing(json)) {
+        (Some(id), _) => EntryImage::Here {
+            id,
+            width: width.unwrap(),
+            height: height.unwrap(),
+            bytes: number(json, "bytes").unwrap(),
+        },
+        (None, Some(why)) => EntryImage::Missing(why),
+        (None, None) => EntryImage::Coming(width.zip(height)),
+    }
+}
+
+fn read_missing(json: &Json) -> Option<Missing> {
+    named(json, "why", [Missing::Gone, Missing::Broken], Missing::name)
+}
+
+/// `media.get` 的答复，照原样写一遍。
+fn rewrite_media(json: &Json) -> Option<String> {
+    let opened = match (json.get("type"), read_missing(json)) {
+        (Some(_), _) => Ok(Shot {
+            bytes: number(json, "bytes")?,
+            kind: "image/jpeg",
+            body: Box::new(std::io::empty()),
+        }),
+        (None, why) => Err(why?),
+    };
+    Some(crate::media::answer(&opened))
 }
 
 fn read_place(json: &Json) -> Place {
@@ -774,6 +808,9 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"transfer.get","args":{"item":"a"}}"#,
         r#"{"t":"req","id":"1","op":"transfer.finish","args":{"item":"a","why":1}}"#,
         r#"{"t":"req","id":"1","op":"transfer.list","args":{"peer":"computer"}}"#,
+        r#"{"t":"req","id":"1","op":"media.get","args":{"session":"s","gen":"g","entry":"e1","image":"a"}}"#,
+        r#"{"t":"req","id":"1","op":"media.get","args":{"session":"s","gen":"g","entry":"e1","image":"a","size":"huge"}}"#,
+        r#"{"t":"req","id":"1","op":"media.get","args":{"session":"s","gen":"g","entry":"e1","image":"","size":"full"}}"#,
     ] {
         assert!(matches!(request(bad), Some(Err(Code::BadRequest))), "{bad}");
     }
@@ -793,7 +830,8 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
 #[test]
 fn what_the_computer_writes_looks_like_the_examples() {
     let json = |text: &str| Json::parse(text).unwrap();
-    let (mut sessions, mut entries, mut errors, mut transfers) = (0, 0, 0, 0);
+    let (mut sessions, mut entries, mut errors) = (0, 0, 0);
+    let (mut transfers, mut media) = (0, 0);
     for example in examples() {
         let message = field(&example, "message");
         let data = message.get("data").unwrap_or(&Json::Null);
@@ -822,6 +860,11 @@ fn what_the_computer_writes_looks_like_the_examples() {
         if let Some(written) = rewrite_transfers(data) {
             assert_eq!(json(&written), *data);
             transfers += 1;
+            continue;
+        }
+        if let Some(written) = rewrite_media(data) {
+            assert_eq!(json(&written), *data);
+            media += 1;
             continue;
         }
         if let Some(limits) = data.get("transfer") {
@@ -900,7 +943,7 @@ fn what_the_computer_writes_looks_like_the_examples() {
         }
     }
     assert!(sessions > 5 && entries > 5 && errors > 5, "示例没读到");
-    assert!(transfers > 5, "示例没读到");
+    assert!(transfers > 5 && media == 2, "示例没读到");
 }
 
 /// 用固定的密钥握手，再各发一条，写成示例。

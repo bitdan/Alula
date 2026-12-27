@@ -115,6 +115,7 @@ impl Pick {
             | Pick::ImportSettings
             | Pick::ImportKeymapFile
             | Pick::PluginInputFile { .. } => PickMode::OpenFile,
+            Pick::Agent(pick) if pick.save_name().is_some() => PickMode::SaveFile,
             Pick::Agent(pick) if !pick.folder() => PickMode::OpenFile,
             Pick::OpenFolder
             | Pick::PluginFolder
@@ -219,7 +220,10 @@ impl App {
                 (name, dir)
             }
             Pick::FolderOf(dir) => (String::new(), Some(dir.clone())),
-            Pick::Agent(pick) => (String::new(), self.agent_pick_dir(pick)),
+            Pick::Agent(pick) => (
+                pick.save_name().unwrap_or_default(),
+                self.agent_pick_dir(pick),
+            ),
             Pick::KeyFile => (String::new(), crate::app::remote::key_dir()),
             Pick::RemoteServer(_) => (String::new(), None),
             Pick::SaveProject => self.project_save_place(),

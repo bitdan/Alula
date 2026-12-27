@@ -12,6 +12,7 @@ use mio::{Events, Interest, Poll, Token, Waker};
 use crate::conn;
 use crate::device::{Access, Device, Storage};
 use crate::hub::{Hub, Line, Reason, Reply, Request, RequestKey, Timing};
+use crate::media::Gallery;
 use crate::message::Failure;
 use crate::mirror::Conversation;
 use crate::pairing::PairingLink;
@@ -37,6 +38,8 @@ pub struct Options {
     pub too_large_text: String,
     /// 设备互传由谁来做；没有时不支持，设备上没有入口。
     pub courier: Option<Arc<dyn Courier>>,
+    /// 对话里的图片由谁来给；没有时取图回 `unknown_op`。
+    pub gallery: Option<Arc<dyn Gallery>>,
 }
 
 /// 运行中的服务；丢弃时按 [`Reason::Quit`] 停止。

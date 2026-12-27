@@ -1,0 +1,9 @@
+[
+  {"name": "带图片的提问", "from": "computer", "message": {"t": "event", "event": "entries", "data": {"session": "s7", "gen": "g3", "rev": 121, "reset": false, "entries": [{"id": "e50", "at": 50, "rev": 121, "kind": "user", "text": "按这两张图改", "images": [{"image": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "width": 1280, "height": 720, "bytes": 312000}, {"image": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "width": 3024, "height": 4032, "bytes": 1843200}], "sent": "req-message-send"}], "append": []}}},
+  {"name": "只有图片，有的取不到了，有的还没准备好", "from": "computer", "message": {"t": "event", "event": "entries", "data": {"session": "s7", "gen": "g3", "rev": 122, "reset": false, "entries": [{"id": "e51", "at": 51, "rev": 122, "kind": "user", "text": "", "images": [{"why": "gone"}, {"why": "broken"}, {"width": 1080, "height": 2400}, {}]}], "append": []}}},
+  {"name": "取缩略图", "from": "app", "message": {"t": "req", "id": "req-media-get", "op": "media.get", "args": {"session": "s7", "gen": "g3", "entry": "e50", "image": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "size": "thumb"}}},
+  {"name": "接下来是缩略图的内容", "from": "computer", "message": {"t": "res", "id": "req-media-get", "ok": true, "data": {"bytes": 5, "type": "image/jpeg"}}},
+  {"name": "取原图", "from": "app", "message": {"t": "req", "id": "req-media-get-2", "op": "media.get", "args": {"session": "s7", "gen": "g3", "entry": "e50", "image": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "size": "full"}}},
+  {"name": "图片已经清理", "from": "computer", "message": {"t": "res", "id": "req-media-get-2", "ok": true, "data": {"why": "gone"}}},
+  {"name": "条目里没有这张图", "from": "computer", "message": {"t": "res", "id": "req-media-get-3", "ok": false, "error": {"code": "not_found", "message": "no such entry, open the session again"}}}
+]

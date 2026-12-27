@@ -18,7 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use alula_remote::{
-    Access, Call, Code, Courier, Failure, Options, PairingLink, Reason, Reply, Request, Server,
+    Access, Call, Code, Courier, Failure, Gallery, Options, PairingLink, Reason, Reply, Request,
+    Server,
 };
 use winc_i18n::t;
 
@@ -36,6 +37,7 @@ use crate::chat::{Session, raised, take_back};
 use crate::data::testing;
 use crate::host::{Event, Host, Post, Shell};
 use crate::hub::NoticeKind;
+use crate::media::Library;
 
 /// 两次送状态至少隔这么久，中间的变化合并：流式回答每来几个字就有一个事件，不值得每次都把会话和
 /// 条目比较一遍。约定里服务本来也隔 80 毫秒才发一次。
@@ -141,6 +143,7 @@ impl<S: Shell> Host<'_, S> {
                     version: env!("CARGO_PKG_VERSION").to_owned(),
                     too_large_text: t!("agent-phone-on-computer").to_owned(),
                     courier: (transfers.clone()).map(|all| Arc::new(all) as Arc<dyn Courier>),
+                    gallery: (Library::user()).map(|all| Arc::new(all) as Arc<dyn Gallery>),
                 };
                 Server::start(options, Arc::new(store), wake)
             }
@@ -154,9 +157,6 @@ impl<S: Shell> Host<'_, S> {
                     phone.server = Some(Arc::new(server));
                     phone.transfers = transfers;
                     phone.status = Status::On;
-                    if !testing() {
-                        images::clean_later();
-                    }
                     None
                 }
                 Err(error) => {

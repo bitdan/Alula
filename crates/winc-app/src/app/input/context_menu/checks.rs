@@ -273,7 +273,7 @@ impl App {
                 let current = self.config.ai_protocol.unwrap_or_default();
                 winc_config::AiProtocol::ALL.get(i) == Some(&current)
             }
-            MenuCommand::AgentArchive(days) => days == self.archive_days(),
+            MenuCommand::AgentDays(setting, days) => days == self.agent_days(setting),
             MenuCommand::LogPlacement(i) => {
                 let current = self.config.git_log_placement.unwrap_or_default();
                 winc_config::LogPlacement::ALL.get(i) == Some(&current)

@@ -314,6 +314,7 @@ fn debug_output_keeps_secrets() {
     one.queue = vec![Queued {
         text: secret.to_owned(),
         sent: None,
+        images: 0,
     }];
     let choice = Choice {
         options: vec![],

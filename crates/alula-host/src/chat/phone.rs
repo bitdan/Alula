@@ -19,7 +19,8 @@ use super::options::{OptionKind, mode_text};
 use super::question::Reply;
 use super::remote::{Done, Op, PlanReply, Refused, Written};
 use super::unasked::{is_full_auto, safe_mode};
-use super::{Asking, Entry, EntryKind, Session, Tool, acp};
+use super::{Asking, Entry, EntryKind, Picture, PictureState, Session, Tool, acp};
+use crate::media::Lost;
 use crate::tasks::{SetupState, TaskState};
 
 /// 「按 Agent 自己的配置」（只有 Codex 有）在约定里的编号。
@@ -118,6 +119,7 @@ impl Session {
                 .map(|next| remote::Queued {
                     text: next.shown.clone(),
                     sent: next.sent.clone(),
+                    images: super::pictures::sent(&next.input).len(),
                 })
                 .collect(),
             held: self.queue_held(),
@@ -487,7 +489,30 @@ impl remote::Conversation for Talk<'_> {
             tokens: entry.tokens.as_ref().map(|t| (t.input, t.output)),
             ended: (entry.end.as_ref()).map(|end| end.at.unwrap_or_default() * 1000),
             revert: self.0.reverts() && self.0.rewind_at(at).is_some(),
+            images: entry.images.iter().map(image).collect(),
         }
+    }
+}
+
+fn image(picture: &Picture) -> remote::EntryImage {
+    use remote::EntryImage;
+    match &picture.state {
+        PictureState::Loading(size) => EntryImage::Coming(*size),
+        PictureState::Ready(stored) => EntryImage::Here {
+            id: stored.id.clone(),
+            width: stored.width,
+            height: stored.height,
+            bytes: stored.bytes,
+        },
+        PictureState::Lost(why) => EntryImage::Missing(missing(*why)),
+    }
+}
+
+/// 图片取不到的原因在约定里是哪个。
+pub(crate) fn missing(why: Lost) -> remote::Missing {
+    match why {
+        Lost::Gone => remote::Missing::Gone,
+        Lost::Broken => remote::Missing::Broken,
     }
 }
 

@@ -73,9 +73,9 @@ impl App {
         } else if setting == Setting::GitOpenWorktree {
             let choice = self.config.git_open_worktree.unwrap_or_default();
             (winc_layout::open_worktree_label(choice).to_owned(), false)
-        } else if matches!(setting, Setting::Agent(_)) {
-            let days = self.archive_days();
-            (winc_layout::archive_label(days).to_owned(), false)
+        } else if let Setting::Agent(agent) = setting {
+            let days = self.agent_days(agent);
+            (agent.days_label(days).to_owned(), false)
         } else if setting == Setting::GitLogPlacement {
             let choice = self.config.git_log_placement.unwrap_or_default();
             (winc_layout::log_placement_label(choice).to_owned(), false)

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::limits::{
     ENTRIES_PER_MESSAGE, ENTRY_DETAIL, ENTRY_TEXT, FULL_TEXT, LINE, MESSAGE_BUDGET,
 };
+use crate::media::EntryImage;
 use crate::message::Since;
 use crate::write::{Object, clip, clip_line, clip_quoted, if_so, quoted_len};
 
@@ -17,6 +18,8 @@ use crate::write::{Object, clip, clip_line, clip_quoted, if_so, quoted_len};
 const GROWING: usize = 8;
 /// 条目里除了长文字以外的，写成 JSON 大约这么多字节。
 const ENTRY_OVERHEAD: usize = 512;
+/// 条目里的一张图片写成 JSON 大约这么多字节。
+const IMAGE_OVERHEAD: usize = 160;
 
 /// 一段对话现在的样子，由调用方实现，通常只是借用界面里的会话。
 pub trait Conversation {
@@ -57,6 +60,8 @@ pub struct Entry<'a> {
     pub ended: Option<u64>,
     /// 是能退到它之前的提问，见 [`crate::Finish::Revert`]。
     pub revert: bool,
+    /// 提问带的图片。
+    pub images: Vec<EntryImage>,
 }
 
 /// 工具块。
@@ -215,6 +220,7 @@ pub(crate) struct Shown {
     tokens: Option<(u64, u64)>,
     ended: Option<u64>,
     revert: bool,
+    images: Vec<EntryImage>,
     /// 写成 JSON 大约多少字节。
     weight: usize,
 }
@@ -244,7 +250,10 @@ impl Shown {
             quoted_len(&tool.title) + quoted_len(&tool.result) + quoted_len(&tool.detail.text)
         });
         Self {
-            weight: ENTRY_OVERHEAD + quoted_len(&text.text) + tool_weight,
+            weight: ENTRY_OVERHEAD
+                + quoted_len(&text.text)
+                + tool_weight
+                + entry.images.len() * IMAGE_OVERHEAD,
             kind: entry.kind,
             text,
             sent: entry.sent.as_deref().map(str::to_owned),
@@ -253,6 +262,7 @@ impl Shown {
             tokens: entry.tokens,
             ended: entry.ended,
             revert: entry.revert,
+            images: entry.images.clone(),
         }
     }
 
@@ -273,6 +283,7 @@ impl Shown {
             && self.sent.as_deref() == entry.sent.as_deref()
             && (self.took, self.tokens, self.ended) == (entry.took, entry.tokens, entry.ended)
             && self.revert == entry.revert
+            && self.images == entry.images
             && self.text.grows_to(&entry.text)
     }
 
@@ -310,6 +321,7 @@ struct Written<'a> {
     tokens: Option<(u64, u64)>,
     ended: Option<u64>,
     revert: bool,
+    images: &'a [EntryImage],
 }
 
 impl Written<'_> {
@@ -333,6 +345,10 @@ impl Written<'_> {
             .text("text", self.text.0)
             .maybe_number("cut", self.text.1)
             .maybe_text("sent", self.sent);
+        let out = match self.images {
+            [] => out,
+            images => out.list("images", images.iter().map(EntryImage::json)),
+        };
         let out = match tool {
             Some(tool) => out.raw("tool", &tool),
             None => out,
@@ -391,6 +407,7 @@ impl Item {
             tokens: shown.tokens,
             ended: shown.ended,
             revert: shown.revert,
+            images: &shown.images,
         }
         .json()
     }
@@ -729,6 +746,15 @@ impl Mirror {
         entry_at(entry).filter(|&at| *self.chain == *chain && at < self.slots.len())
     }
 
+    /// 图片 `image` 是不是列在这个条目里。
+    pub(crate) fn shows(&self, chain: &str, entry: &str, image: &str) -> bool {
+        self.find(chain, entry).is_some_and(|at| {
+            let listed =
+                |one: &EntryImage| matches!(one, EntryImage::Here { id, .. } if id == image);
+            self.slots[at].shown.images.iter().any(listed)
+        })
+    }
+
     /// 第 `at` 个条目的全文，写成 JSON。要在 [`Mirror::sync`] 之后马上调用。
     pub(crate) fn full(&self, at: usize, entry: &Entry<'_>) -> String {
         let cut =
@@ -764,6 +790,7 @@ impl Mirror {
             tokens: entry.tokens,
             ended: entry.ended,
             revert: entry.revert,
+            images: &entry.images,
         }
         .json()
     }

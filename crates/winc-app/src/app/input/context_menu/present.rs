@@ -274,9 +274,8 @@ impl App {
             MenuTarget::AiProtocol => (0..winc_config::AiProtocol::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::AiProtocol(i), true))
                 .collect(),
-            MenuTarget::AgentArchive => winc_layout::ARCHIVE_DAYS
-                .into_iter()
-                .map(|days| MenuEntry::Item(MenuCommand::AgentArchive(days), true))
+            MenuTarget::AgentDays(setting) => (setting.days().iter())
+                .map(|&days| MenuEntry::Item(MenuCommand::AgentDays(*setting, days), true))
                 .collect(),
             MenuTarget::LogPlacement => (0..winc_config::LogPlacement::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::LogPlacement(i), true))
@@ -1296,7 +1295,7 @@ impl App {
                 | MenuTarget::StartupView
                 | MenuTarget::AiProtocol
                 | MenuTarget::Proxy
-                | MenuTarget::AgentArchive
+                | MenuTarget::AgentDays(_)
                 | MenuTarget::LogPlacement
                 | MenuTarget::OpenFolderIn
                 | MenuTarget::DropFolder
@@ -1335,7 +1334,7 @@ impl App {
             MenuTarget::StartupView => Some(Setting::StartupView),
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::Proxy => Some(Setting::Proxy),
-            MenuTarget::AgentArchive => Some(Setting::Agent(winc_layout::AgentSetting::Archive)),
+            MenuTarget::AgentDays(setting) => Some(Setting::Agent(setting)),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::OpenFolderIn => Some(Setting::OpenFolderInNewWindow),
             MenuTarget::DropFolder => Some(Setting::DropFolder),

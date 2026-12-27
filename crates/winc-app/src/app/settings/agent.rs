@@ -103,15 +103,37 @@ impl App {
                 self.settings.selected = Setting::Agent(setting);
                 self.open_phone_panel(setting == AgentSetting::PhonePair);
             }
-            _ => self.open_archive_menu(Setting::Agent(setting), control),
+            _ => self.open_agent_days_menu(setting, control),
         }
     }
 
-    /// 在自动归档一行的控件 `control` 下方弹出天数菜单，右边与控件对齐。
-    pub(super) fn open_archive_menu(&mut self, setting: Setting, control: Rect) {
-        self.settings.selected = setting;
+    /// 在选天数的一行 `setting` 的控件 `control` 下方弹出菜单，右边与控件对齐。
+    fn open_agent_days_menu(&mut self, setting: AgentSetting, control: Rect) {
+        self.settings.selected = Setting::Agent(setting);
         let (_, y) = menu_below(control);
-        self.open_context_menu(MenuTarget::AgentArchive, (control.right(), y));
+        self.open_context_menu(MenuTarget::AgentDays(setting), (control.right(), y));
+    }
+
+    /// 选天数的设置项现在是几天。
+    pub(in crate::app) fn agent_days(&self, setting: AgentSetting) -> u16 {
+        match setting {
+            AgentSetting::Images => {
+                (self.config.agent.image_days).unwrap_or(alula_host::media::KEEP_DAYS)
+            }
+            _ => self.archive_days(),
+        }
+    }
+
+    /// 在菜单里选了 `days` 天。
+    pub(in crate::app) fn set_agent_days(&mut self, setting: AgentSetting, days: u16) {
+        match setting {
+            AgentSetting::Images => self.config.agent.image_days = Some(days),
+            _ => self.config.agent.archive_days = Some(days),
+        }
+        self.save_config();
+        if setting == AgentSetting::Archive {
+            self.check_session_archive();
+        }
     }
 
     /// 要定位的设置项 `setting` 所在的模块关闭时，改为该模块的开关：通知发出后，另一个窗口可能

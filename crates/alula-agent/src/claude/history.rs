@@ -6,7 +6,7 @@ use std::path::Path;
 
 use winc_config::Json;
 
-use super::{Done, blocks, field, project_dir, requests, result_text, tool_done, user_text};
+use super::{Done, blocks, field, image, project_dir, requests, result_text, tool_done, user_text};
 use crate::chat::{Cut, Event, Past, ToolAction, ToolOutcome, TurnEnd};
 
 /// 会话 `id` 里已有的消息；有 `cut` 时只要它留下的。
@@ -74,9 +74,14 @@ fn read(lines: impl Iterator<Item = String>) -> Vec<Past> {
                         *item = tool(&name, &input, done);
                     }
                 }
-                if let Some(text) = user_text(&message) {
+                let text = user_text(&message);
+                let (text, pictures) = image::past(&message, text);
+                if let Some(text) = text {
                     close(&mut end, &mut out);
                     out.push(Past::User(text));
+                }
+                if !pictures.is_empty() {
+                    out.push(Past::Pictures(pictures));
                 }
             }
             // 压缩以前的消息 Claude 不再读，不能从那里分叉。

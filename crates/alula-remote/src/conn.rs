@@ -150,7 +150,7 @@ fn origin_allowed(request: &Request) -> bool {
     origin.strip_prefix("http://") == Some(host) && host.parse::<SocketAddr>().is_ok()
 }
 
-/// 升级请求能不能接受。走的是文件的路径时把 `files` 设成真，那只在支持互传时有。
+/// 升级请求能不能接受。走的是文件的路径时把 `files` 设成真，那只在支持互传或取图时有。
 fn check(
     hub: &Hub,
     files: &Cell<bool>,
@@ -167,7 +167,7 @@ fn check(
     }
     match request.uri().path() {
         PATH => {}
-        FILES_PATH if hub.courier.is_some() => files.set(true),
+        FILES_PATH if hub.courier.is_some() || hub.gallery.is_some() => files.set(true),
         _ => return refuse(StatusCode::NOT_FOUND),
     }
     Ok(response)
@@ -625,6 +625,10 @@ impl Conn<'_> {
 
     fn command(&mut self, key: &PublicKey, id: String, op: Op) {
         let op = match op {
+            Op::Media(_) => {
+                let why = Failure::new(Code::BadRequest, "use a file connection");
+                return self.push(failure(&id, &why));
+            }
             Op::Transfer(ask) => {
                 return match self.hub.ask_transfer(self.id, *key, id, ask) {
                     Some(Handled::Reply(reply)) => self.push(reply),

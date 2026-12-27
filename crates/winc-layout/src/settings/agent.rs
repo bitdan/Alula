@@ -5,12 +5,14 @@
 use super::*;
 
 /// 自动归档菜单里的闲置天数，0 表示从不。
-pub const ARCHIVE_DAYS: [u16; 6] = [0, 1, 2, 7, 14, 30];
+const ARCHIVE_DAYS: [u16; 6] = [0, 1, 2, 7, 14, 30];
 
-/// 自动归档天数 `days` 在菜单和设置中的名称。
-pub fn archive_label(days: u16) -> &'static str {
+/// 图片保留时间菜单里的天数，0 表示一直保留。
+const IMAGE_DAYS: [u16; 3] = [30, 90, 0];
+
+/// 天数 `days` 在菜单和设置中的名称。
+fn days_label(days: u16) -> &'static str {
     match days {
-        0 => t!("settings-archive-never"),
         1 => t!("settings-archive-one"),
         _ => kept(&t!("settings-archive-days", count = days as usize)),
     }
@@ -23,6 +25,8 @@ pub enum AgentSetting {
     Module,
     /// 会话闲置多少天后自动归档（`agent.autoArchiveDays`）。
     Archive,
+    /// 对话里的图片保留多少天（`agent.keepImageDays`）。
+    Images,
     /// 关掉最后一个窗口后留在托盘（`agent.stayInTray`），只在 Windows 上列出。
     Tray,
     /// 手机远程的开关（`agent.phoneRemote`）。
@@ -51,6 +55,7 @@ impl AgentSetting {
         Some(match self {
             Self::Module => "agent.enabled",
             Self::Archive => "agent.autoArchiveDays",
+            Self::Images => "agent.keepImageDays",
             Self::Tray => "agent.stayInTray",
             Self::Phone => "agent.phoneRemote",
             Self::PhonePort => "agent.phonePort",
@@ -68,6 +73,7 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module"),
             Self::Archive => t!("settings-agent-archive"),
+            Self::Images => t!("settings-agent-images"),
             Self::Tray => t!("settings-agent-tray"),
             Self::Phone => t!("settings-agent-phone"),
             Self::PhonePort => t!("settings-agent-phone-port"),
@@ -86,6 +92,7 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module-desc"),
             Self::Archive => t!("settings-agent-archive-desc"),
+            Self::Images => t!("settings-agent-images-desc"),
             Self::Tray => t!("settings-agent-tray-desc"),
             Self::Phone => t!("settings-agent-phone-desc"),
             Self::PhonePort => t!("settings-agent-phone-port-desc"),
@@ -105,7 +112,7 @@ impl AgentSetting {
             Self::Module | Self::Tray | Self::Phone => SettingControl::Switch,
             Self::PhonePort => SettingControl::Stepper,
             Self::PhonePair | Self::PhoneDevices => SettingControl::Button,
-            Self::Archive => SettingControl::Choice,
+            Self::Archive | Self::Images => SettingControl::Choice,
             Self::PhoneTailscale
             | Self::TransferFolder
             | Self::ClaudePath
@@ -120,6 +127,24 @@ impl AgentSetting {
             Self::PhonePair => t!("settings-agent-phone-pair-button"),
             Self::PhoneDevices => t!("settings-agent-phone-devices-button"),
             _ => "",
+        }
+    }
+
+    /// 选天数的菜单里有哪些；不是选天数的为空。
+    pub fn days(self) -> &'static [u16] {
+        match self {
+            Self::Archive => &ARCHIVE_DAYS,
+            Self::Images => &IMAGE_DAYS,
+            _ => &[],
+        }
+    }
+
+    /// 选了 `days` 天时显示的名称。
+    pub fn days_label(self, days: u16) -> &'static str {
+        match (self, days) {
+            (Self::Images, 0) => t!("settings-agent-images-always"),
+            (_, 0) => t!("settings-archive-never"),
+            _ => days_label(days),
         }
     }
 
@@ -149,6 +174,7 @@ impl Setting {
             Self::Agent(AgentSetting::Module) => "settings-agent-module",
             Self::Agent(AgentSetting::Tray) => "settings-agent-tray",
             Self::Agent(AgentSetting::Archive) => "settings-agent-archive",
+            Self::Agent(AgentSetting::Images) => "settings-agent-images",
             Self::Agent(
                 AgentSetting::Phone
                 | AgentSetting::PhonePort
@@ -187,9 +213,10 @@ pub(super) fn sections() -> Vec<Section> {
         group(
             t!("settings-group-agent-sessions"),
             // 其他系统上没有可靠的托盘。
-            [Setting::Agent(AgentSetting::Archive)]
+            [AgentSetting::Archive, AgentSetting::Images]
                 .into_iter()
-                .chain(cfg!(windows).then_some(Setting::Agent(AgentSetting::Tray)))
+                .chain(cfg!(windows).then_some(AgentSetting::Tray))
+                .map(Setting::Agent)
                 .collect(),
         ),
         group(

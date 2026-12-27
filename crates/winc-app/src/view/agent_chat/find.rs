@@ -248,7 +248,11 @@ impl LayoutCache {
         let line = rows.get(row as usize)?;
         let above: f32 = rows[..row as usize].iter().map(|r| r.h).sum();
         let inset = match entry.kind {
-            EntryKind::User => ask_insets(rows).0,
+            EntryKind::User => {
+                let width = self.entries.get(i)?.as_ref()?.1;
+                let above = super::pictures::height(entry, f32::from_bits(width));
+                above.unwrap_or(0.0) + ask_insets(rows).0
+            }
             EntryKind::Proposal => BUBBLE - 2.0,
             EntryKind::Tool => TOOL_H + 2.0,
             _ => 0.0,

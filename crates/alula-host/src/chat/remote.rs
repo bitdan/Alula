@@ -430,7 +430,8 @@ impl Session {
             if !(self.chat.as_ref()).is_some_and(|chat| chat.steer(&message.input)) {
                 return Err(Refused::NotSteerable);
             }
-            self.push_asked(message.shown, message.sent);
+            let images = super::pictures::sent(&message.input);
+            self.push_asked(message.shown, message.sent, images);
             return Ok(Done::Steered);
         }
         self.ensure_open(launcher)?;

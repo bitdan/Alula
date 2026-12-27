@@ -95,6 +95,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-core",
             "winc-editor",
             "winc-i18n",
+            "winc-preview",
             "winc-version",
         ],
     ),

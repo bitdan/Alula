@@ -250,6 +250,7 @@ impl Session {
             let (draft, _) = self.draft.get_or_insert_default();
             draft.set_text(&prompt);
         }
+        self.settle_pictures();
         for event in self.received() {
             for effect in self.apply(event) {
                 // 其余的都是给界面的：接回窗口时整个重画。
