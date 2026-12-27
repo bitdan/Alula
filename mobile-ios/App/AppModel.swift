@@ -18,8 +18,10 @@ final class AppModel {
     /// The Keychain did not work. It may after the device was unlocked.
     private(set) var loadFailed = false
 
-    /// The page for text and files, above everything else.
-    var isTransferOpen = false
+    /// The computer that something was just shared with, until the chat with it is in front of the user.
+    var sharedWith: String?
+    /// Cellular, or another network that may cost something.
+    private(set) var isNetworkMetered = false
 
     /// What the share extension left.
     @ObservationIgnored private let inbox = Inbox()
@@ -30,7 +32,7 @@ final class AppModel {
     /// What the window shows, as long as there is one in front.
     @ObservationIgnored private var looksAt = InView.everything
     /// The notification the app was started from, until the computers are there.
-    @ObservationIgnored private var toOpen: SessionPlace?
+    @ObservationIgnored private var toOpen: NoticePlace?
     /// The system keeps no hold of it.
     @ObservationIgnored private var noticeDelegate: NoticeDelegate?
 
@@ -75,13 +77,15 @@ final class AppModel {
         queue.post { notifier.setInView(inView) }
     }
 
-    private func open(_ place: SessionPlace) {
+    private func open(_ place: NoticePlace) {
         guard let paired, isLoaded else {
             toOpen = place
             return
         }
         toOpen = nil
-        queue.post { paired.openSession(place.computer, place.session) }
+        queue.post {
+            if let session = place.session { paired.openSession(place.computer, session) } else { paired.openComputer(place.computer) }
+        }
     }
 
     /// What the user can choose in the share extension.
@@ -114,7 +118,7 @@ final class AppModel {
                 for (name, source) in sources { transfers.sendFile(name, from: source, size: nil) }
                 paired.select(content.computer)
             }
-            isTransferOpen = true
+            sharedWith = content.computer
         }
     }
 
@@ -135,7 +139,9 @@ final class AppModel {
     private func watchNetwork(_ paired: PairedComputers) {
         let queue = queue
         let last = LastNetwork()
-        monitor.pathUpdateHandler = { path in
+        monitor.pathUpdateHandler = { [weak self] path in
+            let isMetered = path.isExpensive
+            Task { @MainActor [weak self] in self?.isNetworkMetered = isMetered }
             let network = path.status == .satisfied ? path.availableInterfaces.first?.name ?? "" : nil
             queue.post { if last.change(to: network) { paired.setNetwork(network != nil) } }
         }

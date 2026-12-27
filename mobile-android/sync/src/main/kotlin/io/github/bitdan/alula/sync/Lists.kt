@@ -71,26 +71,6 @@ public fun forkable(entries: List<Entry>, scope: ForkScope): Set<String> = when 
     ForkScope.Last -> setOfNotNull(entries.lastOrNull { it.ended != null || it.kind == EntryKind.User }?.takeIf { it.ended != null }?.id)
 }
 
-/** [key] is the path of the project, or the name of the folder when the computer is too old to say more. */
-public data class ProjectGroup(val key: String, val name: String, val sessions: List<LocalSession>)
-
-public data class SessionGroups(val waiting: List<LocalSession>, val pinned: List<LocalSession>, val projects: List<ProjectGroup>)
-
-/**
- * What waits for the user is listed apart and only there, then what is pinned, also only there. The
- * projects used last come first, and so do the sessions in them.
- */
-public fun groupSessions(sessions: List<LocalSession>): SessionGroups {
-    val (waiting, others) = sessions.sortedByDescending { it.session.touched }
-        .partition { it.session.state == SessionState.Asking || it.session.cards.isNotEmpty() }
-    val (pinned, usual) = others.partition { it.session.pinned }
-    val projects = usual.groupBy { it.session.project?.path ?: it.session.folder }.map { (key, inProject) ->
-        val first = inProject.first().session
-        ProjectGroup(key, first.project?.name ?: first.folder, inProject)
-    }
-    return SessionGroups(waiting, pinned, projects)
-}
-
 /** Whether every word of [query] is somewhere in what the list says about the session. */
 public fun matches(session: Session, query: String): Boolean =
     matches(query, session.title, session.folder, session.project?.name.orEmpty(), session.branch.orEmpty())
@@ -100,9 +80,6 @@ public fun matches(query: String, vararg texts: String): Boolean {
     val all = texts.joinToString("\n").lowercase()
     return query.lowercase().split(' ', '\t', '\n', '\u3000').all { it in all }
 }
-
-/** Listed even when its project is folded: something happens in it, or the user has not seen what did. */
-public val Session.isActive: Boolean get() = state != SessionState.Idle || unread
 
 /** Something to look at: the agent is done, or the user wants to come back to it. */
 public val Session.isUnseen: Boolean get() = state == SessionState.Done || unread

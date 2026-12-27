@@ -1,4 +1,5 @@
 import AlulaConnection
+import AlulaNotify
 import Testing
 
 @testable import AlulaProtocol
@@ -38,6 +39,8 @@ private final class Desk {
     private(set) var items: [String: Entry] = [:]
     var requests: [String] = []
     var canTransfer: Bool
+    /// Each item gets a time of its own.
+    var hasClock = false
     /// Refuses to take more.
     var isFull = false
     /// Hangs up once this many bytes of a file have gone one way or the other.
@@ -153,7 +156,7 @@ private final class Desk {
         fields["item"] = .string(id)
         fields["from"] = .object(["kind": .string(from)])
         fields["to"] = .object(["kind": .string(to)])
-        fields["at"] = .number(1_798_000_000_000)
+        fields["at"] = .number(1_798_000_000_000 + Double(hasClock ? order.firstIndex(of: id) ?? 0 : 0))
         fields["have"] = .number(Double(entry.have))
         fields["state"] = .string(entry.state)
         fields["why"] = entry.why.map(JSONValue.string)
@@ -290,7 +293,51 @@ private func name(of record: TransferRecord?) -> String? {
 }
 
 @LogicActor
+private final class ReceivedNotices: NoticeSink {
+    var told: [ReceivedNotice] = []
+    var isShown = false
+
+    func show(_ notice: SessionNotice) {}
+
+    func withdraw(_ place: SessionPlace) {}
+
+    func show(_ notice: ReceivedNotice) {
+        told.append(notice)
+        isShown = true
+    }
+
+    func withdrawReceived(_ computer: String) {
+        isShown = false
+    }
+}
+
+@LogicActor
 struct TransfersTests {
+    @Test func tellsOnceWhatArrivedUntilItIsSeen() throws {
+        let desk = try Desk()
+        desk.hasClock = true
+        let sink = ReceivedNotices()
+        let notifier = Notifier(paired: desk.paired, sink: sink)
+        desk.paired.watcher = notifier
+        desk.offerText("a", "seen in the list")
+        notifier.setInView(.nothing)
+        #expect(sink.told.isEmpty)
+        desk.offerText("b", "one")
+        desk.offerText("c", "two")
+        // The list was in front when the first one came, but the chat with the computer was not.
+        #expect(sink.told.map(\.count) == [2, 3])
+        #expect(sink.told.last?.latest == .text("two"))
+        notifier.setInView(.chat(computer: desk.id))
+        #expect(!sink.isShown)
+        desk.paired.markReceivedSeen(desk.id)
+        notifier.setInView(.nothing)
+        desk.paired.changeSettings { $0.notifiesReceived = false }
+        desk.offerText("d", "quiet")
+        desk.paired.changeSettings { $0.notifiesReceived = true }
+        desk.offerText("e", "loud")
+        #expect(sink.told.map(\.count) == [2, 3, 2])
+    }
+
     @Test func textGoesBothWaysAndIsKeptWhileOffline() throws {
         let desk = try Desk()
         desk.transfers.sendText("会议室改到 302", fileName: "x.txt")

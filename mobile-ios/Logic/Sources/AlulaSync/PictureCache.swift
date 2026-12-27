@@ -41,6 +41,14 @@ final class PictureCache {
         }
     }
 
+    var used: Int { kept.reduce(0) { $0 + $1.size } }
+
+    func clear() {
+        kept.forEach { store.remove(pictureFile + $0.name) }
+        kept = []
+        save()
+    }
+
     /// Nil when it is not here.
     func read(_ id: String, _ size: PictureSize) -> [UInt8]? {
         let name = name(id, size)
@@ -59,7 +67,7 @@ final class PictureCache {
         let name = name(id, size)
         kept.removeAll { $0.name == name }
         kept.append((name, data.count))
-        var used = kept.reduce(0) { $0 + $1.size }
+        var used = used
         while used > space {
             let oldest = kept.removeFirst()
             store.remove(pictureFile + oldest.name)

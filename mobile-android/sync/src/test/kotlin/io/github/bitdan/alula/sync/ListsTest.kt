@@ -23,15 +23,36 @@ class ListsTest {
     @Test
     fun groupsSessions() = cases["groups"].list().map { it.fields() }.forEach { case ->
         val groups = groupSessions(case["sessions"].list().map(::decodeSession).map { LocalSession(it.id, it) })
-        assertEquals(case["waiting"].list().map { it.text() }, groups.waiting.map { it.key })
         assertEquals(case["pinned"].list().map { it.text() }, groups.pinned.map { it.key })
-        val expected = case["projects"].list().map { it.list()[0].text() to it.list()[1].list().map { id -> id.text() } }
-        assertEquals(case["name"].text(), expected, groups.projects.map { it.name to it.sessions.map { session -> session.key } })
+        val expected = case["projects"].list().map { it.fields() }.map { group ->
+            val counts = group["asking"].count() to group["at"].count()
+            listOf(group["name"].text(), group["sessions"].list().map { it.text() }, group["top"].text(), counts)
+        }
+        val projects = groups.projects.map { group -> listOf(group.name, group.sessions.map { it.key }, group.top.key, group.asking.toLong() to group.at) }
+        assertEquals(case["name"].text(), expected, projects)
+    }
+
+    @Test
+    fun sumsUpWhatHappens() = cases["overview"].list().map { it.fields() }.forEach { case ->
+        val overview = overviewOf(case["sessions"].list().map(::decodeSession).map { LocalSession(it.id, it) })
+        val parts = mapOf("waiting" to overview.waiting, "running" to overview.running, "finished" to overview.finished)
+        for ((part, sessions) in parts) assertEquals("${case["name"].text()}: $part", case[part].list().map { it.text() }, sessions.map { it.key })
+    }
+
+    @Test
+    fun saysHowFarASessionIs() = cases["briefs"].list().map { it.list() }.forEach { case ->
+        val expected = case[1].textOrNull()?.let { Progress.State } ?: case[1].fields().let { line ->
+            when {
+                "asking" in line -> Progress.Asking(line["asking"].text())
+                "step" in line -> Progress.Step(line["step"].count(), line["steps"].count(), line["text"].text())
+                else -> Progress.Said(line["said"].text())
+            }
+        }
+        assertEquals(case[0].toString(), expected, progressOf(decodeSession(case[0])))
     }
 
     @Test
     fun offersWhatCanBeDone() {
-        for (case in cases["active"].list().map { it.list() }) assertEquals(case[1].flag(), decodeSession(case[0]).isActive)
         for (case in cases["menus"].list().map { it.fields() }) {
             val actions = actionsFor(decodeSession(case["session"]), decodeAccess(case["access"]), case["in_view"].flag())
             assertEquals(case["name"].text(), case["actions"].list().map { it.text() }, actions.map { it.id })

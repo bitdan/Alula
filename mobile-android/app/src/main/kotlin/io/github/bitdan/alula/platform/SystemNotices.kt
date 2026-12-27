@@ -13,18 +13,23 @@ import io.github.bitdan.alula.MainActivity
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.notify.NoticeKind
 import io.github.bitdan.alula.notify.NoticeSink
+import io.github.bitdan.alula.notify.ReceivedNotice
 import io.github.bitdan.alula.notify.SessionNotice
 import io.github.bitdan.alula.notify.SessionPlace
 import io.github.bitdan.alula.protocol.CardContent
+import io.github.bitdan.alula.protocol.TransferContent
+import io.github.bitdan.alula.sync.safeFileName
 import io.github.bitdan.alula.ui.agentName
 import io.github.bitdan.alula.ui.titleOf
 
 const val CONNECTION_NOTICE = 1
 private const val SESSION_NOTICE = 2
+private const val RECEIVED_NOTICE = 3
 
 private const val CONNECTION = "connection"
 private const val ATTENTION = "attention"
 private const val DONE = "done"
+private const val RECEIVED = "received"
 
 private const val EXTRA_COMPUTER = "io.github.bitdan.alula.computer"
 private const val EXTRA_SESSION = "io.github.bitdan.alula.session"
@@ -49,6 +54,7 @@ class SystemNotices(private val context: Context) : NoticeSink {
         quiet.setShowBadge(false)
         manager.createNotificationChannel(quiet)
         manager.createNotificationChannel(NotificationChannel(ATTENTION, context.getString(R.string.channel_attention), NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel(RECEIVED, context.getString(R.string.received_files), NotificationManager.IMPORTANCE_DEFAULT))
         manager.createNotificationChannel(NotificationChannel(DONE, context.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
@@ -56,7 +62,7 @@ class SystemNotices(private val context: Context) : NoticeSink {
     fun connection(): Notification {
         val names = connectedTo
         val text = if (names.isEmpty()) context.getString(R.string.connection_lost) else context.getString(R.string.connected_to, names.joinToString())
-        return builder(CONNECTION, null)
+        return builder(CONNECTION)
             .setContentTitle(text)
             .setOngoing(true)
             .setSilent(true)
@@ -77,8 +83,8 @@ class SystemNotices(private val context: Context) : NoticeSink {
         val body = notice.card?.let(::textOf) ?: summary
         val title = notice.title.ifEmpty { summary }
         // All that is seen on a locked screen that hides private content.
-        val public = builder(channel, notice.place).setContentTitle(summary).build()
-        val notification = builder(channel, notice.place)
+        val public = builder(channel, tagOf(notice.place), notice.place.computer, notice.place.session).setContentTitle(summary).build()
+        val notification = builder(channel, tagOf(notice.place), notice.place.computer, notice.place.session)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -92,6 +98,28 @@ class SystemNotices(private val context: Context) : NoticeSink {
     }
 
     override fun withdraw(place: SessionPlace) = manager.cancel(tagOf(place), SESSION_NOTICE)
+
+    override fun show(notice: ReceivedNotice) {
+        val summary = context.getString(R.string.notice_received, notice.name, notice.count)
+        val latest = when (val content = notice.latest) {
+            is TransferContent.Text -> content.text.take(MAX_LENGTH)
+            is TransferContent.File -> safeFileName(content.name)
+            TransferContent.Unknown -> ""
+        }
+        val public = builder(RECEIVED, notice.computer, notice.computer).setContentTitle(summary).build()
+        val notification = builder(RECEIVED, notice.computer, notice.computer)
+            .setContentTitle(summary)
+            .setContentText(latest)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(latest))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
+            .build()
+        post(notice.computer, RECEIVED_NOTICE, notification)
+    }
+
+    override fun withdrawReceived(computer: String) = manager.cancel(computer, RECEIVED_NOTICE)
 
     private fun summaryOf(notice: SessionNotice): String {
         val text = when (notice.kind) {
@@ -114,16 +142,15 @@ class SystemNotices(private val context: Context) : NoticeSink {
         if (manager.areNotificationsEnabled()) manager.notify(tag, id, notification)
     }
 
-    private fun builder(channel: String, place: SessionPlace?): NotificationCompat.Builder {
+    /** Tapped, it leads to the [session], or to the chat with the [computer]. */
+    private fun builder(channel: String, tag: String? = null, computer: String? = null, session: String? = null): NotificationCompat.Builder {
         // The same as from the home screen, so that it leads to the window that is there already.
         val open = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (place != null) {
-            // The system tells such intents apart by this, not by the extras.
-            open.setIdentifier(tagOf(place)).putExtra(EXTRA_COMPUTER, place.computer).putExtra(EXTRA_SESSION, place.session)
-        }
+        // The system tells such intents apart by the identifier, not by the extras.
+        if (computer != null) open.setIdentifier(tag).putExtra(EXTRA_COMPUTER, computer).putExtra(EXTRA_SESSION, session)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notice)
@@ -131,15 +158,18 @@ class SystemNotices(private val context: Context) : NoticeSink {
     }
 }
 
-/** The session of the notification that was tapped. Once: the window keeps its intent. */
-fun takePlace(intent: Intent): SessionPlace? {
+/** Where a notification leads: to a session, or to the chat with the computer when [session] is null. */
+class NoticePlace(val computer: String, val session: String?)
+
+/** That of the notification that was tapped. Once: the window keeps its intent. */
+fun takePlace(intent: Intent): NoticePlace? {
     val computer = intent.getStringExtra(EXTRA_COMPUTER)
     val session = intent.getStringExtra(EXTRA_SESSION)
     intent.removeExtra(EXTRA_COMPUTER)
     intent.removeExtra(EXTRA_SESSION)
     // Opened again from the recent apps, the system brings the old intent along.
     if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
-    return if (computer == null || session == null) null else SessionPlace(computer, session)
+    return computer?.let { NoticePlace(it, session) }
 }
 
 private fun tagOf(place: SessionPlace) = "${place.computer}/${place.session}"

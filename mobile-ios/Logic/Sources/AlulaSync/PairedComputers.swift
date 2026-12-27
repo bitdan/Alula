@@ -16,9 +16,22 @@ public struct PairedSettings: Equatable, Sendable {
     public var staysConnected = true
     /// Notify when an agent is done as well, not only when it needs the user or failed.
     public var notifiesDone = true
+    /// Notify when a file or text from a computer has arrived.
+    public var notifiesReceived = true
+    public var colors = ColorChoice.system
+    public var textSize = TextSize.usual
+    public var pictures = PictureLoading.always
 
     public init() {}
 }
+
+/// The names are how these are saved.
+public enum ColorChoice: String, CaseIterable, Sendable { case system, light, dark }
+
+public enum TextSize: String, CaseIterable, Sendable { case usual, large, largest }
+
+/// When the pictures of a conversation come by themselves. Otherwise one tap gets each.
+public enum PictureLoading: String, CaseIterable, Sendable { case always, wifi, never }
 
 public struct PairedState: Sendable {
     public var isReady = false
@@ -30,6 +43,10 @@ public struct PairedState: Sendable {
     public var removedBy: String?
     /// The user came for the selected session, from a notice. True until it is in front of them.
     public var isOpening = false
+    /// While `isOpening`: it was about something from the computer itself, not about a session.
+    public var opensComputer = false
+    /// When the latest thing came from each computer that the user has seen, in Unix milliseconds.
+    public var seenReceived: [String: Int64] = [:]
     public var settings = PairedSettings()
 
     public init() {}
@@ -109,6 +126,8 @@ public final class PairedComputers {
         next.selectedId = saved["selected"].textOrNil
         next.lastSessions = saved["last_sessions"].fields.mapValues { JSONValue?($0).text }
         next.settings = decodeSettings(saved["settings"].fields)
+        let seen = saved["seen_received"].fields
+        for one in computers { next.seenReceived[one.id] = seen[one.id]?.count ?? latestReceived(one) }
         state = next
         computers.forEach { $0.computer.start() }
     }
@@ -147,6 +166,7 @@ public final class PairedComputers {
         var next = state
         next.computers.removeAll { $0.id == id }
         next.lastSessions[id] = nil
+        next.seenReceived[id] = nil
         next.selectedId = next.computers.first?.id
         state = next
         paired.computer.destroy()
@@ -165,6 +185,15 @@ public final class PairedComputers {
         save()
     }
 
+    /// The user has the chat with the computer in front of them.
+    public func markReceivedSeen(_ id: String) {
+        guard let paired = state.computers.first(where: { $0.id == id }) else { return }
+        let latest = latestReceived(paired)
+        if latest <= state.seenReceived[id] ?? 0 { return }
+        state.seenReceived[id] = latest
+        save()
+    }
+
     /// From a notice. The session may be gone by now; its computer is shown all the same.
     public func openSession(_ id: String, _ sessionKey: String) {
         if !state.computers.contains(where: { $0.id == id }) { return }
@@ -172,12 +201,25 @@ public final class PairedComputers {
         next.selectedId = id
         next.lastSessions[id] = sessionKey
         next.isOpening = true
+        next.opensComputer = false
+        state = next
+        save()
+    }
+
+    /// From a notice about something the computer sent.
+    public func openComputer(_ id: String) {
+        if !state.computers.contains(where: { $0.id == id }) { return }
+        var next = state
+        next.selectedId = id
+        next.isOpening = true
+        next.opensComputer = true
         state = next
         save()
     }
 
     public func sessionOpened() {
         state.isOpening = false
+        state.opensComputer = false
     }
 
     public func changeSettings(_ change: (inout PairedSettings) -> Void) {
@@ -259,13 +301,26 @@ public final class PairedComputers {
             "computers": .array(computers),
             "selected": text(state.selectedId),
             "last_sessions": .object(state.lastSessions.mapValues(JSONValue.string)),
+            "seen_received": .object(state.seenReceived.mapValues { .number(Double($0)) }),
             "settings": encodeSettings(state.settings),
         ]))
     }
 }
 
+@LogicActor
+private func latestReceived(_ paired: PairedComputer) -> Int64 {
+    paired.computer.transfers.state.received.map(\.item.at).max() ?? 0
+}
+
 private func encodeSettings(_ settings: PairedSettings) -> JSONValue {
-    record(["stays_connected": .bool(settings.staysConnected), "notifies_done": .bool(settings.notifiesDone)])
+    record([
+        "stays_connected": .bool(settings.staysConnected),
+        "notifies_done": .bool(settings.notifiesDone),
+        "notifies_received": .bool(settings.notifiesReceived),
+        "colors": .string(settings.colors.rawValue),
+        "text_size": .string(settings.textSize.rawValue),
+        "pictures": .string(settings.pictures.rawValue),
+    ])
 }
 
 /// What was never saved is on.
@@ -273,5 +328,9 @@ private func decodeSettings(_ saved: [String: JSONValue]) -> PairedSettings {
     var settings = PairedSettings()
     settings.staysConnected = saved["stays_connected"] != .bool(false)
     settings.notifiesDone = saved["notifies_done"] != .bool(false)
+    settings.notifiesReceived = saved["notifies_received"] != .bool(false)
+    settings.colors = ColorChoice(rawValue: saved["colors"].text) ?? .system
+    settings.textSize = TextSize(rawValue: saved["text_size"].text) ?? .usual
+    settings.pictures = PictureLoading(rawValue: saved["pictures"].text) ?? .always
     return settings
 }

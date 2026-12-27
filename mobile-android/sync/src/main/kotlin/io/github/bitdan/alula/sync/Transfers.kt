@@ -108,6 +108,11 @@ public data class TransfersState(
     /** A file is on its way right now. */
     val isMoving: Boolean = false,
 ) {
+    /** What has arrived from the computer. */
+    public val received: List<TransferRecord> get() = records.filter { it.item.isIncoming && it.state == TransferState.Done }
+
+    public val moving: List<TransferRecord> get() = records.filter { it.state == TransferState.Moving }
+
     public val unfinished: Int get() = records.count { !it.state.isOver && it.state != TransferState.Unknown }
 }
 
@@ -568,7 +573,8 @@ public class Transfers internal constructor(
     private fun update(change: (TransfersState) -> TransfersState) {
         val before = mutableState.value
         mutableState.value = change(before)
-        if (before.isMoving != mutableState.value.isMoving) onChange()
+        val after = mutableState.value
+        if (before.isMoving != after.isMoving || before.received.size != after.received.size) onChange()
     }
 
     internal fun saveNow() {

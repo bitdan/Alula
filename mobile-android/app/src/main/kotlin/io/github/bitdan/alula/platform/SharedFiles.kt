@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.platform
 
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -117,6 +118,14 @@ fun takeShared(context: Context, intent: Intent): SharedContent? {
     // Another app must not be able to have this one read its own files.
     val foreign = files.filter { it.scheme == ContentResolver.SCHEME_CONTENT && it.authority?.substringAfter('@')?.startsWith(context.packageName) == false }
     return if (text == null && foreign.isEmpty()) null else SharedContent(text, foreign)
+}
+
+/** Where the system lists what was downloaded. False when nothing can show it. */
+fun openDownloads(context: Context): Boolean = try {
+    context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
 }
 
 enum class OpenResult { Opened, Missing, NoApp }

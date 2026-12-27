@@ -1,6 +1,11 @@
 package io.github.bitdan.alula.ui
 
+import android.graphics.Color
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -26,8 +32,21 @@ import io.github.bitdan.alula.platform.SharedContent
 
 @Composable
 fun Root(app: AlulaApp, shared: SharedContent?, onSharedDone: () -> Unit) {
-    CompositionLocalProvider(LocalLogic provides app.logic, LocalUpdater provides app.updater, LocalAppScope provides app.scope) {
-        AlulaTheme {
+    val settings by app.paired.state.watch { it.settings }
+    val isDark = isDark(settings.colors)
+    val activity = LocalActivity.current as? ComponentActivity
+    // The color of the clock has to suit the app, not the system.
+    LaunchedEffect(activity, isDark) {
+        val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { isDark }
+        activity?.enableEdgeToEdge(style, style)
+    }
+    CompositionLocalProvider(
+        LocalLogic provides app.logic,
+        LocalUpdater provides app.updater,
+        LocalAppScope provides app.scope,
+        LocalPictureLoading provides settings.pictures,
+    ) {
+        AlulaTheme(settings) {
             Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) { Screens(app, shared, onSharedDone) }
         }
     }
@@ -38,12 +57,12 @@ private fun Screens(app: AlulaApp, shared: SharedContent?, onSharedDone: () -> U
     val state by app.paired.state.collectAsState()
     val loadFailed by app.loadFailed.collectAsState()
     var isAdding by rememberSaveable { mutableStateOf(false) }
-    var isTransferOpen by rememberSaveable { mutableStateOf(false) }
+    /** The computer that something was just shared with. */
+    var sharedWith by remember { mutableStateOf<String?>(null) }
     val selected = state.selected
     LaunchedEffect(state.isOpening) {
         if (!state.isOpening) return@LaunchedEffect
         isAdding = false
-        isTransferOpen = false
     }
     when {
         loadFailed -> LoadFailed(app::load)
@@ -58,15 +77,14 @@ private fun Screens(app: AlulaApp, shared: SharedContent?, onSharedDone: () -> U
             selected,
             onLook = { inView -> app.logic.post { app.background.lookAt(inView) } },
             onAddComputer = { isAdding = true },
-            onTransfer = { isTransferOpen = true },
+            sharedWith,
+            onSharedShown = { sharedWith = null },
         )
     }
-    if (isTransferOpen && selected != null && !isAdding) TransferView(selected) { isTransferOpen = false }
     if (shared != null && state.isReady) {
         ShareSheet(shared, state.computers, onSharedDone) { chosen ->
-            app.logic.post { app.paired.select(chosen.id) }
             isAdding = false
-            isTransferOpen = true
+            sharedWith = chosen.id
         }
     }
     state.removedBy?.let { name ->

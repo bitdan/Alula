@@ -14,7 +14,7 @@
 | `notices.json` | 什么时候提醒、什么时候撤回 | 同上 |
 | `setups.json` | 上面几个文件共用的开头 | 同上 |
 | `choices.json` | 提问的答法、引用的写法、能选哪些模式、新建时先选什么、哪些字是在说一个 Issue | `ChoicesTest(s)` |
-| `lists.json` | 分组、一段会话能做什么、搜索、行的顺序、一轮的回答、时间和数字的写法 | `ListsTest(s)` |
+| `lists.json` | 「聊天」里怎么分组、「总览」列哪些、一行进展说什么、一段会话能做什么、搜索、行的顺序、一轮的回答、时间和数字的写法 | `ListsTest(s)` |
 | `files.json` | 回答里哪些文字是文件、在第几行，内容和差异怎么分成一行一行 | `FilesTest(s)` |
 | `progress.json` | 哪些链接是 PR 的网页，计划、子代理和后台任务各数出多少，用时怎么算 | `ProgressTest(s)` |
 | `markdown.json` | Markdown 解析成什么 | `MarkdownTest(s)` |
@@ -80,6 +80,13 @@
 | `selected` `opening` | 选着的会话；是不是刚从提醒点进来、还没到眼前 |
 | `settings` | 提醒的选择 |
 | `files` | 这台电脑在手机上存了几个文件，不算对话里图片的缓存 |
+
+## `lists.json`
+
+- `groups`：收藏的会话和各个项目。`asking` 是等你处理的个数，`top` 是一行里说的那一段，`at` 是排序用的时刻。
+- `overview`：「总览」的前三节，`waiting` 的个数也是图标上的数字。
+- `briefs`：一行进展该怎么写：`asking` 是等着答复什么，`step` 和 `steps` 是计划第几步，`said` 是最后一段回答或出错的开头，`"state"`
+  是只写状态。
 
 ## `files.json`
 

@@ -6,6 +6,7 @@ import io.github.bitdan.alula.connection.PairResult
 import io.github.bitdan.alula.notify.InView
 import io.github.bitdan.alula.notify.NoticeSink
 import io.github.bitdan.alula.notify.Notifier
+import io.github.bitdan.alula.notify.ReceivedNotice
 import io.github.bitdan.alula.notify.SessionNotice
 import io.github.bitdan.alula.notify.SessionPlace
 import io.github.bitdan.alula.notify.isBusy
@@ -432,4 +433,8 @@ private class Notices : NoticeSink {
     override fun withdraw(place: SessionPlace) {
         checkNotNull(shown.remove(place)) { "Withdrawn twice" }
     }
+
+    override fun show(notice: ReceivedNotice) = Unit
+
+    override fun withdrawReceived(computer: String) = Unit
 }

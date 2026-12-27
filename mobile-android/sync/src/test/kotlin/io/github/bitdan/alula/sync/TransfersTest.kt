@@ -1,5 +1,11 @@
 package io.github.bitdan.alula.sync
 
+import io.github.bitdan.alula.notify.InView
+import io.github.bitdan.alula.notify.NoticeSink
+import io.github.bitdan.alula.notify.Notifier
+import io.github.bitdan.alula.notify.ReceivedNotice
+import io.github.bitdan.alula.notify.SessionNotice
+import io.github.bitdan.alula.notify.SessionPlace
 import io.github.bitdan.alula.protocol.FileSegment
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.protocol.TransferContent
@@ -43,6 +49,9 @@ private class Desk(var canTransfer: Boolean = true) {
     /** Hangs up once this many bytes of a file have gone one way or the other. */
     var breaksAfter: Int? = null
     var refusesWith: String? = null
+
+    /** Each item gets a time of its own. */
+    var hasClock = false
     val received = mutableMapOf<String, ByteArray>()
 
     class Entry(val head: String, val content: ByteArray?, val isIncoming: Boolean, var state: String = "waiting", var why: String? = null) {
@@ -123,7 +132,7 @@ private class Desk(var canTransfer: Boolean = true) {
         val entry = items.getValue(id)
         val (from, to) = if (entry.isIncoming) "me" to "computer" else "computer" to "me"
         val why = entry.why?.let { ""","why":"$it"""" }.orEmpty()
-        return """{"item":"$id","from":{"kind":"$from"},"to":{"kind":"$to"},"at":1798000000000,${entry.head},"have":${entry.have},"state":"${entry.state}"$why}"""
+        return """{"item":"$id","from":{"kind":"$from"},"to":{"kind":"$to"},"at":${1798000000000 + if (hasClock) items.keys.indexOf(id) else 0},${entry.head},"have":${entry.have},"state":"${entry.state}"$why}"""
     }
 
     private fun event(id: String) = parseJson("""{"t":"event","event":"transfers","data":{"items":[${json(id)}]}}""".toByteArray())
@@ -238,6 +247,48 @@ private class Desk(var canTransfer: Boolean = true) {
 }
 
 class TransfersTest {
+    @Test
+    fun tellsOnceWhatArrivedUntilItIsSeen() {
+        val desk = Desk().apply { hasClock = true }
+        val sink = object : NoticeSink {
+            val told = mutableListOf<ReceivedNotice>()
+            var shown = 0
+
+            override fun show(notice: SessionNotice) = Unit
+
+            override fun withdraw(place: SessionPlace) = Unit
+
+            override fun show(notice: ReceivedNotice) {
+                told += notice
+                shown = notice.count
+            }
+
+            override fun withdrawReceived(computer: String) {
+                shown = 0
+            }
+        }
+        val notifier = Notifier(desk.paired, sink)
+        desk.paired.watcher = notifier
+        desk.offerText("a", "seen in the list")
+        assertEquals(0, sink.told.size)
+        notifier.setInView(InView.Nothing)
+        assertEquals(0, sink.told.size)
+        desk.offerText("b", "one")
+        desk.offerText("c", "two")
+        // The list was in front when the first one came, but the chat with the computer was not.
+        assertEquals(listOf(2, 3), sink.told.map { it.count })
+        assertEquals(TransferContent.Text("two"), sink.told.last().latest)
+        notifier.setInView(InView.Chat(desk.id))
+        assertEquals(0, sink.shown)
+        desk.paired.markReceivedSeen(desk.id)
+        notifier.setInView(InView.Nothing)
+        desk.paired.changeSettings { it.copy(notifiesReceived = false) }
+        desk.offerText("d", "quiet")
+        desk.paired.changeSettings { it.copy(notifiesReceived = true) }
+        desk.offerText("e", "loud")
+        assertEquals(listOf(2, 3, 2), sink.told.map { it.count })
+    }
+
     @Test
     fun textGoesBothWaysAndIsKeptWhileOffline() {
         val desk = Desk()

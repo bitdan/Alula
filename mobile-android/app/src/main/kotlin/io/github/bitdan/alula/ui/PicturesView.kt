@@ -61,10 +61,13 @@ private val thumbs = object : LruCache<String, Bitmap>(THUMB_MEMORY) {
 class PictureSource(private val logic: LogicThread, private val computer: Computer, private val sessionKey: String) {
     suspend fun get(entry: String, image: EntryImage.Here, size: PictureSize): PictureResult =
         logic.ask { computer.getPicture(sessionKey, entry, image, size, it) }
+
+    /** Only from this device. */
+    suspend fun kept(image: EntryImage.Here, size: PictureSize): ByteArray? = logic.ask { it(computer.keptPicture(image, size)) }
 }
 
-/** [canLoad]: the computer can be asked right now. */
-class Pictures(val source: PictureSource, val canLoad: Boolean, val open: (entry: String, index: Int) -> Unit)
+/** [canLoad]: the computer can be asked right now. [isAutomatic]: it is asked without a tap. */
+class Pictures(val source: PictureSource, val canLoad: Boolean, val isAutomatic: Boolean, val open: (entry: String, index: Int) -> Unit)
 
 val LocalPictures = staticCompositionLocalOf<Pictures?> { null }
 
@@ -91,9 +94,12 @@ fun thumbInMemory(id: String): Bitmap? = thumbs[id]
 @Composable
 private fun rememberThumb(pictures: Pictures, entry: String, image: EntryImage.Here, attempt: Int): Shown {
     var shown by remember(image.id) { mutableStateOf(thumbs[image.id]?.let(Shown::Picture) ?: Shown.Loading) }
-    LaunchedEffect(image.id, pictures.canLoad, attempt) {
+    LaunchedEffect(image.id, pictures.canLoad, pictures.isAutomatic, attempt) {
         if (shown is Shown.Picture) return@LaunchedEffect
-        shown = when (val result = pictures.source.get(entry, image, PictureSize.Thumb)) {
+        // Not over a network that costs something, unless the user asks for it.
+        val isWanted = pictures.isAutomatic || attempt > 0
+        val kept = if (isWanted) null else pictures.source.kept(image, PictureSize.Thumb) ?: return@LaunchedEffect Unit.also { shown = Shown.Nothing(R.string.picture_tap, canRetry = true) }
+        shown = when (val result = kept?.let(PictureResult::Got) ?: pictures.source.get(entry, image, PictureSize.Thumb)) {
             is PictureResult.Got -> {
                 val bitmap = decodePicture(result.data, THUMB_EDGE)
                 if (bitmap == null) Shown.Nothing(R.string.picture_broken) else Shown.Picture(bitmap.also { thumbs.put(image.id, it) })

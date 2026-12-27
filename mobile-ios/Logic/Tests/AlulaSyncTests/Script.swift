@@ -52,6 +52,10 @@ private final class Notices: NoticeSink {
     func withdraw(_ place: SessionPlace) {
         shown.removeAll { $0.place == place }
     }
+
+    func show(_ notice: ReceivedNotice) {}
+
+    func withdrawReceived(_ computer: String) {}
 }
 
 /// Plays one script of protocol/behavior, see the README there.

@@ -1,7 +1,6 @@
 package io.github.bitdan.alula
 
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,12 +26,6 @@ open class MainActivity : ComponentActivity() {
         setContent { Root(application as AlulaApp, shared, onSharedDone = { shared = null }) }
     }
 
-    // The window stays when the device turns dark, and with it the color of the clock.
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        enableEdgeToEdge()
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         follow(intent)
@@ -43,6 +36,6 @@ open class MainActivity : ComponentActivity() {
         takeShared(this, intent)?.let { shared = it }
         val place = takePlace(intent) ?: return
         val app = application as AlulaApp
-        app.logic.post { app.paired.openSession(place.computer, place.session) }
+        app.logic.post { if (place.session == null) app.paired.openComputer(place.computer) else app.paired.openSession(place.computer, place.session) }
     }
 }

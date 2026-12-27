@@ -27,10 +27,20 @@ public struct SessionNotice: Equatable, Sendable {
     public let card: CardContent?
 }
 
+/// What a computer has sent that the user has not seen yet. One for each computer.
+public struct ReceivedNotice: Equatable, Sendable {
+    public let computer: String
+    public let name: String
+    public let latest: TransferContent
+    public let count: Int
+}
+
 @LogicActor
 public protocol NoticeSink: AnyObject {
     func show(_ notice: SessionNotice)
     func withdraw(_ place: SessionPlace)
+    func show(_ notice: ReceivedNotice)
+    func withdrawReceived(_ computer: String)
 }
 
 /// What the user has in front of them. Nobody has to be told about that.
@@ -38,6 +48,8 @@ public enum InView: Equatable, Sendable {
     /// The list of the sessions, which says it all.
     case everything
     case only(SessionPlace)
+    /// What went between this device and a computer.
+    case chat(computer: String)
     /// The app is in the background.
     case nothing
 }
@@ -55,6 +67,9 @@ public final class Notifier: PairedWatcher {
     /// What was told already, or was in view.
     private var known: [SessionPlace: News] = [:]
     private var shown: [SessionPlace] = []
+    /// What arrived last from each computer, of all that was told or in view.
+    private var told: [String: Int64] = [:]
+    private var shownReceived: Set<String> = []
     private var inView = InView.everything
 
     public init(paired: PairedComputers, sink: any NoticeSink) {
@@ -65,10 +80,12 @@ public final class Notifier: PairedWatcher {
     public func setInView(_ inView: InView) {
         self.inView = inView
         shown.filter(isInView).forEach(withdraw)
+        shownReceived.filter(isChatInView).forEach(withdrawReceived)
         paired.state.computers.forEach(changed)
     }
 
     public func changed(_ computer: PairedComputer) {
+        lookAtReceived(computer)
         let state = computer.computer.state
         // Without a connection these are the sessions from before it broke.
         if state.status != .online { return }
@@ -82,7 +99,30 @@ public final class Notifier: PairedWatcher {
     }
 
     public func removed(_ id: String) {
+        told[id] = nil
+        withdrawReceived(id)
         dropAll(id, except: [])
+    }
+
+    /// Whoever sends something from the computer sits in front of it, so that does not matter here.
+    private func lookAtReceived(_ computer: PairedComputer) {
+        let id = computer.id
+        let seen = paired.state.seenReceived[id] ?? 0
+        let unseen = computer.computer.transfers.state.received.filter { $0.item.at > seen }
+        guard let latest = unseen.max(by: { $0.item.at < $1.item.at }) else { return withdrawReceived(id) }
+        if latest.item.at <= told[id] ?? 0 { return }
+        told[id] = latest.item.at
+        if isChatInView(id) || !paired.state.settings.notifiesReceived { return }
+        shownReceived.insert(id)
+        sink.show(ReceivedNotice(computer: id, name: computer.computer.state.name, latest: latest.item.content, count: unseen.count))
+    }
+
+    private func isChatInView(_ computer: String) -> Bool {
+        inView == .everything || inView == .chat(computer: computer)
+    }
+
+    private func withdrawReceived(_ computer: String) {
+        if shownReceived.remove(computer) != nil { sink.withdrawReceived(computer) }
     }
 
     private func look(_ place: SessionPlace, _ local: LocalSession, isPresent: Bool) {
@@ -108,7 +148,7 @@ public final class Notifier: PairedWatcher {
     private func isInView(_ place: SessionPlace) -> Bool {
         switch inView {
         case .everything: true
-        case .nothing: false
+        case .nothing, .chat: false
         case .only(let only): only == place
         }
     }

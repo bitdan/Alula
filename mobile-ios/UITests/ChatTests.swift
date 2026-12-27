@@ -22,13 +22,19 @@ final class ChatTests: XCTestCase {
         app.buttons["连接"].tap()
 
         let session = app.staticTexts["重构同步层，消息不丢不重"]
-        XCTAssert(app.staticTexts["Winc"].firstMatch.waitForExistence(timeout: 20))
+        let project = app.staticTexts["Winc"].firstMatch
+        XCTAssert(project.waitForExistence(timeout: 20))
+        keepPicture("2-chats")
+        checkAddresses()
+        checkTransfer()
+        checkOverview()
+        checkNewChat()
+        project.tap()
+        XCTAssert(app.navigationBars["Winc"].waitForExistence(timeout: 5))
         // Newer demo sessions can put the long conversation below the visible list.
         for _ in 0..<8 where !session.exists { app.swipeUp() }
         XCTAssert(session.waitForExistence(timeout: 5))
         keepPicture("2-sessions")
-        checkAddresses()
-        checkTransfer()
         checkManaging(session)
         checkFiles(session)
         checkPictures(session)
@@ -75,7 +81,7 @@ final class ChatTests: XCTestCase {
 
     /// The fake computer answers a text with another one.
     private func checkTransfer() {
-        app.buttons["open_transfers"].tap()
+        app.staticTexts["FAKE-PC"].firstMatch.tap()
         let field = app.descendants(matching: .any)["transfer_input"].firstMatch
         XCTAssert(field.waitForExistence(timeout: 5))
         keepPicture("2-transfer-empty")
@@ -84,6 +90,27 @@ final class ChatTests: XCTestCase {
         app.buttons["发送"].tap()
         XCTAssert(app.staticTexts["收到：hello"].waitForExistence(timeout: 10) || app.buttons["收到：hello"].waitForExistence(timeout: 5))
         keepPicture("2-transfer")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssert(app.navigationBars["聊天"].waitForExistence(timeout: 5))
+    }
+
+    /// Something is decided on without opening its session.
+    private func checkOverview() {
+        app.buttons["总览"].tap()
+        let allow = app.buttons["允许"].firstMatch
+        XCTAssert(allow.waitForExistence(timeout: 5))
+        keepPicture("2-overview")
+        allow.tap()
+        XCTAssert(app.staticTexts["没有要你处理的"].waitForExistence(timeout: 10))
+        XCTAssert(app.staticTexts["剩余额度"].exists)
+        keepPicture("2-overview-calm")
+        app.buttons["聊天"].tap()
+    }
+
+    private func checkNewChat() {
+        app.buttons["新聊天"].tap()
+        XCTAssert(app.staticTexts["从 Issue 新建"].waitForExistence(timeout: 5))
+        keepPicture("2-new-chat")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
     }
@@ -223,6 +250,9 @@ final class ChatTests: XCTestCase {
 
     private func checkAddresses() {
         app.buttons["设置"].tap()
+        XCTAssert(app.staticTexts["数据与存储"].waitForExistence(timeout: 5))
+        keepPicture("2-settings")
+        app.staticTexts["电脑"].tap()
         let diagnosis = app.buttons["连接诊断"]
         XCTAssert(diagnosis.waitForExistence(timeout: 5))
         diagnosis.tap()
@@ -237,9 +267,9 @@ final class ChatTests: XCTestCase {
         field.typeText("127.0.0.1:27899\n")
         XCTAssert(app.staticTexts["被拒绝"].waitForExistence(timeout: 10))
         keepPicture("2-refused")
-        app.navigationBars["连接诊断"].buttons["设置"].tap()
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        app.buttons["聊天"].tap()
     }
 
     /// The list goes on behind the keyboard, where a swipe across its middle would end up.

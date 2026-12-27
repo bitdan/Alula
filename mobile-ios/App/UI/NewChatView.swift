@@ -5,7 +5,14 @@ import SwiftUI
 
 struct NewChatRequest: Identifiable {
     let id = UUID()
+    let paired: PairedComputer
     let start: NewChatStart
+    let first: NewChatFirst?
+}
+
+/// What is chosen before anything else.
+enum NewChatFirst {
+    case folder, issue
 }
 
 private enum Page: Hashable {
@@ -24,10 +31,13 @@ struct NewChatView: View {
     let queue: LogicQueue
     let computer: Computer
     let start: NewChatStart
+    let first: NewChatFirst?
     /// Gets the new session, once the computer lists it.
     let onOpen: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var pages: [Page] = []
+    /// The project for the issue was chosen.
+    @State private var hasProject = false
     @State private var options: StartOptions?
     @State private var chat: NewChat?
     @State private var message = ""
@@ -135,7 +145,7 @@ struct NewChatView: View {
         switch page {
         case .project: List { projects(options, chat) }.modifier(OptionsPage(title: "project", isEnabled: true))
         case .folder:
-            FolderPicker(queue: queue, computer: computer) { project in choose { $0 = $0.withProject(project) } }
+            FolderPicker(queue: queue, computer: computer) { choose($0) }
                 .modifier(OptionsPage(title: "choose_folder", isEnabled: true))
         case .issue:
             if let project = chat.project {
@@ -182,7 +192,7 @@ struct NewChatView: View {
         Section {
             if all.count >= searchedFrom { SearchRow(query: $query) }
             ForEach(all.filter { matches(query, $0.name, $0.path) }, id: \.path) { project in
-                ChoiceRow(label: project.name, note: project.path, isChosen: project.path == chat.project?.path) { choose { $0 = $0.withProject(project) } }
+                ChoiceRow(label: project.name, note: project.path, isChosen: project.path == chat.project?.path) { choose(project) }
             }
         }
     }
@@ -199,6 +209,13 @@ struct NewChatView: View {
         pages = []
     }
 
+    private func choose(_ project: Project) {
+        choose { $0 = $0.withProject(project) }
+        // The user came for an issue, and it is known by now of which project.
+        if first == .issue && !hasProject && options?.canUseIssues == true { pages = [.issue] }
+        hasProject = true
+    }
+
     private func chooseIssue(_ issue: IssueView) {
         if trimmed.isEmpty || message == chat?.issue?.ask { message = issue.ask }
         branch = issue.branch
@@ -213,6 +230,11 @@ struct NewChatView: View {
         case .got(let found):
             options = found
             chat = firstChoice(found, start, access: access)
+            switch first {
+            case .folder: pages = [.project, .folder]
+            case .issue: pages = [.project]
+            case nil: break
+            }
         case .failed(.refused): isFailed = true
         case .failed: break
         }
