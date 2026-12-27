@@ -1,5 +1,7 @@
 //! 面板换成显示另一段会话：「＋」、点列表里的一段、接过手机打开的。
 
+use alula_agent::chat::Backend;
+
 use crate::app::App;
 use crate::app::agent::AgentFocus;
 use crate::app::agent::chat::{Record, saved};
@@ -37,6 +39,35 @@ impl App {
         next.restore = Restore::Nothing;
         next.dir = self.agent_cwd();
         self.show_and_warm(next);
+    }
+
+    /// 和 `backend` 新开一段会话，还不启动：显示聊天时再启动。
+    pub(in crate::app::agent) fn begin_agent_session(&mut self, backend: Backend) {
+        let draft =
+            !self.agent.view.input.text().is_empty() || !self.agent.view.attachments.is_empty();
+        if self.agent.chat.get().untouched() && !draft {
+            self.agent.chat.get_mut().restore = Restore::Nothing;
+            self.switch_agent(backend);
+            return;
+        }
+        let next = self.blank_agent_session(self.agent_cwd(), backend);
+        self.show_agent_session(next);
+        self.save_agent_choices();
+    }
+
+    /// 目录 `dir` 里一段空白的会话，设置同正在看的这一段。
+    pub(in crate::app::agent) fn blank_agent_session(
+        &self,
+        dir: std::path::PathBuf,
+        backend: Backend,
+    ) -> Session {
+        let mut next = self.agent.chat.get().fresh();
+        next.restore = Restore::Nothing;
+        next.dir = dir;
+        if next.backend != backend {
+            next.switch_to(backend);
+        }
+        next
     }
 
     /// 续上 `backend` 的会话 `id`：开着的（正在看或停放着）就换过去，否则另开一段续上它。

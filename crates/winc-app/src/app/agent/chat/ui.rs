@@ -134,6 +134,7 @@ impl App {
             self.flash(t!("agent-chat-disabled"));
             return;
         }
+        self.show_talk();
         self.agent.view.open = true;
         self.show_aux_tab(crate::app::AuxTab::Agent);
     }
@@ -148,8 +149,11 @@ impl App {
         self.reveal_aux_panel(dock);
         self.sync_agent_folder();
         self.load_agent_saved();
-        self.warm_agent_chat();
-        self.set_focus(Focus::Agent(AgentFocus::Input));
+        // 看设备或总览时不启动 Agent，回到会话时再启动。
+        if self.agent_talking() {
+            self.warm_agent_chat();
+        }
+        self.focus_agent_input();
         self.relayout();
         self.request_redraw();
     }
@@ -217,19 +221,14 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// 聊天标签正在显示。
+    /// 面板正在显示会话，不是设备聊天或总览。
     pub(crate) fn agent_chat_shown(&self) -> bool {
-        let view = &self.agent.view;
-        view.open
-            && view.in_panel
-            && self
-                .terminal
-                .dock_visible(self.aux_tab_dock(crate::app::AuxTab::Agent))
+        self.agent_talking() && self.agent_panel_shown()
     }
 
-    /// 图标栏的 Agent 按钮：没显示时打开聊天，显示着时收起它所在的面板（对话和会话都留着）。
+    /// 图标栏的 Agent 按钮：没显示时打开面板，显示着时收起它（对话和会话都留着）。
     fn toggle_agent_chat(&mut self) {
-        if self.agent_chat_shown() {
+        if self.agent_panel_shown() {
             let dock = self.aux_tab_dock(crate::app::AuxTab::Agent);
             self.set_dock_open(dock, false);
             if matches!(self.focus, Focus::Agent(focus) if focus.in_chat()) {
@@ -237,8 +236,10 @@ impl App {
             }
             self.relayout();
             self.request_redraw();
-        } else {
+        } else if self.agent_talking() {
             self.open_agent_chat();
+        } else {
+            self.reveal_agent_pane();
         }
     }
 
@@ -664,6 +665,9 @@ impl App {
         (x, y): (f32, f32),
         delta: winit::event::MouseScrollDelta,
     ) -> bool {
+        if self.wheel_agent_pane((x, y), delta) {
+            return true;
+        }
         if !self.agent_chat_shown() || !self.agent.view.area.contains(x, y) {
             return false;
         }
@@ -729,6 +733,9 @@ impl App {
     pub(in crate::app) fn click_agent_chat(&mut self, x: f32, y: f32) -> bool {
         if self.agent.view.button.is_some_and(|r| r.contains(x, y)) {
             self.toggle_agent_chat();
+            return true;
+        }
+        if self.click_agent_pane(x, y) {
             return true;
         }
         if !self.agent_chat_shown() || !self.agent.view.area.contains(x, y) {

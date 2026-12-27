@@ -360,7 +360,7 @@ impl App {
     }
 
     /// 点在聊天面板里但不在菜单上：关掉菜单。返回是否关了。
-    pub(in crate::app::agent::chat) fn close_agent_menu(&mut self) -> bool {
+    pub(in crate::app::agent) fn close_agent_menu(&mut self) -> bool {
         let closed = self.agent.view.menu.take().is_some();
         if closed {
             self.request_redraw();

@@ -91,8 +91,8 @@ pub(crate) struct Overlays {
     pub(crate) issues: Option<agent::issues::IssuePanel>,
     /// 会话的「PR」卡片，未打开时为 `None`。
     pub(crate) pulls: Option<agent::pulls::PullPanel>,
-    /// 「互传」卡片，未打开时为 `None`。
-    pub(crate) transfer: Option<agent::transfer::TransferPanel>,
+    /// 「新聊天」卡片，未打开时为 `None`。
+    pub(crate) new_chat: Option<agent::new_chat::NewChat>,
     /// 正在看的对话里的图片，没在看时为 `None`。
     pub(crate) picture: Option<agent::chat::viewer::PictureViewer>,
     /// 「手机远程」卡片，未打开时为 `None`。

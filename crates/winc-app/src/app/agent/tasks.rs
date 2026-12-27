@@ -1,4 +1,4 @@
-//! 「会话」总览：各窗口和停放着的 Agent 会话、终端里报告状态的 Agent。侧栏的「会话」视图把它们和
+//! 「会话」总览：各窗口和停放着的 Agent 会话、终端里报告状态的 Agent。侧栏的「聊天」视图把它们和
 //! 聊过的会话按项目列在一起（各行见 [`list`]，绘制在 `crate::view::agent_tasks`）。
 //!
 //! 一个窗口看不到别的窗口，所以由 `crate::winc` 在每个事件处理完后把各处的会话汇总成
@@ -82,6 +82,9 @@ pub(crate) use pulls::PullCard;
 pub(in crate::app::agent) use pulls::menu as pull_menu;
 pub(crate) use setup::SetupAnswer;
 pub(crate) use ui::{TaskHit, TasksView};
+
+#[cfg(test)]
+pub(in crate::app::agent) use tests::live_row;
 
 #[cfg(test)]
 #[allow(
