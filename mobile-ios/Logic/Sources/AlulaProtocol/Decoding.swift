@@ -256,13 +256,16 @@ public func decodeArchive(_ data: JSONValue?) -> Archive {
 
 /// The answer to `quota.get`.
 public func decodeQuotas(_ data: JSONValue?) -> [Quota] {
-    data.fields["agents"].list.compactMap { value in
-        let windows = value.fields["windows"].list.map { value in
-            let window = value.fields
-            return QuotaWindow(name: window["name"].text, left: Int(min(100, max(0, window["left"].count))), resets: window["resets"].numberOrNil)
-        }
-        return windows.isEmpty ? nil : Quota(agent: value.fields["agent"].text, windows: windows)
-    }
+    data.fields["agents"].list.map(decodeQuota).filter { !$0.windows.isEmpty }
+}
+
+private func decodeQuota(_ value: JSONValue?) -> Quota {
+    Quota(agent: value.fields["agent"].text, windows: value.fields["windows"].list.map(decodeQuotaWindow))
+}
+
+private func decodeQuotaWindow(_ value: JSONValue?) -> QuotaWindow {
+    let window = value.fields
+    return QuotaWindow(name: window["name"].text, left: Int(min(100, max(0, window["left"].count))), resets: window["resets"].numberOrNil)
 }
 
 /// The answer to `session.start`, `session.carry`, `session.fork` and `archive.restore`: the session that is listed now.
