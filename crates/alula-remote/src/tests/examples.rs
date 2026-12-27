@@ -624,6 +624,61 @@ fn read_entry(json: &Json) -> Entry<'static> {
     }
 }
 
+fn read_place(json: &Json) -> Place {
+    match text(json, "kind") {
+        "me" => Place::Me,
+        "computer" => Place::Computer,
+        _ => Place::Device {
+            id: owned(json, "device"),
+            name: owned(json, "name"),
+        },
+    }
+}
+
+fn read_item(json: &Json) -> Item {
+    let legs = [
+        Leg::Waiting,
+        Leg::Moving,
+        Leg::Done,
+        Leg::Cancelled,
+        Leg::Expired,
+    ];
+    Item {
+        id: owned(json, "item"),
+        from: read_place(json.get("from").unwrap()),
+        to: read_place(json.get("to").unwrap()),
+        at: number(json, "at").unwrap(),
+        goods: match maybe(json, "text") {
+            Some(text) => Goods::Text(text),
+            None => Goods::File {
+                name: owned(json, "name"),
+                size: number(json, "size").unwrap(),
+                sha256: owned(json, "sha256"),
+            },
+        },
+        leg: match text(json, "state") {
+            "failed" => Leg::Failed(named(json, "why", Lost::ALL, Lost::name).expect("认识的原因")),
+            _ => named(json, "state", legs, Leg::name).expect("认识的状态"),
+        },
+        have: number(json, "have").unwrap_or_default(),
+        until: number(json, "until"),
+    }
+}
+
+/// 互传的答复和事件，照原样写一遍；不是这几样时为 `None`。
+fn rewrite_transfers(json: &Json) -> Option<String> {
+    if let Some(item @ Json::Object(_)) = json.get("item") {
+        let item = read_item(item).json();
+        return Some(Object::new().raw("item", &item).done());
+    }
+    json.get("items")?;
+    let all: Vec<Item> = items(json, "items").iter().map(read_item).collect();
+    Some(match json.get("more") {
+        Some(_) => crate::transfer::listed(&all, flag(json, "more")),
+        None => crate::transfer::news(&all),
+    })
+}
+
 /// 去掉示例里手写的 `cut`：读回来的内容本来就短，写的时候不会再截断。
 fn without_cut(json: &Json) -> Json {
     match json {
@@ -710,6 +765,15 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"session.revert","args":{"session":"s","entry":"e1"}}"#,
         r#"{"t":"req","id":"1","op":"tree.remove","args":{"session":"s","mark":"m"}}"#,
         r#"{"t":"req","id":"1","op":"archive.delete","args":{"record":"claude:1","forever":1}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.text","args":{"item":"a","text":"x"}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.text","args":{"item":"","to":{"kind":"computer"},"text":"x"}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.text","args":{"item":"a","to":{"kind":"device"},"text":"x"}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.text","args":{"item":"a","to":{"kind":"cloud"},"text":"x"}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.offer","args":{"item":"a","to":{"kind":"computer"},"name":"a","size":1,"sha256":"AB"}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.offer","args":{"item":"a","to":{"kind":"computer"},"name":"a","size":-1,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.get","args":{"item":"a"}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.finish","args":{"item":"a","why":1}}"#,
+        r#"{"t":"req","id":"1","op":"transfer.list","args":{"peer":"computer"}}"#,
     ] {
         assert!(matches!(request(bad), Some(Err(Code::BadRequest))), "{bad}");
     }
@@ -729,7 +793,7 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
 #[test]
 fn what_the_computer_writes_looks_like_the_examples() {
     let json = |text: &str| Json::parse(text).unwrap();
-    let (mut sessions, mut entries, mut errors) = (0, 0, 0);
+    let (mut sessions, mut entries, mut errors, mut transfers) = (0, 0, 0, 0);
     for example in examples() {
         let message = field(&example, "message");
         let data = message.get("data").unwrap_or(&Json::Null);
@@ -754,6 +818,14 @@ fn what_the_computer_writes_looks_like_the_examples() {
         if is_archive {
             assert_eq!(json(&read_archive(data).json()), *data);
             continue;
+        }
+        if let Some(written) = rewrite_transfers(data) {
+            assert_eq!(json(&written), *data);
+            transfers += 1;
+            continue;
+        }
+        if let Some(limits) = data.get("transfer") {
+            assert_eq!(json(&crate::transfer::greeting()), *limits);
         }
         if let Some(written) = rewrite_issues(data) {
             assert_eq!(json(&written), *data);
@@ -828,6 +900,7 @@ fn what_the_computer_writes_looks_like_the_examples() {
         }
     }
     assert!(sessions > 5 && entries > 5 && errors > 5, "示例没读到");
+    assert!(transfers > 5, "示例没读到");
 }
 
 /// 用固定的密钥握手，再各发一条，写成示例。

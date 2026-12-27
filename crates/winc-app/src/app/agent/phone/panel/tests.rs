@@ -33,6 +33,7 @@ fn staged(app: &mut App, dir: &std::path::Path, pairing: bool) {
         name: "PC".to_owned(),
         version: "0".to_owned(),
         too_large_text: String::new(),
+        courier: None,
     };
     let store = Arc::new(Store::at(dir.to_path_buf()));
     let server = Server::start(options, store, || {}).unwrap();

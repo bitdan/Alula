@@ -6,6 +6,7 @@
 //! 写不动时才等它能写，平时只等它能读：没东西要写的 socket 总是能写的，Windows 上每次读空都会因此马上被
 //! 叫醒，线程就一直空转。
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{Shutdown, SocketAddr};
@@ -20,15 +21,17 @@ use tungstenite::http::StatusCode;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Bytes, Error, Message, WebSocket};
 
+use crate::device::encode_key;
 use crate::hub::{Handled, Hub, Line, Note, Opening, Reason, View};
 use crate::limits::*;
 use crate::message::{Code, Failure, Incoming, Op, event, failure, parse, success, unsupported};
 use crate::mirror::Batch;
 use crate::noise::{Channel, PublicKey};
+use crate::transfer::{Seen, news};
 use crate::write::Object;
 
 /// socket 的标记。
-const SOCKET: Token = Token(0);
+pub(crate) const SOCKET: Token = Token(0);
 /// 叫醒的标记，建 [`Line`] 时用。
 pub(crate) const WAKE: Token = Token(1);
 
@@ -36,9 +39,9 @@ pub(crate) const WAKE: Token = Token(1);
 const UPGRADE_TICK: Duration = Duration::from_millis(250);
 
 /// 连接结束了：断开、超时或对方不守约定。都不用告诉谁。
-struct Ended;
+pub(crate) struct Ended;
 
-type Step<T = ()> = Result<T, Ended>;
+pub(crate) type Step<T = ()> = Result<T, Ended>;
 
 /// 要不要等。
 #[derive(PartialEq, Eq)]
@@ -74,6 +77,10 @@ struct Conn<'a> {
     /// 配对输错的次数。
     wrong: u32,
     view: View,
+    /// 刚打过招呼，还没说给互传那一边：App 会不会互传。
+    introduce: Option<bool>,
+    /// 互传的记录告诉它到哪里了；App 不会互传时没有。
+    transfers: Option<Seen>,
     opening: HashMap<String, Opening>,
     /// 还没答复的请求个数。
     in_flight: usize,
@@ -107,7 +114,14 @@ pub(crate) fn run(hub: &Hub, stream: TcpStream, line: &Arc<Line>, poll: Poll, id
         }
     }
     let _leave = Leave(hub, id);
-    let _ = connect(hub, stream, line, poll, id).and_then(|mut conn| {
+    let files = Cell::new(false);
+    let _ = connect(hub, stream, line, poll, id, &files).and_then(|mut conn| {
+        if files.get() {
+            let Conn {
+                poll, events, ws, ..
+            } = conn;
+            return crate::carry::run(hub, line, id, poll, events, ws);
+        }
         let ended = conn.run();
         let _ = conn.ws.get_ref().shutdown(Shutdown::Both);
         ended
@@ -136,8 +150,13 @@ fn origin_allowed(request: &Request) -> bool {
     origin.strip_prefix("http://") == Some(host) && host.parse::<SocketAddr>().is_ok()
 }
 
-/// 升级请求能不能接受。
-fn check(request: &Request, response: Response) -> Result<Response, ErrorResponse> {
+/// 升级请求能不能接受。走的是文件的路径时把 `files` 设成真，那只在支持互传时有。
+fn check(
+    hub: &Hub,
+    files: &Cell<bool>,
+    request: &Request,
+    response: Response,
+) -> Result<Response, ErrorResponse> {
     let refuse = |status| {
         let mut refused = ErrorResponse::new(None);
         *refused.status_mut() = status;
@@ -146,13 +165,15 @@ fn check(request: &Request, response: Response) -> Result<Response, ErrorRespons
     if !origin_allowed(request) {
         return refuse(StatusCode::FORBIDDEN);
     }
-    if request.uri().path() != PATH {
-        return refuse(StatusCode::NOT_FOUND);
+    match request.uri().path() {
+        PATH => {}
+        FILES_PATH if hub.courier.is_some() => files.set(true),
+        _ => return refuse(StatusCode::NOT_FOUND),
     }
     Ok(response)
 }
 
-fn wait(poll: &mut Poll, events: &mut Events, until: Instant) -> Step {
+pub(crate) fn wait(poll: &mut Poll, events: &mut Events, until: Instant) -> Step {
     let left = until.saturating_duration_since(Instant::now());
     match poll.poll(events, Some(left)) {
         Ok(()) => Ok(()),
@@ -168,6 +189,7 @@ fn connect<'a>(
     line: &'a Line,
     mut poll: Poll,
     id: u64,
+    files: &Cell<bool>,
 ) -> Step<Conn<'a>> {
     let started = Instant::now();
     let _ = stream.set_nodelay(true);
@@ -177,6 +199,7 @@ fn connect<'a>(
     let config = WebSocketConfig::default()
         .max_message_size(Some(NOISE_MESSAGE))
         .max_frame_size(Some(NOISE_MESSAGE));
+    let check = |request: &Request, response| check(hub, files, request, response);
     let mut attempt = tungstenite::accept_hdr_with_config(stream, check, Some(config));
     let ws = loop {
         match attempt {
@@ -206,6 +229,8 @@ fn connect<'a>(
         background: false,
         wrong: 0,
         view: View::default(),
+        introduce: None,
+        transfers: None,
         opening: HashMap::new(),
         in_flight: 0,
         out: VecDeque::new(),
@@ -279,7 +304,8 @@ impl Conn<'_> {
         if now >= limit {
             return Err(Ended);
         }
-        if self.greeted && self.line.is_marked() && self.out.is_empty() {
+        let moved = self.transfers.is_some() && self.line.is_moved();
+        if self.greeted && (self.line.is_marked() || moved) && self.out.is_empty() {
             limit = limit.min(self.next_event);
         }
         Ok(limit)
@@ -435,6 +461,9 @@ impl Conn<'_> {
             return Ok(Next::Go);
         }
         let now = Instant::now();
+        if self.work_transfers(now)? {
+            return Ok(Next::Go);
+        }
         if self.greeted && self.line.is_marked() && now >= self.next_event {
             let Stage::Proven(_, key) = &self.stage else {
                 return Err(Ended);
@@ -473,6 +502,35 @@ impl Conn<'_> {
             Err(_) => return Err(Ended),
         }
         Ok(Next::Go)
+    }
+
+    /// 说给互传那一边，或者送互传的变化。返回做了没有。
+    fn work_transfers(&mut self, now: Instant) -> Step<bool> {
+        let (Some(courier), Stage::Proven(_, key)) = (&self.hub.courier, &self.stage) else {
+            return Ok(false);
+        };
+        let device = encode_key(key);
+        if let Some(able) = self.introduce.take() {
+            let seen = courier.hello(&device, able);
+            self.transfers = able.then_some(seen);
+            self.line.mark_moved();
+            self.hub.check_transfers(device);
+            return Ok(true);
+        }
+        let Some(seen) = &mut self.transfers else {
+            return Ok(false);
+        };
+        if now < self.next_event || !self.line.take_moved() {
+            return Ok(false);
+        }
+        let items = courier.changes(&device, seen);
+        if !items.is_empty() {
+            // 可能还有没给完的。
+            self.line.mark_moved();
+            self.push(event("transfers", &news(&items)));
+            self.next_event = now + self.hub.timing.interval;
+        }
+        Ok(true)
     }
 
     fn receive(&mut self, bytes: &[u8]) -> Step {
@@ -547,15 +605,16 @@ impl Conn<'_> {
             Op::Hello { protocol, .. } if protocol < u64::from(crate::PROTOCOL) => {
                 self.push(unsupported(&id));
             }
-            Op::Hello { address, .. } => {
-                match (self.hub).hello(self.id, key, address.as_deref(), &mut self.view) {
-                    Some(data) => {
-                        self.greeted = true;
-                        self.push(success(&id, &data));
-                    }
-                    None => self.finish(Some(Reason::Revoked)),
+            Op::Hello {
+                address, transfer, ..
+            } => match (self.hub).hello(self.id, key, address.as_deref(), &mut self.view) {
+                Some(data) => {
+                    self.greeted = true;
+                    self.introduce = Some(transfer);
+                    self.push(success(&id, &data));
                 }
-            }
+                None => self.finish(Some(Reason::Revoked)),
+            },
             _ if !self.greeted => {
                 let why = Failure::new(Code::BadRequest, "say hello first");
                 self.push(failure(&id, &why));
@@ -565,6 +624,16 @@ impl Conn<'_> {
     }
 
     fn command(&mut self, key: &PublicKey, id: String, op: Op) {
+        let op = match op {
+            Op::Transfer(ask) => {
+                return match self.hub.ask_transfer(self.id, *key, id, ask) {
+                    Some(Handled::Reply(reply)) => self.push(reply),
+                    Some(Handled::Wait) => self.in_flight += 1,
+                    None => self.finish(Some(Reason::Revoked)),
+                };
+            }
+            op => op,
+        };
         match &op {
             Op::Open {
                 session,

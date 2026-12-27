@@ -22,6 +22,8 @@ pub struct AgentSettings {
     phone: Option<u16>,
     /// 用户填写的这台电脑的 Tailscale 地址，写进配对二维码。
     pub phone_tailscale: Option<IpAddr>,
+    /// 互传收到的文件放在哪里；没设过时为 `None`，用 [`crate::phone::transfer::folder`] 说的默认位置。
+    pub transfer_folder: Option<PathBuf>,
     /// 手机远程只听本机的回环地址。不在配置里，由外壳给。
     pub phone_loopback: bool,
     /// 放新工作树的目录，没设置时用默认的位置。
@@ -45,6 +47,9 @@ impl AgentSettings {
                 .then(|| agent.phone_port.unwrap_or(alula_remote::DEFAULT_PORT)),
             phone_tailscale: (agent.phone_tailscale.as_deref())
                 .and_then(AgentConfig::tailscale_address),
+            transfer_folder: (agent.transfer_folder.as_deref().map(str::trim))
+                .filter(|folder| !folder.is_empty())
+                .map(PathBuf::from),
             phone_loopback: false,
             worktree_root: config.git_worktree_root.clone(),
             home,

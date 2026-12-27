@@ -8,7 +8,8 @@ use std::io;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mio::Waker;
@@ -27,6 +28,7 @@ use crate::options::{Folders, ModelOptions, Start, StartOptions};
 use crate::pairing::{Pairing, PairingLink};
 use crate::progress::{Progress, Pull, TaskOutput, pulls_json};
 use crate::session::{Fork, Published, Session};
+use crate::transfer::{self, Ask, Courier};
 use crate::via::Via;
 use crate::write::{Object, quote_into};
 
@@ -434,6 +436,8 @@ pub(crate) struct Line {
     notes: Mutex<Vec<Note>>,
     /// 会话或打开着的对话有变化，还没取。
     dirty: AtomicBool,
+    /// 互传的记录有变化，还没取。
+    moved: AtomicBool,
 }
 
 impl Line {
@@ -442,6 +446,7 @@ impl Line {
             waker,
             notes: Mutex::new(Vec::new()),
             dirty: AtomicBool::new(false),
+            moved: AtomicBool::new(false),
         }
     }
 
@@ -452,6 +457,11 @@ impl Line {
     pub(crate) fn send(&self, note: Note) {
         lock(&self.notes).push(note);
         self.wake();
+    }
+
+    /// 要断开了。
+    pub(crate) fn is_leaving(&self) -> bool {
+        (lock(&self.notes).iter()).any(|note| matches!(note, Note::Bye(_)))
     }
 
     pub(crate) fn notes(&self) -> Vec<Note> {
@@ -467,6 +477,22 @@ impl Line {
 
     pub(crate) fn is_marked(&self) -> bool {
         self.dirty.load(Ordering::SeqCst)
+    }
+
+    /// 互传的记录有变化，其余同 [`Line::mark`]。
+    pub(crate) fn mark_moved(&self) {
+        if !self.moved.swap(true, Ordering::SeqCst) {
+            self.wake();
+        }
+    }
+
+    pub(crate) fn is_moved(&self) -> bool {
+        self.moved.load(Ordering::SeqCst)
+    }
+
+    /// 要去取了：以后的变化会重新标上。返回原来有没有。
+    pub(crate) fn take_moved(&self) -> bool {
+        self.moved.swap(false, Ordering::SeqCst)
     }
 
     fn unmark(&self) {
@@ -505,6 +531,8 @@ struct Peer {
     key: Option<PublicKey>,
     /// 打过招呼了。
     greeted: bool,
+    /// 是文件的连接，配过对，不用打招呼。
+    carrying: bool,
     /// 经过哪里，打招呼时才知道。
     via: Option<Via>,
 }
@@ -713,6 +741,19 @@ pub(crate) struct View {
     progress: BTreeMap<String, u64>,
 }
 
+/// 互传里要读写磁盘的事，在专门的线程上一件一件做。
+enum Errand {
+    /// 对话的连接上来的请求。
+    Ask {
+        conn: u64,
+        key: PublicKey,
+        id: String,
+        ask: Ask,
+    },
+    /// 设备打过招呼了，见 [`Courier::check`]。
+    Check(String),
+}
+
 /// 各线程共用的。
 pub(crate) struct Hub {
     state: Mutex<State>,
@@ -720,6 +761,9 @@ pub(crate) struct Hub {
     saving: Mutex<()>,
     storage: Arc<dyn Storage>,
     wake: Box<dyn Fn() + Send + Sync>,
+    /// 设备互传由谁来做。调用它时不占着 `state`。
+    pub(crate) courier: Option<Arc<dyn Courier>>,
+    errands: OnceLock<Sender<Errand>>,
     pub(crate) identity: Identity,
     pub(crate) epoch: String,
     /// `hello` 里电脑的名字、版本和系统，写好的 JSON。
@@ -828,6 +872,8 @@ impl Hub {
             saving: Mutex::new(()),
             storage,
             wake,
+            courier: options.courier.clone(),
+            errands: OnceLock::new(),
             identity,
             epoch,
             computer,
@@ -864,7 +910,7 @@ impl Hub {
         if self.stopping().is_some() {
             return None;
         }
-        let waiting = state.peers.values().filter(|p| !p.greeted);
+        let waiting = state.peers.values().filter(|p| !p.greeted && !p.carrying);
         let (all, same) = waiting.fold((0, 0), |(all, same), p| {
             (all + 1, same + usize::from(p.ip == ip))
         });
@@ -879,6 +925,7 @@ impl Hub {
                 line,
                 key: None,
                 greeted: false,
+                carrying: false,
                 via: None,
             },
         );
@@ -913,6 +960,128 @@ impl Hub {
             peer.key = Some(key);
         }
         state.access(&key).is_some()
+    }
+
+    /// 同 [`Hub::identify`]，用在文件的连接上。同一台设备的这种连接太多时，最早的让位：手机断线重连时，旧的可能还没发现。
+    pub(crate) fn carry(&self, conn: u64, key: PublicKey) -> bool {
+        if !self.identify(conn, key) {
+            return false;
+        }
+        let mut state = self.state();
+        if let Some(peer) = state.peers.get_mut(&conn) {
+            peer.carrying = true;
+        }
+        let mut same: Vec<u64> = (state.peers.iter())
+            .filter(|(_, p)| p.carrying && p.key == Some(key))
+            .map(|(&conn, _)| conn)
+            .collect();
+        same.sort_unstable();
+        let most = same.len().saturating_sub(FILES_CONNECTIONS);
+        for &old in &same[..most] {
+            state.send(old, Note::Bye(Reason::Replaced));
+        }
+        true
+    }
+
+    // ---- 互传 ----
+
+    /// 端口占到了，互传可以开始。
+    pub(crate) fn begin_transfers(self: &Arc<Self>) -> io::Result<()> {
+        let Some(courier) = &self.courier else {
+            return Ok(());
+        };
+        let (errands, inbox) = channel();
+        let hub = Arc::downgrade(self);
+        // 服务没了，`errands` 跟着没了，线程就结束。
+        std::thread::Builder::new()
+            .name("remote-transfer".to_owned())
+            .spawn(move || {
+                for errand in inbox {
+                    match hub.upgrade() {
+                        Some(hub) if hub.stopping().is_none() => hub.run_errand(errand),
+                        _ => return,
+                    }
+                }
+            })?;
+        let _ = self.errands.set(errands);
+        let devices: Vec<String> = {
+            let state = self.state();
+            (state.devices.iter()).map(|d| encode_key(&d.key)).collect()
+        };
+        // 互传那一边的寿命可能更长。
+        let hub = Arc::downgrade(self);
+        courier.begin(
+            &devices,
+            Box::new(move || {
+                let Some(hub) = hub.upgrade() else { return };
+                for peer in hub.state().peers.values() {
+                    if peer.greeted || peer.carrying {
+                        peer.line.mark_moved();
+                    }
+                }
+                (hub.wake)();
+            }),
+        );
+        Ok(())
+    }
+
+    fn run_errand(&self, errand: Errand) {
+        match errand {
+            Errand::Ask { conn, key, id, ask } => {
+                if let Some(reply) = self.transfer(&key, &id, ask) {
+                    self.state().send(conn, Note::Reply(reply));
+                }
+            }
+            Errand::Check(device) => {
+                if let Some(courier) = &self.courier {
+                    courier.check(&device);
+                }
+            }
+        }
+    }
+
+    /// 对话的连接上来的互传请求，以后由 [`Note::Reply`] 答复；不支持互传时现在就答复。
+    pub(crate) fn ask_transfer(
+        &self,
+        conn: u64,
+        key: PublicKey,
+        id: String,
+        ask: Ask,
+    ) -> Option<Handled> {
+        let Some(errands) = self.errands.get() else {
+            return self.transfer(&key, &id, ask).map(Handled::Reply);
+        };
+        let _ = errands.send(Errand::Ask { conn, key, id, ask });
+        Some(Handled::Wait)
+    }
+
+    pub(crate) fn check_transfers(&self, device: String) {
+        if let Some(errands) = self.errands.get() {
+            let _ = errands.send(Errand::Check(device));
+        }
+    }
+
+    /// 做一件互传的事，可能要等磁盘，返回答复；设备已经撤销时返回 `None`。
+    fn transfer(&self, key: &PublicKey, id: &str, ask: Ask) -> Option<String> {
+        let Some(courier) = &self.courier else {
+            let why = Failure::new(Code::UnknownOp, "transfers are not available");
+            return Some(failure(id, &why));
+        };
+        let device = encode_key(key);
+        let result = transfer::answer(&**courier, &device, ask);
+        self.still_paired(key, &device).then(|| match result {
+            Ok(data) => success(id, &data),
+            Err(why) => failure(id, &why),
+        })
+    }
+
+    /// 设备还配着对。刚才做事的时候撤销了的话，可能又留下了东西，再清一次。
+    pub(crate) fn still_paired(&self, key: &PublicKey, device: &str) -> bool {
+        let paired = self.is_paired(key);
+        if let (false, Some(courier)) = (paired, &self.courier) {
+            courier.forget(device);
+        }
+        paired
     }
 
     pub(crate) fn is_paired(&self, key: &PublicKey) -> bool {
@@ -1088,6 +1257,9 @@ impl Hub {
             for peer in state.peers.values().filter(|p| p.key == Some(key)) {
                 peer.line.send(Note::Bye(Reason::Revoked));
             }
+        }
+        if let Some(courier) = &self.courier {
+            courier.forget(device);
         }
         self.save()
     }
@@ -1360,6 +1532,10 @@ impl Hub {
                 .flag("files", true)
                 .flag("progress", true)
                 .flag("finish", true)
+                .maybe_raw(
+                    "transfer",
+                    self.courier.as_ref().map(|_| transfer::greeting()),
+                )
                 .list("sessions", sessions)
                 .done()
         };

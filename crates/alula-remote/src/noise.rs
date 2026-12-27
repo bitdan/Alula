@@ -18,6 +18,10 @@ pub(crate) const PROLOGUE: &[u8] = b"alula-remote/1";
 const LAST: u8 = 0;
 /// 后面还有。
 const MORE: u8 = 1;
+/// 文件的一段内容，只在文件的连接上有。
+const BYTES: u8 = 2;
+/// 收方有了文件开头的多少字节，8 个字节，高位在前；只在文件的连接上有。
+const HAVE: u8 = 3;
 
 /// 32 字节的公钥。设备的身份就是它。
 pub(crate) type PublicKey = [u8; 32];
@@ -113,6 +117,16 @@ pub(crate) fn respond_with(
     Ok((reply, Channel::new(state)?, remote))
 }
 
+/// 文件的连接上解出来的一段。
+pub(crate) enum Frame {
+    /// JSON 的一段；凑齐了一条时有内容。
+    Json(Option<Vec<u8>>),
+    /// 文件的一段内容，第一个字节是标志，后面才是。
+    Bytes(Vec<u8>),
+    /// 收方有了开头的多少字节。
+    Have(u64),
+}
+
 /// 握手完的连接：加密要发的、解密并拼起收到的。
 pub(crate) struct Channel {
     state: TransportState,
@@ -150,17 +164,60 @@ impl Channel {
         let mut plain = Vec::with_capacity(body.len() + 1);
         plain.push(if next.is_some() { MORE } else { LAST });
         plain.extend_from_slice(body);
+        Ok((self.encrypt(&plain)?, next))
+    }
+
+    fn encrypt(&mut self, plain: &[u8]) -> Result<Vec<u8>, Broken> {
         let mut sealed = vec![0; plain.len() + NOISE_TAG];
-        let len = (self.state.write_message(&plain, &mut sealed)).map_err(|_| Broken)?;
+        let len = (self.state.write_message(plain, &mut sealed)).map_err(|_| Broken)?;
         sealed.truncate(len);
-        Ok((sealed, next))
+        Ok(sealed)
+    }
+
+    /// 加密文件的一段内容。`plain` 的第一个字节留给标志，后面最多 [`SEGMENT_BODY`] 个字节。
+    pub(crate) fn seal_bytes(&mut self, plain: &mut [u8]) -> Result<Vec<u8>, Broken> {
+        *plain.first_mut().ok_or(Broken)? = BYTES;
+        self.encrypt(plain)
+    }
+
+    /// 告诉对方有了开头的多少字节。
+    pub(crate) fn seal_have(&mut self, have: u64) -> Result<Vec<u8>, Broken> {
+        let mut plain = [HAVE; 9];
+        plain[1..].copy_from_slice(&have.to_be_bytes());
+        self.encrypt(&plain)
+    }
+
+    /// 同 [`Channel::open`]，文件的连接上用：也收内容和进度。它们不能插在一条 JSON 的中间。
+    pub(crate) fn open_frame(&mut self, sealed: &[u8], limit: usize) -> Result<Frame, Broken> {
+        let plain = self.decrypt(sealed)?;
+        match plain.split_first() {
+            Some((&BYTES, body)) if self.partial.is_empty() && !body.is_empty() => {
+                Ok(Frame::Bytes(plain))
+            }
+            Some((&HAVE, have)) if self.partial.is_empty() => {
+                let have = have.try_into().map_err(|_| Broken)?;
+                Ok(Frame::Have(u64::from_be_bytes(have)))
+            }
+            _ => self.join(&plain, limit).map(Frame::Json),
+        }
+    }
+
+    fn decrypt(&mut self, sealed: &[u8]) -> Result<Vec<u8>, Broken> {
+        let mut plain = vec![0; sealed.len()];
+        let len = (self.state.read_message(sealed, &mut plain)).map_err(|_| Broken)?;
+        plain.truncate(len);
+        Ok(plain)
     }
 
     /// 解密一段。凑齐一条 JSON 时返回它；加起来超过 `limit` 字节时出错。
     pub(crate) fn open(&mut self, sealed: &[u8], limit: usize) -> Result<Option<Vec<u8>>, Broken> {
-        let mut plain = vec![0; sealed.len()];
-        let len = (self.state.read_message(sealed, &mut plain)).map_err(|_| Broken)?;
-        let (&flag, body) = plain[..len].split_first().ok_or(Broken)?;
+        let plain = self.decrypt(sealed)?;
+        self.join(&plain, limit)
+    }
+
+    /// 拼起一段 JSON，`plain` 是解密后的。
+    fn join(&mut self, plain: &[u8], limit: usize) -> Result<Option<Vec<u8>>, Broken> {
+        let (&flag, body) = plain.split_first().ok_or(Broken)?;
         if self.partial.len() + body.len() > limit {
             return Err(Broken);
         }

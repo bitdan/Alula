@@ -10,6 +10,7 @@ mod issues;
 mod manage;
 mod progress;
 mod start;
+mod transfer;
 
 use std::io::{self, ErrorKind};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use alula_remote::{
-    Access, Call, Code, Failure, Options, PairingLink, Reason, Reply, Request, Server,
+    Access, Call, Code, Courier, Failure, Options, PairingLink, Reason, Reply, Request, Server,
 };
 use winc_i18n::t;
 
@@ -101,6 +102,7 @@ impl<S: Shell> Host<'_, S> {
         if let Some(watch) = &mut self.hub().phone.watch {
             watch.set_tailscale(tailscale);
         }
+        self.settle_transfers();
         self.answer_reverts();
         self.publish_phone(false);
         self.keep_awake();
@@ -124,7 +126,13 @@ impl<S: Shell> Host<'_, S> {
     fn start_phone(&mut self, port: u16) {
         let wake = self.phone_waker();
         let loopback = self.phone_loopback();
-        let started = match self.phone_store() {
+        let store = self.phone_store();
+        let transfers = store.as_ref().map(transfer::open);
+        // 设备一连上就可能发文件来。
+        if let Some(transfers) = &transfers {
+            transfers.set_folder(self.0.lend().settings.transfer_folder.clone());
+        }
+        let started = match store {
             Some(store) => {
                 let options = Options {
                     port,
@@ -132,6 +140,7 @@ impl<S: Shell> Host<'_, S> {
                     name: computer_name(),
                     version: env!("CARGO_PKG_VERSION").to_owned(),
                     too_large_text: t!("agent-phone-on-computer").to_owned(),
+                    courier: (transfers.clone()).map(|all| Arc::new(all) as Arc<dyn Courier>),
                 };
                 Server::start(options, Arc::new(store), wake)
             }
@@ -143,6 +152,7 @@ impl<S: Shell> Host<'_, S> {
             match started {
                 Ok(server) => {
                     phone.server = Some(Arc::new(server));
+                    phone.transfers = transfers;
                     phone.status = Status::On;
                     if !testing() {
                         images::clean_later();

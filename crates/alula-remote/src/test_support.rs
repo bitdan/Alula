@@ -9,6 +9,8 @@
     missing_docs
 )]
 
+mod files;
+
 use std::collections::VecDeque;
 use std::net::{Shutdown, TcpStream};
 use std::time::Duration;
@@ -21,6 +23,8 @@ use crate::noise::{Channel, Identity, PublicKey, builder};
 
 /// 等不到时让测试失败的上限，正常时用不到。
 pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
+
+pub use files::{Files, Got};
 
 pub struct Client {
     pub(crate) ws: WebSocket<TcpStream>,
@@ -83,7 +87,16 @@ pub(crate) fn send(ws: &mut WebSocket<TcpStream>, bytes: Vec<u8>) {
 impl Client {
     /// 连上并握手，返回的第二项是第一条握手消息。
     pub(crate) fn dial(port: u16, me: &Identity, computer: &PublicKey) -> (Self, Vec<u8>) {
-        let mut ws = dial(port, upgrade(port, "/v1")).expect("升级成功");
+        Self::dial_at(port, "/v1", me, computer)
+    }
+
+    pub(crate) fn dial_at(
+        port: u16,
+        path: &str,
+        me: &Identity,
+        computer: &PublicKey,
+    ) -> (Self, Vec<u8>) {
+        let mut ws = dial(port, upgrade(port, path)).expect("升级成功");
         let mut state = (builder().unwrap().local_private_key(me.private()))
             .and_then(|b| b.remote_public_key(computer))
             .and_then(|b| b.build_initiator())
@@ -172,6 +185,12 @@ impl Client {
 
     pub fn hello(&mut self) -> Json {
         self.ok("hello", r#"{"protocol":1,"app":"test"}"#)
+    }
+
+    /// 同 [`Client::hello`]，说自己会互传。
+    pub fn hello_with_transfer(&mut self) -> Json {
+        let args = r#"{"protocol":1,"app":"test","transfer":true}"#;
+        self.ok("hello", args)
     }
 
     /// 下一个名为 `name` 的事件的 `data`，跳过别的事件。

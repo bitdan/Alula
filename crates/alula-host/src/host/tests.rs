@@ -8,6 +8,7 @@ mod issues;
 mod manage;
 mod progress;
 mod pulls;
+mod transfer;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};

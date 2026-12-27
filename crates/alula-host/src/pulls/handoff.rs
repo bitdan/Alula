@@ -242,7 +242,7 @@ fn skip_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
 }
 
 /// 不占地方的字符：零宽、改变文字方向的、标签字符和异体选择符以外的填充字符。
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     matches!(
         c,
         '\u{ad}'

@@ -15,13 +15,14 @@ mod mirror;
 mod replica;
 
 const SPEC: &str = include_str!("../protocol/README.md");
-const EXAMPLES: [&str; 6] = [
+const EXAMPLES: [&str; 7] = [
     include_str!("../protocol/examples/connect.json"),
     include_str!("../protocol/examples/conversation.json"),
     include_str!("../protocol/examples/actions.json"),
     include_str!("../protocol/examples/cards.json"),
     include_str!("../protocol/examples/finish.json"),
     include_str!("../protocol/examples/issues.json"),
+    include_str!("../protocol/examples/transfer.json"),
 ];
 
 /// 对象 `json` 里的字符串 `key`。

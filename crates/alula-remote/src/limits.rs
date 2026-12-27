@@ -129,5 +129,20 @@ pub(crate) const PULL_BODY: usize = 64 * 1024;
 /// 设备送来的文件路径最长这么多字节。
 pub(crate) const PATH_LEN: usize = 4 * 1024;
 
+/// 互传的文件的内容走这个路径上的连接。
+pub(crate) const FILES_PATH: &str = "/v1/files";
+/// 互传的一个文件最多这么多字节。
+pub const TRANSFER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// 互传的一段文字最多这么多字节。写成 JSON 最多变成 6 倍，仍放得进一条消息。
+pub const TRANSFER_TEXT: usize = 64 * 1024;
+/// 发出去、对方还没说收到的文件内容最多这么多字节。延迟 100 毫秒时约合每秒 80 MB。
+pub(crate) const TRANSFER_WINDOW: u64 = 8 * 1024 * 1024;
+/// 收文件时至少每收这么多字节说一次。
+pub(crate) const TRANSFER_ACK: u64 = 512 * 1024;
+/// 文件的连接上，一条 JSON 最多这么多字节。
+pub(crate) const FILES_MESSAGE: usize = 4 * 1024;
+/// 每台设备最多同时有这么多条文件的连接，再来新的，最早的让位。
+pub(crate) const FILES_CONNECTIONS: usize = 2;
+
 /// 没有设备打开着的会话，最多留着这么多段的副本，重连时才能只补变过的。
 pub(crate) const IDLE_MIRRORS: usize = 16;

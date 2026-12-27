@@ -64,7 +64,7 @@ fn plain(path: &Path) -> bool {
 }
 
 /// `CON`、`nul.txt`、`COM1` 这些在任何目录里都是设备。
-fn is_device(name: &str) -> bool {
+pub(crate) fn is_device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().trim_end();
     let stem = stem.to_ascii_uppercase();
     let numbered = |kind: &str| {
