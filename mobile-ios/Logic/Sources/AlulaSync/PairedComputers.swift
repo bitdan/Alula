@@ -127,7 +127,7 @@ public final class PairedComputers {
         next.lastSessions = saved["last_sessions"].fields.mapValues { JSONValue?($0).text }
         next.settings = decodeSettings(saved["settings"].fields)
         let seen = saved["seen_received"].fields
-        for one in computers { next.seenReceived[one.id] = seen[one.id]?.count ?? latestReceived(one) }
+        for one in computers { next.seenReceived[one.id] = seen[one.id].numberOrNil ?? latestReceived(one) }
         state = next
         computers.forEach { $0.computer.start() }
     }

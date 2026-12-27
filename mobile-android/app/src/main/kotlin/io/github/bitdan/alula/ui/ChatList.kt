@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -182,7 +185,12 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
             SymbolButton(R.drawable.ic_search, stringResource(R.string.search)) { if (memory.isSearching) endSearch() else memory.isSearching = true }
             SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat)) { ways.onNew(selected, null) }
         }
-        if (memory.isSearching) SearchBox(memory.query, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+        if (memory.isSearching) {
+            val focus = remember { FocusRequester() }
+            // Coming back to what was found, there is nothing to type.
+            LaunchedEffect(Unit) { if (memory.query.text.isEmpty()) focus.requestFocus() }
+            SearchBox(memory.query, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).focusRequester(focus))
+        }
         val statuses = fromEach(state.computers) { it.status }
         // With one of several there, it is enough that the others say so in their row.
         if (showsStatus && statuses.none { it.second == LinkStatus.Online }) StatusBanner(selected.computer) { ways.onDiagnose(selected) }
