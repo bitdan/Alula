@@ -1,6 +1,6 @@
 //! 计划正文、继续补充与排队发送。
 
-use alula_agent::chat::Input;
+use alula_agent::chat::{Input, PastPicture};
 use winc_i18n::t;
 
 use super::remote::{Launcher, Refused};
@@ -396,7 +396,8 @@ impl Session {
         if let Some(text) = &report {
             self.push_report_or_user(text.clone());
         } else {
-            self.push_asked(submission.shown, submission.sent);
+            let images = super::pictures::sent(&submission.input);
+            self.push_asked(submission.shown, submission.sent, images);
             self.flow.asking = Some(self.entries.len() - 1);
         }
         let note = self.lead_note(&submission.input);
@@ -417,12 +418,18 @@ impl Session {
         true
     }
 
-    /// 在对话末尾加一条提问，`sent` 见 [`super::Entry::sent`]。
-    pub(super) fn push_asked(&mut self, shown: String, sent: Option<String>) {
+    /// 在对话末尾加一条带着 `images` 的提问，`sent` 见 [`super::Entry::sent`]。
+    pub(super) fn push_asked(
+        &mut self,
+        shown: String,
+        sent: Option<String>,
+        images: Vec<PastPicture>,
+    ) {
         self.push(EntryKind::User, shown);
         if let Some(entry) = self.entries.last_mut() {
             entry.sent = sent;
         }
+        self.show_pictures(images);
     }
 
     pub(super) fn rejected(&mut self, input: Vec<Input>, error: &str) {
@@ -474,7 +481,8 @@ impl Session {
             .collect();
         let any = !waiting.is_empty();
         for message in waiting {
-            self.push_asked(message.shown, message.sent);
+            let images = super::pictures::sent(&message.input);
+            self.push_asked(message.shown, message.sent, images);
         }
         any
     }

@@ -10,6 +10,8 @@ use super::*;
 pub struct AgentConfig {
     /// 闲置多少天后归档会话，0 表示从不。
     pub archive_days: Option<u16>,
+    /// 对话里的图片保留多少天，0 表示一直保留；没写时是 30 天。
+    pub image_days: Option<u16>,
     /// Agent 面板启动 Claude 用的程序路径；没写时在 `PATH` 里找 `claude`。
     pub claude_path: Option<String>,
     /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。
@@ -82,6 +84,16 @@ pub(super) const AGENT: &[Field] = &[
             .map(|n| n.round() as u16);
         },
         write: |config| config.agent.archive_days.map(|n| Json::Number(n.into())),
+    },
+    Field {
+        key: "keepImageDays",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            let label = t!("settings-agent-images");
+            config.agent.image_days =
+                read_number(value, name, 0.0..=3650.0, label, problems).map(|n| n.round() as u16);
+        },
+        write: |config| config.agent.image_days.map(|n| Json::Number(n.into())),
     },
     Field {
         key: "stayInTray",

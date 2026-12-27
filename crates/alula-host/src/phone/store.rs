@@ -6,7 +6,7 @@
 //! - 其他：状态文件旁边、权限为 `0600` 的文件，**内容没有加密**，和 SSH 的私钥一样只靠文件权限保护。
 //!   没有用 Secret Service：很多桌面没有它，或者登录后还没解锁，那时手机就连不上了。
 //!
-//! 收到的图片不加密，放在缓存目录里，见 [`super::images`]；互传的记录也不加密，只有本人能读，见 [`super::transfer`]。
+//! 收到的图片不加密，放在缓存目录里，见 [`crate::media`]；互传的记录也不加密，只有本人能读，见 [`super::transfer`]。
 //!
 //! 存过但读不出来时返回错误，不当成没有：那样会悄悄换一把私钥，配过对的设备都连不上了。
 
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use alula_remote::{Storage, Zeroizing};
 
-use super::images;
+use crate::media::Library;
 
 #[cfg(windows)]
 #[path = "store/windows.rs"]
@@ -44,7 +44,7 @@ const DEVICES: &str = "phone-devices";
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
-    images: PathBuf,
+    images: Library,
 }
 
 /// 内容坏了或者解不开，要用户决定重置。
@@ -57,7 +57,7 @@ impl Store {
     pub fn user() -> Option<Self> {
         let state = winc_config::state_path()?;
         Some(Self {
-            images: images::folder(),
+            images: Library::user()?,
             ..Self::at(state.parent()?.to_path_buf())
         })
     }
@@ -65,7 +65,7 @@ impl Store {
     /// 存在目录 `dir` 里。
     pub fn at(dir: PathBuf) -> Self {
         Self {
-            images: dir.join("phone"),
+            images: Library::at(dir.clone()),
             dir,
         }
     }
@@ -113,12 +113,14 @@ impl Storage for Store {
     }
 
     fn save_image(&self, jpeg: &[u8]) -> io::Result<PathBuf> {
-        images::save(&self.images, jpeg)
+        match self.images.add(jpeg) {
+            Ok((_, path)) => Ok(path),
+            Err(_) => Err(io::Error::other("could not store the image")),
+        }
     }
 
-    fn drop_image(&self, image: &Path) {
-        let _ = std::fs::remove_file(image);
-    }
+    /// 不删：同样的内容只有一份，别的提问可能也在用。没人用的到期一起清理。
+    fn drop_image(&self, _: &Path) {}
 }
 
 #[cfg(test)]

@@ -236,6 +236,8 @@ pub(crate) enum Op {
         images: Vec<String>,
     },
     Image(Chunk),
+    /// 取对话里的图片，只能在单独的连接上，见 [`crate::carry`]。
+    Media(crate::media::MediaAsk),
     /// 互传，见 [`crate::transfer`]。
     Transfer(crate::transfer::Ask),
     Stop {
@@ -451,6 +453,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             address: text("address").ok(),
             transfer: matches!(args.get("transfer"), Some(Json::Bool(true))),
         },
+        "media.get" => Op::Media(crate::media::parse(args)?),
         "ping" => Op::Ping {
             background: matches!(args.get("background"), Some(Json::Bool(true))),
         },

@@ -117,6 +117,11 @@ impl CommandWatch {
         Box::new(move || wake())
     }
 
+    /// 唤醒主线程的办法；还没启动过进程时为 `None`。
+    pub(crate) fn wake(&self) -> Option<Arc<Wake>> {
+        self.wake.clone()
+    }
+
     /// 从下一轮起用 `tools` 的 `git` 比较。
     pub(crate) fn use_tools(&mut self, tools: &Tools) {
         self.git = Some(tools.find_git());

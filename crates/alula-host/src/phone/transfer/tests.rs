@@ -59,6 +59,7 @@ impl Computer {
             version: "0".to_owned(),
             too_large_text: String::new(),
             courier: Some(Arc::new(self.transfers.clone()) as Arc<dyn Courier>),
+            gallery: None,
         };
         self.server = Some(Server::start(options, Arc::new(store), || {}).unwrap());
     }

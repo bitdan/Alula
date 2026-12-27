@@ -180,6 +180,7 @@ fn a_held_message_waits_until_it_is_released_once() {
         one.queue = vec![Queued {
             text: "先排的".to_owned(),
             sent: None,
+            images: 0,
         }];
     });
     let (_, mut client) = desk.pair(Access::Operate);

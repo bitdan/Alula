@@ -23,7 +23,13 @@ winc-editor.workspace = true
 winc-i18n.workspace = true
 # 先写临时文件再换上去，私钥和设备列表不会只写一半（phone/store）。
 tempfile = "3"
-# 核对互传的文件（phone/transfer），版本和 winc-app 相同。
+# 解码对话里的图片（media），没有界面依赖。
+winc-preview.workspace = true
+# 把缩略图编码成 JPEG（media）：纯 Rust，没有依赖，不开 `simd` 就没有 unsafe。授权见 NOTICE。
+jpeg-encoder = "0.7.1"
+# 会话文件里的图片是 base64（media），alula-remote 也用它。
+data-encoding = "2"
+# 图片的编号（media），核对互传的文件（phone/transfer），版本和 winc-app 相同。
 sha2 = { version = "0.10", default-features = false }
 # 产品名。
 winc-version.workspace = true

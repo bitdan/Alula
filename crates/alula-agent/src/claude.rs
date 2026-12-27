@@ -218,7 +218,7 @@ fn user_line(input: Vec<Input>, note: Option<LeadNote>, uuid: Option<&str>) -> S
             // 图片直接发；路径也写上，它要处理这个文件时用得到，发不了图片时能自己读。
             Input::Image(path) => {
                 content.extend(image::block(&path));
-                format!("（附图：{}）", path.display())
+                image::note(&path)
             }
             Input::Skill { name, .. } => format!("/{name}"),
         })

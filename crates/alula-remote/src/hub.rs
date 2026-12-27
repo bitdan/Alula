@@ -21,6 +21,7 @@ use crate::images::Images;
 use crate::issues::{IssueList, IssueView};
 use crate::limits::*;
 use crate::manage::{Archive, Can, Manage};
+use crate::media::{Gallery, MediaAsk, Missing, Shot};
 use crate::message::{Answer, Code, Failure, Op, Since, event, failure, success};
 use crate::mirror::{Batch, Conversation, Cursor, Mirror, entry_at};
 use crate::noise::{Identity, PublicKey, random};
@@ -532,9 +533,18 @@ struct Peer {
     /// 打过招呼了。
     greeted: bool,
     /// 是文件的连接，配过对，不用打招呼。
-    carrying: bool,
+    carrying: Option<Cargo>,
     /// 经过哪里，打招呼时才知道。
     via: Option<Via>,
+}
+
+/// 文件的连接用来做什么。两种分开数，取图不会让正在传的文件断开。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Cargo {
+    /// 互传的文件。
+    Files,
+    /// 对话里的图片。
+    Media,
 }
 
 /// 一个改变状态的请求的结果。
@@ -763,6 +773,8 @@ pub(crate) struct Hub {
     wake: Box<dyn Fn() + Send + Sync>,
     /// 设备互传由谁来做。调用它时不占着 `state`。
     pub(crate) courier: Option<Arc<dyn Courier>>,
+    /// 对话里的图片由谁来给。
+    pub(crate) gallery: Option<Arc<dyn Gallery>>,
     errands: OnceLock<Sender<Errand>>,
     pub(crate) identity: Identity,
     pub(crate) epoch: String,
@@ -873,6 +885,7 @@ impl Hub {
             storage,
             wake,
             courier: options.courier.clone(),
+            gallery: options.gallery.clone(),
             errands: OnceLock::new(),
             identity,
             epoch,
@@ -910,7 +923,10 @@ impl Hub {
         if self.stopping().is_some() {
             return None;
         }
-        let waiting = state.peers.values().filter(|p| !p.greeted && !p.carrying);
+        let waiting = state
+            .peers
+            .values()
+            .filter(|p| !p.greeted && p.carrying.is_none());
         let (all, same) = waiting.fold((0, 0), |(all, same), p| {
             (all + 1, same + usize::from(p.ip == ip))
         });
@@ -925,7 +941,7 @@ impl Hub {
                 line,
                 key: None,
                 greeted: false,
-                carrying: false,
+                carrying: None,
                 via: None,
             },
         );
@@ -963,16 +979,16 @@ impl Hub {
     }
 
     /// 同 [`Hub::identify`]，用在文件的连接上。同一台设备的这种连接太多时，最早的让位：手机断线重连时，旧的可能还没发现。
-    pub(crate) fn carry(&self, conn: u64, key: PublicKey) -> bool {
+    pub(crate) fn carry(&self, conn: u64, key: PublicKey, cargo: Cargo) -> bool {
         if !self.identify(conn, key) {
             return false;
         }
         let mut state = self.state();
         if let Some(peer) = state.peers.get_mut(&conn) {
-            peer.carrying = true;
+            peer.carrying = Some(cargo);
         }
         let mut same: Vec<u64> = (state.peers.iter())
-            .filter(|(_, p)| p.carrying && p.key == Some(key))
+            .filter(|(_, p)| p.carrying == Some(cargo) && p.key == Some(key))
             .map(|(&conn, _)| conn)
             .collect();
         same.sort_unstable();
@@ -1015,7 +1031,7 @@ impl Hub {
             Box::new(move || {
                 let Some(hub) = hub.upgrade() else { return };
                 for peer in hub.state().peers.values() {
-                    if peer.greeted || peer.carrying {
+                    if peer.greeted || peer.carrying.is_some() {
                         peer.line.mark_moved();
                     }
                 }
@@ -1073,6 +1089,30 @@ impl Hub {
             Ok(data) => success(id, &data),
             Err(why) => failure(id, &why),
         })
+    }
+
+    /// 打开设备要的一张图片：只能是它看得到的条目里列着的。要读磁盘，在取图的连接上调用。
+    pub(crate) fn picture(
+        &self,
+        key: &PublicKey,
+        ask: &MediaAsk,
+    ) -> Result<Result<Shot, Missing>, Failure> {
+        let Some(gallery) = &self.gallery else {
+            return Err(Failure::new(Code::UnknownOp, "images are not available"));
+        };
+        let listed = {
+            let state = self.state();
+            if state.access(key).is_none() {
+                return Err(not_paired());
+            }
+            let mirror = (state.mirrors.get(&ask.session))
+                .filter(|_| state.sessions.contains_key(&ask.session));
+            mirror.is_some_and(|m| m.shows(&ask.chain, &ask.entry, &ask.image))
+        };
+        match listed {
+            true => Ok(gallery.open(&ask.image, ask.size)),
+            false => Err(no_entry()),
+        }
     }
 
     /// 设备还配着对。刚才做事的时候撤销了的话，可能又留下了东西，再清一次。

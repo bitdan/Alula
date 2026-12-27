@@ -11,11 +11,12 @@ mod examples;
 mod flow;
 mod guard;
 mod images;
+mod media;
 mod mirror;
 mod replica;
 
 const SPEC: &str = include_str!("../protocol/README.md");
-const EXAMPLES: [&str; 7] = [
+const EXAMPLES: [&str; 8] = [
     include_str!("../protocol/examples/connect.json"),
     include_str!("../protocol/examples/conversation.json"),
     include_str!("../protocol/examples/actions.json"),
@@ -23,6 +24,7 @@ const EXAMPLES: [&str; 7] = [
     include_str!("../protocol/examples/finish.json"),
     include_str!("../protocol/examples/issues.json"),
     include_str!("../protocol/examples/transfer.json"),
+    include_str!("../protocol/examples/media.json"),
 ];
 
 /// 对象 `json` 里的字符串 `key`。

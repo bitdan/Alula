@@ -141,8 +141,11 @@ pub(crate) const TRANSFER_WINDOW: u64 = 8 * 1024 * 1024;
 pub(crate) const TRANSFER_ACK: u64 = 512 * 1024;
 /// 文件的连接上，一条 JSON 最多这么多字节。
 pub(crate) const FILES_MESSAGE: usize = 4 * 1024;
-/// 每台设备最多同时有这么多条文件的连接，再来新的，最早的让位。
+/// 每台设备最多同时有这么多条文件的连接，再来新的，最早的让位。互传的和取图的分开数。
 pub(crate) const FILES_CONNECTIONS: usize = 2;
+
+/// 取图的连接上，还没轮到的请求最多这么多个。
+pub(crate) const MEDIA_ASKS: usize = 64;
 
 /// 没有设备打开着的会话，最多留着这么多段的副本，重连时才能只补变过的。
 pub(crate) const IDLE_MIRRORS: usize = 16;

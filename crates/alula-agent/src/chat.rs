@@ -629,6 +629,8 @@ pub enum Past {
     Ended(TurnEnd),
     /// 用户的提问。
     User(String),
+    /// 紧挨在前面的提问带的图片。
+    Pictures(Vec<PastPicture>),
     /// Agent 的回答。
     Assistant(String),
     /// 规划模式的最终稿。只有最后一个成功轮次的计划能继续操作。
@@ -661,6 +663,25 @@ pub enum Past {
         /// 结束了。
         done: bool,
     },
+}
+
+/// 以前的提问带的一张图片，还没取出来：读文件和解码都留给调用方在后台做。
+#[derive(Clone, PartialEq, Eq)]
+pub enum PastPicture {
+    /// 会话里存着的内容，base64。
+    Data(String),
+    /// 只记着文件在哪里，可能已经不在了。
+    File(PathBuf),
+}
+
+/// 内容是用户的，`Debug` 不显示。
+impl std::fmt::Debug for PastPicture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PastPicture::Data(data) => write!(f, "Data({})", data.len()),
+            PastPicture::File(_) => f.write_str("File(..)"),
+        }
+    }
 }
 
 /// 一种 Agent 的协议：不碰进程，便于测试。每个方法返回要发给 Agent 的若干行。

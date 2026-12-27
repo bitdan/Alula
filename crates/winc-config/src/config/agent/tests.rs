@@ -37,6 +37,19 @@ fn archive_days_accept_custom_intervals_and_reject_out_of_range() {
 }
 
 #[test]
+fn image_days_are_kept_and_reject_out_of_range() {
+    for days in [-1, 0, 30, 90, 3650, 3651] {
+        let json = format!(r#"{{"agent":{{"keepImageDays":{days}}}}}"#);
+        let (config, problems) = Config::parse(&json);
+        let valid = (0..=3650).contains(&days);
+        assert_eq!(problems.is_empty(), valid);
+        assert_eq!(config.agent.image_days, valid.then_some(days as u16));
+        let again = Config::parse(&config.to_json()).0;
+        assert_eq!(again.agent.image_days, config.agent.image_days);
+    }
+}
+
+#[test]
 fn a_project_cannot_open_the_computer_to_phones() {
     let path = Path::new("config.json");
     let json = r#"{"agent":{"phoneRemote":true,"phonePort":30000}}"#;

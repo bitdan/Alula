@@ -142,6 +142,8 @@ pub struct Session {
     pub background: super::BackgroundTasks,
     /// 这次会话的子代理。
     pub agents: Vec<AgentRun>,
+    /// 对话里的图片在后台存，见 `pictures`。
+    pub pictures: super::pictures::Pictures,
     /// 下一次改动用的 `revision`。
     pub next_revision: u64,
 }
@@ -204,6 +206,7 @@ impl Default for Session {
             plan: Vec::new(),
             background: Default::default(),
             agents: Vec::new(),
+            pictures: Default::default(),
             next_revision: 0,
         }
     }
@@ -343,6 +346,7 @@ impl Session {
             turn: None,
             unfolded: false,
             sent: None,
+            images: Vec::new(),
         });
     }
 

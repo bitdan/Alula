@@ -158,6 +158,7 @@ impl Session {
                         entry.turn = turn;
                     }
                 }
+                Past::Pictures(pictures) => self.show_pictures(pictures),
                 Past::Proposal { text, actionable } => self.restore_proposal(text, actionable),
                 Past::Assistant(text) => {
                     self.push(EntryKind::Agent, text);
