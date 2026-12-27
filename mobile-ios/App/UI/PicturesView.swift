@@ -176,7 +176,7 @@ private struct PictureTile: View {
         if let known = thumbInMemory(picture.id) { return shown = known }
         // Not over a network that costs something, unless the user asks for it.
         let isWanted = pictures.isAutomatic || attempt > 0
-        let kept = isWanted ? nil : await pictures.kept(picture, .thumb)
+        let kept = await isWanted ? nil : pictures.kept(picture, .thumb)
         if Task.isCancelled { return }
         if !isWanted && kept == nil { return missing = .waits }
         let result = if let kept { PictureResult.got(kept) } else { await pictures.get(entry, picture, .thumb) }
