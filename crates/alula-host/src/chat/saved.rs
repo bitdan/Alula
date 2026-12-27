@@ -109,6 +109,8 @@ pub struct Record {
     pub title: String,
     /// 用户起的名字。
     pub name: Option<String>,
+    /// 最后一段回答的开头，见 `brief`。
+    pub brief: Option<String>,
     /// 最后一轮对话的时刻（Unix 秒）；旧格式转来的为 0。
     pub updated: u64,
     /// 最近一轮使用的设置，旧记录没有时沿用该 Agent 的选择。
@@ -175,6 +177,7 @@ impl Saved {
                     ("session", text(&r.session)),
                     ("title", text(&r.title)),
                     ("name", opt(&r.name)),
+                    ("brief", opt(&r.brief)),
                     ("updated", Json::Number(r.updated as f64)),
                     ("lastActive", Json::Number(r.last_active as f64)),
                     ("pinned", Json::Bool(r.pinned)),
@@ -278,6 +281,7 @@ impl Saved {
                 raised_by: text(r, "raisedBy"),
                 title: text(r, "title").unwrap_or_default(),
                 name: text(r, "name").filter(|n| !n.trim().is_empty()),
+                brief: text(r, "brief"),
                 updated: r.get("updated").and_then(Json::as_number).unwrap_or(0.0) as u64,
                 last_active: r
                     .get("lastActive")
@@ -395,6 +399,7 @@ impl Saved {
             if record.title.is_empty() {
                 record.title = old.title;
             }
+            record.brief = record.brief.or(old.brief);
             // 续上的工作树任务不带着 `task`。
             if record.task.is_none()
                 && record.dir == old.dir
@@ -496,6 +501,7 @@ pub fn remember(session: &Session, replaces: Option<&str>) {
         session: id,
         title: session.default_title().unwrap_or_default(),
         name: session.name.clone(),
+        brief: session.last_said(),
         updated: now(),
         settings: Some(Box::new(session.fork_settings())),
         own_mode: session.own_mode.is_some(),
@@ -833,6 +839,7 @@ mod tests {
             session: session.into(),
             title: title.into(),
             name: None,
+            brief: None,
             updated: 7,
             settings: None,
             own_mode: false,

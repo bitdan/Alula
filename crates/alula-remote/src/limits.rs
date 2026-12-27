@@ -84,6 +84,10 @@ pub(crate) const FULL_TEXT: usize = 2 * 1024 * 1024;
 pub(crate) const CARDS: usize = 1024 * 1024;
 /// 卡片里每个文件的差异最多这么多字节。
 pub(crate) const CARD_DIFF: usize = 16 * 1024;
+/// 列表里的一行进展最多这么多字节。
+pub(crate) const BRIEF_TEXT: usize = 512;
+/// 一家 Agent 最多列出这么多种额度。
+pub(crate) const QUOTAS: usize = 16;
 /// 排队的消息最多列出这么多条。
 pub(crate) const QUEUE_ITEMS: usize = 50;
 /// 排队的消息每条最多这么多字节。

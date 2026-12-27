@@ -126,7 +126,7 @@ impl Records {
     }
 
     /// 目录 `folder`（[`folder_key`]）所属的项目；不在仓库里或还没查到时为 `None`。
-    pub(crate) fn project(&self, folder: &str) -> Option<&PathBuf> {
+    pub fn project(&self, folder: &str) -> Option<&PathBuf> {
         self.projects.get(folder)
     }
 
@@ -155,6 +155,7 @@ impl Records {
                 session: s.id.clone(),
                 title: s.title.clone(),
                 name: None,
+                brief: None,
                 updated: s.updated,
                 settings: None,
                 own_mode: false,

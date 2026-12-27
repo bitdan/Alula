@@ -156,6 +156,12 @@ fn read_session(json: &Json) -> Session {
         project: json.get("project").map(read_project),
         branch: maybe(json, "branch"),
         state: named(json, "state", states, State::name).unwrap_or(State::Idle),
+        brief: json.get("brief").map(|brief| Brief {
+            text: owned(brief, "text"),
+            step: number(brief, "step")
+                .zip(number(brief, "steps"))
+                .map(|(at, all)| (at as usize, all as usize)),
+        }),
         since: number(json, "since"),
         touched: number(json, "touched").unwrap(),
         mode: owned(json, "mode"),
@@ -465,6 +471,18 @@ fn read_can(json: &Json) -> Vec<Can> {
     (items(json, "can").iter())
         .filter_map(|can| all.into_iter().find(|one| Some(one.name()) == can.as_str()))
         .collect()
+}
+
+fn read_quota(json: &Json) -> Quota {
+    let window = |json: &Json| QuotaWindow {
+        name: owned(json, "name"),
+        left: number(json, "left").unwrap() as u8,
+        resets: number(json, "resets"),
+    };
+    Quota {
+        agent: owned(json, "agent"),
+        windows: items(json, "windows").iter().map(window).collect(),
+    }
 }
 
 fn read_archive(json: &Json) -> Archive {
@@ -850,6 +868,14 @@ fn what_the_computer_writes_looks_like_the_examples() {
         };
         if text(message.get("error").unwrap_or(&Json::Null), "code") != "unsupported_version" {
             assert_eq!(json(&written), *message);
+        }
+        // 剩下的额度。
+        if (data.get("agents").and_then(Json::as_array))
+            .is_some_and(|all| all.iter().any(|one| one.get("windows").is_some()))
+        {
+            let quotas: Vec<Quota> = items(data, "agents").iter().map(read_quota).collect();
+            assert_eq!(json(&crate::brief::quotas_json(&quotas)), *data);
+            continue;
         }
         // 已归档的，没有会话编号。
         let is_archive = data.get("more").is_some() && data.get("sessions").is_some();

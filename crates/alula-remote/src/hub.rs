@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mio::Waker;
 
+use crate::brief::{Quota, quotas_json};
 use crate::device::{Access, Device, Paired, Storage, clean_name, encode_key, write_devices};
 use crate::files::{Changes as ChangedFiles, FileDiff, FileText};
 use crate::finish::{Finish, Finished};
@@ -227,6 +228,8 @@ pub enum Call {
         /// 做什么。
         what: Manage,
     },
+    /// 各 Agent 剩下多少额度。答复 [`Reply::Quota`]。
+    Quota,
     /// 有哪些已经归档的会话。答复 [`Reply::Archive`]。
     Archived,
     /// 取消归档。答复 [`Reply::Started`]，是它在列表里的编号。
@@ -277,6 +280,7 @@ impl std::fmt::Debug for Call {
             Call::Carry { .. } => "Carry",
             Call::Fork { .. } => "Fork",
             Call::Manage { .. } => "Manage",
+            Call::Quota => "Quota",
             Call::Archived => "Archived",
             Call::Restore { .. } => "Restore",
             Call::DeleteArchived { .. } => "DeleteArchived",
@@ -319,7 +323,7 @@ impl Call {
             | Call::Fork { session, .. }
             | Call::Manage { session, .. }
             | Call::Seen { session } => Some(session),
-            Call::StartOptions | Call::Folders { .. } | Call::Start { .. } => None,
+            Call::Quota | Call::StartOptions | Call::Folders { .. } | Call::Start { .. } => None,
             Call::Issues { .. } | Call::Issue { .. } => None,
             Call::Archived | Call::Restore { .. } | Call::DeleteArchived { .. } => None,
         }
@@ -370,6 +374,8 @@ pub enum Reply {
     Pulls(Vec<Pull>),
     /// 收尾的结果。
     Finish(Finished),
+    /// 各 Agent 剩下的额度。
+    Quota(Vec<Quota>),
     /// 已经归档的会话。
     Archive(Archive),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
@@ -397,6 +403,7 @@ impl Reply {
             Reply::Output(output) => return output.json(),
             Reply::Pulls(pulls) => return pulls_json(pulls),
             Reply::Finish(finished) => return finished.json(),
+            Reply::Quota(quotas) => return quotas_json(quotas),
             Reply::Archive(archive) => return archive.json(),
             Reply::Started(session) => out.text("session", session),
         }
@@ -1746,6 +1753,7 @@ impl Hub {
                 };
                 (call, Want::Once(conn), Access::Operate)
             }
+            Op::Quota => (Call::Quota, Want::Once(conn), Access::Read),
             Op::Archived => (Call::Archived, Want::Once(conn), Access::Read),
             Op::Entry {
                 session,

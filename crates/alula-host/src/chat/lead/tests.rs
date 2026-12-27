@@ -12,7 +12,8 @@ fn consent_is_local_and_cancellation_removes_the_card() {
         call(&mut s, "delegate");
         run(&mut h, &mut s);
         assert_eq!(s.task_state(), TaskState::Asking);
-        assert!(s.row(None).card.is_none());
+        // 能看到要转交什么，但要打开会话才能同意。
+        assert!(s.row(None).card.unwrap().request.is_none());
         assert!(
             matches!(&s.approvals[0].what,ApprovalKind::Delegation{title,text,mode,folder,worktree:false} if title=="修复" && text=="task text" && mode=="auto" && folder=="F:/work")
         );

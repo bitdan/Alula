@@ -547,7 +547,7 @@ agent-chat-quit-confirm-detail = The conversations are kept. You can continue th
 
 ## Task overview
 agent-chat-parked-failed = { $agent } in “{ $name }” ran into an error
-agent-tasks-title = Sessions
+agent-tasks-title = Chats
 agent-tasks-asking = Waiting for you
 agent-tasks-failed = Failed
 agent-tasks-running = Running
@@ -1000,3 +1000,53 @@ agent-chat-carry-full = Bring the whole conversation
 agent-chat-carry-brief = { $agent } · summary only
 agent-phone-missing = Couldn’t find { $agent } on { $computer }. Install it on that computer, or set its path in settings.
 agent-phone-sign-in = { $agent } isn’t signed in, or the sign-in has expired. Run { $command } on { $computer }, then send another message. If you use a gateway or API key, check the configuration on that computer.
+
+## Overview
+agent-overview-title = Overview
+agent-overview-close = Close and return to the chat
+agent-overview-calm = Nothing needs you right now
+agent-overview-running = In progress
+agent-overview-done = Just finished
+agent-overview-quota = Usage left
+agent-overview-quota-none = Shown after Claude or Codex has answered once
+agent-overview-quota-left = { $percent }% left
+agent-overview-quota-window = { $window }: { $percent }% left
+agent-overview-quota-resets = resets { $when }
+agent-overview-look = Open Session
+agent-overview-in-terminal = Running in the built-in terminal
+agent-overview-more-lines = This is long. Open the session to read all of it before answering.
+agent-overview-from = From { $name } · { $size }
+agent-overview-to = To { $name } · { $size }
+agent-overview-ask-command = Wants to run a command
+agent-overview-ask-files = Wants to change files
+agent-overview-ask-permissions = Wants more permissions
+agent-overview-ask-tool = Wants to use a tool
+agent-overview-ask-delegation = Wants to hand a task to Codex
+agent-overview-ask-setup = Wants to run the worktree setup command
+agent-overview-ask-plan = Wrote a plan and waits for approval
+agent-overview-ask-question = Has a question for you
+
+## The chat list and new chats
+agent-chats-search = Search
+agent-chats-new = New Chat
+agent-chats-more = More Actions
+agent-chats-count = { $count ->
+    [one] { $count } session
+   *[other] { $count } sessions
+}
+agent-chats-asking = Needs you: { $text }
+agent-chats-step = Step { $at }/{ $all }: { $text }
+agent-chats-answering = Answering
+agent-chats-in-session = { $title }: { $text }
+agent-chats-you = You: { $text }
+agent-chats-waiting-device = { $name }, waiting for the device
+agent-chats-nothing-sent = Nothing sent or received yet
+agent-chats-new-agent = Work with an agent
+agent-chats-new-device = Send to a device
+agent-chats-new-other = Other
+agent-chats-new-folder = Open Another Folder…
+agent-chats-new-folder-title = Choose a Folder for the Agent to Work In
+agent-chats-new-pair = Connect a New Device…
+agent-chats-online = Online
+agent-chats-offline = Offline, items wait until it connects
+agent-chats-empty = No chats yet. Use “+” above to work with an agent or send something to your phone.

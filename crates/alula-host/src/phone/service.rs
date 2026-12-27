@@ -453,6 +453,9 @@ impl<S: Shell> Host<'_, S> {
         let id = call.session().unwrap_or_default().to_owned();
         let (op, mode) = match call {
             Call::StartOptions => return Ok(self.phone_start_options()),
+            Call::Quota => {
+                return Ok(Reply::Quota(crate::quota::left(crate::chat::saved_now())));
+            }
             Call::Start {
                 start,
                 sent,

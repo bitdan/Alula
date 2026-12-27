@@ -505,7 +505,7 @@ agent-chat-quit-confirm-detail = 对话会留着，下次打开后可以接着�
 
 ## 任务总览
 agent-chat-parked-failed = 「{ $name }」里的 { $agent } 出错了
-agent-tasks-title = 会话
+agent-tasks-title = 聊天
 agent-tasks-asking = 等你处理
 agent-tasks-failed = 出错
 agent-tasks-running = 运行中
@@ -940,3 +940,50 @@ agent-chat-carry-full = 带上完整历史
 agent-chat-carry-brief = { $agent } · 只带摘要
 agent-phone-missing = { $computer } 上找不到 { $agent }。请在那台电脑上安装，或在设置里填上程序的位置。
 agent-phone-sign-in = { $agent } 没有登录，或登录已过期。请在 { $computer } 上运行 { $command }，登录后再发一条消息。用网关或 API 密钥的，请检查那台电脑上的配置。
+
+## 总览
+agent-overview-title = 总览
+agent-overview-close = 关闭，回到聊天
+agent-overview-calm = 没有要你处理的
+agent-overview-running = 正在进行
+agent-overview-done = 刚做完
+agent-overview-quota = 剩余额度
+agent-overview-quota-none = Claude 或 Codex 回答过一次以后才知道还剩多少
+agent-overview-quota-left = 剩 { $percent }%
+agent-overview-quota-window = { $window }剩 { $percent }%
+agent-overview-quota-resets = { $when } 恢复
+agent-overview-look = 打开会话
+agent-overview-in-terminal = 在内置终端里运行
+agent-overview-more-lines = 内容较长，打开会话看全文再答复
+agent-overview-from = 来自{ $name } · { $size }
+agent-overview-to = 发给{ $name } · { $size }
+agent-overview-ask-command = 想运行一条命令
+agent-overview-ask-files = 想修改文件
+agent-overview-ask-permissions = 想要更多权限
+agent-overview-ask-tool = 想使用工具
+agent-overview-ask-delegation = 想把任务交给 Codex
+agent-overview-ask-setup = 想运行工作树的准备命令
+agent-overview-ask-plan = 写好了计划，等你批准
+agent-overview-ask-question = 有问题问你
+
+## 聊天列表和新聊天
+agent-chats-search = 搜索
+agent-chats-new = 新聊天
+agent-chats-more = 更多操作
+agent-chats-count = { $count } 个会话
+agent-chats-asking = 等你：{ $text }
+agent-chats-step = 第 { $at }/{ $all } 步：{ $text }
+agent-chats-answering = 正在回答
+agent-chats-in-session = { $title }：{ $text }
+agent-chats-you = 你：{ $text }
+agent-chats-waiting-device = { $name }，等待对方上线
+agent-chats-nothing-sent = 还没有收发过
+agent-chats-new-agent = 让 Agent 做事
+agent-chats-new-device = 发给设备
+agent-chats-new-other = 其他
+agent-chats-new-folder = 打开别的文件夹…
+agent-chats-new-folder-title = 选择要让 Agent 做事的文件夹
+agent-chats-new-pair = 连接新设备…
+agent-chats-online = 在线
+agent-chats-offline = 离线，发出的会等它连上
+agent-chats-empty = 还没有聊天。点上面的「＋」，让 Agent 做事，或发给手机。

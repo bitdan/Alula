@@ -1,5 +1,6 @@
 //! 会话和卡片（约定第 7 节）：调用方给的样子，和写成 JSON 的样子。
 
+use crate::brief::Brief;
 use crate::limits::{CARD_DIFF, CARDS, LINE, QUEUE_ITEMS, QUEUE_TEXT};
 use crate::manage::Can;
 use crate::message::{Answer, Code, Decision, Failure};
@@ -79,6 +80,8 @@ pub struct Session {
     pub branch: Option<String>,
     /// 在做什么。
     pub state: State,
+    /// 列表里的一行进展；没有可说的时为 `None`。
+    pub brief: Option<Brief>,
     /// 这一轮的开始时间，Unix 毫秒；只在运行中有。
     pub since: Option<u64>,
     /// 最近一次有动静的时间，Unix 毫秒。
@@ -547,6 +550,7 @@ impl Published {
             .maybe_raw("project", session.project.as_ref().map(Project::json))
             .maybe_text("branch", session.branch.as_deref())
             .text("state", session.state.name())
+            .maybe_raw("brief", session.brief.as_ref().map(Brief::json))
             .maybe_number("since", session.since)
             .number("touched", session.touched)
             .text("mode", &session.mode)

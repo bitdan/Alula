@@ -1,32 +1,31 @@
-//! 「会话」视图里从上到下的各行：开着的和聊过的会话放在一起，按项目分组。
+//! 「聊天」视图里从上到下的各行：项目和设备都是入口，开着的和聊过的会话放在各自的项目下面。
 //!
 //! ```text
-//! 等你处理 1
-//! ● 装依赖                            ↗
-//!   Claude · site
 //! 已收藏                              1
 //! ★ 修复登录超时                  2 分钟前
-//!   Codex · app
-//! ⌄ app                               2
-//! ● 跑测试
-//!   Claude · 运行中
+//!   改好了，超时改成 30 秒
+//! ⌄ app                            刚刚
+//!   2 个会话
+//!     跑测试                      1 分 5 秒
+//!     第 2/4 步：修测试
 //!     更新 README                   3 天前
-//!     Codex
-//! › site                              1
-//! ● 查看构建结果
-//!   Claude · 已完成
+//! › site                           刚刚 ①
+//!   装依赖：等你：npm install
+//! □ Pixel 9                        昨天
+//!   报价.pdf · 已收到
 //! › 已归档 5
 //! ```
 //!
-//! - 等你处理的排最前，其次是各项目收藏的会话。每段只列一次，不再计入项目个数。
+//! - 各项目收藏的会话排最前，只列一次，不再计入项目个数。
 //! - 项目按 Git 仓库算：子目录和链接的工作树都归在主工作树下，不在仓库里的目录自成一个。
-//!   仓库在后台查，查到之前先按目录分。本窗口的项目排最前、默认展开，别的项目默认收起。
-//!   展开列出全部未归档会话；收起仍列出准备中、运行中、出错、答完没看和手动未读的。
-//! - 搜索不受折叠影响，按标题、项目和分支找。归档里也有匹配时，点末行带着搜索词过去。
+//!   仓库在后台查，查到之前先按目录分。本窗口的项目排最前、默认展开；别的项目和设备按最近一次有动静
+//!   排在一起，默认收起。收起时一行说最要紧的一段会话：等你处理、出错、运行中、答完没看，再是最近的。
+//! - 搜索不受折叠影响，按标题、项目、分支和设备的名字找。归档里也有匹配时，点末行带着搜索词过去。
 //! - 归档页按项目列出所有已归档会话。命令行页按 Agent 列出本项目还没接入的会话，
 //!   已归档的也不重复列。两页都只搜索本页，点顶部的页名返回。
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use alula_agent::chat::Backend;
 use winc_i18n::t;
@@ -36,7 +35,7 @@ use crate::chat::Record;
 use crate::chat::records::Records;
 use crate::pulls::Pull;
 
-/// 「会话」视图的哪一页。
+/// 「聊天」视图的哪一页。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     /// 各项目未归档的会话。
@@ -52,16 +51,22 @@ pub enum Page {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum Line {
-    /// 「等你处理」的标题和个数。
-    Asking(usize),
-    /// 项目的标题：点了展开或收起。
+    /// 项目：点了展开或收起。
     Project {
         key: String,
         name: String,
         /// 会话的个数。
         count: usize,
         open: bool,
+        /// 等用户处理的个数。
+        asking: usize,
+        /// 收起时说的一段会话，和它的状态。
+        top: Option<(String, TaskState)>,
+        /// 最近一次有动静，Unix 秒；不知道时为 0。
+        at: u64,
     },
+    /// 配对过的设备：点了打开和它的聊天。
+    Device(DeviceLine),
     /// 开着的会话。
     Live(LiveLine),
     /// 终端里的 Agent。
@@ -80,6 +85,25 @@ pub enum Line {
     Hint(&'static str),
     /// 没有会话时的一句话。
     Empty(&'static str),
+}
+
+/// 配对过的一台设备。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceLine {
+    /// 设备的编号。
+    pub id: String,
+    /// 设备的名字。
+    pub name: String,
+    /// 正连着。
+    pub online: bool,
+    /// 最近一条收发：文字的开头，或者文件和它传到哪一步。
+    pub text: String,
+    /// 这一条传着、没传成时按会话的状态上色，别的是空闲。
+    pub state: TaskState,
+    /// 最近一条是什么时候的，Unix 秒；没有收发过时为 0。
+    pub at: u64,
+    /// 收到了还没看过的有几条。
+    pub new: usize,
 }
 
 /// 开着的会话那一行。
@@ -144,6 +168,8 @@ pub enum LineKey {
     Terminal(WindowId, u16),
     /// 只有记录的会话。
     Saved(Backend, String),
+    /// 设备，按编号。
+    Device(String),
     /// 归档入口。
     Archived,
     /// 返回会话列表的那一行。
@@ -154,11 +180,12 @@ impl Line {
     /// 能点的行是哪一行；标题和说明为 `None`。
     pub fn key(&self) -> Option<LineKey> {
         Some(match self {
-            Line::Asking(_) | Line::Hint(_) | Line::Empty(_) => return None,
+            Line::Hint(_) | Line::Empty(_) => return None,
             Line::Project { key, .. } => LineKey::Project(key.clone()),
             Line::Live(live) => LineKey::Live(live.row.id),
             Line::Terminal { row, .. } => LineKey::Terminal(row.window, row.tab),
             Line::Saved(s) => LineKey::Saved(s.record.backend, s.record.session.clone()),
+            Line::Device(device) => LineKey::Device(device.id.clone()),
             Line::Archived(..) => LineKey::Archived,
             Line::Back(_) => LineKey::Back,
             Line::Pinned(_) | Line::Agent { .. } => return None,
@@ -315,7 +342,7 @@ pub fn nest_workers(lines: &mut [Line]) {
     }
 }
 
-// 等待和收藏的会话先计数，跟随的执行者只占行。
+// 收藏的会话先计数，跟随的执行者只占行。
 fn follow_leads(groups: &mut Groups<'_>, rows: &mut Vec<Line>) {
     let leads: std::collections::HashSet<_> = rows
         .iter()
@@ -350,28 +377,121 @@ fn follow_leads(groups: &mut Groups<'_>, rows: &mut Vec<Line>) {
     }
 }
 
-/// 等你处理的从各组里拿出来，放在最上面。
-pub fn push_asking(groups: &mut Groups<'_>, lines: &mut Vec<Line>) {
-    let mut asking = Vec::new();
-    for group in &mut groups.list {
-        let waiting = |l: &mut LiveLine| l.row.state == TaskState::Asking;
-        for mut live in group.live.extract_if(.., waiting) {
-            live.project = Some(group.name.clone());
-            asking.push(Line::Live(live));
-        }
-        let waiting = |t: &mut (TermRow, bool)| t.0.state == TaskState::Asking;
-        for (row, away) in group.terminals.extract_if(.., waiting) {
-            asking.push(Line::Terminal { row, away });
-        }
+/// 时刻 `then` 换成 Unix 秒，`now` 是现在。
+fn seconds(now: u64, then: Option<Instant>) -> u64 {
+    then.map_or(0, |then| now.saturating_sub(then.elapsed().as_secs()))
+}
+
+impl TaskRow {
+    /// 列表里的一行进展：等着答复什么、计划第几步、最后一段回答的开头，没有时是状态。
+    pub fn progress(&self) -> String {
+        progress(self.brief.as_ref(), self.state)
+            .filter(|_| !self.integrating)
+            .unwrap_or_else(|| self.state_label().to_owned())
     }
-    if !asking.is_empty() {
-        lines.push(Line::Asking(asking.len()));
-        follow_leads(groups, &mut asking);
-        lines.append(&mut asking);
+
+    /// 按最近排时用的时刻，Unix 秒。运行中的按这一轮开始的时候算，免得每来一点回答就换位置。
+    fn at(&self, now: u64) -> u64 {
+        match self.state {
+            TaskState::Running => seconds(now, self.since.or(self.touched)),
+            _ => seconds(now, self.touched),
+        }
     }
 }
 
-/// 等你处理的已取走，收藏的也只列一次。
+/// 一行进展的话；没有可说的时为 `None`。
+fn progress(brief: Option<&alula_remote::Brief>, state: TaskState) -> Option<String> {
+    let text = brief.map_or("", |brief| brief.text.as_str());
+    match (state, brief.and_then(|brief| brief.step)) {
+        (TaskState::Asking, _) if !text.is_empty() => Some(t!("agent-chats-asking", text = text)),
+        (TaskState::Running, Some((at, all))) => {
+            Some(t!("agent-chats-step", at = at, all = all, text = text))
+        }
+        (TaskState::Running, None) => Some(t!("agent-chats-answering").to_owned()),
+        (TaskState::Asking | TaskState::Preparing, _) => None,
+        _ => (!text.is_empty()).then(|| text.to_owned()),
+    }
+}
+
+impl SavedLine {
+    /// 列表里的一行进展：最后一段回答的开头，没有时为空。
+    pub fn progress(&self) -> &str {
+        self.record.brief.as_deref().unwrap_or_default()
+    }
+
+    /// 算作什么状态：没看过的和答完没看的一样。
+    pub fn state(&self) -> TaskState {
+        if self.record.worker.as_ref().is_some_and(|w| w.failed()) {
+            TaskState::Failed
+        } else if self.record.unread {
+            TaskState::Done
+        } else {
+            TaskState::Idle
+        }
+    }
+}
+
+impl Group {
+    /// 等用户处理的个数。
+    pub fn asking(&self) -> usize {
+        let live = self.live.iter().map(|l| l.row.state);
+        live.chain(self.terminals.iter().map(|(row, _)| row.state))
+            .filter(|state| *state == TaskState::Asking)
+            .count()
+    }
+
+    /// 最要紧的一段会话的状态和一句话，状态一样时是最近的；和整组最近一次有动静的时刻，Unix 秒。
+    pub fn top(&self, now: u64) -> (Option<(String, TaskState)>, u64) {
+        let live = (self.live.iter()).map(|l| {
+            (
+                l.row.state,
+                l.row.at(now),
+                l.row.title.as_str(),
+                l.row.progress(),
+            )
+        });
+        let terminals = (self.terminals.iter()).map(|(row, _)| {
+            // 终端没有报时刻：在忙的算刚刚。
+            let at = if row.state == TaskState::Idle { 0 } else { now };
+            (
+                row.state,
+                at,
+                row.title.as_str(),
+                row.state.label().to_owned(),
+            )
+        });
+        let saved = (self.saved.iter()).map(|s| {
+            let text = s.progress().to_owned();
+            (s.state(), s.record.updated, s.title.as_str(), text)
+        });
+        let mut latest = 0;
+        let mut top: Option<(TaskState, u64, &str, String)> = None;
+        for row in live.chain(terminals).chain(saved) {
+            latest = latest.max(row.1);
+            let first = top.as_ref().is_none_or(|old| {
+                (row.0, std::cmp::Reverse(row.1)) < (old.0, std::cmp::Reverse(old.1))
+            });
+            if first {
+                top = Some(row);
+            }
+        }
+        let line = top.map(|(state, _, title, text)| {
+            let title = title.lines().next().unwrap_or_default();
+            let line = match text.is_empty() {
+                true => title.to_owned(),
+                false => t!(
+                    "agent-chats-in-session",
+                    title = title,
+                    text = text.as_str()
+                ),
+            };
+            (line, state)
+        });
+        (line, latest)
+    }
+}
+
+/// 收藏的从各组里拿出来，放在最上面，只列一次。
 pub fn push_pinned(groups: &mut Groups<'_>, lines: &mut Vec<Line>) {
     let mut pinned = Vec::new();
     for g in &mut groups.list {

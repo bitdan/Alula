@@ -35,6 +35,7 @@ impl Session {
         next.name = record.name.clone();
         // 列表里显示的可能是名字，不当成第一个问题。
         let title = Some(record.title.clone());
+        next.saved_brief = record.brief.clone();
         next.saved_title = title.filter(|t| !t.is_empty() && next.name.as_ref() != Some(t));
         next
     }
