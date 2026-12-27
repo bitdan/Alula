@@ -2,6 +2,7 @@ import AlulaConnection
 import AlulaNotify
 import AlulaProtocol
 import AlulaSync
+import Darwin
 import Foundation
 import Network
 import Observation
@@ -17,6 +18,12 @@ final class AppModel {
     /// The Keychain did not work. It may after the device was unlocked.
     private(set) var loadFailed = false
 
+    /// The page for text and files, above everything else.
+    var isTransferOpen = false
+
+    /// What the share extension left.
+    @ObservationIgnored private let inbox = Inbox()
+    @ObservationIgnored private var inboxWatch: (any DispatchSourceFileSystemObject)?
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var notifier: Notifier?
@@ -56,6 +63,8 @@ final class AppModel {
                 }
             }
             isLoaded = !loadFailed
+            watchInbox()
+            emptyInbox()
             if let toOpen { open(toOpen) }
         }
     }
@@ -75,8 +84,43 @@ final class AppModel {
         queue.post { paired.openSession(place.computer, place.session) }
     }
 
+    /// What the user can choose in the share extension.
+    func offer(_ computers: [ShareTarget]) {
+        inbox?.offer(computers)
+    }
+
+    /// The app may be open next to the one that something is shared from.
+    private func watchInbox() {
+        guard inboxWatch == nil, isLoaded, let inbox else { return }
+        let descriptor = Darwin.open(inbox.folder.path, O_EVTONLY)
+        if descriptor < 0 { return }
+        let watch = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+        watch.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.emptyInbox() } }
+        watch.setCancelHandler { Darwin.close(descriptor) }
+        watch.resume()
+        inboxWatch = watch
+    }
+
+    private func emptyInbox() {
+        guard let paired, isLoaded, let inbox else { return }
+        for (content, files) in inbox.empty() {
+            let sources = files.map { file in
+                (name: file.name, source: FileAtURL(url: file.url, isOurs: true))
+            }
+            let textName = transferTextName()
+            queue.post {
+                guard let transfers = paired.state.computers.first(where: { $0.id == content.computer })?.computer.transfers else { return }
+                if let text = content.text { transfers.sendText(text, fileName: textName) }
+                for (name, source) in sources { transfers.sendFile(name, from: source, size: nil) }
+                paired.select(content.computer)
+            }
+            isTransferOpen = true
+        }
+    }
+
     func setForeground(_ isForeground: Bool) {
         guard let paired else { return }
+        if isForeground { emptyInbox() }
         // Leaving saves what is new. The system waits for the end of it.
         let task = UIApplication.shared.beginBackgroundTask()
         Task {
@@ -120,7 +164,12 @@ private final class LastNetwork {
 @LogicActor
 private func makePaired(_ queue: LogicQueue) -> (PairedComputers, Notifier) {
     let folder = URL.applicationSupportDirectory.appending(path: "sealed")
-    let storage = SealedStorage(folder: folder, keychain: Keychain(service: "io.github.bitdan.alula"))
+    let transfers = URL.applicationSupportDirectory.appending(path: "transfers")
+    try? FileManager.default.createDirectory(at: transfers, withIntermediateDirectories: true)
+    keepOutOfBackup(transfers)
+    let storage = SealedStorage(folder: folder, keychain: Keychain(service: "io.github.bitdan.alula")) { name in
+        TransferFiles(folder: transfers.appending(path: name), destination: .documentsDirectory, queue: queue)
+    }
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     let paired = PairedComputers(storage: storage, tools: SystemTools(queue: queue), platform: .ios, appVersion: version)
     let notifier = Notifier(paired: paired, sink: SystemNotices())

@@ -2,6 +2,7 @@ package io.github.bitdan.alula.platform
 
 import android.util.AtomicFile
 import io.github.bitdan.alula.protocol.KeyPair
+import io.github.bitdan.alula.sync.FileStore
 import io.github.bitdan.alula.sync.Storage
 import io.github.bitdan.alula.sync.Store
 import java.io.File
@@ -31,12 +32,19 @@ private const val TAG_BITS = 128
  * Everything the app keeps, encrypted, in one folder. Each computer has a folder in it with a key of its
  * own, so that forgetting a computer needs no more than deleting its key. The keys are sealed by [box].
  */
-class SealedStorage(private val folder: File, private val box: KeyBox) : Storage {
+class SealedStorage(
+    private val folder: File,
+    private val box: KeyBox,
+    /** Too large to be encrypted as a whole, and only here until they have arrived. By a name for the computer. */
+    private val transfers: (name: String) -> FileStore,
+) : Storage {
     private val random = SecureRandom()
 
     override fun loadDevice(): KeyPair = KeyPair.from(loadKey(File(folder, "device")))
 
     override fun open(computer: String?): Store = SealedStore(File(folder, if (computer == null) "app" else nameOf(computer)))
+
+    override fun files(computer: String): FileStore = transfers(nameOf(computer))
 
     /** Makes a new one when there is none, or none that can be opened. */
     private fun loadKey(file: File): ByteArray {
@@ -101,7 +109,7 @@ class SealedStorage(private val folder: File, private val box: KeyBox) : Storage
 }
 
 /** Names may have characters that a file cannot, and say what is in it. */
-private fun nameOf(text: String): String =
+internal fun nameOf(text: String): String =
     MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
 private fun File.readOrNull(): ByteArray? = try {

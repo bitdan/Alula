@@ -11,6 +11,7 @@ struct SessionListView: View {
     let onSettings: () -> Void
     let onNewChat: (NewChatStart) -> Void
     let onDiagnose: () -> Void
+    let onTransfer: () -> Void
     let actions: SessionActions
     @State private var query = ""
     /// The session whose pull requests are looked at.
@@ -25,6 +26,7 @@ struct SessionListView: View {
         let groups = groupSessions(computer.sessions.filter { matches($0.session, query) })
         TimelineView(.periodic(from: .now, by: 30)) { time in
             List(selection: $sessionKey) {
+                if query.isEmpty { Section { TransferLink(transfers: selected.computer.transfers.observed, onOpen: onTransfer).selectionDisabled() } }
                 if groups.waiting.isEmpty && groups.pinned.isEmpty && groups.projects.isEmpty && (!query.isEmpty || computer.status == .online) {
                     Text(query.isEmpty ? "no_sessions" : "nothing_found").foregroundStyle(Color.appMuted).selectionDisabled()
                 }

@@ -217,7 +217,7 @@ public final class PairedComputers {
     private func create(_ device: KeyPair, id: String, name: String, addresses: [KnownAddress]) -> PairedComputer? {
         guard let computerKey = fromBase64Url(id), computerKey.count == 32 else { return nil }
         let options = LinkOptions(addresses: addresses.map(\.address), computerKey: computerKey, device: device, appVersion: appVersion)
-        let computer = Computer(options: options, name: name, store: storage.open(id), tools: tools) { [weak self] in
+        let computer = Computer(options: options, name: name, store: storage.open(id), files: storage.files(id), tools: tools) { [weak self] in
             guard let self else { return }
             state.removedBy = state.computers.first { $0.id == id }?.computer.state.name ?? name
             forget(id)

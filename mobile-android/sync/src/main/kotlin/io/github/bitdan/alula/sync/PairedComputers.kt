@@ -190,7 +190,7 @@ public class PairedComputers(
     private fun create(loaded: Loaded, id: String, name: String, addresses: List<KnownAddress>): PairedComputer? {
         val computerKey = fromBase64Url(id)?.takeIf { it.size == 32 } ?: return null
         val options = LinkOptions(addresses.map { it.address }, computerKey, loaded.device, appVersion)
-        val computer = Computer(options, name, storage.open(id), tools) {
+        val computer = Computer(options, name, storage.open(id), storage.files(id), tools) {
             val removedBy = state.value.computers.find { it.id == id }?.computer?.state?.value?.name
             update { it.copy(removedBy = removedBy ?: name) }
             forget(id)

@@ -32,6 +32,7 @@ private fun decodeEvent(event: String, value: JsonElement?): ComputerMessage {
         "access" -> ComputerMessage.AccessChanged(decodeAccess(data["access"]))
         "present" -> ComputerMessage.PresentChanged(data["present"].flag())
         "addresses" -> decodeAddresses(data["addresses"])?.let(ComputerMessage::AddressesChanged) ?: ComputerMessage.Unknown
+        "transfers" -> ComputerMessage.Transfers(data["items"].list().map(::decodeTransferItem))
         "bye" -> ComputerMessage.Bye(known<ByeReason>(data["reason"]))
         else -> ComputerMessage.Unknown
     }
@@ -63,6 +64,7 @@ public fun decodeHello(data: JsonElement?): Hello {
         canSeeFiles = hello["files"].flag(),
         canSeeProgress = hello["progress"].flag(),
         canFinish = hello["finish"].flag(),
+        transfer = decodeTransferLimits(hello["transfer"]),
     )
 }
 
@@ -86,7 +88,7 @@ public fun decodeEarlier(data: JsonElement?): EarlierEntries =
 /** The answer to `entry.get`. */
 public fun decodeFullEntry(data: JsonElement?): Entry = decodeEntry(data.fields()["entry"])
 
-/** The answer to `image.put`: how many bytes the computer has. */
+/** The answer to `image.put`, `transfer.put` and `transfer.get`: how many bytes the computer has. */
 public fun decodeHave(data: JsonElement?): Long = data.fields()["have"].count()
 
 /** The answer to `message.send`. */

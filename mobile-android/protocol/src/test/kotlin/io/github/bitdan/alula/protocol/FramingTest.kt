@@ -2,6 +2,7 @@ package io.github.bitdan.alula.protocol
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -57,5 +58,16 @@ class FramingTest {
             assertFails(ProtocolError.NotJson) { json(text) }
         }
         for (text in listOf("{}", "[true,false,null,-1.5e+3,\"\\u4e2d/\"]", " 1 ")) json(text)
+    }
+
+    @Test
+    fun carriesTheContentOfFiles() {
+        val content = readFileSegment(writeContent(byteArrayOf(7, 8))) as FileSegment.Content
+        assertArrayEquals(byteArrayOf(7, 8), content.data)
+        assertArrayEquals(hex("030000000080000001"), writeHave(2_147_483_649))
+        assertEquals(FileSegment.Have(2_147_483_649), readFileSegment(hex("030000000080000001")))
+        assertEquals(null, readFileSegment(hex("007b7d")))
+        assertFails(ProtocolError.EmptySegment) { readFileSegment(byteArrayOf(2)) }
+        for (broken in listOf("03", "0300000000000001", "03ffffffffffffffff")) assertFails(ProtocolError.UnknownFlag) { readFileSegment(hex(broken)) }
     }
 }

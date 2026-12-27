@@ -31,8 +31,8 @@ public sealed interface RemoteOperation {
     /** Not a data class, so that the secret does not end up in a log. */
     public class Pair(public val secret: String, public val name: String, public val platform: Platform) : RemoteOperation
 
-    /** [address] is the one that led to the computer, which cannot always tell. */
-    public data class Hello(val protocol: Int, val app: String, val address: String) : RemoteOperation
+    /** [address] is the one that led to the computer, which cannot always tell. [transfer]: this app can send and take files. */
+    public data class Hello(val protocol: Int, val app: String, val address: String, val transfer: Boolean = false) : RemoteOperation
 
     public data class Ping(val background: Boolean = false) : RemoteOperation
 
@@ -167,6 +167,31 @@ public sealed interface RemoteOperation {
     public data class SessionSeen(val session: String) : RemoteOperation
 
     public data class SessionMute(val session: String, val muted: Boolean) : RemoteOperation
+
+    /** The latest ones, or those before the item [before]. */
+    public data class TransferList(val peer: TransferPlace? = null, val before: String? = null) : RemoteOperation
+
+    public data class TransferText(val item: String, val to: TransferPlace, val text: String) : RemoteOperation
+
+    /** Asks whether a file is wanted. */
+    public data class TransferOffer(
+        val item: String,
+        val to: TransferPlace,
+        val name: String,
+        val size: Long,
+        val sha256: String,
+    ) : RemoteOperation
+
+    public data class TransferCancel(val item: String) : RemoteOperation
+
+    /** This device has it, or with [why] could not take it. */
+    public data class TransferFinish(val item: String, val why: TransferLoss? = null) : RemoteOperation
+
+    /** Only on a connection for files, like [TransferGet]. The content follows the answer. */
+    public data class TransferPut(val item: String) : RemoteOperation
+
+    /** The answer is followed by the content from byte [at] on. */
+    public data class TransferGet(val item: String, val at: Long) : RemoteOperation
 }
 
 /** The JSON of one request. Sending it again needs the same [id]. */
@@ -178,7 +203,7 @@ public fun encodeRequest(id: String, operation: RemoteOperation): ByteArray {
 private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject> = with(operation) {
     when (this) {
         is RemoteOperation.Pair -> "pair" to record("secret" to text(secret), "name" to text(name), "platform" to text(platform.wire))
-        is RemoteOperation.Hello -> "hello" to record("protocol" to number(protocol), "app" to text(app), "address" to text(address))
+        is RemoteOperation.Hello -> "hello" to record("protocol" to number(protocol), "app" to text(app), "address" to text(address), "transfer" to trueOrLeftOut(transfer))
         is RemoteOperation.Ping -> "ping" to record("background" to trueOrLeftOut(background))
         is RemoteOperation.SessionOpen ->
             "session.open" to record("session" to text(session), "gen" to text(known?.gen), "rev" to number(known?.rev), "progress" to trueOrLeftOut(progress))
@@ -255,7 +280,26 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.ArchiveDelete -> "archive.delete" to record("record" to text(record), "forever" to JsonPrimitive(forever))
         is RemoteOperation.SessionSeen -> "session.seen" to record("session" to text(session))
         is RemoteOperation.SessionMute -> "session.mute" to record("session" to text(session), "muted" to JsonPrimitive(muted))
+        is RemoteOperation.TransferList -> "transfer.list" to record("peer" to peer?.let(::describePlace), "before" to text(before))
+        is RemoteOperation.TransferText -> "transfer.text" to record("item" to text(item), "to" to describePlace(to), "text" to text(text))
+        is RemoteOperation.TransferOffer -> "transfer.offer" to record(
+            "item" to text(item),
+            "to" to describePlace(to),
+            "name" to text(name),
+            "size" to number(size),
+            "sha256" to text(sha256),
+        )
+        is RemoteOperation.TransferCancel -> "transfer.cancel" to record("item" to text(item))
+        is RemoteOperation.TransferFinish -> "transfer.finish" to record("item" to text(item), "why" to text(why?.wire))
+        is RemoteOperation.TransferPut -> "transfer.put" to record("item" to text(item))
+        is RemoteOperation.TransferGet -> "transfer.get" to record("item" to text(item), "at" to number(at))
     }
+}
+
+private fun describePlace(place: TransferPlace): JsonObject = when (place) {
+    TransferPlace.Me -> record("kind" to text("me"))
+    TransferPlace.Computer -> record("kind" to text("computer"))
+    is TransferPlace.Device -> record("kind" to text("device"), "device" to text(place.id))
 }
 
 private fun describeAnswer(answer: CardAnswer): JsonObject = when (answer) {

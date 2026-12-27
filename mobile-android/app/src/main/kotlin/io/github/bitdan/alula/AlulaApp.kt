@@ -10,15 +10,21 @@ import io.github.bitdan.alula.platform.Background
 import io.github.bitdan.alula.platform.KeystoreBox
 import io.github.bitdan.alula.platform.LogicThread
 import io.github.bitdan.alula.platform.SealedStorage
+import io.github.bitdan.alula.platform.SystemFiles
 import io.github.bitdan.alula.platform.SystemNotices
 import io.github.bitdan.alula.platform.SystemUpdateTools
 import io.github.bitdan.alula.platform.Timers
+import io.github.bitdan.alula.platform.TransferFiles
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.sync.PairedComputers
 import io.github.bitdan.alula.update.Updater
 import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,16 +36,24 @@ private const val CHECK_AFTER = 5000L
 class AlulaApp : Application() {
     val logic = LogicThread()
 
+    /** For large files. With more than one, a small file need not wait for a large one. */
+    private val copying = Executors.newFixedThreadPool(2)
+
     /** Only for [logic], except for its state. */
     val paired: PairedComputers by lazy {
         // Never in a backup, wherever the rules for backups are read or not.
-        val storage = SealedStorage(File(noBackupFilesDir, "sealed"), KeystoreBox())
+        val storage = SealedStorage(File(noBackupFilesDir, "sealed"), KeystoreBox()) { name ->
+            TransferFiles(File(File(noBackupFilesDir, "transfers"), name), SystemFiles(this), { copying.execute(it) }, logic::post)
+        }
         PairedComputers(storage, AndroidConnectionTools(logic, Timers(this, logic)), Platform.Android, BuildConfig.VERSION_NAME)
     }
 
     val notices: SystemNotices by lazy { SystemNotices(this) }
 
     val background: Background by lazy { Background(this, logic, paired, notices) }
+
+    /** For work of the windows that goes on without them. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val windows = Windows(::setForeground)
 

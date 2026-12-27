@@ -89,9 +89,9 @@ class Background(
 
     private fun connectedTo() = paired.state.value.computers.map { it.computer.state.value }.filter { it.status == LinkStatus.Online }.map { it.name }
 
-    /** While an agent works, the device may not sleep: it would hear of the end only minutes later. */
+    /** While an agent works, the device may not sleep: it would hear of the end only minutes later. A file would not get on. */
     private fun keepAwake() {
-        val isWanted = isRunning && paired.state.value.computers.any { isBusy(it.computer.state.value) }
+        val isWanted = isRunning && paired.state.value.computers.any { isBusy(it.computer.state.value) || it.computer.transfers.state.value.isMoving }
         if (isAwake == isWanted) return
         isAwake = isWanted
         if (isWanted) awake.acquire(MAX_AWAKE) else if (awake.isHeld) awake.release()

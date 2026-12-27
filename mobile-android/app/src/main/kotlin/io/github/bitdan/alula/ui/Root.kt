@@ -22,23 +22,29 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.bitdan.alula.AlulaApp
 import io.github.bitdan.alula.R
+import io.github.bitdan.alula.platform.SharedContent
 
 @Composable
-fun Root(app: AlulaApp) {
-    CompositionLocalProvider(LocalLogic provides app.logic, LocalUpdater provides app.updater) {
+fun Root(app: AlulaApp, shared: SharedContent?, onSharedDone: () -> Unit) {
+    CompositionLocalProvider(LocalLogic provides app.logic, LocalUpdater provides app.updater, LocalAppScope provides app.scope) {
         AlulaTheme {
-            Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) { Screens(app) }
+            Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) { Screens(app, shared, onSharedDone) }
         }
     }
 }
 
 @Composable
-private fun Screens(app: AlulaApp) {
+private fun Screens(app: AlulaApp, shared: SharedContent?, onSharedDone: () -> Unit) {
     val state by app.paired.state.collectAsState()
     val loadFailed by app.loadFailed.collectAsState()
     var isAdding by rememberSaveable { mutableStateOf(false) }
+    var isTransferOpen by rememberSaveable { mutableStateOf(false) }
     val selected = state.selected
-    LaunchedEffect(state.isOpening) { if (state.isOpening) isAdding = false }
+    LaunchedEffect(state.isOpening) {
+        if (!state.isOpening) return@LaunchedEffect
+        isAdding = false
+        isTransferOpen = false
+    }
     when {
         loadFailed -> LoadFailed(app::load)
         !state.isReady -> Unit
@@ -46,7 +52,22 @@ private fun Screens(app: AlulaApp) {
             BackHandler(enabled = selected != null) { isAdding = false }
             PairScreen(app.paired, onCancel = if (selected == null) null else ({ isAdding = false }), onPaired = { isAdding = false })
         }
-        else -> Shell(app.paired, state, selected, onLook = { inView -> app.logic.post { app.background.lookAt(inView) } }, onAddComputer = { isAdding = true })
+        else -> Shell(
+            app.paired,
+            state,
+            selected,
+            onLook = { inView -> app.logic.post { app.background.lookAt(inView) } },
+            onAddComputer = { isAdding = true },
+            onTransfer = { isTransferOpen = true },
+        )
+    }
+    if (isTransferOpen && selected != null && !isAdding) TransferView(selected) { isTransferOpen = false }
+    if (shared != null && state.isReady) {
+        ShareSheet(shared, state.computers, onSharedDone) { chosen ->
+            app.logic.post { app.paired.select(chosen.id) }
+            isAdding = false
+            isTransferOpen = true
+        }
     }
     state.removedBy?.let { name ->
         val dismiss = { app.logic.post(app.paired::dismissRemoved) }

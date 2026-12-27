@@ -5,10 +5,16 @@ import io.github.bitdan.alula.connection.CloseReason
 import io.github.bitdan.alula.connection.ConnectionTools
 import io.github.bitdan.alula.connection.Socket
 import io.github.bitdan.alula.connection.SocketEvents
+import io.github.bitdan.alula.connection.FileReader
+import io.github.bitdan.alula.connection.FileWriter
+import io.github.bitdan.alula.protocol.FileSegment
 import io.github.bitdan.alula.protocol.KeyPair
 import io.github.bitdan.alula.protocol.MessageJoiner
 import io.github.bitdan.alula.protocol.Responder
+import io.github.bitdan.alula.protocol.TransferLoss
+import io.github.bitdan.alula.protocol.readFileSegment
 import io.github.bitdan.alula.protocol.splitMessage
+import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlinx.serialization.json.JsonElement
 
@@ -55,8 +61,14 @@ class World {
     val opened = mutableListOf<String>()
     var onRequest: (Connection, JsonElement) -> Unit = { _, _ -> }
 
-    inner class Connection(private val address: String, private val app: App, private val events: SocketEvents) : Socket {
+    /** The content of files, and how much of it has arrived. */
+    var onSegment: (Connection, FileSegment) -> Unit = { _, _ -> }
+
+    inner class Connection(private val address: String, val isForFiles: Boolean, private val app: App, private val events: SocketEvents) : Socket {
         private var isOpen = true
+
+        /** The computer has hung up, and hears nothing more. */
+        private var isCut = false
         private var end = CloseReason.Ended
         private var transport: io.github.bitdan.alula.protocol.Transport? = null
         private val joiner = MessageJoiner()
@@ -75,13 +87,16 @@ class World {
         }
 
         override fun send(data: ByteArray) = soon {
-            if (isOpen && host != HostState.Silent) receive(data)
+            if (isOpen && !isCut && host != HostState.Silent) receive(data)
         }
 
         private fun receive(data: ByteArray) {
             val known = transport
             if (known != null) {
-                joiner.add(known.receiving.decrypt(data))?.let { onRequest(this, it) }
+                val segment = known.receiving.decrypt(data)
+                val part = if (isForFiles && joiner.isEmpty) readFileSegment(segment) else null
+                if (part != null) return onSegment(this, part)
+                joiner.add(segment)?.let { onRequest(this, it) }
                 return
             }
             val responder = try {
@@ -99,14 +114,19 @@ class World {
             for (segment in splitMessage(message.toString().toByteArray())) deliver(sending.encrypt(segment))
         }
 
+        fun sendSegment(segment: ByteArray) = deliver(checkNotNull(transport).sending.encrypt(segment))
+
         private fun deliver(data: ByteArray) = soon {
             if (isOpen && host != HostState.Silent) app.whenRunning { events.received(data) }
         }
 
         /** What was sent before still arrives. */
-        fun cut(reason: CloseReason = CloseReason.Ended) = soon {
-            if (isOpen) end = reason
-            close()
+        fun cut(reason: CloseReason = CloseReason.Ended) {
+            isCut = true
+            soon {
+                if (isOpen) end = reason
+                close()
+            }
         }
 
         override fun close() {
@@ -131,9 +151,10 @@ class World {
         }
 
         override fun openSocket(url: String, events: SocketEvents): Socket {
-            val address = url.removePrefix("ws://").removeSuffix("/v1")
-            opened += address
-            return Connection(address, this, events).also { it.open() }
+            val isForFiles = url.endsWith("/v1/files")
+            val address = url.removePrefix("ws://").removeSuffix("/files").removeSuffix("/v1")
+            if (!isForFiles) opened += address
+            return Connection(address, isForFiles, this, events).also { it.open() }
         }
 
         override fun randomBytes(length: Int): ByteArray = random(length)
@@ -175,7 +196,12 @@ class MemoryStorage : Storage {
     private val device = KeyPair.from(random(32))
     val stores = mutableMapOf<String?, MutableMap<String, ByteArray>>()
 
+    /** By computer. */
+    val fileStores = mutableMapOf<String, MemoryFiles>()
+
     override fun loadDevice(): KeyPair = device
+
+    override fun files(computer: String): FileStore = fileStores.getOrPut(computer) { MemoryFiles() }
 
     override fun open(computer: String?): Store = object : Store {
         private val files get() = stores.getOrPut(computer) { mutableMapOf() }
@@ -193,5 +219,89 @@ class MemoryStorage : Storage {
         override fun destroy() {
             stores.remove(computer)
         }
+    }
+}
+
+class Bytes(val data: ByteArray) : FileSource
+
+fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+
+/** What takes time on a device waits here until a test calls [settle]. */
+class MemoryFiles : FileStore {
+    val copies = mutableMapOf<String, ByteArray>()
+    val parts = mutableMapOf<String, ByteArray>()
+
+    /** By place. */
+    val kept = mutableMapOf<String, ByteArray>()
+    private val waiting = ArrayDeque<() -> Unit>()
+    var space = Long.MAX_VALUE
+    var canWrite = true
+
+    fun settle() {
+        while (waiting.isNotEmpty()) waiting.removeFirst()()
+    }
+
+    override fun take(item: String, source: FileSource, most: Long, onEnd: (Taken) -> Unit) {
+        waiting += {
+            val data = (source as Bytes).data
+            if (data.size > most) {
+                onEnd(Taken.Lost(TransferLoss.TooLarge))
+            } else {
+                copies[item] = data
+                onEnd(Taken.Ready(data.size.toLong(), sha256(data)))
+            }
+        }
+    }
+
+    override fun sourceOf(text: String): FileSource = Bytes(text.toByteArray())
+
+    override fun reader(item: String): FileReader? = if (item !in copies) null else object : FileReader {
+        override fun read(at: Long, length: Int) = copies[item]?.copyOfRange(at.toInt(), at.toInt() + length)
+
+        override fun close() = Unit
+    }
+
+    override fun have(item: String): Long = parts[item]?.size?.toLong() ?: 0
+
+    override fun writer(item: String): FileWriter? {
+        if (!canWrite) return null
+        parts.getOrPut(item) { ByteArray(0) }
+        return object : FileWriter {
+            override fun append(data: ByteArray): Boolean {
+                if (canWrite) parts[item] = parts.getValue(item) + data
+                return canWrite
+            }
+
+            override fun close() = Unit
+        }
+    }
+
+    override fun hasSpace(item: String, size: Long): Boolean = size - have(item) <= space
+
+    override fun keep(item: String, name: String, sha256: String, onEnd: (Kept) -> Unit) {
+        waiting += {
+            val data = parts.remove(item) ?: ByteArray(0)
+            if (io.github.bitdan.alula.sync.sha256(data) != sha256) {
+                onEnd(Kept.Lost(TransferLoss.Mismatch))
+            } else {
+                kept[name] = data
+                onEnd(Kept.At(name))
+            }
+        }
+    }
+
+    override fun drop(item: String) {
+        copies -= item
+        parts -= item
+    }
+
+    override fun keepOnly(items: Set<String>) {
+        copies.keys.retainAll(items)
+        parts.keys.retainAll(items)
+    }
+
+    override fun destroy() {
+        copies.clear()
+        parts.clear()
     }
 }

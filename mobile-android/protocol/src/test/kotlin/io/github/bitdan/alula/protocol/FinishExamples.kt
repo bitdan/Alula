@@ -12,7 +12,7 @@ internal class Answer<T>(private val expected: T, private val decode: (JsonEleme
 internal object FinishExamples {
     private val opened = PullRequest(95, "bitdan/Alula", "https://github.com/bitdan/Alula/pull/95", "登录超时后重试", PullState.Open, 31, 4)
 
-    private fun failed(id: String, code: ErrorCode) = ComputerMessage.Response(id, Outcome.Failure(RemoteError(code, null, null)))
+    fun failed(id: String, code: ErrorCode) = ComputerMessage.Response(id, Outcome.Failure(RemoteError(code, null, null)))
 
     val messages: Map<String, ComputerMessage> = mapOf(
         "这段会话不能开 PR" to failed("req-pull-ready", ErrorCode.NotPossible),

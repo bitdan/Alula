@@ -12,27 +12,31 @@ private let keyLength = 32
 final class SealedStorage: Storage {
     private let folder: URL
     private let keychain: Keychain
+    /// Too large to be encrypted as a whole, and only here until they have arrived. By a name for the computer.
+    private let transfers: @LogicActor (_ name: String) -> any FileStore
 
-    init(folder: URL, keychain: Keychain) {
+    init(folder: URL, keychain: Keychain, transfers: @escaping @LogicActor (_ name: String) -> any FileStore) {
         self.folder = folder
         self.keychain = keychain
+        self.transfers = transfers
         // The Keychain outlives the app. Keys of an earlier installation must not come back.
         if !FileManager.default.fileExists(atPath: folder.path) {
             keychain.remove(nil)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
-        var folder = folder
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? folder.setResourceValues(values)
+        keepOutOfBackup(folder)
     }
 
     func loadDevice() throws -> KeyPair {
         try KeyPair(privateKey: loadKey("device", keychain))
     }
 
+    func files(_ computer: String) -> any FileStore {
+        transfers(hiddenName(computer))
+    }
+
     func open(_ computer: String?) -> any Store {
-        let name = computer.map(fileName) ?? "app"
+        let name = computer.map(hiddenName) ?? "app"
         return SealedStore(folder: folder.appending(path: name), keyName: "store/\(name)", keychain: keychain)
     }
 }
@@ -88,11 +92,18 @@ private final class SealedStore: Store {
     }
 
     private func file(_ name: String) -> URL {
-        folder.appending(path: fileName(name))
+        folder.appending(path: hiddenName(name))
     }
 }
 
+func keepOutOfBackup(_ folder: URL) {
+    var folder = folder
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? folder.setResourceValues(values)
+}
+
 /// Names may have characters that a file cannot, and say what is in it.
-private func fileName(_ text: String) -> String {
+func hiddenName(_ text: String) -> String {
     SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
 }

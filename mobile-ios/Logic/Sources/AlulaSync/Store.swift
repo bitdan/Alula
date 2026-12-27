@@ -20,4 +20,6 @@ public protocol Storage: AnyObject {
     func loadDevice() throws -> KeyPair
     /// The store of one computer, or with nil the one for what belongs to none.
     func open(_ computer: String?) -> any Store
+    /// The files that go to one computer and come from it.
+    func files(_ computer: String) -> any FileStore
 }

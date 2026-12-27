@@ -149,6 +149,8 @@ public final class Computer {
     /// The computer has removed this device. Everything about it must be deleted.
     private let onRevoked: @LogicActor () -> Void
     private let link: Link
+    /// Text and files, apart from the conversations.
+    public nonisolated let transfers: Transfers
     private var epoch = ""
     private var openSessions: [String] = []
     private var actions: [PendingAction] = []
@@ -179,6 +181,7 @@ public final class Computer {
         options: LinkOptions,
         name: String,
         store: any Store,
+        files: any FileStore,
         tools: any ConnectionTools,
         onRevoked: @escaping @LogicActor () -> Void
     ) {
@@ -186,7 +189,17 @@ public final class Computer {
         self.tools = tools
         self.onRevoked = onRevoked
         images = ImageStore(store)
-        link = Link(options: options, tools: tools)
+        let link = Link(options: options, tools: tools)
+        self.link = link
+        transfers = Transfers(
+            store: store,
+            files: files,
+            tools: tools,
+            uploads: FileMover(computerKey: options.computerKey, device: options.device, tools: tools),
+            downloads: FileMover(computerKey: options.computerKey, device: options.device, tools: tools)
+        ) { [weak link] operation, onReply in
+            if let link { link.request(operation, onReply: onReply) } else { onReply(.lost) }
+        }
         state.name = name
         link.listen(self)
         show()
@@ -218,6 +231,7 @@ public final class Computer {
         state.drafts[newChatKey] = nil
         images.restore()
         dropUnusedImages()
+        transfers.restore()
     }
 
     /// `channel` is a connection that pairing already opened.
@@ -227,6 +241,7 @@ public final class Computer {
 
     public func stop() {
         link.stop()
+        transfers.stop()
         saveAll()
     }
 
@@ -234,6 +249,7 @@ public final class Computer {
     public func destroy() {
         isDestroyed = true
         link.stop()
+        transfers.destroy()
         saveTimers.values.forEach { $0.cancel() }
         saveTimers = [:]
         actions.forEach { finishAction($0.id, .lost) }
@@ -257,7 +273,10 @@ public final class Computer {
 
     public func setForeground(_ isForeground: Bool, keepAlive: Bool = false) {
         // The system may end the app at any time from now on.
-        if !isForeground { saveAll() }
+        if !isForeground {
+            saveAll()
+            transfers.saveNow()
+        }
         link.setForeground(isForeground, keepAlive: keepAlive)
     }
 
@@ -1173,6 +1192,7 @@ extension Computer: LinkEvents {
     public func online(_ hello: Hello, at address: String) {
         onAddresses { afterGreeting($0, reachedAt: address, listed: hello.addresses) }
         greeted(hello, at: address)
+        transfers.online(address, hello.transfer)
     }
 
     public func offline(_ status: LinkStatus) {
@@ -1180,6 +1200,7 @@ extension Computer: LinkEvents {
         next.status = status
         next.address = nil
         state = next
+        transfers.offline()
         if status == .revoked { onRevoked() }
     }
 
@@ -1207,6 +1228,8 @@ extension Computer: LinkEvents {
         case .accessChanged(let access):
             state.access = access
             saveSoon(computerFile)
+        case .transfers(let items):
+            transfers.received(items)
         case .response, .bye, .unknown:
             break
         }
