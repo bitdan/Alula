@@ -646,6 +646,55 @@ agent-comments-item =
     ```
     意见：{ $note }
 
+## 设备互传
+agent-transfer-title = 互传
+agent-transfer-off = 互传要用手机远程的连接，现在没有开启。开启并配对以后，手机和这台电脑可以互相发文字和文件。
+agent-transfer-look = 查看手机远程
+agent-transfer-no-devices = 还没有配对的设备。用手机上的 App 扫码配对以后，就可以互相发文字和文件。
+agent-transfer-unfinished = { $count } 项未传完
+agent-transfer-folder = 收到的文件放在 { $path }
+agent-transfer-change = 更改…
+agent-transfer-choose-folder = 选择接收文件夹
+agent-transfer-old-app-short = 需要更新 App
+agent-transfer-old-app = 这台设备上的 App 还不会互传，更新以后才能收到。
+agent-transfer-offline = 设备不在线，连上以后自动传，最多等 7 天。
+agent-transfer-empty = 还没有收发记录。发一段文字，或者把文件拖进来。
+agent-transfer-hint = 输入要发的文字
+agent-transfer-choose = 选择文件…
+agent-transfer-drop = 也可以把文件拖进来
+agent-transfer-send = 发送
+agent-transfer-earlier = 显示更早的
+agent-transfer-copy = 复制
+agent-transfer-copied = 已复制
+agent-transfer-open = 打开
+agent-transfer-reveal = 所在文件夹
+agent-transfer-hand = 交给 Agent
+agent-transfer-text-name = 文字
+agent-transfer-preparing = 正在准备
+agent-transfer-waiting = 等着传
+agent-transfer-paused = 停在 { $percent }%，连上后接着传
+agent-transfer-moving = 正在传 { $percent }%
+agent-transfer-received = 已收到
+agent-transfer-sent = 已送达
+agent-transfer-cancelled = 已取消
+agent-transfer-expired = 7 天没有进展，不再等了
+agent-transfer-lost-no-space = 没收成：这台电脑的磁盘剩余空间不足
+agent-transfer-lost-no-space-there = 没送到：对方的剩余空间不足
+agent-transfer-lost-no-folder = 没收成：接收文件夹不能用
+agent-transfer-lost-no-folder-there = 没送到：对方存放文件的地方不能用
+agent-transfer-lost-unwritable = 没收成：接收文件夹写不进去
+agent-transfer-lost-unwritable-there = 没送到：对方写不进去
+agent-transfer-lost-too-large = 超过 2 GB，不能传
+agent-transfer-lost-changed = 没送到：原文件不在了、变了，或者读不了
+agent-transfer-lost-changed-there = 没收成：对方的原文件不在了、变了，或者读不了
+agent-transfer-lost-mismatch = 没传成：收到的内容和原文件对不上，请再发一次
+agent-transfer-lost-other = 没传成，请再发一次
+agent-transfer-unsent = “{ $name }”没有发出：{ $why }
+agent-transfer-unsent-empty = 没有内容
+agent-transfer-unsent-not-file = 不是文件，或者读不了；文件夹请先压缩再发
+agent-transfer-unsent-too-many = 等着传的太多了，等前面的传完再发
+agent-transfer-unsent-unsaved = 没能存下：{ $error }
+
 ## 手机远程
 agent-phone-title = 手机远程
 agent-phone-running = 已开启，端口 { $port }，{ $count } 台设备在线

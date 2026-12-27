@@ -66,6 +66,24 @@ impl Record {
         }
     }
 
+    /// 测试用：摆一条现成的，`path` 是收好的文件或原文件在哪里。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn staged(
+        id: &str,
+        incoming: bool,
+        at: u64,
+        goods: Goods,
+        (leg, have, path): (Leg, u64, Option<PathBuf>),
+    ) -> Self {
+        let record = Self::new(id.to_owned(), incoming, at, goods);
+        Self {
+            leg,
+            have,
+            path,
+            ..record
+        }
+    }
+
     /// 文件的字节数，文字是 0。
     pub fn size(&self) -> u64 {
         match self.goods {

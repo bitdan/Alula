@@ -33,6 +33,7 @@ mod agent_pull_panel;
 mod agent_pulls;
 mod agent_review;
 pub(crate) mod agent_tasks;
+mod agent_transfer;
 mod alert;
 mod bar_buttons;
 mod card;
@@ -457,6 +458,7 @@ fn draw_over_settings(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 绘制已打开的窗口内菜单和提示框；提示框覆盖在菜单之上。
 fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
+    agent_transfer::draw(app, frame);
     agent_phone::draw(app, frame);
     agent_issue_panel::draw(app, frame);
     agent_pull_panel::draw(app, frame);
@@ -511,7 +513,10 @@ fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
             area
         }
         Some(DropZone::Open(None)) => app.editor_card(),
-        Some(DropZone::Agent) => app.agent.view.area,
+        Some(DropZone::Agent) => match &app.overlays.transfer {
+            Some(_) => return,
+            None => app.agent.view.area,
+        },
         Some(DropZone::Tree(_)) | None => return,
     };
     let area = area.inset(6.0, 6.0);

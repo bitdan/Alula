@@ -20,6 +20,7 @@ pub(crate) mod phone;
 pub(crate) mod pulls;
 pub(crate) mod review;
 pub(crate) mod tasks;
+pub(crate) mod transfer;
 pub(crate) mod tray;
 
 pub(crate) mod hub {
@@ -68,7 +69,7 @@ mod sync {
 
 pub(crate) use alula_host::{AgentSettings, Waker};
 pub(crate) use event::AgentEvent;
-pub(crate) use mount::{AgentFocus, AgentHover, AgentNotice};
+pub(crate) use mount::{AgentFocus, AgentHover, AgentNotice, AgentPick};
 
 use std::path::{Path, PathBuf};
 
@@ -125,6 +126,8 @@ pub(crate) struct AgentState {
     pub(crate) left: Option<tray::Left>,
     /// 侧栏「会话」视图的显示状态，见 [`tasks`]。
     pub(crate) tasks: tasks::TasksView,
+    /// 「互传」里没发出的字，按设备分开，见 [`transfer`]。
+    transfer_drafts: std::collections::HashMap<String, String>,
     /// 对着差异追问、写意见，见 [`review`]。
     pub(crate) review: review::Review,
 }

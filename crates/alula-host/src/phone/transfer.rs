@@ -258,6 +258,20 @@ impl Transfers {
         self.find_folder(false)
     }
 
+    /// 同 [`Self::folder`]，还写一个临时文件试试能不能写。要读写磁盘，不要在界面线程上调用。
+    ///
+    /// # Errors
+    ///
+    /// 不能用时返回原因。
+    pub fn check_folder(&self) -> Result<PathBuf, FolderProblem> {
+        let folder = self.folder()?;
+        // 默认的那个收第一个文件时才建。
+        if folder.is_dir() {
+            folder::try_writing(&folder)?;
+        }
+        Ok(folder)
+    }
+
     fn find_folder(&self, create: bool) -> Result<PathBuf, FolderProblem> {
         let set = self.book().folder.clone();
         folder::find(set.as_deref(), self.0.downloads.as_deref(), create)
@@ -380,6 +394,12 @@ impl Transfers {
             let _ = self.save(&device);
         }
         self.nudge();
+    }
+
+    /// 测试用：直接放进一条记录。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stage(&self, device: &str, record: Record) {
+        self.book().add(device, record);
     }
 
     // ---- 共用的 ----

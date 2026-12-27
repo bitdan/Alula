@@ -700,6 +700,55 @@ agent-comments-item =
     ```
     Comment: { $note }
 
+## Device transfer
+agent-transfer-title = Transfer
+agent-transfer-off = Transfer uses the phone remote connection, which is off. Turn it on and pair a phone to send text and files both ways.
+agent-transfer-look = Show Phone Remote
+agent-transfer-no-devices = No paired devices yet. Scan the code with the app on your phone to send text and files both ways.
+agent-transfer-unfinished = { $count } unfinished
+agent-transfer-folder = Received files go to { $path }
+agent-transfer-change = Change…
+agent-transfer-choose-folder = Choose Folder for Received Files
+agent-transfer-old-app-short = App update needed
+agent-transfer-old-app = The app on this device can’t transfer yet. Update it to receive what you send.
+agent-transfer-offline = This device is offline. Items are sent when it connects, for up to 7 days.
+agent-transfer-empty = Nothing sent or received yet. Send some text, or drop files here.
+agent-transfer-hint = Text to send
+agent-transfer-choose = Choose Files…
+agent-transfer-drop = or drop files here
+agent-transfer-send = Send
+agent-transfer-earlier = Show Earlier
+agent-transfer-copy = Copy
+agent-transfer-copied = Copied
+agent-transfer-open = Open
+agent-transfer-reveal = Show in Folder
+agent-transfer-hand = Give to Agent
+agent-transfer-text-name = Text
+agent-transfer-preparing = Preparing
+agent-transfer-waiting = Waiting
+agent-transfer-paused = Paused at { $percent }%, resumes when connected
+agent-transfer-moving = Transferring { $percent }%
+agent-transfer-received = Received
+agent-transfer-sent = Delivered
+agent-transfer-cancelled = Cancelled
+agent-transfer-expired = Gave up after 7 days without progress
+agent-transfer-lost-no-space = Not received: not enough disk space on this computer
+agent-transfer-lost-no-space-there = Not delivered: not enough space on the other device
+agent-transfer-lost-no-folder = Not received: the folder for received files can’t be used
+agent-transfer-lost-no-folder-there = Not delivered: the other device can’t use its folder
+agent-transfer-lost-unwritable = Not received: the folder for received files can’t be written to
+agent-transfer-lost-unwritable-there = Not delivered: the other device can’t save it
+agent-transfer-lost-too-large = Larger than 2 GB, can’t be sent
+agent-transfer-lost-changed = Not delivered: the original file is gone, has changed or can’t be read
+agent-transfer-lost-changed-there = Not received: the original file is gone, has changed or can’t be read
+agent-transfer-lost-mismatch = Failed: what arrived doesn’t match the original. Send it again.
+agent-transfer-lost-other = Failed. Send it again.
+agent-transfer-unsent = “{ $name }” was not sent: { $why }
+agent-transfer-unsent-empty = there is nothing in it
+agent-transfer-unsent-not-file = it isn’t a file or can’t be read. Compress a folder before sending it.
+agent-transfer-unsent-too-many = too many items are waiting. Send it after they finish.
+agent-transfer-unsent-unsaved = it can’t be saved: { $error }
+
 ## Phone remote
 agent-phone-title = Phone Remote
 agent-phone-running = On, port { $port }, { $count ->

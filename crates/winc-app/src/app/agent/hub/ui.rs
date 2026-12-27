@@ -15,6 +15,8 @@ use crate::app::{App, CloseRequest, UserEvent};
 #[derive(Debug, Default)]
 pub(crate) struct DeskHub {
     hub: AgentHub,
+    /// 「互传」里收到了还没看过的。
+    pub(crate) unseen_transfers: crate::app::agent::transfer::Unseen,
     /// 托盘图标，见 [`tray`]。
     pub(crate) tray: tray::Tray,
 }

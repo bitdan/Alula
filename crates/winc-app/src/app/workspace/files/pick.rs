@@ -61,11 +61,8 @@ pub enum Pick {
     DevelopmentPluginFolder,
     /// 安装插件压缩包。
     PluginArchive,
-    /// Agent 聊天输入框的「＋」：选文件（`folder` 为假）或文件夹作为附件。
-    AgentAttach {
-        /// 选文件夹。
-        folder: bool,
-    },
+    /// Agent 的各处选文件或文件夹，见 [`AgentPick`](crate::app::agent::AgentPick)。
+    Agent(crate::app::agent::AgentPick),
     /// 插件运行时输入选择已有文件。
     PluginInputFile {
         /// 选中的路径填入的位置。
@@ -117,8 +114,8 @@ impl Pick {
             | Pick::PluginArchive
             | Pick::ImportSettings
             | Pick::ImportKeymapFile
-            | Pick::PluginInputFile { .. }
-            | Pick::AgentAttach { folder: false } => PickMode::OpenFile,
+            | Pick::PluginInputFile { .. } => PickMode::OpenFile,
+            Pick::Agent(pick) if !pick.folder() => PickMode::OpenFile,
             Pick::OpenFolder
             | Pick::PluginFolder
             | Pick::DevelopmentPluginFolder
@@ -128,7 +125,7 @@ impl Pick {
             | Pick::AddFolder
             | Pick::Download(_)
             | Pick::PluginInputFolder { .. }
-            | Pick::AgentAttach { folder: true } => PickMode::OpenFolder,
+            | Pick::Agent(_) => PickMode::OpenFolder,
             Pick::SaveAs(_)
             | Pick::SaveProject
             | Pick::ExportSettings
@@ -167,7 +164,7 @@ impl Pick {
             Pick::PluginInputFile { .. } => t!("settings-plugin-input-choose-file"),
             Pick::PluginInputFolder { .. } => t!("settings-plugin-input-choose-folder"),
             Pick::PluginInputSaveFile { .. } => t!("settings-plugin-input-save-file"),
-            Pick::AgentAttach { folder } => crate::app::agent::chat::attach_title(*folder),
+            Pick::Agent(pick) => pick.title(),
         }
     }
 
@@ -222,7 +219,7 @@ impl App {
                 (name, dir)
             }
             Pick::FolderOf(dir) => (String::new(), Some(dir.clone())),
-            Pick::AgentAttach { .. } => (String::new(), self.editor.root().map(Path::to_path_buf)),
+            Pick::Agent(pick) => (String::new(), self.agent_pick_dir(pick)),
             Pick::KeyFile => (String::new(), crate::app::remote::key_dir()),
             Pick::RemoteServer(_) => (String::new(), None),
             Pick::SaveProject => self.project_save_place(),
@@ -365,6 +362,18 @@ impl App {
                 if let Some(owner) = &owner {
                     dialog = dialog.set_parent(owner);
                 }
+                if let Pick::Agent(pick) = &kind
+                    && pick.many()
+                {
+                    // 可以一次选几个：每个送回一次。
+                    let paths = dialog.pick_files().unwrap_or_default();
+                    drop(owner);
+                    for path in paths {
+                        let _ = proxy.send_event(UserEvent::Picked(kind.clone(), Some(path)));
+                    }
+                    let _ = proxy.send_event(UserEvent::Picked(kind, None));
+                    return;
+                }
                 let path = match mode {
                     PickMode::OpenFile => dialog.pick_file(),
                     PickMode::OpenFolder => dialog.pick_folder(),
@@ -442,7 +451,7 @@ impl App {
             | Pick::PluginInputFile { .. }
             | Pick::PluginInputFolder { .. }
             | Pick::PluginInputSaveFile { .. }
-            | Pick::AgentAttach { .. } => None,
+            | Pick::Agent(_) => None,
         };
 
         let Some(path) = path else { return };
@@ -466,7 +475,7 @@ impl App {
             Pick::PluginArchive => self.prepare_plugin(path, true),
             Pick::ImportSettings => self.import_settings(&path),
             Pick::ImportKeymapFile => self.import_keymap_file(&path),
-            Pick::AgentAttach { .. } => self.agent_attach_picked(path),
+            Pick::Agent(pick) => self.agent_picked(pick, path),
             Pick::PluginInputFile { field, .. }
             | Pick::PluginInputFolder { field, .. }
             | Pick::PluginInputSaveFile { field, .. } => match field {

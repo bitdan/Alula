@@ -3,10 +3,11 @@
 use super::*;
 use winc_layout::AgentSetting;
 
-/// 填写的 Agent 设置 `setting`（程序路径、Tailscale 地址）在配置中的值；其余设置项不是文本，不会走到这里。
+/// 填写的 Agent 设置 `setting`（程序路径、Tailscale 地址、接收文件夹）在配置中的值；其余设置项不是文本，不会走到这里。
 pub(super) fn path_mut(config: &mut Config, setting: AgentSetting) -> &mut Option<String> {
     match setting {
         AgentSetting::PhoneTailscale => &mut config.agent.phone_tailscale,
+        AgentSetting::TransferFolder => &mut config.agent.transfer_folder,
         AgentSetting::CodexPath => &mut config.agent.codex_path,
         AgentSetting::AntigravityPath => &mut config.agent.antigravity_path,
         _ => &mut config.agent.claude_path,
@@ -21,6 +22,10 @@ impl App {
             AgentSetting::PhoneTailscale => (
                 &config.phone_tailscale,
                 t!("settings-agent-phone-tailscale-auto"),
+            ),
+            AgentSetting::TransferFolder => (
+                &config.transfer_folder,
+                t!("settings-agent-transfer-folder-auto"),
             ),
             AgentSetting::CodexPath => (&config.codex_path, t!("settings-agent-codex-auto")),
             AgentSetting::AntigravityPath => (
@@ -67,9 +72,20 @@ impl App {
         self.config.agent.phone_port = (next != alula_remote::DEFAULT_PORT).then_some(next);
     }
 
-    /// 填写的 `value` 不是 Tailscale 地址时在 `setting` 一行说明原因并返回真，配置不变；其余设置项
-    /// 不检查。
+    /// 填写的 `value` 不是 Tailscale 地址、不是能用的接收文件夹时在 `setting` 一行说明原因并返回真，
+    /// 配置不变；其余设置项不检查。
     pub(super) fn rejects_agent_text(&mut self, setting: Setting, value: Option<&str>) -> bool {
+        if setting == Setting::Agent(AgentSetting::TransferFolder)
+            && let Some(folder) = value.map(str::trim).filter(|v| !v.is_empty())
+        {
+            let ready = crate::app::agent::transfer::prepare_folder(folder.as_ref());
+            if let Err(problem) = ready {
+                self.settings.error = Some((setting, problem));
+                self.request_redraw();
+                return true;
+            }
+            return false;
+        }
         let wrong = setting == Setting::Agent(AgentSetting::PhoneTailscale)
             && value.is_some_and(|v| winc_config::AgentConfig::tailscale_address(v).is_none());
         if wrong {
