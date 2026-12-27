@@ -1,14 +1,12 @@
 //! 输入框左下角的「＋」菜单（同 Claude 的样子）：添加文件或照片、添加文件夹、提及文件、斜杠命令。
 //!
-//! 文件和文件夹从系统的对话框里选（`Pick::AgentAttach`），选好后作为附件（图片作为图片）；
+//! 文件和文件夹从系统的对话框里选（`AgentPick::Attach`），选好后作为附件（图片作为图片）；
 //! 提及文件和斜杠命令只是在输入框里写上 `@`、`/`，补全照常弹出。
-
-use std::path::PathBuf;
 
 use winc_i18n::t;
 
 use super::options::MenuItem;
-use crate::app::agent::AgentFocus;
+use crate::app::agent::{AgentFocus, AgentPick};
 use crate::app::workspace::files::Pick;
 use crate::app::{App, Focus};
 
@@ -65,8 +63,8 @@ impl App {
     /// 选了「＋」菜单的第 `index` 项。
     pub(super) fn pick_add_item(&mut self, index: usize) {
         match ITEMS.get(index) {
-            Some(AddItem::File) => self.pick(Pick::AgentAttach { folder: false }),
-            Some(AddItem::Folder) => self.pick(Pick::AgentAttach { folder: true }),
+            Some(AddItem::File) => self.pick(Pick::Agent(AgentPick::Attach { folder: false })),
+            Some(AddItem::Folder) => self.pick(Pick::Agent(AgentPick::Attach { folder: true })),
             Some(AddItem::Mention) => self.type_into_agent_input("@", false),
             Some(AddItem::Command) if self.agent.chat.get().offers_commands() => {
                 self.type_into_agent_input("/", true)
@@ -97,11 +95,6 @@ impl App {
         }
         self.set_focus(Focus::Agent(AgentFocus::Input));
         self.reset_blink();
-    }
-
-    /// 系统对话框里选好了要附上的文件或文件夹。
-    pub(in crate::app) fn agent_attach_picked(&mut self, path: PathBuf) {
-        self.attach_path_to_agent(&path);
     }
 }
 

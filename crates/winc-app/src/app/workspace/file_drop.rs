@@ -45,11 +45,11 @@ impl App {
     ///
     /// 文件树显示搜索面板或侧栏收起时，落在侧栏位置上也算打开。
     pub(in crate::app) fn drop_zone(&self, x: f32, y: f32) -> DropZone {
-        if let Some(group) = self.terminal_drop_group(x, y) {
-            return DropZone::Terminal(group);
-        }
         if self.agent_chat_drop_at(x, y) {
             return DropZone::Agent;
+        }
+        if let Some(group) = self.terminal_drop_group(x, y) {
+            return DropZone::Terminal(group);
         }
         let on_tree =
             self.panels.sidebar.view == SidebarView::Files && self.layout.sidebar.right() > 0.0;
@@ -113,7 +113,7 @@ impl App {
             }
             Some(DropZone::Agent) => {
                 for path in &paths {
-                    self.attach_path_to_agent(path);
+                    self.hand_file_to_agent(path);
                 }
             }
             Some(DropZone::Open(_)) | None => {}
@@ -195,7 +195,7 @@ impl App {
                 return;
             }
             DropZone::Agent => {
-                self.attach_path_to_agent(path);
+                self.hand_file_to_agent(path);
                 return;
             }
             DropZone::Open(Some(PaneDrop {

@@ -1,4 +1,4 @@
-//! 侧栏「会话」视图：「＋ 新会话」和搜索框固定在上面，下面是按项目分组的会话。各行由
+//! 侧栏「会话」视图：「＋ 新会话」「互传」和搜索框固定在上面，下面是按项目分组的会话。各行由
 //! `crate::app::agent::tasks::list` 排好，这里只画，并记下能点的地方。
 //!
 //! 一段会话两行字：状态点、标题，右边是多久以前；下面是 Agent、状态和分支。在别的窗口打开的右边
@@ -19,6 +19,8 @@ use crate::icons::{self, Direction};
 const PAD: f32 = 10.0;
 /// 「新会话」一行的高度。
 const NEW_H: f32 = 32.0;
+/// 「互传」一行的高度。
+const TRANSFER_H: f32 = 28.0;
 /// 搜索框的高度。
 const SEARCH_H: f32 = 26.0;
 /// 搜索框下面的空。
@@ -55,7 +57,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     let size = app.fonts.ui_small;
     let mut hits = Vec::new();
 
-    // 最上面一行「＋ 新会话」和搜索框，不跟着滚动。
+    // 最上面的「＋ 新会话」「互传」和搜索框，不跟着滚动。
     let new = Rect::new(area.x + 4.0, area.y + 4.0, area.w - 68.0, NEW_H - 4.0);
     let (mx, my) = app.mouse_position();
     if new.contains(mx, my) {
@@ -81,9 +83,12 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
     }
     icons::terminal(frame, (cli.x + 14., mid), p.text_muted, area);
     hits.push((cli, TaskHit::Cli));
+    let transfer = Rect::new(area.x + 4.0, new.bottom(), area.w - 8.0, TRANSFER_H);
+    super::agent_transfer::draw_entry(app, frame, transfer, area);
+    hits.push((transfer, TaskHit::Transfer));
     let search = Rect::new(
         area.x + 8.0,
-        area.y + NEW_H + 2.0,
+        transfer.bottom() + 4.0,
         (area.w - 16.0).max(0.0),
         SEARCH_H,
     );

@@ -35,6 +35,8 @@ pub enum AgentSetting {
     PhonePair,
     /// 「管理」已配对的设备的按钮。
     PhoneDevices,
+    /// 互传收到的文件放在哪里（`agent.transferFolder`）。
+    TransferFolder,
     /// Claude 的命令行程序（`agent.claudePath`）。
     ClaudePath,
     /// Codex 的命令行程序（`agent.codexPath`）。
@@ -54,6 +56,7 @@ impl AgentSetting {
             Self::PhonePort => "agent.phonePort",
             Self::PhoneTailscale => "agent.phoneTailscaleAddress",
             Self::PhonePair | Self::PhoneDevices => return None,
+            Self::TransferFolder => "agent.transferFolder",
             Self::ClaudePath => "agent.claudePath",
             Self::CodexPath => "agent.codexPath",
             Self::AntigravityPath => "agent.antigravityPath",
@@ -71,6 +74,7 @@ impl AgentSetting {
             Self::PhoneTailscale => t!("settings-agent-phone-tailscale"),
             Self::PhonePair => t!("settings-agent-phone-pair"),
             Self::PhoneDevices => t!("settings-agent-phone-devices"),
+            Self::TransferFolder => t!("settings-agent-transfer-folder"),
             Self::ClaudePath => t!("settings-agent-claude"),
             Self::CodexPath => t!("settings-agent-codex"),
             Self::AntigravityPath => t!("settings-agent-antigravity"),
@@ -88,6 +92,7 @@ impl AgentSetting {
             Self::PhoneTailscale => t!("settings-agent-phone-tailscale-desc"),
             Self::PhonePair => t!("settings-agent-phone-pair-desc"),
             Self::PhoneDevices => t!("settings-agent-phone-devices-desc"),
+            Self::TransferFolder => t!("settings-agent-transfer-folder-desc"),
             Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => {
                 t!("settings-agent-path-desc")
             }
@@ -101,9 +106,11 @@ impl AgentSetting {
             Self::PhonePort => SettingControl::Stepper,
             Self::PhonePair | Self::PhoneDevices => SettingControl::Button,
             Self::Archive => SettingControl::Choice,
-            Self::PhoneTailscale | Self::ClaudePath | Self::CodexPath | Self::AntigravityPath => {
-                SettingControl::Command
-            }
+            Self::PhoneTailscale
+            | Self::TransferFolder
+            | Self::ClaudePath
+            | Self::CodexPath
+            | Self::AntigravityPath => SettingControl::Command,
         }
     }
 
@@ -126,7 +133,7 @@ impl AgentSetting {
 }
 
 impl Setting {
-    /// 是否为 Agent 填写的文本：命令行程序的路径，或 Tailscale 地址。
+    /// 是否为 Agent 填写的文本：命令行程序的路径、Tailscale 地址或接收文件夹。
     pub(super) fn is_agent_path(self) -> bool {
         matches!(self, Self::Agent(agent) if agent.control() == SettingControl::Command)
     }
@@ -147,7 +154,8 @@ impl Setting {
                 | AgentSetting::PhonePort
                 | AgentSetting::PhoneTailscale
                 | AgentSetting::PhonePair
-                | AgentSetting::PhoneDevices,
+                | AgentSetting::PhoneDevices
+                | AgentSetting::TransferFolder,
             ) => "settings-group-agent-phone",
             Self::Agent(_) => "settings-group-agent-programs",
             Self::GitGenerateCommitMessage => "settings-git-generate-commit-message",
@@ -192,6 +200,7 @@ pub(super) fn sections() -> Vec<Section> {
                 Setting::Agent(AgentSetting::PhoneTailscale),
                 Setting::Agent(AgentSetting::PhonePair),
                 Setting::Agent(AgentSetting::PhoneDevices),
+                Setting::Agent(AgentSetting::TransferFolder),
             ],
         ),
         group(

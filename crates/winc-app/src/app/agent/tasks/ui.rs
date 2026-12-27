@@ -49,6 +49,8 @@ pub(crate) enum TaskHit {
     /// 「从 Issue 新建」，见 `agent::issues`。
     Issue,
     Cli,
+    /// 「互传」，见 `agent::transfer`。
+    Transfer,
     /// 列表里的一行。
     Line(Line),
     /// 卡片上的「允许」「拒绝」。
@@ -147,6 +149,7 @@ impl App {
             }
             Some(TaskHit::Issue) => self.open_issue_panel(),
             Some(TaskHit::Cli) => self.open_cli_sessions(),
+            Some(TaskHit::Transfer) => self.open_transfer_panel(),
             Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
             Some(TaskHit::Line(line)) => {
                 self.agent.tasks.cursor = None;

@@ -77,6 +77,26 @@ pub(super) fn find(
     }
 }
 
+/// 用户要把接收文件夹设成 `folder`：没有就建好，再试试能不能写。
+///
+/// # Errors
+///
+/// 不能用时返回原因，这时不要设。
+pub fn prepare(folder: &Path) -> Result<(), FolderProblem> {
+    if folder.is_absolute() && !winc_backend::is_remote(folder) && !folder.exists() {
+        let made = std::fs::create_dir_all(folder);
+        made.map_err(|e| FolderProblem::Unusable(folder.to_path_buf(), e.to_string()))?;
+    }
+    try_writing(&find(Some(folder), None, false)?)
+}
+
+/// 在 `folder` 里写一个临时文件，马上删掉。
+pub(super) fn try_writing(folder: &Path) -> Result<(), FolderProblem> {
+    let tried = tempfile::NamedTempFile::new_in(folder);
+    let tried = tried.and_then(tempfile::NamedTempFile::close);
+    tried.map_err(|e| FolderProblem::Unusable(folder.to_path_buf(), e.to_string()))
+}
+
 /// 文件夹 `folder` 里放没收完的文件的目录，没有就建。
 ///
 /// `folder` 是解析过链接的；现在解析出来的不一样了，或者那个目录是链接，说明有人想把文件引到别处，返回错误。
