@@ -254,6 +254,17 @@ public func decodeArchive(_ data: JSONValue?) -> Archive {
     Archive(sessions: data.fields["sessions"].list.map(decodeArchived), more: data.fields["more"].flag)
 }
 
+/// The answer to `quota.get`.
+public func decodeQuotas(_ data: JSONValue?) -> [Quota] {
+    data.fields["agents"].list.compactMap { value in
+        let windows = value.fields["windows"].list.map { value in
+            let window = value.fields
+            return QuotaWindow(name: window["name"].text, left: Int(min(100, max(0, window["left"].count))), resets: window["resets"].numberOrNil)
+        }
+        return windows.isEmpty ? nil : Quota(agent: value.fields["agent"].text, windows: windows)
+    }
+}
+
 /// The answer to `session.start`, `session.carry`, `session.fork` and `archive.restore`: the session that is listed now.
 public func decodeStarted(_ data: JSONValue?) -> String {
     data.fields["session"].text
@@ -314,8 +325,17 @@ public func decodeSession(_ value: JSONValue?) -> Session {
         pinned: session["pinned"].flag,
         unread: session["unread"].flag,
         background: session["background"].flag,
-        pulls: decodePullSummary(session["pulls"])
+        pulls: decodePullSummary(session["pulls"]),
+        brief: decodeBrief(session["brief"])
     )
+}
+
+private func decodeBrief(_ value: JSONValue?) -> Brief? {
+    let brief = value.fields
+    let text = brief["text"].text
+    guard !text.isEmpty else { return nil }
+    let (step, steps) = (brief["step"].count, brief["steps"].count)
+    return step >= 1 && step <= steps ? Brief(text: text, step: step, steps: steps) : Brief(text: text)
 }
 
 private func decodePullSummary(_ value: JSONValue?) -> PullSummary? {

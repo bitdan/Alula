@@ -274,6 +274,17 @@ struct DecodingTests {
             session.queue = []
             session.background = true
         },
+        "列表里的一行：计划做到第几步": changed { session in
+            session.state = .running
+            session.queue = []
+            session.brief = Brief(text: "推送分支", step: 4, steps: 5)
+        },
+        "列表里的一行：最后一段回答的开头": changed { session in
+            session.state = .done
+            session.since = nil
+            session.queue = []
+            session.brief = Brief(text: "四份已改好，还没提交。")
+        },
     ]
 
     /// Checks one answer that only the one who asked can read.
@@ -388,6 +399,12 @@ struct DecodingTests {
         checks["换好了，是新的一段"] = answer("s9", decodeStarted)
         checks["分叉好了"] = answer("s10", decodeStarted)
         checks["已归档的"] = answer(archive(), decodeArchive)
+        let short = QuotaWindow(name: "5 小时", left: 62, resets: 1_798_016_400_000)
+        let quotas = [
+            Quota(agent: "claude", windows: [short, QuotaWindow(name: "每周", left: 84)]),
+            Quota(agent: "codex", windows: [QuotaWindow(name: "每周", left: 85, resets: 1_798_300_800_000)]),
+        ]
+        checks["剩下的额度，最紧的在前"] = answer(quotas, decodeQuotas)
         checks["改过的文件，和分支比的"] = answer(compared(), decodeChanges)
         checks["改过的文件，会话记下的"] = answer(noted(), decodeChanges)
         let diff = "@@ -1,2 +1,2 @@\n fn login() {\n-    once();\n+    retry();\n"
@@ -528,7 +545,7 @@ struct DecodingTests {
         for data in [nil, .null, .array([.number(1)]), .object([:])] as [JSONValue?] {
             _ = (decodePaired(data), decodeHello(data), decodeEntries(data), decodeEarlier(data), decodeFullEntry(data))
             _ = (decodeHave(data), decodeSentAs(data), decodeModeSet(data), decodeModelOptions(data))
-            _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data), decodeArchive(data))
+            _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data), decodeArchive(data), decodeQuotas(data))
             _ = (decodeStop(data), decodePullReady(data), decodePullWords(data), decodeCreated(data), decodePullDetail(data))
             _ = (decodeHandOver(data), decodeReverted(data), decodeTreeCheck(data), decodeTransferPage(data), decodeTransferred(data))
             _ = (decodeChanges(data), decodeDiff(data), decodeFile(data), decodeProgress(data), decodePulls(data), decodeTaskOutput(data))

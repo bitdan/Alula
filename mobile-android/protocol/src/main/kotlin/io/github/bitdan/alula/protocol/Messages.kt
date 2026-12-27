@@ -191,7 +191,18 @@ public data class Session(
     val background: Boolean = false,
     /** Null when it opened none, and from a computer too old to say. */
     val pulls: PullSummary? = null,
+    /** One line for lists. Null when there is nothing to say beyond the [state]. */
+    val brief: Brief? = null,
 )
+
+/** What a session waits for, does, or said last, depending on its state. [step] of [steps] of a plan come together. */
+public data class Brief(val text: String, val step: Long? = null, val steps: Long? = null)
+
+/** What is left for one agent, the least first. */
+public data class Quota(val agent: String, val windows: List<QuotaWindow>)
+
+/** [left] is in percent, [resets] in Unix milliseconds. The [name] is to show. */
+public data class QuotaWindow(val name: String, val left: Int, val resets: Long?)
 
 public enum class PullState(override val wire: String) : Wire { Open("open"), Draft("draft"), Merged("merged"), Closed("closed") }
 

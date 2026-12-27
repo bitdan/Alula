@@ -224,6 +224,15 @@ internal fun decodePull(value: JsonElement?): PullRequest {
 public fun decodeArchive(data: JsonElement?): Archive =
     Archive(data.fields()["sessions"].list().map(::decodeArchived), data.fields()["more"].flag())
 
+/** The answer to `quota.get`. */
+public fun decodeQuotas(data: JsonElement?): List<Quota> = data.fields()["agents"].list().mapNotNull { value ->
+    val windows = value.fields()["windows"].list().map {
+        val window = it.fields()
+        QuotaWindow(window["name"].text(), window["left"].count().coerceIn(0, 100).toInt(), window["resets"].numberOrNull())
+    }
+    Quota(value.fields()["agent"].text(), windows).takeIf { windows.isNotEmpty() }
+}
+
 /** The answer to `session.start`, `session.carry`, `session.fork` and `archive.restore`: the session that is listed now. */
 public fun decodeStarted(data: JsonElement?): String = data.fields()["session"].text()
 
@@ -271,7 +280,15 @@ public fun decodeSession(value: JsonElement?): Session {
         unread = session["unread"].flag(),
         background = session["background"].flag(),
         pulls = decodePullSummary(session["pulls"]),
+        brief = decodeBrief(session["brief"]),
     )
+}
+
+private fun decodeBrief(value: JsonElement?): Brief? {
+    val brief = value.fields()
+    val text = brief["text"].text().takeIf { it.isNotEmpty() } ?: return null
+    val (step, steps) = brief["step"].count() to brief["steps"].count()
+    return if (step in 1..steps) Brief(text, step, steps) else Brief(text)
 }
 
 private fun decodePullSummary(value: JsonElement?): PullSummary? =

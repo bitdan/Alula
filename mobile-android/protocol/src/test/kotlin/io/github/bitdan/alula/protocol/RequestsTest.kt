@@ -46,6 +46,7 @@ class RequestsTest {
         "从列表移除" to RemoteOperation.SessionDelete("s7", forever = false, warned = false),
         "永久删除" to RemoteOperation.SessionDelete("s7", forever = true, warned = true),
         "有哪些已归档的" to RemoteOperation.ArchiveList,
+        "剩下多少额度" to RemoteOperation.QuotaGet,
         "取消归档" to RemoteOperation.ArchiveRestore("codex:77e0"),
         "删除已归档的" to RemoteOperation.ArchiveDelete("codex:77e0", forever = true),
         "改了哪些文件" to RemoteOperation.ChangesList("s7"),
