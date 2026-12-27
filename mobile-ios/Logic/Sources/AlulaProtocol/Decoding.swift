@@ -356,7 +356,7 @@ private func decodeMode(_ value: JSONValue?) -> PermissionMode {
 
 private func decodeQueued(_ value: JSONValue?) -> QueuedMessage {
     let queued = value.fields
-    return QueuedMessage(text: queued["text"].text, sent: queued["sent"].textOrNil, cut: queued["cut"].numberOrNil)
+    return QueuedMessage(text: queued["text"].text, sent: queued["sent"].textOrNil, cut: queued["cut"].numberOrNil, images: Int(queued["images"].count))
 }
 
 private func decodeModel(_ value: JSONValue?) -> Model {
@@ -400,7 +400,8 @@ public func decodeEntry(_ value: JSONValue?) -> Entry {
         took: entry["took"].numberOrNil,
         tokens: entry["tokens"].fieldsOrNil.map { Tokens(input: $0["input"].count, output: $0["output"].count) },
         ended: entry["ended"].numberOrNil,
-        canRevert: entry["revert"].flag
+        canRevert: entry["revert"].flag,
+        images: entry["images"].list.map { decodeEntryImage($0) }
     )
 }
 

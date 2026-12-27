@@ -120,6 +120,7 @@ private struct ItemList: View {
     @State private var isForking = false
     @State private var reverting: Entry?
     @State private var isReverting = false
+    @State private var viewed: ViewedPictures?
 
     init(
         queue: LogicQueue, computer: Computer, sessionKey: String, view: ConversationView?, session: Session?,
@@ -157,6 +158,7 @@ private struct ItemList: View {
             }
             .scrollTargetLayout()
         }
+        .environment(\.pictures, pictures)
         .accessibilityIdentifier("conversation_list")
         .scrollPosition(id: $position, anchor: .bottom)
         .defaultScrollAnchor(.bottom)
@@ -186,8 +188,31 @@ private struct ItemList: View {
             Text(verbatim: explain(entry))
         }
         .notice($notice)
+        .fullScreenCover(item: $viewed) { PictureViewer(pictures: pictures, viewed: $0) }
         .sheet(item: $whole) { WholeText(entry: $0) }
         .sheet(item: $selecting) { message in SelectText(content: message.text, onQuote: canQuote ? { quote($0) } : nil) }
+    }
+
+    private var pictures: Pictures {
+        Pictures(queue: queue, computer: computer, sessionKey: sessionKey, canLoad: isOnline && view?.state == .current) { entry, index in
+            viewed = picturesFrom(entry, index)
+        }
+    }
+
+    /// All pictures of the conversation that can be looked at, from the one at `index` of `entry` on.
+    private func picturesFrom(_ entry: String, _ index: Int) -> ViewedPictures? {
+        let unsent = items.compactMap { item -> (String, [EntryImage])? in
+            if case .outgoing(let message) = item.content { (message.id, message.images.map { EntryImage.here($0.picture) }) } else { nil }
+        }
+        var all: [ViewedPicture] = []
+        var start: Int?
+        for (id, images) in (view?.conversation?.entries ?? []).map({ ($0.id, $0.images) }) + unsent {
+            for (at, image) in images.enumerated() {
+                if id == entry && at == index { start = all.count }
+                if case .here(let picture) = image { all.append(ViewedPicture(entry: id, picture: picture)) }
+            }
+        }
+        return start.flatMap { $0 < all.count ? ViewedPictures(all: all, start: $0) : nil }
     }
 
     @ViewBuilder private func menu(of item: ChatItem) -> some View {

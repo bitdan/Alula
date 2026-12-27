@@ -265,7 +265,7 @@ final class Script {
         case "quote": computer.addQuote(session, step["text"].text)
         case "remove_quote": computer.removeQuote(session, Int(step["index"].count))
         case "add_images":
-            let prepared = step["sizes"].list.map { PreparedImage(data: image(of: Int(JSONValue?($0).count)), thumbnail: [1]) }
+            let prepared = step["sizes"].list.map { PreparedImage(data: image(of: Int(JSONValue?($0).count)), thumbnail: [1], width: 4, height: 3) }
             results[step["result"].text] = .bool(computer.addImages(session, prepared))
             let kept = computer.state.drafts[session]?.images ?? []
             for (index, name) in step["ids"].list.enumerated() { names[JSONValue?(name).text] = kept[index].id }
@@ -392,7 +392,7 @@ final class Script {
         case "computers": return .array(app.state.computers.map { .string($0.computer.state.name) })
         case "addresses": return list(of: app.state.computers.first { $0.id == computerId }?.addresses ?? [])
         case "removed_by": return app.state.removedBy.map(JSONValue.string) ?? .null
-        case "files": return .number(Double(storage.stores[computerId]?.count ?? 0))
+        case "files": return .number(Double(storage.stores[computerId]?.keys.count { !$0.hasPrefix("picture") } ?? 0))
         case "attempts": return .number(Double(world.opened.count))
         case "connections": return .number(Double(world.connections.count))
         case "pings":

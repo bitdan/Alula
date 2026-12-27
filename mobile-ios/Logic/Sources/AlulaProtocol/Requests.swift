@@ -133,6 +133,8 @@ public enum RemoteOperation: Equatable, Sendable {
     case transferPut(item: String)
     /// The answer is followed by the content from byte `at` on.
     case transferGet(item: String, at: Int64)
+    /// Only on a connection for pictures. `entry` has to list the picture `image`. The content follows the answer.
+    case mediaGet(session: String, gen: String, entry: String, image: String, size: PictureSize)
 }
 
 extension RemoteOperation: CustomStringConvertible {
@@ -288,6 +290,8 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("transfer.put", ["item": text(item)])
     case .transferGet(let item, let at):
         ("transfer.get", ["item": text(item), "at": number(at)])
+    case .mediaGet(let session, let gen, let entry, let image, let size):
+        ("media.get", ["session": text(session), "gen": text(gen), "entry": text(entry), "image": text(image), "size": text(size.rawValue)])
     }
 }
 

@@ -14,10 +14,11 @@ struct SavingTests {
         {"id": "s7", "record": "claude:3f0c", "title": "修登录", "agent": "claude", "folder": "Winc", "project": {"path": "F:\\Winc", "name": "Winc"},
         "branch": "fix", "state": "running", "since": 5, "touched": 6, "mode": "default", "full_auto": true,
         "modes": [{"id": "default", "name": "默认", "full_auto": true}], "model": "Opus", "effort": "高", "carry": ["codex"], "can": ["steer", "fork_last", "fork_all", "delete"],
-        "queue": [{"text": "跑一下", "sent": "x", "cut": 9}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true, "pinned": true, "unread": true, "background": true, "pulls": {"count": 2, "state": "open"}}
+        "queue": [{"text": "跑一下", "sent": "x", "cut": 9, "images": 2}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true, "pinned": true, "unread": true, "background": true, "pulls": {"count": 2, "state": "open"}}
         """#.utf8)))
         entry = decodeEntry(try parseJson([UInt8](#"""
         {"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6}, "ended": 8, "revert": true,
+        "images": [{"image": "ab", "width": 4, "height": 3, "bytes": 9}, {"width": 1, "height": 2}, {}, {"why": "gone"}],
         "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7, "file": "src/a.rs"}}
         """#.utf8)))
     }
@@ -41,7 +42,7 @@ struct SavingTests {
             OutgoingMessage(id: "id", sessionKey: "k", text: "文字", delivery: .now, createdAt: 1, state: .failed, epoch: "one", failure: $0)
         }
         #expect(decodeOutbox(encodeOutbox(messages)) == messages)
-        let drafts = ["k": Draft(text: "草稿", quotes: ["引用"], images: [LocalImage(id: "i", size: 3, thumbnail: "AQ==")])]
+        let drafts = ["k": Draft(text: "草稿", quotes: ["引用"], images: [LocalImage(id: "i", size: 3, thumbnail: "AQ==", picture: Picture(id: "ab", width: 4, height: 3, bytes: 3))])]
         #expect(decodeDrafts(encodeDrafts(drafts)) == drafts)
     }
 

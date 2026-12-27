@@ -31,6 +31,7 @@ final class ChatTests: XCTestCase {
         checkTransfer()
         checkManaging(session)
         checkFiles(session)
+        checkPictures(session)
         checkProgress(session)
         checkFinishing(session)
         session.tap()
@@ -128,6 +129,26 @@ final class ChatTests: XCTestCase {
         keepPicture("2-file")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        // On a phone the list is one step back.
+        if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssert(session.waitForExistence(timeout: 5))
+    }
+
+    private func checkPictures(_ session: XCUIElement) {
+        app.staticTexts["对话里的图片：一张、几张、很长的和取不到的"].tap()
+        let picture = app.buttons["第 1 张图片"].firstMatch
+        XCTAssert(picture.waitForExistence(timeout: 10))
+        sleep(1)
+        keepPicture("2-pictures")
+        // At the end are those that cannot be had.
+        for _ in 0..<2 { app.swipeDown() }
+        keepPicture("2-pictures-above")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '第 ' AND label ENDSWITH ' 张图片' AND (value == '' OR value == nil)")).allElementsBoundByIndex.first { $0.isHittable }?.tap()
+        XCTAssert(app.buttons["保存到相册"].waitForExistence(timeout: 5))
+        sleep(1)
+        keepPicture("2-picture")
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["保存到相册"].waitForNonExistence(timeout: 5))
         // On a phone the list is one step back.
         if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssert(session.waitForExistence(timeout: 5))
