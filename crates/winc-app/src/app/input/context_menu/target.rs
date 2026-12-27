@@ -77,7 +77,7 @@ pub enum MenuTarget {
     AiProtocol,
     /// 设置页的「日志位置」。
     LogPlacement,
-    AgentArchive,
+    AgentDays(winc_layout::AgentSetting),
     /// 设置的「通用」页中的「打开目录」。
     OpenFolderIn,
     /// 设置的编辑器页中的「拖入目录」。

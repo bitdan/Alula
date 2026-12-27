@@ -5,7 +5,9 @@ use winc_config::Config;
 #[test]
 fn the_settings_come_from_the_config_alone() {
     let mut config = Config::default();
-    assert_eq!(AgentSettings::new(&config, None), AgentSettings::default());
+    let mut usual = AgentSettings::default();
+    usual.image_days = alula_host::media::KEEP_DAYS;
+    assert_eq!(AgentSettings::new(&config, None), usual);
 
     config.agent.codex_path = Some("  /opt/codex ".into());
     config.agent.claude_path = Some("  ".into());

@@ -441,11 +441,9 @@ impl App {
                     self.set_open_worktree(choice);
                 }
             }
-            MenuTarget::AgentArchive => {
-                if let MenuCommand::AgentArchive(days) = command {
-                    self.config.agent.archive_days = Some(days);
-                    self.save_config();
-                    self.check_session_archive();
+            MenuTarget::AgentDays(_) => {
+                if let MenuCommand::AgentDays(setting, days) = command {
+                    self.set_agent_days(setting, days);
                 }
             }
             MenuTarget::LogPlacement => {

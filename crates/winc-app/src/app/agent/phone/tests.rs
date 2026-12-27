@@ -380,12 +380,13 @@ fn messages_queue_hold_join_and_stop_from_the_phone() {
     }
 }
 
-/// 图片存成文件，随消息作为图片交给 Agent；对话里看得出带了几张，没发出去的不留下文件。
+/// 图片存成文件，随消息作为图片交给 Agent；对话里带着它们，同样的只存一份。
 #[test]
 fn images_from_the_phone_reach_the_agent_as_images() {
     use alula_agent::chat::Input;
     for parked in [false, true] {
         let mut desk = Desk::new(parked, &[]);
+        alula_host::media::use_folder_for_test(Some(desk.state.path().to_path_buf()));
         let id = desk.session();
         let (_, mut client, _) = desk.pair(Access::Operate);
         let args = |text: &str, when: &str| {
@@ -407,17 +408,20 @@ fn images_from_the_phone_reach_the_agent_as_images() {
             put(&mut client);
             client.ok("message.send", &args("再看", "queue"));
         });
-        let note = winc_i18n::t!("agent-phone-images", count = 2);
         let said = desk.look(|s| says(s));
-        assert_eq!(said.last().unwrap().1, format!("看图\n\n↳ {note}"));
+        assert_eq!(said.last().unwrap().1, "看图");
+        let shown = desk.look(|s| s.entries.last().unwrap().images.clone());
+        let sizes: Vec<_> = shown.iter().map(|image| image.size().unwrap()).collect();
+        assert_eq!(sizes, [(98, 3), (97, 3)]);
         let input = desk.look(|s| s.flow.waiting_input_for_test());
         let [Input::Text(text), Input::Image(b), Input::Image(a)] = &input[..] else {
             panic!("应该是文字和两张图片：{input:?}");
         };
         assert_eq!(text, "再看");
         assert!(a != b && a.is_file() && b.is_file());
-        let folder = desk.state.path().join("phone");
-        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 4);
+        let folder = desk.state.path().join("media");
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 2);
+        alula_host::media::use_folder_for_test(None);
         desk.draft_is_untouched();
     }
 }

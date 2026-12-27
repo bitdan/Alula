@@ -34,6 +34,7 @@ fn staged(app: &mut App, dir: &std::path::Path, pairing: bool) {
         version: "0".to_owned(),
         too_large_text: String::new(),
         courier: None,
+        gallery: None,
     };
     let store = Arc::new(Store::at(dir.to_path_buf()));
     let server = Server::start(options, store, || {}).unwrap();

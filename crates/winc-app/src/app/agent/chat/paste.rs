@@ -1,6 +1,6 @@
 //! 把图片和文件放进 Agent 的输入框：
 //! - 粘贴：剪贴板里是复制的文件时，每个文件成为附件；没有文字、只有图片（例如截图）时，图片在
-//!   后台存成 PNG（与粘贴到终端的图片同一个目录），存好后成为图片附件；其余照常粘贴文字。
+//!   后台存成 PNG，放进图片库（见 `pictures`），存好后成为图片附件；其余照常粘贴文字。
 //! - 拖放：从系统文件管理器拖到 Agent 面板上的文件成为附件（图片作为图片）。
 
 use std::path::PathBuf;
@@ -32,8 +32,10 @@ impl App {
             return false;
         };
         let dir = crate::app::terminal::local_paste::paste_dir();
-        let task =
-            move || crate::app::terminal::local_paste::save(&dir, image).map_err(|e| e.to_string());
+        let task = move || {
+            let saved = crate::app::terminal::local_paste::save(&dir, image);
+            (saved.map(super::pictures::keep_pasted)).map_err(|e| e.to_string())
+        };
         match self.link.proxy.clone() {
             Some(proxy) => {
                 winc_editor::background::spawn_blocking(move || {

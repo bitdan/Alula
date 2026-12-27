@@ -352,7 +352,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::AiProtocol(i) => {
             (winc_config::AiProtocol::ALL.get(i)).map_or("", |&choice| choice.name())
         }
-        MenuCommand::AgentArchive(days) => winc_layout::archive_label(days),
+        MenuCommand::AgentDays(setting, days) => setting.days_label(days),
         MenuCommand::LogPlacement(i) => winc_config::LogPlacement::ALL
             .get(i)
             .map_or("", |&choice| winc_layout::log_placement_label(choice)),

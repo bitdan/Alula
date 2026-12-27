@@ -38,6 +38,11 @@ fn agent_settings_pages() {
             "自动归档闲置会话",
             "Auto-archive idle sessions",
         ),
+        (
+            S::Agent(A::Images),
+            "对话图片保留时间",
+            "Keep chat images for",
+        ),
         (S::Agent(A::ClaudePath), "程序路径", "Claude"),
         (S::Agent(A::CodexPath), "程序路径", "Codex"),
         (S::Agent(A::AntigravityPath), "程序路径", "Antigravity"),

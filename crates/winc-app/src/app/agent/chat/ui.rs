@@ -58,6 +58,8 @@ pub(crate) enum ChatHit {
     FindPrevious,
     FindNext,
     FindClose,
+    /// 看第几段的第几张图片。
+    Picture(usize, usize),
     /// 点开或收起第几段的工具块。
     Toggle(usize),
     /// 点开或收起从第几段起折成一行的工具块。
@@ -416,6 +418,7 @@ impl App {
                     .get_mut()
                     .cancel_carry(t!("agent-chat-summary-cancelled-reason"));
             }
+            ChatHit::Picture(..) => self.press_chat_picture(hit),
             ChatHit::ToBottom => {
                 self.agent.view.follow = true;
                 self.agent.view.release_find();
@@ -528,7 +531,9 @@ impl App {
         let attachments = self.agent_attachments_to_send();
         let files = self.agent_mentioned_files(&text);
         let (message, images) = attach::compose(self, &text, &attachments, files);
-        let labels: Vec<String> = (attachments.iter())
+        // 能显示的图片画在气泡里，不用再写名字。
+        let drawn = |a: &&super::Attachment| matches!(a, super::Attachment::Image(path) if alula_host::media::is_shown(path));
+        let labels: Vec<String> = (attachments.iter().filter(|a| !drawn(a)))
             .map(|a| self.attachment_label(a))
             .collect();
         let mut input = vec![Input::Text(message)];
@@ -615,6 +620,7 @@ impl App {
     pub(crate) fn poll_agent_chat(&mut self) {
         let before = self.agent.chat.get().task_state();
         self.poll_agent_prep();
+        self.agent.chat.get_mut().settle_pictures();
         let received = self.agent.chat.get().received();
         for event in received {
             self.agent_chat_event(event);

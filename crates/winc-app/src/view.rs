@@ -29,6 +29,7 @@ mod agent_card;
 pub(crate) mod agent_chat;
 mod agent_issue_panel;
 mod agent_phone;
+mod agent_picture;
 mod agent_pull_panel;
 mod agent_pulls;
 mod agent_review;
@@ -460,6 +461,7 @@ fn draw_over_settings(app: &mut App, frame: &mut Frame<'_>) {
 fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
     agent_transfer::draw(app, frame);
     agent_phone::draw(app, frame);
+    agent_picture::draw(app, frame);
     agent_issue_panel::draw(app, frame);
     agent_pull_panel::draw(app, frame);
     popup_menu::draw(app, frame);

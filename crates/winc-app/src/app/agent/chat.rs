@@ -22,10 +22,12 @@ mod mention;
 mod menu_keys;
 mod panel;
 mod paste;
+pub(crate) mod pictures;
 pub(crate) mod refs;
 mod select;
 mod tips;
 mod ui;
+pub(crate) mod viewer;
 
 #[cfg(test)]
 mod look_tests;

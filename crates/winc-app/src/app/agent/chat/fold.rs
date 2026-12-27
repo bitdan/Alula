@@ -160,6 +160,7 @@ mod tests {
             turn: None,
             unfolded: false,
             sent: None,
+            images: Vec::new(),
         }
     }
 
@@ -175,6 +176,7 @@ mod tests {
             turn: None,
             unfolded: false,
             sent: None,
+            images: Vec::new(),
         }
     }
 

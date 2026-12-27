@@ -468,7 +468,7 @@ pub enum MenuCommand {
     /// 设置页「日志位置」菜单中的第几项（`winc_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
     /// 选择自动归档的闲置天数，0 表示从不。
-    AgentArchive(u16),
+    AgentDays(winc_layout::AgentSetting, u16),
     /// 设置中「打开目录」菜单的一项，参数为
     /// [`OPEN_FOLDER_CHOICES`](winc_layout::OPEN_FOLDER_CHOICES) 中的序号（从 0 起）。
     OpenFolderIn(usize),

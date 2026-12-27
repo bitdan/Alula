@@ -93,6 +93,8 @@ pub(crate) struct Overlays {
     pub(crate) pulls: Option<agent::pulls::PullPanel>,
     /// 「互传」卡片，未打开时为 `None`。
     pub(crate) transfer: Option<agent::transfer::TransferPanel>,
+    /// 正在看的对话里的图片，没在看时为 `None`。
+    pub(crate) picture: Option<agent::chat::viewer::PictureViewer>,
     /// 「手机远程」卡片，未打开时为 `None`。
     pub(crate) phone: Option<agent::phone::panel::Panel>,
     /// 插件运行时输入模态对话框，未打开时为 `None`。
