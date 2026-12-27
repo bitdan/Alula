@@ -736,6 +736,8 @@ fn nothing_waits_longer_than_a_week() {
     let sent = computer.transfers.send_text(&phone.id, "在吗").unwrap();
     let path = computer.file("b", b"b");
     let file = computer.send_file(&phone, &path);
+    // 没算完就到期的，手机看不到。
+    computer.until("算完", || !computer.record(&phone, &file).preparing);
     computer.pass(6 * DAY - 1);
     computer.transfers.sweep();
     assert_eq!(computer.transfers.unfinished(&phone.id), 3);
