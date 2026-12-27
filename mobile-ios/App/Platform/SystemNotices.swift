@@ -1,6 +1,7 @@
 import AlulaConnection
 import AlulaNotify
 import AlulaProtocol
+import AlulaSync
 import UserNotifications
 
 private let maxLength = 400
