@@ -465,6 +465,7 @@ pub(super) fn options() -> Options {
         name: "TEST-PC".to_owned(),
         version: "0.0.0".to_owned(),
         too_large_text: "请到电脑上处理".to_owned(),
+        courier: None,
     }
 }
 

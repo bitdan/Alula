@@ -17,6 +17,7 @@ use crate::mirror::Conversation;
 use crate::pairing::PairingLink;
 use crate::progress::Progress;
 use crate::session::Session;
+use crate::transfer::Courier;
 
 /// 接受连接出错（例如句柄用完了）以后，隔这么久再试。
 const RETRY: Duration = Duration::from_millis(200);
@@ -34,6 +35,8 @@ pub struct Options {
     pub version: String,
     /// 卡片太大、放不进消息时显示的说明，例如「内容太长，请到电脑上处理」。
     pub too_large_text: String,
+    /// 设备互传由谁来做；没有时不支持，设备上没有入口。
+    pub courier: Option<Arc<dyn Courier>>,
 }
 
 /// 运行中的服务；丢弃时按 [`Reason::Quit`] 停止。
@@ -85,6 +88,7 @@ impl Server {
             None => return Err(ErrorKind::AddrNotAvailable.into()),
         };
         let hub = Arc::new(Hub::new(storage, wake, &options, timing)?);
+        hub.begin_transfers()?;
         let poll = Poll::new()?;
         for (n, listener) in listeners.iter_mut().enumerate() {
             (poll.registry()).register(listener, Token(n), Interest::READABLE)?;
@@ -127,6 +131,9 @@ impl Server {
         self.hub.stop(reason);
         let _ = self.waker.wake();
         let _ = accept.join();
+        if let Some(courier) = &self.hub.courier {
+            courier.end();
+        }
         self.hub.save_seen();
     }
 

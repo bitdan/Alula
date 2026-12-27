@@ -80,6 +80,16 @@ fn web_pages_and_other_paths_are_refused() {
 }
 
 #[test]
+fn a_computer_without_transfers_offers_nothing() {
+    let desk = Desk::new();
+    let (_, mut client) = desk.pair(Access::FullAuto);
+    assert!(client.hello_with_transfer().get("transfer").is_none());
+    assert_eq!(client.err("transfer.list", "{}"), "unknown_op");
+    assert_eq!(client.err("transfer.later", "{}"), "unknown_op");
+    assert!(dial(desk.port, upgrade(desk.port, "/v1/files")).is_none());
+}
+
+#[test]
 fn android_apps_send_the_address_they_dial_as_the_origin() {
     let desk = Desk::new();
     let own: tungstenite::http::HeaderValue =

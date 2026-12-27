@@ -14,6 +14,7 @@
 //!
 //! 和 `alula-agent` 一样不用异步运行时：一个线程接受连接，每个连接一个线程。
 
+mod carry;
 mod conn;
 mod device;
 mod files;
@@ -33,6 +34,7 @@ mod server;
 mod session;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+mod transfer;
 mod via;
 mod write;
 
@@ -44,7 +46,7 @@ pub use finish::{
 };
 pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
 pub use issues::{IssueList, IssueRow, IssueView, StartIssue};
-pub use limits::{DEFAULT_PORT, FILE_TEXT};
+pub use limits::{DEFAULT_PORT, FILE_TEXT, TRANSFER_BYTES, TRANSFER_TEXT};
 pub use manage::{Archive, Archived, Can, Manage};
 pub use message::{Answer, Choice, Code, Decision, Failure};
 pub use mirror::{Conversation, Entry, EntryKind, Format, Tool, ToolState};
@@ -58,6 +60,9 @@ pub use server::{Options, Server};
 pub use session::{
     Card, CardFile, CardKind, Change, Fork, Mode, Permission, Question, QuestionOption, Queued,
     Remember, Session, State,
+};
+pub use transfer::{
+    Courier, Goods, Incoming, Item, Leg, Lost, Nudge, Outgoing, Parcel, Place, Seen, random_id,
 };
 /// [`Storage::load_key`] 返回的私钥用它清零。
 pub use via::Via;

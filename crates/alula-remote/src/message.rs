@@ -202,6 +202,8 @@ pub(crate) enum Op {
         protocol: u64,
         /// App 说它连的是哪个地址，没核对过。
         address: Option<String>,
+        /// App 会互传。
+        transfer: bool,
     },
     Ping {
         /// App 在后台。
@@ -234,6 +236,8 @@ pub(crate) enum Op {
         images: Vec<String>,
     },
     Image(Chunk),
+    /// 互传，见 [`crate::transfer`]。
+    Transfer(crate::transfer::Ask),
     Stop {
         session: String,
     },
@@ -370,7 +374,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Incoming {
     Incoming::Request(id.to_owned(), op)
 }
 
-fn bad(what: &str) -> Failure {
+pub(crate) fn bad(what: &str) -> Failure {
     Failure::new(Code::BadRequest, what)
 }
 
@@ -445,6 +449,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "hello" => Op::Hello {
             protocol: whole(args.get("protocol")).ok_or_else(|| bad("missing protocol"))?,
             address: text("address").ok(),
+            transfer: matches!(args.get("transfer"), Some(Json::Bool(true))),
         },
         "ping" => Op::Ping {
             background: matches!(args.get("background"), Some(Json::Bool(true))),
@@ -489,6 +494,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             at: whole(args.get("at")).ok_or_else(|| bad("missing at"))?,
             data: (BASE64.decode(text("data")?.as_bytes())).map_err(|_| bad("wrong data"))?,
         }),
+        op if op.starts_with("transfer.") => Op::Transfer(crate::transfer::parse(op, args)?),
         "turn.stop" => Op::Stop {
             session: session()?,
         },
@@ -707,7 +713,7 @@ fn parse_answer(json: &Json) -> Result<Answer, Failure> {
 }
 
 /// 能准确表示的非负整数。
-fn whole(json: Option<&Json>) -> Option<u64> {
+pub(crate) fn whole(json: Option<&Json>) -> Option<u64> {
     const EXACT: f64 = 9_007_199_254_740_992.0;
     let number = json?.as_number()?;
     (number.fract() == 0.0 && (0.0..=EXACT).contains(&number)).then_some(number as u64)

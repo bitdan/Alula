@@ -18,7 +18,7 @@
 
 ## 1. 连接
 
-- WebSocket，路径 `/v1`，默认端口 27866，可以在设置里改。端口被占用时启动失败并说明，不自动换：
+- WebSocket，路径 `/v1`（互传的文件是 `/v1/files`，见第 12 节），默认端口 27866，可以在设置里改。端口被占用时启动失败并说明，不自动换：
   配过对的设备记着端口。
 - 电脑只接受来自这些地址的连接，其他的在握手前关闭：回环、`10/8`、`172.16/12`、`192.168/16`、
   `169.254/16`、`100.64/10`（Tailscale）、`fc00::/7`、`fe80::/10`。IPv4 映射的 IPv6 地址按 IPv4 判断。
@@ -84,7 +84,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 | 权限 | 能做什么 |
 |---|---|
-| `read` | 看会话，它改了哪些文件、改了什么，做到哪一步，后台任务的输出，开过的 PR 和它的检查结果、评审意见 |
+| `read` | 看会话，它改了哪些文件、改了什么，做到哪一步，后台任务的输出，开过的 PR 和它的检查结果、评审意见，以及和电脑互传（第 12 节） |
 | `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、从 Issue 新建、发消息和图片、停止回答和后台任务、答复卡片、换模型、切换到不是全自动的权限模式，推送分支和开 PR、把检查结果和评审意见交给 Agent、回退对话、移除工作树 |
 | `full_auto` | 再加上切换到全自动 |
 
@@ -163,7 +163,7 @@ App 收到不认识的权限时按 `read`。
 | `op` | 改 | 权限 | `args` | `data` |
 |---|---|---|---|---|
 | `pair` | 改 | 未配对 | `secret` `name` `platform` | `access` |
-| `hello` | | `read` | `protocol` `app` `address`? | 见下 |
+| `hello` | | `read` | `protocol` `app` `address`? `transfer`? | 见下 |
 | `ping` | | `read` | `background`? | |
 | `session.open` | | `read` | `session` `gen`? `rev`? `progress`? | 见「对话的同步」和「进度」 |
 | `session.close` | | `read` | `session` | |
@@ -209,10 +209,18 @@ App 收到不认识的权限时按 `read`。
 | `archive.delete` | 改 | `operate` | `record` `forever` | |
 | `session.seen` | 改 | `read` | `session` | |
 | `session.mute` | 改 | `read` | `session` `muted` | |
+| `transfer.list` | | `read` | `peer`? `before`? | 这几个见第 12 节 |
+| `transfer.text` | | `read` | `item` `to` `text` | `item` |
+| `transfer.offer` | | `read` | `item` `to` `name` `size` `sha256` | `item` |
+| `transfer.cancel` | | `read` | `item` | `item` |
+| `transfer.finish` | | `read` | `item` `why`? | `item` |
+| `transfer.put` | | `read` | `item` | `have` |
+| `transfer.get` | | `read` | `item` `at` | `have` |
 
 - `platform`：`android`、`ios`（含 iPad）。
 - 没有的 `op` 回 `unknown_op`，连接保持。
 - `session.mute` 只对这台设备生效。
+- `transfer.` 开头的会改变状态，但有自己的去重办法，所以没有标「改」。
 
 ### `hello`
 
@@ -228,7 +236,8 @@ App 收到不认识的权限时按 `read`。
  "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"},
  "addresses": ["192.168.1.20:27866", "100.101.2.3:27866"],
  "present": false, "images": {"count": 6, "bytes": 2097152}, "archive": true,
- "files": true, "progress": true, "finish": true, "sessions": []}
+ "files": true, "progress": true, "finish": true,
+ "transfer": {"bytes": 2147483648, "text": 65536, "window": 8388608}, "sessions": []}
 ```
 
 - `addresses`：电脑现在的地址，见第 3 节的「地址的更新」。可能没有。
@@ -240,6 +249,7 @@ App 收到不认识的权限时按 `read`。
 - `progress` 为真时能看进度（`session.open` 的 `progress`、`task.output`、`task.stop`）和 PR（`pull.list`）。电脑版本旧时没有，这时
   App 不给出入口。
 - `finish` 为真时能做收尾：开 PR、看检查结果和评审意见、回退对话、移除工作树。电脑版本旧时没有，这时 App 不给出入口。
+- `transfer`：能互相发文字和文件，见第 12 节。电脑版本旧时没有，这时 App 不给出入口。
 - `present`：有人正在用电脑上的 Alula，见第 11 节。没有时按假。
 - `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段，收藏的都在。`computer.platform`：`windows`、`macos`、`linux`。
 - 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
@@ -714,6 +724,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 | `progress` | 见第 8 节的「进度」 | 打开着的会话的计划、子代理或后台任务有变化 |
 | `access` | `access` | 电脑上改了这台设备的权限 |
 | `present` | `present` | 有人开始用，或离开了电脑上的 Alula |
+| `transfers` | `items`，见第 12 节 | 互传的记录有变化，App 说过会互传才有 |
 | `addresses` | `addresses` | 电脑的地址变了，见第 3 节的「地址的更新」 |
 | `bye` | `reason`：`quit`、`disabled`、`revoked`、`replaced` | 电脑主动断开之前 |
 
@@ -937,7 +948,129 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - 不再是那个状态了（在别处处理了、看过了），就撤回通知。
 - `present` 在 Alula 的窗口有焦点、而且最近 2 分钟有过键盘或鼠标操作时为真。
 
-## 12. App 必须自己保证的
+## 12. 设备互传
+
+手机和电脑互相发文字和文件，和 Agent 对话分开。`hello` 的答复里有 `transfer` 时电脑才支持，没有时 App 不给出入口：
+
+```json
+{"bytes": 2147483648, "text": 65536, "window": 8388608}
+```
+
+- `bytes`：一个文件最多多少字节。`text`：一段文字最多多少字节。`window`：见「文件的连接」。
+- App 会互传时，`hello` 的参数里带 `transfer` 为真。没有时电脑不发 `transfers` 事件，旧的 App 都是这样。
+- 配过对的设备都能用，只要 `read`：设备只能发出自己的东西，和拿走发给它的东西，不能列出或读取电脑上别的文件，也看不到别的设备的记录。
+- **没有自动打开。** 收到的东西由用户点了才打开。
+
+### 一条记录
+
+发出的每样东西是一条记录，两边都按 `item` 认：
+
+```json
+{"item": "5c1e", "from": {"kind": "computer"}, "to": {"kind": "me"}, "at": 1798362060000,
+ "name": "报价.pdf", "size": 1048576, "sha256": "e3b0…", "have": 0, "state": "waiting", "until": 1798966860000}
+{"item": "3f9a", "from": {"kind": "me"}, "to": {"kind": "computer"}, "at": 1798362000000, "text": "会议室改到 302", "state": "done"}
+```
+
+- `item` 是发送方定的编号，最长 128 字节，App 用 UUID。有 `text` 的是文字，有 `name` 的是文件，两样都没有的不认识，App 显示「请更新 App」。
+- `from`、`to` 的 `kind`：`me` 是看这条记录的设备自己；`computer` 是这台电脑；`device` 是另一台设备，`device` 是它的编号，`name` 是它的
+  名字。不认识的照「另一台设备」显示。
+- **`name` 是别处来的**，App 存成文件以前要去掉路径和系统不许用的字符，自己处理重名。电脑收到的也会整理，所以答复里的 `name` 可能和发的不同。
+- `sha256` 是 64 个小写的十六进制字符。`have` 是接收方已经有开头的多少字节。
+- `state`：
+
+  | 状态 | 含义 |
+  |---|---|
+  | `waiting` | 等着传，或者传到一半断开了 |
+  | `moving` | 正在传，`have` 大约每半秒更新一次 |
+  | `done` | 送到了，核对过 |
+  | `cancelled` | 有一方取消了 |
+  | `expired` | 等得太久，不传了 |
+  | `failed` | 没传成，`why` 是原因 |
+
+  后四个是结束，不会再变；要再传就用新的 `item`。不认识的只显示，不去传。
+- `why`：
+
+  | 原因 | 含义 |
+  |---|---|
+  | `no_space` | 接收方的磁盘剩余不足 |
+  | `no_folder` | 接收方的文件夹不能用，例如盘没插上。电脑上会说明是哪个文件夹、为什么 |
+  | `unwritable` | 接收方写不进去 |
+  | `too_large` | 超过 `bytes` |
+  | `changed` | 发送方的原文件没了、变了，或者读不了 |
+  | `mismatch` | 收到的内容和 `sha256` 对不上，或者比 `size` 长 |
+  | `other` | 别的，不认识的也按它 |
+- `until`：没结束时，最晚等到什么时候。从最近一次有动静起算 7 天，到了还没传完就是 `expired`。
+
+### 请求
+
+| 请求 | 参数 | 答复 | 做什么 |
+|---|---|---|---|
+| `transfer.list` | `peer`? `before`? | `items` `more` | 收发记录，新的在前 |
+| `transfer.text` | `item` `to` `text` | `item` | 发一段文字 |
+| `transfer.offer` | `item` `to` `name` `size` `sha256` | `item` | 要发一个文件，问收不收 |
+| `transfer.cancel` | `item` | `item` | 取消，收的和发的都行 |
+| `transfer.finish` | `item` `why`? | `item` | 发给 App 的，收好了；有 `why` 时是没收成 |
+| `transfer.put` | `item` | `have` | 只在文件的连接上：开始发内容 |
+| `transfer.get` | `item` `at` | `have` | 只在文件的连接上：从第 `at` 个字节起收内容 |
+
+- 答复里的 `item` 是整条记录。
+- `to` 是 `{"kind": "computer"}`，或者 `{"kind": "device", "device": "…"}`，由电脑转交给另一台设备。**现在的电脑还不会转交，回 `not_possible`**；会了以后
+  在 `hello` 的 `transfer` 里说明，没有说明时 App 只给出「这台电脑」。
+- **按 `item` 去重，不用第 4 节的那一份。** 同一个 `item`、同样的内容再发一次，得到的是它现在的记录，不会收两遍。记录存在磁盘上，所以 `epoch`
+  变了也直接重发，不用问用户。同一个 `item` 用在别的内容上回 `bad_request`。
+- 收不了的文件也算请求成功，记录的 `state` 是 `failed`，`why` 说明原因。
+- `transfer.list` 一次最多 50 条，文字多时更少；`before` 是手里最早的那条的 `item`，没有这一条时回 `not_found`。`peer` 只要和它之间的，写法和 `to` 一样，
+  没有时是全部。每台设备最多留 500 条，文字加起来最多 4 MiB，更早的会去掉。
+- 每台设备最多有 200 条没结束的，再多回 `not_possible`，App 等前面的传完再发。
+- `transfer.cancel` 对已经结束的不起作用，答复里是它原来的样子；没有这一条时回 `not_found`。
+
+### `transfers` 事件
+
+```json
+{"items": []}
+```
+
+`items` 是变了的记录，每条都是完整的，换掉手里的。电脑答复 `hello` 以后先送还没结束的，之后有变化就送。
+
+- App 收到发给自己的、`waiting` 的文字，存好以后发 `transfer.finish`；文件就打开文件的连接去取。没收到答复就再发一次，不会算两遍。
+- 手里以为还没结束、`hello` 以后又没有送来的，多半在别处结束了，用 `transfer.list` 看结果。
+
+### 文件的连接
+
+文件的内容单独走一条 WebSocket，路径是 `/v1/files`，端口和对话的一样。它不和对话抢：传多大的文件，对话的请求都照常答复。
+
+- 握手、加密、来源地址和 `Origin` 的规则与第 1、2 节相同，用的是同一把设备密钥。电脑据此认出是哪台设备，不用 `hello`；没配对的回 `not_paired` 并断开。
+- 只收 `transfer.` 开头的请求和 `ping`，别的回 `bad_request`。一条 JSON 最多 4 KiB，超过就断开，所以发文字和 `transfer.offer` 要走对话的连接。
+- 一条连接可以接着传很多个文件，同一时刻一个；再发一个 `put` 或 `get` 就换成新的。每台设备最多同时 2 条，再来新的，最早的收到 `replaced`。
+- 45 秒没有收到东西就断开，等的时候发 `ping`。
+
+解密后的第一个字节是标志，比第 2 节多两个，都不能插在一条 JSON 的各段中间：
+
+| 标志 | 内容 |
+|---|---|
+| `2` | 文件的一段内容，最多 65518 字节，不为空。接在上一段后面 |
+| `3` | 8 个字节，高位在前：收方现在有了文件开头的多少字节 |
+
+**流量控制**：发方没得到确认的内容不超过 `window` 个字节。收方至少每收下 512 KiB 说一次，用标志 `3`。它不只为了电脑：手机上的 WebSocket 库会把写不出去的都
+攒在内存里。
+
+**App 发给电脑**：
+
+1. 在对话的连接上发 `transfer.offer`，答复是 `waiting` 就是愿意收。
+2. 在文件的连接上发 `transfer.put`，答复的 `have` 是电脑已经有的字节数，从那里接着发。断过线的，电脑要重读已经有的部分，几百 MB 时可能要几秒。
+3. 发到 `size` 为止。电脑核对大小和 SHA-256，换成正式的名字，然后在这条连接上送一个 `transfers` 事件说结果，对话的连接上也有。
+4. 中途收到这个事件、状态已经结束的，停下来；已经在路上的内容电脑会丢掉。
+
+**电脑发给 App**：
+
+1. 对话的连接上收到 `transfers` 事件，有一条发给自己的、`waiting` 的文件。愿意收就去取，不愿意就 `transfer.cancel`。
+2. 在文件的连接上发 `transfer.get`，`at` 是手里已经有多少字节。答复以后紧接着就是内容，一直到 `size`。
+3. App 核对 SHA-256，存好以后发 `transfer.finish`；对不上、写不下时带上 `why`。**电脑收到它才算送到**，之前断开的还能再取。
+
+两个方向都是断线、重启以后接着传：再走一遍第 2 步。`put` 和 `get` 出错时，没有这一条回 `not_found`，已经结束回 `already_handled`，文件打不开回 `failed`，这时那条
+记录也已经是 `failed`。
+
+## 13. App 必须自己保证的
 
 这几条电脑无法检查：
 
@@ -945,4 +1078,5 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - 推送分支、把别人写的内容交给 Agent、回退对话和移除工作树，都要用户在 App 上看过要做什么、点了确认才发请求。
 - 批准前，命令能完整展开看到；`diff` 和文件的内容被截断时说明只显示了一部分。
 - 对话、草稿、待发消息和还没发出的图片，本地缓存要加密或放在系统保护的位置，解除配对时一起删掉。
+- 收到的文件不自动打开；文件名是别处来的，存到自己的目录里，不能照着它写到别处。
 - 经过第三方的推送以后另行约定，v1 没有。
