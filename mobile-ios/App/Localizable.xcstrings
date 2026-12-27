@@ -3129,23 +3129,6 @@
         }
       }
     },
-    "line_failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed: %1$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "出错：%1$@"
-          }
-        }
-      }
-    },
     "line_in" : {
       "extractionState" : "manual",
       "localizations" : {

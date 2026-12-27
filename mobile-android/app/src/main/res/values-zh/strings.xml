@@ -585,7 +585,6 @@
     <string name="project_empty">这个项目没有会话了。</string>
     <string name="line_asking">等你：%1$s</string>
     <string name="line_step">第 %1$d/%2$d 步：%3$s</string>
-    <string name="line_failed">出错：%1$s</string>
     <string name="line_in">%1$s：%2$s</string>
     <string name="device_you">你：%1$s</string>
     <string name="device_nothing">还没有收发过</string>

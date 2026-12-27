@@ -585,7 +585,6 @@
     <string name="project_empty">This project has no sessions left.</string>
     <string name="line_asking">Waiting for you: %1$s</string>
     <string name="line_step">Step %1$d/%2$d: %3$s</string>
-    <string name="line_failed">Failed: %1$s</string>
     <string name="line_in">%1$s: %2$s</string>
     <string name="device_you">You: %1$s</string>
     <string name="device_nothing">Nothing sent yet</string>

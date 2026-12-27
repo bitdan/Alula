@@ -348,7 +348,7 @@ func sessionLine(_ local: LocalSession) -> String {
     switch ChatProgress(local.session) {
     case .asking(let words): return text("line_asking", words)
     case .step(let step, let steps, let words): return text("line_step", step, steps, words)
-    case .said(let words): return local.session.state == .failed ? text("line_failed", words) : words
+    case .said(let words): return words
     case .state:
         if local.session.needsUser { return text("waiting_for_you") }
         return local.session.state == .idle ? "" : describe(local, now: .now)

@@ -449,7 +449,7 @@ fun lineOf(local: LocalSession, resources: Resources): String {
     return when (val progress = progressOf(local.session)) {
         is Progress.Asking -> resources.getString(R.string.line_asking, progress.text)
         is Progress.Step -> resources.getString(R.string.line_step, progress.step, progress.steps, progress.text)
-        is Progress.Said -> if (local.session.state == SessionState.Failed) resources.getString(R.string.line_failed, progress.text) else progress.text
+        is Progress.Said -> progress.text
         Progress.State -> when {
             local.session.needsUser -> resources.getString(R.string.waiting_for_you)
             local.session.state == SessionState.Idle -> ""
