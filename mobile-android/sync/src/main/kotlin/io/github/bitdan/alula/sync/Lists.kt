@@ -48,7 +48,9 @@ public fun buildRows(entries: List<Entry>, outgoing: List<OutgoingMessage>, sess
         if (entry.kind == EntryKind.Note && entry.text.isEmpty() && entry.took == null && entry.tokens == null && entry.ended == null) continue
         add(Row.Said(entry, isLive = isWorking && entry === last && entry.kind == EntryKind.Agent && entry.took == null && entry.ended == null))
     }
-    outgoing.mapTo(this) { Row.Outgoing(it) }
+    // For a moment there may be both.
+    val arrived = entries.mapNotNullTo(HashSet()) { it.sent }
+    outgoing.filter { it.id !in arrived }.mapTo(this) { Row.Outgoing(it) }
     session?.cards?.mapTo(this) { Row.Asked(it) }
     if (session?.state == SessionState.Running && session.cards.isEmpty()) add(Row.Working(session.since))
     if (session?.state == SessionState.Preparing) add(Row.Preparing)

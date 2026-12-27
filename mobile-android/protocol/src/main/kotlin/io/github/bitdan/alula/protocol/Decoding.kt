@@ -304,7 +304,7 @@ private fun decodeMode(value: JsonElement): PermissionMode {
 
 private fun decodeQueued(value: JsonElement): QueuedMessage {
     val queued = value.fields()
-    return QueuedMessage(queued["text"].text(), queued["sent"].textOrNull(), queued["cut"].numberOrNull())
+    return QueuedMessage(queued["text"].text(), queued["sent"].textOrNull(), queued["cut"].numberOrNull(), queued["images"].count().toInt())
 }
 
 private fun decodeModel(value: JsonElement): Model {
@@ -341,6 +341,7 @@ public fun decodeEntry(value: JsonElement?): Entry {
         tokens = entry["tokens"].fieldsOrNull()?.let { Tokens(it["input"].count(), it["output"].count()) },
         ended = entry["ended"].numberOrNull(),
         canRevert = entry["revert"].flag(),
+        images = decodeImages(entry["images"]),
     )
 }
 

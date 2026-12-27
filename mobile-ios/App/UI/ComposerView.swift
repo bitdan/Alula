@@ -104,12 +104,16 @@ struct ComposerView: View {
         .accessibilityHint("session_options")
     }
 
+    private func describeQueued(_ message: QueuedMessage) -> String {
+        [message.text, message.images > 0 ? text("pictures", message.images) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// What waits on the computer for the end of this turn.
     private func waiting(_ first: QueuedMessage) -> some View {
         HStack {
             VStack(alignment: .leading) {
                 Text(text(session.held ? "held" : "queued", session.queue.count)).foregroundStyle(session.held ? Color.appDanger : .appMuted)
-                Text(first.text).foregroundStyle(Color.appMuted).lineLimit(1)
+                Text(verbatim: describeQueued(first)).foregroundStyle(Color.appMuted).lineLimit(1)
             }
             .font(.caption)
             Spacer()

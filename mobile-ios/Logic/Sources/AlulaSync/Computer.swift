@@ -114,6 +114,11 @@ private struct PendingAction {
     let onEnd: @LogicActor (ActionResult, JSONValue?) -> Void
 }
 
+private struct WantedPicture: Hashable {
+    let id: String
+    let size: PictureSize
+}
+
 private struct Awaited {
     let id: String
     let session: String
@@ -156,6 +161,10 @@ public final class Computer {
     private var actions: [PendingAction] = []
     private var saveTimers: [String: any Cancellable] = [:]
     private let images: ImageStore
+    private let pictures: PictureCache
+    private let pictureFetcher: PictureFetcher
+    /// Who waits for a picture that is on its way.
+    private var pictureWaiters: [WantedPicture: [@LogicActor (PictureResult) -> Void]] = [:]
     /// How often the computer had lost the pictures of a message by the time it was sent.
     private var lostImages: [String: Int] = [:]
     private var awaited: [Awaited] = []
@@ -189,6 +198,8 @@ public final class Computer {
         self.tools = tools
         self.onRevoked = onRevoked
         images = ImageStore(store)
+        pictures = PictureCache(store)
+        pictureFetcher = PictureFetcher(computerKey: options.computerKey, device: options.device, tools: tools)
         let link = Link(options: options, tools: tools)
         self.link = link
         transfers = Transfers(
@@ -230,6 +241,7 @@ public final class Computer {
         state.drafts = decodeDrafts(store.readJson(draftsFile))
         state.drafts[newChatKey] = nil
         images.restore()
+        pictures.restore()
         dropUnusedImages()
         transfers.restore()
     }
@@ -241,6 +253,7 @@ public final class Computer {
 
     public func stop() {
         link.stop()
+        closePictures()
         transfers.stop()
         saveAll()
     }
@@ -249,6 +262,7 @@ public final class Computer {
     public func destroy() {
         isDestroyed = true
         link.stop()
+        closePictures()
         transfers.destroy()
         saveTimers.values.forEach { $0.cancel() }
         saveTimers = [:]
@@ -335,6 +349,59 @@ public final class Computer {
         }
     }
 
+    // MARK: Pictures
+
+    /// A picture that `entry` lists. What is on this device needs no connection. `onResult` is called once.
+    public func getPicture(
+        _ key: String, entry: String, _ picture: Picture, _ size: PictureSize, onResult: @escaping @LogicActor (PictureResult) -> Void
+    ) {
+        if let data = localPicture(picture, size) { return onResult(.got(data)) }
+        guard isOnline, let address = state.address else { return onResult(.offline) }
+        // Those of another message can be asked for only once the computer has it.
+        guard let session = session(key), let gen = view(key).conversation?.gen, view(key).state == .current else { return onResult(.failed) }
+        let wanted = WantedPicture(id: picture.id, size: size)
+        if pictureWaiters[wanted] != nil {
+            pictureWaiters[wanted]?.append(onResult)
+            return
+        }
+        pictureWaiters[wanted] = [onResult]
+        let ask = PictureRequest(session: session.id, gen: gen, entry: entry, image: picture.id, size: size)
+        pictureFetcher.fetch(address, ask) { [weak self] end in
+            guard let self else { return }
+            let result: PictureResult
+            switch end {
+            case .fetched(let data):
+                if !isDestroyed { pictures.add(picture.id, size, data) }
+                result = .got(data)
+            case .missing(let why): result = .missing(why)
+            case .refused, .interrupted: result = .failed
+            }
+            pictureWaiters.removeValue(forKey: wanted)?.forEach { $0(result) }
+        }
+    }
+
+    /// The whole one will do for a small one. One that was sent from here is here from the start.
+    private func localPicture(_ picture: Picture, _ size: PictureSize) -> [UInt8]? {
+        if let data = pictures.read(picture.id, size) { return data }
+        if size == .thumb, let data = pictures.read(picture.id, .full) { return data }
+        let unsent = state.outbox.lazy.flatMap(\.images).first { $0.picture.id == picture.id }
+        return unsent.flatMap { images.read($0.id) }
+    }
+
+    /// What was sent stays to be looked at, and need not come back from the computer.
+    private func keepPictures(_ sent: [LocalImage]) {
+        for image in sent {
+            if let data = images.read(image.id) { pictures.add(image.picture.id, .full, data) }
+        }
+    }
+
+    private func closePictures() {
+        pictureFetcher.close()
+        let waiting = pictureWaiters.values.flatMap { $0 }
+        pictureWaiters = [:]
+        waiting.forEach { $0(.offline) }
+    }
+
     // MARK: Messages
 
     public func setDraft(_ key: String, _ text: String) {
@@ -356,7 +423,9 @@ public final class Computer {
         var isKept = true
         for one in prepared {
             if (state.drafts[key]?.images.count ?? 0) >= limit { break }
-            let image = LocalImage(id: tools.createId(), size: one.data.count, thumbnail: Data(one.thumbnail).base64EncodedString())
+            let picture = Picture(id: pictureId(one.data), width: one.width, height: one.height, bytes: Int64(one.data.count))
+            let thumbnail = Data(one.thumbnail).base64EncodedString()
+            let image = LocalImage(id: tools.createId(), size: one.data.count, thumbnail: thumbnail, picture: picture)
             if images.add(image.id, one.data) { changeDraft(key) { $0.images.append(image) } } else { isKept = false }
         }
         // Unlike the text, nobody else remembers these.
@@ -497,7 +566,10 @@ public final class Computer {
                 if result == .refused(.imageMissing) && losses < maxImageLosses {
                     return start(chat, pictures, losses: losses + 1, onResult)
                 }
-                if result == .done && decodeStop(data) == nil && !pictures.isEmpty { deleteDraft(newChatKey) }
+                if result == .done && decodeStop(data) == nil && !pictures.isEmpty {
+                    keepPictures(pictures)
+                    deleteDraft(newChatKey)
+                }
                 started(result, data, onResult)
             }
         }
@@ -1001,8 +1073,10 @@ public final class Computer {
 
     /// The computer's own copy of these messages is there, so they no longer need showing.
     private func confirm(_ ids: Set<String>) {
-        if !state.outbox.contains(where: { ids.contains($0.id) }) { return }
+        let arrived = state.outbox.filter { ids.contains($0.id) }
+        if arrived.isEmpty { return }
         state.outbox.removeAll { ids.contains($0.id) }
+        for message in arrived where message.state != .delivered { keepPictures(message.images) }
         saveNow(outboxFile)
         dropUnusedImages()
     }
@@ -1080,6 +1154,7 @@ public final class Computer {
             switch reply {
             case .success:
                 self?.changeMessage(message.id) { $0.state = .delivered }
+                self?.keepPictures(message.images)
                 self?.dropUnusedImages()
             case .failure(let error): self?.refused(message.id, error.code)
             case .tooLong: self?.fail(message.id, .tooLong)

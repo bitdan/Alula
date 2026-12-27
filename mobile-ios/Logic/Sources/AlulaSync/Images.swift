@@ -9,16 +9,22 @@ public struct LocalImage: Equatable, Sendable, Identifiable {
     public var size: Int
     /// A small copy as a JPEG in base64, to show without reading the picture back.
     public var thumbnail: String
+    /// The way the computer will list it once the message has arrived.
+    public var picture: Picture
 }
 
 /// A picture made small enough and without anything the camera wrote into it, both as a JPEG.
 public struct PreparedImage: Sendable {
     public var data: [UInt8]
     public var thumbnail: [UInt8]
+    public var width: Int
+    public var height: Int
 
-    public init(data: [UInt8], thumbnail: [UInt8]) {
+    public init(data: [UInt8], thumbnail: [UInt8], width: Int, height: Int) {
         self.data = data
         self.thumbnail = thumbnail
+        self.width = width
+        self.height = height
     }
 }
 

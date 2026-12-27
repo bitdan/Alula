@@ -56,7 +56,8 @@ public data class StartOptions(
     val canUseIssues: Boolean = false,
 )
 
-public data class QueuedMessage(val text: String, val sent: String?, val cut: Long?)
+/** [images]: how many pictures it has. */
+public data class QueuedMessage(val text: String, val sent: String?, val cut: Long?, val images: Int = 0)
 
 public enum class Decision(override val wire: String) : Wire {
     Allow("allow"),
@@ -341,6 +342,8 @@ public data class Entry(
     val ended: Long? = null,
     /** The conversation can go back to before this question. */
     val canRevert: Boolean = false,
+    /** Those of a question. */
+    val images: List<EntryImage> = emptyList(),
 )
 
 public data class EntryAppend(

@@ -125,13 +125,33 @@ func decodeDrafts(_ value: JSONValue?) -> [String: Draft] {
 }
 
 private func encodeImages(_ images: [LocalImage]) -> JSONValue {
-    .array(images.map { record(["id": .string($0.id), "size": number(Int64($0.size)), "thumbnail": .string($0.thumbnail)]) })
+    .array(images.map {
+        record([
+            "id": .string($0.id), "size": number(Int64($0.size)), "thumbnail": .string($0.thumbnail),
+            "picture": encodeEntryImage(.here($0.picture)),
+        ])
+    })
+}
+
+/// The way the computer writes it.
+private func encodeEntryImage(_ image: EntryImage) -> JSONValue {
+    switch image {
+    case .here(let picture):
+        record([
+            "image": .string(picture.id), "width": number(Int64(picture.width)), "height": number(Int64(picture.height)),
+            "bytes": number(picture.bytes),
+        ])
+    case .coming(let width, let height): record(["width": number(width.map { Int64($0) }), "height": number(height.map { Int64($0) })])
+    case .missing(let why): record(["why": .string(why.rawValue)])
+    }
 }
 
 private func decodeImages(_ value: JSONValue?) -> [LocalImage] {
     value.list.map { item in
         let saved = JSONValue?(item).fields
-        return LocalImage(id: saved["id"].text, size: Int(saved["size"].count), thumbnail: saved["thumbnail"].text)
+        var picture = Picture(id: "", width: 0, height: 0, bytes: 0)
+        if case .here(let known) = decodeEntryImage(saved["picture"]) { picture = known }
+        return LocalImage(id: saved["id"].text, size: Int(saved["size"].count), thumbnail: saved["thumbnail"].text, picture: picture)
     }
 }
 
@@ -187,7 +207,7 @@ private func encodeMode(_ mode: PermissionMode) -> JSONValue {
 }
 
 private func encodeQueued(_ queued: QueuedMessage) -> JSONValue {
-    record(["text": .string(queued.text), "sent": text(queued.sent), "cut": number(queued.cut)])
+    record(["text": .string(queued.text), "sent": text(queued.sent), "cut": number(queued.cut), "images": number(Int64(queued.images))])
 }
 
 private func encodeEntry(_ entry: Entry) -> JSONValue {
@@ -204,6 +224,7 @@ private func encodeEntry(_ entry: Entry) -> JSONValue {
         "tokens": entry.tokens.map { record(["input": number($0.input), "output": number($0.output)]) },
         "ended": number(entry.ended),
         "revert": entry.canRevert ? .bool(true) : nil,
+        "images": entry.images.isEmpty ? nil : .array(entry.images.map(encodeEntryImage)),
     ]
     return record(fields)
 }

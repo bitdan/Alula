@@ -3,4 +3,8 @@
     <cache-path
         name="photos"
         path="photos/" />
+    <!-- A picture of a conversation that the user hands to another app. -->
+    <cache-path
+        name="shared"
+        path="shared/" />
 </paths>

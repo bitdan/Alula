@@ -3,6 +3,7 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.Entry
+import io.github.bitdan.alula.protocol.EntryImage
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.ImageLimits
 import io.github.bitdan.alula.protocol.PermissionMode
@@ -12,6 +13,7 @@ import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.decodeAccess
 import io.github.bitdan.alula.protocol.decodeEntry
+import io.github.bitdan.alula.protocol.decodeEntryImage
 import io.github.bitdan.alula.protocol.decodeImageLimits
 import io.github.bitdan.alula.protocol.decodeSession
 import io.github.bitdan.alula.protocol.fields
@@ -124,12 +126,25 @@ internal fun decodeDrafts(value: JsonElement): Map<String, Draft> = value.fields
 }
 
 private fun encodeImages(images: List<LocalImage>): JsonElement = JsonArray(
-    images.map { record("id" to text(it.id), "size" to number(it.size.toLong()), "thumbnail" to text(it.thumbnail)) },
+    images.map { record("id" to text(it.id), "size" to number(it.size.toLong()), "thumbnail" to text(it.thumbnail), "picture" to encodePicture(it.picture)) },
 )
+
+/** The way the computer writes it. */
+private fun encodePicture(image: EntryImage): JsonElement = when (image) {
+    is EntryImage.Here -> record(
+        "image" to text(image.id),
+        "width" to number(image.width.toLong()),
+        "height" to number(image.height.toLong()),
+        "bytes" to number(image.bytes),
+    )
+    is EntryImage.Coming -> record("width" to number(image.width?.toLong()), "height" to number(image.height?.toLong()))
+    is EntryImage.Missing -> record("why" to text(image.why.wire))
+}
 
 private fun decodeImages(value: JsonElement?): List<LocalImage> = value.list().map {
     val saved = it.fields()
-    LocalImage(saved["id"].text(), saved["size"].count().toInt(), saved["thumbnail"].text())
+    val picture = decodeEntryImage(saved["picture"]) as? EntryImage.Here
+    LocalImage(saved["id"].text(), saved["size"].count().toInt(), saved["thumbnail"].text(), picture ?: EntryImage.Here("", 0, 0, 0))
 }
 
 internal fun encodeConversation(conversation: Conversation): JsonElement = record(
@@ -177,7 +192,7 @@ private fun encodeMode(mode: PermissionMode): JsonElement =
     record("id" to text(mode.id), "name" to text(mode.name), "full_auto" to flag(mode.fullAuto))
 
 private fun encodeQueued(queued: QueuedMessage): JsonElement =
-    record("text" to text(queued.text), "sent" to text(queued.sent), "cut" to number(queued.cut))
+    record("text" to text(queued.text), "sent" to text(queued.sent), "cut" to number(queued.cut), "images" to number(queued.images.toLong()))
 
 private fun encodeEntry(entry: Entry): JsonElement = record(
     "id" to text(entry.id),
@@ -202,6 +217,7 @@ private fun encodeEntry(entry: Entry): JsonElement = record(
     "tokens" to entry.tokens?.let { record("input" to number(it.input), "output" to number(it.output)) },
     "ended" to number(entry.ended),
     "revert" to flag(true).takeIf { entry.canRevert },
+    "images" to JsonArray(entry.images.map(::encodePicture)).takeIf { entry.images.isNotEmpty() },
 )
 
 internal fun record(vararg fields: Pair<String, JsonElement?>): JsonObject =

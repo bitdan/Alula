@@ -1,6 +1,7 @@
 package io.github.bitdan.alula.sync
 
 import io.github.bitdan.alula.connection.Reply
+import io.github.bitdan.alula.protocol.EntryImage
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.decodeHave
@@ -17,10 +18,12 @@ public data class LocalImage(
     val size: Int,
     /** A small copy as a JPEG in base64, to show without reading the picture back. */
     val thumbnail: String,
+    /** The way the computer will list it once the message has arrived. */
+    val picture: EntryImage.Here,
 )
 
 /** A picture made small enough and without anything the camera wrote into it, both as a JPEG. */
-public class PreparedImage(public val data: ByteArray, public val thumbnail: ByteArray)
+public class PreparedImage(public val data: ByteArray, public val thumbnail: ByteArray, public val width: Int, public val height: Int)
 
 private const val INDEX = "images"
 private const val IMAGE = "image/"

@@ -569,4 +569,20 @@
     <string name="transfer_mismatch">没传成：收到的内容和原文件对不上，请再发一次</string>
     <string name="transfer_other">没传成，请再发一次</string>
     <string name="transfer_unknown">需要更新 App 才能看</string>
+    <string name="picture">图片</string>
+    <string name="picture_gone">图片已清理</string>
+    <string name="picture_broken">图片无法显示</string>
+    <string name="picture_offline">现在离线，手机上没有这张图片</string>
+    <string name="picture_failed">没有加载出来，点一下重试</string>
+    <string name="picture_only_small">手机上只有缩略图</string>
+    <string name="picture_retry">重试</string>
+    <string name="picture_place">第 %1$d 张，共 %2$d 张</string>
+    <string name="picture_save">保存到相册</string>
+    <string name="picture_saved">已保存到相册</string>
+    <string name="picture_not_saved">没能保存</string>
+    <string name="picture_share">分享</string>
+    <string name="picture_not_shared">没能分享</string>
+    <plurals name="pictures">
+        <item quantity="other">%1$d 张图片</item>
+    </plurals>
 </resources>

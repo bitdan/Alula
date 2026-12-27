@@ -192,6 +192,9 @@ public sealed interface RemoteOperation {
 
     /** The answer is followed by the content from byte [at] on. */
     public data class TransferGet(val item: String, val at: Long) : RemoteOperation
+
+    /** Only on a connection for pictures. [entry] has to list the picture [image]. The content follows the answer. */
+    public data class MediaGet(val session: String, val gen: String, val entry: String, val image: String, val size: PictureSize) : RemoteOperation
 }
 
 /** The JSON of one request. Sending it again needs the same [id]. */
@@ -293,6 +296,13 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.TransferFinish -> "transfer.finish" to record("item" to text(item), "why" to text(why?.wire))
         is RemoteOperation.TransferPut -> "transfer.put" to record("item" to text(item))
         is RemoteOperation.TransferGet -> "transfer.get" to record("item" to text(item), "at" to number(at))
+        is RemoteOperation.MediaGet -> "media.get" to record(
+            "session" to text(session),
+            "gen" to text(gen),
+            "entry" to text(entry),
+            "image" to text(image),
+            "size" to text(size.wire),
+        )
     }
 }
 

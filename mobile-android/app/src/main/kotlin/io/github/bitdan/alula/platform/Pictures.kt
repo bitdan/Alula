@@ -2,6 +2,7 @@ package io.github.bitdan.alula.platform
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorSpace
@@ -30,7 +31,7 @@ suspend fun preparePicture(context: Context, uri: Uri, maxBytes: Long): Prepared
     try {
         val picture = decode(context, uri)
         try {
-            Qualities.asSequence().map { encode(picture, it) }.find { it.size <= maxBytes }?.let { PreparedImage(it, encode(picture, Thumbnail)) }
+            Qualities.asSequence().map { encode(picture, it) }.find { it.size <= maxBytes }?.let { sent(it, encode(picture, Thumbnail)) }
         } finally {
             picture.recycle()
         }
@@ -41,6 +42,13 @@ suspend fun preparePicture(context: Context, uri: Uri, maxBytes: Long): Prepared
     } catch (_: IllegalArgumentException) {
         null
     }
+}
+
+/** With the size it was made in, which the computer will find in it too. */
+private fun sent(data: ByteArray, thumbnail: ByteArray): PreparedImage {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, size)
+    return PreparedImage(data, thumbnail, size.outWidth, size.outHeight)
 }
 
 /** Already turned the way the camera was held, and never larger in memory than what is sent. */

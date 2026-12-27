@@ -19,7 +19,12 @@ nonisolated func preparePicture(_ file: Data, maxBytes: Int64) -> PreparedImage?
     guard let picture = decode(file) else { return nil }
     for quality in qualities {
         guard let data = encode(picture, quality) else { return nil }
-        if data.count <= maxBytes { return encode(picture, thumbnail).map { PreparedImage(data: [UInt8](data), thumbnail: [UInt8]($0)) } }
+        if data.count <= maxBytes {
+            let size = size(of: picture, quality)
+            return encode(picture, thumbnail).map {
+                PreparedImage(data: [UInt8](data), thumbnail: [UInt8]($0), width: Int(size.width), height: Int(size.height))
+            }
+        }
     }
     return nil
 }
@@ -36,10 +41,14 @@ private nonisolated func decode(_ file: Data) -> CGImage? {
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
 }
 
+private nonisolated func size(of picture: CGImage, _ quality: Quality) -> CGSize {
+    let scale = min(1, CGFloat(quality.edge) / CGFloat(max(picture.width, picture.height)))
+    return CGSize(width: max(1, (CGFloat(picture.width) * scale).rounded()), height: max(1, (CGFloat(picture.height) * scale).rounded()))
+}
+
 /// Draws the pixels anew, so nothing else of the file is left: no place, time or camera.
 private nonisolated func encode(_ picture: CGImage, _ quality: Quality) -> Data? {
-    let scale = min(1, CGFloat(quality.edge) / CGFloat(max(picture.width, picture.height)))
-    let size = CGSize(width: max(1, (CGFloat(picture.width) * scale).rounded()), height: max(1, (CGFloat(picture.height) * scale).rounded()))
+    let size = size(of: picture, quality)
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     // A JPEG has no transparency, and the agents know nothing of wide colors.

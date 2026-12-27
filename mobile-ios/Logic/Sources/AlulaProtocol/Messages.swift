@@ -84,6 +84,8 @@ public struct QueuedMessage: Equatable, Sendable {
     public var text: String
     public var sent: String?
     public var cut: Int64?
+    /// How many pictures it has.
+    public var images = 0
 }
 
 public enum Decision: String, Sendable {
@@ -417,6 +419,8 @@ public struct Entry: Equatable, Sendable {
     public var ended: Int64?
     /// The conversation can go back to before this question.
     public var canRevert = false
+    /// Those of a question.
+    public var images: [EntryImage] = []
 }
 
 public struct EntryAppend: Equatable, Sendable {

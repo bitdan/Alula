@@ -6,7 +6,7 @@ import AlulaSync
 /// lays out what is on the screen, and while an answer is written only its last part changes.
 struct ChatItem: Identifiable, Sendable {
     enum Content: Sendable {
-        case question(String)
+        case question(Entry)
         case answer(Part, isPlan: Bool)
         case remark(String, isError: Bool)
         case tool(Entry, ToolDetail)
@@ -69,7 +69,7 @@ actor ChatItems {
         var items: [ChatItem] = []
         func add(_ id: String, _ content: ChatItem.Content) { items.append(ChatItem(id: id, content: content)) }
         switch entry.kind {
-        case .user: add(entry.id, .question(entry.text))
+        case .user: add(entry.id, .question(entry))
         case .agent, .plan:
             for part in markdown.update(entry.text) { add("\(entry.id)/\(part.index)", .answer(part, isPlan: entry.kind == .plan)) }
         case .note, .error:

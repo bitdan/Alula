@@ -3,11 +3,13 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.connection.Cancellable
 import io.github.bitdan.alula.connection.Channel
 import io.github.bitdan.alula.connection.ConnectionTools
+import io.github.bitdan.alula.connection.FetchEnd
 import io.github.bitdan.alula.connection.FileMover
 import io.github.bitdan.alula.connection.Link
 import io.github.bitdan.alula.connection.LinkEvents
 import io.github.bitdan.alula.connection.LinkOptions
 import io.github.bitdan.alula.connection.LinkStatus
+import io.github.bitdan.alula.connection.PictureFetcher
 import io.github.bitdan.alula.connection.Reply
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Archive
@@ -18,6 +20,7 @@ import io.github.bitdan.alula.protocol.ComputerMessage
 import io.github.bitdan.alula.protocol.Decision
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.Entry
+import io.github.bitdan.alula.protocol.EntryImage
 import io.github.bitdan.alula.protocol.ErrorCode
 import io.github.bitdan.alula.protocol.FileContent
 import io.github.bitdan.alula.protocol.Folders
@@ -29,6 +32,7 @@ import io.github.bitdan.alula.protocol.Hello
 import io.github.bitdan.alula.protocol.ImageLimits
 import io.github.bitdan.alula.protocol.KnownEntries
 import io.github.bitdan.alula.protocol.ModelOptions
+import io.github.bitdan.alula.protocol.PictureSize
 import io.github.bitdan.alula.protocol.PullDetail
 import io.github.bitdan.alula.protocol.PullReady
 import io.github.bitdan.alula.protocol.PullRequest
@@ -237,6 +241,11 @@ public class Computer(
     private val actions = LinkedHashMap<String, PendingAction>()
     private val saveTimers = LinkedHashMap<String, Cancellable>()
     private val images = ImageStore(store)
+    private val pictures = PictureCache(store)
+    private val pictureFetcher = PictureFetcher(options.computerKey, options.device, tools)
+
+    /** Who waits for a picture that is on its way, by its id and size. */
+    private val pictureWaiters = HashMap<Pair<String, PictureSize>, MutableList<(PictureResult) -> Unit>>()
 
     /** How often the computer had lost the pictures of a message by the time it was sent. */
     private val lostImages = HashMap<String, Int>()
@@ -263,6 +272,7 @@ public class Computer(
         val drafts = store.readJson(DRAFTS)?.let(::decodeDrafts).orEmpty() - NEW_CHAT
         update { it.copy(outbox = outbox, drafts = drafts) }
         images.restore()
+        pictures.restore()
         dropUnusedImages()
         transfers.restore()
     }
@@ -272,6 +282,7 @@ public class Computer(
 
     public fun stop() {
         link.stop()
+        closePictures()
         transfers.stop()
         saveAll()
     }
@@ -280,6 +291,7 @@ public class Computer(
     public fun destroy() {
         isDestroyed = true
         link.stop()
+        closePictures()
         transfers.destroy()
         saveTimers.values.forEach(Cancellable::cancel)
         saveTimers.clear()
@@ -356,6 +368,52 @@ public class Computer(
         }
     }
 
+    // --- Pictures
+
+    /** A picture that [entry] lists. What is on this device needs no connection. [onResult] is called once. */
+    public fun getPicture(key: String, entry: String, image: EntryImage.Here, size: PictureSize, onResult: (PictureResult) -> Unit) {
+        localPicture(image, size)?.let { return onResult(PictureResult.Got(it)) }
+        val address = state.value.address
+        if (!isOnline || address == null) return onResult(PictureResult.Offline)
+        val session = session(key)
+        val gen = view(key).conversation?.gen
+        // Those of another message can be asked for only once the computer has it.
+        if (session == null || gen == null || view(key).state != ViewState.Current) return onResult(PictureResult.Failed)
+        val wanted = image.id to size
+        val waiters = pictureWaiters[wanted]
+        if (waiters != null) return waiters.plusAssign(onResult)
+        pictureWaiters[wanted] = mutableListOf(onResult)
+        pictureFetcher.fetch(address, RemoteOperation.MediaGet(session.id, gen, entry, image.id, size)) { end ->
+            if (end is FetchEnd.Fetched && !isDestroyed) pictures.add(image.id, size, end.data)
+            val result = when (end) {
+                is FetchEnd.Fetched -> PictureResult.Got(end.data)
+                is FetchEnd.Missing -> PictureResult.Missing(end.why)
+                FetchEnd.Refused, FetchEnd.Interrupted -> PictureResult.Failed
+            }
+            pictureWaiters.remove(wanted)?.forEach { it(result) }
+        }
+    }
+
+    /** The whole one will do for a small one. One that was sent from here is here from the start. */
+    private fun localPicture(image: EntryImage.Here, size: PictureSize): ByteArray? {
+        pictures.read(image.id, size)?.let { return it }
+        if (size == PictureSize.Thumb) pictures.read(image.id, PictureSize.Full)?.let { return it }
+        val unsent = state.value.outbox.asSequence().flatMap { it.images }.find { it.picture.id == image.id }
+        return unsent?.let { images.read(it.id) }
+    }
+
+    /** What was sent stays to be looked at, and need not come back from the computer. */
+    private fun keepPictures(sent: List<LocalImage>) = sent.forEach { image ->
+        images.read(image.id)?.let { pictures.add(image.picture.id, PictureSize.Full, it) }
+    }
+
+    private fun closePictures() {
+        pictureFetcher.close()
+        val waiting = pictureWaiters.values.flatten()
+        pictureWaiters.clear()
+        waiting.forEach { it(PictureResult.Offline) }
+    }
+
     // --- Messages
 
     public fun setDraft(key: String, text: String): Unit = changeDraft(key) { it.copy(text = text) }
@@ -374,7 +432,12 @@ public class Computer(
         var isKept = true
         for (one in prepared) {
             if (state.value.drafts[key]?.images.orEmpty().size >= limit) break
-            val image = LocalImage(tools.createId(), one.data.size, Base64.getEncoder().encodeToString(one.thumbnail))
+            val image = LocalImage(
+                tools.createId(),
+                one.data.size,
+                Base64.getEncoder().encodeToString(one.thumbnail),
+                EntryImage.Here(pictureId(one.data), one.width, one.height, one.data.size.toLong()),
+            )
             if (images.add(image.id, one.data)) changeDraft(key) { it.copy(images = it.images + image) } else isKept = false
         }
         // Unlike the text, nobody else remembers these.
@@ -494,7 +557,10 @@ public class Computer(
             perform(null, { chat }) { result, data ->
                 val isMissing = result == ActionResult.Refused(ErrorCode.ImageMissing)
                 if (isMissing && losses < MAX_IMAGE_LOSSES) return@perform startWith(pictures, chat, losses + 1, onResult)
-                if (result == ActionResult.Done && decodeStop(data) == null && pictures.isNotEmpty()) deleteDraft(NEW_CHAT)
+                if (result == ActionResult.Done && decodeStop(data) == null && pictures.isNotEmpty()) {
+                    keepPictures(pictures)
+                    deleteDraft(NEW_CHAT)
+                }
                 started(result, data, onResult)
             }
         }
@@ -931,8 +997,10 @@ public class Computer(
 
     /** The computer's own copy of these messages is there, so they no longer need showing. */
     private fun confirm(ids: Set<String>) {
-        if (state.value.outbox.none { it.id in ids }) return
+        val arrived = state.value.outbox.filter { it.id in ids }
+        if (arrived.isEmpty()) return
         update { state -> state.copy(outbox = state.outbox.filter { it.id !in ids }) }
+        arrived.filter { it.state != SendState.Delivered }.forEach { keepPictures(it.images) }
         saveNow(OUTBOX)
         dropUnusedImages()
     }
@@ -1004,6 +1072,7 @@ public class Computer(
             when (reply) {
                 is Reply.Success -> {
                     changeMessage(message.id) { it.copy(state = SendState.Delivered) }
+                    keepPictures(message.images)
                     dropUnusedImages()
                 }
                 is Reply.Failure -> refused(message.id, reply.error.code)

@@ -35,7 +35,9 @@ public func buildRows(_ entries: [Entry], outgoing: [OutgoingMessage], session: 
         let isLast = index == entries.count - 1
         rows.append(.said(entry, isLive: isWorking && isLast && entry.kind == .agent && entry.took == nil && entry.ended == nil))
     }
-    rows += outgoing.map(Row.outgoing)
+    // For a moment there may be both.
+    let arrived = Set(entries.compactMap(\.sent))
+    rows += outgoing.filter { !arrived.contains($0.id) }.map(Row.outgoing)
     guard let session else { return rows }
     rows += session.cards.map(Row.asked)
     if session.state == .running && session.cards.isEmpty { rows.append(.working(since: session.since)) }

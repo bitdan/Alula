@@ -406,12 +406,14 @@ struct DecodingTests {
         checks["回到列表里了"] = answer("s11", decodeStarted)
         return checks.merging(FinishExamples.answers()) { one, _ in one }.merging(IssueExamples.answers()) { one, _ in one }
             .merging(TransferExamples.answers()) { one, _ in one }
+            .merging(PictureExamples.answers()) { one, _ in one }
     }
 
     @Test func understandsEveryExample() throws {
         let examples = try Examples.messages().filter { $0.from == "computer" }
         let answers = Self.answers()
         let messages = Self.messages.merging(FinishExamples.messages) { one, _ in one }.merging(TransferExamples.messages) { one, _ in one }
+            .merging(PictureExamples.messages) { one, _ in one }
         #expect(
             examples.map(\.name).sorted() == (Array(messages.keys) + Array(answers.keys)).sorted(),
             "Examples without a test, or the other way round"

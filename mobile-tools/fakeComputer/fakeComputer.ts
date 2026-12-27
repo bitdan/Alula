@@ -5,6 +5,7 @@ import { answerFiles, FILING, type FakeFiles } from './files';
 import { finish, FINISHING, FINISHING_ONCE, finishesOf, type FakeTree } from './finishing';
 import { answerIssues, ISSUING, startFrom } from './issues';
 import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
+import { FakePictures, type FakeImage } from './pictures';
 import { CONTENT, FakeTransfers, HAVE, type FileConnection } from './transfers';
 import { answerProgress, describeProgress, describePulls, PROGRESSING, type FakeProgress, type FakePull, type FakeTask } from './progress';
 
@@ -22,6 +23,8 @@ export type FakeEntry = {
   cut?: number;
   /** The conversation can go back to before this question. */
   revert?: boolean;
+  /** Those of a question. */
+  images?: FakeImage[];
   tokens?: { input: number; output: number };
   tool?: { title: string; result: string; state: string; detail: string; format: string; file?: string; cut?: number };
 };
@@ -50,7 +53,7 @@ export type FakeSession = {
   pinned?: boolean;
   unread?: boolean;
   background?: boolean;
-  queue: { text: string; sent?: string }[];
+  queue: { text: string; sent?: string; images?: FakeImage[] }[];
   held: boolean;
   cards: FakeCard[];
   gen: string;
@@ -183,6 +186,7 @@ export class FakeComputer {
   readonly transfers = new FakeTransfers((key, message) => {
     for (const connection of this.connections) if (connection.hasGreeted && connection.device?.key === key && connection.canTransfer) connection.send(message);
   });
+  readonly pictures = new FakePictures();
   readonly connections = new Set<Connection>();
   /** Every state-changing request that was really carried out, for counting. */
   readonly executed: Request[] = [];
@@ -408,12 +412,12 @@ export class FakeComputer {
       connection.send({ t: 'res', id: request.id, ...refuse('not_paired') });
       return connection.close();
     }
-    connection.files ??= this.transfers.connect(
-      device.key,
-      connection.send,
-      (segment) => this.connections.has(connection) && sendBytes(transport.sending.encrypt(segment)),
-      connection.close,
-    );
+    const sendSegment = (segment: Uint8Array) => void (this.connections.has(connection) && sendBytes(transport.sending.encrypt(segment)));
+    // The first request says what this connection is for.
+    connection.files ??=
+      request.op === 'media.get'
+        ? this.pictures.connect(device.key, () => this.sessions, connection.send, sendSegment, connection.close)
+        : this.transfers.connect(device.key, connection.send, sendSegment, connection.close);
     connection.files.request(request.op, request.args ?? {}, (outcome) => connection.send({ t: 'res', id: request.id, ...outcome }));
   }
 
@@ -578,9 +582,9 @@ export class FakeComputer {
       }
       case 'message.send':
       {
-        const text = this.takeMessage(device, args);
-        if (text === undefined) return refuse('image_missing');
-        return this.receiveMessage(session, request.id, text, args.when === 'now');
+        const images = this.takeImages(device, args);
+        if (images === undefined) return refuse('image_missing');
+        return this.receiveMessage(session, request.id, String(args.text), args.when === 'now', images);
       }
       case 'turn.stop':
         if (asksForSetup(session)) {
@@ -594,7 +598,7 @@ export class FakeComputer {
         const [next, ...queue] = session.queue;
         if (!session.held || !next) return refuse('not_possible');
         this.setSession(session, { queue, held: queue.length > 0 });
-        this.startTurn(session, next.text, next.sent);
+        this.startTurn(session, next.text, next.sent, next.images);
         return done();
       }
       case 'card.answer': {
@@ -667,19 +671,19 @@ export class FakeComputer {
     const { title, folder, project, agent } = session;
     const id = this.nextId('s');
     const next = this.addSession({ id, record: `${agent}:${id}`, title: `${title}（分叉）`, folder, project, agent });
-    for (const { kind, text, tool, took, tokens, ended } of session.entries.slice(0, count)) this.addEntry(next, { kind, text, tool, took, tokens, ended });
+    for (const { kind, text, tool, took, tokens, ended, images } of session.entries.slice(0, count)) this.addEntry(next, { kind, text, tool, took, tokens, ended, images });
     return next;
   }
 
-  /** The words as the conversation shows them, or nothing when a picture is not there. */
-  private takeMessage(device: Device, args: Record<string, unknown>): string | undefined {
+  /** The pictures of a message as the conversation lists them, or nothing when one is not there. */
+  private takeImages(device: Device, args: Record<string, unknown>): FakeImage[] | undefined {
     // An older computer does not know the field, and sends the words alone.
     const ids = this.imageLimits && Array.isArray(args.images) ? args.images.map(String) : [];
     const images = ids.flatMap((id) => device.images.get(id) ?? []);
     if (images.length < ids.length || images.some(({ size, data }) => sizeOf(data) < size)) return undefined;
     ids.forEach((id) => device.images.delete(id));
     if (ids.length > 0) this.received.push(images.map(({ data }) => data));
-    return ids.length > 0 ? `${String(args.text)}\n\n↳ ${ids.length} 张图片` : String(args.text);
+    return images.map(({ data }) => this.pictures.take(Uint8Array.from(Buffer.from(data, 'base64'))));
   }
 
   private startSession(device: Device, sent: string, args: Record<string, unknown>): Outcome {
@@ -694,8 +698,9 @@ export class FakeComputer {
     const issue = args.issue !== undefined && this.canFinish ? startFrom(args.issue, this.takeFailure()) : undefined;
     if (issue && 'ok' in issue) return issue;
     if (issue && args.worktree !== true) return refuse('bad_request');
-    const said = this.takeMessage(device, args);
-    if (said === undefined) return refuse('image_missing');
+    const said = String(args.text);
+    const images = this.takeImages(device, args);
+    if (images === undefined) return refuse('image_missing');
     const text = issue ? `${said}\n\n↳ ${issue.title}` : said;
     const effort = EFFORTS.find((candidate) => candidate.id === args.effort)?.name ?? '';
     const id = this.nextId('s');
@@ -718,17 +723,17 @@ export class FakeComputer {
         this.finishWorktree = () => {
           if (session.state !== 'preparing') return;
           this.setSession(session, { record, queue: session.queue.slice(1) });
-          this.startTurn(session, text, sent);
+          this.startTurn(session, text, sent, images);
         };
         setTimeout(this.finishWorktree, 3000);
       };
-      session.queue = [{ text, sent }];
+      session.queue = [{ text, sent, images }];
       if (asks && this.setup) {
         this.preparations.set(session.id, prepare);
         this.setSession(session, { state: 'asking', cards: [this.setupCard(this.setup)] });
       } else prepare();
     } else {
-      this.startTurn(session, text, sent);
+      this.startTurn(session, text, sent, images);
     }
     return done({ session: session.id });
   }
@@ -765,23 +770,23 @@ export class FakeComputer {
     return done({ have });
   }
 
-  receiveMessage(session: FakeSession, sent: string | undefined, text: string, isNow: boolean): Outcome {
+  receiveMessage(session: FakeSession, sent: string | undefined, text: string, isNow: boolean, images: FakeImage[] = []): Outcome {
     const isBusy = ['running', 'asking', 'preparing'].includes(session.state);
     if (isNow && isBusy) {
       if (!session.can.includes('steer')) return refuse('not_possible');
-      this.addEntry(session, { kind: 'user', text, sent });
+      this.addEntry(session, { kind: 'user', text, sent, ...(images.length > 0 && { images }) });
       return done({ as: 'steered' });
     }
     if (isBusy || session.held) {
-      this.setSession(session, { queue: [...session.queue, { text, sent }] });
+      this.setSession(session, { queue: [...session.queue, { text, sent, images }] });
       return done({ as: session.held ? 'held' : 'queued' });
     }
-    this.startTurn(session, text, sent);
+    this.startTurn(session, text, sent, images);
     return done({ as: 'sent' });
   }
 
-  startTurn(session: FakeSession, text: string, sent?: string): void {
-    this.addEntry(session, { kind: 'user', text, sent });
+  startTurn(session: FakeSession, text: string, sent?: string, images: FakeImage[] = []): void {
+    this.addEntry(session, { kind: 'user', text, sent, ...(images.length > 0 && { images }) });
     this.setSession(session, { state: 'running', since: Date.now() });
     this.onMessage(session, text);
   }
@@ -846,7 +851,8 @@ export class FakeComputer {
     const { gen: _gen, rev: _rev, entries: _entries, full: _full, files: _files, progress: _progress, pulls: _pulls, tree: _tree, ...shown } = session;
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
     const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session), ...(this.canFinish ? finishesOf(session) : [])], pinned: session.pinned ?? false, unread: session.unread ?? false };
-    return { modes: MODES, ...shown, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
+    const queue = session.queue.map(({ text, sent, images }) => ({ text, sent, ...(images?.length && { images: images.length }) }));
+    return { modes: MODES, ...shown, queue, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
   }
 
   /** The reason that the next step was told to go wrong for. */

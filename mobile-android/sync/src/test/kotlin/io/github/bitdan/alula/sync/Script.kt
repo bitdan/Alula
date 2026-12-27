@@ -240,7 +240,7 @@ class Script(script: JsonElement) {
             "quote" -> computer.addQuote(session, step["text"].text())
             "remove_quote" -> computer.removeQuote(session, step["index"].count().toInt())
             "add_images" -> {
-                val prepared = step["sizes"].list().map { PreparedImage(imageOf(it.count().toInt()), byteArrayOf(1)) }
+                val prepared = step["sizes"].list().map { PreparedImage(imageOf(it.count().toInt()), byteArrayOf(1), 4, 3) }
                 results[step["result"].text()] = JsonPrimitive(computer.addImages(session, prepared))
                 val kept = computer.state.value.drafts[session]?.images.orEmpty()
                 step["ids"].list().forEachIndexed { index, name -> names[name.text()] = kept[index].id }
@@ -323,7 +323,7 @@ class Script(script: JsonElement) {
             "computers" -> JsonArray(paired.computers.map { JsonPrimitive(it.computer.state.value.name) })
             "addresses" -> namesOf(paired.computers.first { it.id == computerId }.addresses)
             "removed_by" -> JsonPrimitive(paired.removedBy)
-            "files" -> JsonPrimitive(storage.stores[computerId].orEmpty().size)
+            "files" -> JsonPrimitive(storage.stores[computerId].orEmpty().keys.count { !it.startsWith("picture") })
             "attempts" -> JsonPrimitive(world.opened.size)
             "connections" -> JsonPrimitive(world.connections.size)
             "pings" -> JsonArray(pings.toList()).also { pings.clear() }

@@ -28,7 +28,7 @@ struct ItemView: View {
 
     var body: some View {
         switch content {
-        case .question(let text): Bubble(text: text)
+        case .question(let entry): Bubble(text: entry.text, images: entry.images, entry: entry.id)
         case .answer(let part, let isPlan):
             VStack(alignment: .leading, spacing: 4) {
                 if isPlan && part.index == 0 { Text("plan").font(.footnote.weight(.semibold)).foregroundStyle(Color.appMuted) }
@@ -77,15 +77,18 @@ private struct SummaryView: View {
 
 private struct Bubble: View {
     let text: String
+    let images: [EntryImage]
+    let entry: String
+    var previews: [String] = []
 
     var body: some View {
-        Text(text)
-            .lineSpacing(4)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.appBubble, in: .rect(cornerRadius: 16))
-            .padding(.leading, 44)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 0) {
+            if !images.isEmpty { PictureTiles(entry: entry, images: images, previews: previews).padding(3) }
+            if !text.isEmpty || images.isEmpty { Text(text).lineSpacing(4).padding(.horizontal, 14).padding(.vertical, 10) }
+        }
+        .background(Color.appBubble, in: .rect(cornerRadius: 16))
+        .padding(.leading, 44)
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -226,8 +229,9 @@ private struct OutgoingView: View {
     var body: some View {
         let needsUser = message.state == .failed || message.state == .unsure
         VStack(alignment: .trailing, spacing: 4) {
-            if !message.images.isEmpty { ImageStrip(images: message.images).frame(maxWidth: CGFloat(message.images.count) * 80) }
-            Bubble(text: message.text)
+            Bubble(
+                text: message.text, images: message.images.map { .here($0.picture) }, entry: message.id, previews: message.images.map(\.thumbnail)
+            )
             Text(progress.map { text("sending_images", Int($0 * 100)) } ?? describe(message, isOnline: isOnline)).font(.caption).foregroundStyle(needsUser ? Color.appDanger : .appMuted)
             if needsUser {
                 HStack(spacing: 20) {

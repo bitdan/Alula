@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.protocol.Ability
 import io.github.bitdan.alula.protocol.Entry
+import io.github.bitdan.alula.protocol.EntryImage
 import io.github.bitdan.alula.protocol.ForkScope
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
@@ -230,36 +231,59 @@ private fun Items(
             close()
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        SelectionContainer(selection, selectable) {
-            LazyColumn(
-                Modifier.fillMaxSize().onSizeChanged { follow.sizeChanged() },
-                list,
-                PaddingValues(vertical = 12.dp),
-                verticalArrangement = Arrangement.Bottom,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                items(items, ChatItem::key, { it::class }) { item ->
-                    val space = if (item is ChatItem.Answer) 6.dp else 8.dp
-                    Box(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = space)) {
-                        // Whoever may only read can not quote either.
-                        val canFork = canQuote && item is ChatItem.Summary && item.entry.id in forkable
-                        CompositionLocalProvider(LocalRevert provides revert) { ItemView(item, isOnline, actions, if (canFork) fork else ForkState.Hidden) }
+    var viewed by remember { mutableStateOf<Pair<List<ViewedPicture>, Int>?>(null) }
+    val waiting by rememberUpdatedState(items)
+    val source = remember(computer, sessionKey) { PictureSource(logic, computer, sessionKey) }
+    val pictures = remember(source, isOnline, view?.state) {
+        Pictures(source, isOnline && view?.state == ViewState.Current) { entry, index -> viewed = picturesFrom(entries, waiting, entry, index) }
+    }
+    CompositionLocalProvider(LocalPictures provides pictures) {
+        Box(Modifier.fillMaxSize()) {
+            SelectionContainer(selection, selectable) {
+                LazyColumn(
+                    Modifier.fillMaxSize().onSizeChanged { follow.sizeChanged() },
+                    list,
+                    PaddingValues(vertical = 12.dp),
+                    verticalArrangement = Arrangement.Bottom,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    items(items, ChatItem::key, { it::class }) { item ->
+                        val space = if (item is ChatItem.Answer) 6.dp else 8.dp
+                        Box(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = space)) {
+                            // Whoever may only read can not quote either.
+                            val canFork = canQuote && item is ChatItem.Summary && item.entry.id in forkable
+                            CompositionLocalProvider(LocalRevert provides revert) { ItemView(item, isOnline, actions, if (canFork) fork else ForkState.Hidden) }
+                        }
                     }
                 }
             }
-        }
-        if (view?.isLoadingEarlier == true) Pill(Modifier.align(Alignment.TopCenter)) { Text(stringResource(R.string.loading_earlier), color = palette.muted, fontSize = 13.sp) }
-        if (!follow.isFollowing) {
-            val isAsked = items.any { it is ChatItem.Asked }
-            Pill(Modifier.align(Alignment.BottomCenter), isAsked, onClick = { scope.launch { follow.toEnd() } }) {
-                Icon(painterResource(R.drawable.ic_latest), null, Modifier.size(16.dp))
-                Text(stringResource(if (isAsked) R.string.waiting_for_you else R.string.latest), fontSize = 14.sp)
+            if (view?.isLoadingEarlier == true) Pill(Modifier.align(Alignment.TopCenter)) { Text(stringResource(R.string.loading_earlier), color = palette.muted, fontSize = 13.sp) }
+            if (!follow.isFollowing) {
+                val isAsked = items.any { it is ChatItem.Asked }
+                Pill(Modifier.align(Alignment.BottomCenter), isAsked, onClick = { scope.launch { follow.toEnd() } }) {
+                    Icon(painterResource(R.drawable.ic_latest), null, Modifier.size(16.dp))
+                    Text(stringResource(if (isAsked) R.string.waiting_for_you else R.string.latest), fontSize = 14.sp)
+                }
             }
         }
     }
+    viewed?.let { (all, start) -> PictureViewer(pictures, all, start) { viewed = null } }
     whole?.let { WholeText(it) { whole = null } }
     reverting?.let { entry -> RevertDialog(computer, sessionKey, entry, questionsFrom(entries, entry.id), revert == ForkState.Enabled) { reverting = null } }
+}
+
+/** All pictures of the conversation that can be looked at, and where the one at [index] of [entry] is. */
+private fun picturesFrom(entries: List<Entry>, items: List<ChatItem>, entry: String, index: Int): Pair<List<ViewedPicture>, Int>? {
+    val unsent = items.filterIsInstance<ChatItem.Outgoing>().map { item -> item.message.id to item.message.images.map { it.picture } }
+    val all = ArrayList<ViewedPicture>()
+    var start: Int? = null
+    for ((id, images) in entries.map { it.id to it.images } + unsent) {
+        images.forEachIndexed { at, image ->
+            if (id == entry && at == index) start = all.size
+            if (image is EntryImage.Here) all += ViewedPicture(id, image)
+        }
+    }
+    return start?.takeIf { it < all.size }?.let { all to it }
 }
 
 /**
