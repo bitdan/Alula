@@ -38,6 +38,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.protocol.Delivery
+import io.github.bitdan.alula.protocol.QueuedMessage
 import io.github.bitdan.alula.protocol.Session
 import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.sync.ActionResult
@@ -161,6 +163,12 @@ fun Composer(computer: Computer, sessionKey: String, session: Session, isOnline:
     }
 }
 
+@Composable
+private fun describeQueued(message: QueuedMessage): String {
+    val images = if (message.images > 0) pluralStringResource(R.plurals.pictures, message.images, message.images) else ""
+    return listOf(message.text, images).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
 /** What waits on the computer for the end of this turn. */
 @Composable
 private fun Queue(session: Session, isOnline: Boolean, onSendNext: () -> Unit) {
@@ -168,7 +176,7 @@ private fun Queue(session: Session, isOnline: Boolean, onSendNext: () -> Unit) {
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             val title = if (session.held) R.string.held else R.string.queued
             Text(stringResource(title, session.queue.size), color = if (session.held) palette.danger else palette.muted, fontSize = 12.sp, lineHeight = 17.sp)
-            Text(session.queue.first().text, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(describeQueued(session.queue.first()), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (session.held) SideButton(stringResource(R.string.send_next), enabled = isOnline, onClick = onSendNext)
     }

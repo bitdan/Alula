@@ -15,6 +15,7 @@ import io.github.bitdan.alula.platform.SystemNotices
 import io.github.bitdan.alula.platform.SystemUpdateTools
 import io.github.bitdan.alula.platform.Timers
 import io.github.bitdan.alula.platform.TransferFiles
+import io.github.bitdan.alula.platform.deleteShared
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.sync.PairedComputers
 import io.github.bitdan.alula.update.Updater
@@ -78,6 +79,7 @@ class AlulaApp : Application() {
         load()
         logic.post { updater?.start() }
         registerActivityLifecycleCallbacks(windows)
+        copying.execute { deleteShared(this) }
         val connectivity = getSystemService(ConnectivityManager::class.java)
         val hasNetwork = connectivity.activeNetwork != null
         logic.post { paired.setNetwork(hasNetwork) }

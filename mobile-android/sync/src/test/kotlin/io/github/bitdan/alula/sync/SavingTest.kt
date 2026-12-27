@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.sync
 
+import io.github.bitdan.alula.protocol.EntryImage
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Delivery
 import io.github.bitdan.alula.protocol.ErrorCode
@@ -19,12 +20,13 @@ class SavingTest {
             """{"id": "s7", "record": "claude:3f0c", "title": "修登录", "agent": "claude", "folder": "Winc", "project": {"path": "F:\\Winc", "name": "Winc"},
             "branch": "fix", "state": "running", "since": 5, "touched": 6, "mode": "default", "full_auto": true,
             "modes": [{"id": "default", "name": "默认", "full_auto": true}], "model": "Opus", "effort": "高", "carry": ["codex"], "can": ["steer", "fork_last", "fork_all", "delete"],
-            "queue": [{"text": "跑一下", "sent": "x", "cut": 9}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true, "pinned": true, "unread": true, "background": true, "pulls": {"count": 2, "state": "open"}}""",
+            "queue": [{"text": "跑一下", "sent": "x", "cut": 9, "images": 2}], "held": true, "cards": [{"id": "c1", "kind": "plan"}], "muted": true, "pinned": true, "unread": true, "background": true, "pulls": {"count": 2, "state": "open"}}""",
         ),
     )
     private val entry = decodeEntry(
         Json.parseToJsonElement(
             """{"id": "e1", "at": 1, "rev": 2, "kind": "tool", "text": "", "cut": 3, "sent": "y", "took": 4, "tokens": {"input": 5, "output": 6}, "ended": 8, "revert": true,
+            "images": [{"image": "ab", "width": 4, "height": 3, "bytes": 9}, {"width": 1, "height": 2}, {}, {"why": "gone"}],
             "tool": {"title": "t", "result": "r", "state": "failed", "detail": "d", "format": "diff", "cut": 7, "file": "src/a.rs"}}""",
         ),
     )
@@ -43,7 +45,7 @@ class SavingTest {
         val failures = listOf(null, SendFailure.SessionGone, SendFailure.TooLong, SendFailure.Refused(ErrorCode.Forbidden))
         val messages = failures.map { OutgoingMessage("id", "k", "文字", Delivery.Now, 1, SendState.Failed, "one", it) }
         assertEquals(messages, decodeOutbox(encodeOutbox(messages)))
-        val drafts = mapOf("k" to Draft("草稿", listOf("引用"), listOf(LocalImage("i", 3, "AQ=="))))
+        val drafts = mapOf("k" to Draft("草稿", listOf("引用"), listOf(LocalImage("i", 3, "AQ==", EntryImage.Here("ab", 4, 3, 3)))))
         assertEquals(drafts, decodeDrafts(encodeDrafts(drafts)))
     }
 

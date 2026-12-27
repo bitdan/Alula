@@ -99,6 +99,13 @@
       "rows": ["a", "b live", "outgoing/m", "working"]
     },
     {
+      "name": "条目里已经有的消息，发送中的那份不再显示",
+      "session": {"state": "idle"},
+      "entries": [{"id": "a", "kind": "user", "text": "一", "sent": "m"}],
+      "outgoing": ["m", "n"],
+      "rows": ["a", "outgoing/n"]
+    },
+    {
       "name": "等你处理时，卡片在最后",
       "session": {"state": "asking", "cards": [{"id": "c", "kind": "new"}]},
       "entries": [{"id": "a", "kind": "agent", "text": "一"}],

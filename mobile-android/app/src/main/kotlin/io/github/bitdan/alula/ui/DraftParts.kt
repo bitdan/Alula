@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,15 +119,18 @@ fun AddImages(limits: ImageLimits, room: Int, isAdding: Boolean, onAdding: (Bool
     }
 }
 
+/** Made on this device, and small enough to be decoded while drawing. */
+fun decodePreview(base64: String): ImageBitmap? {
+    val data = Base64.decode(base64, Base64.DEFAULT)
+    return BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
+}
+
 /** With [onRemove], each can be taken out again. */
 @Composable
 fun ImageStrip(images: List<LocalImage>, modifier: Modifier = Modifier, onRemove: ((LocalImage) -> Unit)? = null) {
     Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         images.forEachIndexed { index, image ->
-            val picture = remember(image.id) {
-                val data = Base64.decode(image.thumbnail, Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
-            }
+            val picture = remember(image.id) { decodePreview(image.thumbnail) }
             Box(Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(palette.border)) {
                 if (picture != null) Image(picture, stringResource(R.string.image, index + 1), Modifier.size(72.dp), contentScale = ContentScale.Crop)
                 if (onRemove != null) {

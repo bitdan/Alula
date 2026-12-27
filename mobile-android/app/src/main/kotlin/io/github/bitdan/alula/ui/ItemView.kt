@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.protocol.Entry
+import io.github.bitdan.alula.protocol.EntryImage
 import io.github.bitdan.alula.protocol.ToolDetail
 import io.github.bitdan.alula.protocol.ToolFormat
 import io.github.bitdan.alula.protocol.ToolState
@@ -168,7 +170,7 @@ private fun SummaryView(entry: Entry, actions: ItemActions, fork: ForkState) {
 @Composable
 private fun QuestionView(entry: Entry, actions: ItemActions) {
     val revert = LocalRevert.current
-    if (!entry.canRevert || revert == ForkState.Hidden) return Bubble(entry.text)
+    if (!entry.canRevert || revert == ForkState.Hidden) return Bubble(entry.text, entry.images, entry.id)
     var isOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val copy = rememberCopy()
@@ -178,7 +180,7 @@ private fun QuestionView(entry: Entry, actions: ItemActions) {
         isOpen = true
     }
     DisableSelection {
-        Bubble(entry.text, Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.question_menu), onLongClick = open, onClick = {})) {
+        Bubble(entry.text, entry.images, entry.id, Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.question_menu), onLongClick = open, onClick = {}), open) {
             DropdownMenu(isOpen, { isOpen = false }, containerColor = palette.surface) {
                 val close = { isOpen = false }
                 MenuItem(R.string.copy, onClose = close) { copy(entry.text) }
@@ -191,14 +193,23 @@ private fun QuestionView(entry: Entry, actions: ItemActions) {
 }
 
 @Composable
-private fun Bubble(text: String, modifier: Modifier = Modifier, menu: @Composable () -> Unit = {}) {
+private fun Bubble(
+    text: String,
+    images: List<EntryImage>,
+    entry: String,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    previews: List<String> = emptyList(),
+    menu: @Composable () -> Unit = {},
+) {
     BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
         menu()
-        Text(
-            text,
-            Modifier.widthIn(max = maxWidth * 0.88f).clip(RoundedCornerShape(16.dp)).then(modifier).background(palette.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-            style = MessageStyle,
-        )
+        val most = maxWidth * 0.88f
+        val shape = RoundedCornerShape(16.dp)
+        Column(Modifier.widthIn(max = most).clip(shape).then(modifier).background(palette.bubble, shape)) {
+            if (images.isNotEmpty()) DisableSelection { Box(Modifier.padding(3.dp)) { PictureTiles(entry, images, most - 6.dp, onLongClick, previews) } }
+            if (text.isNotEmpty() || images.isEmpty()) Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MessageStyle)
+        }
     }
 }
 
@@ -304,8 +315,7 @@ private fun OutgoingView(message: OutgoingMessage, isOnline: Boolean, actions: I
     val progress by actions.computer.state.watch(message.id) { state -> state.upload?.takeIf { it.message == message.id }?.progress }
     val sent = progress
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.End) {
-        if (message.images.isNotEmpty()) ImageStrip(message.images)
-        Bubble(message.text)
+        Bubble(message.text, message.images.map { it.picture }, message.id, previews = message.images.map { it.thumbnail })
         Text(
             if (sent == null) describe(message, isOnline) else stringResource(R.string.sending_images, (sent * 100).toInt()),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },

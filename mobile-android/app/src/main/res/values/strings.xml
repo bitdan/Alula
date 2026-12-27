@@ -569,4 +569,21 @@
     <string name="transfer_mismatch">Failed: what arrived doesn’t match the original. Send it again.</string>
     <string name="transfer_other">Failed. Send it again.</string>
     <string name="transfer_unknown">Update the app to see this</string>
+    <string name="picture">Image</string>
+    <string name="picture_gone">This image was cleaned up</string>
+    <string name="picture_broken">This image cannot be shown</string>
+    <string name="picture_offline">Offline, and this image is not on the phone</string>
+    <string name="picture_failed">Could not be loaded. Tap to try again</string>
+    <string name="picture_only_small">Only the preview is on the phone</string>
+    <string name="picture_retry">Try again</string>
+    <string name="picture_place">%1$d of %2$d</string>
+    <string name="picture_save">Save to album</string>
+    <string name="picture_saved">Saved to the album</string>
+    <string name="picture_not_saved">Could not be saved</string>
+    <string name="picture_share">Share</string>
+    <string name="picture_not_shared">Could not be shared</string>
+    <plurals name="pictures">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
 </resources>

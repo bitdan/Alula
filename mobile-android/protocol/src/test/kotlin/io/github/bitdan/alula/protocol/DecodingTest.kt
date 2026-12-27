@@ -217,7 +217,7 @@ class DecodingTest {
         "后台任务已经结束" to failed("req-task-stop", ErrorCode.AlreadyHandled),
         "有后台任务在跑" to
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, queue = emptyList(), background = true)), emptyList()),
-    ) + FinishExamples.messages + TransferExamples.messages
+    ) + FinishExamples.messages + TransferExamples.messages + PictureExamples.messages
 
     /** Answers with content, which only the one who asked can read. */
     private val answers: Map<String, Answer<*>> = mapOf(
@@ -358,7 +358,7 @@ class DecodingTest {
             ::decodePulls,
         ),
         "回到列表里了" to Answer("s11", ::decodeStarted),
-    ) + FinishExamples.answers + IssueExamples.answers + TransferExamples.answers
+    ) + FinishExamples.answers + IssueExamples.answers + TransferExamples.answers + PictureExamples.answers
 
     @Test
     fun understandsEveryExample() {
