@@ -1,42 +1,96 @@
 {
   "groups": [
     {
-      "name": "等你处理的单独在前面，别的按最近用过的排",
+      "name": "项目按最近用过的排，里面的会话也是，等你处理的不单独拿出来",
       "sessions": [
-        {"id": "old", "touched": 1}, {"id": "new", "touched": 9, "state": "failed"}, {"id": "runs", "touched": 5, "state": "running"},
-        {"id": "asks", "touched": 0, "state": "asking"}, {"id": "card", "touched": 7, "cards": [{"id": "c", "kind": "plan"}]}
+        {"id": "old", "touched": 1}, {"id": "new", "touched": 9, "state": "failed"}, {"id": "asks", "touched": 5, "state": "asking"},
+        {"id": "other", "touched": 7, "folder": "site"}
       ],
-      "waiting": ["card", "asks"],
       "pinned": [],
-      "projects": [["", ["new", "runs", "old"]]]
+      "projects": [
+        {"name": "", "sessions": ["new", "asks", "old"], "asking": 1, "top": "asks", "at": 9},
+        {"name": "site", "sessions": ["other"], "asking": 0, "top": "other", "at": 7}
+      ]
     },
     {
-      "name": "同名的不同项目分开，旧电脑没说项目的按文件夹",
+      "name": "正在回答的按这一轮开始的时候排，不会每来一点回答就换位置",
+      "sessions": [
+        {"id": "runs", "since": 3, "touched": 9, "state": "running"}, {"id": "idle", "touched": 5, "folder": "site"},
+        {"id": "unknown", "touched": 4, "state": "running", "folder": "docs"}
+      ],
+      "pinned": [],
+      "projects": [
+        {"name": "site", "sessions": ["idle"], "asking": 0, "top": "idle", "at": 5},
+        {"name": "docs", "sessions": ["unknown"], "asking": 0, "top": "unknown", "at": 4},
+        {"name": "", "sessions": ["runs"], "asking": 0, "top": "runs", "at": 3}
+      ]
+    },
+    {
+      "name": "一行说最要紧的一段：等你、出错、准备、正在回答、没看过的，再是最近的",
+      "sessions": [
+        {"id": "a1", "touched": 9, "folder": "a"}, {"id": "a2", "touched": 1, "folder": "a", "unread": true},
+        {"id": "b1", "touched": 8, "folder": "b", "state": "done"}, {"id": "b2", "touched": 1, "since": 1, "folder": "b", "state": "running"},
+        {"id": "c1", "touched": 7, "folder": "c", "state": "preparing"}, {"id": "c2", "touched": 1, "folder": "c", "state": "failed"},
+        {"id": "d1", "touched": 6, "folder": "d", "state": "failed"}, {"id": "d2", "touched": 1, "folder": "d", "cards": [{"id": "c", "kind": "plan"}]}
+      ],
+      "pinned": [],
+      "projects": [
+        {"name": "a", "sessions": ["a1", "a2"], "asking": 0, "top": "a2", "at": 9},
+        {"name": "b", "sessions": ["b1", "b2"], "asking": 0, "top": "b2", "at": 8},
+        {"name": "c", "sessions": ["c1", "c2"], "asking": 0, "top": "c2", "at": 7},
+        {"name": "d", "sessions": ["d1", "d2"], "asking": 1, "top": "d2", "at": 6}
+      ]
+    },
+    {
+      "name": "同名的不同项目分开，没说项目的按文件夹",
       "sessions": [
         {"id": "root", "touched": 1, "folder": "Winc", "project": {"path": "F:\\Winc", "name": "Winc"}},
         {"id": "other", "touched": 5, "folder": "Winc", "project": {"path": "D:\\Winc", "name": "Winc"}},
         {"id": "inside", "touched": 9, "folder": "crates", "project": {"path": "F:\\Winc", "name": "Winc"}},
         {"id": "older", "touched": 0, "folder": "site"}
       ],
-      "waiting": [],
       "pinned": [],
-      "projects": [["Winc", ["inside", "root"]], ["Winc", ["other"]], ["site", ["older"]]]
+      "projects": [
+        {"name": "Winc", "sessions": ["inside", "root"], "asking": 0, "top": "inside", "at": 9},
+        {"name": "Winc", "sessions": ["other"], "asking": 0, "top": "other", "at": 5},
+        {"name": "site", "sessions": ["older"], "asking": 0, "top": "older", "at": 0}
+      ]
     },
     {
-      "name": "收藏的单列，等你处理时排到最前，每段只出现一次",
+      "name": "收藏的单列，每段只出现一次，不再算进项目",
       "sessions": [
-        {"id": "a", "touched": 1, "folder": "Winc", "pinned": true}, {"id": "b", "touched": 5, "folder": "site", "pinned": true},
-        {"id": "c", "touched": 9, "folder": "site", "pinned": true, "state": "asking"}, {"id": "d", "touched": 2, "folder": "Winc"}
+        {"id": "a", "touched": 1, "folder": "Winc", "pinned": true}, {"id": "b", "touched": 5, "folder": "site", "pinned": true, "state": "asking"},
+        {"id": "d", "touched": 2, "folder": "Winc"}
       ],
-      "waiting": ["c"],
       "pinned": ["b", "a"],
-      "projects": [["Winc", ["d"]]]
+      "projects": [{"name": "Winc", "sessions": ["d"], "asking": 0, "top": "d", "at": 2}]
     }
   ],
-  "active": [
-    [{"state": "idle"}, false],
-    [{"state": "idle", "unread": true}, true],
-    [{"state": "done"}, true]
+  "overview": [
+    {
+      "name": "等你处理、正在进行、刚做完，都是最近的在前，空闲的不列",
+      "sessions": [
+        {"id": "idle", "touched": 99}, {"id": "asks", "touched": 1, "state": "asking"}, {"id": "card", "touched": 7, "state": "running", "cards": [{"id": "c", "kind": "plan"}]},
+        {"id": "runs", "since": 4, "touched": 5, "state": "running"}, {"id": "makes", "touched": 6, "state": "preparing"},
+        {"id": "done", "touched": 3, "state": "done"}, {"id": "failed", "touched": 8, "state": "failed"}, {"id": "unread", "touched": 2, "unread": true}
+      ],
+      "waiting": ["card", "asks"],
+      "running": ["makes", "runs"],
+      "finished": ["failed", "done", "unread"]
+    },
+    {"name": "没有事的时候都是空的", "sessions": [{"id": "idle"}], "waiting": [], "running": [], "finished": []}
+  ],
+  "briefs": [
+    [{"state": "asking", "brief": {"text": "npm install"}}, {"asking": "npm install"}],
+    [{"state": "asking"}, "state"],
+    [{"state": "running", "brief": {"text": "推送分支", "step": 4, "steps": 5}}, {"step": 4, "steps": 5, "text": "推送分支"}],
+    [{"state": "running"}, "state"],
+    [{"state": "running", "brief": {"text": "第几步没说清楚", "step": 4}}, "state"],
+    [{"state": "preparing"}, "state"],
+    [{"state": "done", "brief": {"text": "四份已改好"}}, {"said": "四份已改好"}],
+    [{"state": "failed", "brief": {"text": "网络断了"}}, {"said": "网络断了"}],
+    [{"state": "idle", "brief": {"text": ""}}, "state"],
+    [{"state": "idle"}, "state"]
   ],
   "menus": [
     {

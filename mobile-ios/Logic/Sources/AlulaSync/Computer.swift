@@ -211,6 +211,7 @@ public final class Computer {
         ) { [weak link] operation, onReply in
             if let link { link.request(operation, onReply: onReply) } else { onReply(.lost) }
         }
+        transfers.onChange = { [weak self] in self?.onChange() }
         state.name = name
         link.listen(self)
         show()
@@ -379,6 +380,15 @@ public final class Computer {
             pictureWaiters.removeValue(forKey: wanted)?.forEach { $0(result) }
         }
     }
+
+    /// A picture that is on this device already, or nil.
+    public func keptPicture(_ picture: Picture, _ size: PictureSize) -> [UInt8]? { localPicture(picture, size) }
+
+    /// How many bytes the pictures take that are kept here.
+    public var pictureBytes: Int { pictures.used }
+
+    /// Shown again, they are fetched again.
+    public func clearPictures() { pictures.clear() }
 
     /// The whole one will do for a small one. One that was sent from here is here from the start.
     private func localPicture(_ picture: Picture, _ size: PictureSize) -> [UInt8]? {
@@ -826,6 +836,11 @@ public final class Computer {
 
     public func getStartOptions(onResult: @escaping @LogicActor (Answer<StartOptions>) -> Void) {
         ask(.startOptions, onResult, decodeStartOptions)
+    }
+
+    /// What is left of each account on the computer.
+    public func getQuotas(onResult: @escaping @LogicActor (Answer<[Quota]>) -> Void) {
+        ask(.quotaGet, onResult, decodeQuotas)
     }
 
     /// Without a path, the top: the home folder and the drives.

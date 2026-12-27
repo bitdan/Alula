@@ -25,11 +25,18 @@ struct Pictures {
     let sessionKey: String
     /// The computer can be asked right now.
     let canLoad: Bool
+    /// It is asked without a tap.
+    let isAutomatic: Bool
     let open: @MainActor (_ entry: String, _ index: Int) -> Void
 
     /// A message that has not arrived yet stands for its entry.
     func get(_ entry: String, _ picture: Picture, _ size: PictureSize) async -> PictureResult {
         await queue.ask { [computer, sessionKey] in computer.getPicture(sessionKey, entry: entry, picture, size, onResult: $0) }
+    }
+
+    /// Only from this device.
+    func kept(_ picture: Picture, _ size: PictureSize) async -> [UInt8]? {
+        await queue.ask { [computer] in $0(computer.keptPicture(picture, size)) }
     }
 }
 
@@ -37,10 +44,20 @@ private struct PicturesKey: EnvironmentKey {
     static let defaultValue: Pictures? = nil
 }
 
+private struct LoadsPicturesKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
     var pictures: Pictures? {
         get { self[PicturesKey.self] }
         set { self[PicturesKey.self] = newValue }
+    }
+
+    /// Whether the pictures of conversations come by themselves now, by the settings and the network.
+    var loadsPictures: Bool {
+        get { self[LoadsPicturesKey.self] }
+        set { self[LoadsPicturesKey.self] = newValue }
     }
 }
 
@@ -53,6 +70,9 @@ struct NoPicture: Equatable {
         self.reason = reason
         self.canRetry = canRetry
     }
+
+    /// Not asked for yet.
+    static let waits = NoPicture(reason: "picture_tap", canRetry: true)
 
     init(_ why: PictureLoss) {
         self.init(reason: why == .gone ? "picture_gone" : "picture_broken", canRetry: false)
@@ -105,6 +125,7 @@ private struct PictureTile: View {
     private struct Load: Equatable {
         let picture: Picture?
         let canLoad: Bool
+        let isAutomatic: Bool
         let attempt: Int
     }
 
@@ -127,7 +148,7 @@ private struct PictureTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(text("image", index + 1))
         .accessibilityValue(trouble.map { text($0.reason) } ?? "")
-        .task(id: Load(picture: picture, canLoad: pictures?.canLoad == true, attempt: attempt)) { await load() }
+        .task(id: Load(picture: picture, canLoad: pictures?.canLoad == true, isAutomatic: pictures?.isAutomatic == true, attempt: attempt)) { await load() }
     }
 
     @ViewBuilder private var content: some View {
@@ -153,7 +174,12 @@ private struct PictureTile: View {
     private func load() async {
         guard let pictures, let picture else { return }
         if let known = thumbInMemory(picture.id) { return shown = known }
-        let result = await pictures.get(entry, picture, .thumb)
+        // Not over a network that costs something, unless the user asks for it.
+        let isWanted = pictures.isAutomatic || attempt > 0
+        let kept = await isWanted ? nil : pictures.kept(picture, .thumb)
+        if Task.isCancelled { return }
+        if !isWanted && kept == nil { return missing = .waits }
+        let result = if let kept { PictureResult.got(kept) } else { await pictures.get(entry, picture, .thumb) }
         if Task.isCancelled { return }
         if case .got(let data) = result {
             guard let decoded = await PictureDecoder.shared.decode(data, edge: thumbEdge) else { return missing = NoPicture(.broken) }

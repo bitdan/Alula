@@ -66,7 +66,7 @@ fun NotificationSettings(paired: PairedComputers, settings: PairedSettings) {
     AskToNotify(settings) { limits = readBackgroundLimits(context) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Group(stringResource(R.string.notifications)) {
+        Group {
             SwitchRow(stringResource(R.string.stays_connected), isOn = settings.staysConnected) { isOn ->
                 logic.post { paired.changeSettings { it.copy(staysConnected = isOn) } }
             }
@@ -75,14 +75,18 @@ fun NotificationSettings(paired: PairedComputers, settings: PairedSettings) {
                 SwitchRow(stringResource(R.string.notifies_done), isOn = settings.notifiesDone) { isOn ->
                     logic.post { paired.changeSettings { it.copy(notifiesDone = isOn) } }
                 }
+                GroupLine()
+                SwitchRow(stringResource(R.string.notifies_received), isOn = settings.notifiesReceived) { isOn ->
+                    logic.post { paired.changeSettings { it.copy(notifiesReceived = isOn) } }
+                }
             }
         }
         if (settings.staysConnected) {
             Hint(stringResource(R.string.stays_connected_hint))
             if (!limits.canNotify) {
                 Hint(stringResource(R.string.notifications_blocked))
-                SideButton(stringResource(R.string.open_notification_settings)) { openNotificationSettings(context) }
             }
+            SideButton(stringResource(R.string.open_notification_settings)) { openNotificationSettings(context) }
             if (limits.isLimited) {
                 Hint(stringResource(R.string.background_limited))
                 SideButton(stringResource(R.string.allow_background)) { askForBackground(context) }

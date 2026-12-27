@@ -1,6 +1,7 @@
 import AlulaConnection
 import AlulaNotify
 import AlulaProtocol
+import AlulaSync
 import UserNotifications
 
 private let maxLength = 400
@@ -34,6 +35,21 @@ final class SystemNotices: NoticeSink {
         }
     }
 
+    func show(_ notice: ReceivedNotice) {
+        then {
+            guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true else { return }
+            try? await UNUserNotificationCenter.current().add(request(for: notice))
+        }
+    }
+
+    func withdrawReceived(_ computer: String) {
+        then {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: [computer])
+            center.removeDeliveredNotifications(withIdentifiers: [computer])
+        }
+    }
+
     private func then(_ step: @escaping @LogicActor () async -> Void) {
         last = Task { @LogicActor [last] in
             await last?.value
@@ -53,6 +69,20 @@ private func request(for notice: SessionNotice) -> UNNotificationRequest {
     content.threadIdentifier = notice.place.computer
     content.userInfo = ["computer": notice.place.computer, "session": notice.place.session]
     return UNNotificationRequest(identifier: identifier(of: notice.place), content: content, trigger: nil)
+}
+
+private func request(for notice: ReceivedNotice) -> UNNotificationRequest {
+    let content = UNMutableNotificationContent()
+    content.title = text("notice_received", notice.name, notice.count)
+    content.body = switch notice.latest {
+    case .text(let words): String(words.prefix(maxLength))
+    case .file(let name, _, _): safeFileName(name)
+    case .unknown: ""
+    }
+    content.sound = .default
+    content.threadIdentifier = notice.computer
+    content.userInfo = ["computer": notice.computer]
+    return UNNotificationRequest(identifier: notice.computer, content: content, trigger: nil)
 }
 
 private func identifier(of place: SessionPlace) -> String {
@@ -82,11 +112,17 @@ private func detail(of card: CardContent) -> String {
     }
 }
 
+/// Where a notification leads: to a session, or to the chat with the computer.
+struct NoticePlace: Sendable {
+    let computer: String
+    let session: String?
+}
+
 /// Hears from the system when a notification is tapped, or comes while the app is open.
 final class NoticeDelegate: NSObject, UNUserNotificationCenterDelegate {
-    private let onOpen: @Sendable (SessionPlace) -> Void
+    private let onOpen: @Sendable (NoticePlace) -> Void
 
-    init(onOpen: @escaping @Sendable (SessionPlace) -> Void) {
+    init(onOpen: @escaping @Sendable (NoticePlace) -> Void) {
         self.onOpen = onOpen
     }
 
@@ -104,8 +140,8 @@ final class NoticeDelegate: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let info = response.notification.request.content.userInfo
-        if let computer = info["computer"] as? String, let session = info["session"] as? String {
-            onOpen(SessionPlace(computer: computer, session: session))
+        if let computer = info["computer"] as? String {
+            onOpen(NoticePlace(computer: computer, session: info["session"] as? String))
         }
         completionHandler()
     }

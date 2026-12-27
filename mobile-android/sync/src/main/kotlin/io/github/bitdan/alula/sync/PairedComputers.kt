@@ -11,6 +11,7 @@ import io.github.bitdan.alula.connection.probe
 import io.github.bitdan.alula.protocol.KeyPair
 import io.github.bitdan.alula.protocol.PairingLink
 import io.github.bitdan.alula.protocol.Platform
+import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.fields
 import io.github.bitdan.alula.protocol.fromBase64Url
 import io.github.bitdan.alula.protocol.list
@@ -35,7 +36,20 @@ public data class PairedSettings(
     val staysConnected: Boolean = true,
     /** Notify when an agent is done as well, not only when it needs the user or failed. */
     val notifiesDone: Boolean = true,
+    /** Notify when a file or text from a computer has arrived. */
+    val notifiesReceived: Boolean = true,
+    val colors: ColorChoice = ColorChoice.System,
+    val textSize: TextSize = TextSize.Usual,
+    val pictures: PictureLoading = PictureLoading.Always,
 )
+
+/** [id] is how it is saved. */
+public enum class ColorChoice(public val id: String) { System("system"), Light("light"), Dark("dark") }
+
+public enum class TextSize(public val id: String) { Usual("usual"), Large("large"), Largest("largest") }
+
+/** When the pictures of a conversation come by themselves. Otherwise one tap gets each. */
+public enum class PictureLoading(public val id: String) { Always("always"), Wifi("wifi"), Never("never") }
 
 public data class PairedState(
     val isReady: Boolean = false,
@@ -47,7 +61,11 @@ public data class PairedState(
     val removedBy: String? = null,
     /** The user came for the selected session, from a notification. True until it is in front of them. */
     val isOpening: Boolean = false,
+    /** While [isOpening]: it was about something from the computer itself, not about a session. */
+    val opensComputer: Boolean = false,
     val settings: PairedSettings = PairedSettings(),
+    /** When the latest thing came from each computer that the user has seen, in Unix milliseconds. */
+    val seenReceived: Map<String, Long> = emptyMap(),
 ) {
     val selected: PairedComputer? get() = computers.find { it.id == selectedId } ?: computers.firstOrNull()
 }
@@ -91,6 +109,7 @@ public class PairedComputers(
             create(loaded, computer["id"].text(), computer["name"].text(), decodeKnownAddresses(computer["addresses"]))
         }
         computers.forEach { it.computer.restore() }
+        val seen = saved["seen_received"].fields()
         update {
             it.copy(
                 isReady = true,
@@ -98,6 +117,7 @@ public class PairedComputers(
                 selectedId = saved["selected"].textOrNull(),
                 lastSessions = saved["last_sessions"].fields().mapValues { (_, key) -> key.text() },
                 settings = decodeSettings(saved["settings"].fields()),
+                seenReceived = computers.associate { it.id to (seen[it.id]?.count() ?: latestReceived(it)) },
             )
         }
         computers.forEach { it.computer.start() }
@@ -129,7 +149,7 @@ public class PairedComputers(
         val paired = state.value.computers.find { it.id == id } ?: return
         update { state ->
             val computers = state.computers - paired
-            state.copy(computers = computers, lastSessions = state.lastSessions - id, selectedId = computers.firstOrNull()?.id)
+            state.copy(computers = computers, lastSessions = state.lastSessions - id, seenReceived = state.seenReceived - id, selectedId = computers.firstOrNull()?.id)
         }
         paired.computer.destroy()
         watcher?.removed(id)
@@ -147,14 +167,29 @@ public class PairedComputers(
         save()
     }
 
-    /** From a notification. The session may be gone by now; its computer is shown all the same. */
-    public fun openSession(id: String, sessionKey: String) {
-        if (state.value.computers.none { it.id == id }) return
-        update { it.copy(selectedId = id, lastSessions = it.lastSessions + (id to sessionKey), isOpening = true) }
+    /** The user has the chat with the computer in front of them. */
+    public fun markReceivedSeen(id: String) {
+        val latest = latestReceived(state.value.computers.find { it.id == id } ?: return)
+        if (latest <= (state.value.seenReceived[id] ?: 0)) return
+        update { it.copy(seenReceived = it.seenReceived + (id to latest)) }
         save()
     }
 
-    public fun sessionOpened(): Unit = update { it.copy(isOpening = false) }
+    /** From a notification. The session may be gone by now; its computer is shown all the same. */
+    public fun openSession(id: String, sessionKey: String) {
+        if (state.value.computers.none { it.id == id }) return
+        update { it.copy(selectedId = id, lastSessions = it.lastSessions + (id to sessionKey), isOpening = true, opensComputer = false) }
+        save()
+    }
+
+    /** From a notification about something the computer sent. */
+    public fun openComputer(id: String) {
+        if (state.value.computers.none { it.id == id }) return
+        update { it.copy(selectedId = id, isOpening = true, opensComputer = true) }
+        save()
+    }
+
+    public fun sessionOpened(): Unit = update { it.copy(isOpening = false, opensComputer = false) }
 
     public fun changeSettings(change: (PairedSettings) -> PairedSettings) {
         update { it.copy(settings = change(it.settings)) }
@@ -216,6 +251,8 @@ public class PairedComputers(
         save()
     }
 
+    private fun latestReceived(paired: PairedComputer): Long = paired.computer.transfers.state.value.received.maxOfOrNull { it.item.at } ?: 0
+
     private fun save() {
         val state = state.value
         val computers = state.computers.map {
@@ -234,6 +271,7 @@ public class PairedComputers(
                 "selected" to text(state.selectedId),
                 "last_sessions" to JsonObject(state.lastSessions.mapValues { JsonPrimitive(it.value) }),
                 "settings" to encodeSettings(state.settings),
+                "seen_received" to JsonObject(state.seenReceived.mapValues { JsonPrimitive(it.value) }),
             ),
         )
     }
@@ -244,8 +282,21 @@ public class PairedComputers(
 }
 
 private fun encodeSettings(settings: PairedSettings) =
-    record("stays_connected" to JsonPrimitive(settings.staysConnected), "notifies_done" to JsonPrimitive(settings.notifiesDone))
+    record(
+        "stays_connected" to JsonPrimitive(settings.staysConnected),
+        "notifies_done" to JsonPrimitive(settings.notifiesDone),
+        "notifies_received" to JsonPrimitive(settings.notifiesReceived),
+        "colors" to JsonPrimitive(settings.colors.id),
+        "text_size" to JsonPrimitive(settings.textSize.id),
+        "pictures" to JsonPrimitive(settings.pictures.id),
+    )
 
 /** What was never saved is on. */
-private fun decodeSettings(saved: Map<String, JsonElement>) =
-    PairedSettings(staysConnected = saved["stays_connected"] != JsonPrimitive(false), notifiesDone = saved["notifies_done"] != JsonPrimitive(false))
+private fun decodeSettings(saved: Map<String, JsonElement>) = PairedSettings(
+    staysConnected = saved["stays_connected"] != JsonPrimitive(false),
+    notifiesDone = saved["notifies_done"] != JsonPrimitive(false),
+    notifiesReceived = saved["notifies_received"] != JsonPrimitive(false),
+    colors = ColorChoice.entries.find { it.id == saved["colors"].text() } ?: ColorChoice.System,
+    textSize = TextSize.entries.find { it.id == saved["text_size"].text() } ?: TextSize.Usual,
+    pictures = PictureLoading.entries.find { it.id == saved["pictures"].text() } ?: PictureLoading.Always,
+)

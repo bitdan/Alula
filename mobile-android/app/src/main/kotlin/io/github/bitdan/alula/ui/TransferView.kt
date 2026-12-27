@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,12 +35,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -57,13 +53,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.platform.OpenResult
@@ -84,31 +83,29 @@ import kotlinx.coroutines.launch
 
 // Text and files between this device and a computer. Nothing in here reaches an agent.
 
-/** Above the sessions, with how many are still on their way. */
+/** The chat with a computer. [onShowList] is null when the list is next to it. */
 @Composable
-fun TransferLink(transfers: Transfers, onClick: () -> Unit) {
-    val unfinished by transfers.state.watch { it.unfinished }
-    Column(Modifier.padding(top = 4.dp, bottom = 4.dp).clip(RoundedCornerShape(14.dp)).background(palette.surface)) {
-        val value = if (unfinished == 0) "" else stringResource(R.string.transfer_unfinished, unfinished)
-        GroupRow(stringResource(R.string.transfer), value, icon = R.drawable.ic_transfer, onClick = onClick)
-    }
-}
-
-/** Above everything else. */
-@Composable
-fun TransferView(paired: PairedComputer, onClose: () -> Unit) {
+fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -> Unit) {
     val name by paired.computer.state.watch { it.name.ifEmpty { paired.addresses.first() } }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) {
-            Column(Modifier.safeDrawingPadding()) {
-                PageHeader(stringResource(R.string.transfer), name, null, onClose)
-                key(paired.id) {
-                    TransferNotice(paired.computer)
-                    RecordList(paired.computer.transfers, Modifier.weight(1f))
-                    TransferComposer(paired.computer.transfers)
-                }
+    val isOnline by paired.computer.state.watch { it.status == LinkStatus.Online }
+    val received by paired.computer.transfers.state.watch { it.received.size }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle, received) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { onSeen() } }
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp)) {
+                if (onShowList != null) SymbolButton(R.drawable.ic_back, stringResource(R.string.back), onClick = onShowList)
             }
+            Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(name, Modifier.semantics { heading() }, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(if (isOnline) R.string.status_online else R.string.device_offline), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(48.dp))
         }
+        HorizontalDivider(color = palette.border)
+        TransferNotice(paired.computer)
+        RecordList(paired.computer.transfers, Modifier.weight(1f))
+        TransferComposer(paired.computer.transfers)
     }
 }
 
@@ -331,7 +328,7 @@ fun ShareSheet(shared: SharedContent, computers: List<PairedComputer>, onClose: 
     }
 }
 
-private fun describe(record: TransferRecord, resources: Resources): String {
+fun describe(record: TransferRecord, resources: Resources): String {
     val item = record.item
     val size = (item.content as? TransferContent.File)?.size ?: 0
     val percent = if (size > 0) (item.have * 100 / size).toInt() else 0

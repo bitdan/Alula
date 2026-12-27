@@ -3,6 +3,7 @@ package io.github.bitdan.alula.notify
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.CardContent
 import io.github.bitdan.alula.protocol.SessionState
+import io.github.bitdan.alula.protocol.TransferContent
 import io.github.bitdan.alula.sync.ComputerState
 import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.PairedComputer
@@ -24,10 +25,17 @@ public data class SessionNotice(
     val card: CardContent?,
 )
 
+/** What a computer has sent that the user has not seen yet. One for each computer. */
+public data class ReceivedNotice(val computer: String, val name: String, val latest: TransferContent, val count: Int)
+
 public interface NoticeSink {
     public fun show(notice: SessionNotice)
 
     public fun withdraw(place: SessionPlace)
+
+    public fun show(notice: ReceivedNotice)
+
+    public fun withdrawReceived(computer: String)
 }
 
 /** What the user has in front of them. Nobody has to be told about that. */
@@ -36,6 +44,9 @@ public sealed interface InView {
     public data object Everything : InView
 
     public data class Only(val place: SessionPlace) : InView
+
+    /** What went between this device and a computer. */
+    public data class Chat(val computer: String) : InView
 
     /** The app is in the background. */
     public data object Nothing : InView
@@ -48,15 +59,21 @@ public class Notifier(private val paired: PairedComputers, private val sink: Not
     /** What was told already, or was in view. */
     private val known = HashMap<SessionPlace, News>()
     private val shown = LinkedHashSet<SessionPlace>()
+
+    /** What arrived last from each computer, of all that was told or in view. */
+    private val told = HashMap<String, Long>()
+    private val shownReceived = LinkedHashSet<String>()
     private var inView: InView = InView.Everything
 
     public fun setInView(inView: InView) {
         this.inView = inView
         shown.filter(::isInView).forEach(::withdraw)
+        shownReceived.filter(::isChatInView).forEach(::withdrawReceived)
         paired.state.value.computers.forEach(::changed)
     }
 
     override fun changed(computer: PairedComputer) {
+        lookAtReceived(computer)
         val state = computer.computer.state.value
         // Without a connection these are the sessions from before it broke.
         if (state.status != LinkStatus.Online) return
@@ -66,7 +83,30 @@ public class Notifier(private val paired: PairedComputers, private val sink: Not
         dropAll(computer.id, places.toSet())
     }
 
-    override fun removed(id: String): Unit = dropAll(id, emptySet())
+    override fun removed(id: String) {
+        told -= id
+        withdrawReceived(id)
+        dropAll(id, emptySet())
+    }
+
+    /** Whoever sends something from the computer sits in front of it, so that does not matter here. */
+    private fun lookAtReceived(computer: PairedComputer) {
+        val id = computer.id
+        val seen = paired.state.value.seenReceived[id] ?: 0
+        val unseen = computer.computer.transfers.state.value.received.filter { it.item.at > seen }
+        val latest = unseen.maxByOrNull { it.item.at } ?: return withdrawReceived(id)
+        if (latest.item.at <= (told[id] ?: 0)) return
+        told[id] = latest.item.at
+        if (isChatInView(id) || !paired.state.value.settings.notifiesReceived) return
+        shownReceived += id
+        sink.show(ReceivedNotice(id, computer.computer.state.value.name, latest.item.content, unseen.size))
+    }
+
+    private fun isChatInView(computer: String) = inView == InView.Everything || inView == InView.Chat(computer)
+
+    private fun withdrawReceived(computer: String) {
+        if (shownReceived.remove(computer)) sink.withdrawReceived(computer)
+    }
 
     private fun look(place: SessionPlace, local: LocalSession, isPresent: Boolean) {
         val session = local.session
@@ -91,7 +131,7 @@ public class Notifier(private val paired: PairedComputers, private val sink: Not
 
     private fun isInView(place: SessionPlace) = when (val inView = inView) {
         InView.Everything -> true
-        InView.Nothing -> false
+        InView.Nothing, is InView.Chat -> false
         is InView.Only -> inView.place == place
     }
 

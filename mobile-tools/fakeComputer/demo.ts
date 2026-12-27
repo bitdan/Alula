@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { demoQuotas } from './brief';
 import type { FakeCard, FakeComputer, FakeSession, FakeSetup } from './fakeComputer';
 import { demoFiles } from './files';
 import { addFinishing } from './finishing';
@@ -20,15 +21,16 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **剩下的**：先出一组提问，5 秒后电脑上答了第一个，卡片换成剩下的
 - **准备**：之后在新工作树里开新对话，会先问要不要运行准备命令。再发一次就换一份内容，已经问着的要重新答
 - **长准备**：同上，命令很长
-- **进度**：做完一份三步的计划，中间有一个子代理和一个后台任务
-- **发文字、发文件**：在「互传」里收到一段文字、三个文件（一个 40 MB，名字里有不能用的字符）
+- **进度**：做完一份三步的计划，中间有一个子代理和一个后台任务，「聊天」和「总览」里会写做到第几步
+- **额度**：「总览」里没有额度了，再发一次变回来
+- **发文字、发文件**：在和电脑的聊天里收到一段文字、三个文件（一个 40 MB，名字里有不能用的字符）
 - **慢传**：文件传得很慢，用来看进度和取消，再发一次变回来
 - **拒收 no_space**：不收下一个文件，原因是协议里的 why，如 no_folder、unwritable、too_large
 - **清理图片**：电脑上的图片都清掉了，手机上缓存着的还能看，再发一次变回来
 - **慢图**：每张图片等 3 秒，再发一次变回来
 - **旧版**：变成看不了改动、文件、进度和 PR，也不能收尾和互传的旧电脑，再发一次变回来
 - **失败 push**：下一步收尾按这个原因没做成。原因是协议里的 why，如 create、gh_missing、busy、trash、left_branch、future_reason，或者 failed
-- **Issue**：在「新对话」里选，自己的仓库里没有，换成上游才有。#98 是 PR，#12 已经关闭；「失败 offline」这类字对它也有用
+- **Issue**：在「新聊天」里选，自己的仓库里没有，换成上游才有。#98 是 PR，#12 已经关闭；「失败 offline」这类字对它也有用
 - **很慢**：收尾的每一步等 12 秒，再发一次变回 1.5 秒
 - **变了**：收尾那几段的工作树里又多了一个文件
 - **存不下**：之后切到全自动都会失败
@@ -128,6 +130,7 @@ export function startDemo(fake: FakeComputer): void {
     fake.removeSession(old.id);
   }
   addFinishing(fake);
+  fake.quotas = demoQuotas();
   addPictures(fake);
   transferLimits = fake.transfers.limits;
   fake.transfers.onReceived = (device, item) => {
@@ -187,6 +190,7 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     },
     回退: () => fake.rewind(session, 3),
     进度: () => walkThrough(fake, session),
+    额度: () => (fake.quotas = fake.quotas.length > 0 ? [] : demoQuotas()),
     很慢: () => (fake.finishDelay = fake.finishDelay > 1500 ? 1500 : 12_000),
     变了: () => {
       for (const { tree } of fake.sessions) if (tree) tree.untracked += 1;
@@ -226,6 +230,7 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
 
 /** A plan of three steps, one after the other, with a subagent and a background task. */
 function walkThrough(fake: FakeComputer, session: FakeSession): void {
+  fake.setSession(session, { state: 'running', since: Date.now() });
   const steps = ['看代码', '改代码', '跑测试'];
   const since = Date.now();
   const show = (at: number) => {
@@ -236,7 +241,8 @@ function walkThrough(fake: FakeComputer, session: FakeSession): void {
       agents: [{ title: '找出要改的地方', state, since, took }],
       tasks: [{ id: 'walk', title: 'pnpm test', command: 'pnpm test', state, since, took, output: `${steps.slice(0, at).join('\n')}\n`, ...(isOver && { exit: 0 }) }],
     });
-    if (!isOver) setTimeout(() => show(at + 1), 3000);
+    if (isOver) fake.setSession(session, { state: 'done', since: undefined });
+    else setTimeout(() => show(at + 1), 3000);
   };
   show(0);
 }

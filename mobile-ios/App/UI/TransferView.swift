@@ -8,55 +8,39 @@ import UniformTypeIdentifiers
 
 // Text and files between this device and a computer. Nothing in here reaches an agent.
 
-/// Above the sessions, with how many are still on their way.
-struct TransferLink: View {
-    let transfers: ObservedTransfers
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            HStack(spacing: 10) {
-                Label("transfer", systemImage: "arrow.left.arrow.right").foregroundStyle(Color.appText)
-                Spacer(minLength: 0)
-                if transfers.unfinished > 0 { Text(text("transfer_unfinished", transfers.unfinished)).font(.footnote).foregroundStyle(Color.appMuted) }
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.appMuted).accessibilityHidden(true)
-            }
-            .contentShape(.rect)
-        }
-        .accessibilityIdentifier("open_transfers")
-        .listRowBackground(Color.appSurface)
-    }
-}
-
-/// Above everything else.
-struct TransferView: View {
+/// The chat with one computer.
+struct ComputerView: View {
     let queue: LogicQueue
     let paired: PairedComputer
-    @Environment(\.dismiss) private var dismiss
+    /// Everything that has arrived is in front of the user.
+    let onSeen: () -> Void
+    @Environment(\.scenePhase) private var phase
+
+    private struct Seen: Equatable {
+        let latest: Int64
+        let isActive: Bool
+    }
 
     var body: some View {
         let computer = paired.computer.observed
         let transfers = paired.computer.transfers
-        NavigationStack {
-            VStack(spacing: 0) {
-                TransferNotice(computer: computer, transfers: transfers.observed)
-                RecordList(queue: queue, transfers: transfers)
-                TransferComposer(queue: queue, transfers: transfers)
-            }
-            .background(Color.appBackground)
-            .foregroundStyle(Color.appText)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text("transfer").font(.headline)
-                        Text(computer.name.isEmpty ? paired.addresses.first ?? "" : computer.name).font(.caption).foregroundStyle(Color.appMuted).lineLimit(1)
-                    }
+        let latest = transfers.observed.records.filter(\.isReceived).map(\.item.at).max() ?? 0
+        VStack(spacing: 0) {
+            TransferNotice(computer: computer, transfers: transfers.observed)
+            RecordList(queue: queue, transfers: transfers)
+            TransferComposer(queue: queue, transfers: transfers)
+        }
+        .background(Color.appBackground)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(verbatim: computerName(paired)).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: describe(computer.status)).font(.caption).foregroundStyle(Color.appMuted).lineLimit(1)
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("close") { dismiss() } }
             }
         }
-        .tint(.appAccent)
+        .onChange(of: Seen(latest: latest, isActive: phase == .active), initial: true) { if phase == .active { onSeen() } }
         // A locked device ends the connection, and a large file with it.
         .onChange(of: transfers.observed.isMoving, initial: true) { _, isMoving in UIApplication.shared.isIdleTimerDisabled = isMoving }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
@@ -309,7 +293,7 @@ private struct PickedFile: Transferable {
     }
 }
 
-private func describe(_ record: TransferRecord) -> String {
+func describe(_ record: TransferRecord) -> String {
     let item = record.item
     var percent: Int64 = 0
     if case .file(_, let size, _) = item.content, size > 0 { percent = item.have * 100 / size }

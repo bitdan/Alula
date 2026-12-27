@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -234,8 +235,9 @@ private fun Items(
     var viewed by remember { mutableStateOf<Pair<List<ViewedPicture>, Int>?>(null) }
     val waiting by rememberUpdatedState(items)
     val source = remember(computer, sessionKey) { PictureSource(logic, computer, sessionKey) }
-    val pictures = remember(source, isOnline, view?.state) {
-        Pictures(source, isOnline && view?.state == ViewState.Current) { entry, index -> viewed = picturesFrom(entries, waiting, entry, index) }
+    val isAutomatic = loadsPictures(LocalPictureLoading.current, LocalContext.current)
+    val pictures = remember(source, isOnline, view?.state, isAutomatic) {
+        Pictures(source, isOnline && view?.state == ViewState.Current, isAutomatic) { entry, index -> viewed = picturesFrom(entries, waiting, entry, index) }
     }
     CompositionLocalProvider(LocalPictures provides pictures) {
         Box(Modifier.fillMaxSize()) {

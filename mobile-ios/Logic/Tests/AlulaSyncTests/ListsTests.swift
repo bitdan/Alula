@@ -21,18 +21,46 @@ struct ListsTests {
             let one = value.fields
             let sessions = items(one["sessions"]).map(decodeSession).map { LocalSession(key: $0.id, session: $0) }
             let groups = groupSessions(sessions)
-            #expect(groups.waiting.map(\.key) == items(one["waiting"]).map(\.text))
             #expect(groups.pinned.map(\.key) == items(one["pinned"]).map(\.text))
-            let expected = items(one["projects"]).map { items($0) }
-            #expect(groups.projects.map(\.name) == expected.map { $0[0].text }, "\(one["name"].text)")
-            #expect(groups.projects.map { $0.sessions.map(\.key) } == expected.map { items($0[1]).map(\.text) })
+            let expected = items(one["projects"]).map(\.fields)
+            let name = one["name"].text
+            #expect(groups.projects.map(\.name) == expected.map { $0["name"].text }, "\(name)")
+            #expect(groups.projects.map { $0.sessions.map(\.key) } == expected.map { items($0["sessions"]).map(\.text) }, "\(name)")
+            #expect(groups.projects.map(\.top.key) == expected.map { $0["top"].text }, "\(name)")
+            #expect(groups.projects.map { Int64($0.asking) } == expected.map { $0["asking"].count }, "\(name)")
+            #expect(groups.projects.map(\.at) == expected.map { $0["at"].count }, "\(name)")
+        }
+    }
+
+    @Test func sumsUpWhatHappens() {
+        for value in items(cases["overview"]) {
+            let one = value.fields
+            let overview = Overview(items(one["sessions"]).map(decodeSession).map { LocalSession(key: $0.id, session: $0) })
+            let name = one["name"].text
+            #expect(overview.waiting.map(\.key) == items(one["waiting"]).map(\.text), "\(name)")
+            #expect(overview.running.map(\.key) == items(one["running"]).map(\.text), "\(name)")
+            #expect(overview.finished.map(\.key) == items(one["finished"]).map(\.text), "\(name)")
+        }
+    }
+
+    @Test func saysHowFarASessionIs() {
+        for one in items(cases["briefs"]).map({ items($0) }) {
+            let line = one[1].fields
+            let expected: ChatProgress =
+                if one[1].textOrNil != nil {
+                    .state
+                } else if line["asking"] != nil {
+                    .asking(line["asking"].text)
+                } else if line["step"] != nil {
+                    .step(line["step"].count, of: line["steps"].count, text: line["text"].text)
+                } else {
+                    .said(line["said"].text)
+                }
+            #expect(ChatProgress(decodeSession(one[0])) == expected)
         }
     }
 
     @Test func offersWhatCanBeDone() {
-        for one in items(cases["active"]).map({ items($0) }) {
-            #expect(decodeSession(one[0]).isActive == one[1].flag)
-        }
         for value in items(cases["menus"]) {
             let one = value.fields
             let found = actionsFor(decodeSession(one["session"]), access: decodeAccess(one["access"]), isInView: one["in_view"].flag)

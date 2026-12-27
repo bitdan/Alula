@@ -10,7 +10,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import io.github.bitdan.alula.sync.ColorChoice
+import io.github.bitdan.alula.sync.PairedSettings
+import io.github.bitdan.alula.sync.TextSize
 
 /** The colors of Alula, the same as in the app before this one. */
 @Immutable
@@ -91,9 +96,20 @@ val palette: Palette
     @Composable get() = LocalPalette.current
 
 @Composable
-fun AlulaTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) Dark else Light
-    val base = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+fun isDark(choice: ColorChoice): Boolean = if (choice == ColorChoice.System) isSystemInDarkTheme() else choice == ColorChoice.Dark
+
+/** On top of what the user has set for the whole device. */
+private fun scaleOf(size: TextSize) = when (size) {
+    TextSize.Usual -> 1f
+    TextSize.Large -> 1.15f
+    TextSize.Largest -> 1.3f
+}
+
+@Composable
+fun AlulaTheme(settings: PairedSettings, content: @Composable () -> Unit) {
+    val isDark = isDark(settings.colors)
+    val colors = if (isDark) Dark else Light
+    val base = if (isDark) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
         primary = colors.accent,
         onPrimary = colors.onAccent,
@@ -107,5 +123,6 @@ fun AlulaTheme(content: @Composable () -> Unit) {
         outline = colors.border,
         error = colors.danger,
     )
-    CompositionLocalProvider(LocalPalette provides colors) { MaterialTheme(scheme, typography = Letters, content = content) }
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalPalette provides colors, LocalDensity provides Density(density.density, density.fontScale * scaleOf(settings.textSize))) { MaterialTheme(scheme, typography = Letters, content = content) }
 }

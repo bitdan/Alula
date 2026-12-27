@@ -121,6 +121,7 @@ private struct ItemList: View {
     @State private var reverting: Entry?
     @State private var isReverting = false
     @State private var viewed: ViewedPictures?
+    @Environment(\.loadsPictures) private var loadsPictures
 
     init(
         queue: LogicQueue, computer: Computer, sessionKey: String, view: ConversationView?, session: Session?,
@@ -194,7 +195,7 @@ private struct ItemList: View {
     }
 
     private var pictures: Pictures {
-        Pictures(queue: queue, computer: computer, sessionKey: sessionKey, canLoad: isOnline && view?.state == .current) { entry, index in
+        Pictures(queue: queue, computer: computer, sessionKey: sessionKey, canLoad: isOnline && view?.state == .current, isAutomatic: loadsPictures) { entry, index in
             viewed = picturesFrom(entry, index)
         }
     }

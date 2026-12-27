@@ -69,7 +69,12 @@ public struct TransfersState: Equatable, Sendable {
 
     public init() {}
 
-    public var unfinished: Int { records.count { !$0.state.isOver && $0.state != .unknown } }
+    /// What has arrived from the computer.
+    public var received: [TransferRecord] { records.filter(\.isReceived) }
+}
+
+public extension TransferRecord {
+    var isReceived: Bool { item.isIncoming && state == .done }
 }
 
 /// The state for the interface: a copy on the main thread, a moment behind `Transfers.state`.
@@ -79,7 +84,6 @@ public final class ObservedTransfers {
     public private(set) var records: [TransferRecord] = []
     public private(set) var isTooOld = false
     public private(set) var isMoving = false
-    public private(set) var unfinished = 0
 
     nonisolated init() {}
 
@@ -87,7 +91,6 @@ public final class ObservedTransfers {
         if records != state.records { records = state.records }
         if isTooOld != state.isTooOld { isTooOld = state.isTooOld }
         if isMoving != state.isMoving { isMoving = state.isMoving }
-        if unfinished != state.unfinished { unfinished = state.unfinished }
     }
 }
 
@@ -145,8 +148,14 @@ public final class Transfers {
 
     public nonisolated let observed = ObservedTransfers()
 
+    /// Something has arrived.
+    var onChange: @LogicActor () -> Void = {}
+
     public private(set) var state = TransfersState() {
-        didSet { show() }
+        didSet {
+            show()
+            if oldValue.received.count != state.received.count { onChange() }
+        }
     }
 
     init(

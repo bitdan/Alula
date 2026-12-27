@@ -1,6 +1,7 @@
 import { MessageJoiner, splitMessage } from '../protocol/framing';
 import { keyPairFrom, respond, type KeyPair, type Transport } from '../protocol/noise';
 import { toBase64Url } from '../protocol/bytes';
+import { describeBrief, type FakeQuota } from './brief';
 import { answerFiles, FILING, type FakeFiles } from './files';
 import { finish, FINISHING, FINISHING_ONCE, finishesOf, type FakeTree } from './finishing';
 import { answerIssues, ISSUING, startFrom } from './issues';
@@ -182,6 +183,8 @@ export class FakeComputer {
   private readonly looked = new Map<string, { mark: string; value: string }>();
   /** Requests being carried out, and who waits for them. */
   private readonly waiting = new Map<string, ((outcome: Outcome) => void)[]>();
+  /** What is left of each account. */
+  quotas: FakeQuota[] = [];
   readonly devices = new Map<string, Device>();
   readonly transfers = new FakeTransfers((key, message) => {
     for (const connection of this.connections) if (connection.hasGreeted && connection.device?.key === key && connection.canTransfer) connection.send(message);
@@ -353,6 +356,7 @@ export class FakeComputer {
     Object.assign(session.progress, change);
     const current = this.sessions.find((candidate) => candidate.record === session.record) ?? session;
     for (const connection of this.connections) if (connection.watching.has(current.id)) this.sendProgress(current, connection);
+    if (change.plan && current.state === 'running') this.changed(current);
   }
 
   setAccess(access: Access): void {
@@ -546,6 +550,7 @@ export class FakeComputer {
       if (!this.canManage) return refuse('unknown_op');
       return manage(this, device.access, request.op, args);
     }
+    if (request.op === 'quota.get') return done({ agents: this.quotas });
     if (request.op === 'archive.list') return this.canManage ? done(describeArchive(this)) : refuse('unknown_op');
     if (request.op === 'image.put') return this.imageLimits ? this.putImage(device, args) : refuse('unknown_op');
     const session = this.sessions.find((candidate) => candidate.id === args.session);
@@ -852,7 +857,7 @@ export class FakeComputer {
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
     const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session), ...(this.canFinish ? finishesOf(session) : [])], pinned: session.pinned ?? false, unread: session.unread ?? false };
     const queue = session.queue.map(({ text, sent, images }) => ({ text, sent, ...(images?.length && { images: images.length }) }));
-    return { modes: MODES, ...shown, queue, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
+    return { modes: MODES, ...shown, ...describeBrief(session), queue, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
   }
 
   /** The reason that the next step was told to go wrong for. */

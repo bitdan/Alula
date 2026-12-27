@@ -15,14 +15,17 @@ struct NotificationSettings: View {
             } set: { isOn in
                 queue.post { [paired] in paired.changeSettings { $0.notifiesDone = isOn } }
             })
+            Toggle("notifies_received", isOn: Binding {
+                paired.observed.state.settings.notifiesReceived
+            } set: { isOn in
+                queue.post { [paired] in paired.changeSettings { $0.notifiesReceived = isOn } }
+            })
             if isBlocked {
                 Text("notifications_blocked").font(.footnote).foregroundStyle(Color.appMuted)
                 Button("open_notification_settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
             }
-        } header: {
-            Text("notifications")
         } footer: {
             Text("notifications_hint")
         }

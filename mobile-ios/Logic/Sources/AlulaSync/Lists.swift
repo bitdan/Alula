@@ -45,49 +45,6 @@ public func buildRows(_ entries: [Entry], outgoing: [OutgoingMessage], session: 
     return rows
 }
 
-/// `key` is the path of the project, or the name of the folder when the computer is too old to say more.
-public struct ProjectGroup: Equatable, Sendable, Identifiable {
-    public var key: String
-    public var name: String
-    public var sessions: [LocalSession]
-
-    public var id: String { key }
-}
-
-public struct SessionGroups: Equatable, Sendable {
-    public var waiting: [LocalSession] = []
-    public var pinned: [LocalSession] = []
-    public var projects: [ProjectGroup] = []
-}
-
-/// What waits for the user is listed apart and only there, then what is pinned, also only there. The
-/// projects used last come first, and so do the sessions in them.
-public func groupSessions(_ sessions: [LocalSession]) -> SessionGroups {
-    var groups = SessionGroups()
-    // Unlike on Android, sorting does not promise to keep the order of what is equal.
-    let sorted = sessions.enumerated().sorted {
-        ($1.element.session.touched, $0.offset) < ($0.element.session.touched, $1.offset)
-    }
-    for (_, local) in sorted {
-        let session = local.session
-        if session.state == .asking || !session.cards.isEmpty {
-            groups.waiting.append(local)
-            continue
-        }
-        if session.pinned {
-            groups.pinned.append(local)
-            continue
-        }
-        let key = session.project?.path ?? session.folder
-        if let index = groups.projects.firstIndex(where: { $0.key == key }) {
-            groups.projects[index].sessions.append(local)
-        } else {
-            groups.projects.append(ProjectGroup(key: key, name: session.project?.name ?? session.folder, sessions: [local]))
-        }
-    }
-    return groups
-}
-
 /// Whether every word of `query` is somewhere in what the list says about the session.
 public func matches(_ session: Session, _ query: String) -> Bool {
     matches(query, session.title, session.folder, session.project?.name ?? "", session.branch ?? "")
@@ -100,9 +57,6 @@ public func matches(_ query: String, _ texts: String...) -> Bool {
 }
 
 public extension Session {
-    /// Listed even when its project is folded: something happens in it, or the user has not seen what did.
-    var isActive: Bool { state != .idle || unread }
-
     /// Something to look at: the agent is done, or the user wants to come back to it.
     var isUnseen: Bool { state == .done || unread }
 

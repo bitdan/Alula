@@ -38,6 +38,14 @@ internal class PictureCache(private val store: Store, private val space: Long = 
     /** By the name of the picture: how many bytes it has. The last was used last. */
     private val kept = LinkedHashMap<String, Long>(16, 0.75f, true)
 
+    val used: Long get() = kept.values.sum()
+
+    fun clear() {
+        kept.keys.forEach { store.remove(PICTURE + it) }
+        kept.clear()
+        save()
+    }
+
     fun restore() {
         for (one in store.readJson(INDEX).list()) kept[one.fields()["name"].text()] = one.fields()["size"].count()
     }

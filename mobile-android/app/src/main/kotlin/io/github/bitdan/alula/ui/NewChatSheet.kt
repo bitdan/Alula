@@ -60,9 +60,12 @@ private enum class ChatPage(@param:StringRes val title: Int) {
     Mode(R.string.mode),
 }
 
+/** What to ask for before anything else. */
+enum class NewChatFirst { Folder, Issue }
+
 /** [onOpen] gets the new session, once the computer lists it. */
 @Composable
-fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, onOpen: (String) -> Unit) {
+fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? = null, onClose: () -> Unit, onOpen: (String) -> Unit) {
     val logic = LocalLogic.current
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
@@ -71,6 +74,8 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
     var page by remember { mutableStateOf(ChatPage.Main) }
     var options by remember { mutableStateOf<StartOptions?>(null) }
     var chat by remember { mutableStateOf<NewChat?>(null) }
+    // The way to an issue leads over its project.
+    var wantsIssue by remember { mutableStateOf(first == NewChatFirst.Issue) }
     var isFailed by remember { mutableStateOf(false) }
     var isStarting by remember { mutableStateOf(false) }
     var isAdding by remember { mutableStateOf(false) }
@@ -92,6 +97,7 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
             is Answer.Got -> {
                 options = answer.value
                 chat = firstChoice(answer.value, start, access)
+                if (chat != null && first != null) page = if (first == NewChatFirst.Folder) ChatPage.Folder else ChatPage.Project
             }
         }
     }
@@ -104,7 +110,8 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, onClose: () -> Unit, o
         if (next.issue == null && text.text.toString() == choice?.issue?.ask) text.clearText()
         chat = next
         problem = null
-        page = ChatPage.Main
+        page = if (wantsIssue && known?.canUseIssues == true) ChatPage.Issue else ChatPage.Main
+        wantsIssue = false
     }
     val chooseIssue = { issue: IssueView ->
         if (text.text.isBlank() || text.text.toString() == choice?.issue?.ask) text.setTextAndPlaceCursorAtEnd(issue.ask)

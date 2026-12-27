@@ -33,6 +33,7 @@ import io.github.bitdan.alula.protocol.ImageLimits
 import io.github.bitdan.alula.protocol.KnownEntries
 import io.github.bitdan.alula.protocol.ModelOptions
 import io.github.bitdan.alula.protocol.PictureSize
+import io.github.bitdan.alula.protocol.Quota
 import io.github.bitdan.alula.protocol.PullDetail
 import io.github.bitdan.alula.protocol.PullReady
 import io.github.bitdan.alula.protocol.PullRequest
@@ -47,6 +48,7 @@ import io.github.bitdan.alula.protocol.Stop
 import io.github.bitdan.alula.protocol.TaskOutput
 import io.github.bitdan.alula.protocol.TreeCheck
 import io.github.bitdan.alula.protocol.decodeArchive
+import io.github.bitdan.alula.protocol.decodeQuotas
 import io.github.bitdan.alula.protocol.decodeChanges
 import io.github.bitdan.alula.protocol.decodeCreated
 import io.github.bitdan.alula.protocol.decodeDiff
@@ -370,6 +372,9 @@ public class Computer(
 
     // --- Pictures
 
+    /** A picture that is on this device already, or null. */
+    public fun keptPicture(image: EntryImage.Here, size: PictureSize): ByteArray? = localPicture(image, size)
+
     /** A picture that [entry] lists. What is on this device needs no connection. [onResult] is called once. */
     public fun getPicture(key: String, entry: String, image: EntryImage.Here, size: PictureSize, onResult: (PictureResult) -> Unit) {
         localPicture(image, size)?.let { return onResult(PictureResult.Got(it)) }
@@ -628,6 +633,15 @@ public class Computer(
     }) { RemoteOperation.SessionDelete(it, forever, isWarned) }
 
     public fun getArchive(onResult: (Answer<Archive>) -> Unit): Unit = ask(RemoteOperation.ArchiveList, onResult, ::decodeArchive)
+
+    /** What is left of each account on the computer. */
+    public fun getQuotas(onResult: (Answer<List<Quota>>) -> Unit): Unit = ask(RemoteOperation.QuotaGet, onResult, ::decodeQuotas)
+
+    /** How many bytes the pictures take that are kept here. */
+    public val pictureBytes: Long get() = pictures.used
+
+    /** Shown again, they are fetched again. */
+    public fun clearPictures(): Unit = pictures.clear()
 
     /** The result is the key of the session, listed again. */
     public fun restoreArchived(record: String, onResult: (Answer<String>) -> Unit): Unit =
