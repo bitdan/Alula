@@ -117,6 +117,7 @@ impl App {
 
     /// 打开聊天标签而不移动焦点。
     pub(in crate::app::agent::review) fn reveal_agent_panel(&mut self) {
+        self.show_talk();
         if self.agent_chat_shown() {
             return;
         }

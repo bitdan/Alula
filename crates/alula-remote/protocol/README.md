@@ -84,7 +84,7 @@ App 扫到后先显示要连的地址，用户确认后才连接。握手后发 
 
 | 权限 | 能做什么 |
 |---|---|
-| `read` | 看会话和对话里的图片，它改了哪些文件、改了什么，做到哪一步，后台任务的输出，开过的 PR 和它的检查结果、评审意见，以及和电脑互传（第 12 节） |
+| `read` | 看会话、剩余额度和对话里的图片，它改了哪些文件、改了什么，做到哪一步，后台任务的输出，开过的 PR 和它的检查结果、评审意见，以及和电脑互传（第 12 节） |
 | `operate` | 再加上看会话目录里的文件、看电脑上有哪些文件夹、在里面新建对话、从 Issue 新建、发消息和图片、停止回答和后台任务、答复卡片、换模型、切换到不是全自动的权限模式，推送分支和开 PR、把检查结果和评审意见交给 Agent、回退对话、移除工作树 |
 | `full_auto` | 再加上切换到全自动 |
 
@@ -204,6 +204,7 @@ App 收到不认识的权限时按 `read`。
 | `session.rename` | 改 | `operate` | `session` `name` | |
 | `session.archive` | 改 | `operate` | `session` `warned`? | |
 | `session.delete` | 改 | `operate` | `session` `forever` `warned`? | |
+| `quota.get` | | `read` | | 见「剩余额度」 |
 | `archive.list` | | `read` | | 见「已归档的会话」 |
 | `archive.restore` | 改 | `operate` | `record` | `session` |
 | `archive.delete` | 改 | `operate` | `record` `forever` | |
@@ -658,7 +659,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 
 ### 管理会话
 
-收藏、标为未读、改名、归档和删除，和在电脑的「会话」视图里做一样，别的设备和电脑上马上看得到。每一样都要会话的 `can` 里有才能发，
+收藏、标为未读、改名、归档和删除，和在电脑的「聊天」列表里做一样，别的设备和电脑上马上看得到。每一样都要会话的 `can` 里有才能发，
 没有时回 `not_possible`。历史记录里的会话不用先打开。
 
 - `session.pin`：`pinned` 是要不要收藏。
@@ -673,6 +674,21 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
     提醒用户，同意后用 `warned` 为真再发一次。
   - 没有 `warned` 时照做，旧的 App 都是这样。旧的电脑版本不看它，也没有 `background`，直接结束。
 - 归档、删除时会话已经不在了，回 `not_found`；App 当成已经做好。
+
+### 剩余额度
+
+`quota.get` 是电脑上登录着的账号还剩多少额度，「总览」里用：
+
+```json
+{"agents": [{"agent": "claude", "windows": [{"name": "5 小时", "left": 62, "resets": 1798016400000},
+                                            {"name": "每周", "left": 84}]},
+            {"agent": "codex", "windows": [{"name": "每周", "left": 85, "resets": 1798300800000}]}]}
+```
+
+- 只有报过额度的 Agent：Claude 和 Codex 在 Alula 启动后答过一次才有，Antigravity 没有这个数据。都没有时 `agents` 是空的。
+- `windows` 是它的各种额度，剩得最少的在前，最多 16 种。`name` 是显示用的名字，已经是电脑的界面语言；`left` 是剩下百分之几，0 到 100；
+  `resets` 是恢复的时间，不知道时没有。
+- 有变化时没有事件，App 打开「总览」时和停在上面时隔一会儿重新问。
 
 ### 已归档的会话
 
@@ -742,7 +758,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 ```json
 {"id": "s7", "record": "claude:3f0c…", "title": "修登录超时", "agent": "claude",
  "folder": "Winc", "project": {"path": "F:\\project\\Winc", "name": "Winc"},
- "branch": "fix/login", "state": "asking",
+ "branch": "fix/login", "state": "asking", "brief": {"text": "git push origin fix/login"},
  "since": 1798012800000, "touched": 1798012860000,
  "mode": "default", "full_auto": false,
  "modes": [{"id": "default", "name": "默认", "full_auto": false}],
@@ -761,6 +777,10 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
   不在仓库里的是它自己的文件夹。仓库要查一下才知道，所以可能先是文件夹，随后由 `sessions` 事件改过来。电脑版本旧时没有，
   App 按 `folder` 分组。
 - `state`：`asking`、`failed`、`preparing`、`running`、`done`（答完还没看）、`idle`。不认识的按 `idle`。
+- `brief`：列表里显示的一行进展，没有可说的时没有，App 只显示状态。`text` 是一行文字，最多 512 字节，是对话里的内容，只当文字显示，
+  说的是什么要看 `state`：`asking` 是等着答复的命令、文件或问题；`running` 是计划现在的一步，另有 `step`（第几步，从 1 起）和
+  `steps`（一共几步），没有计划时没有 `brief`；`failed`、`done` 和 `idle` 是最后一次提问以后，最后一段回答或出错的开头。
+  前面的「等你」「第几步」由 App 用自己的话写。
 - `agent`：`claude`、`codex`、`antigravity`。不认识的照原文显示。
 - `model`、`effort` 是显示用的名字，不知道时是空的；电脑版本旧时没有 `model`，App 不显示换模型和新建对话。
 - `carry`：现在能带着历史换到哪几家 Agent（`session.carry`）；正在回答时是空的。

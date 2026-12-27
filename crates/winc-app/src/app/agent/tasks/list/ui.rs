@@ -1,4 +1,4 @@
-//! 按窗口现在的情况排出「会话」视图的各行。
+//! 按窗口现在的情况排出「聊天」视图的各行。
 
 use crate::app::agent::chat::Record;
 use crate::app::agent::tasks::TaskState;
@@ -13,12 +13,16 @@ use crate::app::App;
 use crate::app::agent::chat::records::Own;
 
 impl App {
-    /// 「会话」视图的各行。记录先由 [`App::refresh_agent_records`] 读好。
+    /// 「聊天」视图的各行。记录先由 [`App::refresh_agent_records`] 读好。
     pub(crate) fn agent_session_lines(&self) -> Vec<Line> {
         let tasks = &self.agent.tasks;
         let words = Words::new(tasks.search.text());
         let cwd = self.agent_cwd();
         let here = folder_key(&cwd);
+        let devices = match tasks.page {
+            Page::Sessions => self.device_lines(),
+            Page::Archived | Page::Cli => Vec::new(),
+        };
         let hub = self.link.shared.agents.borrow();
         let overview = hub.overview();
         let records = &tasks.records;
@@ -155,11 +159,11 @@ impl App {
                     .retain(|(r, _)| words.found(&group.name, &r.title, None));
             }
         }
-        push_asking(&mut groups, &mut lines);
         if normal {
             push_pinned(&mut groups, &mut lines);
         }
-        tasks.push_projects(groups, &words, &mut lines);
+        let devices = devices.into_iter().filter(|d| words.all_in(&d.name));
+        tasks.push_chats(groups, devices.collect(), &words, &mut lines);
         if archived > 0 {
             lines.push(Line::Archived(archived, !words.is_empty()));
         }
@@ -196,11 +200,28 @@ impl App {
 }
 
 impl TasksView {
-    /// 项目计数只包含展开后实际列在这一组里的会话。
-    fn push_projects(&self, groups: Groups<'_>, words: &Words, lines: &mut Vec<Line>) {
+    /// 项目和设备：本窗口的项目在最前，其余按最近一次有动静排。项目的计数只包含展开后实际列在这一组里的
+    /// 会话。
+    fn push_chats(
+        &self,
+        groups: Groups<'_>,
+        mut devices: Vec<DeviceLine>,
+        words: &Words,
+        lines: &mut Vec<Line>,
+    ) {
         let normal = self.page == Page::Sessions;
-        for (i, group) in groups.list.into_iter().enumerate() {
-            let here = i == 0 && normal && words.is_empty();
+        let now = crate::app::agent::chat::saved_now();
+        let mut list: Vec<_> = (groups.list.into_iter().enumerate())
+            .map(|(i, group)| (i == 0 && normal, group.top(now), group))
+            .collect();
+        list.sort_by_key(|(first, (_, at), _)| (!first, std::cmp::Reverse(*at)));
+        devices.sort_by_key(|device| std::cmp::Reverse(device.at));
+        let mut devices = devices.into_iter().peekable();
+        for (first, (top, at), group) in list {
+            while let Some(device) = devices.next_if(|device| !first && device.at > at) {
+                lines.push(Line::Device(device));
+            }
+            let here = first && words.is_empty();
             let count = group.live.len() + group.terminals.len() + group.saved.len();
             if count == 0 && !here {
                 continue;
@@ -215,40 +236,27 @@ impl TasksView {
                     .iter()
                     .find(|(k, _)| *k == group.key)
                     .map_or(here || !normal, |(_, v)| *v);
+            let asking = group.asking();
             lines.push(Line::Project {
+                asking,
+                top,
+                at,
                 key: group.key,
                 name: group.name,
                 count,
                 open,
             });
-            let shown = |state| open || state != TaskState::Idle;
-            lines.extend(
-                group
-                    .live
-                    .into_iter()
-                    .filter(|l| shown(l.row.state))
-                    .map(Line::Live),
-            );
-            lines.extend(
-                group
-                    .terminals
-                    .into_iter()
-                    .filter(|(r, _)| shown(r.state))
-                    .map(|(row, away)| Line::Terminal { row, away }),
-            );
-            lines.extend(
-                group
-                    .saved
-                    .into_iter()
-                    .filter(|s| {
-                        open || s.record.unread
-                            || s.record.worker.as_ref().is_some_and(|w| w.failed())
-                    })
-                    .map(Line::Saved),
-            );
-            if open && count == 0 {
+            if !open {
+                continue;
+            }
+            lines.extend(group.live.into_iter().map(Line::Live));
+            let terminals = group.terminals.into_iter();
+            lines.extend(terminals.map(|(row, away)| Line::Terminal { row, away }));
+            lines.extend(group.saved.into_iter().map(Line::Saved));
+            if count == 0 {
                 lines.push(Line::Empty(t!("agent-tasks-empty")));
             }
         }
+        lines.extend(devices.map(Line::Device));
     }
 }

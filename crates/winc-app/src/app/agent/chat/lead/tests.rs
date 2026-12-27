@@ -249,9 +249,13 @@ fn delegation_frames() {
         matches!(lines.as_slice(),[Line::Project{count:2,..},Line::Live(_),Line::Live(w)] if w.nested)
     );
     app.open_agent_line(&lines[0]);
-    assert!(
-        matches!(app.agent_session_lines().as_slice(),[Line::Project{count:2,..},Line::Live(w)] if !w.nested)
-    );
+    let folded = app.agent_session_lines();
+    let [Line::Project { count: 2, top, .. }] = folded.as_slice() else {
+        panic!("{folded:?}");
+    };
+    let state = top.as_ref().map(|(_, state)| *state);
+    assert_eq!(state, Some(TaskState::Running), "收起时说正在做的执行者");
+    app.open_agent_line(&folded[0]);
 
     app.agent.tasks.search.set_text("登录超时");
     assert_eq!(
@@ -266,7 +270,7 @@ fn delegation_frames() {
     app.link.shared.agents.borrow_mut().set_overview(overview);
     assert!(matches!(
         app.agent_session_lines().as_slice(),
-        [Line::Asking(1), Line::Live(_), Line::Live(w), ..] if w.nested && w.row.id == id
+        [Line::Project { asking: 1, .. }, Line::Live(_), Line::Live(w), ..] if w.nested && w.row.id == id
     ));
     app.press_agent_chat(ChatHit::StopWorker(id));
     assert_eq!(
@@ -1547,6 +1551,12 @@ fn workers_follow_waiting_and_pinned_leads_once() {
             sessions: vec![lead.clone(), worker.clone()],
             ..Default::default()
         });
+        // 别的项目默认收着，先展开。
+        for line in app.agent_session_lines() {
+            if matches!(line, Line::Project { open: false, .. }) {
+                app.open_agent_line(&line);
+            }
+        }
         let lines = app.agent_session_lines();
         let rows: Vec<_> = lines
             .iter()
@@ -1556,20 +1566,20 @@ fn workers_follow_waiting_and_pinned_leads_once() {
             })
             .collect();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].project.is_none(), rows[0].nested);
-        assert!(
-            lines
-                .iter()
-                .any(|l| matches!(l, Line::Live(r) if r.row.id == lead.id && r.project.is_some()))
-        );
-        assert_eq!(
-            rows[0].nested,
-            (!own_wait || waiting) && (!own_pin || pinned)
-        );
+        assert_eq!(rows[0].project.is_some(), own_pin && !pinned);
+        assert!(lines.iter().any(
+            |l| matches!(l, Line::Live(r) if r.row.id == lead.id && r.project.is_some() == pinned)
+        ));
+        assert_eq!(rows[0].nested, !own_pin || pinned);
         if waiting || own_wait {
-            assert!(lines.iter().any(
-                |l| matches!(l, Line::Asking(n) if *n == waiting as usize + own_wait as usize)
-            ));
+            // 收藏的不再计入项目。
+            let inside = [(waiting, pinned), (own_wait, own_pin || pinned)];
+            let count = inside.iter().filter(|(on, out)| *on && !out).count();
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| matches!(l, Line::Project { asking, .. } if *asking == count))
+            );
         }
         if pinned || own_pin {
             assert!(lines.iter().any(|l| matches!(l, Line::Pinned(1))));

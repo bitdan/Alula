@@ -505,7 +505,7 @@ agent-chat-quit-confirm-detail = 对话会留着，下次打开后可以接着�
 
 ## 任务总览
 agent-chat-parked-failed = 「{ $name }」里的 { $agent } 出错了
-agent-tasks-title = 会话
+agent-tasks-title = 聊天
 agent-tasks-asking = 等你处理
 agent-tasks-failed = 出错
 agent-tasks-running = 运行中
@@ -516,7 +516,6 @@ agent-tasks-terminal = 终端
 agent-tasks-empty = 这个项目还没有会话
 
 agent-tasks-preparing = 准备中
-agent-task-new = 新会话
 agent-task-place-here = 当前目录
 agent-task-place-here-detail = 直接在打开的目录里改
 agent-task-place-worktree = 新工作树
@@ -651,11 +650,9 @@ agent-transfer-title = 互传
 agent-transfer-off = 互传要用手机远程的连接，现在没有开启。开启并配对以后，手机和这台电脑可以互相发文字和文件。
 agent-transfer-look = 查看手机远程
 agent-transfer-no-devices = 还没有配对的设备。用手机上的 App 扫码配对以后，就可以互相发文字和文件。
-agent-transfer-unfinished = { $count } 项未传完
 agent-transfer-folder = 收到的文件放在 { $path }
 agent-transfer-change = 更改…
 agent-transfer-choose-folder = 选择接收文件夹
-agent-transfer-old-app-short = 需要更新 App
 agent-transfer-old-app = 这台设备上的 App 还不会互传，更新以后才能收到。
 agent-transfer-offline = 设备不在线，连上以后自动传，最多等 7 天。
 agent-transfer-empty = 还没有收发记录。发一段文字，或者把文件拖进来。
@@ -940,3 +937,46 @@ agent-chat-carry-full = 带上完整历史
 agent-chat-carry-brief = { $agent } · 只带摘要
 agent-phone-missing = { $computer } 上找不到 { $agent }。请在那台电脑上安装，或在设置里填上程序的位置。
 agent-phone-sign-in = { $agent } 没有登录，或登录已过期。请在 { $computer } 上运行 { $command }，登录后再发一条消息。用网关或 API 密钥的，请检查那台电脑上的配置。
+
+## 总览
+agent-overview-title = 总览
+agent-overview-calm = 没有要你处理的
+agent-overview-running = 正在进行
+agent-overview-done = 刚做完
+agent-overview-quota = 剩余额度
+agent-overview-quota-none = Claude 或 Codex 回答过一次以后才知道还剩多少
+agent-overview-quota-window = { $window }剩 { $percent }%
+agent-overview-look = 打开会话
+agent-overview-in-terminal = 在内置终端里运行
+agent-overview-more-lines = 内容较长，打开会话看全文再答复
+agent-overview-from = 来自{ $name } · { $size }
+agent-overview-to = 发给{ $name } · { $size }
+agent-overview-ask-command = 想运行一条命令
+agent-overview-ask-files = 想修改文件
+agent-overview-ask-permissions = 想要更多权限
+agent-overview-ask-tool = 想使用工具
+agent-overview-ask-delegation = 想把任务交给 Codex
+agent-overview-ask-setup = 想运行工作树的准备命令
+agent-overview-ask-plan = 写好了计划，等你批准
+agent-overview-ask-question = 有问题问你
+
+## 聊天列表和新聊天
+agent-chats-search = 搜索
+agent-chats-new = 新聊天
+agent-chats-more = 更多操作
+agent-chats-count = { $count } 个会话
+agent-chats-asking = 等你：{ $text }
+agent-chats-step = 第 { $at }/{ $all } 步：{ $text }
+agent-chats-answering = 正在回答
+agent-chats-in-session = { $title }：{ $text }
+agent-chats-you = 你：{ $text }
+agent-chats-waiting-device = { $name }，等待对方上线
+agent-chats-nothing-sent = 还没有收发过
+agent-chats-new-agent = 让 Agent 做事
+agent-chats-new-device = 发给设备
+agent-chats-new-other = 其他
+agent-chats-new-folder = 打开别的文件夹…
+agent-chats-new-folder-title = 选择要让 Agent 做事的文件夹
+agent-chats-new-pair = 连接新设备…
+agent-chats-online = 在线
+agent-chats-offline = 离线，发出的会等它连上

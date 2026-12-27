@@ -1,11 +1,13 @@
-//! 「互传」卡片：和配对过的手机互相发文字和文件。绘制在 `crate::view::agent_transfer`。
+//! 和一台设备的聊天：和配对过的手机互相发文字和文件。绘制在 `crate::view::agent_transfer`。
 //!
-//! 从侧栏的「互传」打开，盖在窗口上，是模态的。左边是设备，右边是和它的收发记录，照时间排。规则和记录都在
-//! `alula_host::phone::transfer`，这里只读它；要读写磁盘的放到后台做，做完由 [`AgentEvent::Transfer`] 送回来。
+//! 从侧栏「聊天」里的设备打开，显示在 Agent 面板里（见 [`super::pane`]），记录照时间排。发出的只到设备，
+//! 不会交给 Agent。规则和记录都在 `alula_host::phone::transfer`，这里只读它；要读写磁盘的放到后台做，做完由 [`AgentEvent::Transfer`] 送回来。
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use alula_host::phone::Status;
 use alula_host::phone::transfer::{Record, Transfers, Unsent, folder};
 use alula_remote::{Goods, Leg, Lost, TRANSFER_TEXT};
 use cpui_render::Rect;
@@ -14,9 +16,12 @@ use winc_i18n::t;
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
+use super::overview::Moving;
+use super::pane::hit_at;
+use super::tasks::{DeviceLine, TaskState};
 use super::{AgentEvent, AgentFocus, AgentPick};
 use crate::app::workspace::files::Pick;
-use crate::app::{App, Drag, Focus, Hover, UserEvent};
+use crate::app::{App, Focus, UserEvent};
 use crate::field::TextField;
 use crate::system;
 
@@ -27,17 +32,16 @@ const LOOK: Duration = Duration::from_secs(5);
 /// 太长的文字存成的文件留这么久，比互传最多等的 7 天长一些。
 const KEEP: Duration = Duration::from_secs(9 * 24 * 60 * 60);
 
-/// 卡片上能点的地方。
+/// 设备聊天里能点的地方。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TransferHit {
+    /// 回到会话。
     Close,
     /// 打开手机远程的开关。
     TurnOn,
     /// 到「手机远程」卡片看出了什么事，或连接新设备。
     Phone,
     Pair,
-    /// 看和这台设备的记录。
-    Device(String),
     OpenFolder,
     ChooseFolder,
     /// 接着显示更早的。
@@ -64,12 +68,10 @@ pub enum TransferAnswer {
     Unsent(Vec<String>),
 }
 
-/// 开着的卡片。
+/// 开着的设备聊天。
 #[derive(Debug, Default)]
 pub(crate) struct TransferPanel {
-    /// 打开以前的焦点，关掉时还回去。
-    before: Option<Focus>,
-    /// 选中的设备。
+    /// 哪一台设备。
     pub device: Option<String>,
     pub input: TextField,
     /// 接收文件夹，还没查好时为 `None`。
@@ -87,21 +89,29 @@ pub(crate) struct TransferPanel {
     pub error: Option<String>,
     /// 上一帧画出的能点的地方。
     pub hits: Vec<(Rect, TransferHit)>,
-    /// 上一帧卡片和记录的位置。
-    pub card: Rect,
+    /// 上一帧记录的位置。
     pub list: Rect,
     /// 从最新的一条往上滚动了多少，和最多能滚动多少。
     pub up: f32,
     pub most: f32,
 }
 
-/// 收到了新的、还没打开「互传」看过；各窗口共用。
+/// 各台设备的收发记录的汇总，各窗口共用；记录变了才重新算。
 #[derive(Debug, Default)]
-pub(crate) struct Unseen {
+pub(crate) struct DeviceChats {
     version: Option<u64>,
-    /// 看到过的、收好了的有几条。
+    each: HashMap<String, Tally>,
+}
+
+#[derive(Debug, Default)]
+struct Tally {
+    /// 收好了的有几条，其中看到过的有几条。
     done: usize,
-    pub new: bool,
+    seen: usize,
+    /// 最近一条。
+    last: Option<Record>,
+    /// 正在传的文件。
+    moving: Vec<Record>,
 }
 
 /// 不能发的原因。
@@ -154,6 +164,30 @@ pub(crate) fn state_text(record: &Record) -> String {
     }
 }
 
+/// 列表里说最近一条：文字的开头，或者文件和它传到哪一步。
+fn last_text(record: &Record, online: bool) -> String {
+    match &record.goods {
+        Goods::Text(text) => {
+            let line = text.lines().find(|line| !line.trim().is_empty());
+            let line: String = line.unwrap_or_default().trim().chars().take(120).collect();
+            match record.incoming {
+                true => line,
+                false => t!("agent-chats-you", text = line),
+            }
+        }
+        Goods::File { name, .. } if record.leg == Leg::Waiting && !online => {
+            t!("agent-chats-waiting-device", name = name.as_str())
+        }
+        Goods::File { name, .. } => format!("{name} · {}", state_text(record)),
+    }
+}
+
+/// 传了几分之几，0 到 1。
+pub(crate) fn share(record: &Record) -> f32 {
+    let done = record.have as f64 / record.size().max(1) as f64;
+    (done as f32).clamp(0.0, 1.0)
+}
+
 /// `1.2 MB` 这样的大小。
 pub(crate) fn size_text(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
@@ -200,77 +234,125 @@ impl App {
         hub.phone.transfers.clone()
     }
 
-    /// 侧栏「互传」一行：没传完的一共几项，有没有还没看过的新东西。
-    pub(crate) fn transfer_entry(&self) -> (usize, bool) {
+    /// 记录变了时重新汇总；`seen` 是正看着的设备，它收到的都算看过了。
+    fn tally_transfers(&self, seen: Option<&str>) {
         let mut hub = self.link.shared.agents.borrow_mut();
         let Some(transfers) = hub.phone.transfers.clone() else {
-            return (0, false);
+            return;
         };
         let ids: Vec<String> = hub.phone.devices.iter().map(|d| d.id.clone()).collect();
         let version = transfers.version();
-        let open = self.overlays.transfer.is_some();
-        let unseen = &mut hub.unseen_transfers;
-        if unseen.version != Some(version) || open && unseen.new {
-            let received = |r: &Record| r.incoming && r.leg == Leg::Done;
-            let done = (ids.iter())
-                .map(|id| transfers.records(id).iter().filter(|r| received(r)).count())
-                .sum();
+        let chats = &mut hub.device_chats;
+        let known = ids.iter().all(|id| chats.each.contains_key(id));
+        if chats.version != Some(version) || !known || chats.each.len() != ids.len() {
             // 刚启动时已经有的不算新的。
-            let first = unseen.version.is_none();
-            unseen.new = !open && (unseen.new || !first && done > unseen.done);
-            (unseen.version, unseen.done) = (Some(version), done);
+            let first = chats.version.is_none();
+            let mut old = std::mem::take(&mut chats.each);
+            for id in ids {
+                let mut records = transfers.records(&id);
+                let received = |r: &&Record| r.incoming && r.leg == Leg::Done;
+                let done = records.iter().filter(received).count();
+                let seen = match old.remove(&id) {
+                    Some(tally) => tally.seen.min(done),
+                    None if first => done,
+                    None => 0,
+                };
+                let is_file = |r: &&Record| matches!(r.goods, Goods::File { .. });
+                let moving = (records.iter())
+                    .filter(|r| r.leg == Leg::Moving)
+                    .filter(is_file)
+                    .cloned()
+                    .collect();
+                let tally = Tally {
+                    done,
+                    seen,
+                    last: records.pop(),
+                    moving,
+                };
+                chats.each.insert(id, tally);
+            }
+            chats.version = Some(version);
         }
-        let new = unseen.new;
-        let count = ids.iter().map(|id| transfers.unfinished(id)).sum();
-        (count, new)
+        if let Some(tally) = seen.and_then(|id| chats.each.get_mut(id)) {
+            tally.seen = tally.done;
+        }
     }
 
-    /// 打开卡片，先看在线的设备。
-    pub(crate) fn open_transfer_panel(&mut self) {
+    /// 列表里的各台设备。
+    pub(crate) fn device_lines(&self) -> Vec<DeviceLine> {
+        self.tally_transfers(None);
+        let hub = self.link.shared.agents.borrow();
+        (hub.phone.devices.iter())
+            .map(|device| {
+                let tally = hub.device_chats.each.get(&device.id);
+                let last = tally.and_then(|tally| tally.last.as_ref());
+                DeviceLine {
+                    id: device.id.clone(),
+                    name: device.name.clone(),
+                    online: device.online,
+                    text: last.map_or_else(
+                        || t!("agent-chats-nothing-sent").to_owned(),
+                        |record| last_text(record, device.online),
+                    ),
+                    state: match last.map(|record| record.leg) {
+                        Some(Leg::Moving) => TaskState::Running,
+                        Some(Leg::Failed(_)) => TaskState::Failed,
+                        _ => TaskState::Idle,
+                    },
+                    at: last.map_or(0, |record| record.at / 1000),
+                    new: tally.map_or(0, |tally| tally.done - tally.seen),
+                }
+            })
+            .collect()
+    }
+
+    /// 正在传的文件。
+    pub(in crate::app::agent) fn moving_files(&self) -> Vec<Moving> {
+        self.tally_transfers(None);
+        let hub = self.link.shared.agents.borrow();
+        let mut files = Vec::new();
+        for device in &hub.phone.devices {
+            let tally = hub.device_chats.each.get(&device.id);
+            files.extend(
+                tally
+                    .into_iter()
+                    .flat_map(|tally| &tally.moving)
+                    .map(|r| Moving {
+                        device: device.id.clone(),
+                        name: device.name.clone(),
+                        record: r.clone(),
+                    }),
+            );
+        }
+        files
+    }
+
+    /// 在面板里打开和 `device` 的聊天。
+    pub(crate) fn open_device_chat(&mut self, device: String) {
         self.agent.tasks.pull_card = None;
-        let device = {
-            let hub = self.link.shared.agents.borrow();
-            let devices = &hub.phone.devices;
-            let waiting = |id: &str| {
-                let transfers = hub.phone.transfers.as_ref();
-                transfers.is_some_and(|all| all.unfinished(id) > 0)
-            };
-            (devices.iter().find(|d| d.online))
-                .or_else(|| devices.iter().find(|d| waiting(&d.id)))
-                .or(devices.first())
-                .map(|d| d.id.clone())
-        };
-        self.overlays.transfer = Some(TransferPanel {
-            before: Some(self.focus),
-            input: TextField::multiline(),
-            ..TransferPanel::default()
-        });
+        self.close_agent_menu();
+        self.agent.overview = None;
         self.show_transfer_device(device);
+        self.reveal_agent_pane();
         self.request_redraw();
     }
 
     /// 换成看 `device`，没发出的字各留各的。
-    fn show_transfer_device(&mut self, device: Option<String>) {
+    fn show_transfer_device(&mut self, device: String) {
         self.keep_transfer_draft();
-        let draft = device
-            .as_ref()
-            .and_then(|id| self.agent.transfer_drafts.get(id));
-        let draft = draft.cloned().unwrap_or_default();
-        let Some(panel) = &mut self.overlays.transfer else {
-            return;
-        };
-        let has = device.is_some();
-        (panel.device, panel.shown, panel.up) = (device, PAGE, 0.0);
+        let draft = self.agent.transfer_drafts.get(&device).cloned();
+        let panel = self.agent.transfer.get_or_insert_with(|| TransferPanel {
+            input: TextField::multiline(),
+            ..TransferPanel::default()
+        });
+        (panel.device, panel.shown, panel.up) = (Some(device), PAGE, 0.0);
         (panel.error, panel.copied) = (None, None);
-        panel.input.set_text(&draft);
+        panel.input.set_text(&draft.unwrap_or_default());
         self.ime.field_preedit.clear();
-        if has {
-            self.set_focus(Focus::Agent(AgentFocus::Transfer));
-        }
     }
 
-    fn keep_transfer_draft(&mut self) {
-        let Some(panel) = &self.overlays.transfer else {
+    pub(in crate::app::agent) fn keep_transfer_draft(&mut self) {
+        let Some(panel) = &self.agent.transfer else {
             return;
         };
         if let Some(device) = &panel.device {
@@ -282,34 +364,23 @@ impl App {
         }
     }
 
-    fn close_transfer_panel(&mut self) {
-        self.keep_transfer_draft();
-        let Some(panel) = self.overlays.transfer.take() else {
-            return;
-        };
-        self.ime.field_preedit.clear();
-        self.set_focus(panel.before.unwrap_or(Focus::Editor));
-        self.refresh_pointer_hover();
-        self.request_redraw();
-    }
-
-    /// 每帧画卡片之前：记录变了就换上新的，选中的设备撤销了就换一台，隔一会儿看看接收文件夹。
+    /// 每帧画设备聊天之前：记录变了就换上新的，设备撤销了就回到会话，隔一会儿看看接收文件夹。
     pub(crate) fn settle_transfer_panel(&mut self) {
-        let Some(panel) = &self.overlays.transfer else {
+        let Some(panel) = &self.agent.transfer else {
             return;
         };
-        let (gone, first) = {
+        let gone = {
             let hub = self.link.shared.agents.borrow();
-            let devices = &hub.phone.devices;
-            let known = |id: &String| devices.iter().any(|d| d.id == *id);
-            let gone = !panel.device.as_ref().is_some_and(known);
-            (gone, devices.first().map(|d| d.id.clone()))
+            let known = |id: &String| hub.phone.devices.iter().any(|d| d.id == *id);
+            // 没开着时不知道有哪些设备。
+            hub.phone.status == Status::On && !panel.device.as_ref().is_some_and(known)
         };
-        if gone && panel.device != first {
-            self.show_transfer_device(first);
+        if gone {
+            return self.show_talk();
         }
+        self.tally_transfers(panel.device.as_deref());
         let transfers = self.transfers();
-        let Some(panel) = &mut self.overlays.transfer else {
+        let Some(panel) = &mut self.agent.transfer else {
             return;
         };
         let (Some(transfers), Some(device)) = (&transfers, &panel.device) else {
@@ -345,7 +416,7 @@ impl App {
         let Some(transfers) = self.transfers() else {
             return;
         };
-        let Some(panel) = &mut self.overlays.transfer else {
+        let Some(panel) = &mut self.agent.transfer else {
             return;
         };
         if std::mem::replace(&mut panel.looking, true) {
@@ -361,7 +432,7 @@ impl App {
     pub(in crate::app::agent) fn transfer_answered(&mut self, answer: TransferAnswer) {
         match answer {
             TransferAnswer::Folder(found) => {
-                if let Some(panel) = &mut self.overlays.transfer {
+                if let Some(panel) = &mut self.agent.transfer {
                     (panel.folder, panel.looking) = (Some(found), false);
                 }
             }
@@ -372,7 +443,7 @@ impl App {
                 if let Some(transfers) = self.transfers() {
                     transfers.set_folder(Some(path));
                 }
-                if let Some(panel) = &mut self.overlays.transfer {
+                if let Some(panel) = &mut self.agent.transfer {
                     panel.error = None;
                 }
                 self.look_at_transfer_folder();
@@ -384,9 +455,9 @@ impl App {
         self.request_redraw();
     }
 
-    /// 说明没做成的原因：卡片开着时写在卡片上，提示会被它盖住。
+    /// 说明没做成的原因：设备聊天开着时写在它的输入框上面。
     fn transfer_trouble(&mut self, text: String) {
-        match &mut self.overlays.transfer {
+        match &mut self.agent.transfer {
             Some(panel) => panel.error = Some(text),
             None => self.notify(crate::app::NoticeKind::Error, text),
         }
@@ -394,7 +465,7 @@ impl App {
 
     /// 选文件夹的对话框从哪里开始。
     pub(in crate::app::agent) fn transfer_folder_shown(&self) -> Option<PathBuf> {
-        let panel = self.overlays.transfer.as_ref()?;
+        let panel = self.agent.transfer.as_ref()?;
         panel.folder.as_ref()?.as_ref().ok().cloned()
     }
 
@@ -408,11 +479,7 @@ impl App {
 
     /// 把文件发给选中的设备。
     pub(in crate::app::agent) fn send_transfer_files(&mut self, files: Vec<PathBuf>) {
-        let device = self
-            .overlays
-            .transfer
-            .as_ref()
-            .and_then(|p| p.device.clone());
+        let device = self.agent.transfer.as_ref().and_then(|p| p.device.clone());
         if let Some(device) = device {
             self.send_files_to(device, files);
         }
@@ -423,7 +490,7 @@ impl App {
         let Some(transfers) = self.transfers() else {
             return self.transfer_trouble(t!("agent-transfer-off").to_owned());
         };
-        if let Some(panel) = &mut self.overlays.transfer {
+        if let Some(panel) = &mut self.agent.transfer {
             (panel.error, panel.up) = (None, 0.0);
         }
         self.transfer_job(move || {
@@ -440,7 +507,7 @@ impl App {
     /// 发出输入框里的字；太长的存成文件再发。
     fn send_transfer_text(&mut self) {
         let transfers = self.transfers();
-        let Some(panel) = &mut self.overlays.transfer else {
+        let Some(panel) = &mut self.agent.transfer else {
             return;
         };
         let (Some(transfers), Some(device)) = (transfers, panel.device.clone()) else {
@@ -464,7 +531,7 @@ impl App {
         } else if let Err(unsent) = transfers.send_text(&device, &text) {
             return self.transfer_trouble(unsent_text(&unsent));
         }
-        if let Some(panel) = &mut self.overlays.transfer {
+        if let Some(panel) = &mut self.agent.transfer {
             panel.input.set_text("");
         }
         self.agent.transfer_drafts.remove(&device);
@@ -472,54 +539,36 @@ impl App {
 
     // ---- 点击和按键 ----
 
-    /// 在卡片打开时按下鼠标，返回是否处理了：卡片是模态的，点外面关掉，没发出的字留着。
-    pub(in crate::app::agent) fn click_transfer_panel(
-        &mut self,
-        left: bool,
-        x: f32,
-        y: f32,
-    ) -> bool {
-        let Some(panel) = &self.overlays.transfer else {
-            return false;
+    /// 在设备聊天上按下：按钮、输入框，其余的地方把焦点给输入框。
+    pub(in crate::app::agent) fn click_transfer(&mut self, x: f32, y: f32) {
+        let Some(panel) = &self.agent.transfer else {
+            return;
         };
-        if !left {
-            return true;
+        if let Some(hit) = hit_at(&panel.hits, x, y) {
+            return self.press_transfer(hit);
         }
-        let hit = (panel.hits.iter())
-            .find(|(rect, _)| rect.contains(x, y))
-            .map(|(_, hit)| hit.clone());
-        if let Some(hit) = hit {
-            self.press_transfer(hit);
-        } else if panel.device.is_some() && panel.input.view.area.contains(x, y) {
-            self.set_focus(Focus::Agent(AgentFocus::Transfer));
+        let typing = panel.input.view.area.contains(x, y);
+        self.set_focus(Focus::Agent(AgentFocus::Transfer));
+        if typing {
             self.click_field(x, y);
-            self.request_redraw();
-        } else if !panel.card.contains(x, y) {
-            self.close_transfer_panel();
         }
-        true
     }
 
-    /// 卡片打开时的按键，返回是否处理了：`Enter` 发送，`Shift+Enter` 换行，`Esc` 关掉。
-    pub(in crate::app::agent) fn transfer_panel_key(
+    /// 焦点在设备聊天的输入框里时的按键：`Enter` 发送，`Shift+Enter` 换行，`Esc` 回到会话。
+    pub(in crate::app::agent) fn on_key_transfer(
         &mut self,
         event: &KeyEvent,
         base: &str,
         cmd: bool,
-    ) -> bool {
-        let Some(panel) = &mut self.overlays.transfer else {
-            return false;
+    ) {
+        let Some(panel) = &mut self.agent.transfer else {
+            return;
         };
         let shift = self.pointer.modifiers.shift_key();
-        let typing = self.focus == Focus::Agent(AgentFocus::Transfer) && panel.device.is_some();
         match &event.logical_key {
-            Key::Named(NamedKey::Escape) => {
-                self.close_transfer_panel();
-                return true;
-            }
-            Key::Named(NamedKey::PageDown) => _ = self.wheel_transfer_list(300.0),
-            Key::Named(NamedKey::PageUp) => _ = self.wheel_transfer_list(-300.0),
-            _ if !typing => {}
+            Key::Named(NamedKey::Escape) => return self.show_talk(),
+            Key::Named(NamedKey::PageDown) => self.wheel_transfer_list(300.0),
+            Key::Named(NamedKey::PageUp) => self.wheel_transfer_list(-300.0),
             Key::Named(NamedKey::Enter) if shift => self.edit_field(|f| f.insert("\n")),
             Key::Named(NamedKey::Enter) => self.send_transfer_text(),
             Key::Named(key @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if !cmd => {
@@ -530,63 +579,40 @@ impl App {
         }
         self.reset_blink();
         self.request_redraw();
-        true
     }
 
-    /// 在卡片上滚动，返回是否处理了；鼠标在放不下的输入框上时滚动它。
-    pub(in crate::app::agent) fn wheel_transfer_panel(&mut self, dy: f32) -> bool {
-        let (x, y) = self.mouse_position();
-        let Some(panel) = &mut self.overlays.transfer else {
-            return false;
+    /// 在设备聊天上滚动；鼠标在放不下的输入框上时滚动它。
+    pub(in crate::app::agent) fn wheel_transfer(&mut self, (x, y): (f32, f32), dy: f32) {
+        let Some(panel) = &mut self.agent.transfer else {
+            return;
         };
         let view = &mut panel.input.view;
-        if panel.device.is_some() && view.area.contains(x, y) {
+        if view.area.contains(x, y) {
             let rows = view.rows.last().map_or(1, |last| last + 1) as f32 * view.line_height;
             let most = (rows - view.area.h).max(0.0);
             let next = (view.scroll + dy).clamp(0.0, most);
             if next != view.scroll {
                 view.scroll = next;
-                self.request_redraw();
-                return true;
+                return;
             }
         }
-        self.wheel_transfer_list(dy)
+        self.wheel_transfer_list(dy);
     }
 
-    fn wheel_transfer_list(&mut self, dy: f32) -> bool {
-        if let Some(panel) = &mut self.overlays.transfer {
+    fn wheel_transfer_list(&mut self, dy: f32) {
+        if let Some(panel) = &mut self.agent.transfer {
             panel.up = (panel.up - dy).clamp(0.0, panel.most);
             self.request_redraw();
         }
-        true
-    }
-
-    /// 鼠标在卡片上移动，返回是否处理了：按钮的悬停样式在绘制时看鼠标的位置。
-    pub(in crate::app::agent) fn hover_transfer_panel(&mut self) -> bool {
-        if self.overlays.transfer.is_none() {
-            return false;
-        }
-        let (x, y) = self.mouse_position();
-        if self.pointer.drag == Drag::Field
-            && let Some(field) = self.focused_field()
-        {
-            let pos = field.view.position_at_point(x, y);
-            field.set_caret(pos, true);
-        }
-        self.set_hover(Hover::None);
-        self.request_redraw();
-        true
     }
 
     fn press_transfer(&mut self, hit: TransferHit) {
         match hit {
-            TransferHit::Close => return self.close_transfer_panel(),
+            TransferHit::Close => return self.show_talk(),
             TransferHit::TurnOn => self.settings_set_phone(true),
             TransferHit::Phone | TransferHit::Pair => {
-                self.close_transfer_panel();
                 return self.open_phone_panel(hit == TransferHit::Pair);
             }
-            TransferHit::Device(id) => self.show_transfer_device(Some(id)),
             TransferHit::OpenFolder => {
                 // 默认的那个收第一个文件时才建，先建好才打得开。
                 if let Some(path) = self.transfer_folder_shown() {
@@ -597,17 +623,13 @@ impl App {
             }
             TransferHit::ChooseFolder => self.pick(Pick::Agent(AgentPick::TransferFolder)),
             TransferHit::Earlier => {
-                if let Some(panel) = &mut self.overlays.transfer {
+                if let Some(panel) = &mut self.agent.transfer {
                     panel.shown += PAGE;
                 }
             }
             TransferHit::Copy(id) => self.copy_transfer(id),
             TransferHit::Cancel(id) => {
-                let device = self
-                    .overlays
-                    .transfer
-                    .as_ref()
-                    .and_then(|p| p.device.clone());
+                let device = self.agent.transfer.as_ref().and_then(|p| p.device.clone());
                 if let Some((transfers, device)) = self.transfers().zip(device) {
                     transfers.cancel_item(&device, &id);
                 }
@@ -621,15 +643,11 @@ impl App {
                 self.transfer_opened(shown);
             }
             TransferHit::Hand(path) => {
-                self.close_transfer_panel();
+                self.show_talk();
                 return self.attach_path_to_agent(&path);
             }
             TransferHit::Choose => {
-                let device = self
-                    .overlays
-                    .transfer
-                    .as_ref()
-                    .and_then(|p| p.device.clone());
+                let device = self.agent.transfer.as_ref().and_then(|p| p.device.clone());
                 if let Some(device) = device {
                     self.pick(Pick::Agent(AgentPick::Transfer(device)));
                 }
@@ -647,7 +665,7 @@ impl App {
     }
 
     fn copy_transfer(&mut self, id: String) {
-        let Some(panel) = &self.overlays.transfer else {
+        let Some(panel) = &self.agent.transfer else {
             return;
         };
         let found = panel.records.iter().find(|r| r.id == id);
@@ -655,7 +673,7 @@ impl App {
             return;
         };
         let copied = self.clipboard.set_text(text, false);
-        if let Some(panel) = &mut self.overlays.transfer {
+        if let Some(panel) = &mut self.agent.transfer {
             panel.copied = copied.then_some(id);
         }
     }

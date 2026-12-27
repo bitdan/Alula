@@ -547,7 +547,7 @@ agent-chat-quit-confirm-detail = The conversations are kept. You can continue th
 
 ## Task overview
 agent-chat-parked-failed = { $agent } in “{ $name }” ran into an error
-agent-tasks-title = Sessions
+agent-tasks-title = Chats
 agent-tasks-asking = Waiting for you
 agent-tasks-failed = Failed
 agent-tasks-running = Running
@@ -558,7 +558,6 @@ agent-tasks-terminal = Terminal
 agent-tasks-empty = No sessions in this project yet
 
 agent-tasks-preparing = Preparing
-agent-task-new = New session
 agent-task-place-here = Current folder
 agent-task-place-here-detail = Work directly in the open folder
 agent-task-place-worktree = New worktree
@@ -705,11 +704,9 @@ agent-transfer-title = Transfer
 agent-transfer-off = Transfer uses the phone remote connection, which is off. Turn it on and pair a phone to send text and files both ways.
 agent-transfer-look = Show Phone Remote
 agent-transfer-no-devices = No paired devices yet. Scan the code with the app on your phone to send text and files both ways.
-agent-transfer-unfinished = { $count } unfinished
 agent-transfer-folder = Received files go to { $path }
 agent-transfer-change = Change…
 agent-transfer-choose-folder = Choose Folder for Received Files
-agent-transfer-old-app-short = App update needed
 agent-transfer-old-app = The app on this device can’t transfer yet. Update it to receive what you send.
 agent-transfer-offline = This device is offline. Items are sent when it connects, for up to 7 days.
 agent-transfer-empty = Nothing sent or received yet. Send some text, or drop files here.
@@ -1000,3 +997,49 @@ agent-chat-carry-full = Bring the whole conversation
 agent-chat-carry-brief = { $agent } · summary only
 agent-phone-missing = Couldn’t find { $agent } on { $computer }. Install it on that computer, or set its path in settings.
 agent-phone-sign-in = { $agent } isn’t signed in, or the sign-in has expired. Run { $command } on { $computer }, then send another message. If you use a gateway or API key, check the configuration on that computer.
+
+## Overview
+agent-overview-title = Overview
+agent-overview-calm = Nothing needs you right now
+agent-overview-running = In progress
+agent-overview-done = Just finished
+agent-overview-quota = Usage left
+agent-overview-quota-none = Shown after Claude or Codex has answered once
+agent-overview-quota-window = { $window }: { $percent }% left
+agent-overview-look = Open Session
+agent-overview-in-terminal = Running in the built-in terminal
+agent-overview-more-lines = This is long. Open the session to read all of it before answering.
+agent-overview-from = From { $name } · { $size }
+agent-overview-to = To { $name } · { $size }
+agent-overview-ask-command = Wants to run a command
+agent-overview-ask-files = Wants to change files
+agent-overview-ask-permissions = Wants more permissions
+agent-overview-ask-tool = Wants to use a tool
+agent-overview-ask-delegation = Wants to hand a task to Codex
+agent-overview-ask-setup = Wants to run the worktree setup command
+agent-overview-ask-plan = Wrote a plan and waits for approval
+agent-overview-ask-question = Has a question for you
+
+## The chat list and new chats
+agent-chats-search = Search
+agent-chats-new = New Chat
+agent-chats-more = More Actions
+agent-chats-count = { $count ->
+    [one] { $count } session
+   *[other] { $count } sessions
+}
+agent-chats-asking = Needs you: { $text }
+agent-chats-step = Step { $at }/{ $all }: { $text }
+agent-chats-answering = Answering
+agent-chats-in-session = { $title }: { $text }
+agent-chats-you = You: { $text }
+agent-chats-waiting-device = { $name }, waiting for the device
+agent-chats-nothing-sent = Nothing sent or received yet
+agent-chats-new-agent = Work with an agent
+agent-chats-new-device = Send to a device
+agent-chats-new-other = Other
+agent-chats-new-folder = Open Another Folder…
+agent-chats-new-folder-title = Choose a Folder for the Agent to Work In
+agent-chats-new-pair = Connect a New Device…
+agent-chats-online = Online
+agent-chats-offline = Offline, items wait until it connects

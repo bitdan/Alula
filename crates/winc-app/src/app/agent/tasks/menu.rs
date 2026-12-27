@@ -1,4 +1,4 @@
-//! 「会话」视图里开着的会话的右键菜单。
+//! 「聊天」视图里开着的会话的右键菜单。
 //! 只有记录的会话的菜单见 `chat::records`。
 //!
 //! 比较（只对工作树任务）用 Git 日志的分支比较，它只看自己窗口的仓库，所以先打开工作树的窗口，等
@@ -94,7 +94,7 @@ fn comparison(row: &TaskRow) -> (TaskCommand, Option<&str>) {
 }
 
 impl App {
-    /// 右键点在「会话」视图里的一段会话上；标题、终端和 Agent 自己的记录没有菜单。
+    /// 右键点在「聊天」视图里的一段会话上；项目、设备、终端和 Agent 自己的记录没有菜单。
     pub(in crate::app) fn agent_tasks_context_target(&self, x: f32, y: f32) -> Option<MenuTarget> {
         if !self.agent_tasks_shown() {
             return None;
@@ -103,6 +103,11 @@ impl App {
             TaskHit::Line(line) if rect.contains(x, y) => Some(line),
             _ => None,
         })?;
+        self.agent_line_menu(line)
+    }
+
+    /// 列表里的一行 `line` 的菜单；没有菜单时为 `None`。
+    pub(crate) fn agent_line_menu(&self, line: &Line) -> Option<MenuTarget> {
         match line {
             Line::Live(live) => {
                 let id = live.row.id;

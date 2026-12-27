@@ -228,6 +228,28 @@ public struct Session: Equatable, Sendable {
     public var background = false
     /// Nil when it opened none, and from a computer too old to say.
     public var pulls: PullSummary?
+    /// One line for lists. Nil when there is nothing to say beyond the `state`.
+    public var brief: Brief?
+}
+
+/// What a session waits for, does, or said last, depending on its state. `step` of `steps` of a plan come together.
+public struct Brief: Equatable, Sendable {
+    public var text: String
+    public var step: Int64?
+    public var steps: Int64?
+}
+
+/// What is left for one agent, the least first.
+public struct Quota: Equatable, Sendable {
+    public var agent: String
+    public var windows: [QuotaWindow]
+}
+
+/// `left` is in percent, `resets` in Unix milliseconds. The `name` is to show.
+public struct QuotaWindow: Equatable, Sendable {
+    public var name: String
+    public var left: Int
+    public var resets: Int64?
 }
 
 public enum PullState: String, Sendable {

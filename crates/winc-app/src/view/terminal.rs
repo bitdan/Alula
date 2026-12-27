@@ -234,8 +234,8 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
             workspace::outline::draw_outline(app, frame);
         });
     }
-    if app.agent_chat_shown() {
-        super::agent_chat::draw_agent_chat(app, frame);
+    if app.agent_panel_shown() {
+        super::agent_pane::draw(app, frame);
     }
     if app.debug_tab_shown() {
         let dock = app.aux_tab_dock(crate::app::AuxTab::Debug);

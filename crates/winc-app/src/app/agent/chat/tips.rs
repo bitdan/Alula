@@ -44,7 +44,7 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
 impl App {
     /// 图标栏的 Agent 按钮的位置和提示，写法同旁边的 Git 面板按钮；没画按钮时为 `None`。
     pub(crate) fn agent_button_tip(&self) -> Option<(Rect, String)> {
-        let text = match self.agent_chat_shown() {
+        let text = match self.agent_panel_shown() {
             true => t!("agent-panel-hide"),
             false => t!("agent-panel-show"),
         };

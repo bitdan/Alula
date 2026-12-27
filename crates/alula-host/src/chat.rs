@@ -6,6 +6,7 @@
 pub mod acp;
 pub mod activity;
 pub mod background;
+pub mod brief;
 pub mod context;
 pub mod draft;
 pub mod fault;
@@ -41,7 +42,8 @@ pub use draft::Attachment;
 pub use footer::{tokens_text, took_text};
 pub use options::{MenuItem, mode_label};
 pub use pictures::{Picture, PictureState};
-pub(crate) use plan::{limit_window, resets_text};
+pub(crate) use plan::limit_window;
+pub use plan::resets_text;
 pub use question::Asking;
 pub use resume::limit_row_text;
 pub use saved::now as saved_now;
@@ -106,6 +108,42 @@ pub enum EntryKind {
     Tool,
     /// 出错。
     Error,
+}
+
+/// 审批要做的事最要紧的一行：命令本身、改哪些文件；别的种类为 `None`，照 [`approval_text`] 说。
+pub(crate) fn approval_line(what: &ApprovalKind) -> Option<String> {
+    match what {
+        ApprovalKind::Command { command, .. } => Some(short_command(command)),
+        ApprovalKind::Files { changes, .. } => {
+            let names: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+            Some(names.join("、"))
+        }
+        ApprovalKind::Delegation { title, .. } => Some(title.clone()),
+        _ => None,
+    }
+}
+
+/// 审批要做的事的全文，和上面一句说明，画在「总览」里：允许以前要看得到全部内容。
+pub fn approval_card(what: &ApprovalKind) -> (&'static str, String) {
+    match what {
+        ApprovalKind::Command { command, .. } => {
+            let command = bare_command(command).trim().to_owned();
+            (t!("agent-overview-ask-command"), command)
+        }
+        ApprovalKind::Files { changes, .. } => {
+            let names: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+            (t!("agent-overview-ask-files"), names.join("\n"))
+        }
+        ApprovalKind::Permissions { .. } => {
+            (t!("agent-overview-ask-permissions"), approval_text(what))
+        }
+        ApprovalKind::Tool { .. } => (t!("agent-overview-ask-tool"), approval_text(what)),
+        ApprovalKind::Delegation { title, .. } => {
+            (t!("agent-overview-ask-delegation"), title.clone())
+        }
+        ApprovalKind::Setup { command, .. } => (t!("agent-overview-ask-setup"), command.clone()),
+        ApprovalKind::Plan => (t!("agent-overview-ask-plan"), String::new()),
+    }
 }
 
 /// 审批要做的事，一句话。
@@ -182,10 +220,9 @@ pub fn approval_text(what: &ApprovalKind) -> String {
     }
 }
 
-/// 去掉 Agent 套在命令外面的 shell（`"…\\pwsh.exe" -Command "…"`、`bash -lc '…'`），截短，换行
-/// 换成空格，只留真正要跑的命令。
-pub(crate) fn short_command(command: &str) -> String {
-    let inner = [" -Command ", " -lc ", " -c "]
+/// 去掉 Agent 套在命令外面的 shell（`"…\\pwsh.exe" -Command "…"`、`bash -lc '…'`），只留真正要跑的命令。
+fn bare_command(command: &str) -> &str {
+    [" -Command ", " -lc ", " -c "]
         .iter()
         .find_map(|flag| command.split_once(flag).map(|(_, rest)| rest))
         .map_or(command, |rest| {
@@ -198,8 +235,14 @@ pub(crate) fn short_command(command: &str) -> String {
             } else {
                 rest
             }
-        });
-    let flat = inner.split_whitespace().collect::<Vec<_>>().join(" ");
+        })
+}
+
+/// [`bare_command`] 截短，换行换成空格。
+pub(crate) fn short_command(command: &str) -> String {
+    let flat = (bare_command(command).split_whitespace())
+        .collect::<Vec<_>>()
+        .join(" ");
     match flat.char_indices().nth(COMMAND_LIMIT) {
         Some((cut, _)) => format!("{}…", &flat[..cut]),
         None => flat,

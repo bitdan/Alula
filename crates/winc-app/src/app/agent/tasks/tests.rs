@@ -164,7 +164,12 @@ impl App {
 }
 
 /// 一段开着的会话。
-pub(super) fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> TaskRow {
+pub(in crate::app::agent) fn live_row(
+    id: u64,
+    dir: &str,
+    title: &str,
+    state: TaskState,
+) -> TaskRow {
     TaskRow {
         integration_idle: true,
         integrating: false,
@@ -184,6 +189,7 @@ pub(super) fn live_row(id: u64, dir: &str, title: &str, state: TaskState) -> Tas
         state,
         since: None,
         touched: None,
+        brief: None,
         card: None,
     }
 }
@@ -219,7 +225,7 @@ fn removal_warns_before_releasing_current_or_locked_worktree() {
 }
 
 #[test]
-fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
+fn sessions_are_grouped_by_project_and_folded_ones_say_what_matters() {
     use crate::app::snapshot::{blank_app, shoot_if_asked};
     let mut app = blank_app(false);
     app.agent.chat.get_mut().saved_loaded = true;
@@ -229,13 +235,9 @@ fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
     worktree.repo = Some(app.agent_cwd());
     worktree.branch = Some("agent/login".into());
     let mut asking = live_row(95, "F:/code/site", "装依赖", TaskState::Asking);
-    asking.card = Some(TaskCard {
+    asking.brief = Some(alula_remote::Brief {
         text: "npm install".into(),
-        request: crate::app::agent::chat::remote::Card {
-            cards: 1,
-            id: winc_config::Json::Null,
-            step: 0,
-        },
+        step: None,
     });
     let rows = [
         asking,
@@ -264,17 +266,29 @@ fn sessions_are_grouped_by_project_with_the_waiting_ones_on_top() {
     };
     shoot_if_asked(&mut app, "agent-sessions");
     assert!(app.agent_tasks_shown());
-    // 等你处理的在最上面；工作树任务在它的仓库下面；别的项目收着，只留答完没看的。
-    assert_eq!(ids(&app), [95, 91, 92, 94, 96]);
+    // 工作树任务在它的仓库下面；别的项目收着，一行说最要紧的一段。
+    assert_eq!(ids(&app), [91, 92, 94]);
+    let folded = (app.agent_session_lines().into_iter()).find_map(|line| match line {
+        Line::Project {
+            open: false,
+            asking,
+            top,
+            ..
+        } => Some((asking, top)),
+        _ => None,
+    });
+    let said = t!("agent-chats-asking", text = "npm install");
+    let said = t!("agent-chats-in-session", title = "装依赖", text = said);
+    assert_eq!(folded, Some((1, Some((said, TaskState::Asking)))));
     let away: Vec<bool> = (app.agent_session_lines().iter())
         .filter(|l| l.is_session())
         .map(|l| l.elsewhere().is_some())
         .collect();
-    assert_eq!(away, [true, false, false, true, true]);
+    assert_eq!(away, [false, false, true]);
     let rect = site(&app);
     assert!(app.click_agent_tasks(rect.x + 5.0, rect.y + 5.0));
     shoot_if_asked(&mut app, "agent-sessions-open");
-    assert_eq!(ids(&app), [95, 91, 92, 94, 93, 96]);
+    assert_eq!(ids(&app), [91, 92, 94, 95, 93, 96]);
 
     // 会在别的窗口打开的行有提示，说得出是哪个项目。
     let rect = (app.agent.tasks.hits.iter())
@@ -421,7 +435,7 @@ fn subfolders_and_worktrees_join_the_project_of_their_repository() {
 }
 
 #[test]
-fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
+fn pins_leave_the_project_count_and_folding_says_what_was_not_seen() {
     use crate::app::agent::chat::saved;
     use crate::app::snapshot::{blank_app, shoot_if_asked};
     let dir = tempfile::tempdir().unwrap();
@@ -464,9 +478,8 @@ fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
     assert!(matches!(
         lines.as_slice(),
         [
-            Line::Asking(1),
+            Line::Pinned(3),
             Line::Live(_),
-            Line::Pinned(2),
             Line::Live(_),
             Line::Saved(_),
             Line::Project { count: 2, .. },
@@ -475,11 +488,14 @@ fn pins_and_asking_leave_the_project_count_and_unread_survives_folding() {
             Line::Archived(1, false)
         ]
     ));
-    app.open_agent_line(&lines[5]);
+    app.open_agent_line(&lines[4]);
     let folded = app.agent_session_lines();
-    assert_eq!(folded.len(), 8);
-    assert!(matches!(&folded[6],Line::Saved(s) if s.record.unread));
-    app.open_agent_line(&lines[8]);
+    assert_eq!(folded.len(), 6);
+    let Line::Project { top: Some(top), .. } = &folded[4] else {
+        panic!("{:?}", folded[4]);
+    };
+    assert_eq!(*top, ("unread".to_owned(), TaskState::Done));
+    app.open_agent_line(&lines[7]);
     shoot_if_asked(&mut app, "agent-sessions-archived");
     saved::edit(Backend::Claude, "archive", |r| r.archived = false);
     shoot_if_asked(&mut app, "agent-sessions-archive-empty");

@@ -3,6 +3,8 @@
 use alula_host::pulls::GhError;
 use tempfile::TempDir;
 
+use crate::app::agent::new_chat::NewChatHit;
+
 use super::*;
 use crate::app::agent::chat::saved;
 use crate::app::agent::tasks::TaskHit;
@@ -126,13 +128,20 @@ fn there_are_two_visible_ways_in() {
     let (mut app, _dir) = staged(false);
     app.show_agent_tasks();
     shoot_sized(&mut app, WIDE, "issue-panel-entry");
-    let hits = &app.agent.tasks.hits;
-    let (rect, _) = *hits
-        .iter()
-        .find(|(_, h)| matches!(h, TaskHit::Issue))
+    let press = |app: &mut App, rect: cpui_render::Rect| {
+        app.on_mouse_move(rect.x + 4.0, rect.y + 4.0);
+        app.on_mouse_down(winit::event::MouseButton::Left);
+        app.on_mouse_up(winit::event::MouseButton::Left);
+    };
+    let (rect, _) = *(app.agent.tasks.hits.iter())
+        .find(|(_, h)| *h == TaskHit::New)
         .unwrap();
-    app.on_mouse_move(rect.x + 4.0, rect.y + 4.0);
-    app.on_mouse_down(winit::event::MouseButton::Left);
+    press(&mut app, rect);
+    shoot_sized(&mut app, WIDE, "issue-panel-entry-new");
+    let (rect, _) = *(app.overlays.new_chat.as_ref().unwrap().hits.iter())
+        .find(|(_, h)| *h == NewChatHit::Issue)
+        .unwrap();
+    press(&mut app, rect);
     assert!(panel(&mut app).loading, "打开就去列");
     app.close_issue_panel();
 

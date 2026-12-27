@@ -193,6 +193,14 @@ class DecodingTest {
             },
             emptyList(),
         ),
+        "列表里的一行：计划做到第几步" to ComputerMessage.Sessions(
+            listOf(session.copy(state = SessionState.Running, queue = emptyList(), brief = Brief("推送分支", 4, 5))),
+            emptyList(),
+        ),
+        "列表里的一行：最后一段回答的开头" to ComputerMessage.Sessions(
+            listOf(session.copy(state = SessionState.Done, since = null, queue = emptyList(), brief = Brief("四份已改好，还没提交。"))),
+            emptyList(),
+        ),
         "进度" to ComputerMessage.Progress(
             "s7",
             SessionProgress(
@@ -297,6 +305,13 @@ class DecodingTest {
         "建好了" to Answer("s8", ::decodeStarted),
         "换好了，是新的一段" to Answer("s9", ::decodeStarted),
         "分叉好了" to Answer("s10", ::decodeStarted),
+        "剩下的额度，最紧的在前" to Answer(
+            listOf(
+                Quota("claude", listOf(QuotaWindow("5 小时", 62, 1798016400000), QuotaWindow("每周", 84, null))),
+                Quota("codex", listOf(QuotaWindow("每周", 85, 1798300800000))),
+            ),
+            ::decodeQuotas,
+        ),
         "已归档的" to Answer(
             Archive(
                 listOf(
@@ -454,7 +469,7 @@ class DecodingTest {
         decodeArchive(json("""{"sessions":[null,{"record":1,"project":[],"can":[2,"new"]}],"more":1}"""))
         val decoders = listOf(
             ::decodePaired, ::decodeHello, ::decodeEntries, ::decodeEarlier, ::decodeFullEntry, ::decodeHave, ::decodeSentAs,
-            ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted, ::decodeArchive,
+            ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted, ::decodeArchive, ::decodeQuotas,
             ::decodeChanges, ::decodeDiff, ::decodeFile, ::decodeProgress, ::decodePulls,
             ::decodeStop, ::decodePullReady, ::decodePullWords, ::decodeCreated, ::decodePullDetail, ::decodeHandOver, ::decodeReverted, ::decodeTreeCheck,
             ::decodeTransferPage, ::decodeTransferred,

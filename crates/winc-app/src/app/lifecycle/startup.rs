@@ -187,7 +187,7 @@ impl App {
             overlays: crate::app::input::Overlays {
                 issues: None,
                 pulls: None,
-                transfer: None,
+                new_chat: None,
                 picture: None,
                 phone: None,
                 form_dialog: None,

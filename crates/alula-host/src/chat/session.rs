@@ -53,6 +53,8 @@ pub struct Session {
     pub name_unsent: bool,
     /// 记录里的标题：续上的对话还没读回来时显示它。
     pub saved_title: Option<String>,
+    /// 记录里最后一段回答的开头：续上的对话还没读回来时显示它，见 `brief`。
+    pub saved_brief: Option<String>,
     /// 一轮结束或出错以后用户还没看过：`Some(true)` 是出错，`Some(false)` 是答完了。见 `tasks`。
     pub unseen: Option<bool>,
     /// 最近一次有动静的时刻：总览里组内按它排。
@@ -163,6 +165,7 @@ impl Default for Session {
             name: None,
             name_unsent: false,
             saved_title: None,
+            saved_brief: None,
             unseen: None,
             touched: None,
             task: None,

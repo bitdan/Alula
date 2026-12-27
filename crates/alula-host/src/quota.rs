@@ -6,6 +6,7 @@
 use std::sync::Mutex;
 
 use alula_agent::chat::{Backend, RateLimit};
+pub use alula_remote::{Quota, QuotaWindow};
 use winc_i18n::t;
 
 use super::chat::limit_window;
@@ -33,6 +34,33 @@ pub fn latest(backend: Backend) -> Vec<RateLimit> {
         .find(|(b, _)| *b == backend)
         .map(|(_, l)| l.clone())
         .unwrap_or_default()
+}
+
+/// 各 Agent 剩下多少：只有报过额度的 Agent，最紧的一种在前。`now` 是现在的 Unix 秒。
+pub fn left(now: u64) -> Vec<Quota> {
+    let of = |backend: Backend| {
+        let mut windows: Vec<QuotaWindow> = (latest(backend).iter())
+            .map(|limit| {
+                let stale = limit.resets.is_some_and(|at| at <= now);
+                let used = match limit.used {
+                    _ if stale => 0.0,
+                    _ if limit.rejected => 1.0,
+                    used => used.unwrap_or(0.0),
+                };
+                QuotaWindow {
+                    name: short_window(&limit.window),
+                    left: (100.0 - (used * 100.0).round()).clamp(0.0, 100.0) as u8,
+                    resets: (limit.resets.filter(|_| !stale)).map(|at| at.saturating_mul(1000)),
+                }
+            })
+            .collect();
+        windows.sort_by_key(|window| window.left);
+        (!windows.is_empty()).then(|| Quota {
+            agent: backend.key().to_owned(),
+            windows,
+        })
+    };
+    Backend::ALL.into_iter().filter_map(of).collect()
 }
 
 /// 状态栏上的一项：「Claude · 5 小时 27% · 每周 16%」。快用完时前面一个警告记号、后面写多久后
@@ -135,5 +163,29 @@ mod tests {
             "{reset}"
         );
         assert_eq!(status_text(Backend::Claude, &[], 0), None);
+    }
+
+    #[test]
+    fn what_is_left_puts_the_tightest_first_and_forgets_past_limits() {
+        // 测试共用一份，用别的测试不碰的 Agent。
+        let backend = Backend::Antigravity;
+        record(
+            backend,
+            vec![
+                limit("five_hour", 0.27, 5000, false),
+                limit("seven_day", 0.9, 9000, false),
+                limit("seven_day_opus", 0.4, 9000, true),
+            ],
+        );
+        let of = |now| {
+            let all = left(now);
+            let found = all.into_iter().find(|q| q.agent == backend.key());
+            found.unwrap().windows
+        };
+        let left: Vec<u8> = of(1000).iter().map(|w| w.left).collect();
+        assert_eq!(left, [0, 10, 73]);
+        assert_eq!(of(1000)[2].resets, Some(5_000_000));
+        assert!(of(9000).iter().all(|w| w.left == 100 && w.resets.is_none()));
+        record(backend, Vec::new());
     }
 }

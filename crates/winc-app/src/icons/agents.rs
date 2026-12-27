@@ -40,17 +40,22 @@ pub fn phone(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect
     );
 }
 
-/// 绘制「互传」图标，约 11×11：一左一右两个箭头。
-pub fn transfer(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
+/// 绘制「聊天」图标，约 13×13。
+pub fn chats(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     draw(
         frame,
-        Icon::ArrowLeftRight,
+        Icon::MessageSquare,
         center,
-        11.0,
+        13.0,
         STROKE,
         color,
         clip,
     );
+}
+
+/// 绘制「总览」图标，约 13×13。
+pub fn overview(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
+    draw(frame, Icon::Checklist, center, 13.0, STROKE, color, clip);
 }
 
 /// 绘制 PR 图标，约 11×11，和列表里的小字一样粗细。

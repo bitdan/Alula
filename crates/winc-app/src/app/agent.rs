@@ -16,6 +16,9 @@ pub(crate) mod claim;
 mod event;
 pub(crate) mod issues;
 mod mount;
+pub(crate) mod new_chat;
+pub(crate) mod overview;
+pub(crate) mod pane;
 pub(crate) mod phone;
 pub(crate) mod pulls;
 pub(crate) mod review;
@@ -126,7 +129,11 @@ pub(crate) struct AgentState {
     pub(crate) left: Option<tray::Left>,
     /// 侧栏「会话」视图的显示状态，见 [`tasks`]。
     pub(crate) tasks: tasks::TasksView,
-    /// 「互传」里没发出的字，按设备分开，见 [`transfer`]。
+    /// 面板里开着的设备聊天，见 [`transfer`]。
+    pub(crate) transfer: Option<transfer::TransferPanel>,
+    /// 面板里开着的总览，盖在会话或设备聊天上，见 [`overview`]。
+    pub(crate) overview: Option<overview::OverviewPanel>,
+    /// 没发给设备的字，按设备分开，见 [`transfer`]。
     transfer_drafts: std::collections::HashMap<String, String>,
     /// 对着差异追问、写意见，见 [`review`]。
     pub(crate) review: review::Review,

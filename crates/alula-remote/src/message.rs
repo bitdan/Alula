@@ -330,6 +330,7 @@ pub(crate) enum Op {
         session: String,
         what: Manage,
     },
+    Quota,
     Archived,
     Restore {
         record: String,
@@ -639,6 +640,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             forever: switch("forever")?,
             warned: warned()?,
         })?,
+        "quota.get" => Op::Quota,
         "archive.list" => Op::Archived,
         "archive.restore" => Op::Restore {
             record: text("record")?,

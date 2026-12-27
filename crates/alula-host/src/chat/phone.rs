@@ -99,6 +99,7 @@ impl Session {
                 TaskState::Done => remote::State::Done,
                 TaskState::Idle => remote::State::Idle,
             },
+            brief: self.brief(),
             since: (self.worker_started().or_else(|| self.turn_started())).map(millis),
             touched: self.touched.map_or(0, millis),
             mode: self.phone_mode(),

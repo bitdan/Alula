@@ -86,5 +86,7 @@
   {"name": "静音了", "from": "computer", "message": {"t": "res", "id": "req-session-mute", "ok": true, "data": {}}},
   {"name": "新版本才有的请求", "from": "app", "message": {"t": "req", "id": "req-future", "op": "future.op", "args": {}}},
   {"name": "没有这个请求", "from": "computer", "message": {"t": "res", "id": "req-future", "ok": false, "error": {"code": "unknown_op", "message": "future.op"}}},
-  {"name": "参数不对", "from": "computer", "message": {"t": "res", "id": "req-turn-stop", "ok": false, "error": {"code": "bad_request", "message": "missing session"}}}
+  {"name": "参数不对", "from": "computer", "message": {"t": "res", "id": "req-turn-stop", "ok": false, "error": {"code": "bad_request", "message": "missing session"}}},
+  {"name": "剩下多少额度", "from": "app", "message": {"t": "req", "id": "req-quota", "op": "quota.get", "args": {}}},
+  {"name": "剩下的额度，最紧的在前", "from": "computer", "message": {"t": "res", "id": "req-quota", "ok": true, "data": {"agents": [{"agent": "claude", "windows": [{"name": "5 小时", "left": 62, "resets": 1798016400000}, {"name": "每周", "left": 84}]}, {"agent": "codex", "windows": [{"name": "每周", "left": 85, "resets": 1798300800000}]}]}}}
 ]

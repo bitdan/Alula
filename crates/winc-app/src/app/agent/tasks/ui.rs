@@ -1,4 +1,4 @@
-//! 「会话」视图在一个窗口里的显示状态和操作。
+//! 「聊天」视图在一个窗口里的显示状态和操作。
 
 use crate::app::agent::chat::Record;
 use crate::app::agent::chat::remote::Op;
@@ -41,20 +41,17 @@ impl App {
     }
 }
 
-/// 侧栏「会话」视图上能点的地方。
+/// 侧栏「聊天」视图上能点的地方。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TaskHit {
-    /// 「新会话」。
+    /// 「新聊天」，见 `agent::new_chat`。
     New,
-    /// 「从 Issue 新建」，见 `agent::issues`。
-    Issue,
-    Cli,
-    /// 「互传」，见 `agent::transfer`。
-    Transfer,
+    /// 「总览」，见 `agent::overview`。
+    Overview,
+    /// 一行上的「⋯」，打开它的右键菜单。
+    More(Line),
     /// 列表里的一行。
     Line(Line),
-    /// 卡片上的「允许」「拒绝」。
-    Answer(TaskRow, Decision),
 }
 
 /// 侧栏「会话」视图在一个窗口里的显示状态。
@@ -143,14 +140,13 @@ impl App {
             .find(|(rect, _)| rect.contains(x, y))
             .map(|(_, hit)| hit.clone());
         match hit {
-            Some(TaskHit::New) => {
-                self.reset_session_page();
-                self.new_agent_task()
+            Some(TaskHit::New) => self.open_new_chat(),
+            Some(TaskHit::Overview) => self.toggle_overview(),
+            Some(TaskHit::More(line)) => {
+                if let Some(target) = self.agent_line_menu(&line) {
+                    self.open_context_menu(target, (x, y));
+                }
             }
-            Some(TaskHit::Issue) => self.open_issue_panel(),
-            Some(TaskHit::Cli) => self.open_cli_sessions(),
-            Some(TaskHit::Transfer) => self.open_transfer_panel(),
-            Some(TaskHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),
             Some(TaskHit::Line(line)) => {
                 self.agent.tasks.cursor = None;
                 self.open_agent_line(&line);
@@ -161,7 +157,7 @@ impl App {
         true
     }
 
-    /// 打开列表里的一行：会话在右边打开，标题之类的展开或收起。
+    /// 打开列表里的一行：会话和设备在右边打开，项目之类的展开或收起。
     pub(crate) fn open_agent_line(&mut self, line: &Line) {
         match line {
             Line::Live(live) => self.open_agent_task(&live.row),
@@ -188,7 +184,8 @@ impl App {
                 folds.retain(|(k, _)| k != key);
                 folds.push((key.clone(), !*open));
             }
-            Line::Project { .. } | Line::Asking(_) | Line::Hint(_) | Line::Empty(_) => {}
+            Line::Device(device) => self.open_device_chat(device.id.clone()),
+            Line::Project { .. } | Line::Hint(_) | Line::Empty(_) => {}
         }
         self.request_redraw();
     }
@@ -206,24 +203,20 @@ impl App {
             return Some(Hover::Agent(AgentHover::Pulls(at)));
         }
         let tip = hit.filter(|&at| match &self.agent.tasks.hits[at].1 {
-            TaskHit::Issue | TaskHit::Cli => true,
+            TaskHit::New | TaskHit::Overview | TaskHit::More(_) => true,
             TaskHit::Line(line) => line.elsewhere().is_some(),
-            _ => false,
         });
         Some(tip.map_or(Hover::None, |at| Hover::Agent(AgentHover::Elsewhere(at))))
     }
 
-    /// Issue 和命令行入口、跨窗口会话的提示。
+    /// 「新聊天」「总览」「⋯」和跨窗口会话的提示。
     pub(crate) fn agent_elsewhere_tip(&self, index: usize) -> Option<(cpui_render::Rect, String)> {
         let (rect, hit) = self.agent.tasks.hits.get(index)?;
-        if matches!(hit, TaskHit::Issue) {
-            return Some((*rect, t!("agent-issue-new").into()));
-        }
-        if matches!(hit, TaskHit::Cli) {
-            return Some((*rect, t!("agent-sessions-cli").into()));
-        }
-        let TaskHit::Line(line) = hit else {
-            return None;
+        let line = match hit {
+            TaskHit::New => return Some((*rect, t!("agent-chats-new").into())),
+            TaskHit::Overview => return Some((*rect, t!("agent-overview-title").into())),
+            TaskHit::More(_) => return Some((*rect, t!("agent-chats-more").into())),
+            TaskHit::Line(line) => line,
         };
         let dir = line.elsewhere()?;
         let name = winc_editor::display_name(&dir).into_owned();
@@ -337,15 +330,6 @@ impl App {
         true
     }
 
-    /// 「新会话」：新开一段，打开聊天等用户写问题。在当前目录还是新工作树做，在输入框下面选。
-    pub(crate) fn new_agent_task(&mut self) {
-        self.sync_agent_folder();
-        self.load_agent_saved();
-        self.new_agent_session();
-        self.open_agent_chat();
-        self.request_redraw();
-    }
-
     /// 本窗口的会话在总览里的一行。
     pub(crate) fn agent_task_row(&self) -> Option<TaskRow> {
         self.agent.chat.get().task_row(self.agent_window())
@@ -432,12 +416,11 @@ impl App {
         true
     }
 
-    /// 在列表的卡片上答复会话 `row` 的审批。
+    /// 在总览的卡片上答复会话 `row` 的审批。
     pub(crate) fn answer_agent_task(&mut self, row: &TaskRow, decision: Decision) {
-        let Some(card) = &row.card else {
+        let Some(card) = row.card.as_ref().and_then(|card| card.request.clone()) else {
             return;
         };
-        let card = card.request.clone();
         if self.agent.chat.get().id == row.id {
             // 已经答过、换成了别的请求时不答，列表会跟着刷新。
             let _ = self.run_agent_op_by_id(Op::Approve { card, decision }, None);

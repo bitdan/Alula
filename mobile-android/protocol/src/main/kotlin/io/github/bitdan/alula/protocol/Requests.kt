@@ -160,6 +160,8 @@ public sealed interface RemoteOperation {
 
     public data object ArchiveList : RemoteOperation
 
+    public data object QuotaGet : RemoteOperation
+
     public data class ArchiveRestore(val record: String) : RemoteOperation
 
     public data class ArchiveDelete(val record: String, val forever: Boolean) : RemoteOperation
@@ -279,6 +281,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.SessionDelete ->
             "session.delete" to record("session" to text(session), "forever" to JsonPrimitive(forever), "warned" to JsonPrimitive(warned))
         is RemoteOperation.ArchiveList -> "archive.list" to record()
+        is RemoteOperation.QuotaGet -> "quota.get" to record()
         is RemoteOperation.ArchiveRestore -> "archive.restore" to record("record" to text(record))
         is RemoteOperation.ArchiveDelete -> "archive.delete" to record("record" to text(record), "forever" to JsonPrimitive(forever))
         is RemoteOperation.SessionSeen -> "session.seen" to record("session" to text(session))

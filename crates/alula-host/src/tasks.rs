@@ -14,7 +14,7 @@ use alula_agent::chat::{ApprovalKind, Backend, Decision};
 use winc_i18n::t;
 
 use super::chat::remote::Card;
-use super::chat::{EntryKind, Record, Session, approval_text};
+use super::chat::{EntryKind, Record, Session, approval_card};
 use super::hub::AgentHub;
 use super::hub::NoticeKind;
 
@@ -109,19 +109,6 @@ impl Session {
 
     /// 列成一行；追问只在它自己的窗口里这样列。
     pub fn row(&self, window: Option<WindowId>) -> TaskRow {
-        let card = (self.approvals.front())
-            .filter(|a| {
-                matches!(
-                    a.what,
-                    ApprovalKind::Command { .. } | ApprovalKind::Files { .. }
-                ) && a.decisions.contains(&Decision::Allow)
-                    && a.decisions.contains(&Decision::Deny)
-            })
-            .zip(self.approval_card())
-            .map(|(a, request)| TaskCard {
-                text: approval_text(&a.what),
-                request,
-            });
         TaskRow {
             id: self.id,
             integration_idle: self.integration_idle(),
@@ -143,8 +130,38 @@ impl Session {
             state: self.task_state(),
             since: self.worker_started().or_else(|| self.turn_started()),
             touched: self.touched,
-            card,
+            brief: self.brief(),
+            card: self.task_card(),
         }
+    }
+
+    /// 「总览」里的卡片：最前面的审批或问题。
+    fn task_card(&self) -> Option<TaskCard> {
+        let Some(approval) = self.approvals.front() else {
+            let asking = self.questions.front()?;
+            let item = asking.question.items.get(asking.step)?;
+            return Some(TaskCard {
+                caption: t!("agent-overview-ask-question"),
+                text: item.question.clone(),
+                request: None,
+            });
+        };
+        let whole = match &approval.what {
+            ApprovalKind::Command { .. }
+            | ApprovalKind::Files { .. }
+            | ApprovalKind::Permissions { .. } => true,
+            // 说明不完整的要到会话里看。
+            ApprovalKind::Tool { detail, .. } => !detail.ends_with('…'),
+            _ => false,
+        };
+        let plain = [Decision::Allow, Decision::Deny];
+        let whole = whole && plain.iter().all(|d| approval.decisions.contains(d));
+        let (caption, text) = approval_card(&approval.what);
+        Some(TaskCard {
+            caption,
+            text,
+            request: self.approval_card().filter(|_| whole),
+        })
     }
 }
 
@@ -187,17 +204,21 @@ pub struct TaskRow {
     pub since: Option<Instant>,
     /// 最近一次有动静的时刻。
     pub touched: Option<Instant>,
-    /// 能在卡片上直接答复的审批（运行命令、改文件）。
+    /// 列表里的一行进展，见 `chat::brief`。
+    pub brief: Option<alula_remote::Brief>,
+    /// 等着答复的，最前面的一个。
     pub card: Option<TaskCard>,
 }
 
 /// 总览卡片上的审批。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskCard {
-    /// 要做的事，一句话。
+    /// 想做什么，一句话。
+    pub caption: &'static str,
+    /// 命令、文件或问题的全文。
     pub text: String,
-    /// 卡片上画的是哪个审批。
-    pub request: Card,
+    /// 能在卡片上直接允许、拒绝时，是哪个审批；别的要打开会话再答。
+    pub request: Option<Card>,
 }
 
 /// 终端里报告状态（OSC 7501）的 Agent。
@@ -448,7 +469,7 @@ pub mod setup;
 
 pub use delete::DeleteTarget;
 pub use delete::change_error;
-pub use list::{Line, LineKey, LiveLine, Page, SavedLine};
+pub use list::{DeviceLine, Line, LineKey, LiveLine, Page, SavedLine};
 pub use new::TreeJob;
 pub use new::{Prep, Prepared, TaskInfo, branch_name};
 pub use new_by_phone::{NoTree, PhoneTree};

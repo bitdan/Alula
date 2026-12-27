@@ -1,0 +1,186 @@
+//! 总览：四节什么时候出现、能不能就地答复、和侧栏、会话怎么来回切。
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use alula_agent::chat::{Backend, RateLimit};
+use alula_remote::Brief;
+use winit::event::MouseButton;
+
+use super::*;
+use crate::app::agent::chat::remote::Card;
+use crate::app::agent::tasks::{TaskCard, TaskHit, WindowId, live_row};
+use crate::app::snapshot::{blank_app, shoot_if_asked, shoot_sized};
+
+fn asking(id: u64, text: &str, answerable: bool) -> TaskRow {
+    let mut row = live_row(id, "F:/code/site", "装依赖", TaskState::Asking);
+    row.card = Some(TaskCard {
+        caption: winc_i18n::t!("agent-overview-ask-command"),
+        text: text.to_owned(),
+        request: answerable.then_some(Card {
+            cards: 1,
+            id: winc_config::Json::Null,
+            step: 0,
+        }),
+    });
+    row.touched = Some(Instant::now());
+    row
+}
+
+fn staged(dark: bool, rows: Vec<TaskRow>) -> App {
+    let mut app = blank_app(dark);
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.link.shared.agents.borrow_mut().overview.sessions = rows;
+    app.show_agent_tasks();
+    app.open_overview();
+    app
+}
+
+fn hits(app: &App) -> &[(Rect, OverviewHit)] {
+    &app.agent.overview.as_ref().unwrap().hits
+}
+
+fn answers(app: &App, id: u64) -> usize {
+    let on = |hit: &&(Rect, OverviewHit)| matches!(&hit.1, OverviewHit::Answer(r, _) if r.id == id);
+    hits(app).iter().filter(on).count()
+}
+
+fn press(app: &mut App, find: impl Fn(&OverviewHit) -> bool) {
+    let rect = (hits(app).iter()).find(|(_, hit)| find(hit)).unwrap().0;
+    app.pointer.mouse = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+}
+
+#[test]
+fn it_lists_what_waits_runs_and_finished() {
+    let now = super::super::chat::saved_now();
+    let limit = |window: &str, used, left| RateLimit {
+        window: window.into(),
+        used: Some(used),
+        resets: Some(now + left),
+        rejected: false,
+    };
+    let limits = vec![
+        limit("seven_day", 0.4, 400_000),
+        limit("five_hour", 0.82, 3700),
+    ];
+    super::super::quota::record(Backend::Codex, limits);
+    for (dark, name) in [(false, "overview"), (true, "overview-dark")] {
+        let mut running = live_row(2, "F:/code/app", "重构登录", TaskState::Running);
+        running.since = Some(Instant::now());
+        running.brief = Some(Brief {
+            text: "修测试".into(),
+            step: Some((3, 4)),
+        });
+        let mut done = live_row(3, "F:/code/app", "更新 README", TaskState::Done);
+        done.brief = Some(Brief {
+            text: "改好了，加了安装的说明".into(),
+            step: None,
+        });
+        let mut failed = live_row(4, "F:/code/app", "导出", TaskState::Failed);
+        failed.brief = Some(Brief {
+            text: "网络断了".into(),
+            step: None,
+        });
+        let idle = live_row(5, "F:/code/app", "聊聊", TaskState::Idle);
+        let rows = vec![asking(1, "npm install", true), running, done, failed, idle];
+        let mut app = staged(dark, rows);
+        app.link.shared.agents.borrow_mut().overview.terminals = vec![TermRow {
+            window: WindowId(7),
+            tab: 1,
+            dir: PathBuf::from("F:/code/app"),
+            title: "claude".into(),
+            state: TaskState::Running,
+        }];
+        shoot_sized(&mut app, (1280.0, 900.0), name);
+        let open: Vec<u64> = (hits(&app).iter())
+            .filter_map(|(_, hit)| match hit {
+                OverviewHit::Open(row) => Some(row.id),
+                _ => None,
+            })
+            .collect();
+        // 等你处理的有「打开会话」按钮，标题也能点；空闲的不列。
+        assert_eq!(open, [1, 1, 2, 3, 4], "{name}");
+        assert_eq!(answers(&app, 1), 2);
+        let terminal = |(_, hit): &(Rect, OverviewHit)| matches!(hit, OverviewHit::Terminal(_));
+        assert!(hits(&app).iter().any(terminal));
+        shoot_sized(&mut app, (900.0, 480.0), &format!("{name}-small"));
+    }
+}
+
+#[test]
+fn only_what_is_shown_whole_can_be_answered_here() {
+    let long = (0..30).map(|i| format!("echo {i}\n")).collect::<String>();
+    let rows = vec![
+        asking(1, "npm install", true),
+        asking(2, &long, true),
+        asking(3, "用哪个数据库？", false),
+    ];
+    let mut app = staged(false, rows);
+    shoot_sized(&mut app, (1280.0, 1400.0), "overview-asking");
+    assert_eq!(answers(&app, 1), 2);
+    assert_eq!(answers(&app, 2), 0, "没有全露出来的要打开会话再答");
+    assert_eq!(answers(&app, 3), 0, "问题要打开会话再答");
+    press(&mut app, |hit| {
+        matches!(hit, OverviewHit::Answer(_, Decision::Allow))
+    });
+    let actions = app.link.shared.agents.borrow_mut().take_actions();
+    let [
+        super::super::tasks::TaskAction::Answer {
+            id: 1, decision, ..
+        },
+    ] = actions.as_slice()
+    else {
+        panic!("{actions:?}");
+    };
+    assert_eq!(*decision, Decision::Allow);
+}
+
+#[test]
+fn the_sidebar_opens_and_closes_it_and_the_session_stays() {
+    let mut app = staged(false, Vec::new());
+    app.close_overview();
+    app.show_agent_chat_tab();
+    shoot_if_asked(&mut app, "overview-before");
+    let id = app.agent.chat.get().id;
+    assert!(app.agent_chat_shown());
+    let entry = |app: &App| {
+        let found = (app.agent.tasks.hits.iter()).find(|(_, hit)| *hit == TaskHit::Overview);
+        let rect = found.unwrap().0;
+        (rect.x + 5.0, rect.y + 5.0)
+    };
+    let (x, y) = entry(&app);
+    assert!(app.click_agent_tasks(x, y));
+    shoot_if_asked(&mut app, "overview-empty");
+    assert!(app.agent_panel_shown() && !app.agent_chat_shown());
+    let open = |app: &App| {
+        hits(app)
+            .iter()
+            .map(|(_, hit)| hit.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(open(&app), [OverviewHit::Close], "没有内容的几节不出现");
+    // 盖着的会话收不到点击。
+    let area = app.agent.view.area;
+    assert!(
+        app.agent_chat_hit(area.right() - 20.0, area.bottom() - 40.0)
+            .is_none()
+    );
+    app.settle_focus();
+    assert_eq!(
+        app.focus,
+        crate::app::Focus::Agent(super::super::AgentFocus::Overview)
+    );
+    assert!(app.click_agent_tasks(x, y));
+    assert!(app.agent_chat_shown());
+    app.open_overview();
+    shoot_if_asked(&mut app, "overview-again");
+    press(&mut app, |hit| *hit == OverviewHit::Close);
+    assert!(app.agent_chat_shown());
+    assert_eq!(app.agent.chat.get().id, id);
+    assert_eq!(
+        app.focus,
+        crate::app::Focus::Agent(super::super::AgentFocus::Input)
+    );
+}

@@ -61,18 +61,17 @@ impl App {
         }
     }
 
-    /// (`x`, `y`) 在显示着的 Agent 面板上：拖进来的文件放到这里成为附件。「互传」开着时盖住整个窗口，
-    /// 放在哪里都是发给设备。
+    /// (`x`, `y`) 在显示着的 Agent 面板上：拖进来的文件放到这里成为附件，正看着设备时发给
+    /// 它。总览上不能放。
     pub(in crate::app) fn agent_chat_drop_at(&self, x: f32, y: f32) -> bool {
-        if self.overlays.transfer.is_some() {
-            return true;
-        }
-        self.agent_chat_shown() && self.agent.view.area.contains(x, y)
+        self.agent.overview.is_none()
+            && self.agent_panel_shown()
+            && self.agent.view.area.contains(x, y)
     }
 
-    /// 拖进来、粘贴的文件：开着「互传」时发给选中的设备，否则成为对话的附件。
+    /// 拖进来、粘贴的文件：看着设备时发给它，否则成为对话的附件。
     pub(in crate::app) fn hand_file_to_agent(&mut self, path: &std::path::Path) {
-        match self.overlays.transfer.is_some() {
+        match self.agent.transfer.is_some() {
             true => self.send_transfer_files(vec![path.to_path_buf()]),
             false => self.attach_path_to_agent(path),
         }

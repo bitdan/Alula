@@ -24,8 +24,10 @@ pub enum AgentFocus {
     Issue(IssueField),
     /// 「PR」卡片的表单，见 `agent::pulls`。
     Pull(PullField),
-    /// 「互传」卡片的输入框，见 `agent::transfer`。
+    /// 设备聊天的输入框，见 `agent::transfer`。
     Transfer,
+    /// 总览，没有输入框，见 `agent::overview`。
+    Overview,
     /// 聊天的输入框。
     Input,
     /// 对话的搜索条。
@@ -37,9 +39,12 @@ pub enum AgentFocus {
 }
 
 impl AgentFocus {
-    /// 是否在聊天面板里。
+    /// 是否在 Agent 面板里。
     pub(crate) fn in_chat(self) -> bool {
-        matches!(self, AgentFocus::Input | AgentFocus::Find)
+        matches!(
+            self,
+            AgentFocus::Input | AgentFocus::Find | AgentFocus::Transfer | AgentFocus::Overview
+        )
     }
 }
 
@@ -77,6 +82,8 @@ pub enum AgentPick {
     Transfer(String),
     /// 「互传」：选接收文件夹。
     TransferFolder,
+    /// 「新聊天」：选一个文件夹，和这个 Agent 在里面开始。
+    Project(alula_agent::chat::Backend),
     /// 看图时另存这个文件。
     SavePicture(std::path::PathBuf),
 }
@@ -84,7 +91,10 @@ pub enum AgentPick {
 impl AgentPick {
     /// 选的是文件夹。
     pub(in crate::app) fn folder(&self) -> bool {
-        matches!(self, Self::Attach { folder: true } | Self::TransferFolder)
+        matches!(
+            self,
+            Self::Attach { folder: true } | Self::TransferFolder | Self::Project(_)
+        )
     }
 
     /// 选的是存到哪里：默认的文件名。
@@ -108,6 +118,7 @@ impl AgentPick {
             Self::Attach { folder } => super::chat::attach_title(*folder),
             Self::Transfer(_) => t!("agent-transfer-choose"),
             Self::TransferFolder => t!("agent-transfer-choose-folder"),
+            Self::Project(_) => t!("agent-chats-new-folder-title"),
             Self::SavePicture(_) => t!("agent-picture-save-as"),
         }
     }
@@ -118,7 +129,7 @@ impl App {
     pub(in crate::app) fn agent_pick_dir(&self, pick: &AgentPick) -> Option<std::path::PathBuf> {
         match pick {
             AgentPick::Attach { .. } => self.editor.root().map(std::path::Path::to_path_buf),
-            AgentPick::Transfer(_) | AgentPick::SavePicture(_) => None,
+            AgentPick::Transfer(_) | AgentPick::Project(_) | AgentPick::SavePicture(_) => None,
             AgentPick::TransferFolder => self.transfer_folder_shown(),
         }
     }
@@ -129,6 +140,7 @@ impl App {
             AgentPick::Attach { .. } => self.attach_path_to_agent(&path),
             AgentPick::Transfer(device) => self.send_files_to(device, vec![path]),
             AgentPick::TransferFolder => self.set_transfer_folder(path),
+            AgentPick::Project(backend) => self.start_chat_in(&path, backend),
             AgentPick::SavePicture(from) => self.save_picture(from, path),
         }
     }
@@ -161,7 +173,8 @@ impl AgentState {
     pub(in crate::app) fn field_mut(&mut self, focus: AgentFocus) -> Option<&mut TextField> {
         match focus {
             // 在 `Overlays` 里，见 [`App::agent_field_mut`]。
-            AgentFocus::Pull(_) | AgentFocus::Issue(_) | AgentFocus::Transfer => None,
+            AgentFocus::Pull(_) | AgentFocus::Issue(_) | AgentFocus::Overview => None,
+            AgentFocus::Transfer => self.transfer.as_mut().map(|p| &mut p.input),
             AgentFocus::Input => Some(&mut self.view.input),
             AgentFocus::Find => self.view.find.as_mut().map(|f| &mut f.field),
             AgentFocus::Sessions => Some(&mut self.tasks.search),
@@ -175,19 +188,19 @@ impl Overlays {
     pub(in crate::app) fn agent_panel(&self) -> bool {
         self.phone.is_some()
             || self.picture.is_some()
-            || self.transfer.is_some()
+            || self.new_chat.is_some()
             || self.pulls.is_some()
             || self.issues.is_some()
     }
 }
 
-/// 盖在窗口上的模态卡片：「手机远程」「互传」「PR」和「从 Issue 新建」，还有看图，同时只开一张。
+/// 盖在窗口上的模态卡片：「手机远程」「新聊天」「PR」和「从 Issue 新建」，还有看图，同时只开一张。
 impl App {
     /// 在卡片打开时按下鼠标，返回是否处理了。
     pub(in crate::app) fn click_agent_panel(&mut self, left: bool, x: f32, y: f32) -> bool {
         self.click_phone_panel(left, x, y)
             || self.click_viewer(left, x, y)
-            || self.click_transfer_panel(left, x, y)
+            || self.click_new_chat(left, x, y)
             || self.click_pull_panel(left, x, y)
             || self.click_issue_panel(left, x, y)
     }
@@ -201,7 +214,7 @@ impl App {
     ) -> bool {
         self.phone_panel_key(&event.logical_key)
             || self.picture_key(event, base, cmd)
-            || self.transfer_panel_key(event, base, cmd)
+            || self.new_chat_key(&event.logical_key)
             || self.pull_panel_key(event, base, cmd)
             || self.issue_panel_key(event, base, cmd)
     }
@@ -210,7 +223,7 @@ impl App {
     pub(in crate::app) fn wheel_agent_panel(&mut self, dy: f32) -> bool {
         self.wheel_phone_panel(dy)
             || self.wheel_picture(dy)
-            || self.wheel_transfer_panel(dy)
+            || self.wheel_new_chat(dy)
             || self.wheel_pull_panel(dy)
             || self.wheel_issue_panel(dy)
     }
@@ -222,7 +235,6 @@ impl App {
         match focus {
             AgentFocus::Issue(field) => self.overlays.issues.as_mut()?.field_mut(field),
             AgentFocus::Pull(field) => self.overlays.pulls.as_mut()?.field_mut(field),
-            AgentFocus::Transfer => self.overlays.transfer.as_mut().map(|p| &mut p.input),
             focus => self.agent.field_mut(focus),
         }
     }
@@ -237,7 +249,9 @@ impl App {
     ) {
         match focus {
             // 卡片是模态的，按键在 `agent_panel_key` 里就处理了。
-            AgentFocus::Pull(_) | AgentFocus::Issue(_) | AgentFocus::Transfer => {}
+            AgentFocus::Pull(_) | AgentFocus::Issue(_) => {}
+            AgentFocus::Transfer => self.on_key_transfer(event, base, cmd),
+            AgentFocus::Overview => self.on_key_overview(event),
             AgentFocus::Input => self.on_key_agent_input(event, base, cmd),
             AgentFocus::Find => self.on_key_agent_find(event, base, cmd),
             AgentFocus::Sessions => self.on_key_session_search(event, base, cmd),
@@ -261,11 +275,17 @@ impl App {
                 let before = self.overlays.pulls.as_ref().map(|panel| panel.before());
                 self.focus = before.unwrap_or(Focus::Editor);
             }
-            AgentFocus::Transfer if self.overlays.transfer.is_none() => self.focus = Focus::Editor,
-            AgentFocus::Find if !self.agent_chat_shown() => self.focus = Focus::Editor,
-            AgentFocus::Find if self.agent.view.find.is_none() => {
-                self.focus = Focus::Agent(AgentFocus::Input);
+            AgentFocus::Transfer | AgentFocus::Overview | AgentFocus::Find
+                if !self.agent_panel_shown() =>
+            {
+                self.focus = Focus::Editor;
             }
+            AgentFocus::Find if self.agent.view.find.is_none() => self.focus_agent_input(),
+            AgentFocus::Input | AgentFocus::Find if !self.agent_talking() => {
+                self.focus_agent_input();
+            }
+            AgentFocus::Transfer if self.agent.transfer.is_none() => self.focus_agent_input(),
+            AgentFocus::Overview if self.agent.overview.is_none() => self.focus_agent_input(),
             AgentFocus::Sessions if !self.agent_sessions_open() => self.focus = Focus::Editor,
             _ => {}
         }
@@ -277,7 +297,10 @@ impl App {
         let chat = self.agent_chat_shown();
         let find = view.find.as_ref();
         let input = review.input.as_ref();
+        let device = self.agent.transfer.as_ref();
+        let texting = self.agent.overview.is_none() && self.agent_panel_shown();
         [
+            device.map(|p| (AgentFocus::Transfer, texting, &p.input)),
             Some((AgentFocus::Input, chat, &view.input)),
             Some((
                 AgentFocus::Sessions,
@@ -294,7 +317,7 @@ impl App {
 
     /// (`x`, `y`) 在聊天面板（标签栏以下）或「会话」视图上时的悬停目标；点击由 `click_panel` 处理。
     pub(in crate::app) fn agent_hover_at(&self, x: f32, y: f32) -> Option<Hover> {
-        if self.agent_chat_shown() && self.agent.view.area.contains(x, y) {
+        if self.agent_panel_shown() && self.agent.view.area.contains(x, y) {
             let hit = self
                 .agent_chat_hit(x, y)
                 .filter(|&h| super::chat::has_tip(h));
@@ -315,9 +338,10 @@ impl App {
 
     /// 鼠标从 `from` 移到了浮在界面上的面板、卡片上：下面的部件不响应，返回 `true`。
     pub(in crate::app) fn hover_agent_overlay(&mut self, from: (f32, f32)) -> bool {
+        self.hover_agent_pane(from);
         self.hover_phone_panel()
             || self.hover_picture()
-            || self.hover_transfer_panel()
+            || self.hover_new_chat()
             || self.hover_pull_panel()
             || self.hover_issue_panel()
             || self.hover_pull_card(from)
@@ -346,7 +370,8 @@ impl App {
     /// 鼠标在对话的字上，或者正在拖选：显示文本光标。
     pub(in crate::app) fn over_agent_text(&self, x: f32, y: f32) -> bool {
         self.pointer.drag == Drag::AgentText
-            || self.agent.view.transcript.contains(x, y)
+            || self.agent_talking()
+                && self.agent.view.transcript.contains(x, y)
                 && self.agent_chat_hit(x, y).is_none()
                 && self.agent_text_at(x, y, false).is_some()
     }
@@ -361,13 +386,8 @@ impl App {
         &self,
         dock: crate::app::terminal::Dock,
     ) -> Option<AuxTab> {
-        (self.agent_chat_shown() && self.aux_tab_dock(AuxTab::Agent) == dock)
+        (self.agent_panel_shown() && self.aux_tab_dock(AuxTab::Agent) == dock)
             .then_some(AuxTab::Agent)
-    }
-
-    /// 焦点放进聊天的输入框。
-    pub(in crate::app) fn focus_agent_input(&mut self) {
-        self.set_focus(Focus::Agent(AgentFocus::Input));
     }
 
     /// 退出前是否要先等用户回答：有没发的差异意见，或者还有 Agent 没做完。

@@ -332,7 +332,7 @@ impl App {
         // 焦点所在的辅助标签已不再显示时交还编辑区。
         let left = match self.focus {
             Focus::Outline => self.outline_docked() && !self.outline_tab_shown(),
-            Focus::Agent(focus) => focus.in_chat() && !self.agent_chat_shown(),
+            Focus::Agent(focus) => focus.in_chat() && !self.agent_panel_shown(),
             Focus::Debug => !self.debug_tab_shown() && !self.problems_tab_shown(),
             _ => self.focus_in_docked_search() && !self.docked_search_shown(),
         };

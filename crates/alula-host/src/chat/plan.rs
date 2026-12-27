@@ -73,7 +73,7 @@ pub(crate) fn limit_window(window: &str) -> String {
 }
 
 /// 「，3 小时后重置」：还有 `left` 秒。
-pub(crate) fn resets_text(left: u64) -> String {
+pub fn resets_text(left: u64) -> String {
     match left {
         0..3600 => t!("agent-limit-resets-minutes", count = left.div_ceil(60)),
         3600..86_400 => t!("agent-limit-resets-hours", count = left / 3600),

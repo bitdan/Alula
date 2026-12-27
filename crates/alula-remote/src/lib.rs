@@ -14,6 +14,7 @@
 //!
 //! 和 `alula-agent` 一样不用异步运行时：一个线程接受连接，每个连接一个线程。
 
+mod brief;
 mod carry;
 mod conn;
 mod device;
@@ -39,6 +40,7 @@ mod transfer;
 mod via;
 mod write;
 
+pub use brief::{Brief, Quota, QuotaWindow};
 pub use device::{Access, Device, Storage};
 pub use files::{ChangedFile, Changes, FileDiff, FileText, Unseen};
 pub use finish::{

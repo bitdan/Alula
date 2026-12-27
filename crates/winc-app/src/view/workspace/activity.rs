@@ -49,7 +49,7 @@ pub(in crate::view) fn draw_activity_bar(app: &App, frame: &mut Frame<'_>) {
             SidebarView::Files => icons::files(frame, at, ICON, color, clip),
             SidebarView::Search => icons::search(frame, at, ICON, color, clip),
             SidebarView::Commit => icons::commit(frame, at, ICON, color, clip),
-            SidebarView::Tasks => icons::list_view(frame, at, color, clip),
+            SidebarView::Tasks => icons::chats(frame, at, color, clip),
         }
         if view == SidebarView::Commit && app.commit_count_text().is_some() {
             draw_dot(frame, p.accent, rect, base, clip);
@@ -132,7 +132,7 @@ fn draw_agent_button(app: &mut App, frame: &mut Frame<'_>, bar: Rect, at: usize)
     if hovered {
         frame.rect_clipped(rect, RADIUS_ROW, p.hover, bar);
     }
-    let color = if app.agent_chat_shown() || hovered {
+    let color = if app.agent_panel_shown() || hovered {
         p.text
     } else {
         p.text_muted

@@ -175,6 +175,7 @@ pub(super) fn session(id: &str) -> Session {
         project: None,
         branch: None,
         state: State::Idle,
+        brief: None,
         since: None,
         touched: 1,
         mode: "default".to_owned(),
@@ -429,6 +430,7 @@ impl Fake {
                     Reply::Done
                 }
             }),
+            Call::Quota => Ok(Reply::Quota(Vec::new())),
             Call::Archived => Ok(Reply::Archive(Archive {
                 sessions: Vec::new(),
                 more: false,
