@@ -79,6 +79,7 @@ dependencies = [
  "libc",
  "qrcodegen",
  "security-framework",
+ "sha2 0.10.9",
  "tempfile",
  "winc-backend",
  "winc-config",

@@ -22,6 +22,9 @@ pub struct AgentConfig {
     pub phone_port: Option<u16>,
     /// 这台电脑的 Tailscale 地址：代理软件内置的 Tailscale 没有网卡，找不到它的地址，由用户填写。
     pub phone_tailscale: Option<String>,
+    /// 互传收到的文件放在哪里（见 `alula-host` 的 `phone::transfer`）；没写时是系统「下载」目录下的 `Alula`。写得
+    /// 不对时原样留着，由用的地方说明：当成没写就悄悄换了地方。
+    pub transfer_folder: Option<String>,
     /// 用户指定的 Antigravity 程序或启动脚本；未设置时在 `PATH` 中查找 `agy`。
     pub antigravity_path: Option<String>,
 }
@@ -121,6 +124,14 @@ pub(super) const AGENT: &[Field] = &[
             });
         },
         write: |config| config.agent.phone_tailscale.clone().map(Json::String),
+    },
+    Field {
+        key: "transferFolder",
+        hint: Hint::String,
+        read: |config, value, name, problems| {
+            config.agent.transfer_folder = read_string(value, name, problems);
+        },
+        write: |config| config.agent.transfer_folder.clone().map(Json::String),
     },
     path_field!("claudePath", claude_path),
     path_field!("codexPath", codex_path),

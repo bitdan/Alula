@@ -23,6 +23,8 @@ winc-editor.workspace = true
 winc-i18n.workspace = true
 # 先写临时文件再换上去，私钥和设备列表不会只写一半（phone/store）。
 tempfile = "3"
+# 核对互传的文件（phone/transfer），版本和 winc-app 相同。
+sha2 = { version = "0.10", default-features = false }
 # 产品名。
 winc-version.workspace = true
 
@@ -38,7 +40,7 @@ security-framework = { version = "2.11", default-features = false }
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
-# 网卡的地址、加密私钥、不让电脑休眠和列出各个盘。
+# 网卡的地址、加密私钥、不让电脑休眠、列出各个盘和「下载」目录。
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
@@ -47,9 +49,11 @@ windows-sys = { workspace = true, features = [
     "Win32_Networking_WinSock",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
     "Win32_System_Power",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
 ] }
 
 [dev-dependencies]

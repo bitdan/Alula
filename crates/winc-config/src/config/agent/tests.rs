@@ -87,3 +87,16 @@ fn staying_in_the_tray_can_be_turned_off() {
     let config = Config::parse(&config.to_json()).0;
     assert_eq!(config.agent.tray, Some(false));
 }
+
+#[test]
+fn only_the_user_chooses_where_received_files_go() {
+    let read = |json: &str, project| {
+        let (config, problems) = Config::parse_at(Path::new("config.json"), json, project);
+        (config.unwrap().agent.transfer_folder, problems.is_empty())
+    };
+    let json = r#"{"agent":{"transferFolder":"D:/inbox"}}"#;
+    assert_eq!(read(json, false), (Some("D:/inbox".to_owned()), true));
+    assert_eq!(read(json, true), (None, false));
+    let saved = Config::parse(json).0.to_json();
+    assert_eq!(read(&saved, false).0.as_deref(), Some("D:/inbox"));
+}

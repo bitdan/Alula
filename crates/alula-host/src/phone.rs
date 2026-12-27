@@ -15,6 +15,7 @@ mod manage;
 mod service;
 mod shelf;
 pub mod store;
+pub mod transfer;
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -151,6 +152,12 @@ pub struct Phone {
     pub pairing: Pairing,
     /// 运行中的服务。
     pub server: Option<Arc<Server>>,
+    /// 设备互传的记录，服务开着时有。
+    pub transfers: Option<transfer::Transfers>,
+    /// 上次看它们等没等太久的时刻。
+    pub(crate) swept: Option<Instant>,
+    /// 界面上次重画时它们是第几版。
+    pub(crate) transfers_seen: u64,
     /// 按哪个端口启动的，失败的也记着：同样的条件下不反复重试。
     pub tried: Option<u16>,
     /// 旧的服务还在后台停止，停好以前新的占不到端口。
@@ -204,6 +211,9 @@ impl Default for Phone {
             raised: HashMap::new(),
             pairing: Pairing::default(),
             server: None,
+            transfers: None,
+            swept: None,
+            transfers_seen: 0,
             tried: None,
             stopping: None,
             woken: Arc::default(),
