@@ -3,6 +3,7 @@ package io.github.bitdan.alula.sync
 import io.github.bitdan.alula.connection.Cancellable
 import io.github.bitdan.alula.connection.Channel
 import io.github.bitdan.alula.connection.ConnectionTools
+import io.github.bitdan.alula.connection.FileMover
 import io.github.bitdan.alula.connection.Link
 import io.github.bitdan.alula.connection.LinkEvents
 import io.github.bitdan.alula.connection.LinkOptions
@@ -200,6 +201,7 @@ public class Computer(
     options: LinkOptions,
     name: String,
     private val store: Store,
+    files: FileStore,
     private val tools: ConnectionTools,
     /** The computer has removed this device. Everything about it must be deleted. */
     private val onRevoked: () -> Unit,
@@ -215,9 +217,21 @@ public class Computer(
 
         override fun offline(status: LinkStatus) {
             update { it.copy(status = status, address = null) }
+            transfers.offline()
             if (status == LinkStatus.Revoked) onRevoked()
         }
     })
+
+    /** Text and files, apart from the conversations. */
+    public val transfers: Transfers = Transfers(
+        store,
+        files,
+        tools,
+        FileMover(options.computerKey, options.device, tools),
+        FileMover(options.computerKey, options.device, tools),
+        { operation, onReply -> link.request(operation, onReply = onReply) },
+        { onChange() },
+    )
     private var epoch = ""
     private val openSessions = LinkedHashSet<String>()
     private val actions = LinkedHashMap<String, PendingAction>()
@@ -250,6 +264,7 @@ public class Computer(
         update { it.copy(outbox = outbox, drafts = drafts) }
         images.restore()
         dropUnusedImages()
+        transfers.restore()
     }
 
     /** [channel] is a connection that pairing already opened. */
@@ -257,6 +272,7 @@ public class Computer(
 
     public fun stop() {
         link.stop()
+        transfers.stop()
         saveAll()
     }
 
@@ -264,6 +280,7 @@ public class Computer(
     public fun destroy() {
         isDestroyed = true
         link.stop()
+        transfers.destroy()
         saveTimers.values.forEach(Cancellable::cancel)
         saveTimers.clear()
         actions.values.toList().forEach { finishAction(it, ActionResult.Lost) }
@@ -282,7 +299,10 @@ public class Computer(
 
     public fun setForeground(isForeground: Boolean, keepAlive: Boolean = false) {
         // The system may end the app at any time from now on.
-        if (!isForeground) saveAll()
+        if (!isForeground) {
+            saveAll()
+            transfers.saveNow()
+        }
         link.setForeground(isForeground, keepAlive)
     }
 
@@ -768,6 +788,7 @@ public class Computer(
         resendActions()
         checkAwaited()
         flushOutbox()
+        transfers.online(address, hello.transfer)
     }
 
     private fun receive(message: ComputerMessage) {
@@ -786,6 +807,7 @@ public class Computer(
             }
             is ComputerMessage.AddressesChanged -> onAddresses { afterListing(it, state.value.address.orEmpty(), message.addresses) }
             is ComputerMessage.PresentChanged -> update { it.copy(isPresent = message.present) }
+            is ComputerMessage.Transfers -> transfers.received(message.items)
             is ComputerMessage.AccessChanged -> {
                 update { it.copy(access = message.access) }
                 saveSoon(COMPUTER)

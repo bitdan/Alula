@@ -392,6 +392,8 @@ public data class Hello(
     val canSeeProgress: Boolean = false,
     /** False from a computer too old to open pull requests, go back and remove worktrees. */
     val canFinish: Boolean = false,
+    /** Null from a computer too old to send and take files. */
+    val transfer: TransferLimits? = null,
 )
 
 public enum class ErrorCode(override val wire: String) : Wire {
@@ -442,6 +444,9 @@ public sealed interface ComputerMessage {
     public data class PresentChanged(val present: Boolean) : ComputerMessage
 
     public data class AddressesChanged(val addresses: List<String>) : ComputerMessage
+
+    /** Those that changed, each of them whole. */
+    public data class Transfers(val items: List<TransferItem>) : ComputerMessage
 
     /** The reason is null when this version does not know it. */
     public data class Bye(val reason: ByeReason?) : ComputerMessage

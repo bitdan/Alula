@@ -217,7 +217,7 @@ class DecodingTest {
         "后台任务已经结束" to failed("req-task-stop", ErrorCode.AlreadyHandled),
         "有后台任务在跑" to
             ComputerMessage.Sessions(listOf(session.copy(state = SessionState.Idle, since = null, queue = emptyList(), background = true)), emptyList()),
-    ) + FinishExamples.messages
+    ) + FinishExamples.messages + TransferExamples.messages
 
     /** Answers with content, which only the one who asked can read. */
     private val answers: Map<String, Answer<*>> = mapOf(
@@ -242,6 +242,7 @@ class DecodingTest {
                 canSeeFiles = true,
                 canSeeProgress = true,
                 canFinish = true,
+                transfer = TransferLimits(2_147_483_648, 65_536, 8_388_608),
             ),
             ::decodeHello,
         ),
@@ -357,7 +358,7 @@ class DecodingTest {
             ::decodePulls,
         ),
         "回到列表里了" to Answer("s11", ::decodeStarted),
-    ) + FinishExamples.answers + IssueExamples.answers
+    ) + FinishExamples.answers + IssueExamples.answers + TransferExamples.answers
 
     @Test
     fun understandsEveryExample() {
@@ -407,6 +408,12 @@ class DecodingTest {
         assertEquals(PullSummary(3, null), decodeSession(json("""{"pulls":{"count":3,"state":"new"}}""")).pulls)
         assertEquals(null, decodeSession(json("""{"pulls":{"count":0,"state":"open"}}""")).pulls)
 
+        val sent = decodeTransferItem(json("""{"item":"1","from":{"kind":"new"},"state":"new","why":"no_space","size":-1}"""))
+        assertEquals(TransferPlace.Device("", ""), sent.from)
+        assertEquals(TransferContent.Unknown, sent.content)
+        assertEquals(TransferState.Unknown to null, sent.state to sent.loss)
+        assertEquals(TransferLoss.Other, decodeTransferItem(json("""{"state":"failed","why":"new"}""")).loss)
+
         val changed = """{"t":"event","event":"sessions","data":{"changed":[{"state":"new","cards":[
             {"id":"c1","kind":"new","text":"x","decisions":["allow"],"remember":"always"},
             {"id":"c2","kind":"files","files":[{"change":"new"}],"decisions":["new","deny"],"remember":"new"}]}]}}"""
@@ -430,6 +437,7 @@ class DecodingTest {
         assertEquals(false, hello.canSeeFiles)
         assertEquals(false, hello.canSeeProgress)
         assertEquals(false, hello.canFinish)
+        assertEquals(null, hello.transfer)
         assertEquals(null, hello.sessions[0].pulls)
         assertEquals(false, decodeStartOptions(json("{}")).canUseWorktree)
         val agents = decodeStartOptions(json("""{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}""")).agents
@@ -449,6 +457,7 @@ class DecodingTest {
             ::decodeModeSet, ::decodeModelOptions, ::decodeStartOptions, ::decodeFolders, ::decodeStarted, ::decodeArchive,
             ::decodeChanges, ::decodeDiff, ::decodeFile, ::decodeProgress, ::decodePulls,
             ::decodeStop, ::decodePullReady, ::decodePullWords, ::decodeCreated, ::decodePullDetail, ::decodeHandOver, ::decodeReverted, ::decodeTreeCheck,
+            ::decodeTransferPage, ::decodeTransferred,
         )
         for (data in listOf(null, JsonNull, json("[1]"), json("{}"), json("""{"same":true}"""))) decodeTaskOutput(data)
         decodeMessage(json("""{"t":"event","event":"progress","data":{"plan":[1],"agents":{},"tasks":[null,{"id":2,"exit":"x"}]}}"""))

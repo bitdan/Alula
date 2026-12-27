@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.platform.LogicThread
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -66,6 +67,9 @@ fun <S, T> StateFlow<S>.watch(key: Any? = null, select: (S) -> T): State<T> {
 
 /** Where connections and sessions live. */
 val LocalLogic = staticCompositionLocalOf<LogicThread> { error("No logic thread") }
+
+/** For what must not end with the page that began it. */
+val LocalAppScope = staticCompositionLocalOf<CoroutineScope> { error("No scope") }
 
 /** Shows a message until the user has read it. */
 @Composable

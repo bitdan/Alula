@@ -25,4 +25,7 @@ public interface Storage {
 
     /** The store of one computer, or with null the one for what belongs to none. */
     public fun open(computer: String?): Store
+
+    /** What is sent to one computer and received from it. */
+    public fun files(computer: String): FileStore
 }

@@ -1,6 +1,7 @@
 package io.github.bitdan.alula.connection
 
 import io.github.bitdan.alula.protocol.ComputerMessage
+import io.github.bitdan.alula.protocol.FileSegment
 import io.github.bitdan.alula.protocol.Handshake
 import io.github.bitdan.alula.protocol.KeyPair
 import io.github.bitdan.alula.protocol.MessageJoiner
@@ -9,6 +10,7 @@ import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.Transport
 import io.github.bitdan.alula.protocol.decodeMessage
 import io.github.bitdan.alula.protocol.encodeRequest
+import io.github.bitdan.alula.protocol.readFileSegment
 import io.github.bitdan.alula.protocol.splitMessage
 
 /** Covers opening the socket and the handshake. The computer gives up after 10 seconds. */
@@ -20,6 +22,9 @@ internal interface ChannelEvents {
 
     fun received(message: ComputerMessage)
 
+    /** Only on a connection for files. */
+    fun received(segment: FileSegment) = Unit
+
     fun closed()
 }
 
@@ -29,6 +34,7 @@ public class Channel internal constructor(
     public val address: String,
     private val socket: Socket,
     private val transport: Transport,
+    private val isForFiles: Boolean = false,
 ) {
     private val joiner = MessageJoiner()
     private var events: ChannelEvents? = null
@@ -47,11 +53,22 @@ public class Channel internal constructor(
         for (segment in segments) socket.send(transport.sending.encrypt(segment))
     }
 
+    internal fun send(segment: ByteArray) {
+        if (!isClosed) socket.send(transport.sending.encrypt(segment))
+    }
+
     internal fun receive(data: ByteArray?) {
         if (isClosed) return
         val message = try {
             if (data == null) return close()
-            joiner.add(transport.receiving.decrypt(data))?.let(::decodeMessage)
+            val segment = transport.receiving.decrypt(data)
+            val part = if (isForFiles && joiner.isEmpty) readFileSegment(segment) else null
+            if (part != null) {
+                events?.active()
+                events?.received(part)
+                return
+            }
+            joiner.add(segment)?.let(::decodeMessage)
         } catch (_: ProtocolException) {
             return close()
         }
@@ -67,12 +84,17 @@ public class Channel internal constructor(
     }
 }
 
+/** Where the computer listens for conversations, and for the content of files. */
+private const val PATH = "/v1"
+private const val FILES_PATH = "/v1/files"
+
 /** One address, from opening the socket until it proved to be the computer. */
 internal class Attempt(
     private val address: String,
     private val computerKey: ByteArray,
     private val device: KeyPair,
     private val tools: ConnectionTools,
+    private val isForFiles: Boolean = false,
     private val onDone: (Attempt, Channel?) -> Unit,
 ) : SocketEvents {
     private var handshake: Handshake? = null
@@ -88,7 +110,7 @@ internal class Attempt(
     val took: Long get() = tools.uptime() - started
 
     private val timeout = tools.after(HANDSHAKE_TIMEOUT) { fail(ProbeOutcome.Silent) }
-    private val socket = tools.openSocket("ws://$address/v1", this)
+    private val socket = tools.openSocket("ws://$address${if (isForFiles) FILES_PATH else PATH}", this)
 
     override fun opened() {
         if (isOver || handshake != null) return
@@ -112,7 +134,7 @@ internal class Attempt(
         if (opened == null) return fail(ProbeOutcome.Stranger)
         isOver = true
         timeout.cancel()
-        channel = Channel(address, socket, opened).also { onDone(this, it) }
+        channel = Channel(address, socket, opened, isForFiles).also { onDone(this, it) }
     }
 
     override fun closed(reason: CloseReason) {
@@ -158,7 +180,7 @@ internal fun raceChannels(
             onResult(null)
         }
     }
-    addresses.mapTo(open) { Attempt(it, computerKey, device, tools, done) }
+    addresses.mapTo(open) { Attempt(it, computerKey, device, tools, onDone = done) }
     return Cancellable {
         open.forEach(Attempt::cancel)
         open.clear()

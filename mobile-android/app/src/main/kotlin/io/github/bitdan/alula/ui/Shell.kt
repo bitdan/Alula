@@ -42,7 +42,14 @@ private val TwoPanes = 600.dp
 
 /** The sessions and one conversation, next to each other or one at a time. [onLook] hears which of them the user sees. */
 @Composable
-fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer, onLook: (InView) -> Unit, onAddComputer: () -> Unit) {
+fun Shell(
+    paired: PairedComputers,
+    state: PairedState,
+    selected: PairedComputer,
+    onLook: (InView) -> Unit,
+    onAddComputer: () -> Unit,
+    onTransfer: () -> Unit,
+) {
     val logic = LocalLogic.current
     val computer = selected.computer
     val sessionKey = state.lastSessions[selected.id]
@@ -99,6 +106,7 @@ fun Shell(paired: PairedComputers, state: PairedState, selected: PairedComputer,
                         onSelect = open,
                         onAction = actions::choose,
                         onArchive = { isArchiveOpen = true },
+                        onTransfer = onTransfer,
                         onNewChat = { start: NewChatStart -> newChat = start }.takeIf { canStart },
                         onSettings = { isSettingsOpen = true },
                         onDiagnose = { isDiagnosing = true },
