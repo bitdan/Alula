@@ -43,8 +43,8 @@ public enum CardAnswer: Equatable, Sendable {
 
 public enum RemoteOperation: Equatable, Sendable {
     case pair(secret: String, name: String, platform: Platform)
-    /// `address` is the one that led to the computer, which cannot always tell.
-    case hello(protocol: Int, app: String, address: String)
+    /// `address` is the one that led to the computer, which cannot always tell. `transfer`: this app can send and take files.
+    case hello(protocol: Int, app: String, address: String, transfer: Bool = false)
     case ping(background: Bool = false)
     /// `progress`: also how far it is, until it is closed.
     case sessionOpen(session: String, known: KnownEntries? = nil, progress: Bool = false)
@@ -121,6 +121,18 @@ public enum RemoteOperation: Equatable, Sendable {
     case archiveDelete(record: String, forever: Bool)
     case sessionSeen(session: String)
     case sessionMute(session: String, muted: Bool)
+    /// The latest ones, or those before the item `before`.
+    case transferList(peer: TransferPlace? = nil, before: String? = nil)
+    case transferText(item: String, to: TransferPlace, text: String)
+    /// Asks whether a file is wanted.
+    case transferOffer(item: String, to: TransferPlace, name: String, size: Int64, sha256: String)
+    case transferCancel(item: String)
+    /// This device has it, or with `why` could not take it.
+    case transferFinish(item: String, why: TransferLoss? = nil)
+    /// Only on a connection for files, like `transferGet`. The content follows the answer.
+    case transferPut(item: String)
+    /// The answer is followed by the content from byte `at` on.
+    case transferGet(item: String, at: Int64)
 }
 
 extension RemoteOperation: CustomStringConvertible {
@@ -138,8 +150,8 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
     switch operation {
     case .pair(let secret, let name, let platform):
         ("pair", ["secret": text(secret), "name": text(name), "platform": text(platform.rawValue)])
-    case .hello(let version, let app, let address):
-        ("hello", ["protocol": number(version), "app": text(app), "address": text(address)])
+    case .hello(let version, let app, let address, let transfer):
+        ("hello", ["protocol": number(version), "app": text(app), "address": text(address), "transfer": trueOrLeftOut(transfer)])
     case .ping(let background):
         ("ping", ["background": trueOrLeftOut(background)])
     case .sessionOpen(let session, let known, let progress):
@@ -262,6 +274,28 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("session.seen", ["session": text(session)])
     case .sessionMute(let session, let muted):
         ("session.mute", ["session": text(session), "muted": .bool(muted)])
+    case .transferList(let peer, let before):
+        ("transfer.list", ["peer": peer.map(describePlace), "before": text(before)])
+    case .transferText(let item, let to, let content):
+        ("transfer.text", ["item": text(item), "to": describePlace(to), "text": text(content)])
+    case .transferOffer(let item, let to, let name, let size, let sha256):
+        ("transfer.offer", ["item": text(item), "to": describePlace(to), "name": text(name), "size": number(size), "sha256": text(sha256)])
+    case .transferCancel(let item):
+        ("transfer.cancel", ["item": text(item)])
+    case .transferFinish(let item, let why):
+        ("transfer.finish", ["item": text(item), "why": text(why?.rawValue)])
+    case .transferPut(let item):
+        ("transfer.put", ["item": text(item)])
+    case .transferGet(let item, let at):
+        ("transfer.get", ["item": text(item), "at": number(at)])
+    }
+}
+
+private func describePlace(_ place: TransferPlace) -> JSONValue {
+    switch place {
+    case .me: record(["kind": text("me")])
+    case .computer: record(["kind": text("computer")])
+    case .device(let id, _): record(["kind": text("device"), "device": text(id)])
     }
 }
 

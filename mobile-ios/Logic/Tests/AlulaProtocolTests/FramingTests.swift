@@ -3,6 +3,17 @@ import Testing
 @testable import AlulaProtocol
 
 struct FramingTests {
+    @Test func carriesTheContentOfFiles() throws {
+        #expect(try readFileSegment(writeContent([7, 8])) == .content([7, 8]))
+        #expect(writeHave(2_147_483_649) == hex("030000000080000001"))
+        #expect(try readFileSegment(hex("030000000080000001")) == .have(2_147_483_649))
+        #expect(try readFileSegment(hex("007b7d")) == nil)
+        #expect(throws: ProtocolError.emptySegment) { try readFileSegment([2]) }
+        for broken in ["03", "0300000000000001", "03ffffffffffffffff"] {
+            #expect(throws: ProtocolError.unknownFlag) { try readFileSegment(hex(broken)) }
+        }
+    }
+
     @Test func splitsAndJoinsAcrossCharacters() throws {
         let message = JSONValue.object(["text": .string(String(repeating: "分段😀", count: 40000))])
         let segments = try splitMessage(writeJson(message))

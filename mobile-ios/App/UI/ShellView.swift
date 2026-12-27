@@ -10,6 +10,7 @@ struct ShellView: View {
     let selected: PairedComputer
     /// Hears what the user sees.
     let onLook: @MainActor (InView) -> Void
+    let onTransfer: () -> Void
     let onAddComputer: () -> Void
     @Environment(\.horizontalSizeClass) private var width
     @State private var sessionKey: String?
@@ -22,12 +23,13 @@ struct ShellView: View {
     /// Where the user was reading, by session. Nothing is kept for those that follow the end.
     @State private var anchors: [String: String] = [:]
 
-    init(queue: LogicQueue, paired: PairedComputers, state: PairedState, selected: PairedComputer, onLook: @escaping @MainActor (InView) -> Void, onAddComputer: @escaping () -> Void) {
+    init(queue: LogicQueue, paired: PairedComputers, state: PairedState, selected: PairedComputer, onLook: @escaping @MainActor (InView) -> Void, onTransfer: @escaping () -> Void, onAddComputer: @escaping () -> Void) {
         self.queue = queue
         self.paired = paired
         self.state = state
         self.selected = selected
         self.onLook = onLook
+        self.onTransfer = onTransfer
         self.onAddComputer = onAddComputer
         let last = state.lastSessions[selected.id].flatMap { key in selected.computer.observed.sessions.contains { $0.key == key } ? key : nil }
         _actions = State(initialValue: SessionActions(queue: queue, computer: selected.computer))
@@ -45,6 +47,7 @@ struct ShellView: View {
                 onSettings: { isSettingsOpen = true },
                 onNewChat: { newChat = NewChatRequest(start: $0) },
                 onDiagnose: { isDiagnosing = true },
+                onTransfer: onTransfer,
                 actions: actions
             )
                 .navigationSplitViewColumnWidth(min: 220, ideal: 320, max: 340)

@@ -1,7 +1,7 @@
 import AlulaConnection
-import AlulaProtocol
 import AlulaTestSupport
 
+@testable import AlulaProtocol
 @testable import AlulaSync
 
 // Everything outside the logic, without a network, a disk or a clock. What is sent arrives at once, and
@@ -64,6 +64,8 @@ final class World {
     fileprivate(set) var connections: [Connection] = []
     fileprivate(set) var opened: [String] = []
     var onRequest: @LogicActor (Connection, JSONValue) -> Void = { _, _ in }
+    /// The content of files, and how much of it has arrived.
+    var onSegment: @LogicActor (Connection, FileSegment) -> Void = { _, _ in }
 
     fileprivate func next() -> Int {
         counter += 1
@@ -104,16 +106,20 @@ final class World {
 final class Connection: Socket {
     private let world: World
     private let address: String
+    let isForFiles: Bool
     private let app: AppTools
     private let events: any SocketEvents
     private var isOpen = true
+    /// The computer has hung up, and hears nothing more.
+    private var isCut = false
     private var end = CloseReason.ended
     private var transport: Transport?
     private let joiner = MessageJoiner()
 
-    init(_ world: World, _ address: String, _ app: AppTools, _ events: any SocketEvents) {
+    init(_ world: World, _ address: String, isForFiles: Bool, _ app: AppTools, _ events: any SocketEvents) {
         self.world = world
         self.address = address
+        self.isForFiles = isForFiles
         self.app = app
         self.events = events
     }
@@ -135,13 +141,15 @@ final class Connection: Socket {
 
     func send(_ data: [UInt8]) {
         world.soon { [self] in
-            if isOpen && host != .silent { receive(data) }
+            if isOpen && !isCut && host != .silent { receive(data) }
         }
     }
 
     private func receive(_ data: [UInt8]) {
         if let transport {
-            if let message = try? joiner.add(transport.receiving.decrypt(data)) { world.onRequest(self, message) } else { cut() }
+            guard let segment = try? transport.receiving.decrypt(data) else { return cut() }
+            if isForFiles && joiner.isEmpty, let part = try? readFileSegment(segment) { return world.onSegment(self, part) }
+            if let message = try? joiner.add(segment) { world.onRequest(self, message) } else { cut() }
             return
         }
         let keys = host == .stranger ? world.strangerKeys : world.computerKeys
@@ -156,6 +164,11 @@ final class Connection: Socket {
         for segment in try splitMessage(writeJson(message)) { deliver(try transport.sending.encrypt(segment)) }
     }
 
+    func send(segment: [UInt8]) {
+        guard let sealed = try? transport?.sending.encrypt(segment) else { preconditionFailure("Not connected") }
+        deliver(sealed)
+    }
+
     private func deliver(_ data: [UInt8]) {
         world.soon { [self] in
             if isOpen && host != .silent { app.whenRunning { self.events.received(data) } }
@@ -164,6 +177,7 @@ final class Connection: Socket {
 
     /// What was sent before still arrives.
     func cut(_ reason: CloseReason = .ended) {
+        isCut = true
         world.soon {
             if self.isOpen { self.end = reason }
             self.close()
@@ -198,9 +212,10 @@ final class AppTools: ConnectionTools {
     }
 
     func openSocket(_ url: String, _ events: any SocketEvents) -> any Socket {
-        let address = String(url.dropFirst("ws://".count).dropLast("/v1".count))
-        world.opened.append(address)
-        let connection = Connection(world, address, self, events)
+        let isForFiles = url.hasSuffix("/v1/files")
+        let address = String(url.dropFirst("ws://".count).dropLast((isForFiles ? "/v1/files" : "/v1").count))
+        if !isForFiles { world.opened.append(address) }
+        let connection = Connection(world, address, isForFiles: isForFiles, self, events)
         connection.open()
         return connection
     }
@@ -230,10 +245,18 @@ final class AppTools: ConnectionTools {
 @LogicActor
 final class MemoryStorage: Storage {
     private let device = randomKeyPair()
-    fileprivate(set) var stores: [String: [String: [UInt8]]] = [:]
+    var stores: [String: [String: [UInt8]]] = [:]
+    /// By computer.
+    private(set) var fileStores: [String: MemoryFiles] = [:]
 
     func loadDevice() -> KeyPair {
         device
+    }
+
+    func files(_ computer: String) -> any FileStore {
+        let files = fileStores[computer] ?? MemoryFiles()
+        fileStores[computer] = files
+        return files
     }
 
     func open(_ computer: String?) -> any Store {
@@ -266,4 +289,116 @@ private final class MemoryStore: Store {
     func destroy() {
         storage.stores[computer] = nil
     }
+}
+
+func sumOf(_ data: [UInt8]) -> String {
+    sha256(data).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
+}
+
+struct Bytes: FileSource {
+    let data: [UInt8]
+}
+
+/// What takes time on a device waits here until a test calls `settle`.
+@LogicActor
+final class MemoryFiles: FileStore {
+    private(set) var copies: [String: [UInt8]] = [:]
+    fileprivate(set) var parts: [String: [UInt8]] = [:]
+    /// By place.
+    private(set) var kept: [String: [UInt8]] = [:]
+    private var waiting: [@LogicActor () -> Void] = []
+    var space = Int64.max
+    var canWrite = true
+
+    func settle() {
+        while !waiting.isEmpty { waiting.removeFirst()() }
+    }
+
+    func take(_ item: String, from source: any FileSource, most: Int64, onEnd: @escaping @LogicActor (Taken) -> Void) {
+        waiting.append {
+            guard let source = source as? Bytes else { preconditionFailure("Not made by a test") }
+            if source.data.count > most { return onEnd(.lost(.tooLarge)) }
+            self.copies[item] = source.data
+            onEnd(.ready(size: Int64(source.data.count), sha256: sumOf(source.data)))
+        }
+    }
+
+    func source(of text: String) -> any FileSource {
+        Bytes(data: [UInt8](text.utf8))
+    }
+
+    func reader(_ item: String) -> (any FileReader)? {
+        copies[item].map(MemoryReader.init)
+    }
+
+    func have(_ item: String) -> Int64 {
+        Int64(parts[item]?.count ?? 0)
+    }
+
+    func writer(_ item: String) -> (any FileWriter)? {
+        if !canWrite { return nil }
+        parts[item] = parts[item] ?? []
+        return MemoryWriter(self, item)
+    }
+
+    func hasSpace(_ item: String, size: Int64) -> Bool {
+        size - have(item) <= space
+    }
+
+    func keep(_ item: String, name: String, sha256: String, onEnd: @escaping @LogicActor (Kept) -> Void) {
+        waiting.append {
+            let data = self.parts.removeValue(forKey: item) ?? []
+            if sumOf(data) != sha256 { return onEnd(.lost(.mismatch)) }
+            self.kept[name] = data
+            onEnd(.at(place: name))
+        }
+    }
+
+    func drop(_ item: String) {
+        copies[item] = nil
+        parts[item] = nil
+    }
+
+    func keepOnly(_ items: Set<String>) {
+        copies = copies.filter { items.contains($0.key) }
+        parts = parts.filter { items.contains($0.key) }
+    }
+
+    func destroy() {
+        copies = [:]
+        parts = [:]
+    }
+}
+
+@LogicActor
+private final class MemoryReader: FileReader {
+    private let data: [UInt8]
+
+    init(_ data: [UInt8]) {
+        self.data = data
+    }
+
+    func read(at: Int64, length: Int) -> [UInt8]? {
+        Array(data[Int(at)..<(Int(at) + length)])
+    }
+
+    func close() {}
+}
+
+@LogicActor
+private final class MemoryWriter: FileWriter {
+    private let files: MemoryFiles
+    private let item: String
+
+    init(_ files: MemoryFiles, _ item: String) {
+        self.files = files
+        self.item = item
+    }
+
+    func append(_ data: [UInt8]) -> Bool {
+        if files.canWrite { files.parts[item, default: []] += data }
+        return files.canWrite
+    }
+
+    func close() {}
 }

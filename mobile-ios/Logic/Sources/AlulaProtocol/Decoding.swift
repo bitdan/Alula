@@ -34,6 +34,8 @@ private func decodeEvent(_ event: String, _ value: JSONValue?) -> ComputerMessag
         return .presentChanged(data["present"].flag)
     case "addresses":
         return decodeAddresses(data["addresses"]).map(ComputerMessage.addressesChanged) ?? .unknown
+    case "transfers":
+        return .transfers(data["items"].list.map { decodeTransferItem($0) })
     case "bye":
         return .bye(known(data["reason"]))
     default:
@@ -68,7 +70,8 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         canSeeArchive: hello["archive"].flag,
         canSeeFiles: hello["files"].flag,
         canSeeProgress: hello["progress"].flag,
-        canFinish: hello["finish"].flag
+        canFinish: hello["finish"].flag,
+        transfer: decodeTransferLimits(hello["transfer"])
     )
 }
 

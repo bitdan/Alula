@@ -300,7 +300,8 @@ struct DecodingTests {
             canSeeArchive: true,
             canSeeFiles: true,
             canSeeProgress: true,
-            canFinish: true
+            canFinish: true,
+            transfer: TransferLimits(bytes: 2_147_483_648, text: 65_536, window: 8_388_608)
         )
     }
 
@@ -404,12 +405,13 @@ struct DecodingTests {
         checks["开过的 PR，新的在前"] = answer(pulls(), decodePulls)
         checks["回到列表里了"] = answer("s11", decodeStarted)
         return checks.merging(FinishExamples.answers()) { one, _ in one }.merging(IssueExamples.answers()) { one, _ in one }
+            .merging(TransferExamples.answers()) { one, _ in one }
     }
 
     @Test func understandsEveryExample() throws {
         let examples = try Examples.messages().filter { $0.from == "computer" }
         let answers = Self.answers()
-        let messages = Self.messages.merging(FinishExamples.messages) { one, _ in one }
+        let messages = Self.messages.merging(FinishExamples.messages) { one, _ in one }.merging(TransferExamples.messages) { one, _ in one }
         #expect(
             examples.map(\.name).sorted() == (Array(messages.keys) + Array(answers.keys)).sorted(),
             "Examples without a test, or the other way round"
@@ -477,6 +479,15 @@ struct DecodingTests {
         ])
     }
 
+    @Test func showsTransfersItDoesNotKnow() throws {
+        let sent = decodeTransferItem(try json(#"{"item":"1","from":{"kind":"new"},"state":"new","why":"no_space","size":-1}"#))
+        #expect(sent.from == .device(id: "", name: ""))
+        #expect(sent.content == .unknown)
+        #expect(sent.state == .unknown)
+        #expect(sent.loss == nil)
+        #expect(decodeTransferItem(try json(#"{"state":"failed","why":"new"}"#)).loss == .other)
+    }
+
     @Test func knowsWhatAnOlderComputerCannotDo() throws {
         let hello = try decodeHello(json(#"{"protocol":1,"sessions":[{"id":"s1"}]}"#))
         #expect(hello.images == nil)
@@ -490,6 +501,7 @@ struct DecodingTests {
         #expect(!hello.canSeeFiles)
         #expect(!hello.canSeeProgress)
         #expect(!hello.canFinish)
+        #expect(hello.transfer == nil)
         #expect(session.pulls == nil)
         #expect(!decodeStartOptions(try json("{}")).canUseWorktree)
         let agents = decodeStartOptions(try json(#"{"agents":[{"id":"codex","missing":true,"help":"npm i -g codex"},{"id":"claude","missing":true},{"id":"x","help":1}]}"#)).agents
@@ -516,7 +528,7 @@ struct DecodingTests {
             _ = (decodeHave(data), decodeSentAs(data), decodeModeSet(data), decodeModelOptions(data))
             _ = (decodeStartOptions(data), decodeFolders(data), decodeStarted(data), decodeArchive(data))
             _ = (decodeStop(data), decodePullReady(data), decodePullWords(data), decodeCreated(data), decodePullDetail(data))
-            _ = (decodeHandOver(data), decodeReverted(data), decodeTreeCheck(data))
+            _ = (decodeHandOver(data), decodeReverted(data), decodeTreeCheck(data), decodeTransferPage(data), decodeTransferred(data))
             _ = (decodeChanges(data), decodeDiff(data), decodeFile(data), decodeProgress(data), decodePulls(data), decodeTaskOutput(data))
         }
     }

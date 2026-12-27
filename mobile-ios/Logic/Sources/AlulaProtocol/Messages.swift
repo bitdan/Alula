@@ -483,6 +483,8 @@ public struct Hello: Equatable, Sendable {
     public var canSeeProgress = false
     /// False from a computer too old to open pull requests, go back and remove worktrees.
     public var canFinish = false
+    /// Nil from a computer too old to send and take files.
+    public var transfer: TransferLimits?
 }
 
 public enum ErrorCode: String, Sendable {
@@ -530,6 +532,8 @@ public enum ComputerMessage: Equatable, Sendable {
     case accessChanged(Access)
     case presentChanged(Bool)
     case addressesChanged([String])
+    /// Those that changed, each of them whole.
+    case transfers([TransferItem])
     /// The reason is nil when this version does not know it.
     case bye(ByeReason?)
     /// To be ignored.

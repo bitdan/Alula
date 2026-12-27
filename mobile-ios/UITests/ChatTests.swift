@@ -28,6 +28,7 @@ final class ChatTests: XCTestCase {
         XCTAssert(session.waitForExistence(timeout: 5))
         keepPicture("2-sessions")
         checkAddresses()
+        checkTransfer()
         checkManaging(session)
         checkFiles(session)
         checkProgress(session)
@@ -69,6 +70,21 @@ final class ChatTests: XCTestCase {
         sleep(8)
         XCTAssertEqual(sent.count, 1)
         keepPicture("5-after-break")
+    }
+
+    /// The fake computer answers a text with another one.
+    private func checkTransfer() {
+        app.buttons["open_transfers"].tap()
+        let field = app.descendants(matching: .any)["transfer_input"].firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5))
+        keepPicture("2-transfer-empty")
+        field.tap()
+        field.typeText("hello")
+        app.buttons["发送"].tap()
+        XCTAssert(app.staticTexts["收到：hello"].waitForExistence(timeout: 10) || app.buttons["收到：hello"].waitForExistence(timeout: 5))
+        keepPicture("2-transfer")
+        app.buttons["关闭"].tap()
+        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
     }
 
     private func checkManaging(_ session: XCUIElement) {

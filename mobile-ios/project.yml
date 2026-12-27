@@ -17,7 +17,7 @@ targets:
   Alula:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     # XcodeGen writes this file, which is not checked in. Xcode adds the INFOPLIST_KEY settings below.
     info:
       path: App/Info.plist
@@ -27,9 +27,18 @@ targets:
         # pairing. The addresses are the user's own, also names in a VPN, so they cannot be listed here.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        # What the computer sent is in the app's folder in Files.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    entitlements:
+      path: App/Alula.entitlements
+      properties: &group
+        # Where the share extension leaves what the app is to send.
+        com.apple.security.application-groups: [group.io.github.bitdan.alula]
     dependencies:
       - package: Logic
         product: AlulaLogic
+      - target: AlulaShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.bitdan.alula
@@ -45,6 +54,35 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: >-
           UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
           UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+  # In the share sheet of other apps. It only collects: the app does the sending.
+  AlulaShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share, Shared]
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Alula
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsFileWithMaxCount: 100
+              NSExtensionActivationSupportsImageWithMaxCount: 100
+              NSExtensionActivationSupportsMovieWithMaxCount: 100
+    entitlements:
+      path: Share/AlulaShare.entitlements
+      properties: *group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.bitdan.alula.share
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
   AlulaUITests:
     type: bundle.ui-testing
     platform: iOS

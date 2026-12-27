@@ -1,5 +1,7 @@
 private let last: UInt8 = 0
 private let more: UInt8 = 1
+private let content: UInt8 = 2
+private let have: UInt8 = 3
 
 /// An encrypted message holds 65535 bytes, 16 of them the tag, and ours start with a flag.
 public let maxSegmentContent = maxNoiseMessage - tagLength - 1
@@ -28,6 +30,9 @@ public final class MessageJoiner {
         self.limit = limit
     }
 
+    /// Between two messages, where the content of a file may come.
+    public var isEmpty: Bool { joined.isEmpty }
+
     /// Returns the message once it is complete.
     public func add(_ segment: [UInt8]) throws(ProtocolError) -> JSONValue? {
         guard let flag = segment.first, flag == last || flag == more else { throw .unknownFlag }
@@ -39,4 +44,35 @@ public final class MessageJoiner {
         defer { joined = [] }
         return try parseJson(joined)
     }
+}
+
+/// What a connection for files has besides messages.
+public enum FileSegment: Equatable, Sendable {
+    /// Goes on after the one before.
+    case content([UInt8])
+    /// The receiver has this many bytes from the beginning.
+    case have(Int64)
+}
+
+/// Nil for a part of a message. Throws on what the protocol does not have.
+public func readFileSegment(_ segment: [UInt8]) throws(ProtocolError) -> FileSegment? {
+    switch segment.first {
+    case content:
+        guard segment.count > 1 else { throw .emptySegment }
+        return .content(Array(segment.dropFirst()))
+    case have:
+        guard segment.count == 9, segment[1] < 128 else { throw .unknownFlag }
+        return .have(segment.dropFirst().reduce(0) { $0 << 8 | Int64($1) })
+    default:
+        return nil
+    }
+}
+
+/// `data` has at most `maxSegmentContent` bytes, and at least one.
+public func writeContent(_ data: [UInt8]) -> [UInt8] {
+    [content] + data
+}
+
+public func writeHave(_ count: Int64) -> [UInt8] {
+    [have] + (0..<8).map { UInt8(truncatingIfNeeded: count >> (56 - 8 * $0)) }
 }

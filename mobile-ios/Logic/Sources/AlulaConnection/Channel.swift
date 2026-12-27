@@ -8,6 +8,8 @@ struct ChannelEvents {
     /// Any data at all, before it is known to be a whole message.
     var active: @LogicActor () -> Void = {}
     var received: @LogicActor (ComputerMessage) -> Void
+    /// Only on a connection for files.
+    var receivedSegment: @LogicActor (FileSegment) -> Void = { _ in }
     var closed: @LogicActor () -> Void
 }
 
@@ -18,15 +20,17 @@ public final class Channel {
     public let address: String
     private let socket: any Socket
     private let transport: Transport
+    private let isForFiles: Bool
     private let joiner = MessageJoiner()
     private var events: ChannelEvents?
 
     public private(set) var isClosed = false
 
-    init(address: String, socket: any Socket, transport: Transport) {
+    init(address: String, socket: any Socket, transport: Transport, isForFiles: Bool = false) {
         self.address = address
         self.socket = socket
         self.transport = transport
+        self.isForFiles = isForFiles
     }
 
     func listen(_ events: ChannelEvents) {
@@ -40,12 +44,25 @@ public final class Channel {
         for segment in segments { socket.send(try transport.sending.encrypt(segment)) }
     }
 
+    /// One segment on a connection for files.
+    func send(segment: [UInt8]) {
+        if isClosed { return }
+        guard let sealed = try? transport.sending.encrypt(segment) else { return close() }
+        socket.send(sealed)
+    }
+
     func receive(_ data: [UInt8]?) {
         if isClosed { return }
         guard let data else { return close() }
         let joined: JSONValue?
         do {
-            joined = try joiner.add(try transport.receiving.decrypt(data))
+            let segment = try transport.receiving.decrypt(data)
+            if isForFiles && joiner.isEmpty, let part = try readFileSegment(segment) {
+                events?.active()
+                events?.receivedSegment(part)
+                return
+            }
+            joined = try joiner.add(segment)
         } catch {
             return close()
         }
@@ -71,6 +88,7 @@ final class Attempt: SocketEvents, Cancellable {
     private let computerKey: [UInt8]
     private let device: KeyPair
     private let tools: any ConnectionTools
+    private let isForFiles: Bool
     private let onDone: @LogicActor (Attempt, Channel?) -> Void
     private var handshake: Handshake?
     private var channel: Channel?
@@ -86,12 +104,14 @@ final class Attempt: SocketEvents, Cancellable {
         computerKey: [UInt8],
         device: KeyPair,
         tools: any ConnectionTools,
+        isForFiles: Bool = false,
         onDone: @escaping @LogicActor (Attempt, Channel?) -> Void
     ) {
         self.address = address
         self.computerKey = computerKey
         self.device = device
         self.tools = tools
+        self.isForFiles = isForFiles
         self.onDone = onDone
     }
 
@@ -101,7 +121,7 @@ final class Attempt: SocketEvents, Cancellable {
     func start() {
         started = tools.uptime()
         timeout = tools.after(handshakeTimeout) { self.fail(.silent) }
-        socket = tools.openSocket("ws://\(address)/v1", self)
+        socket = tools.openSocket("ws://\(address)/v1\(isForFiles ? "/files" : "")", self)
     }
 
     func opened() {
@@ -122,7 +142,7 @@ final class Attempt: SocketEvents, Cancellable {
         guard let data, let handshake, let socket, let transport = try? handshake.finish(data) else { return fail(.stranger) }
         isOver = true
         timeout?.cancel()
-        let opened = Channel(address: address, socket: socket, transport: transport)
+        let opened = Channel(address: address, socket: socket, transport: transport, isForFiles: isForFiles)
         channel = opened
         onDone(self, opened)
     }
