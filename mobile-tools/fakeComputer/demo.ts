@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import type { FakeCard, FakeComputer, FakeSession, FakeSetup } from './fakeComputer';
 import { demoFiles } from './files';
 import { addFinishing } from './finishing';
@@ -6,6 +8,7 @@ import { createRandom } from './random';
 import { makeReply } from './replies';
 
 const TICK_MS = 100;
+let transferLimits: FakeComputer['transfers']['limits'] = null;
 const HELP = `这是假电脑端。发这些字可以看不同的情况：
 
 - **命令、文件、权限、工具、委托、计划、提问、电脑**：对应的卡片
@@ -17,7 +20,10 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **准备**：之后在新工作树里开新对话，会先问要不要运行准备命令。再发一次就换一份内容，已经问着的要重新答
 - **长准备**：同上，命令很长
 - **进度**：做完一份三步的计划，中间有一个子代理和一个后台任务
-- **旧版**：变成看不了改动、文件、进度和 PR，也不能收尾的旧电脑，再发一次变回来
+- **发文字、发文件**：在「互传」里收到一段文字、三个文件（一个 40 MB，名字里有不能用的字符）
+- **慢传**：文件传得很慢，用来看进度和取消，再发一次变回来
+- **拒收 no_space**：不收下一个文件，原因是协议里的 why，如 no_folder、unwritable、too_large
+- **旧版**：变成看不了改动、文件、进度和 PR，也不能收尾和互传的旧电脑，再发一次变回来
 - **失败 push**：下一步收尾按这个原因没做成。原因是协议里的 why，如 create、gh_missing、busy、trash、left_branch、future_reason，或者 failed
 - **Issue**：在「新对话」里选，自己的仓库里没有，换成上游才有。#98 是 PR，#12 已经关闭；「失败 offline」这类字对它也有用
 - **很慢**：收尾的每一步等 12 秒，再发一次变回 1.5 秒
@@ -119,6 +125,11 @@ export function startDemo(fake: FakeComputer): void {
     fake.removeSession(old.id);
   }
   addFinishing(fake);
+  transferLimits = fake.transfers.limits;
+  fake.transfers.onReceived = (device, item) => {
+    if (item.text !== undefined) setTimeout(() => fake.transfers.sendText(device, `收到：${item.text}`), 1000);
+    else console.log(`Received ${item.data.length} bytes`);
+  };
   fake.finishDelay = 1500;
   const help = fake.addSession({ id: 'help', record: 'claude:help', title: '试试这里：怎么用这个假电脑端' });
   fake.addEntry(help, { kind: 'agent', text: HELP });
@@ -128,6 +139,11 @@ export function startDemo(fake: FakeComputer): void {
     fake.addEntry(session, { kind: 'note', text: `${card.kind}: ${JSON.stringify(answer)}` });
     stream(fake, session, '好的，继续。');
   };
+}
+
+/** Whoever has not removed itself gets it, connected or not. */
+function eachDevice(fake: FakeComputer, action: (key: string) => void): void {
+  for (const key of fake.devices.keys()) action(key);
 }
 
 function cardOf(fake: FakeComputer, name: string): FakeCard {
@@ -171,7 +187,16 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     变了: () => {
       for (const { tree } of fake.sessions) if (tree) tree.untracked += 1;
     },
+    发文字: () => eachDevice(fake, (key) => fake.transfers.sendText(key, '会议室改到 302，下午三点。\nhttps://example.com')),
+    发文件: () =>
+      eachDevice(fake, (key) => {
+        fake.transfers.sendFile(key, '说明.txt', new TextEncoder().encode('这是假电脑发来的文件。\n'));
+        fake.transfers.sendFile(key, '../..\\a:b?.txt', new TextEncoder().encode('名字里的路径和特殊字符要去掉。\n'));
+        fake.transfers.sendFile(key, '大文件.bin', new Uint8Array(randomBytes(40 * 1024 * 1024)));
+      }),
+    慢传: () => (fake.transfers.delay = fake.transfers.delay ? 0 : 60),
     旧版: () => {
+      fake.transfers.limits = fake.canShowFiles ? null : transferLimits;
       fake.canShowFiles = !fake.canShowFiles;
       fake.canShowProgress = fake.canShowFiles;
       fake.canFinish = fake.canShowFiles;
@@ -179,7 +204,8 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     },
   };
   const why = /^失败 (\w+)$/.exec(text)?.[1];
-  const action = why ? () => (fake.failure = why) : actions[text];
+  const loss = /^拒收 (\w+)$/.exec(text)?.[1];
+  const action = why ? () => (fake.failure = why) : loss ? () => (fake.transfers.failure = loss) : actions[text];
   if (action) {
     finish();
     later(action);

@@ -5,6 +5,7 @@ import { answerFiles, FILING, type FakeFiles } from './files';
 import { finish, FINISHING, FINISHING_ONCE, finishesOf, type FakeTree } from './finishing';
 import { answerIssues, ISSUING, startFrom } from './issues';
 import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
+import { CONTENT, FakeTransfers, HAVE, type FileConnection } from './transfers';
 import { answerProgress, describeProgress, describePulls, PROGRESSING, type FakeProgress, type FakePull, type FakeTask } from './progress';
 
 /** Stands in for Alula on the desktop, written from crates/alula-remote/protocol/README.md. For tests and for trying the app. */
@@ -75,6 +76,10 @@ type Connection = {
   send: (message: object) => void;
   device: Device | null;
   hasGreeted: boolean;
+  /** The app said that it knows how to send and take files. */
+  canTransfer: boolean;
+  /** Only on a connection for files. */
+  files: FileConnection | null;
   /** What this connection was last told about each open session. */
   open: Map<string, { gen: string; rev: number; lengths: Map<string, [text: number, detail: number]> }>;
   /** Open sessions that also asked for progress. */
@@ -175,6 +180,9 @@ export class FakeComputer {
   /** Requests being carried out, and who waits for them. */
   private readonly waiting = new Map<string, ((outcome: Outcome) => void)[]>();
   readonly devices = new Map<string, Device>();
+  readonly transfers = new FakeTransfers((key, message) => {
+    for (const connection of this.connections) if (connection.hasGreeted && connection.device?.key === key && connection.canTransfer) connection.send(message);
+  });
   readonly connections = new Set<Connection>();
   /** Every state-changing request that was really carried out, for counting. */
   readonly executed: Request[] = [];
@@ -211,14 +219,15 @@ export class FakeComputer {
     return `alula://pair?v=1&k=${toBase64Url(this.keys.publicKey)}&s=${this.secret}&a=${list}`;
   }
 
-  /** A new socket. Returns what to call with its data and when it closes. */
-  accept(sendBytes: (data: Uint8Array) => void, closeSocket: () => void) {
+  /** A new socket. Returns what to call with its data and when it closes. [isForFiles]: it asked for `/v1/files`. */
+  accept(sendBytes: (data: Uint8Array) => void, closeSocket: () => void, isForFiles = false) {
     let transport: Transport | null = null;
     let deviceKey = '';
     const joiner = new MessageJoiner(1024 * 1024);
     const connection: Connection = {
       close: () => {
         this.connections.delete(connection);
+        connection.files?.close();
         closeSocket();
       },
       send: (message) => {
@@ -227,12 +236,17 @@ export class FakeComputer {
       },
       device: null,
       hasGreeted: false,
+      canTransfer: false,
+      files: null,
       open: new Map(),
       watching: new Set(),
     };
     this.connections.add(connection);
     return {
-      closed: () => void this.connections.delete(connection),
+      closed: () => {
+        this.connections.delete(connection);
+        connection.files?.close();
+      },
       data: (data: Uint8Array) => {
         try {
           if (!transport) {
@@ -243,8 +257,12 @@ export class FakeComputer {
             sendBytes(handshake.answer);
             return;
           }
-          const joined = joiner.add(transport.receiving.decrypt(data));
-          if (joined) this.handle(connection, deviceKey, joined.message as Request & { t: string });
+          const segment = transport.receiving.decrypt(data);
+          const flag = segment[0] ?? 0;
+          if (connection.files && (flag === CONTENT || flag === HAVE)) return connection.files.segment(flag, segment.subarray(1));
+          const joined = joiner.add(segment);
+          if (joined && isForFiles) this.handleFiles(connection, sendBytes, transport, joined.message as Request);
+          else if (joined) this.handle(connection, deviceKey, joined.message as Request & { t: string });
         } catch {
           connection.close();
         }
@@ -384,6 +402,21 @@ export class FakeComputer {
 
   // --- Requests
 
+  private handleFiles(connection: Connection, sendBytes: (data: Uint8Array) => void, transport: Transport, request: Request): void {
+    const { device } = connection;
+    if (!device || !this.devices.has(device.key)) {
+      connection.send({ t: 'res', id: request.id, ...refuse('not_paired') });
+      return connection.close();
+    }
+    connection.files ??= this.transfers.connect(
+      device.key,
+      connection.send,
+      (segment) => this.connections.has(connection) && sendBytes(transport.sending.encrypt(segment)),
+      connection.close,
+    );
+    connection.files.request(request.op, request.args ?? {}, (outcome) => connection.send({ t: 'res', id: request.id, ...outcome }));
+  }
+
   private handle(connection: Connection, deviceKey: string, request: Request & { t: string }): void {
     if (request.t !== 'req' || !request.id) return;
     const answer = (outcome: Outcome) => {
@@ -402,6 +435,8 @@ export class FakeComputer {
     }
     if (request.op === 'hello') {
       answer(this.hello(connection, args));
+      const items = connection.canTransfer && connection.device ? this.transfers.unfinished(connection.device.key) : [];
+      if (items.length > 0) connection.send({ t: 'event', event: 'transfers', data: { items } });
       return;
     }
     if (!connection.hasGreeted) {
@@ -458,6 +493,7 @@ export class FakeComputer {
   private hello(connection: Connection, args: Record<string, unknown>): Outcome {
     if (Number(args.protocol) < this.minProtocol) return refuse('unsupported_version', { min: this.minProtocol, max: this.minProtocol });
     connection.hasGreeted = true;
+    connection.canTransfer = args.transfer === true && this.transfers.limits !== null;
     for (const other of [...this.connections]) {
       if (other === connection || other.device !== connection.device || !other.hasGreeted) continue;
       other.send({ t: 'event', event: 'bye', data: { reason: 'replaced' } });
@@ -474,6 +510,7 @@ export class FakeComputer {
       ...(this.canShowFiles && { files: true }),
       ...(this.canShowProgress && { progress: true }),
       ...(this.canFinish && { finish: true }),
+      ...(this.transfers.limits && { transfer: this.transfers.limits }),
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
@@ -483,6 +520,7 @@ export class FakeComputer {
       this.pings.push(args);
       return done();
     }
+    if (request.op.startsWith('transfer.')) return this.transfers.answer(device.key, request.op, args);
     if (request.op === 'start.options' || request.op === 'session.start') {
       if (device.access === 'read') return refuse('forbidden');
       return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true, images: this.imageLimits !== undefined, issues: this.canFinish });
