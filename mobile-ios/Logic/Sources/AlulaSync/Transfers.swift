@@ -148,8 +148,14 @@ public final class Transfers {
 
     public nonisolated let observed = ObservedTransfers()
 
+    /// Something has arrived.
+    var onChange: @LogicActor () -> Void = {}
+
     public private(set) var state = TransfersState() {
-        didSet { show() }
+        didSet {
+            show()
+            if oldValue.received.count != state.received.count { onChange() }
+        }
     }
 
     init(

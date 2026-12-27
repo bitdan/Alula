@@ -211,6 +211,7 @@ public final class Computer {
         ) { [weak link] operation, onReply in
             if let link { link.request(operation, onReply: onReply) } else { onReply(.lost) }
         }
+        transfers.onChange = { [weak self] in self?.onChange() }
         state.name = name
         link.listen(self)
         show()
