@@ -291,3 +291,54 @@ fn replies_stay_under_the_limit_even_when_escaping_blows_up() {
     assert_eq!(number(&full, "cut"), Some(FULL_TEXT as u64));
     assert_eq!(items(&full, "none").len(), 0);
 }
+
+#[test]
+fn only_identical_recorded_history_survives_restart() {
+    fn load(talk: &Talk, epoch: &str, record: &str) -> Mirror {
+        let mut mirror = Mirror::new(epoch.to_owned());
+        mirror.sync(talk, || unreachable!());
+        mirror.remember(record, talk);
+        mirror
+    }
+    let mut talk = Talk::default();
+    talk.say("历史");
+    let mut first = load(&talk, "boot1", "record");
+    let mut second = load(&talk, "boot2", "record");
+    let mut app = Replica::default();
+    assert!(app.merge(&json(&first.open(None).0.opened())));
+    let known = Since {
+        chain: app.chain.clone(),
+        rev: app.rev,
+    };
+    let open = |m: &Mirror, s: &Since| json(&m.open(Some(s)).0.opened());
+    let reset = |m: &Mirror, s: &Since| open(m, s).get("reset") == Some(&Json::Bool(true));
+    assert!(!reset(&second, &known));
+    assert!(items(&open(&second, &known), "entries").is_empty());
+    assert!(reset(&load(&talk, "boot3", "fork"), &known));
+    talk.say("回答 A");
+    first.sync(&talk, || unreachable!());
+    assert!(!reset(&first, &known));
+    assert!(app.merge(&open(&first, &known)));
+    let live = Since {
+        chain: app.chain.clone(),
+        rev: app.rev,
+    };
+    assert!(!reset(&first, &live));
+    talk.edit(1, |e| e.text = "回答 B".into());
+    second.sync(&talk, || unreachable!());
+    assert!(reset(&second, &live));
+    assert!(reset(&load(&talk, "boot4", "record"), &known));
+    talk.truncate(1);
+    talk.edit(0, |e| e.text = "不同".into());
+    assert!(reset(&load(&talk, "boot5", "record"), &known));
+    talk.truncate(0);
+    let empty = load(&talk, "boot6", "record");
+    assert!(reset(&empty, &known));
+    assert!(reset(
+        &empty,
+        &Since {
+            chain: "boot5".into(),
+            rev: 0
+        }
+    ));
+}
