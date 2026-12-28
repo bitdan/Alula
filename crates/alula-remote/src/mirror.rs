@@ -3,6 +3,8 @@
 //! 每次比较只看各条目的 [`Conversation::stamp`]，变了的才读内容；流式回答只复制新增的部分。副本里
 //! 存的是截断后的，全文要用时再向调用方要。
 
+mod history;
+
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -539,6 +541,7 @@ pub(crate) struct Mirror {
     by_rev: BTreeMap<u64, usize>,
     /// 见过的最大的版本。
     newest: u64,
+    history: Option<history::History>,
 }
 
 impl Mirror {
@@ -549,6 +552,7 @@ impl Mirror {
             slots: Vec::new(),
             by_rev: BTreeMap::new(),
             newest: 0,
+            history: None,
         }
     }
 
@@ -567,6 +571,7 @@ impl Mirror {
                 stamp != slot.stamp && stamp <= self.newest
             });
         if moved {
+            self.history = None;
             self.chain = next_chain().into();
             self.rev += 1;
             self.slots.clear();
@@ -580,7 +585,7 @@ impl Mirror {
                 Some(slot) if slot.stamp == stamp => {}
                 Some(_) => self.change(at, stamp, &now.entry(at)),
                 None => {
-                    self.rev += 1;
+                    self.rev = self.next_rev();
                     self.by_rev.insert(self.rev, at);
                     self.slots.push(Slot {
                         stamp,
@@ -596,9 +601,10 @@ impl Mirror {
     }
 
     fn change(&mut self, at: usize, stamp: u64, entry: &Entry<'_>) {
+        let rev = self.next_rev();
         let slot = &mut self.slots[at];
         slot.stamp = stamp;
-        let rev = self.rev + 1;
+
         if slot.shown.grows_to(entry) {
             let same = slot.shown.text.whole == entry.text.len()
                 && slot.shown.detail().map(|d| d.whole)
@@ -648,7 +654,11 @@ impl Mirror {
             rev: 0,
             growing: Vec::new(),
         };
-        let known = since.filter(|s| *s.chain == *self.chain && s.rev <= self.rev);
+        let known = since.filter(|s| {
+            *s.chain == *self.chain
+                && s.rev <= self.rev
+                && self.history.as_ref().is_none_or(|h| h.accepts(s.rev))
+        });
         let batch = match known {
             Some(since) => {
                 cursor.rev = since.rev;

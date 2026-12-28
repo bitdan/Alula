@@ -26,6 +26,7 @@ snow = { version = "0.10.3", default-features = false, features = [
 ] }
 # 一次性密码和每次启动的编号：系统随机源（snow 也用它）。
 getrandom = "0.4"
+sha2 = { version = "0.10", default-features = false }
 # 按固定时间比较一次性密码（snow 也用它）。
 subtle = "2"
 # 私钥和一次性密码用完后清零。

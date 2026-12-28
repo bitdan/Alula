@@ -43,6 +43,7 @@ mod markdown;
 mod media;
 mod phone_status;
 mod pictures;
+mod positions;
 mod quota;
 mod side;
 mod status;
@@ -200,6 +201,7 @@ fn char_edges(
 /// 各段排好的行：段的位置 → （段的版本、宽度、行）。
 #[derive(Debug, Default)]
 pub(crate) struct LayoutCache {
+    positions: positions::Positions,
     entries: Vec<Option<(u64, u32, Vec<Row>)>>,
     /// 搜索条里要找的字和各段的命中，见 `find`。
     needle: Vec<char>,
@@ -1727,20 +1729,8 @@ fn draw_transcript(
     // 排版（用缓存）。
     let mut cache = std::mem::take(&mut app.agent.view.layout);
     let key = width.to_bits();
-    let forks: Vec<usize> = (0..app.agent.chat.get().entries.len())
-        .filter(|&i| app.agent.chat.get().fork_after(i).is_some())
-        .collect();
     let mut entries = std::mem::take(&mut app.agent.chat.get_mut().entries);
-    cache.entries.resize(entries.len(), None);
-    for (i, entry) in entries.iter().enumerate() {
-        let fresh =
-            matches!(&cache.entries[i], Some((rev, w, _)) if *rev == entry.revision && *w == key);
-        if !fresh {
-            let rows = layout_entry(app, frame, entry, width);
-            cache.entries[i] = Some((entry.revision, key, rows));
-            cache.forget_hits(i);
-        }
-    }
+    cache.prepare(app, frame, &entries, width, &cards, area.h);
     // 搜索：定下当前一处，它藏在折起来的步骤里时先点开。
     let mut finding = app.agent.view.find.take();
     let query = finding.as_ref().map_or("", |f| f.field.text());
@@ -1761,76 +1751,12 @@ fn draw_transcript(
             cache.search(&entries, find.field.text());
         }
     }
-    // 各段的位置。空的段（分隔）不占地方；提问靠右、回答靠左，不用写是谁说的，只有计划
-    // 前面写一行「实施计划」。
-    // 连着的工具块折成一行（见 `fold`）：先占一行，点开了才接着排里面的块。
-    let folds = crate::app::agent::chat::fold::folds(&entries);
-    let mut summaries = Vec::new();
-    let mut blocks = Vec::new();
-    let mut y = GAP;
-    let mut next_fold = folds.iter().peekable();
-    let mut hidden = 0..0;
-    // 前面紧挨着工具块：接着的不是工具块时补足段间距。
-    let mut after_tool = false;
-    let mut tasks = Vec::new();
-    let mut place = |index, y: &mut f32| {
-        for card in cards.iter().filter(|c| c.at == index) {
-            let line = work_line(app);
-            let rows = [&card.title, &card.state, &card.last, &card.counts]
-                .iter()
-                .filter(|s| !s.is_empty())
-                .count();
-            let buttons = if card.open || card.stop.is_some() {
-                line.max(BUTTON_H) + 4.
-            } else {
-                0.
-            };
-            let h = 12. + rows as f32 * line + buttons;
-            tasks.push((card, *y, h));
-            *y += h + GAP;
-        }
-    };
-    for (i, entry) in entries.iter().enumerate() {
-        place(i, &mut y);
-        if let Some(fold) = next_fold.next_if(|f| f.start == i) {
-            summaries.push((fold, y));
-            y += TOOL_H + TOOL_GAP;
-            after_tool = true;
-            if !entry.unfolded {
-                hidden = fold.start..fold.end;
-            }
-        }
-        if hidden.contains(&i) {
-            continue;
-        }
-        let rows = cache.entries[i]
-            .as_ref()
-            .map_or(&[][..], |(_, _, r)| r.as_slice());
-        if entry.kind != EntryKind::Tool
-            && (rows.is_empty() || entry.text.is_empty())
-            && entry.images.is_empty()
-        {
-            continue;
-        }
-        let tool = entry.kind == EntryKind::Tool;
-        if after_tool && !tool {
-            y += GAP - TOOL_GAP;
-        }
-        after_tool = tool;
-        if entry.kind == EntryKind::User && !blocks.is_empty() {
-            y += TURN_GAP;
-        }
-        if entry.kind == EntryKind::Proposal {
-            y += SMALL_LINE;
-        }
-        let h = entry_height(entry, rows, width);
-        blocks.push((i, y, h));
-        y += h + if tool { TOOL_GAP } else { GAP };
+    if reveal {
+        cache.rebuild(app, &entries, width, &cards);
     }
-    place(entries.len(), &mut y);
-    if after_tool {
-        y += GAP - TOOL_GAP;
-    }
+    let positions = &cache.positions;
+    let blocks = &positions.blocks;
+    let mut y = positions.height;
     if busy {
         y += SMALL_LINE + GAP;
     }
@@ -1868,19 +1794,27 @@ fn draw_transcript(
         find.at = spot.map(|(y, _)| y - scroll);
     }
     let sel = view.sel;
+    let visible_blocks = positions.window(scroll - SMALL_LINE, scroll + area.h + SMALL_LINE);
+    app.agent.chat.get_mut().entries = entries;
+    let forks: Vec<_> = visible_blocks
+        .iter()
+        .filter_map(|&(i, _, _)| app.agent.chat.get().fork_after(i).map(|_| i))
+        .collect();
+    let entries = std::mem::take(&mut app.agent.chat.get_mut().entries);
     let mut drawn = Drawn::default();
     let started = app.agent.chat.get().turn_started();
 
     frame.within(area, |frame| {
         let small = Font::ui(app.fonts.ui_small);
-        for (card, top, h) in tasks {
+        for &(n, top, h) in &positions.tasks {
+            let card = &cards[n];
             let rect = Rect::new(col.x + PAD, area.y + top - scroll, width, h);
             if visible(rect, area).is_some() {
                 app.watch_elapsed(card.since);
                 draw_work(app, frame, card, rect, area, hits);
             }
         }
-        for &(fold, top) in &summaries {
+        for (fold, top) in &positions.summaries {
             let y = area.y + top - scroll;
             if y + TOOL_H < area.y || y > area.bottom() {
                 continue;
@@ -1893,7 +1827,7 @@ fn draw_transcript(
             let row = (col.x + PAD, y, width);
             draw_fold(app, frame, (fold, open, live), row, area, hits);
         }
-        for &(i, top, h) in &blocks {
+        for &(i, top, h) in visible_blocks {
             let entry = &entries[i];
             let y = area.y + top - scroll;
             if y + h < area.y - SMALL_LINE || y > area.bottom() + SMALL_LINE {

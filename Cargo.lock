@@ -116,6 +116,7 @@ dependencies = [
  "data-encoding",
  "getrandom 0.4.3",
  "mio",
+ "sha2 0.10.9",
  "snow",
  "subtle",
  "tungstenite",

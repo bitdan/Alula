@@ -1414,7 +1414,19 @@ impl Hub {
         };
         let mirror = match state.mirrors.entry(session.to_owned()) {
             std::collections::hash_map::Entry::Occupied(found) => found.into_mut(),
-            std::collections::hash_map::Entry::Vacant(free) => free.insert(Mirror::new(next())),
+            std::collections::hash_map::Entry::Vacant(free) => {
+                let record = state
+                    .sessions
+                    .get(session)
+                    .and_then(|p| p.session.record.as_deref());
+                let mut mirror = Mirror::new(next());
+                let changed = mirror.sync(now, next);
+                if let Some(record) = record.filter(|_| changed) {
+                    mirror.remember(record, now);
+                }
+                free.insert(mirror);
+                return changed;
+            }
         };
         mirror.sync(now, next)
     }

@@ -325,3 +325,102 @@ fn long_chats_stay_fast() {
     // 测试版没有优化，只防住每帧从头找这种量级的变慢。
     assert!(grown < first / 2 + base * 3, "{grown:?} {first:?} {base:?}");
 }
+
+#[test]
+#[ignore = "manual timing comparison"]
+fn ten_thousand_messages() {
+    let mut app = chat_app(Backend::Claude);
+    for i in 0..5000 {
+        let mut chat = app.agent.chat.get_mut();
+        chat.push(EntryKind::User, format!("问题 {i}"));
+        chat.push(
+            EntryKind::Agent,
+            format!("回答 {i}，这里有一些 **Markdown** 和 `code`。\n第二行解释具体做法。"),
+        );
+    }
+    let measure = |app: &mut App| {
+        let start = std::time::Instant::now();
+        paint(app);
+        start.elapsed()
+    };
+    let open = measure(&mut app);
+    app.agent.view.follow = false;
+    let mut scroll = Vec::new();
+    for _ in 0..21 {
+        app.agent.view.scroll -= 120.;
+        scroll.push(measure(&mut app));
+    }
+    app.agent.view.follow = true;
+    let mut stream = Vec::new();
+    for _ in 0..21 {
+        entry(&mut app, 9999).text.push_str("更多");
+        stream.push(measure(&mut app));
+    }
+    scroll.sort();
+    stream.sort();
+    println!(
+        "open {open:?}, scroll {:?}, stream {:?}",
+        scroll[10], stream[10]
+    );
+}
+
+#[test]
+fn virtual_transcript_finds_unseen_messages_and_keeps_the_reader_in_place() {
+    use crate::view::agent_chat::row_count;
+    let mut app = chat_app(Backend::Claude);
+    for i in 0..600 {
+        app.agent
+            .chat
+            .get_mut()
+            .push(EntryKind::Agent, format!("第 {i} 段\n第二行\n第三行"));
+    }
+    paint(&mut app);
+    assert!(row_count(&app.agent.view, 3).is_none());
+    assert!(row_count(&app.agent.view, 599).is_some());
+    app.agent.view.follow = false;
+    app.agent.view.scroll *= 0.5;
+    paint(&mut app);
+    let top = app.agent.view.runs.first().unwrap().entry;
+    assert!((1..590).contains(&top));
+    entry(&mut app, 599).text.push_str("正在回答");
+    paint(&mut app);
+    assert_eq!(app.agent.view.runs.first().unwrap().entry, top);
+    find(&mut app, "第 3 段");
+    assert_eq!(count(&app), (1, 1));
+    seen(&app);
+    assert!(app.agent.view.runs.iter().any(|r| r.entry == 3));
+}
+
+#[test]
+fn selecting_across_a_gap_in_the_layout_keeps_every_paragraph() {
+    use super::super::ChatPoint;
+    let mut app = chat_app(Backend::Claude);
+    for i in 0..300 {
+        app.agent
+            .chat
+            .get_mut()
+            .push(EntryKind::Agent, format!("line {i}"));
+    }
+    paint(&mut app);
+    app.agent.view.sel = Some((
+        ChatPoint {
+            entry: 0,
+            row: 0,
+            ch: 0,
+        },
+        ChatPoint {
+            entry: 299,
+            row: 0,
+            ch: 8,
+        },
+    ));
+    paint(&mut app);
+    let expected = (0..300)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    assert_eq!(
+        app.agent_selected_text().as_deref(),
+        Some(expected.as_str())
+    );
+}

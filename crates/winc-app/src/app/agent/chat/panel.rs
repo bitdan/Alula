@@ -151,6 +151,7 @@ impl ChatView {
 
     /// 换了一段对话：收起属于上一段的列表和确认。
     pub(super) fn forget_conversation(&mut self) {
+        self.layout = Default::default();
         self.delegation = None;
         self.menu = None;
         self.strip = None;
