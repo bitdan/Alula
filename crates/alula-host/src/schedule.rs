@@ -1,0 +1,304 @@
+//! 定时任务。每次到点预先持久化运行记录和下次时刻，再启动一段普通会话。
+//! 一个状态目录只有一个调度者。错过的时刻只记一笔，不补跑。
+mod calendar;
+mod drive;
+mod store;
+#[cfg(test)]
+mod tests;
+use crate::Backend;
+pub use calendar::{Date, Minute, Repeat, parse_time};
+use std::path::PathBuf;
+use std::time::Instant;
+
+/// 一项任务的可编辑部分。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// 名称，空时取提示词开头。
+    pub name: String,
+    /// 第一条消息。
+    pub prompt: String,
+    /// 本机项目的绝对路径。
+    pub project: PathBuf,
+    /// 运行的 Agent。
+    pub backend: Backend,
+    /// 显式权限，不继承平时的全自动设置。
+    pub mode: String,
+    /// 重复方式。
+    pub repeat: Repeat,
+    /// 本地午夜起的分钟数。
+    pub time: u16,
+}
+
+impl Plan {
+    /// 有固定启动权限可供选择的 Agent 才能无人值守启动。
+    pub fn valid(&self) -> bool {
+        self.project.is_absolute()
+            && !winc_backend::is_remote(&self.project)
+            && self.project.to_str().is_some()
+            && !self.prompt.trim().is_empty()
+            && self.backend.modes().contains(&self.mode.as_str())
+            && self.time < 1440
+            && !matches!(self.repeat,Repeat::Weekly(n) if !(1..=7).contains(&n))
+    }
+    /// 显示用的名称。
+    pub fn title(&self) -> String {
+        if self.name.trim().is_empty() {
+            self.prompt
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(48)
+                .collect()
+        } else {
+            self.name.trim().into()
+        }
+    }
+}
+
+/// 一次运行的结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// 正在执行。
+    Running,
+    /// 等待审批或回答。
+    Asking,
+    /// 已完成。
+    Done,
+    /// 启动或执行失败。
+    Failed,
+    /// 睡眠等原因错过。
+    Missed,
+    /// 上次还在执行。
+    Busy,
+    /// 进程退出或会话消失。
+    Interrupted,
+}
+impl Outcome {
+    fn active(self) -> bool {
+        matches!(self, Self::Running | Self::Asking)
+    }
+}
+
+/// 一次运行，关联到原会话。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// 本地计划时刻或手动启动时刻。
+    pub at: Minute,
+    /// 当前结果。
+    pub outcome: Outcome,
+    /// 运行时选用的 Agent。
+    pub backend: Backend,
+    /// 重启后仍可打开的会话编号。
+    pub record: Option<String>,
+    /// 本进程内的编号，不保存到磁盘。
+    pub session: Option<u64>,
+}
+/// 任务及最近的运行。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Task {
+    /// 任务编号。
+    pub id: u64,
+    /// 任务设置。
+    pub plan: Plan,
+    /// 已暂停。
+    pub paused: bool,
+    /// 下次触发。暂停或单次已过时为空。
+    pub next: Option<Minute>,
+    /// 最近十次，新的在前。
+    pub runs: Vec<Run>,
+    manual: bool,
+    last: Option<Minute>,
+}
+
+impl Task {
+    fn busy(&self) -> bool {
+        self.manual || self.runs.iter().any(|r| r.outcome.active())
+    }
+    fn advance(&mut self, now: Minute) -> bool {
+        let due = self.next.filter(|at| *at <= now);
+        if due.is_none() && !self.manual {
+            return false;
+        }
+        // 睡过了前几天，今天恰好在计划分钟唤醒时仍要运行今天的任务。
+        let current =
+            due.is_some() && self.plan.time == now.time && self.plan.repeat.matches(now.date);
+        let start = self.manual || current;
+        self.manual = false;
+        if let Some(at) = due {
+            if at < now && start {
+                self.record(at, Outcome::Missed);
+            }
+            self.last = Some(if current { now } else { at });
+            self.next = self.plan.repeat.next(self.plan.time, now);
+        }
+        let outcome = if !start {
+            Outcome::Missed
+        } else if self.busy() {
+            Outcome::Busy
+        } else {
+            Outcome::Running
+        };
+        let at = if start { now } else { due.unwrap_or(now) };
+        self.record(at, outcome);
+        outcome == Outcome::Running
+    }
+    fn record(&mut self, at: Minute, outcome: Outcome) {
+        self.runs.insert(
+            0,
+            Run {
+                at,
+                outcome,
+                backend: self.plan.backend,
+                session: None,
+                record: None,
+            },
+        );
+        if self.runs.len() > 10 {
+            // 长时间等审批时保留仍在运行的那一条。
+            if let Some(i) = self.runs.iter().rposition(|r| !r.outcome.active()) {
+                self.runs.remove(i);
+            }
+        }
+    }
+}
+
+/// 本进程的任务表，和桌面各窗口共享。
+#[derive(Debug, Default)]
+pub struct Schedule {
+    tasks: Vec<Task>,
+    serial: u64,
+    store: Option<store::Store>,
+    retry: Option<Instant>,
+    wake: Option<Instant>,
+    dirty: bool,
+    write_failed: bool,
+}
+/// 修改任务失败的原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    /// 任务无效、日期已过或已经删除。
+    Invalid,
+    /// 正在运行。
+    Busy,
+    /// 状态目录不可写、由另一进程占用或数据格式不支持。
+    Storage,
+}
+impl Schedule {
+    /// 最近一次保存失败，任务列表可能与磁盘不同步。
+    pub fn write_failed(&self) -> bool {
+        self.write_failed
+    }
+    /// 是否可编辑。
+    pub fn ready(&self) -> bool {
+        self.store.is_some()
+    }
+    /// 有待执行的任务，关闭窗口时可留在托盘。
+    pub fn pending(&self) -> bool {
+        self.tasks.iter().any(|t| t.next.is_some() || t.manual)
+    }
+    /// 全部任务。
+    pub fn tasks(&self) -> &[Task] {
+        &self.tasks
+    }
+    fn change(&mut self, edit: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<(), Error> {
+        let before = self.tasks.clone();
+        let serial = self.serial;
+        if let Err(e) = edit(self).and_then(|()| self.persist()) {
+            self.tasks = before;
+            self.serial = serial;
+            return Err(e);
+        }
+        self.wake = None;
+        Ok(())
+    }
+    /// 新建或修改。改提示词不改变下次触发时间。
+    ///
+    /// # Errors
+    /// 计划无效、任务已删除或无法保存时失败。
+    pub fn save(&mut self, id: Option<u64>, plan: Plan, now: Minute) -> Result<(), Error> {
+        if !plan.valid() {
+            return Err(Error::Invalid);
+        }
+        self.change(|s| {
+            if let Some(id) = id {
+                let task = s.find(id)?;
+                if task.plan.repeat != plan.repeat || task.plan.time != plan.time {
+                    let next = plan
+                        .repeat
+                        .next(plan.time, task.last.unwrap_or(now).max(now))
+                        .ok_or(Error::Invalid)?;
+                    task.next = (!task.paused).then_some(next);
+                }
+                task.plan = plan;
+            } else {
+                let next = plan.repeat.next(plan.time, now).ok_or(Error::Invalid)?;
+                s.serial = s.serial.checked_add(1).ok_or(Error::Invalid)?;
+                s.tasks.push(Task {
+                    id: s.serial,
+                    plan,
+                    next: Some(next),
+                    paused: false,
+                    runs: vec![],
+                    manual: false,
+                    last: None,
+                });
+            }
+            Ok(())
+        })
+    }
+    fn find(&mut self, id: u64) -> Result<&mut Task, Error> {
+        self.tasks
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or(Error::Invalid)
+    }
+    /// 暂停或恢复，暂停期间不补跑。
+    ///
+    /// # Errors
+    /// 任务不存在、单次日期已过或无法保存。
+    pub fn pause(&mut self, id: u64, paused: bool, now: Minute) -> Result<(), Error> {
+        self.change(|s| {
+            let t = s.find(id)?;
+            if paused != t.paused {
+                t.next = if paused {
+                    None
+                } else {
+                    Some(
+                        t.plan
+                            .repeat
+                            .next(t.plan.time, t.last.unwrap_or(now).max(now))
+                            .ok_or(Error::Invalid)?,
+                    )
+                };
+                t.paused = paused;
+            }
+            Ok(())
+        })
+    }
+    /// 删除计划，保留已经开始的会话。
+    ///
+    /// # Errors
+    /// 任务不存在或无法保存。
+    pub fn delete(&mut self, id: u64) -> Result<(), Error> {
+        self.change(|s| {
+            s.find(id)?;
+            s.tasks.retain(|t| t.id != id);
+            Ok(())
+        })
+    }
+    /// 立即运行一次，不会恢复已暂停的计划。
+    ///
+    /// # Errors
+    /// 找不到任务或上次尚未结束。
+    pub fn run_now(&mut self, id: u64) -> Result<(), Error> {
+        let task = self.find(id)?;
+        if task.busy() {
+            return Err(Error::Busy);
+        }
+        task.manual = true;
+        self.wake = None;
+        Ok(())
+    }
+}

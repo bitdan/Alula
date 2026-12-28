@@ -57,6 +57,8 @@ pub struct Session {
     pub saved_brief: Option<String>,
     /// 一轮结束或出错以后用户还没看过：`Some(true)` 是出错，`Some(false)` 是答完了。见 `tasks`。
     pub unseen: Option<bool>,
+    /// 定时任务首轮的结果，查看会话清除未读标记时保留。
+    pub scheduled: Option<crate::schedule::Outcome>,
     /// 最近一次有动静的时刻：总览里组内按它排。
     pub touched: Option<Instant>,
     /// 这段会话是工作树任务：在哪个仓库、哪个分支，见 `tasks::new`。
@@ -167,6 +169,7 @@ impl Default for Session {
             saved_title: None,
             saved_brief: None,
             unseen: None,
+            scheduled: None,
             touched: None,
             task: None,
             side: false,
@@ -431,6 +434,9 @@ impl Session {
                 self.unseen = Some(true);
             }
             _ => {}
+        }
+        if let Some(result) = &mut self.scheduled {
+            result.observe(&event);
         }
         // 回答、工具、审批、问题、这一轮结束都说明这段思考结束了（模型列表之类不算）。
         if matches!(

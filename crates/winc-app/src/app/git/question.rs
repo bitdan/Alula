@@ -141,6 +141,18 @@ impl QuestionView {
         }
     }
 
+    pub(super) fn schedule(field: crate::app::agent::overview::schedule::Field) -> Self {
+        Self {
+            title: t!("schedule-title").to_owned(),
+            inputs: vec![QuestionInput {
+                label: field.label(),
+                placeholder: field.hint(),
+            }],
+            confirm: t!("schedule-apply"),
+            ..Self::rename_group()
+        }
+    }
+
     /// 返回「重命名会话」对话框的内容：一个输入框。
     pub(super) fn rename_task() -> Self {
         Self {
