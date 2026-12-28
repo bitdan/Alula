@@ -1,4 +1,8 @@
 {
+  "0.1.2": {
+    "zh": "请同时将电脑端 Alula 升级到 0.3.1030-5 或更新版本，以使用聊天图片和文件互传等新功能。\n\n- 在聊天列表里按项目或设备打开对话，在总览里查看进度和处理审批\n- 和配对的电脑互传文字、图片和文件\n- 长按消息引用、复制、转发或另存为，在「图片与文件」里查找附件\n- 改进长对话重新连接时的同步",
+    "en": "Update Alula on your computer to 0.3.1030-5 or later to use chat images, file transfers and other new features.\n\n- Open chats by project or device and use Overview to track progress and respond to approvals\n- Send text, images and files between your phone and a paired computer\n- Long-press messages to quote, copy, forward or save them and browse attachments in Images and Files\n- Improved syncing of long chats after reconnecting"
+  },
   "0.1.1": {
     "zh": "手机上能做的事多了很多：\n- 管理会话：收藏、重命名、分叉、静音、归档和删除\n- 查看会话改了哪些文件，打开文件看内容\n- 查看计划、子代理和后台任务，停止单个后台任务\n- 开 PR，把检查结果和评审意见交给 Agent，回退对话，移除工作树\n- 从 GitHub Issue 新建会话，新对话可以带图片\n- 复制整段回答，从回答处分叉\n\n这些功能需要把电脑上的 Alula 更新到 0.3.1030-4 或更新的版本。",
     "en": "You can do much more from the phone:\n- Manage sessions: pin, rename, fork, mute, archive and delete\n- See which files a session changed, and open files\n- See plans, subagents and background tasks, and stop a single background task\n- Open pull requests, hand checks and reviews to the agent, rewind a conversation, and remove a worktree\n- Start a session from a GitHub issue, and add pictures to a new chat\n- Copy a whole answer, or fork from it\n\nThese need Alula 0.3.1030-4 or later on your computer."
