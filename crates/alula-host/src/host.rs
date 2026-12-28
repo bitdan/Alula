@@ -582,10 +582,16 @@ impl<'a, S: Shell> Host<'a, S> {
         if !self.wanted() {
             self.hub().stop_all();
         }
+        let schedule = self.schedule_tick(now);
         let pulls = self.check_pulls(now);
         let parked = self.hub().rest(now);
         let shown = self.0.rest(now);
-        let wake = shown.into_iter().chain(parked).chain(pulls).min();
+        let wake = shown
+            .into_iter()
+            .chain(parked)
+            .chain(schedule)
+            .chain(pulls)
+            .min();
         wake.into_iter().chain(self.phone_tick(now)).min()
     }
 

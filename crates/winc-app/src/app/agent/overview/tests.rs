@@ -184,3 +184,39 @@ fn the_sidebar_opens_and_closes_it_and_the_session_stays() {
         crate::app::Focus::Agent(super::super::AgentFocus::Input)
     );
 }
+
+#[test]
+fn schedule_editor_round_trip() {
+    use schedule::{Action, Field};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = staged(false, vec![]);
+    app.agent.chat.get_mut().dir = dir.path().to_owned();
+    app.link.shared.agents.borrow_mut().schedule =
+        alula_host::schedule::Schedule::for_test(dir.path().join("schedules")).unwrap();
+    let click = |app: &mut App, action: Action, name: &str| {
+        shoot_sized(app, (1280., 900.), name);
+        press(
+            app,
+            |h| matches!(h, OverviewHit::Schedule(a) if a == &action),
+        );
+    };
+    click(&mut app, Action::New, "schedule-empty");
+    app.schedule_input(Field::Prompt, "检查项目最近的改动".into());
+    click(&mut app, Action::Save, "schedule-create");
+    click(&mut app, Action::Pause(1, true), "schedule-list");
+    assert!(!app.link.shared.agents.borrow().schedule.pending());
+    click(&mut app, Action::Edit(1), "schedule-paused");
+    app.schedule_input(Field::Name, "每日检查".into());
+    click(&mut app, Action::Save, "schedule-edit");
+    assert_eq!(
+        app.link.shared.agents.borrow().schedule.tasks()[0]
+            .plan
+            .name,
+        "每日检查"
+    );
+    click(&mut app, Action::Edit(1), "schedule-renamed");
+    click(&mut app, Action::Delete(1), "schedule-delete");
+    assert_eq!(app.link.shared.agents.borrow().schedule.tasks().len(), 1);
+    click(&mut app, Action::Delete(1), "schedule-confirm");
+    assert!(app.link.shared.agents.borrow().schedule.tasks().is_empty());
+}

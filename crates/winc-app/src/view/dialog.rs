@@ -162,6 +162,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         | FormKind::GoToRevision
         | FormKind::CompareRevision { .. }
         | FormKind::RenameGroup(_)
+        | FormKind::Schedule(_)
         | FormKind::RenameTask(_)
         | FormKind::RenameSession(..)
         | FormKind::AddRepository => {

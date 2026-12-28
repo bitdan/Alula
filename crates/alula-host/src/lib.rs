@@ -23,6 +23,7 @@ pub mod phone;
 pub mod pulls;
 pub mod quota;
 pub mod review;
+pub mod schedule;
 mod settings;
 pub mod sync;
 pub mod tasks;

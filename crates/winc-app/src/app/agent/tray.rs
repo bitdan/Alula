@@ -160,7 +160,7 @@ impl App {
             && self.config.agent_enabled == Some(true)
             && self.store.state_path.is_some()
             && hub.tray.usable()
-            && (agent.phone == Some(true) || hub.active() > 0)
+            && (agent.phone == Some(true) || hub.schedule.pending() || hub.active() > 0)
     }
 
     /// 系统要求关闭窗口。用户关的（Alt+F4、任务栏）和点关闭按钮一样；安装程序等别的程序要求的，

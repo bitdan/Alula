@@ -46,6 +46,8 @@ pub type Notice = (NoticeKind, String);
 /// 开着的会话，连同各窗口合起来的一点情况。只在界面线程上用。
 #[derive(Debug, Default)]
 pub struct AgentHub {
+    /// 本机定时任务。
+    pub schedule: crate::schedule::Schedule,
     /// 排着的并入。
     pub integrations: Vec<Integration>,
     /// 刚去掉记录的会话：和它有关的指挥关系要解除。

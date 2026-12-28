@@ -20,6 +20,7 @@ use super::log::short;
 use super::question::QuestionView;
 use super::rebase::RebaseForm;
 use super::worktree::NameTarget;
+use crate::app::agent::overview::schedule::Field as ScheduleField;
 use crate::app::animation::{CONFIRM_MOTION, Clock};
 use crate::app::editor::find::ref_name_field;
 use crate::app::{App, Focus, Hover, TextField, UserEvent};
@@ -29,6 +30,8 @@ use winc_layout::{DialogLayout, DialogPart};
 /// 表单对话框是哪一种。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum FormKind {
+    /// 修改定时任务的一个字段。
+    Schedule(ScheduleField),
     /// 新建工作树：分支、基于、位置，复制被忽略的文件、在新窗口中打开。
     Worktree,
     /// 新建分支：名称、基于，创建后签出。
@@ -142,6 +145,7 @@ impl FormKind {
             FormKind::GoToRevision => Some(QuestionView::go_to_revision()),
             FormKind::CompareRevision { commit } => Some(QuestionView::compare_revision(commit)),
             FormKind::AddRepository => Some(QuestionView::add_repository()),
+            FormKind::Schedule(field) => Some(QuestionView::schedule(*field)),
             FormKind::RenameGroup(_) => Some(QuestionView::rename_group()),
             FormKind::RenameTask(_) | FormKind::RenameSession(..) => {
                 Some(QuestionView::rename_task())
@@ -604,17 +608,22 @@ impl App {
                     dir: None,
                 }
             }
-            FormKind::RenameGroup(_) | FormKind::RenameTask(_) | FormKind::RenameSession(..) => {
-                FormPlan {
-                    problem: None,
-                    problem_in: None,
-                    confirm: t!("workspace-group-rename-button"),
-                    enabled: true,
-                    base: String::new(),
-                    base_enabled: false,
-                    dir: None,
-                }
-            }
+            FormKind::Schedule(_)
+            | FormKind::RenameGroup(_)
+            | FormKind::RenameTask(_)
+            | FormKind::RenameSession(..) => FormPlan {
+                problem: None,
+                problem_in: None,
+                confirm: if matches!(dialog.kind, FormKind::Schedule(_)) {
+                    t!("schedule-apply")
+                } else {
+                    t!("workspace-group-rename-button")
+                },
+                enabled: true,
+                base: String::new(),
+                base_enabled: false,
+                dir: None,
+            },
             FormKind::AddRepository => FormPlan {
                 problem: None,
                 problem_in: None,
@@ -872,6 +881,12 @@ impl App {
             self.rename_recent(folder, name);
             return;
         }
+        if let FormKind::Schedule(field) = dialog.kind {
+            let value = dialog.name.text().to_owned();
+            self.close_form_dialog();
+            self.schedule_input(field, value);
+            return;
+        }
         if let FormKind::RenameTask(id) = dialog.kind {
             let name = dialog.name.text().to_owned();
             self.close_form_dialog();
@@ -920,6 +935,7 @@ impl App {
             | FormKind::GoToRevision
             | FormKind::CompareRevision { .. }
             | FormKind::RenameGroup(_)
+            | FormKind::Schedule(_)
             | FormKind::RenameTask(_)
             | FormKind::RenameSession(..)
             | FormKind::AddRepository => {}

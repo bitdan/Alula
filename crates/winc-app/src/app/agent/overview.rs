@@ -3,6 +3,7 @@
 //! 每帧从现成的数据拼出来（会话的汇总、互传的记录、最近报过的额度），这里只记滚动和上一帧画出的能点的
 //! 地方，所以手机上答复了、别的窗口看过了，这里跟着变。
 
+pub(crate) mod schedule;
 use alula_agent::chat::Decision;
 use alula_host::phone::transfer::Record;
 use cpui_render::Rect;
@@ -14,6 +15,7 @@ use crate::app::App;
 /// 总览上能点的地方。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum OverviewHit {
+    Schedule(schedule::Action),
     Close,
     /// 打开会话。
     Open(Box<TaskRow>),
@@ -28,6 +30,8 @@ pub(crate) enum OverviewHit {
 /// 打开着的总览。
 #[derive(Debug, Default)]
 pub(crate) struct OverviewPanel {
+    pub editor: Option<schedule::Editor>,
+    pub problem: Option<&'static str>,
     /// 上一帧画出的能点的地方。
     pub hits: Vec<(Rect, OverviewHit)>,
     /// 滚动了多少，和最多能滚动多少。
@@ -126,6 +130,16 @@ impl App {
         self.focus_agent_input();
         let hit = (self.agent.overview.as_ref()).and_then(|p| hit_at(&p.hits, x, y));
         match hit {
+            Some(OverviewHit::Schedule(action)) => self.schedule_action(action),
+            Some(OverviewHit::Close)
+                if self
+                    .agent
+                    .overview
+                    .as_ref()
+                    .is_some_and(|p| p.editor.is_some()) =>
+            {
+                self.schedule_action(schedule::Action::Cancel)
+            }
             Some(OverviewHit::Close) => self.close_overview(),
             Some(OverviewHit::Open(row)) => self.open_agent_task(&row),
             Some(OverviewHit::Answer(row, decision)) => self.answer_agent_task(&row, decision),

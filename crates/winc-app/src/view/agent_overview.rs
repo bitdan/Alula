@@ -2,6 +2,7 @@
 //!
 //! 从上往下排，边排边画；前三节没有内容时不占地方。
 
+mod schedule;
 use alula_agent::chat::{Backend, Decision};
 use alula_host::quota::{self, Quota};
 use cpui_render::{Color, Font, Frame, Rect};
@@ -80,6 +81,35 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
     };
     let p = std::sync::Arc::clone(&pen.app.palette);
 
+    if let Some(problem) = panel.problem {
+        pen.line(problem, p.warning);
+    }
+    if let Some(editor) = &panel.editor {
+        pen.schedule_editor(editor);
+    } else {
+        draw_digest(&mut pen, &digest);
+    }
+
+    let height = pen.y - start + 16.0;
+    let mut hits = pen.hits;
+    hits.push((close, OverviewHit::Close));
+    panel.hits = hits;
+    panel.most = (height - clip.h).max(0.0);
+    // 内容变短了：下一帧滚回来。
+    if panel.scroll > panel.most {
+        panel.scroll = panel.most;
+        app.request_redraw();
+    }
+    if panel.most > 0.0 {
+        let h = (clip.h * clip.h / height).max(24.0);
+        let y = clip.y + (clip.h - h) * panel.scroll / panel.most;
+        let thumb = Rect::new(area.right() - 5.0, y, 3.0, h);
+        frame.rounded(thumb, 1.5, p.text_dim.alpha(0.5));
+    }
+}
+
+fn draw_digest(pen: &mut Pen<'_, '_>, digest: &crate::app::agent::overview::Digest) {
+    let p = std::sync::Arc::clone(&pen.app.palette);
     let waiting = digest.asking.len() + digest.asking_terminals.len();
     if waiting > 0 {
         pen.head(t!("agent-tasks-asking"), &waiting.to_string(), p.warning);
@@ -105,6 +135,7 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
             .for_each(|row| pen.terminal(row));
         digest.moving.iter().for_each(|file| pen.moving(file));
     }
+    pen.schedules();
     if !(digest.done.is_empty() && digest.done_terminals.is_empty()) {
         pen.head(t!("agent-overview-done"), "", p.text);
         digest.done.iter().for_each(|row| pen.session(row));
@@ -119,23 +150,6 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
         pen.line(t!("agent-overview-quota-none"), p.text_dim);
     }
     quotas.iter().for_each(|quota| pen.quota(quota));
-
-    let height = pen.y - start + 16.0;
-    let mut hits = pen.hits;
-    hits.push((close, OverviewHit::Close));
-    panel.hits = hits;
-    panel.most = (height - clip.h).max(0.0);
-    // 内容变短了：下一帧滚回来。
-    if panel.scroll > panel.most {
-        panel.scroll = panel.most;
-        app.request_redraw();
-    }
-    if panel.most > 0.0 {
-        let h = (clip.h * clip.h / height).max(24.0);
-        let y = clip.y + (clip.h - h) * panel.scroll / panel.most;
-        let thumb = Rect::new(area.right() - 5.0, y, 3.0, h);
-        frame.rounded(thumb, 1.5, p.text_dim.alpha(0.5));
-    }
 }
 
 impl Pen<'_, '_> {
