@@ -646,6 +646,11 @@ agent-comments-item =
     意见：{ $note }
 
 ## 设备互传
+agent-transfer-current = 当前 Agent
+agent-transfer-to-device = 发送到设备
+agent-transfer-to-draft = 加入草稿
+agent-transfer-no-target = 没有其他可转发的聊天
+agent-transfer-unavailable = 消息或转发目标已不可用。
 agent-transfer-title = 互传
 agent-transfer-off = 互传要用手机远程的连接，现在没有开启。开启并配对以后，手机和这台电脑可以互相发文字和文件。
 agent-transfer-look = 查看手机远程
@@ -750,6 +755,13 @@ agent-phone-still-raised = 有 { $count } 段会话仍是全自动，是它以�
 agent-phone-revoke-unsaved = 设备已断开，但没能存下来，下次启动以后它又能连接：{ $error }
 agent-phone-access-unsaved = 权限已生效，但没能存下来，下次启动会变回原来的：{ $error }
 agent-picture = 图片
+agent-message-forward = 转发
+agent-message-media = 图片与文件
+agent-message-pictures = 图片
+agent-message-files = 文件
+agent-message-empty = 这段对话还没有图片或文件
+agent-message-save = 另存为…
+agent-message-copy-path = 复制路径
 agent-picture-gone = 图片已清理
 agent-picture-broken = 图片打不开
 agent-picture-loading = 正在打开图片…

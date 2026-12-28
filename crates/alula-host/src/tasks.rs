@@ -8,6 +8,7 @@
 //! 会话在获得焦点的窗口里显示过，就算看过：「出错」「已完成」回到「空闲」。
 
 use std::path::PathBuf;
+
 use std::time::Instant;
 
 use alula_agent::chat::{ApprovalKind, Backend, Decision};
@@ -17,6 +18,15 @@ use super::chat::remote::Card;
 use super::chat::{EntryKind, Record, Session, approval_card};
 use super::hub::AgentHub;
 use super::hub::NoticeKind;
+
+/// 跨窗口转发的消息，只加入草稿。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForwardContent {
+    /// 原文。
+    Text(String),
+    /// 本机附件。
+    File(PathBuf),
+}
 
 /// 窗口在本进程里的编号，由界面给；这里只用来分清是不是同一个窗口。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -283,6 +293,13 @@ pub enum TaskAction {
     HandOver {
         to: crate::pulls::handoff::Addressee,
         handoff: Box<crate::pulls::handoff::Handoff>,
+    },
+    /// 将消息加入目标会话的草稿。
+    Forward {
+        id: u64,
+        dir: PathBuf,
+        content: ForwardContent,
+        since: Instant,
     },
     /// 在开着目录的窗口里显示会话 `id`（没有这样的窗口时新开一个）。
     Show { id: u64, dir: PathBuf },

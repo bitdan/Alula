@@ -78,7 +78,7 @@ struct ShellView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { TabBar(tab: tab, waiting: waiting(on: state), onChoose: choose) }
                 .navigationSplitViewColumnWidth(min: 240, ideal: 340, max: 360)
         } detail: {
-            detail
+            detail.environment(\.forwardComputers, state.computers)
         }
         .background {
             ForEach(state.computers) { one in

@@ -7,7 +7,10 @@
 use cpui_render::Rect;
 
 use super::EntryKind;
+use super::message::item;
 use crate::app::agent::AgentFocus;
+use crate::app::agent::tasks::TaskCommand;
+use crate::app::agent::transfer::messages::{Action, ChatTarget};
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 use crate::app::{App, Drag, Focus};
 
@@ -240,7 +243,16 @@ impl App {
         x: f32,
         y: f32,
     ) -> Option<MenuTarget> {
+        if let Some(target) = self.transfer_context_target(x, y) {
+            return Some(MenuTarget::AgentChat(target));
+        }
         if !self.agent_chat_shown() || !self.agent.view.transcript.contains(x, y) {
+            return None;
+        }
+        if let Some(target) = self.target_chat_attachment(x, y) {
+            return Some(MenuTarget::AgentChat(target));
+        }
+        if self.agent.view.media.is_some() {
             return None;
         }
         let entry = self
@@ -253,7 +265,7 @@ impl App {
         {
             self.agent.view.sel = None;
         }
-        Some(MenuTarget::AgentChat(entry))
+        Some(MenuTarget::AgentChat(entry.into()))
     }
 
     /// 纵坐标 `y` 上的一段（按上一帧画出来的行找）。
@@ -268,23 +280,35 @@ impl App {
     }
 
     /// 对话的右键菜单：引用、复制，提问上还能从它重来（见 `rewind`）。没有选中的字时作用于整段。
-    pub(in crate::app) fn agent_chat_menu(&self, entry: Option<usize>) -> Vec<MenuEntry> {
+    pub(in crate::app) fn agent_chat_menu(&self, target: ChatTarget) -> Vec<MenuEntry> {
+        if let Some(menu) = self.transfer_message_menu(&target) {
+            return menu;
+        }
+        let ChatTarget::Entry(entry) = target else {
+            return self.chat_attachment_menu(&target);
+        };
         let some = self.agent_selected_text().is_some()
             || entry.and_then(|i| self.agent_entry_text(i)).is_some();
         let mut menu = vec![
             MenuEntry::Item(MenuCommand::QuoteToAgent, some),
             MenuEntry::Item(MenuCommand::Copy, some),
+            item(Action::Forward, some),
         ];
         menu.extend(self.rewind_menu(entry));
         menu
     }
 
     /// 执行对话右键菜单里的一项。
-    pub(in crate::app) fn run_agent_chat_menu(
-        &mut self,
-        command: MenuCommand,
-        entry: Option<usize>,
-    ) {
+    pub(in crate::app) fn run_agent_chat_menu(&mut self, command: MenuCommand, target: ChatTarget) {
+        if matches!(target, ChatTarget::Device(..) | ChatTarget::Forward)
+            && self.run_transfer_message(&target, command)
+        {
+            return;
+        }
+        let ChatTarget::Entry(entry) = target else {
+            self.run_chat_attachment_menu(&target, command);
+            return;
+        };
         if let MenuCommand::AgentSession(command) = command {
             self.run_rewind(command, entry);
             self.request_redraw();
@@ -299,6 +323,9 @@ impl App {
         match command {
             MenuCommand::Copy => self.set_clipboard(text, false),
             MenuCommand::QuoteToAgent => self.quote_to_agent(&text),
+            MenuCommand::AgentTask(TaskCommand::Message(Action::Forward)) => {
+                self.forward_chat_text(text);
+            }
             _ => {}
         }
         self.request_redraw();

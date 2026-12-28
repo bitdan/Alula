@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.ui
 
+import android.content.ClipData
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -25,6 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -45,6 +49,9 @@ import io.github.bitdan.alula.protocol.PictureLoss
 import io.github.bitdan.alula.protocol.PictureSize
 import io.github.bitdan.alula.sync.Computer
 import io.github.bitdan.alula.sync.PictureResult
+import io.github.bitdan.alula.platform.savePicture
+import io.github.bitdan.alula.platform.sharedPictureUri
+import kotlinx.coroutines.launch
 
 // The pictures in the bubble of a question.
 
@@ -68,6 +75,29 @@ class PictureSource(private val logic: LogicThread, private val computer: Comput
 
 /** [canLoad]: the computer can be asked right now. [isAutomatic]: it is asked without a tap. */
 class Pictures(val source: PictureSource, val canLoad: Boolean, val isAutomatic: Boolean, val open: (entry: String, index: Int) -> Unit)
+
+@Composable
+fun rememberPictureAction(): (PictureSource, ViewedPicture, Boolean) -> Unit {
+    val scope = LocalAppScope.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val notice = rememberNotice()
+    return { source, picture, copy ->
+        scope.launch {
+            val image = picture.image
+            val result = source.get(picture.entry, image, PictureSize.Full)
+            when {
+                result !is PictureResult.Got -> notice(nothingFor(result).reason)
+                copy -> {
+                    val uri = sharedPictureUri(context, image.id, result.data)
+                    if (uri == null) notice(R.string.copy_failed) else clipboard.setClipEntry(ClipData.newUri(context.contentResolver, null, uri).toClipEntry())
+                }
+                savePicture(context, image.id, result.data) -> android.widget.Toast.makeText(context, R.string.picture_saved, android.widget.Toast.LENGTH_SHORT).show()
+                else -> notice(R.string.picture_not_saved)
+            }
+        }
+    }
+}
 
 val LocalPictures = staticCompositionLocalOf<Pictures?> { null }
 
@@ -120,9 +150,9 @@ private val TileShape = RoundedCornerShape(13.dp)
  * One large, or two in a row. The first of an odd number has a row of its own. The space is there before the pictures are.
  */
 @Composable
-fun PictureTiles(entry: String, images: List<EntryImage>, room: Dp, onLongClick: (() -> Unit)? = null, previews: List<String> = emptyList()) {
+fun PictureTiles(entry: String, images: List<EntryImage>, room: Dp, onLongClick: ((Int) -> Unit)? = null, previews: List<String> = emptyList()) {
     val pictures = LocalPictures.current ?: return
-    val tile = @Composable { index: Int, width: Dp, height: Dp -> Tile(pictures, entry, images[index], index, Modifier.width(width).height(height), previews.getOrNull(index), onLongClick) }
+    val tile = @Composable { index: Int, width: Dp, height: Dp -> Tile(pictures, entry, images[index], index, Modifier.width(width).height(height), previews.getOrNull(index), onLongClick?.let { action -> { action(index) } }) }
     if (images.size == 1) {
         val width = min(room, 230.dp)
         return tile(0, width, width * 0.75f)
@@ -142,7 +172,7 @@ fun PictureTiles(entry: String, images: List<EntryImage>, room: Dp, onLongClick:
 }
 
 @Composable
-private fun Tile(pictures: Pictures, entry: String, image: EntryImage, index: Int, modifier: Modifier, preview: String?, onLongClick: (() -> Unit)?) {
+internal fun Tile(pictures: Pictures, entry: String, image: EntryImage, index: Int, modifier: Modifier, preview: String?, onLongClick: (() -> Unit)?) {
     var attempt by remember { mutableIntStateOf(0) }
     val shown = when (image) {
         is EntryImage.Here -> rememberThumb(pictures, entry, image, attempt)

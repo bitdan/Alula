@@ -47,7 +47,7 @@ fn at(app: &App, text: &str) -> usize {
 
 /// 菜单里的重来两项和各自能不能点。
 fn offered(app: &App, text: &str) -> Vec<(SessionCommand, bool)> {
-    (app.agent_chat_menu(Some(at(app, text))).into_iter())
+    (app.agent_chat_menu(Some(at(app, text)).into()).into_iter())
         .filter_map(|item| match item {
             MenuEntry::Item(MenuCommand::AgentSession(c), on) => Some((c, on)),
             _ => None,
@@ -73,7 +73,7 @@ fn only_questions_that_started_a_turn_offer_to_go_back() {
     let point = (row.x + 4.0, row.y + row.h / 2.0);
     assert!(area.contains(point.0, point.1));
     let target = app.agent_chat_context_target(point.0, point.1).unwrap();
-    assert_eq!(target, MenuTarget::AgentChat(Some(entry)));
+    assert_eq!(target, MenuTarget::AgentChat(Some(entry).into()));
     app.open_context_menu(target, point);
     shoot_if_asked(&mut app, "agent-rewind-menu");
     // Agent 没开着：能分叉，不能回退。
@@ -103,7 +103,7 @@ fn forking_at_a_question_leaves_the_original_and_puts_the_question_back() {
     let entry = at(&app, "再改注册");
     app.run_agent_chat_menu(
         MenuCommand::AgentSession(SessionCommand::ForkHere),
-        Some(entry),
+        Some(entry).into(),
     );
     let chat = app.agent.chat.get();
     assert_ne!(chat.id, source);

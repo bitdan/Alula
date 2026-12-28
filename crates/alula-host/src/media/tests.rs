@@ -32,6 +32,17 @@ fn turned(jpeg: &[u8], turn: u8) -> Vec<u8> {
     out
 }
 
+#[test]
+fn transfer_preview_respects_orientation_and_leaves_the_original_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.jpg");
+    let original = turned(&jpeg(960, 480), 6);
+    std::fs::write(&path, &original).unwrap();
+    let preview = file_thumbnail(&path).unwrap();
+    assert_eq!((preview.width, preview.height), (240, 480));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
 fn library() -> (tempfile::TempDir, Library) {
     let base = tempfile::tempdir().unwrap();
     let library = Library::at(base.path().to_path_buf());
@@ -203,4 +214,20 @@ fn old_pictures_go_with_their_thumbs_and_the_total_is_limited() {
     std::fs::remove_file(before).unwrap();
     library.clean(now, None, size(&new));
     assert!(library.find(&new).is_some() && library.find(&kept).is_none());
+}
+
+#[test]
+fn saving_over_the_source_keeps_the_original_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("original.txt");
+    std::fs::write(&file, "original").unwrap();
+    Library::export(&file, &file).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"original");
+    let link = dir.path().join("link.txt");
+    std::fs::hard_link(&file, &link).unwrap();
+    Library::export(&file, &link).unwrap();
+    assert_eq!(std::fs::read(&link).unwrap(), b"original");
+    let missing = dir.path().join("missing");
+    assert!(Library::export(&missing, &file).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"original");
 }

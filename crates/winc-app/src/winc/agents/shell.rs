@@ -142,6 +142,25 @@ impl Shell for Winc {
     /// 要在开着那个目录的窗口里做，窗口还没建好（或还没读好 Git 状态）时下次再做，太久了就算了。
     fn act(&mut self, action: TaskAction) -> Option<TaskAction> {
         match action {
+            TaskAction::Forward {
+                id,
+                dir,
+                content,
+                since,
+            } => {
+                if let Some(app) = self.watching(id) {
+                    app.receive_forward(id, content);
+                } else if let Some(app) = showing(&mut self.windows, &dir) {
+                    app.receive_forward(id, content);
+                } else if since.elapsed() < COMPARE_WAIT {
+                    self.act_later(TaskAction::Forward {
+                        id,
+                        dir,
+                        content,
+                        since,
+                    });
+                }
+            }
             TaskAction::Show { id, dir } => {
                 // 有窗口正在看的就在那里，它可能没打开文件夹。
                 if let Some(app) = self.watching(id) {

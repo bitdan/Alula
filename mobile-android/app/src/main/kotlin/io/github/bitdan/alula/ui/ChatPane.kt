@@ -74,6 +74,8 @@ fun ChatPane(
         if (isUnseen) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { logic.post { computer.markSeen(sessionKey) } }
     }
 
+    val media = remember { MediaState() }
+    if (media.isOpen) AgentMedia(computer, sessionKey, media)
     var isChoosing by remember { mutableStateOf(false) }
     var files by remember { mutableStateOf<FilesPage?>(null) }
     val canSeeFiles by computer.state.watch { it.canSeeFiles }
@@ -81,10 +83,10 @@ fun ChatPane(
     val progress by computer.state.watch { it.conversations[sessionKey]?.progress }
     val open = remember { { file: FileLink -> files = FilesPage.Text(file) } }
     Column {
-        Header(local, onShowList, { files = FilesPage.List }.takeIf { canSeeFiles }) { isChoosing = true }
+        Header(local, onShowList, { media.isOpen = true }, { files = FilesPage.List }.takeIf { canSeeFiles }) { isChoosing = true }
         StatusBanner(computer, onDiagnose)
         val canAct = access != Access.Read && local?.isGone == false
-        CompositionLocalProvider(LocalOpenFile provides open.takeIf { canSeeFiles && canAct }) {
+        CompositionLocalProvider(LocalMedia provides media, LocalOpenFile provides open.takeIf { canSeeFiles && canAct }) {
             Box(Modifier.weight(1f)) { ConversationView(computer, sessionKey, local, isOnline, canQuote = canAct, onOpen) }
         }
         val live = local?.takeUnless { it.isGone }
@@ -127,7 +129,7 @@ fun FullAutoMark() {
 }
 
 @Composable
-private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onChanges: (() -> Unit)?, onOptions: () -> Unit) {
+private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onMedia: () -> Unit, onChanges: (() -> Unit)?, onOptions: () -> Unit) {
     val session = local?.session
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp)) {
@@ -148,6 +150,7 @@ private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onChanges: (
                 Text(session?.let(::placeOf).orEmpty(), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        SymbolButton(R.drawable.ic_media, stringResource(R.string.media_title), onClick = onMedia)
         if (onChanges != null && session != null && !local.isGone) SymbolButton(R.drawable.ic_changes, stringResource(R.string.changes), onClick = onChanges)
         Box(Modifier.size(48.dp)) {
             if (session != null && !local.isGone) SymbolButton(R.drawable.ic_options, stringResource(R.string.session_options), onClick = onOptions)

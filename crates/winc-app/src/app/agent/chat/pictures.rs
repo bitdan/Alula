@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use alula_host::media::{Library, Lost};
 use winc_i18n::t;
-use winc_preview::image::{Pixels, resize};
+use winc_preview::image::Pixels;
 
 use super::PictureState;
 use crate::app::agent::AgentEvent;
@@ -92,18 +92,8 @@ fn cover(source: &Pixels, (width, height): (u32, u32), radius: f32) -> Pixels {
         .max(height as f32 / source.height.max(1) as f32);
     let grown = |edge: u32, least: u32| ((edge as f32 * scale).round() as u32).max(least);
     let (w, h) = (grown(source.width, width), grown(source.height, height));
-    let whole = resize(source, w, h);
     let (left, top) = ((w - width) / 2, (h - height) / 2);
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        let start = ((y + top) * w + left) as usize * 4;
-        rgba.extend_from_slice(&whole.rgba[start..start + width as usize * 4]);
-    }
-    let mut tile = Pixels {
-        width,
-        height,
-        rgba,
-    };
+    let mut tile = source.bilinear_region((w, h), [left, top, width, height]);
     round(&mut tile, radius);
     tile
 }
@@ -153,17 +143,32 @@ impl App {
             PictureState::Loading(_) => return Seen::Loading,
             PictureState::Lost(why) => return Seen::Lost(*why),
         };
+        self.cached_thumb(&stored.id, |library, id| {
+            library.map_or(Err(Lost::Gone), |all| all.thumb_pixels(id))
+        })
+    }
+
+    pub(crate) fn transfer_thumb(&mut self, id: &str, path: &Path) -> Seen {
+        let path = path.to_owned();
+        self.cached_thumb(id, move |_, _| alula_host::media::file_thumbnail(&path))
+    }
+
+    fn cached_thumb(
+        &mut self,
+        id: &str,
+        load: impl FnOnce(Option<Library>, &str) -> Result<Pixels, Lost> + Send + 'static,
+    ) -> Seen {
         let pictures = &mut self.agent.view.pictures;
-        pictures.used.insert(stored.id.clone());
-        if !pictures.thumbs.contains_key(&stored.id) {
-            pictures.thumbs.insert(stored.id.clone(), Thumb::Loading);
-            let id = stored.id.clone();
+        pictures.used.insert(id.to_owned());
+        if !pictures.thumbs.contains_key(id) {
+            pictures.thumbs.insert(id.to_owned(), Thumb::Loading);
+            let id = id.to_owned();
             self.picture_job(move |library| {
-                let thumb = library.map_or(Err(Lost::Gone), |all| all.thumb_pixels(&id));
+                let thumb = load(library, &id);
                 PictureAnswer::Thumb(id, thumb)
             });
         }
-        match self.agent.view.pictures.thumbs.get(&stored.id) {
+        match self.agent.view.pictures.thumbs.get(id) {
             Some(Thumb::Ready(pixels)) => Seen::Ready(Arc::clone(pixels)),
             Some(Thumb::Lost(why)) => Seen::Lost(*why),
             Some(Thumb::Loading) | None => Seen::Loading,

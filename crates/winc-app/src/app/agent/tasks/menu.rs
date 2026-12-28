@@ -35,6 +35,7 @@ pub(crate) const COMPARE_WAIT: Duration = Duration::from_secs(30);
 /// 右键菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskCommand {
+    Message(crate::app::agent::transfer::messages::Action),
     Open,
     OpenWindow,
     Fork,
@@ -60,6 +61,7 @@ pub enum TaskCommand {
 impl TaskCommand {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            TaskCommand::Message(action) => action.label(),
             TaskCommand::Pin(on) => SessionCommand::Pin(on).label(),
             TaskCommand::Unread(on) => SessionCommand::Unread(on).label(),
             TaskCommand::Archive => SessionCommand::Archive(true).label(),
@@ -257,6 +259,7 @@ impl App {
                     s.unseen = on.then_some(false);
                 });
             }
+            TaskCommand::Message(_) => return,
             TaskCommand::Open => self.open_agent_task(&row),
             TaskCommand::OpenWindow => {
                 if !self.session_dir_exists(&row.dir) {

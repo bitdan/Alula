@@ -130,6 +130,7 @@ pub(crate) struct AgentState {
     /// 侧栏「会话」视图的显示状态，见 [`tasks`]。
     pub(crate) tasks: tasks::TasksView,
     /// 面板里开着的设备聊天，见 [`transfer`]。
+    pub(crate) forwarding: transfer::messages::Forwarding,
     pub(crate) transfer: Option<transfer::TransferPanel>,
     /// 面板里开着的总览，盖在会话或设备聊天上，见 [`overview`]。
     pub(crate) overview: Option<overview::OverviewPanel>,

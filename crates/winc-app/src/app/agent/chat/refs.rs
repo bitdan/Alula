@@ -55,7 +55,7 @@ impl Refs {
         }
     }
 
-    fn file(&self, path: &str) -> Option<&Path> {
+    pub(super) fn file(&self, path: &str) -> Option<&Path> {
         self.known.get(path)?.as_deref()
     }
 
@@ -293,7 +293,7 @@ impl App {
         }
     }
 
-    fn open_agent_ref(&mut self, reference: &Reference) {
+    pub(super) fn open_agent_ref(&mut self, reference: &Reference) {
         let (path, lines) = match reference {
             Reference::Url(url) => return self.open_link(url),
             Reference::File { path, lines } => (path, *lines),

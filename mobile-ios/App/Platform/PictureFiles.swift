@@ -18,8 +18,18 @@ actor PictureDecoder {
 
     /// With the longer side up to `edge`, or as large as can be shown. Nil for what is no picture or too large.
     func decode(_ data: [UInt8], edge: Int? = nil) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(Data(data) as CFData, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        guard let source = CGImageSourceCreateWithData(Data(data) as CFData, nil) else { return nil }
+        return decode(source, edge: edge)
+    }
+
+    /// Use a file-backed source so a large received file need not fit into memory.
+    func thumbnail(_ file: URL, edge: Int? = 480) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        return decode(source, edge: edge)
+    }
+
+    private func decode(_ source: CGImageSource, edge: Int?) -> UIImage? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int,
               width > 0, height > 0, width <= maxPixels / height
         else { return nil }
@@ -37,13 +47,25 @@ actor PictureDecoder {
 }
 
 /// By its first bytes. The computer sends nothing else.
-private nonisolated func ending(of data: [UInt8]) -> String {
+nonisolated func ending(of data: [UInt8]) -> String {
     func has(_ at: Int, _ text: String) -> Bool { data.dropFirst(at).starts(with: Array(text.utf8)) }
     if has(1, "PNG") { return "png" }
     if has(0, "GIF8") { return "gif" }
     if has(0, "RIFF") && has(8, "WEBP") { return "webp" }
     if has(0, "BM") { return "bmp" }
     return "jpg"
+}
+
+nonisolated func saveReceivedPicture(_ file: URL) async -> String {
+    guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { return "picture_save_refused" }
+    do {
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: nil)
+        }
+        return "picture_saved"
+    } catch {
+        return "picture_not_saved"
+    }
 }
 
 enum SaveResult { case saved, refused, failed }

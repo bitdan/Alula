@@ -11,7 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +29,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -77,15 +79,18 @@ import io.github.bitdan.alula.sync.Computer
 import io.github.bitdan.alula.sync.PairedComputer
 import io.github.bitdan.alula.sync.TransferRecord
 import io.github.bitdan.alula.sync.Transfers
+import io.github.bitdan.alula.sync.composeMessage
 import io.github.bitdan.alula.sync.safeFileName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Text and files between this device and a computer. Nothing in here reaches an agent.
+// Text and files between this device and a computer.
 
 /** The chat with a computer. [onShowList] is null when the list is next to it. */
 @Composable
 fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -> Unit) {
+    val input = rememberTextFieldState()
+    val quote: (String) -> Unit = { input.setTextAndPlaceCursorAtEnd(composeMessage(listOf(it), input.text.toString()) + if (input.text.isBlank()) "\n\n" else "") }
     val name by paired.computer.state.watch { it.name.ifEmpty { paired.addresses.first() } }
     val isOnline by paired.computer.state.watch { it.status == LinkStatus.Online }
     val received by paired.computer.transfers.state.watch { it.received.size }
@@ -100,12 +105,12 @@ fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -
                 Text(name, Modifier.semantics { heading() }, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(if (isOnline) R.string.status_online else R.string.device_offline), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box(Modifier.size(48.dp))
+            DeviceMedia(paired.computer.transfers, quote)
         }
         HorizontalDivider(color = palette.border)
         TransferNotice(paired.computer)
-        RecordList(paired.computer.transfers, Modifier.weight(1f))
-        TransferComposer(paired.computer.transfers)
+        RecordList(paired.computer.transfers, Modifier.weight(1f), quote)
+        TransferComposer(paired.computer.transfers, input)
     }
 }
 
@@ -126,7 +131,7 @@ private fun TransferNotice(computer: Computer) {
 }
 
 @Composable
-private fun RecordList(transfers: Transfers, modifier: Modifier) {
+private fun RecordList(transfers: Transfers, modifier: Modifier, quote: (String) -> Unit) {
     val records by transfers.state.watch { state -> state.records.asReversed() }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -138,7 +143,7 @@ private fun RecordList(transfers: Transfers, modifier: Modifier) {
     val newest = records.firstOrNull()?.id
     LaunchedEffect(newest) { list.animateScrollToItem(0) }
     LazyColumn(modifier.fillMaxWidth(), list, PaddingValues(16.dp), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
-        items(records, { it.id }) { RecordRow(it, now, transfers) }
+        items(records, { it.id }) { RecordRow(it, now, transfers, quote) }
         item(key = "about") {
             val folder = stringResource(R.string.transfer_folder)
             Hint(if (records.isEmpty()) stringResource(R.string.transfer_empty) + "\n" + folder else folder, Modifier.fillMaxWidth().padding(vertical = 8.dp))
@@ -147,7 +152,11 @@ private fun RecordList(transfers: Transfers, modifier: Modifier) {
 }
 
 @Composable
-private fun RecordRow(record: TransferRecord, now: Long, transfers: Transfers) {
+fun RecordRow(record: TransferRecord, now: Long, transfers: Transfers, quote: (String) -> Unit) {
+    val forward = LocalForward.current
+    var open by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val close = { open = false }
     val logic = LocalLogic.current
     val copy = rememberCopy()
     var hasCopied by remember { mutableStateOf(false) }
@@ -160,18 +169,30 @@ private fun RecordRow(record: TransferRecord, now: Long, transfers: Transfers) {
         Column(Modifier.widthIn(max = maxWidth * 0.88f), Arrangement.spacedBy(4.dp), if (isIncoming) Alignment.Start else Alignment.End) {
             val bubble = Modifier.clip(RoundedCornerShape(16.dp)).background(if (isIncoming) palette.card else palette.bubble)
             when (val content = record.item.content) {
-                is TransferContent.Text -> Text(
-                    content.text,
-                    bubble
-                        .clickable(onClickLabel = stringResource(R.string.copy), role = Role.Button) {
-                            copy(content.text)
-                            hasCopied = true
+                is TransferContent.Text -> Box {
+                    Text(
+                        content.text,
+                        bubble.combinedClickable(
+                            onClickLabel = stringResource(R.string.copy),
+                            role = Role.Button,
+                            onLongClick = { open = true },
+                            onClick = { copy(content.text); hasCopied = true },
+                        ).padding(horizontal = 14.dp, vertical = 10.dp),
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                    )
+                    DropdownMenu(open, close, containerColor = palette.surface) {
+                        MenuItem(R.string.quote, onClose = close) { quote(content.text) }
+                        MenuItem(R.string.copy, onClose = close) { copy(content.text) }
+                        MenuItem(R.string.select_text, onClose = close) { selecting = true }
+                        MenuItem(R.string.forward, onClose = close) { forward(Forward(content.text)) }
+                        if (!record.state.isOver && record.state != TransferState.Unknown) {
+                            MenuItem(R.string.cancel, onClose = close) { logic.post { transfers.cancel(record.id) } }
                         }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    fontSize = 16.sp,
-                    lineHeight = 23.sp,
-                )
-                is TransferContent.File -> FileBubble(record, content, bubble)
+                    }
+                    if (selecting) WholeText(content.text, stringResource(R.string.select_text)) { selecting = false }
+                }
+                is TransferContent.File -> FileActions(record, transfers, quote) { FileBubble(record, content, bubble.then(it)) }
                 TransferContent.Unknown -> Text(stringResource(R.string.transfer_unknown), bubble.padding(horizontal = 14.dp, vertical = 10.dp), color = palette.muted, fontSize = 15.sp)
             }
             Row(Modifier.padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
@@ -196,7 +217,7 @@ private fun FileBubble(record: TransferRecord, file: TransferContent.File, modif
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
-    val place = record.place?.takeIf { record.state == TransferState.Done && it.isNotEmpty() }
+    val place = record.availableFile
     val act = { action: suspend (String) -> OpenResult ->
         scope.launch {
             when (action(place.orEmpty())) {
@@ -235,9 +256,8 @@ private fun FileBubble(record: TransferRecord, file: TransferContent.File, modif
 }
 
 @Composable
-private fun TransferComposer(transfers: Transfers) {
+private fun TransferComposer(transfers: Transfers, input: TextFieldState) {
     val logic = LocalLogic.current
-    val input = rememberTextFieldState()
     val textName = stringResource(R.string.transfer_text_name)
     val canSend = input.text.isNotBlank()
     val shape = RoundedCornerShape(26.dp)
@@ -264,7 +284,7 @@ private fun TransferComposer(transfers: Transfers) {
 }
 
 /** For text that is too long to be sent as such. */
-private fun textFileName(name: String) = "$name-${System.currentTimeMillis()}.txt"
+internal fun textFileName(name: String) = "$name-${System.currentTimeMillis()}.txt"
 
 @Composable
 private fun AddFiles(transfers: Transfers) {

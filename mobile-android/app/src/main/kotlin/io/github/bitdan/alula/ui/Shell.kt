@@ -203,19 +203,21 @@ fun Shell(
                     contentAlignment = Alignment.Center,
                 ) {
                     val back = if (hasTwoPanes) null else showList
-                    when {
-                        shown == Pane.Computer -> key(selected.id) { ComputerPane(selected, back) { logic.post { paired.markReceivedSeen(selected.id) } } }
-                        shownKey == null -> Text(stringResource(R.string.choose_session), color = palette.muted)
-                        else -> key(selected.id, shownKey) {
-                            ChatPane(
-                                selected.computer,
-                                shownKey,
-                                onShowList = back,
-                                onOpen = { open(selected, it) },
-                                onNewChat = { newChat = NewChatRequest(selected, it) },
-                                onAction = { local, action -> act(selected, local, action) },
-                                onDiagnose = { diagnosed = selected.id },
-                            )
+                    ForwardHost(state.computers) {
+                        when {
+                            shown == Pane.Computer -> key(selected.id) { ComputerPane(selected, back) { logic.post { paired.markReceivedSeen(selected.id) } } }
+                            shownKey == null -> Text(stringResource(R.string.choose_session), color = palette.muted)
+                            else -> key(selected.id, shownKey) {
+                                ChatPane(
+                                    selected.computer,
+                                    shownKey,
+                                    onShowList = back,
+                                    onOpen = { open(selected, it) },
+                                    onNewChat = { newChat = NewChatRequest(selected, it) },
+                                    onAction = { local, action -> act(selected, local, action) },
+                                    onDiagnose = { diagnosed = selected.id },
+                                )
+                            }
                         }
                     }
                 }

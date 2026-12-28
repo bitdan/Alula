@@ -185,6 +185,27 @@ class PicturesTest {
     }
 
     @Test
+    fun forwardingChecksTheDestinationAndPreservesItsDraft() {
+        val photo = byteArrayOf(5, 6, 7)
+        val gallery = Gallery(listOf(photo))
+        gallery.goOffline()
+        val computer = gallery.computer
+        val image = PreparedImage(photo, byteArrayOf(9), 4, 3)
+        computer.setDraft(KEY, "unfinished")
+        computer.addQuote(KEY, "old quote")
+        assertTrue(computer.addImages(KEY, listOf(image)))
+        val before = computer.state.value.drafts
+        assertTrue(!computer.forwardMessage("gone", "text", emptyList()))
+        assertTrue(!computer.forwardMessage(KEY, "too many", List(7) { image }))
+        assertTrue(!computer.forwardMessage(KEY, "too large", listOf(PreparedImage(ByteArray(2097153), byteArrayOf(9), 4, 3))))
+        assertTrue(computer.forwardMessage(KEY, "forwarded", listOf(image)))
+        val waiting = computer.state.value.outbox.single()
+        assertEquals("forwarded", waiting.text)
+        assertEquals(gallery.image(0), waiting.images.single().picture)
+        assertEquals(before, computer.state.value.drafts)
+    }
+
+    @Test
     fun whatWasSentFromHereNeedsNoWayBack() {
         val photo = ByteArray(50_000) { (it % 7).toByte() }
         val gallery = Gallery(listOf(photo))

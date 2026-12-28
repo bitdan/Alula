@@ -85,6 +85,11 @@ impl App {
             self.flash(t!("agent-chat-disabled"));
             return;
         }
+        self.attach_to_draft(attachment);
+    }
+
+    /// 当前对话里引用已有的文件时只改草稿，无需启动 Agent。
+    pub(super) fn attach_to_draft(&mut self, attachment: Attachment) {
         if !self.agent.view.attachments.contains(&attachment) {
             self.agent.view.attachments.push(attachment);
         }

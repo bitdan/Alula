@@ -20,6 +20,7 @@ pub(crate) mod find;
 pub(crate) mod fold;
 mod mention;
 mod menu_keys;
+pub(crate) mod message;
 mod panel;
 mod paste;
 pub(crate) mod pictures;

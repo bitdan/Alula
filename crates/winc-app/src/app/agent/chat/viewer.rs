@@ -26,6 +26,7 @@ const SLACK: f32 = 4.0;
 /// 看图界面上能点的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ViewerHit {
+    Forward,
     Close,
     Previous,
     Next,
@@ -119,7 +120,7 @@ pub(in crate::app::agent) fn save_name(path: &Path) -> String {
 
 impl App {
     /// 这段对话里的全部图片：第几段的第几张。
-    fn chat_picture_places(&self) -> Vec<(usize, usize)> {
+    pub(crate) fn chat_picture_places(&self) -> Vec<(usize, usize)> {
         let chat = self.agent.chat.get();
         let entries = chat.entries.iter().enumerate();
         entries
@@ -227,20 +228,30 @@ impl App {
     /// 正在看的原图在哪里；清理了时说一声。
     fn viewed_file(&mut self) -> Option<PathBuf> {
         let (entry, index) = self.overlays.picture.as_ref()?.at;
-        let id = {
-            let chat = self.agent.chat.get();
-            let picture = chat.entries.get(entry)?.images.get(index)?;
-            picture.stored()?.id.clone()
-        };
-        let found = Library::user().and_then(|library| library.find(&id));
+        let found = self.chat_picture_file(entry, index);
         if found.is_none() {
             self.overlays.picture.as_mut()?.note = Some(lost_text(Lost::Gone).to_owned());
         }
         found
     }
 
+    pub(super) fn chat_picture_file(&self, entry: usize, index: usize) -> Option<PathBuf> {
+        let id = {
+            let chat = self.agent.chat.get();
+            let picture = chat.entries.get(entry)?.images.get(index)?;
+            picture.stored()?.id.clone()
+        };
+        Library::user().and_then(|library| library.find(&id))
+    }
+
     pub(super) fn press_viewer(&mut self, hit: ViewerHit) {
         match hit {
+            ViewerHit::Forward => {
+                if let Some(path) = self.viewed_file() {
+                    self.close_picture();
+                    self.forward_chat_file(path);
+                }
+            }
             ViewerHit::Close => self.close_picture(),
             ViewerHit::Previous => self.turn_picture(false),
             ViewerHit::Next => self.turn_picture(true),

@@ -77,6 +77,7 @@ private const val LOAD_AHEAD = 12
 private const val END = 1_000_000
 
 private object QuoteKey
+private object ForwardKey
 
 private class Anchor(val key: Any, val offset: Int)
 
@@ -148,6 +149,15 @@ private fun Items(
         if (anchor == null || index < 0) LazyListState(items.lastIndex, END) else LazyListState(index, anchor.offset)
     }
     val follow = remember { Follow(list, isFollowing = items.none { it.key == anchors[sessionKey]?.key }) }
+    val media = LocalMedia.current
+    LaunchedEffect(media?.locate, items) {
+        val entry = media?.locate ?: return@LaunchedEffect
+        val index = items.indexOfFirst { it.key == entry || (it is ChatItem.Outgoing && it.message.id == entry) }
+        if (index >= 0) {
+            follow.locate(index)
+            media.locate = null
+        }
+    }
     val newestOutgoing = items.findLast { it is ChatItem.Outgoing }?.key
 
     DisposableEffect(Unit) {
@@ -167,6 +177,7 @@ private fun Items(
     val entries by rememberUpdatedState(view?.conversation?.entries.orEmpty())
     val open by rememberUpdatedState(onOpen)
     val copy by rememberUpdatedState(rememberCopy())
+    val forward = LocalForward.current
     var isForking by remember { mutableStateOf(false) }
     val forkable = remember(entries, session?.fork) { forkable(entries, session?.fork ?: ForkScope.None) }
     val isBusy = session?.state == SessionState.Running || session?.state == SessionState.Asking || session?.state == SessionState.Preparing
@@ -177,12 +188,18 @@ private fun Items(
             computer,
             sessionKey,
             showAll = { entry ->
-                val full = logic.ask<Entry?> { computer.fetchEntry(sessionKey, entry.id, it) }
+                val full = if (entry.cut == null) entry else logic.ask<Entry?> { computer.fetchEntry(sessionKey, entry.id, it) }
                 if (full == null) notice(R.string.load_failed) else whole = full
             },
             retry = { logic.post { computer.retryMessage(it) } },
             discard = { logic.post { computer.discardMessage(it) } },
-            copyAnswer = { last ->
+            useFull = { entry, use ->
+                scope.launch {
+                    val full = if (entry.cut == null) entry else logic.ask<Entry?> { computer.fetchEntry(sessionKey, entry.id, it) }
+                    if (full == null) notice(R.string.load_failed) else use(full)
+                }
+            },
+            useAnswer = { last, send ->
                 scope.launch {
                     val answers = answersOf(entries, last.id)
                     // What the computer cut is asked for in full.
@@ -190,7 +207,10 @@ private fun Items(
                     when {
                         answers == null -> notice(R.string.answer_not_here)
                         null in texts -> notice(R.string.load_failed)
-                        else -> copy(texts.joinToString("\n\n") { it?.text.orEmpty().trim() })
+                        else -> {
+                            val text = texts.joinToString("\n\n") { it?.text.orEmpty().trim() }
+                            if (send) forward(Forward(text)) else copy(text)
+                        }
                     }
                 }
             },
@@ -222,7 +242,14 @@ private fun Items(
     }
     val selection = remember { SelectionState() }
     val quote = stringResource(R.string.quote)
+    val label = stringResource(R.string.forward)
     val selectable = Modifier.appendTextContextMenuComponents {
+        item(ForwardKey, label) {
+            val text = selection.selectedTexts.joinToString("\n") { part -> part.text }
+            if (text.isNotBlank()) forward(Forward(text))
+            selection.clear()
+            close()
+        }
         if (!canQuote) return@appendTextContextMenuComponents
         separator()
         item(QuoteKey, quote) {
@@ -239,7 +266,7 @@ private fun Items(
     val pictures = remember(source, isOnline, view?.state, isAutomatic) {
         Pictures(source, isOnline && view?.state == ViewState.Current, isAutomatic) { entry, index -> viewed = picturesFrom(entries, waiting, entry, index) }
     }
-    CompositionLocalProvider(LocalPictures provides pictures) {
+    CompositionLocalProvider(LocalPictures provides pictures, LocalCanQuote provides canQuote) {
         Box(Modifier.fillMaxSize()) {
             SelectionContainer(selection, selectable) {
                 LazyColumn(
@@ -269,20 +296,22 @@ private fun Items(
             }
         }
     }
-    viewed?.let { (all, start) -> PictureViewer(pictures, all, start) { viewed = null } }
+    viewed?.let { (all, start) -> PictureViewer(pictures, all, start, { media?.showEntry(it) }) { viewed = null } }
     whole?.let { WholeText(it) { whole = null } }
     reverting?.let { entry -> RevertDialog(computer, sessionKey, entry, questionsFrom(entries, entry.id), revert == ForkState.Enabled) { reverting = null } }
 }
 
 /** All pictures of the conversation that can be looked at, and where the one at [index] of [entry] is. */
-private fun picturesFrom(entries: List<Entry>, items: List<ChatItem>, entry: String, index: Int): Pair<List<ViewedPicture>, Int>? {
+internal fun picturesFrom(entries: List<Entry>, items: List<ChatItem>, entry: String, index: Int): Pair<List<ViewedPicture>, Int>? {
     val unsent = items.filterIsInstance<ChatItem.Outgoing>().map { item -> item.message.id to item.message.images.map { it.picture } }
     val all = ArrayList<ViewedPicture>()
     var start: Int? = null
     for ((id, images) in entries.map { it.id to it.images } + unsent) {
         images.forEachIndexed { at, image ->
-            if (id == entry && at == index) start = all.size
-            if (image is EntryImage.Here) all += ViewedPicture(id, image)
+            if (image is EntryImage.Here) {
+                if (id == entry && at == index) start = all.size
+                all += ViewedPicture(id, image)
+            }
         }
     }
     return start?.takeIf { it < all.size }?.let { all to it }
@@ -311,6 +340,11 @@ private class Follow(private val list: LazyListState, isFollowing: Boolean) {
     /** The keyboard came or went, for example. */
     fun sizeChanged() {
         if (isFollowing) toEnd()
+    }
+
+    fun locate(index: Int) {
+        isFollowing = false
+        list.requestScrollToItem(index)
     }
 
     fun toEnd() {

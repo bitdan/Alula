@@ -121,7 +121,7 @@ struct PictureTiles: View {
     }
 }
 
-private struct PictureTile: View {
+struct PictureTile: View {
     private struct Load: Equatable {
         let picture: Picture?
         let canLoad: Bool
