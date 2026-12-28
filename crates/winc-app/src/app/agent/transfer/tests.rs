@@ -403,3 +403,103 @@ fn a_revoked_device_leaves_the_panel_to_the_session() {
     shoot_if_asked(&mut app, "transfer-revoked");
     assert!(app.agent.transfer.is_none() && app.agent_chat_shown());
 }
+
+#[test]
+fn message_actions_keep_drafts_and_follow_the_original_device() {
+    use crate::app::agent::tasks::TaskCommand;
+    use crate::app::input::context_menu::MenuCommand;
+    use messages::{Action, ChatTarget};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    let transfers = staged(&mut app, dir.path());
+    fill(&transfers, dir.path());
+    app.open_device_chat(TABLET.to_owned());
+    app.agent
+        .transfer
+        .as_mut()
+        .unwrap()
+        .input
+        .set_text("tablet draft");
+    app.open_device_chat(PIXEL.to_owned());
+    app.agent
+        .transfer
+        .as_mut()
+        .unwrap()
+        .input
+        .set_text("pixel draft");
+    shoot_sized(&mut app, (1200.0, 760.0), "transfer-menu");
+    let source = ChatTarget::Device(PIXEL.to_owned(), "r1".to_owned());
+    let command = |a| MenuCommand::AgentTask(TaskCommand::Message(a));
+    app.run_transfer_message(&source, command(Action::Quote));
+    let draft = "pixel draft\n\n> https://example.com/a?b=1\n\n";
+    assert_eq!(panel(&app).input.text(), draft);
+    app.run_transfer_message(&source, command(Action::Forward));
+    app.run_transfer_message(&ChatTarget::Forward, command(Action::Send(0)));
+    assert_eq!(panel(&app).input.text(), "tablet draft");
+    assert_eq!(
+        transfers.records(TABLET)[0].goods,
+        text("https://example.com/a?b=1")
+    );
+    app.run_transfer_message(&source, command(Action::Quote));
+    assert_eq!(panel(&app).input.text(), "tablet draft");
+    app.open_device_chat(PIXEL.to_owned());
+    assert_eq!(panel(&app).input.text(), draft);
+
+    // 选目标期间平板被撤销，原来的第一项不能改投到 Agent。
+    shoot_sized(&mut app, (1200.0, 760.0), "transfer-forward");
+    app.agent.view.input.set_text("agent draft");
+    app.run_transfer_message(&source, command(Action::Forward));
+    {
+        let mut hub = app.link.shared.agents.borrow_mut();
+        hub.phone.devices.retain(|d| d.id != TABLET);
+    }
+    app.run_transfer_message(&ChatTarget::Forward, command(Action::Send(0)));
+    assert_eq!(panel(&app).input.text(), draft);
+    assert_eq!(app.agent.view.input.text(), "agent draft");
+
+    let entries = app.agent.chat.get().entries.len();
+    app.run_transfer_message(&source, command(Action::Forward));
+    app.run_transfer_message(&ChatTarget::Forward, command(Action::Send(0)));
+    assert_eq!(app.agent.chat.get().entries.len(), entries);
+    assert_eq!(
+        app.agent.view.input.text(),
+        "agent draft\n\nhttps://example.com/a?b=1"
+    );
+}
+
+#[test]
+fn media_is_per_device_and_only_finished_files_can_be_saved() {
+    use crate::app::agent::tasks::TaskCommand;
+    use crate::app::input::context_menu::{MenuCommand, MenuEntry};
+    use messages::Action;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(true);
+    let transfers = staged(&mut app, dir.path());
+    fill(&transfers, dir.path());
+    app.open_device_chat(PIXEL.to_owned());
+    shoot_sized(&mut app, (1200.0, 900.0), "transfer-before-media");
+    press(&mut app, &TransferHit::Media);
+    shoot_sized(&mut app, (1200.0, 900.0), "transfer-media");
+    assert!(panel(&app).media);
+    assert!(!has(&app, &TransferHit::Menu("r1".to_owned())));
+    for (id, done) in [("r8", false), ("r6", true)] {
+        let (rect, _) = panel(&app).bubbles.iter().find(|(_, s)| s == id).unwrap();
+        let target = app
+            .transfer_context_target(rect.x + 2.0, rect.y + 2.0)
+            .unwrap();
+        let menu = app.transfer_message_menu(&target).unwrap();
+        let save = menu.iter().any(|e| {
+            matches!(
+                e,
+                MenuEntry::Item(
+                    MenuCommand::AgentTask(TaskCommand::Message(Action::Save)),
+                    true
+                )
+            )
+        });
+        assert_eq!(save, done);
+    }
+    app.open_device_chat(TABLET.to_owned());
+    assert!(!panel(&app).media);
+    assert!(panel(&app).bubbles.is_empty());
+}

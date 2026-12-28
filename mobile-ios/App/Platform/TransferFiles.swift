@@ -11,8 +11,8 @@ struct FileAtURL: FileSource {
     var isOurs = false
 }
 
-private struct TextSource: FileSource {
-    let text: String
+struct DataSource: FileSource {
+    let data: Data
 }
 
 /// Left free, so that the rest of the device goes on working.
@@ -54,7 +54,7 @@ final class TransferFiles: FileStore {
     }
 
     func source(of text: String) -> any FileSource {
-        TextSource(text: text)
+        DataSource(data: Data(text.utf8))
     }
 
     func take(_ item: String, from source: any FileSource, most: Int64, onEnd: @escaping @LogicActor (Taken) -> Void) {
@@ -163,8 +163,8 @@ private func freeSpace() -> Int64 {
 }
 
 private func copyFile(from source: any FileSource, to: URL, most: Int64, isWanted: () -> Bool) -> Taken {
-    if let source = source as? TextSource {
-        let data = Data(source.text.utf8)
+    if let source = source as? DataSource {
+        let data = source.data
         if data.count > most { return .lost(.tooLarge) }
         guard (try? data.write(to: to)) != nil else { return .lost(.noSpace) }
         return .ready(size: Int64(data.count), sha256: hex(SHA256.hash(data: data)))

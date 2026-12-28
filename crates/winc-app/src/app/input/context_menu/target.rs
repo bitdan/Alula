@@ -6,7 +6,7 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
     /// Agent 对话：鼠标下的第几段（没有选中的字时菜单作用于它）。
-    AgentChat(Option<usize>),
+    AgentChat(crate::app::agent::transfer::messages::ChatTarget),
     /// 「会话」视图里开着的会话（编号）。
     AgentTask(u64),
     /// 「会话」视图里只有记录的会话。

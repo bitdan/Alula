@@ -437,18 +437,38 @@ public class Computer(
         var isKept = true
         for (one in prepared) {
             if (state.value.drafts[key]?.images.orEmpty().size >= limit) break
-            val image = LocalImage(
-                tools.createId(),
-                one.data.size,
-                Base64.getEncoder().encodeToString(one.thumbnail),
-                EntryImage.Here(pictureId(one.data), one.width, one.height, one.data.size.toLong()),
-            )
-            if (images.add(image.id, one.data)) changeDraft(key) { it.copy(images = it.images + image) } else isKept = false
+            val image = keepImage(one)
+            if (image == null) isKept = false else changeDraft(key) { it.copy(images = it.images + image) }
         }
         // Unlike the text, nobody else remembers these.
         saveNow(DRAFTS)
         dropUnusedImages()
         return isKept
+    }
+
+    private fun keepImage(one: PreparedImage): LocalImage? {
+        val image = LocalImage(
+            tools.createId(),
+            one.data.size,
+            Base64.getEncoder().encodeToString(one.thumbnail),
+            EntryImage.Here(pictureId(one.data), one.width, one.height, one.data.size.toLong()),
+        )
+        return image.takeIf { images.add(it.id, one.data) }
+    }
+
+    /** Recheck the destination after preparing the files. Never replace a draft, even temporarily. */
+    public fun forwardMessage(key: String, text: String, prepared: List<PreparedImage>): Boolean {
+        if (isDestroyed || state.value.access == Access.Read || session(key) == null || text.isBlank()) return false
+        val limits = state.value.imageLimits
+        if (prepared.isNotEmpty() && (limits == null || prepared.size > limits.count || prepared.any { it.data.size > limits.bytes })) return false
+        val kept = prepared.map {
+            keepImage(it) ?: run {
+                dropUnusedImages()
+                return false
+            }
+        }
+        sendMessage(key, text, images = kept)
+        return true
     }
 
     public fun removeImage(key: String, id: String) {

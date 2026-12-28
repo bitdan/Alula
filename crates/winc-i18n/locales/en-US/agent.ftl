@@ -700,6 +700,11 @@ agent-comments-item =
     Comment: { $note }
 
 ## Device transfer
+agent-transfer-current = Current Agent
+agent-transfer-to-device = Send to device
+agent-transfer-to-draft = Add to draft
+agent-transfer-no-target = No other chats available
+agent-transfer-unavailable = This message or destination is no longer available.
 agent-transfer-title = Transfer
 agent-transfer-off = Transfer uses the phone remote connection, which is off. Turn it on and pair a phone to send text and files both ways.
 agent-transfer-look = Show Phone Remote
@@ -810,6 +815,13 @@ agent-phone-still-raised = { $count ->
 agent-phone-revoke-unsaved = The device was disconnected, but the change couldn’t be saved, so it can connect again after a restart: { $error }
 agent-phone-access-unsaved = The new access is in effect, but it couldn’t be saved and will change back after a restart: { $error }
 agent-picture = Image
+agent-message-forward = Forward
+agent-message-media = Images and files
+agent-message-pictures = Images
+agent-message-files = Files
+agent-message-empty = No images or files in this conversation yet
+agent-message-save = Save as…
+agent-message-copy-path = Copy path
 agent-picture-gone = Image removed
 agent-picture-broken = Can’t open image
 agent-picture-loading = Opening image…

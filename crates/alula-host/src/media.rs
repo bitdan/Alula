@@ -205,7 +205,16 @@ impl Library {
     ///
     /// 读写失败时返回原因。
     pub fn export(from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::copy(from, to).map(|_| ())
+        // 目标可能就是源文件或它的硬链接，直接覆盖会截断源文件。
+        let mut source = std::fs::File::open(from)?;
+        if from == to {
+            return Ok(());
+        }
+        let mut copy = tempfile::NamedTempFile::new_in(to.parent().unwrap_or(Path::new(".")))?;
+        io::copy(&mut source, &mut copy)?;
+        drop(source);
+        copy.persist(to)?;
+        Ok(())
     }
 
     /// `path` 在这里、名字是编号时，返回编号。
@@ -396,6 +405,18 @@ fn touch(path: &Path, meta: &std::fs::Metadata) {
     if !recent && let Ok(file) = File::options().write(true).open(path) {
         let _ = file.set_modified(now);
     }
+}
+
+/// 互传文件的预览，不把文件复制到会话图片库。
+///
+/// # Errors
+///
+/// 文件丢失、超出限制或无法解码时返回对应的原因。
+pub fn file_thumbnail(path: &Path) -> Result<Pixels, Lost> {
+    if std::fs::metadata(path).map_err(|_| Lost::Gone)?.len() > BYTES {
+        return Err(Lost::Broken);
+    }
+    open(path).map(|pixels| shrink(pixels, THUMB_EDGE))
 }
 
 /// 读出并解码一张存着的图。

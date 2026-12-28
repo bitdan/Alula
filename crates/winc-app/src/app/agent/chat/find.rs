@@ -113,6 +113,7 @@ impl App {
 
     /// 打开对话的搜索条，已经开着时焦点回到它里面。对话里选中了不到一行的字时就找这些字。
     pub(in crate::app) fn open_agent_find(&mut self) {
+        self.agent.view.media = None;
         if !self.agent_chat_shown() {
             return;
         }

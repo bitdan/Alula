@@ -151,6 +151,7 @@ fn draw_buttons(
     let (first, last) = (viewed.index == 0, viewed.index + 1 == viewed.count);
     let mut buttons = vec![
         (t!("agent-picture-save"), ViewerHit::Save, here),
+        (t!("agent-message-forward"), ViewerHit::Forward, here),
         (t!("agent-picture-copy"), ViewerHit::Copy, here),
     ];
     if viewed.count > 1 {

@@ -1,0 +1,17 @@
+<resources>
+    <string name="media_title">图片和文件</string>
+    <string name="media_empty">暂无图片或文件</string>
+    <string name="media_earlier">加载更早的消息</string>
+    <string name="forward">转发</string>
+    <string name="forward_to">转发到</string>
+    <string name="forward_failed">转发失败，请检查附件和目标是否可用。</string>
+    <string name="forwarded">已加入发送队列</string>
+    <string name="forwarding">正在准备…</string>
+    <string name="forward_agent">发送给 Agent</string>
+    <string name="save_as">另存为…</string>
+    <string name="save_failed">无法保存文件</string>
+    <string name="copy_image">复制图片</string>
+    <string name="copy_failed">无法复制图片</string>
+    <string name="message_menu">消息菜单</string>
+    <string name="media_locate">定位到消息</string>
+</resources>

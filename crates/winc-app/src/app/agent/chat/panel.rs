@@ -80,6 +80,7 @@ pub(crate) struct ChatView {
     pub refs: super::refs::Refs,
     /// 打开着的搜索条。
     pub find: Option<super::find::ChatFind>,
+    pub media: Option<super::message::Media>,
     /// 解码好的缩略图。
     pub pictures: super::pictures::ChatPictures,
     /// 折好的行的缓存，归绘制代码管。
@@ -118,6 +119,7 @@ impl Default for ChatView {
             seen_refs: Vec::new(),
             refs: Default::default(),
             find: None,
+            media: None,
             pictures: Default::default(),
             layout: Default::default(),
         }
@@ -154,6 +156,7 @@ impl ChatView {
         self.strip = None;
         self.background = Default::default();
         self.find = None;
+        self.media = None;
         self.confirm_discard = false;
     }
 }

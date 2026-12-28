@@ -195,6 +195,25 @@ struct PicturesTests {
         #expect(gallery.fileConnections == 0)
     }
 
+    @Test func forwardingPreservesTheDraftAndRejectsUnavailableTargets() throws {
+        let gallery = try Gallery([[1, 2, 3]])
+        gallery.goOffline()
+        let computer = gallery.computer
+        let image = PreparedImage(data: [1, 2, 3], thumbnail: [9], width: 4, height: 3)
+        computer.setDraft(key, "unfinished")
+        computer.addQuote(key, "old quote")
+        #expect(computer.addImages(key, [image]))
+        let draft = computer.state.drafts[key]
+        #expect(!computer.forwardMessage("missing", "text", images: []))
+        #expect(!computer.forwardMessage(key, "text", images: Array(repeating: image, count: 7)))
+        #expect(computer.state.outbox.isEmpty)
+        #expect(computer.forwardMessage(key, "forwarded", images: [image]))
+        #expect(computer.state.drafts[key] == draft)
+        #expect(computer.state.outbox.first?.text == "forwarded")
+        #expect(computer.state.outbox.first?.images.count == 1)
+        #expect(computer.state.outbox.first?.images.first?.id != draft?.images.first?.id)
+    }
+
     @Test func whatWasSentFromHereNeedsNoWayBack() throws {
         let photo = (0..<50_000).map { UInt8($0 % 7) }
         let gallery = try Gallery([photo])

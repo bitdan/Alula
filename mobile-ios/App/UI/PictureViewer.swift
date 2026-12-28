@@ -35,6 +35,8 @@ struct PictureViewer: View {
     @State private var loaded: LoadedPicture?
     @State private var message: String?
     @State private var isBusy = false
+    @State private var exporting: ExportFile?
+    @State private var forwarding: ForwardMessage?
     @State private var shared: SharedPicture?
     @Environment(\.dismiss) private var dismiss
 
@@ -71,6 +73,8 @@ struct PictureViewer: View {
             guard message != nil, (try? await Task.sleep(for: .seconds(2.5))) != nil else { return }
             message = nil
         }
+        .sheet(item: $exporting) { $0 }
+        .sheet(item: $forwarding) { ForwardView(queue: pictures.queue, message: $0) }
         .sheet(item: $shared) { ShareSheet(file: $0.file) }
     }
 
@@ -86,9 +90,22 @@ struct PictureViewer: View {
 
     private var buttons: some View {
         HStack(spacing: 24) {
-            Button("picture_save") { save() }
-            Button("picture_share") { share() }
+            Button("copy_picture", systemImage: "square.on.square") {
+                guard let file else { return }
+                isBusy = true
+                Task {
+                    message = await copyPicture(file.data)
+                    isBusy = false
+                }
+            }
+            Button("forward", systemImage: "arrowshape.turn.up.right") {
+                forwarding = ForwardMessage(pictures: pictures, images: [all[current]])
+            }
+            Button("picture_save", systemImage: "square.and.arrow.down") { save() }
+            Button("save_as", systemImage: "folder") { share(export: true) }
+            Button("picture_share", systemImage: "square.and.arrow.up") { share(export: false) }
         }
+        .labelStyle(.iconOnly)
         .font(.subheadline.weight(.semibold))
         .disabled(file == nil || isBusy)
         .opacity(file == nil || isBusy ? 0.5 : 1)
@@ -113,11 +130,15 @@ struct PictureViewer: View {
         }
     }
 
-    private func share() {
+    private func share(export: Bool) {
         guard let file, !isBusy else { return }
         isBusy = true
         Task {
-            if let written = await writeShared(file.id, file.data) { shared = SharedPicture(file: written) } else { message = "picture_not_shared" }
+            if let written = await writeShared(file.id, file.data) {
+                if export { exporting = ExportFile(file: written) } else { shared = SharedPicture(file: written) }
+            } else {
+                message = "picture_not_shared"
+            }
             isBusy = false
         }
     }

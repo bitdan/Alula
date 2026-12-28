@@ -3,6 +3,8 @@
 //! 顶上是设备的名字和在不在线，下面是接收文件夹，再下面是收发记录：发出的靠右，收到的靠左，最新的在
 //! 最下面。
 
+mod media;
+
 use std::path::Path;
 
 use alula_host::phone::transfer::Record;
@@ -37,7 +39,7 @@ const GAP: f32 = 10.0;
 
 /// 画的时候要用的。
 struct Pen<'a, 'f> {
-    app: &'a App,
+    app: &'a mut App,
     frame: &'a mut Frame<'f>,
     hits: Vec<(Rect, TransferHit)>,
 }
@@ -75,8 +77,8 @@ impl Pen<'_, '_> {
 
     /// 小按钮，只在 `clip` 里画、点得到。返回它的宽度。
     fn chip(&mut self, (left, y): (f32, f32), label: &str, hit: TransferHit, clip: Rect) -> f32 {
-        let p = &*self.app.palette;
         let w = self.small(label) + 16.0;
+        let p = &*self.app.palette;
         let rect = Rect::new(left, y, w, CHIP);
         let shown = rect.intersect(clip);
         let fill = if self.over(shown) {
@@ -121,7 +123,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 画在 `area` 里，返回光标的位置。
 fn draw_in(
-    app: &App,
+    app: &mut App,
     frame: &mut Frame<'_>,
     panel: &mut TransferPanel,
     area: Rect,
@@ -154,7 +156,9 @@ fn draw_in(
     let top = area.y + agent_pane::BAR + 1.0;
     let body = Rect::new(area.x, top, area.w, (area.bottom() - top).max(0.0));
     let mut caret = None;
+    panel.bubbles.clear();
     match (&status, &device) {
+        (Status::On, Some(_)) if panel.media => media::draw(&mut pen, panel, body),
         (Status::On, Some(device)) => {
             let top = folder(&mut pen, panel, body);
             let rest = Rect::new(body.x, top, body.w, (body.bottom() - top).max(0.0));
@@ -163,7 +167,7 @@ fn draw_in(
         _ => {
             let (text, label, hit) = match &status {
                 Status::Failed(problem) => {
-                    let hub = app.link.shared.agents.borrow();
+                    let hub = pen.app.link.shared.agents.borrow();
                     let text = problem.text(hub.phone.tried.unwrap_or_default());
                     (text, t!("agent-transfer-look"), TransferHit::Phone)
                 }
@@ -210,9 +214,19 @@ fn folder(pen: &mut Pen<'_, '_>, panel: &TransferPanel, body: Rect) -> f32 {
         right -= pen.small(open) + 16.0 + 6.0;
         pen.chip((right, y), open, TransferHit::OpenFolder, body);
     }
+    let label = t!("agent-message-media");
+    let width = pen.small(label) + 16.0;
+    let another = right - width - 6.0 < body.x + PAD + 40.0;
+    let at = if another {
+        (body.x + PAD, y + FOLDER)
+    } else {
+        right -= width + 6.0;
+        (right, y)
+    };
+    pen.chip(at, label, TransferHit::Media, body);
     let left = body.x + PAD;
     let room = (right - 12.0 - left).max(0.0);
-    let mut bottom = body.y + FOLDER;
+    let mut bottom = body.y + FOLDER * if another { 2.0 } else { 1.0 };
     match found {
         None => {}
         Some(Ok(path)) => {
@@ -365,6 +379,9 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
         let rect = Rect::new(x, y, bubble.w, bubble.h);
         y += bubble.h + GAP;
         if rect.bottom() > list.y && rect.y < list.bottom() {
+            panel
+                .bubbles
+                .push((rect.intersect(list), bubble.record.id.clone()));
             draw_bubble(pen, &bubble, rect, panel.copied.as_deref(), list);
         }
     }
@@ -474,15 +491,7 @@ fn chips(record: &Record, copied: Option<&str>) -> Vec<(&'static str, TransferHi
         let hit = TransferHit::Cancel(record.id.clone());
         chips.push((t!("common-cancel"), hit));
     }
-    if record.incoming
-        && record.leg == Leg::Done
-        && let Some(path) = &record.path
-    {
-        let (open, show) = (path.clone(), path.clone());
-        chips.push((t!("agent-transfer-open"), TransferHit::Open(open)));
-        chips.push((t!("agent-transfer-reveal"), TransferHit::Reveal(show)));
-        chips.push((t!("agent-transfer-hand"), TransferHit::Hand(path.clone())));
-    }
+    chips.push(("⋯", TransferHit::Menu(record.id.clone())));
     chips
 }
 

@@ -3,6 +3,8 @@
 //! 从侧栏「聊天」里的设备打开，显示在 Agent 面板里（见 [`super::pane`]），记录照时间排。发出的只到设备，
 //! 不会交给 Agent。规则和记录都在 `alula_host::phone::transfer`，这里只读它；要读写磁盘的放到后台做，做完由 [`AgentEvent::Transfer`] 送回来。
 
+pub(crate) mod messages;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -37,6 +39,8 @@ const KEEP: Duration = Duration::from_secs(9 * 24 * 60 * 60);
 pub(crate) enum TransferHit {
     /// 回到会话。
     Close,
+    Media,
+    Menu(String),
     /// 打开手机远程的开关。
     TurnOn,
     /// 到「手机远程」卡片看出了什么事，或连接新设备。
@@ -73,6 +77,10 @@ pub enum TransferAnswer {
 pub(crate) struct TransferPanel {
     /// 哪一台设备。
     pub device: Option<String>,
+    pub media: bool,
+    pub media_scroll: f32,
+    pub media_max: f32,
+    pub bubbles: Vec<(Rect, String)>,
     pub input: TextField,
     /// 接收文件夹，还没查好时为 `None`。
     pub folder: Option<Result<PathBuf, String>>,
@@ -347,6 +355,10 @@ impl App {
         });
         (panel.device, panel.shown, panel.up) = (Some(device), PAGE, 0.0);
         (panel.error, panel.copied) = (None, None);
+        panel.media = false;
+        panel.media_scroll = 0.0;
+        panel.hits.clear();
+        panel.bubbles.clear();
         panel.input.set_text(&draft.unwrap_or_default());
         self.ime.field_preedit.clear();
     }
@@ -518,23 +530,33 @@ impl App {
             return;
         }
         (panel.error, panel.up) = (None, 0.0);
-        if text.len() > TRANSFER_TEXT {
-            let dir = crate::app::terminal::local_paste::paste_dir().with_file_name("transfer");
-            match save_text(&dir, &text) {
-                Ok(file) => self.send_files_to(device.clone(), vec![file]),
-                Err(error) => {
-                    let error = error.to_string();
-                    return self
-                        .transfer_trouble(t!("agent-transfer-unsent-unsaved", error = error));
-                }
-            }
-        } else if let Err(unsent) = transfers.send_text(&device, &text) {
-            return self.transfer_trouble(unsent_text(&unsent));
+        if let Err(problem) = self.send_text_to(&transfers, &device, &text) {
+            return self.transfer_trouble(problem);
         }
         if let Some(panel) = &mut self.agent.transfer {
             panel.input.set_text("");
         }
         self.agent.transfer_drafts.remove(&device);
+    }
+
+    fn send_text_to(
+        &mut self,
+        transfers: &Transfers,
+        device: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        if text.len() > TRANSFER_TEXT {
+            let dir = crate::app::terminal::local_paste::paste_dir().with_file_name("transfer");
+            let file = save_text(&dir, text)
+                .map_err(|error| t!("agent-transfer-unsent-unsaved", error = error.to_string()))?;
+            self.send_files_to(device.to_owned(), vec![file]);
+            Ok(())
+        } else {
+            transfers
+                .send_text(device, text)
+                .map(|_| ())
+                .map_err(|error| unsent_text(&error))
+        }
     }
 
     // ---- 点击和按键 ----
@@ -546,6 +568,9 @@ impl App {
         };
         if let Some(hit) = hit_at(&panel.hits, x, y) {
             return self.press_transfer(hit);
+        }
+        if panel.media {
+            return;
         }
         let typing = panel.input.view.area.contains(x, y);
         self.set_focus(Focus::Agent(AgentFocus::Transfer));
@@ -566,9 +591,13 @@ impl App {
         };
         let shift = self.pointer.modifiers.shift_key();
         match &event.logical_key {
+            Key::Named(NamedKey::Escape) if panel.media => {
+                return self.press_transfer(TransferHit::Media);
+            }
             Key::Named(NamedKey::Escape) => return self.show_talk(),
             Key::Named(NamedKey::PageDown) => self.wheel_transfer_list(300.0),
             Key::Named(NamedKey::PageUp) => self.wheel_transfer_list(-300.0),
+            _ if panel.media => return,
             Key::Named(NamedKey::Enter) if shift => self.edit_field(|f| f.insert("\n")),
             Key::Named(NamedKey::Enter) => self.send_transfer_text(),
             Key::Named(key @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if !cmd => {
@@ -587,7 +616,7 @@ impl App {
             return;
         };
         let view = &mut panel.input.view;
-        if view.area.contains(x, y) {
+        if !panel.media && view.area.contains(x, y) {
             let rows = view.rows.last().map_or(1, |last| last + 1) as f32 * view.line_height;
             let most = (rows - view.area.h).max(0.0);
             let next = (view.scroll + dy).clamp(0.0, most);
@@ -601,13 +630,26 @@ impl App {
 
     fn wheel_transfer_list(&mut self, dy: f32) {
         if let Some(panel) = &mut self.agent.transfer {
-            panel.up = (panel.up - dy).clamp(0.0, panel.most);
+            if panel.media {
+                panel.media_scroll = (panel.media_scroll + dy).clamp(0.0, panel.media_max);
+            } else {
+                panel.up = (panel.up - dy).clamp(0.0, panel.most);
+            }
             self.request_redraw();
         }
     }
 
     fn press_transfer(&mut self, hit: TransferHit) {
         match hit {
+            TransferHit::Menu(id) => self.open_transfer_menu(id),
+            TransferHit::Media => {
+                if let Some(panel) = &mut self.agent.transfer {
+                    panel.media = !panel.media;
+                    panel.hits.clear();
+                    panel.bubbles.clear();
+                    self.set_focus(Focus::Agent(AgentFocus::Transfer));
+                }
+            }
             TransferHit::Close => return self.show_talk(),
             TransferHit::TurnOn => self.settings_set_phone(true),
             TransferHit::Phone | TransferHit::Pair => {

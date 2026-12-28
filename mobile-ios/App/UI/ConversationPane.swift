@@ -120,6 +120,8 @@ private struct ItemList: View {
     @State private var isForking = false
     @State private var reverting: Entry?
     @State private var isReverting = false
+    @State private var exporting: ExportFile?
+    @State private var forwarding: ForwardMessage?
     @State private var viewed: ViewedPictures?
     @Environment(\.loadsPictures) private var loadsPictures
 
@@ -153,7 +155,7 @@ private struct ItemList: View {
                         .frame(maxWidth: 820, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
-                        .contextMenu { if item.isMessage { menu(of: item) } }
+                        .contextMenu { if item.isMessage { menu(of: item, places) } }
                 }
                 Color.clear.frame(height: 1).id(endId).accessibilityHidden(true)
             }
@@ -190,6 +192,8 @@ private struct ItemList: View {
         }
         .notice($notice)
         .fullScreenCover(item: $viewed) { PictureViewer(pictures: pictures, viewed: $0) }
+        .sheet(item: $exporting) { $0 }
+        .sheet(item: $forwarding) { ForwardView(queue: queue, message: $0) }
         .sheet(item: $whole) { WholeText(entry: $0) }
         .sheet(item: $selecting) { message in SelectText(content: message.text, onQuote: canQuote ? { quote($0) } : nil) }
     }
@@ -205,21 +209,35 @@ private struct ItemList: View {
         let unsent = items.compactMap { item -> (String, [EntryImage])? in
             if case .outgoing(let message) = item.content { (message.id, message.images.map { EntryImage.here($0.picture) }) } else { nil }
         }
-        var all: [ViewedPicture] = []
-        var start: Int?
-        for (id, images) in (view?.conversation?.entries ?? []).map({ ($0.id, $0.images) }) + unsent {
-            for (at, image) in images.enumerated() {
-                if id == entry && at == index { start = all.count }
-                if case .here(let picture) = image { all.append(ViewedPicture(entry: id, picture: picture)) }
-            }
-        }
-        return start.flatMap { $0 < all.count ? ViewedPictures(all: all, start: $0) : nil }
+        return viewedPictures((view?.conversation?.entries ?? []).map { ($0.id, $0.images) } + unsent, entry, index)
     }
 
-    @ViewBuilder private func menu(of item: ChatItem) -> some View {
-        Button("copy", systemImage: "square.on.square") { UIPasteboard.general.string = message(of: item)?.text }
-        if canQuote { Button("quote", systemImage: "text.quote") { if let message = message(of: item) { quote(message.text) } } }
-        Button("select_text", systemImage: "selection.pin.in.out") { selecting = message(of: item) }
+    @ViewBuilder private func menu(of item: ChatItem, _ places: Set<String>) -> some View {
+        if let entry = entry(of: item) {
+            let images = availablePictures(entry.id, entry.images)
+            if canQuote {
+                Button("quote", systemImage: "text.quote") { withMessage(entry) { quote($0.text.isEmpty ? text("picture") : $0.text) } }
+            }
+            if !entry.text.isEmpty {
+                Button("copy", systemImage: "square.on.square") { withMessage(entry) { UIPasteboard.general.string = $0.text } }
+                Button("select_text", systemImage: "selection.pin.in.out") { withMessage(entry) { selecting = $0 } }
+            }
+            if images.count == entry.images.count {
+                Button("forward", systemImage: "arrowshape.turn.up.right") {
+                    withMessage(entry) { forwarding = ForwardMessage(words: $0.text, pictures: pictures, images: images) }
+                }
+            }
+            if images.count == 1, let one = images.first {
+                pictureActions(one)
+            } else if images.count > 1 {
+                ForEach(images.indices, id: \.self) { index in
+                    Menu(text("image", index + 1)) { pictureActions(images[index]) }
+                }
+            }
+            if places.contains(entry.id) {
+                Button("fork_here", systemImage: "arrow.triangle.branch") { Task { await fork(entry) } }.disabled(!canFork)
+            }
+        }
         if canQuote, computer.observed.canFinish, let entry = entry(of: item), entry.canRevert {
             let isPossible = isOnline && !isReverting && session?.abilities.contains(.revert) == true
             Button(role: .destructive) { reverting = entry } label: {
@@ -253,9 +271,45 @@ private struct ItemList: View {
         queue.post { [computer, sessionKey] in computer.addQuote(sessionKey, text) }
     }
 
-    /// A long answer is many items, but one message.
-    private func message(of item: ChatItem) -> Message? {
-        entry(of: item).map { Message(id: $0.id, text: $0.kind == .user ? $0.text : plainText(parseMarkdown($0.text))) }
+    @ViewBuilder private func pictureActions(_ one: ViewedPicture) -> some View {
+        Button("copy_picture", systemImage: "square.on.square") { usePicture(one, .copy) }
+        Button("picture_save", systemImage: "square.and.arrow.down") { usePicture(one, .save) }
+        Button("save_as", systemImage: "folder") { usePicture(one, .export) }
+    }
+
+    private enum PictureAction { case save, export, copy }
+
+    private func usePicture(_ one: ViewedPicture, _ action: PictureAction) {
+        Task {
+            let result = await pictures.get(one.entry, one.picture, .full)
+            guard case .got(let bytes) = result else { return notice = Notice(id: NoPicture(result)?.reason ?? "picture_failed") }
+            switch action {
+            case .save:
+                switch await savePicture(one.picture.id, bytes) {
+                case .saved: notice = Notice(id: "picture_saved")
+                case .refused: notice = Notice(id: "picture_save_refused")
+                case .failed: notice = Notice(id: "picture_not_saved")
+                }
+            case .export:
+                guard let file = await writeShared(one.picture.id, bytes) else { return notice = Notice(id: "picture_not_shared") }
+                exporting = ExportFile(file: file)
+            case .copy:
+                notice = Notice(id: await copyPicture(bytes))
+            }
+        }
+    }
+
+    /// A long answer is many items, but one message. Fetch truncated entries before using their text.
+    private func withMessage(_ entry: Entry, perform: @escaping @MainActor (Message) -> Void) {
+        Task {
+            var full = entry
+            if entry.cut != nil {
+                let fetched: Entry? = await queue.ask { [computer, sessionKey] in computer.fetchEntry(sessionKey, entry.id, onResult: $0) }
+                guard let fetched else { return notice = Notice(id: "load_failed") }
+                full = fetched
+            }
+            perform(Message(id: entry.id, text: full.kind == .user ? full.text : plainText(parseMarkdown(full.text))))
+        }
     }
 
     private var newestOutgoing: String? {
@@ -293,8 +347,12 @@ private struct ItemList: View {
 
     private func forkState(of item: ChatItem, _ places: Set<String>) -> ForkState {
         guard case .summary(let entry) = item.content, places.contains(entry.id) else { return .hidden }
+        return canFork ? .enabled : .disabled
+    }
+
+    private var canFork: Bool {
         let isBusy = session?.state == .running || session?.state == .asking || session?.state == .preparing
-        return isOnline && !isBusy && !isForking ? .enabled : .disabled
+        return isOnline && !isBusy && !isForking
     }
 
     private func copyAnswer(_ last: Entry) async {

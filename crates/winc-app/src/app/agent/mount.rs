@@ -85,6 +85,7 @@ pub enum AgentPick {
     /// 「新聊天」：选一个文件夹，和这个 Agent 在里面开始。
     Project(alula_agent::chat::Backend),
     /// 看图时另存这个文件。
+    SaveChatFile(std::path::PathBuf),
     SavePicture(std::path::PathBuf),
 }
 
@@ -100,6 +101,7 @@ impl AgentPick {
     /// 选的是存到哪里：默认的文件名。
     pub(in crate::app) fn save_name(&self) -> Option<String> {
         match self {
+            Self::SaveChatFile(path) => Some(winc_editor::display_name(path).into_owned()),
             Self::SavePicture(path) => Some(super::chat::viewer::save_name(path)),
             _ => None,
         }
@@ -119,6 +121,7 @@ impl AgentPick {
             Self::Transfer(_) => t!("agent-transfer-choose"),
             Self::TransferFolder => t!("agent-transfer-choose-folder"),
             Self::Project(_) => t!("agent-chats-new-folder-title"),
+            Self::SaveChatFile(_) => t!("cmd-save-as"),
             Self::SavePicture(_) => t!("agent-picture-save-as"),
         }
     }
@@ -129,7 +132,10 @@ impl App {
     pub(in crate::app) fn agent_pick_dir(&self, pick: &AgentPick) -> Option<std::path::PathBuf> {
         match pick {
             AgentPick::Attach { .. } => self.editor.root().map(std::path::Path::to_path_buf),
-            AgentPick::Transfer(_) | AgentPick::Project(_) | AgentPick::SavePicture(_) => None,
+            AgentPick::Transfer(_)
+            | AgentPick::Project(_)
+            | AgentPick::SaveChatFile(_)
+            | AgentPick::SavePicture(_) => None,
             AgentPick::TransferFolder => self.transfer_folder_shown(),
         }
     }
@@ -141,7 +147,9 @@ impl App {
             AgentPick::Transfer(device) => self.send_files_to(device, vec![path]),
             AgentPick::TransferFolder => self.set_transfer_folder(path),
             AgentPick::Project(backend) => self.start_chat_in(&path, backend),
-            AgentPick::SavePicture(from) => self.save_picture(from, path),
+            AgentPick::SaveChatFile(from) | AgentPick::SavePicture(from) => {
+                self.save_picture(from, path)
+            }
         }
     }
 }
@@ -174,7 +182,11 @@ impl AgentState {
         match focus {
             // 在 `Overlays` 里，见 [`App::agent_field_mut`]。
             AgentFocus::Pull(_) | AgentFocus::Issue(_) | AgentFocus::Overview => None,
-            AgentFocus::Transfer => self.transfer.as_mut().map(|p| &mut p.input),
+            AgentFocus::Transfer => self
+                .transfer
+                .as_mut()
+                .filter(|p| !p.media)
+                .map(|p| &mut p.input),
             AgentFocus::Input => Some(&mut self.view.input),
             AgentFocus::Find => self.view.find.as_mut().map(|f| &mut f.field),
             AgentFocus::Sessions => Some(&mut self.tasks.search),
@@ -300,7 +312,7 @@ impl App {
         let device = self.agent.transfer.as_ref();
         let texting = self.agent.overview.is_none() && self.agent_panel_shown();
         [
-            device.map(|p| (AgentFocus::Transfer, texting, &p.input)),
+            device.map(|p| (AgentFocus::Transfer, texting && !p.media, &p.input)),
             Some((AgentFocus::Input, chat, &view.input)),
             Some((
                 AgentFocus::Sessions,

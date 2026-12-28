@@ -6,7 +6,7 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Text and files between this device and a computer. Nothing in here reaches an agent.
+// Text and files between this device and a computer.
 
 /// The chat with one computer.
 struct ComputerView: View {
@@ -14,6 +14,8 @@ struct ComputerView: View {
     let paired: PairedComputer
     /// Everything that has arrived is in front of the user.
     let onSeen: () -> Void
+    @State private var quotes: [String] = []
+    @State private var showsMedia = false
     @Environment(\.scenePhase) private var phase
 
     private struct Seen: Equatable {
@@ -27,17 +29,24 @@ struct ComputerView: View {
         let latest = transfers.observed.records.filter(\.isReceived).map(\.item.at).max() ?? 0
         VStack(spacing: 0) {
             TransferNotice(computer: computer, transfers: transfers.observed)
-            RecordList(queue: queue, transfers: transfers)
-            TransferComposer(queue: queue, transfers: transfers)
+            RecordList(queue: queue, transfers: transfers) { quotes.append($0) }
+            TransferComposer(queue: queue, transfers: transfers, quotes: $quotes)
         }
         .background(Color.appBackground)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { Button("chat_media", systemImage: "photo.on.rectangle") { showsMedia = true } }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(verbatim: computerName(paired)).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                     Text(verbatim: describe(computer.status)).font(.caption).foregroundStyle(Color.appMuted).lineLimit(1)
                 }
+            }
+        }
+        .sheet(isPresented: $showsMedia) {
+            DeviceMedia(queue: queue, transfers: transfers) {
+                quotes.append($0)
+                showsMedia = false
             }
         }
         .onChange(of: Seen(latest: latest, isActive: phase == .active), initial: true) { if phase == .active { onSeen() } }
@@ -77,6 +86,7 @@ private struct TransferNotice: View {
 private struct RecordList: View {
     let queue: LogicQueue
     let transfers: Transfers
+    let quote: (String) -> Void
 
     var body: some View {
         let records = transfers.observed.records
@@ -91,7 +101,7 @@ private struct RecordList: View {
                         .font(.footnote)
                         .foregroundStyle(Color.appMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        ForEach(records) { RecordRow(record: $0, now: time.date, queue: queue, transfers: transfers) }
+                        ForEach(records) { RecordRow(record: $0, now: time.date, queue: queue, transfers: transfers, quote: quote) }
                     }
                     .padding(16)
                 }
@@ -105,11 +115,12 @@ private struct RecordList: View {
     }
 }
 
-private struct RecordRow: View {
+struct RecordRow: View {
     let record: TransferRecord
     let now: Date
     let queue: LogicQueue
     let transfers: Transfers
+    let quote: (String) -> Void
     @State private var hasCopied = false
 
     var body: some View {
@@ -128,6 +139,7 @@ private struct RecordRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(isIncoming ? Color.appCard : .appBubble, in: .rect(cornerRadius: 16))
+            .modifier(RecordActions(queue: queue, transfers: transfers, record: record, quote: quote))
             HStack(spacing: 12) {
                 Text(words).foregroundStyle(record.state == .failed || record.state == .expired ? Color.appDanger : .appMuted)
                 if !record.state.isOver && record.state != .unknown {
@@ -175,7 +187,7 @@ private struct FileBubble: View {
             if record.state == .moving && size > 0 {
                 ProgressView(value: min(Double(record.item.have), Double(size)), total: Double(size)).accessibilityLabel(describe(record))
             }
-            if let received {
+            if let received = record.receivedFile {
                 HStack(spacing: 8) {
                     Button("transfer_open") {
                         if FileManager.default.fileExists(atPath: received.path) { shown = received } else { notice = Notice(id: "transfer_file_missing") }
@@ -188,20 +200,18 @@ private struct FileBubble: View {
         .quickLookPreview($shown)
         .notice($notice)
     }
-
-    /// The app's folder has another path after every update, so only the name was kept.
-    private var received: URL? {
-        guard record.state == .done, let place = record.place, !place.isEmpty else { return nil }
-        return .documentsDirectory.appending(path: place)
-    }
 }
 
 private struct TransferComposer: View {
     let queue: LogicQueue
     let transfers: Transfers
+    @Binding var quotes: [String]
     @State private var input = ""
 
     var body: some View {
+        if !quotes.isEmpty {
+            Quotes(quotes: quotes) { quotes.remove(at: $0) }.padding(.horizontal, 12)
+        }
         HStack(alignment: .bottom, spacing: 6) {
             AddFiles(queue: queue, transfers: transfers)
             TextField("transfer_hint", text: $input, axis: .vertical).accessibilityIdentifier("transfer_input").lineLimit(1...6).padding(.vertical, 9)
@@ -216,7 +226,9 @@ private struct TransferComposer: View {
 
     private func send() {
         let name = transferTextName()
-        queue.post { [transfers, input] in transfers.sendText(input, fileName: name) }
+        let message = quotes.isEmpty ? input : composeMessage(quotes, input)
+        queue.post { [transfers] in transfers.sendText(message, fileName: name) }
+        quotes = []
         input = ""
     }
 }

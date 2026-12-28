@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.MediaColumns
@@ -94,12 +95,7 @@ private fun sharedFolder(context: Context) = File(context.cacheDir, "shared")
 /** False when it could not be written, or no app takes it. */
 suspend fun sharePicture(context: Context, id: String, data: ByteArray): Boolean {
     val format = formatOf(data)
-    val file = withContext(Dispatchers.IO) {
-        deleteShared(context)
-        val folder = sharedFolder(context).apply { mkdirs() }
-        runCatching { File(folder, nameOf(id, format)).apply { writeBytes(data) } }.getOrNull()
-    } ?: return false
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
+    val uri = sharedPictureUri(context, id, data) ?: return false
     val send = Intent(Intent.ACTION_SEND).setType(format.type).putExtra(Intent.EXTRA_STREAM, uri)
     send.clipData = ClipData.newRawUri(null, uri)
     val chooser = Intent.createChooser(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null)
@@ -113,7 +109,16 @@ suspend fun sharePicture(context: Context, id: String, data: ByteArray): Boolean
     }
 }
 
-/** The other app has read it long before the next one is shared, or this app starts again. */
+/** Keep separate files until restart so a second share cannot invalidate the first one. */
+suspend fun sharedPictureUri(context: Context, id: String, data: ByteArray): Uri? = withContext(Dispatchers.IO) {
+    runCatching {
+        val folder = File(sharedFolder(context), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+        val file = File(folder, nameOf(id.filter { it.isLetterOrDigit() }, formatOf(data))).apply { writeBytes(data) }
+        FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
+    }.getOrNull()
+}
+
+
 fun deleteShared(context: Context) {
     sharedFolder(context).deleteRecursively()
 }

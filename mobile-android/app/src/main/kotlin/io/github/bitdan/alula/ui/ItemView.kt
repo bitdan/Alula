@@ -81,8 +81,9 @@ class ItemActions(
     val showAll: suspend (Entry) -> Unit,
     val retry: (String) -> Unit,
     val discard: (String) -> Unit,
-    /** Copies all answers of the turn that ends with this one. */
-    val copyAnswer: (Entry) -> Unit,
+    val useFull: (Entry, (Entry) -> Unit) -> Unit,
+    /** Copies or forwards all answers of the turn that ends with this one. */
+    val useAnswer: (Entry, Boolean) -> Unit,
     val fork: (Entry) -> Unit,
     val quote: (String) -> Unit,
     /** Asks before the conversation goes back to before this question. */
@@ -90,6 +91,7 @@ class ItemActions(
 )
 
 /** Whether a conversation can go back to before a question: not at all, not at the moment, or now. */
+val LocalCanQuote = compositionLocalOf { false }
 val LocalRevert = compositionLocalOf { ForkState.Hidden }
 
 /** Whether a session can be forked after an answer: not at all, not at the moment, or now. */
@@ -158,7 +160,8 @@ private fun SummaryView(entry: Entry, actions: ItemActions, fork: ForkState) {
     )
     // The signs line up with the text above, not their larger touch areas.
     Row(Modifier.offset(x = (-14).dp), verticalAlignment = Alignment.CenterVertically) {
-        SymbolButton(R.drawable.ic_copy, stringResource(R.string.copy_answer), isQuiet = true) { actions.copyAnswer(entry) }
+        SymbolButton(R.drawable.ic_copy, stringResource(R.string.copy_answer), isQuiet = true) { actions.useAnswer(entry, false) }
+        SymbolButton(R.drawable.ic_send, stringResource(R.string.forward), isQuiet = true) { actions.useAnswer(entry, true) }
         if (fork != ForkState.Hidden) {
             SymbolButton(R.drawable.ic_fork, stringResource(R.string.fork_here), isQuiet = true, enabled = fork == ForkState.Enabled) { actions.fork(entry) }
         }
@@ -166,27 +169,46 @@ private fun SummaryView(entry: Entry, actions: ItemActions, fork: ForkState) {
     }
 }
 
-/** Pressed for long it opens a menu where the conversation can go back to it, and otherwise selects words like all the rest. */
 @Composable
 private fun QuestionView(entry: Entry, actions: ItemActions) {
     val revert = LocalRevert.current
-    if (!entry.canRevert || revert == ForkState.Hidden) return Bubble(entry.text, entry.images, entry.id)
-    var isOpen by remember { mutableStateOf(false) }
+    val canQuote = LocalCanQuote.current
+    val pictures = LocalPictures.current
+    val forward = LocalForward.current
     val scope = rememberCoroutineScope()
     val copy = rememberCopy()
+    val imageAction = rememberPictureAction()
     val haptics = LocalHapticFeedback.current
-    val open = {
+    var selected by remember { mutableStateOf<Int?>(null) }
+    val open = { index: Int ->
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        isOpen = true
+        selected = index
     }
+    val close = { selected = null }
     DisableSelection {
-        Bubble(entry.text, entry.images, entry.id, Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.question_menu), onLongClick = open, onClick = {}), open) {
-            DropdownMenu(isOpen, { isOpen = false }, containerColor = palette.surface) {
-                val close = { isOpen = false }
-                MenuItem(R.string.copy, onClose = close) { copy(entry.text) }
-                MenuItem(R.string.quote, onClose = close) { actions.quote(entry.text) }
-                MenuItem(R.string.select_text, onClose = close) { scope.launch { actions.showAll(entry) } }
-                MenuItem(R.string.revert_here, isDangerous = true, enabled = revert == ForkState.Enabled, note = R.string.revert_not_now.takeIf { revert != ForkState.Enabled }, onClose = close) { actions.revert(entry) }
+        val modifier = Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.question_menu), onLongClick = { open(-1) }, onClick = {})
+        Bubble(entry.text, entry.images, entry.id, modifier, open) {
+            DropdownMenu(selected != null, close, containerColor = palette.surface) {
+                if (entry.text.isNotBlank()) {
+                    if (canQuote) MenuItem(R.string.quote, onClose = close) { actions.useFull(entry) { actions.quote(it.text) } }
+                    MenuItem(R.string.copy, onClose = close) { actions.useFull(entry) { copy(it.text) } }
+                    MenuItem(R.string.select_text, onClose = close) { scope.launch { actions.showAll(entry) } }
+                }
+                val image = entry.images.getOrNull(selected ?: -1) as? EntryImage.Here
+                if (image != null && pictures != null) {
+                    val picture = ViewedPicture(entry.id, image)
+                    MenuItem(R.string.copy_image, onClose = close) { imageAction(pictures.source, picture, true) }
+                    MenuItem(R.string.picture_save, onClose = close) { imageAction(pictures.source, picture, false) }
+                }
+                if (entry.images.all { it is EntryImage.Here }) MenuItem(R.string.forward, onClose = close) {
+                    actions.useFull(entry) { full ->
+                        val all = entry.images.filterIsInstance<EntryImage.Here>().map { ViewedPicture(entry.id, it) }
+                        forward(Forward(full.text, pictures = all, source = pictures?.source))
+                    }
+                }
+                if (entry.canRevert && revert != ForkState.Hidden) {
+                    MenuItem(R.string.revert_here, isDangerous = true, enabled = revert == ForkState.Enabled, note = R.string.revert_not_now.takeIf { revert != ForkState.Enabled }, onClose = close) { actions.revert(entry) }
+                }
             }
         }
     }
@@ -198,7 +220,7 @@ private fun Bubble(
     images: List<EntryImage>,
     entry: String,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
+    onLongClick: ((Int) -> Unit)? = null,
     previews: List<String> = emptyList(),
     menu: @Composable () -> Unit = {},
 ) {
@@ -353,12 +375,16 @@ private fun WorkingView(since: Long?) {
 @Composable
 fun WholeText(entry: Entry, onClose: () -> Unit) {
     val text = entry.tool?.detail?.ifEmpty { null } ?: entry.text
+    WholeText(text, entry.tool?.title?.ifEmpty { null } ?: stringResource(R.string.show_all), onClose)
+}
+
+@Composable
+fun WholeText(text: String, title: String, onClose: () -> Unit) {
     val chunks = remember(text) { splitIntoChunks(text) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val title = entry.tool?.title?.ifEmpty { null } ?: stringResource(R.string.show_all)
                     Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     PlainButton(stringResource(R.string.close), onClick = onClose)
                 }

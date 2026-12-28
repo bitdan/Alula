@@ -433,15 +433,37 @@ public final class Computer {
         var isKept = true
         for one in prepared {
             if (state.drafts[key]?.images.count ?? 0) >= limit { break }
-            let picture = Picture(id: pictureId(one.data), width: one.width, height: one.height, bytes: Int64(one.data.count))
-            let thumbnail = Data(one.thumbnail).base64EncodedString()
-            let image = LocalImage(id: tools.createId(), size: one.data.count, thumbnail: thumbnail, picture: picture)
-            if images.add(image.id, one.data) { changeDraft(key) { $0.images.append(image) } } else { isKept = false }
+            if let image = storeImage(one) { changeDraft(key) { $0.images.append(image) } } else { isKept = false }
         }
         // Unlike the text, nobody else remembers these.
         saveNow(draftsFile)
         dropUnusedImages()
         return isKept
+    }
+
+    private func storeImage(_ one: PreparedImage) -> LocalImage? {
+        let picture = Picture(id: pictureId(one.data), width: one.width, height: one.height, bytes: Int64(one.data.count))
+        let thumbnail = Data(one.thumbnail).base64EncodedString()
+        let image = LocalImage(id: tools.createId(), size: one.data.count, thumbnail: thumbnail, picture: picture)
+        return images.add(image.id, one.data) ? image : nil
+    }
+
+    /// The target draft belongs to its composer. Forwarding goes straight to the outbox.
+    public func forwardMessage(_ key: String, _ text: String, images prepared: [PreparedImage]) -> Bool {
+        guard !isDestroyed, !isBlank(text), state.access != .read,
+              state.sessions.contains(where: { $0.key == key && !$0.isGone }),
+              prepared.count <= (state.imageLimits?.count ?? 0),
+              prepared.allSatisfy({ $0.data.count <= (state.imageLimits?.bytes ?? 0) }) else { return false }
+        var saved: [LocalImage] = []
+        for one in prepared {
+            guard let image = storeImage(one) else {
+                dropUnusedImages()
+                return false
+            }
+            saved.append(image)
+        }
+        sendMessage(key, text, images: saved)
+        return true
     }
 
     public func removeImage(_ key: String, _ id: String) {

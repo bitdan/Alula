@@ -13,6 +13,7 @@ struct ChatView: View {
     let onNewChat: (NewChatStart) -> Void
     let onDiagnose: () -> Void
     let onAction: (LocalSession, SessionAction) -> Void
+    @State private var showsMedia = false
     @State private var isChoosing = false
     @State private var files: FilesPage?
     @State private var progressPage: ProgressPage?
@@ -41,6 +42,7 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { 
                 ToolbarItem(placement: .principal) { ChatTitle(session: local?.session) }
+                ToolbarItem(placement: .topBarTrailing) { Button("chat_media", systemImage: "photo.on.rectangle") { showsMedia = true } }
                 if canSeeFiles {
                     ToolbarItem(placement: .topBarTrailing) { Button("changes", systemImage: "plus.forwardslash.minus") { files = .list } }
                 }
@@ -48,6 +50,7 @@ struct ChatView: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("session_options", systemImage: "slider.horizontal.3") { isChoosing = true } }
                 }
             }
+            .sheet(isPresented: $showsMedia) { AgentMedia(queue: queue, computer: computer, sessionKey: sessionKey) }
             .sheet(isPresented: $isChoosing) {
                 next?()
                 next = nil

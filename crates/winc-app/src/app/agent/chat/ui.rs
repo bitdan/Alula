@@ -54,6 +54,8 @@ pub(crate) enum ChatHit {
     History,
     /// 打开或关掉对话的搜索条。
     Find,
+    Media,
+    MediaFile(usize),
     /// 搜索条上的上一处、下一处、关闭。
     FindPrevious,
     FindNext,
@@ -390,6 +392,8 @@ impl App {
                 let id = self.agent.chat.get().id;
                 self.ask_rename_task(id);
             }
+            ChatHit::Media => self.toggle_chat_media(),
+            ChatHit::MediaFile(index) => self.open_chat_file(index),
             ChatHit::History => self.find_agent_sessions(),
             ChatHit::Find if self.agent.view.find.is_none() => self.open_agent_find(),
             ChatHit::Find | ChatHit::FindClose => self.close_agent_find(),
@@ -469,6 +473,9 @@ impl App {
             }
             Key::Named(NamedKey::Enter) => {
                 self.send_agent_input(cmd && self.agent.chat.get().busy())
+            }
+            Key::Named(NamedKey::Escape) if self.agent.view.media.is_some() => {
+                self.toggle_chat_media()
             }
             // 回答中、输入框空着时 `Esc` 停止回答（同「Agent：停止回答」）；否则回到编辑区。
             Key::Named(NamedKey::Escape)
@@ -706,6 +713,11 @@ impl App {
         let rows = text.rows.last().map_or(0, |row| row + 1);
         if text.area.contains(x, y) && rows as f32 * text.line_height > text.area.h {
             text.scroll = (text.scroll + dy).max(0.0);
+            self.request_redraw();
+            return true;
+        }
+        if let Some(media) = &mut view.media {
+            media.scroll = (media.scroll + dy).max(0.0);
             self.request_redraw();
             return true;
         }

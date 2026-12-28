@@ -246,3 +246,70 @@ fn tiles_are_filled_and_have_round_corners() {
     let alpha = |x: usize, y: usize| tile.rgba[(y * 30 + x) * 4 + 3];
     assert_eq!((alpha(0, 0), alpha(29, 29), alpha(15, 0)), (0, 0, 255));
 }
+
+#[test]
+fn media_menu_quotes_the_selected_picture_without_losing_the_draft() {
+    use crate::app::agent::chat::Attachment;
+    use crate::app::agent::transfer::messages::ChatTarget;
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+
+    let mut stage = Stage::new(false, 280., &[("看", &[(80, 60), (60, 80)])]);
+    stage.app.agent.view.input.set_text("草稿");
+    stage.app.press_agent_chat(ChatHit::Media);
+    shoot_if_asked(&mut stage.app, "chat-media");
+    let (rect, (entry, index)) = stage.tiles()[1];
+    let app = &mut stage.app;
+    let target = ChatTarget::Picture(entry, index);
+    let menu = app.agent_chat_context_target(rect.x + rect.w / 2., rect.y + rect.h / 2.);
+    assert_eq!(menu, Some(MenuTarget::AgentChat(target.clone())));
+    assert_eq!(app.agent_chat_menu(target.clone()).len(), 4);
+    let path = app.chat_picture_file(entry, index).unwrap();
+    app.run_agent_chat_menu(MenuCommand::QuoteToAgent, target);
+    assert!(app.agent.view.media.is_none());
+    assert_eq!(app.agent.view.attachments, vec![Attachment::Image(path)]);
+    assert_eq!(app.agent.view.input.text(), "草稿");
+}
+
+#[test]
+fn media_only_opens_files_attached_inside_the_chat_folder() {
+    use crate::app::agent::transfer::messages::ChatTarget;
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+    let mut stage = Stage::new(false, 480., &[]);
+    let dir = stage.dir.path().join("project");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("test file.txt"), "text").unwrap();
+    std::fs::write(stage.dir.path().join("outside.txt"), "secret").unwrap();
+    let app = &mut stage.app;
+    let mut chat = app.agent.chat.get_mut();
+    chat.dir = dir;
+    let heading = winc_i18n::t!("agent-chat-mentioned");
+    let text =
+        format!("看\n\n{heading}\n- test file.txt\n- ../outside.txt\n- test file.txt\n- folder/");
+    chat.push(EntryKind::User, &text);
+    chat.push(EntryKind::Agent, &text);
+    drop(chat);
+    app.press_agent_chat(ChatHit::Media);
+    shoot_if_asked(app, "chat-media-before");
+    shoot_if_asked(app, "chat-media-files");
+    assert_eq!(app.agent.view.media.as_ref().unwrap().files.len(), 2);
+    let files: Vec<_> = app
+        .agent
+        .view
+        .hits
+        .iter()
+        .filter_map(|(rect, hit)| match hit {
+            ChatHit::MediaFile(i) => Some((*rect, *i)),
+            _ => None,
+        })
+        .collect();
+    let [(rect, 0)] = files.as_slice() else {
+        panic!("{files:?}")
+    };
+    let target = ChatTarget::File(0);
+    assert_eq!(
+        app.agent_chat_context_target(rect.x + 3., rect.y + 3.),
+        Some(MenuTarget::AgentChat(target.clone()))
+    );
+    app.run_agent_chat_menu(MenuCommand::QuoteToAgent, target);
+    assert_eq!(app.agent.view.attachments.len(), 1);
+}

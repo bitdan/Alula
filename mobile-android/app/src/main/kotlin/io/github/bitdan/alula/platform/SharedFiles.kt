@@ -72,7 +72,7 @@ class SystemFiles(context: Context) : TransferOutside {
 }
 
 /** With a type that does not belong to the ending, the system would add another ending. */
-private fun typeOf(name: String): String =
+internal fun typeOf(name: String): String =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: ANY_TYPE
 
 /** Asks the app that has the file, which may take a while. */

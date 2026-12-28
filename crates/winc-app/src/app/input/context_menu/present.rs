@@ -475,7 +475,7 @@ impl App {
                 menu
             }
             MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
-            MenuTarget::AgentChat(entry) => self.agent_chat_menu(*entry),
+            MenuTarget::AgentChat(entry) => self.agent_chat_menu(entry.clone()),
             MenuTarget::AgentTask(id) => self.agent_task_menu(*id),
             MenuTarget::AgentSession(target) => self.agent_session_context_menu(target),
             MenuTarget::Editor(id) => 'editor: {

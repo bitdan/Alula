@@ -70,7 +70,6 @@ pub(super) fn draw(
     if entry.images.is_empty() {
         return 0.0;
     }
-    let p = std::sync::Arc::clone(&app.palette);
     let (places, (_, tall), radius) = tiles(entry.images.len(), width);
     for (n, (picture, place)) in entry.images.iter().zip(places).enumerate() {
         let (x, y) = (bubble.x + PAD + place.x, bubble.y + PAD + place.y);
@@ -78,33 +77,46 @@ pub(super) fn draw(
         let Some(seen) = visible(tile, clip) else {
             continue;
         };
-        match app.chat_picture(&picture.state) {
-            Seen::Ready(thumb) => {
-                let scale = frame.scale();
-                let edge = |len: f32| ((len * scale).round() as u32).max(1);
-                let size = (edge(tile.w), edge(tile.h));
-                let id = picture.stored().map_or("", |stored| &stored.id);
-                let pictures = &mut app.agent.view.pictures;
-                let pixels = pictures.tile(id, &thumb, size, radius * scale);
-                frame.pixels((x, y), size.0, size.1, &pixels.rgba, clip);
-            }
-            Seen::Loading => frame.rect_clipped(tile, radius, p.hover, clip),
-            Seen::Lost(why) => {
-                frame.rect_clipped(tile, radius, p.hover, clip);
-                let font = Font::ui(app.fonts.ui_small);
-                let mut lines = Vec::new();
-                wrap(frame, font, lost_text(why), tile.w - 16.0, &mut lines);
-                let line = super::SMALL_LINE;
-                let mut top = tile.y + (tile.h - lines.len() as f32 * line) / 2.0;
-                for text in lines {
-                    let left = tile.x + (tile.w - frame.measure(font, &text)) / 2.0;
-                    let at = (left, super::baseline(top, line));
-                    frame.text(font, at, &text, p.text_muted, clip);
-                    top += line;
-                }
-            }
-        }
+        draw_tile(app, frame, &picture.state, tile, radius, clip);
         hits.push((seen, ChatHit::Picture(index, n)));
     }
     tall + 2.0 * PAD
+}
+
+pub(super) fn draw_tile(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    state: &alula_host::chat::PictureState,
+    tile: Rect,
+    radius: f32,
+    clip: Rect,
+) {
+    let p = std::sync::Arc::clone(&app.palette);
+    let (x, y) = (tile.x, tile.y);
+    match app.chat_picture(state) {
+        Seen::Ready(thumb) => {
+            let scale = frame.scale();
+            let edge = |len: f32| ((len * scale).round() as u32).max(1);
+            let size = (edge(tile.w), edge(tile.h));
+            let id = state.stored().map_or("", |stored| &stored.id);
+            let pictures = &mut app.agent.view.pictures;
+            let pixels = pictures.tile(id, &thumb, size, radius * scale);
+            frame.pixels((x, y), size.0, size.1, &pixels.rgba, clip);
+        }
+        Seen::Loading => frame.rect_clipped(tile, radius, p.hover, clip),
+        Seen::Lost(why) => {
+            frame.rect_clipped(tile, radius, p.hover, clip);
+            let font = Font::ui(app.fonts.ui_small);
+            let mut lines = Vec::new();
+            wrap(frame, font, lost_text(why), tile.w - 16.0, &mut lines);
+            let line = super::SMALL_LINE;
+            let mut top = tile.y + (tile.h - lines.len() as f32 * line) / 2.0;
+            for text in lines {
+                let left = tile.x + (tile.w - frame.measure(font, &text)) / 2.0;
+                let at = (left, super::baseline(top, line));
+                frame.text(font, at, &text, p.text_muted, clip);
+                top += line;
+            }
+        }
+    }
 }

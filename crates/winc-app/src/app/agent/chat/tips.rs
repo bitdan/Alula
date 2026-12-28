@@ -19,6 +19,7 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
             | ChatHit::BackToLead
             | ChatHit::Title
             | ChatHit::History
+            | ChatHit::Media
             | ChatHit::Find
             | ChatHit::FindPrevious
             | ChatHit::FindNext
@@ -64,6 +65,7 @@ impl App {
             ChatHit::New => t!("agent-chat-tip-new").to_owned(),
             ChatHit::Title => t!("agent-task-rename-title").to_owned(),
             ChatHit::History => t!("agent-chat-tip-sessions").to_owned(),
+            ChatHit::Media => t!("agent-message-media").to_owned(),
             ChatHit::Find => match winc_keymap::shortcut(winc_keymap::Action::Find) {
                 Some(key) => format!("{} ({key})", t!("agent-chat-find")),
                 None => t!("agent-chat-find").to_owned(),

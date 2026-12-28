@@ -81,7 +81,8 @@ private class LoadedPicture(val bitmap: Bitmap, val data: ByteArray)
 
 /** Pictures of the conversation above everything else, from [start] on. */
 @Composable
-fun PictureViewer(pictures: Pictures, all: List<ViewedPicture>, start: Int, onClose: () -> Unit) {
+fun PictureViewer(pictures: Pictures, all: List<ViewedPicture>, start: Int, locate: (String) -> Unit, onClose: () -> Unit) {
+    val forward = LocalForward.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(start) { all.size }
@@ -121,6 +122,10 @@ fun PictureViewer(pictures: Pictures, all: List<ViewedPicture>, start: Int, onCl
             }
             Row(Modifier.align(Alignment.TopCenter).background(Shade).fillMaxWidth().safeDrawingPadding().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (all.size > 1) stringResource(R.string.picture_place, pager.currentPage + 1, all.size) else "", Modifier.weight(1f), Color.White, fontSize = 15.sp)
+                PlainButton(stringResource(R.string.media_locate), color = Color.White) {
+                    onClose()
+                    locate(all[pager.currentPage].entry)
+                }
                 IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), tint = Color.White) }
             }
             Column(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
@@ -130,6 +135,9 @@ fun PictureViewer(pictures: Pictures, all: List<ViewedPicture>, start: Int, onCl
                 }
                 Row(Modifier.background(Button, RoundedCornerShape(24.dp)).padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp)) {
                     val color = if (file == null || isBusy) Color.Gray else Color.White
+                    PlainButton(stringResource(R.string.forward), enabled = file != null && !isBusy, color = color) {
+                        forward(Forward(pictures = listOf(all[pager.currentPage]), source = pictures.source))
+                    }
                     PlainButton(stringResource(R.string.picture_save), enabled = file != null && !isBusy, color = color) {
                         act(R.string.picture_saved, R.string.picture_not_saved) { savePicture(context, current.id, it) }
                     }

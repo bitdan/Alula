@@ -40,6 +40,7 @@ mod context;
 mod fault;
 mod find;
 mod markdown;
+mod media;
 mod phone_status;
 mod pictures;
 mod quota;
@@ -558,7 +559,11 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let top = find::draw_find(app, frame, (area, top), &mut hits);
     let transcript = Rect::new(area.x, top, area.w, (bottom - top).max(0.0));
     app.agent.view.transcript = transcript;
-    draw_transcript(app, frame, transcript, &mut hits);
+    if app.agent.view.media.is_some() {
+        media::draw(app, frame, transcript, &mut hits);
+    } else {
+        draw_transcript(app, frame, transcript, &mut hits);
+    }
     // `@文件` 补全盖在输入框上方，点击先算它。
     let mut popup = Vec::new();
     draw_mention(app, frame, (col, input.y - 4.0), &mut popup);
@@ -698,13 +703,19 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
     let y = bar.y + (bar.h - BUTTON_H) / 2.0;
     let mut right = bar.right() - PAD + 4.0;
     let more = (!chat.more_actions().is_empty()).then_some(ChatHit::Menu(MenuKind::More));
-    let tools = [ChatHit::New, ChatHit::History, ChatHit::Find];
+    let tools = [
+        ChatHit::New,
+        ChatHit::History,
+        ChatHit::Find,
+        ChatHit::Media,
+    ];
     let pulls = app.chat_pulls();
     for hit in (more.into_iter().chain(tools)).chain(pulls.map(|_| ChatHit::Pulls)) {
         let rect = Rect::new(right - BUTTON_H, y, BUTTON_H, BUTTON_H);
         let open = match hit {
             ChatHit::Menu(kind) => (app.agent.view.menu.as_ref()).is_some_and(|m| m.kind == kind),
             ChatHit::Find => app.agent.view.find.is_some(),
+            ChatHit::Media => app.agent.view.media.is_some(),
             _ => false,
         };
         if open {
@@ -715,6 +726,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         match hit {
             ChatHit::New => crate::icons::plus(frame, center, 12.0, p.text_muted, bar),
+            ChatHit::Media => media::icon(app, frame, center, bar),
             ChatHit::History => crate::icons::history(frame, center, p.text_muted, bar),
             ChatHit::Find => crate::icons::search(frame, center, 1.0, p.text_muted, bar),
             ChatHit::Pulls => super::agent_pulls::bar_icon(app, frame, pulls, center, bar),

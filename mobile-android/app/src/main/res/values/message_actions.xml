@@ -1,0 +1,17 @@
+<resources>
+    <string name="media_title">Pictures and files</string>
+    <string name="media_empty">No pictures or files in this chat</string>
+    <string name="media_earlier">Load earlier messages</string>
+    <string name="forward">Forward</string>
+    <string name="forward_to">Forward to</string>
+    <string name="forward_failed">Could not forward. Check the attachment and destination.</string>
+    <string name="forwarded">Queued for sending</string>
+    <string name="forwarding">Preparing…</string>
+    <string name="forward_agent">Send to an agent</string>
+    <string name="save_as">Save as…</string>
+    <string name="save_failed">Could not save the file</string>
+    <string name="copy_image">Copy image</string>
+    <string name="copy_failed">Could not copy the image</string>
+    <string name="message_menu">Message actions</string>
+    <string name="media_locate">Go to message</string>
+</resources>
