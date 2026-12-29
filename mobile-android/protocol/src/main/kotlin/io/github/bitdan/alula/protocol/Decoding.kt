@@ -11,6 +11,14 @@ private inline fun <reified T> known(value: JsonElement?): T? where T : Enum<T>,
     return enumValues<T>().find { it.wire == name }
 }
 
+public fun decodeMessages(value: JsonElement, allowBatch: Boolean): List<ComputerMessage>? {
+    val envelope = value.fields()
+    if (envelope["t"].textOrNull() != "batch") return listOf(decodeMessage(value))
+    val messages = envelope["messages"].list()
+    if (!allowBatch || messages.size !in 2..32 || messages.any { it.fields()["t"].textOrNull() != "event" }) return null
+    return messages.map(::decodeMessage)
+}
+
 public fun decodeMessage(value: JsonElement): ComputerMessage {
     val message = value.fields()
     return when (message["t"].textOrNull()) {
@@ -65,6 +73,8 @@ public fun decodeHello(data: JsonElement?): Hello {
         canSeeProgress = hello["progress"].flag(),
         canFinish = hello["finish"].flag(),
         transfer = decodeTransferLimits(hello["transfer"]),
+        accepted = hello["accepted"].list().mapNotNull { it.textOrNull() }.toSet(),
+        rejected = hello["rejected"].list().mapNotNull { it.textOrNull() }.toSet(),
     )
 }
 

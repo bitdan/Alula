@@ -102,6 +102,18 @@ pub trait Storage: Send + Sync {
     /// 没存下时返回错误，服务不会启动。
     fn save_key(&self, key: &[u8]) -> io::Result<()>;
 
+    /// 读出消息回执。
+    ///
+    /// # Errors
+    /// 已保存但无法读取时拒绝启动，避免丢掉去重记录。
+    fn load_receipts(&self) -> io::Result<Option<String>>;
+
+    /// 原子替换消息回执。
+    ///
+    /// # Errors
+    /// 未写入时返回错误。
+    fn save_receipts(&self, receipts: &str) -> io::Result<()>;
+
     /// 读出设备列表；从来没存过时返回 `None`。
     ///
     /// # Errors

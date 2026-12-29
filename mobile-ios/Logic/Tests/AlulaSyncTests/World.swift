@@ -246,6 +246,7 @@ final class AppTools: ConnectionTools {
 @LogicActor
 final class MemoryStorage: Storage {
     private let device = randomKeyPair()
+    var diskFull = false
     var stores: [String: [String: [UInt8]]] = [:]
     /// By computer.
     private(set) var fileStores: [String: MemoryFiles] = [:]
@@ -280,7 +281,7 @@ private final class MemoryStore: Store {
     }
 
     func write(_ name: String, _ data: [UInt8]) {
-        storage.stores[computer, default: [:]][name] = data
+        if !storage.diskFull { storage.stores[computer, default: [:]][name] = data }
     }
 
     func remove(_ name: String) {

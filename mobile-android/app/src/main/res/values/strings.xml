@@ -308,6 +308,7 @@
     <string name="sending_images">Sending images, %1$d%%</string>
     <string name="error_image_missing">The images did not arrive completely. Send it again.</string>
     <string name="error_image_refused">The computer did not accept this image.</string>
+    <string name="error_outbox_storage">Could not save the message. Check available storage before retrying.</string>
     <string name="error_image_lost">This device can no longer read the image. Delete the message and choose it again.</string>
     <string name="notifications">Notifications</string>
     <string name="stays_connected">Stay connected in the background</string>

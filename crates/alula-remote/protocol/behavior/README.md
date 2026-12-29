@@ -36,6 +36,7 @@
 | `{"pass": 毫秒}` | 单调时钟和系统时间一起前进 |
 | `{"wall_shift": 毫秒}` | 只调整系统时间（Unix 毫秒），负值表示回拨，不触发定时器 |
 | `{"cut": true}` | 连接断开 |
+| `{"batch": [{"t":"event","event":"…","data":{}}, …]}` | 电脑在同一容器中发出多个事件，按顺序处理 |
 | `{"event": "…", "data": {}}` | 电脑发出事件 |
 | `{"hello": {}}` | 下一个请求必须是 `hello`，成功。写出的字段换掉平时的：`epoch` 是 `one`，权限是 `operate`，电脑叫 `PC`，没有会话 |
 | `{"request": op, "args": {}, "id": "$名字", "data": {}}` | 下一个请求必须是它，`args` 里写出的都要对上。`data` 是成功的答复，`error` 是出错的答复，都没有就不答复 |
@@ -46,6 +47,8 @@
 | `{"expect": {}}` | App 现在应该是什么样，见下 |
 
 `$名字` 第一次出现时记下那个请求的编号，以后表示同一个编号。
+
+步骤 `{"disk_full": true}` 模拟手机存储无法写入，设为 `false` 恢复写入。重试和丢弃可以用 `index` 指定发件箱中从零开始的位置。
 
 **`app` 能做的事**：`pair`（`addresses`）、`cancel_pairing`、`restart`（系统直接结束 App，用户再打开）、`foreground`、
 `background`（`kept`：系统允许留在后台）、`network`（`on`）、`retry`、`open`、`close`、`earlier`（往前翻）、`fetch`

@@ -54,6 +54,7 @@ public final class Channel {
     func receive(_ data: [UInt8]?) {
         if isClosed { return }
         guard let data else { return close() }
+        let allowBatch = !isForFiles && joiner.isEmpty
         let joined: JSONValue?
         do {
             let segment = try transport.receiving.decrypt(data)
@@ -67,7 +68,12 @@ public final class Channel {
             return close()
         }
         events?.active()
-        if let joined { events?.received(decodeMessage(joined)) }
+        guard let joined else { return }
+        guard let messages = decodeMessages(joined, allowBatch: allowBatch) else { return close() }
+        for message in messages {
+            if isClosed { return }
+            events?.received(message)
+        }
     }
 
     public func close() {

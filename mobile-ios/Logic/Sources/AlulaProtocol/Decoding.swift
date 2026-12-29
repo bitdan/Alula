@@ -6,6 +6,15 @@ private func known<T: RawRepresentable>(_ value: JSONValue?) -> T? where T.RawVa
     value.textOrNil.flatMap(T.init(rawValue:))
 }
 
+public func decodeMessages(_ value: JSONValue, allowBatch: Bool) -> [ComputerMessage]? {
+    let envelope = Optional(value).fields
+    guard envelope["t"].text == "batch" else { return [decodeMessage(value)] }
+    let messages = envelope["messages"].list
+    guard allowBatch, (2...32).contains(messages.count),
+          messages.allSatisfy({ Optional($0).fields["t"].text == "event" }) else { return nil }
+    return messages.map { decodeMessage($0) }
+}
+
 public func decodeMessage(_ value: JSONValue?) -> ComputerMessage {
     let message = value.fields
     switch message["t"].text {
@@ -71,7 +80,9 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         canSeeFiles: hello["files"].flag,
         canSeeProgress: hello["progress"].flag,
         canFinish: hello["finish"].flag,
-        transfer: decodeTransferLimits(hello["transfer"])
+        transfer: decodeTransferLimits(hello["transfer"]),
+        accepted: Set(hello["accepted"].list.compactMap { JSONValue?($0).textOrNil }),
+        rejected: Set(hello["rejected"].list.compactMap { JSONValue?($0).textOrNil })
     )
 }
 

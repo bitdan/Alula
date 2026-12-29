@@ -1,4 +1,13 @@
 [
+  {"name": "容器内按顺序处理流式增量，忽略未知事件", "after": "open", "steps": [
+    {"batch": [
+      {"t":"event","event":"entries","data":{"session":"s1","gen":"g1","rev":2,"reset":false,"entries":[{"id":"e1","at":1,"rev":2,"kind":"agent","text":"新"}]}},
+      {"t":"event","event":"future","data":{}},
+      {"t":"event","event":"entries","data":{"session":"s1","gen":"g1","rev":3,"reset":false,"entries":[],"append":[{"id":"e1","base":2,"rev":3,"text":"回答"}]}}
+    ]},
+    {"expect": {"entries": {"claude:1": ["问题", "新回答"]}, "views": {"claude:1": "current"}}},
+    {"no_requests": true}
+  ]},
   {"name": "关闭后重开，第一次打开的迟到答复不能替换新副本", "after": "online", "steps": [
     {"app": "open", "session": "claude:1"},
     {"request": "session.open", "id": "$old"},

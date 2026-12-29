@@ -2245,6 +2245,23 @@
         }
       }
     },
+    "error_outbox_storage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save the message. Check available storage before retrying."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息未能保存，请检查手机存储空间后重试。"
+          }
+        }
+      }
+    },
     "error_image_lost" : {
       "extractionState" : "manual",
       "localizations" : {

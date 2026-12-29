@@ -133,10 +133,14 @@ final class Script {
             world.connections.forEach { $0.cut() }
         } else if step["ignore_pings"] != nil {
             ignoresPings = step["ignore_pings"].flag
+        } else if let messages = step["batch"] {
+            try newest().send(named(.object(["t": .string("batch"), "messages": messages])))
         } else if step["event"] != nil {
             try newest().send(named(.object(step.merging(["t": .string("event")]) { old, _ in old })))
         } else if step["hello"] != nil {
-            try greet(step["hello"].fields)
+            try greet(step["hello"].fields.mapValues(named))
+        } else if step["disk_full"] != nil {
+            storage.diskFull = step["disk_full"].flag
         } else if step["request"] != nil {
             try takeRequest(step)
         } else if let known = step["answer"].textOrNil {
@@ -208,11 +212,11 @@ final class Script {
         case "send":
             let text = String(repeating: step["text"].text, count: max(1, Int(step["times"].count)))
             try computer().sendMessage(session, text, step["when"].text == "now" ? .now : .queue)
-        case "retry_message": try computer().retryMessage(names[step["message"].text] ?? "")
-        case "discard_message":
+        case "retry_message", "discard_message":
             let index = step["index"].numberOrNil.map(Int.init)
             let computer = try computer()
-            computer.discardMessage(index.map { computer.state.outbox[$0].id } ?? names[step["message"].text] ?? "")
+            let id = index.map { computer.state.outbox[$0].id } ?? names[step["message"].text] ?? ""
+            if action == "retry_message" { computer.retryMessage(id) } else { computer.discardMessage(id) }
         case "stop_turn": try computer().stopTurn(session, onResult: report)
         case "next_queued": try computer().sendNextQueued(session, onResult: report)
         case "seen": try computer().markSeen(session)

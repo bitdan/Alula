@@ -44,7 +44,7 @@ public enum CardAnswer: Equatable, Sendable {
 public enum RemoteOperation: Equatable, Sendable {
     case pair(secret: String, name: String, platform: Platform)
     /// `address` is the one that led to the computer, which cannot always tell. `transfer`: this app can send and take files.
-    case hello(protocol: Int, app: String, address: String, transfer: Bool = false)
+    case hello(protocol: Int, app: String, address: String, transfer: Bool = false, batch: Bool = false)
     case ping(background: Bool = false)
     /// `progress`: also how far it is, until it is closed.
     case sessionOpen(session: String, known: KnownEntries? = nil, progress: Bool = false)
@@ -153,8 +153,8 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
     switch operation {
     case .pair(let secret, let name, let platform):
         ("pair", ["secret": text(secret), "name": text(name), "platform": text(platform.rawValue)])
-    case .hello(let version, let app, let address, let transfer):
-        ("hello", ["protocol": number(version), "app": text(app), "address": text(address), "transfer": trueOrLeftOut(transfer)])
+    case .hello(let version, let app, let address, let transfer, let batch):
+        ("hello", ["protocol": number(version), "app": text(app), "address": text(address), "transfer": trueOrLeftOut(transfer), "batch": trueOrLeftOut(batch)])
     case .ping(let background):
         ("ping", ["background": trueOrLeftOut(background)])
     case .sessionOpen(let session, let known, let progress):

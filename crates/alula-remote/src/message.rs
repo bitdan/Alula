@@ -204,6 +204,7 @@ pub(crate) enum Op {
         address: Option<String>,
         /// App 会互传。
         transfer: bool,
+        batch: bool,
     },
     Ping {
         /// App 在后台。
@@ -453,6 +454,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             protocol: whole(args.get("protocol")).ok_or_else(|| bad("missing protocol"))?,
             address: text("address").ok(),
             transfer: matches!(args.get("transfer"), Some(Json::Bool(true))),
+            batch: matches!(args.get("batch"), Some(Json::Bool(true))),
         },
         "media.get" => Op::Media(crate::media::parse(args)?),
         "ping" => Op::Ping {

@@ -21,6 +21,7 @@ use crate::*;
 #[derive(Default)]
 pub(super) struct Memory {
     pub(super) key: Mutex<Option<Vec<u8>>>,
+    pub(super) receipts: Mutex<Option<String>>,
     pub(super) devices: Mutex<Option<String>>,
     /// 为真时存设备列表会失败。
     pub(super) broken: Mutex<bool>,
@@ -35,6 +36,18 @@ impl Storage for Memory {
 
     fn save_key(&self, key: &[u8]) -> io::Result<()> {
         *lock(&self.key) = Some(key.to_vec());
+        Ok(())
+    }
+
+    fn load_receipts(&self) -> io::Result<Option<String>> {
+        Ok(lock(&self.receipts).clone())
+    }
+
+    fn save_receipts(&self, receipts: &str) -> io::Result<()> {
+        if *lock(&self.broken) {
+            return Err(io::Error::other("disk full"));
+        }
+        *lock(&self.receipts) = Some(receipts.to_owned());
         Ok(())
     }
 

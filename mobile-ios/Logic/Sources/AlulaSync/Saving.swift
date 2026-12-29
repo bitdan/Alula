@@ -90,6 +90,7 @@ func name(of failure: SendFailure) -> String {
     switch failure {
     case .refused(let code): code.rawValue
     case .sessionGone: "session_gone"
+    case .storage: "storage"
     case .tooLong: "too_long"
     case .imageRefused: "image_refused"
     case .imageLost: "image_lost"
@@ -99,6 +100,7 @@ func name(of failure: SendFailure) -> String {
 private func failure(named name: String) -> SendFailure {
     switch name {
     case "session_gone": .sessionGone
+    case "storage": .storage
     case "too_long": .tooLong
     case "image_refused": .imageRefused
     case "image_lost": .imageLost

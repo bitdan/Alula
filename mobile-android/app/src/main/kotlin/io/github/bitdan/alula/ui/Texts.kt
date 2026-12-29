@@ -155,6 +155,7 @@ private fun describe(failure: SendFailure): Int = when (failure) {
     SendFailure.SessionGone -> R.string.missing
     SendFailure.TooLong -> R.string.error_too_long
     SendFailure.ImageRefused -> R.string.error_image_refused
+    SendFailure.Storage -> R.string.error_outbox_storage
     SendFailure.ImageLost -> R.string.error_image_lost
 }
 

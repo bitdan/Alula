@@ -39,6 +39,7 @@ mod imp;
 const KEY: &str = "phone-key";
 /// 设备列表的名字。
 const DEVICES: &str = "phone-devices";
+const RECEIPTS: &str = "phone-receipts";
 
 /// 存在目录 `dir` 里；macOS 上存在钥匙串里，用不到它。
 #[derive(Debug, Clone)]
@@ -83,6 +84,7 @@ impl Store {
     pub fn reset(&self) -> io::Result<()> {
         // 先删设备列表：中途失败时不会留下「有设备、没有私钥」。
         imp::remove(&self.dir, DEVICES)?;
+        imp::remove(&self.dir, RECEIPTS)?;
         imp::remove(&self.dir, KEY)
     }
 }
@@ -98,6 +100,16 @@ impl Storage for Store {
 
     fn save_key(&self, key: &[u8]) -> io::Result<()> {
         imp::save(&self.dir, KEY, key)
+    }
+
+    fn load_receipts(&self) -> io::Result<Option<String>> {
+        imp::load(&self.dir, RECEIPTS)?
+            .map(|bytes| String::from_utf8(bytes.to_vec()).map_err(|_| damaged("invalid receipts")))
+            .transpose()
+    }
+
+    fn save_receipts(&self, receipts: &str) -> io::Result<()> {
+        imp::save(&self.dir, RECEIPTS, receipts.as_bytes())
     }
 
     fn load_devices(&self) -> io::Result<Option<String>> {
@@ -151,6 +163,10 @@ mod tests {
         assert_eq!(&key[..], b"secret key");
         // 没有留下临时文件。
         assert_eq!(files(&store.dir).len(), 2);
+        assert_eq!(store.load_receipts().unwrap(), None);
+        store.save_receipts("first").unwrap();
+        store.save_receipts("second").unwrap();
+        assert_eq!(store.load_receipts().unwrap().as_deref(), Some("second"));
 
         store.reset().unwrap();
         assert!(files(&store.dir).is_empty());

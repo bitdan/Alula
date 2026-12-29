@@ -308,6 +308,7 @@
     <string name="sending_images">正在传图片 %1$d%%</string>
     <string name="error_image_missing">图片没有传完整，请重发。</string>
     <string name="error_image_refused">电脑不接受这张图片。</string>
+    <string name="error_outbox_storage">消息未能保存，请检查手机存储空间后重试。</string>
     <string name="error_image_lost">手机上读不出这张图片了，请删掉后重新选。</string>
     <string name="notifications">通知</string>
     <string name="stays_connected">在后台保持连接</string>
