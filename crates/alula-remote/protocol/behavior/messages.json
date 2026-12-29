@@ -1,4 +1,37 @@
 [
+  {"name": "答复丢失，同一次运行重连先核对回执，已接收的不再发", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "确认一次"},
+    {"request": "message.send", "id": "$sent"},
+    {"cut": true},
+    {"hello": {"accepted": ["$sent"], "sessions": [{"id": "s1", "record": "claude:1", "agent": "claude"}]}},
+    {"request": "session.open"},
+    {"expect": {"outbox": []}},
+    {"no_requests": true}
+  ]},
+  {"name": "手机和电脑都重启，回执补齐，失败保留，未知不重发", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "收到"},
+    {"request": "message.send", "id": "$yes"},
+    {"app": "send", "session": "claude:1", "text": "拒绝"},
+    {"request": "message.send", "id": "$no"},
+    {"app": "send", "session": "claude:1", "text": "未知"},
+    {"request": "message.send", "id": "$unknown"},
+    {"app": "restart"},
+    {"hello": {"epoch": "two", "accepted": ["$yes"], "rejected": ["$no"], "sessions": [{"id": "s2", "record": "claude:1", "agent": "claude"}]}},
+    {"expect": {"outbox": [{"id": "$no", "state": "failed"}, {"id": "$unknown", "state": "unsure"}]}},
+    {"no_requests": true},
+    {"app": "restart"},
+    {"expect": {"outbox": [{"id": "$no", "state": "failed"}, {"id": "$unknown", "state": "unsure"}]}}
+  ]},
+  {"name": "手机无法写入发件箱时不发送，恢复后手动重试", "after": "open", "steps": [
+    {"disk_full": true},
+    {"app": "send", "session": "claude:1", "text": "保留"},
+    {"expect": {"outbox": [{"state": "failed", "failure": "storage", "text": "保留"}]}},
+    {"no_requests": true},
+    {"disk_full": false},
+    {"app": "retry_message", "index": 0},
+    {"request": "message.send", "args": {"text": "保留"}, "data": {"as": "sent"}},
+    {"no_requests": true}
+  ]},
   {"name": "系统时间回拨到创建之前，无法确认去重期限，不自动重发", "after": "open", "steps": [
     {"app": "send", "session": "claude:1", "text": "到了吗"},
     {"request": "message.send", "id": "$m"},

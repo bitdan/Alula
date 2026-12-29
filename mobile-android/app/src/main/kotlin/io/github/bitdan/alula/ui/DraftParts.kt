@@ -128,6 +128,9 @@ fun decodePreview(base64: String): ImageBitmap? {
 /** With [onRemove], each can be taken out again. */
 @Composable
 fun ImageStrip(images: List<LocalImage>, modifier: Modifier = Modifier, onRemove: ((LocalImage) -> Unit)? = null) {
+    if (images.size > 1 && onRemove != null) {
+        Text(stringResource(R.string.album_draft, images.size), Modifier.padding(horizontal = 8.dp), color = palette.muted, fontSize = 13.sp)
+    }
     Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         images.forEachIndexed { index, image ->
             val picture = remember(image.id) { decodePreview(image.thumbnail) }

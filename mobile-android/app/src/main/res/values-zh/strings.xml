@@ -308,6 +308,7 @@
     <string name="sending_images">正在传图片 %1$d%%</string>
     <string name="error_image_missing">图片没有传完整，请重发。</string>
     <string name="error_image_refused">电脑不接受这张图片。</string>
+    <string name="error_outbox_storage">消息未能保存，请检查手机存储空间后重试。</string>
     <string name="error_image_lost">手机上读不出这张图片了，请删掉后重新选。</string>
     <string name="notifications">通知</string>
     <string name="stays_connected">在后台保持连接</string>
@@ -575,6 +576,15 @@
     <string name="picture_failed">没有加载出来，点一下重试</string>
     <string name="picture_only_small">手机上只有缩略图</string>
     <string name="picture_retry">重试</string>
+    <string name="album_upload">正在发送第 %1$d/%2$d 张 · %3$d%%</string>
+    <string name="album_save">保存本组原图（%1$d 张）</string>
+    <string name="album_retry">重试未保存的 %1$d 张</string>
+    <string name="album_saving">正在保存第 %1$d/%2$d 张</string>
+    <string name="album_done">已保存 %1$d/%2$d 张</string>
+    <string name="album_draft">将合并发送 %1$d 张图片</string>
+    <string name="picture_previous">上一张</string>
+    <string name="picture_next">下一张</string>
+    <string name="picture_details">%1$d × %2$d 像素 · %3$s</string>
     <string name="picture_place">第 %1$d 张，共 %2$d 张</string>
     <string name="picture_save">保存到相册</string>
     <string name="picture_saved">已保存到相册</string>

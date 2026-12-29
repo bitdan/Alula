@@ -101,6 +101,7 @@ internal fun decodeOutbox(value: JsonElement): List<OutgoingMessage> = value.lis
 internal fun nameOf(failure: SendFailure): String = when (failure) {
     is SendFailure.Refused -> failure.code.wire
     SendFailure.SessionGone -> "session_gone"
+    SendFailure.Storage -> "storage"
     SendFailure.TooLong -> "too_long"
     SendFailure.ImageRefused -> "image_refused"
     SendFailure.ImageLost -> "image_lost"
@@ -108,6 +109,7 @@ internal fun nameOf(failure: SendFailure): String = when (failure) {
 
 private fun failureNamed(name: String): SendFailure = when (name) {
     "session_gone" -> SendFailure.SessionGone
+    "storage" -> SendFailure.Storage
     "too_long" -> SendFailure.TooLong
     "image_refused" -> SendFailure.ImageRefused
     "image_lost" -> SendFailure.ImageLost

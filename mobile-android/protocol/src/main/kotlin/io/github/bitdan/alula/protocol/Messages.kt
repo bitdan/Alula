@@ -408,6 +408,8 @@ public data class Hello(
     val canFinish: Boolean = false,
     /** Null from a computer too old to send and take files. */
     val transfer: TransferLimits? = null,
+    val accepted: Set<String> = emptySet(),
+    val rejected: Set<String> = emptySet(),
 )
 
 public enum class ErrorCode(override val wire: String) : Wire {

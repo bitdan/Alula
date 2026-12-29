@@ -21,8 +21,8 @@ final class ChatTests: XCTestCase {
         keepPicture("1-confirm")
         app.buttons["连接"].tap()
 
-        let session = app.staticTexts["重构同步层，消息不丢不重"]
-        let project = app.staticTexts["Winc"].firstMatch
+        let session = row("重构同步层，消息不丢不重")
+        let project = row("Winc")
         XCTAssert(project.waitForExistence(timeout: 20))
         keepPicture("2-chats")
         checkAddresses()
@@ -30,16 +30,20 @@ final class ChatTests: XCTestCase {
         checkOverview()
         checkNewChat()
         project.tap()
-        XCTAssert(app.navigationBars["Winc"].waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["返回"].waitForExistence(timeout: 5))
         // Newer demo sessions can put the long conversation below the visible list.
         for _ in 0..<8 where !session.exists { app.swipeUp() }
         XCTAssert(session.waitForExistence(timeout: 5))
         keepPicture("2-sessions")
         checkManaging(session)
-        checkFiles(session)
-        checkPictures(session)
-        checkProgress(session)
-        checkFinishing(session)
+        checkFiles()
+        checkPictures()
+        checkProgress()
+        checkFinishing()
+        // Make sure we are back on the project list before scrolling to the long session.
+        for _ in 0..<3 where !session.isHittable { backFromDetail() }
+        for _ in 0..<8 where !session.isHittable { app.swipeUp() }
+        XCTAssert(session.isHittable)
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
@@ -81,7 +85,7 @@ final class ChatTests: XCTestCase {
 
     /// The fake computer answers a text with another one.
     private func checkTransfer() {
-        app.staticTexts["FAKE-PC"].firstMatch.tap()
+        row("FAKE-PC").tap()
         let field = app.descendants(matching: .any)["transfer_input"].firstMatch
         XCTAssert(field.waitForExistence(timeout: 5))
         keepPicture("2-transfer-empty")
@@ -90,8 +94,8 @@ final class ChatTests: XCTestCase {
         app.buttons["发送"].tap()
         XCTAssert(app.staticTexts["收到：hello"].waitForExistence(timeout: 10) || app.buttons["收到：hello"].waitForExistence(timeout: 5))
         keepPicture("2-transfer")
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssert(app.navigationBars["聊天"].waitForExistence(timeout: 5))
+        backFromDetail()
+        XCTAssert(app.buttons["新聊天"].waitForExistence(timeout: 5))
     }
 
     /// Something is decided on without opening its session.
@@ -129,20 +133,21 @@ final class ChatTests: XCTestCase {
         let archived = app.buttons["已归档"]
         for _ in 0..<4 where !archived.isHittable { app.swipeUp() }
         archived.tap()
-        XCTAssert(app.navigationBars["已归档"].waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["关闭"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["去年的第 1 件事"].waitForExistence(timeout: 10) || app.buttons["去年的第 1 件事"].exists)
         keepPicture("2-archive")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
-        for _ in 0..<4 where !session.isHittable { app.swipeDown() }
+        for _ in 0..<6 where !session.isHittable { app.swipeDown() }
     }
 
-    private func checkFiles(_ session: XCUIElement) {
-        app.staticTexts["登录失败时重试：看改动和文件"].tap()
+    private func checkFiles() {
+        row("登录失败时重试：看改动和文件").tap()
         let changes = app.buttons["改动"]
         XCTAssert(changes.waitForExistence(timeout: 10))
         keepPicture("2-file-links")
         changes.tap()
-        let changed = app.staticTexts["login.rs"]
+        let changed = labeled("login.rs")
         XCTAssert(changed.waitForExistence(timeout: 5))
         keepPicture("2-changes")
         changed.tap()
@@ -152,17 +157,16 @@ final class ChatTests: XCTestCase {
         XCTAssert(app.staticTexts["+use crate::retry::retry;"].waitForExistence(timeout: 5))
         keepPicture("2-diff")
         openFile.tap()
-        XCTAssert(app.staticTexts["use crate::retry::retry;"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["use crate::retry::retry;"].firstMatch.waitForExistence(timeout: 5))
         keepPicture("2-file")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
-        // On a phone the list is one step back.
-        if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
-        XCTAssert(session.waitForExistence(timeout: 5))
+        backFromDetail()
+        XCTAssert(row("登录失败时重试：看改动和文件").waitForExistence(timeout: 5))
     }
 
-    private func checkPictures(_ session: XCUIElement) {
-        app.staticTexts["对话里的图片：一张、几张、很长的和取不到的"].tap()
+    private func checkPictures() {
+        row("对话里的图片：一张、几张、很长的和取不到的").tap()
         let picture = app.buttons["第 1 张图片"].firstMatch
         XCTAssert(picture.waitForExistence(timeout: 10))
         sleep(1)
@@ -176,13 +180,12 @@ final class ChatTests: XCTestCase {
         keepPicture("2-picture")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["保存到相册"].waitForNonExistence(timeout: 5))
-        // On a phone the list is one step back.
-        if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
-        XCTAssert(session.waitForExistence(timeout: 5))
+        backFromDetail()
+        XCTAssert(row("对话里的图片：一张、几张、很长的和取不到的").waitForExistence(timeout: 5))
     }
 
-    private func checkProgress(_ session: XCUIElement) {
-        app.staticTexts["每种状态各一个：计划、子代理、后台任务和 PR"].tap()
+    private func checkProgress() {
+        row("每种状态各一个：计划、子代理、后台任务和 PR").tap()
         let plan = app.buttons["计划 2/5"]
         XCTAssert(plan.waitForExistence(timeout: 10))
         keepPicture("2-progress")
@@ -192,37 +195,25 @@ final class ChatTests: XCTestCase {
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
         app.buttons["后台任务 2 个运行中"].tap()
-        let server = app.staticTexts["npm run dev"]
+        let server = labeled("npm run dev")
         XCTAssert(server.waitForExistence(timeout: 5))
         keepPicture("2-tasks")
         server.tap()
         XCTAssert(app.buttons["停止"].waitForExistence(timeout: 5))
-        XCTAssert(app.staticTexts["  ready in 420 ms"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'ready in 420 ms'")).firstMatch.waitForExistence(timeout: 5))
         keepPicture("2-task")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
-        // On a phone the list is one step back.
-        if !session.isHittable { app.navigationBars.buttons.firstMatch.tap() }
-        XCTAssert(session.waitForExistence(timeout: 5))
+        backFromDetail()
+        XCTAssert(row("每种状态各一个：计划、子代理、后台任务和 PR").waitForExistence(timeout: 5))
     }
 
     /// Everything short of a decision: nothing is opened, taken back or removed.
-    private func checkFinishing(_ session: XCUIElement) {
-        let opening = app.cells.containing(.staticText, identifier: "收尾：开 PR，移除工作树").firstMatch
-        let frame = app.frame
-        let visibleRows = (frame.minY + frame.height * 0.28)...(frame.minY + frame.height * 0.75)
-        let higher = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
-        for _ in 0..<6 {
-            let center = opening.frame.midY
-            if opening.isHittable && visibleRows.contains(center) { break }
-            if opening.exists && center < visibleRows.lowerBound {
-                higher.press(forDuration: 0.05, thenDragTo: lower, withVelocity: .slow, thenHoldForDuration: 0.2)
-            } else {
-                lower.press(forDuration: 0.05, thenDragTo: higher, withVelocity: .slow, thenHoldForDuration: 0.2)
-            }
-        }
-        XCTAssertTrue(opening.isHittable && visibleRows.contains(opening.frame.midY))
+    private func checkFinishing() {
+        let opening = row("收尾：开 PR，移除工作树")
+        for _ in 0..<8 where !opening.isHittable { app.swipeUp() }
+        XCTAssertTrue(opening.waitForExistence(timeout: 5))
+        XCTAssertTrue(opening.isHittable)
         opening.press(forDuration: 1)
         let open = app.buttons["开 PR"]
         XCTAssert(open.waitForExistence(timeout: 5))
@@ -245,14 +236,14 @@ final class ChatTests: XCTestCase {
         app.alerts.buttons["取消"].tap()
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
-        for _ in 0..<4 where !session.isHittable { app.swipeDown() }
     }
 
     private func checkAddresses() {
         app.buttons["设置"].tap()
-        XCTAssert(app.staticTexts["数据与存储"].waitForExistence(timeout: 5))
+        let data = app.staticTexts["数据与存储"]
+        XCTAssert(data.waitForExistence(timeout: 5))
         keepPicture("2-settings")
-        app.staticTexts["电脑"].tap()
+        app.buttons["电脑"].firstMatch.tap()
         let diagnosis = app.buttons["连接诊断"]
         XCTAssert(diagnosis.waitForExistence(timeout: 5))
         diagnosis.tap()
@@ -270,6 +261,30 @@ final class ChatTests: XCTestCase {
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
         app.buttons["聊天"].tap()
+        XCTAssert(app.buttons["新聊天"].waitForExistence(timeout: 5))
+    }
+
+    /// A row in the chat or project list: rows carry `.isButton` and expose their texts as buttons.
+    private func row(_ label: String) -> XCUIElement {
+        app.buttons[label].firstMatch
+    }
+
+    /// An element with this exact label, whether exposed as static text or button inside a row.
+    private func labeled(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    /// Returns from a session or device chat (detail column) back to the sidebar list on compact width.
+    private func backFromDetail() {
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        if back.waitForExistence(timeout: 3), back.isHittable {
+            back.tap()
+            return
+        }
+        // Edge swipe from the leading side as iOS pop gesture.
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: to)
     }
 
     /// The list goes on behind the keyboard, where a swipe across its middle would end up.

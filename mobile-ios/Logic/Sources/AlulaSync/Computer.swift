@@ -83,6 +83,8 @@ public struct Draft: Equatable, Sendable {
 public struct Upload: Equatable, Sendable {
     public var message: String
     public var progress: Double
+    public var image: Int = 1
+    public var fraction: Double = 0
 }
 
 public enum ActionResult: Equatable, Sendable {
@@ -466,8 +468,7 @@ public final class Computer {
             }
             saved.append(image)
         }
-        sendMessage(key, text, images: saved)
-        return true
+        return sendMessage(key, text, images: saved)
     }
 
     public func removeImage(_ key: String, _ id: String) {
@@ -489,7 +490,7 @@ public final class Computer {
         let whole = composeMessage(draft.quotes, text)
         if whole.isEmpty && draft.images.isEmpty { return }
         // The message is saved before the draft is gone.
-        sendMessage(key, whole.isEmpty ? forImages : whole, delivery, images: draft.images)
+        guard sendMessage(key, whole.isEmpty ? forImages : whole, delivery, images: draft.images) else { return }
         changeDraft(key) { $0 = Draft() }
         saveNow(draftsFile)
     }
@@ -503,20 +504,40 @@ public final class Computer {
         if draft.isEmpty { dropEmptyGone() }
     }
 
-    public func sendMessage(_ key: String, _ text: String, _ delivery: Delivery = .queue, images: [LocalImage] = []) {
-        if isDestroyed { return }
+    @discardableResult
+    public func sendMessage(_ key: String, _ text: String, _ delivery: Delivery = .queue, images: [LocalImage] = []) -> Bool {
+        if isDestroyed { return false }
+        let id = tools.createId()
         state.outbox.append(
-            OutgoingMessage(id: tools.createId(), sessionKey: key, text: text, delivery: delivery, createdAt: tools.now(), images: images)
+            OutgoingMessage(id: id, sessionKey: key, text: text, delivery: delivery, createdAt: tools.now(), images: images)
         )
-        saveNow(outboxFile)
+        guard persistOutbox() else {
+            fail(id, .storage)
+            return false
+        }
         flushOutbox()
+        return true
+    }
+
+    // Cache writes are best effort. A message may only leave after the exact snapshot is durable.
+    private func persistOutbox() -> Bool {
+        let bytes = AlulaProtocol.writeJson(encodeOutbox(state.outbox))
+        store.write(outboxFile, bytes)
+        return store.read(outboxFile) == bytes
     }
 
     /// Trying again is a new message with a new id: the old one was answered, or may have arrived.
     public func retryMessage(_ id: String) {
         guard let message = state.outbox.first(where: { $0.id == id }), message.state == .failed || message.state == .unsure else { return }
+        let previous = state.outbox
         state.outbox.removeAll { $0.id == id }
-        sendMessage(message.sessionKey, message.text, message.delivery, images: message.images)
+        state.outbox.append(OutgoingMessage(id: tools.createId(), sessionKey: message.sessionKey, text: message.text,
+                                            delivery: message.delivery, createdAt: tools.now(), images: message.images))
+        guard persistOutbox() else {
+            state.outbox = previous
+            return
+        }
+        flushOutbox()
     }
 
     public func discardMessage(_ id: String) {
@@ -931,6 +952,7 @@ public final class Computer {
     }
 
     private func greeted(_ hello: Hello, at address: String) {
+        confirm(Set(state.outbox.filter { $0.epoch != nil && hello.accepted.contains($0.id) }.map(\.id)))
         let isSameRun = hello.epoch == epoch
         let previous = state.sessions
         let sessions = hello.sessions.map { session in
@@ -966,7 +988,7 @@ public final class Computer {
             next.conversations[key]?.isLoadingEarlier = false
             if !sameProgress.contains(key) { next.conversations[key]?.progress = nil }
         }
-        next.outbox = afterReconnect(state.outbox, epoch: hello.epoch, now: tools.now())
+        next.outbox = afterReconnect(state.outbox, epoch: hello.epoch, now: tools.now(), rejected: hello.rejected)
         state = next
         forget(left)
         confirmQueued(sessions)
@@ -1146,9 +1168,13 @@ public final class Computer {
                 continue
             }
             // Saved as sent before it is sent: if the app dies in between, it must not go out twice.
-            changeMessage(message.id) {
-                $0.state = .sent
-                $0.epoch = epoch
+            guard let index = state.outbox.firstIndex(where: { $0.id == message.id }) else { return }
+            state.outbox[index].state = .sent
+            state.outbox[index].epoch = epoch
+            guard persistOutbox() else {
+                if message.epoch == nil { fail(message.id, .storage) }
+                else { changeMessage(message.id) { $0.state = .unsure } }
+                continue
             }
             deliver(message, session.id)
         }
@@ -1168,12 +1194,13 @@ public final class Computer {
         }
         let before = message.images[..<index].reduce(0) { $0 + $1.size }
         let total = Double(message.images.reduce(0) { $0 + $1.size })
+        if index > 0 { state.upload = Upload(message: message.id, progress: Double(before) / total, image: index + 1) }
         ImageUpload(
             id: image.id,
             data: data,
             request: { [link] in link.request($0, onReply: $1) },
             isCancelled: { [weak self] in self?.state.outbox.contains { $0.id == message.id } != true },
-            onProgress: { [weak self] in self?.state.upload = Upload(message: message.id, progress: Double(before + $0) / total) },
+            onProgress: { [weak self] in self?.state.upload = Upload(message: message.id, progress: Double(before + $0) / total, image: index + 1, fraction: Double($0) / Double(image.size)) },
             onEnd: { [weak self] end in
                 guard let self else { return }
                 switch end {

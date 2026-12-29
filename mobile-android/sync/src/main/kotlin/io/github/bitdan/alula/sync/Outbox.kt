@@ -24,6 +24,7 @@ public sealed interface SendFailure {
 
     public data object SessionGone : SendFailure
 
+    public data object Storage : SendFailure
     public data object TooLong : SendFailure
 
     /** The computer does not take one of the pictures. */
@@ -54,7 +55,10 @@ public data class OutgoingMessage(
 private const val RESULT_KEPT = 24 * 60 * 60 * 1000L
 
 /** What a new connection means for messages without an answer. */
-internal fun afterReconnect(messages: List<OutgoingMessage>, epoch: String, now: Long): List<OutgoingMessage> = messages.map { message ->
+internal fun afterReconnect(messages: List<OutgoingMessage>, epoch: String, now: Long, rejected: Set<String> = emptySet()): List<OutgoingMessage> = messages.map { message ->
+    if (message.epoch != null && message.id in rejected && message.state != SendState.Delivered && message.state != SendState.Failed) {
+        return@map message.copy(state = SendState.Failed, failure = SendFailure.Refused(ErrorCode.Failed))
+    }
     val isUnanswered = message.state == SendState.Sent || message.state == SendState.Waiting
     if (message.epoch == null || !isUnanswered) return@map message
     // A clock rollback before creation makes the remaining deduplication window unknown.

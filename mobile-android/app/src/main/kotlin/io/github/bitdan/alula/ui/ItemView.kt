@@ -334,12 +334,16 @@ private fun ShowAll(entry: Entry, actions: ItemActions) {
 @Composable
 private fun OutgoingView(message: OutgoingMessage, isOnline: Boolean, actions: ItemActions) {
     val needsUser = message.state == SendState.Failed || message.state == SendState.Unsure
-    val progress by actions.computer.state.watch(message.id) { state -> state.upload?.takeIf { it.message == message.id }?.progress }
+    val progress by actions.computer.state.watch(message.id) { state -> state.upload?.takeIf { it.message == message.id } }
     val sent = progress
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.End) {
         Bubble(message.text, message.images.map { it.picture }, message.id, previews = message.images.map { it.thumbnail })
         Text(
-            if (sent == null) describe(message, isOnline) else stringResource(R.string.sending_images, (sent * 100).toInt()),
+            when {
+                sent == null -> describe(message, isOnline)
+                message.images.size > 1 -> stringResource(R.string.album_upload, sent.image, message.images.size, (sent.fraction * 100).toInt())
+                else -> stringResource(R.string.sending_images, (sent.progress * 100).toInt())
+            },
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = if (needsUser) palette.danger else palette.muted,
             fontSize = 12.sp,

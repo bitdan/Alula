@@ -232,7 +232,7 @@ private struct OutgoingView: View {
             Bubble(
                 text: message.text, images: message.images.map { .here($0.picture) }, entry: message.id, previews: message.images.map(\.thumbnail)
             )
-            Text(progress.map { text("sending_images", Int($0 * 100)) } ?? describe(message, isOnline: isOnline)).font(.caption).foregroundStyle(needsUser ? Color.appDanger : .appMuted)
+            Text(uploadStatus ?? describe(message, isOnline: isOnline)).font(.caption).foregroundStyle(needsUser ? Color.appDanger : .appMuted)
             if needsUser {
                 HStack(spacing: 20) {
                     Button("resend") { actions.retry(message.id) }
@@ -248,9 +248,10 @@ private struct OutgoingView: View {
     }
 
     /// Of its pictures, while they are on their way.
-    private var progress: Double? {
-        let upload = actions.computer.observed.upload
-        return upload?.message == message.id ? upload?.progress : nil
+    private var uploadStatus: String? {
+        guard let upload = actions.computer.observed.upload, upload.message == message.id else { return nil }
+        if message.images.count > 1 { return text("album_upload", upload.image, message.images.count, Int(upload.fraction * 100)) }
+        return text("sending_images", Int(upload.progress * 100))
     }
 }
 

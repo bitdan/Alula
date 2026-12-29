@@ -195,6 +195,7 @@ class World {
 /** Files that outlive the app, like those of a device. */
 class MemoryStorage : Storage {
     private val device = KeyPair.from(random(32))
+    var diskFull = false
     val stores = mutableMapOf<String?, MutableMap<String, ByteArray>>()
 
     /** By computer. */
@@ -210,7 +211,7 @@ class MemoryStorage : Storage {
         override fun read(name: String) = files[name]
 
         override fun write(name: String, data: ByteArray) {
-            files[name] = data
+            if (!diskFull) files[name] = data
         }
 
         override fun remove(name: String) {

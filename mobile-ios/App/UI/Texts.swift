@@ -73,6 +73,7 @@ private func key(of failure: SendFailure) -> String {
     case .sessionGone: "missing"
     case .tooLong: "error_too_long"
     case .imageRefused: "error_image_refused"
+    case .storage: "error_outbox_storage"
     case .imageLost: "error_image_lost"
     }
 }

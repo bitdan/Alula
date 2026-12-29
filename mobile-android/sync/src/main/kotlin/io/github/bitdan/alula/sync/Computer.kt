@@ -146,7 +146,7 @@ public data class Draft(
 }
 
 /** The [message] whose pictures are on their way, and how far they are, from 0 to 1. */
-public data class Upload(val message: String, val progress: Double)
+public data class Upload(val message: String, val progress: Double, val image: Int = 1, val fraction: Double = 0.0)
 
 public sealed interface ActionResult {
     public data object Done : ActionResult
@@ -470,8 +470,7 @@ public class Computer(
                 return false
             }
         }
-        sendMessage(key, text, images = kept)
-        return true
+        return sendMessage(key, text, images = kept)
     }
 
     public fun removeImage(key: String, id: String) {
@@ -492,7 +491,7 @@ public class Computer(
         val draft = state.value.drafts[key] ?: Draft()
         val whole = composeMessage(draft.quotes, text).ifEmpty { if (draft.images.isEmpty()) return else forImages }
         // The message is saved before the draft is gone.
-        sendMessage(key, whole, delivery, draft.images)
+        if (!sendMessage(key, whole, delivery, draft.images)) return
         changeDraft(key) { Draft() }
         saveNow(DRAFTS)
     }
@@ -505,20 +504,37 @@ public class Computer(
         if (draft.isEmpty) dropEmptyGone()
     }
 
-    public fun sendMessage(key: String, text: String, delivery: Delivery = Delivery.Queue, images: List<LocalImage> = emptyList()) {
-        if (isDestroyed) return
+    public fun sendMessage(key: String, text: String, delivery: Delivery = Delivery.Queue, images: List<LocalImage> = emptyList()): Boolean {
+        if (isDestroyed) return false
         val message = OutgoingMessage(tools.createId(), key, text, delivery, tools.now(), images = images)
         update { it.copy(outbox = it.outbox + message) }
-        saveNow(OUTBOX)
+        if (!persistOutbox()) {
+            fail(message.id, SendFailure.Storage)
+            return false
+        }
         flushOutbox()
+        return true
+    }
+
+    // Cache writes are best effort. A message may only leave after the exact snapshot is durable.
+    private fun persistOutbox(): Boolean {
+        val bytes = encodeOutbox(state.value.outbox).toString().toByteArray()
+        store.write(OUTBOX, bytes)
+        return bytes.contentEquals(store.read(OUTBOX))
     }
 
     /** Trying again is a new message with a new id: the old one was answered, or may have arrived. */
     public fun retryMessage(id: String) {
         val message = state.value.outbox.find { it.id == id } ?: return
         if (message.state != SendState.Failed && message.state != SendState.Unsure) return
-        update { state -> state.copy(outbox = state.outbox.filter { it.id != id }) }
-        sendMessage(message.sessionKey, message.text, message.delivery, message.images)
+        val previous = state.value.outbox
+        val retry = OutgoingMessage(tools.createId(), message.sessionKey, message.text, message.delivery, tools.now(), images = message.images)
+        update { it.copy(outbox = previous.filter { item -> item.id != id } + retry) }
+        if (!persistOutbox()) {
+            update { it.copy(outbox = previous) }
+            return
+        }
+        flushOutbox()
     }
 
     public fun discardMessage(id: String) {
@@ -849,6 +865,7 @@ public class Computer(
     }
 
     private fun greeted(hello: Hello, address: String) {
+        confirm(state.value.outbox.filter { it.epoch != null && it.id in hello.accepted }.mapTo(HashSet()) { it.id })
         val isSameRun = hello.epoch == epoch
         val previous = state.value.sessions
         val sessions = hello.sessions.map { session ->
@@ -880,7 +897,7 @@ public class Computer(
                 conversations = state.conversations.mapValues { (key, view) ->
                     view.copy(state = ViewState.Cached, isLoadingEarlier = false, progress = view.progress?.takeIf { key in sameProgress })
                 },
-                outbox = afterReconnect(state.outbox, hello.epoch, tools.now()),
+                outbox = afterReconnect(state.outbox, hello.epoch, tools.now(), hello.rejected),
             )
         }
         forget(left)
@@ -1071,7 +1088,14 @@ public class Computer(
                 continue
             }
             // Saved as sent before it is sent: if the app dies in between, it must not go out twice.
-            changeMessage(message.id) { it.copy(state = SendState.Sent, epoch = epoch) }
+            update { state -> state.copy(outbox = state.outbox.map {
+                if (it.id == message.id) it.copy(state = SendState.Sent, epoch = epoch) else it
+            }) }
+            if (!persistOutbox()) {
+                if (message.epoch == null) fail(message.id, SendFailure.Storage)
+                else changeMessage(message.id) { it.copy(state = SendState.Unsure) }
+                continue
+            }
             deliver(message, session.id)
         }
     }
@@ -1093,7 +1117,11 @@ public class Computer(
         val total = message.images.sumOf { it.size }.toDouble()
         val request = { operation: RemoteOperation, onReply: (Reply) -> Unit -> link.request(operation, onReply = onReply) }
         val isCancelled = { state.value.outbox.none { it.id == message.id } }
-        val onProgress = { sent: Int -> update { it.copy(upload = Upload(message.id, (before + sent) / total)) } }
+        val onProgress = { sent: Int ->
+            val upload = Upload(message.id, (before + sent) / total, index + 1, sent.toDouble() / data.size)
+            update { it.copy(upload = upload) }
+        }
+        if (index > 0) onProgress(0)
         ImageUpload(image.id, data, request, isCancelled, onProgress) { end ->
             when (end) {
                 UploadEnd.Done -> uploadFrom(message, index + 1, uploadedTo)

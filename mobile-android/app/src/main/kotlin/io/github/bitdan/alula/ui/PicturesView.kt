@@ -147,7 +147,7 @@ private val TileShape = RoundedCornerShape(13.dp)
 
 /** [previews]: small ones in base64 to show at once, for pictures of this device.
  *
- * One large, or two in a row. The first of an odd number has a row of its own. The space is there before the pictures are.
+ * One large, or rows fitted to the pictures. The space is there before the pictures are.
  */
 @Composable
 fun PictureTiles(entry: String, images: List<EntryImage>, room: Dp, onLongClick: ((Int) -> Unit)? = null, previews: List<String> = emptyList()) {
@@ -158,14 +158,16 @@ fun PictureTiles(entry: String, images: List<EntryImage>, room: Dp, onLongClick:
         return tile(0, width, width * 0.75f)
     }
     val width = min(room, 263.dp)
-    val side = (width - Gap) / 2
     Column(verticalArrangement = Arrangement.spacedBy(Gap)) {
-        val first = images.size % 2
-        if (first == 1) tile(0, width, side)
-        for (index in first until images.size step 2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                tile(index, side, side)
-                tile(index + 1, side, side)
+        for (row in albumRows(images)) {
+            if (row.second == null) {
+                tile(row.start, width, width / row.aspect)
+            } else {
+                val height = (width - Gap) / row.aspect
+                Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
+                    tile(row.start, height * row.first, height)
+                    tile(row.start + 1, height * row.second, height)
+                }
             }
         }
     }

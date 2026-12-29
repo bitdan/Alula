@@ -8,6 +8,18 @@ import org.junit.Test
 /** Every example from the computer, and what it has to become in both apps. */
 class DecodingTest {
     @Test
+    fun validatesTheWholeBatchBeforeDelivery() {
+        val event = """{"t":"event","event":"future"}"""
+        fun batch(items: String) = json("""{"t":"batch","messages":[$items]}""")
+        assertEquals(32, decodeMessages(batch(List(32) { event }.joinToString()), true)?.size)
+        assertEquals(null, decodeMessages(batch(List(33) { event }.joinToString()), true))
+        assertEquals(null, decodeMessages(batch("$event,$event"), false))
+        for (kind in listOf("res", "batch", "req")) {
+            assertEquals(null, decodeMessages(batch("""$event,{"t":"$kind"}"""), true))
+        }
+    }
+
+    @Test
     fun acceptsOnlySafePositiveTransferSequences() {
         for (invalid in listOf("0", "-1", "1.5", "\"1\"", "9007199254740992")) {
             assertEquals(null, decodeTransferItem(json("""{"seq":$invalid}""")).seq)

@@ -511,6 +511,8 @@ public struct Hello: Equatable, Sendable {
     public var canFinish = false
     /// Nil from a computer too old to send and take files.
     public var transfer: TransferLimits?
+    public var accepted: Set<String> = []
+    public var rejected: Set<String> = []
 }
 
 public enum ErrorCode: String, Sendable {

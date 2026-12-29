@@ -8,7 +8,7 @@ import io.github.bitdan.alula.protocol.MessageJoiner
 import io.github.bitdan.alula.protocol.ProtocolException
 import io.github.bitdan.alula.protocol.RemoteOperation
 import io.github.bitdan.alula.protocol.Transport
-import io.github.bitdan.alula.protocol.decodeMessage
+import io.github.bitdan.alula.protocol.decodeMessages
 import io.github.bitdan.alula.protocol.encodeRequest
 import io.github.bitdan.alula.protocol.readFileSegment
 import io.github.bitdan.alula.protocol.splitMessage
@@ -59,7 +59,7 @@ public class Channel internal constructor(
 
     internal fun receive(data: ByteArray?) {
         if (isClosed) return
-        val message = try {
+        val messages = try {
             if (data == null) return close()
             val segment = transport.receiving.decrypt(data)
             val part = if (isForFiles && joiner.isEmpty) readFileSegment(segment) else null
@@ -68,12 +68,13 @@ public class Channel internal constructor(
                 events?.received(part)
                 return
             }
-            joiner.add(segment)?.let(::decodeMessage)
+            val allowBatch = !isForFiles && joiner.isEmpty
+            joiner.add(segment)?.let { decodeMessages(it, allowBatch) ?: return close() }
         } catch (_: ProtocolException) {
             return close()
         }
         events?.active()
-        if (message != null) events?.received(message)
+        messages?.forEach { if (!isClosed) events?.received(it) }
     }
 
     public fun close() {

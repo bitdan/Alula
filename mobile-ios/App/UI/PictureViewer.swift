@@ -35,6 +35,8 @@ struct PictureViewer: View {
     @State private var loaded: LoadedPicture?
     @State private var message: String?
     @State private var isBusy = false
+    @State private var saved = Set<String>()
+    @State private var albumWork: Task<Void, Never>?
     @State private var exporting: ExportFile?
     @State private var forwarding: ForwardMessage?
     @State private var shared: SharedPicture?
@@ -51,7 +53,7 @@ struct PictureViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $current) {
                 ForEach(all.indices, id: \.self) { index in
-                    PicturePage(pictures: pictures, viewed: all[index], isCurrent: index == current) {
+                    PicturePage(pictures: pictures, viewed: all[index], isCurrent: index == current, isAdjacent: abs(index - current) == 1) {
                         loaded = LoadedPicture(id: all[index].picture.id, data: $0)
                     }
                     .tag(index)
@@ -63,12 +65,18 @@ struct PictureViewer: View {
                 header
                 Spacer()
                 if let message { Text(text(message)).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 8).background(plate, in: .rect(cornerRadius: 10)) }
+                AlbumSave(pictures: pictures, all: all, entry: all[current].entry, saved: $saved, busy: $isBusy, message: $message, work: $albumWork)
+                if all.count > 1 { navigation }
                 buttons.padding(.bottom, 12)
             }
         }
         .foregroundStyle(.white)
         .tint(.white)
         .preferredColorScheme(.dark)
+        .onDisappear { albumWork?.cancel() }
+        .onChange(of: current) { _, index in
+            if loaded?.id != all[index].picture.id { loaded = nil }
+        }
         .task(id: message) {
             guard message != nil, (try? await Task.sleep(for: .seconds(2.5))) != nil else { return }
             message = nil
@@ -80,12 +88,36 @@ struct PictureViewer: View {
 
     private var header: some View {
         HStack {
-            if all.count > 1 { Text(text("picture_place", current + 1, all.count)).font(.subheadline) }
+            let image = all[current].picture
+            Text(text("picture_details", image.width, image.height, image.bytes.formatted(.byteCount(style: .file))))
+                .font(.subheadline).minimumScaleFactor(0.8)
             Spacer()
             Button("close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).font(.body.weight(.semibold)).frame(width: 44, height: 44)
         }
         .padding(.leading, 16)
         .background { Color.black.opacity(0.4).ignoresSafeArea(edges: .top) }
+    }
+
+    private var navigation: some View {
+        HStack(spacing: 4) {
+            Button {
+                withAnimation { current = max(0, current - 1) }
+            } label: {
+                Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("picture_previous")
+            .disabled(current == 0)
+            Text(text("picture_place", current + 1, all.count)).monospacedDigit()
+            Button {
+                withAnimation { current = min(all.count - 1, current + 1) }
+            } label: {
+                Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("picture_next")
+            .disabled(current == all.count - 1)
+        }
+        .font(.subheadline)
+        .background(plate, in: .capsule)
     }
 
     private var buttons: some View {
@@ -121,7 +153,9 @@ struct PictureViewer: View {
         isBusy = true
         Task {
             switch await savePicture(file.id, file.data) {
-            case .saved: message = "picture_saved"
+            case .saved:
+                saved.insert(file.id)
+                message = "picture_saved"
             case .refused: message = "picture_save_refused"
             case .failed: message = "picture_not_saved"
             }
@@ -150,6 +184,7 @@ private let plate = Color(white: 0.16).opacity(0.85)
 private struct PicturePage: View {
     private struct Load: Equatable {
         let isCurrent: Bool
+        let isAdjacent: Bool
         let canLoad: Bool
         let attempt: Int
     }
@@ -157,6 +192,7 @@ private struct PicturePage: View {
     let pictures: Pictures
     let viewed: ViewedPicture
     let isCurrent: Bool
+    let isAdjacent: Bool
     let onLoaded: ([UInt8]) -> Void
     @State private var small: UIImage?
     @State private var large: UIImage?
@@ -179,7 +215,7 @@ private struct PicturePage: View {
             }
         }
         .ignoresSafeArea()
-        .task(id: Load(isCurrent: isCurrent, canLoad: pictures.canLoad, attempt: attempt)) { await load() }
+        .task(id: Load(isCurrent: isCurrent, isAdjacent: isAdjacent, canLoad: pictures.canLoad, attempt: attempt)) { await load() }
     }
 
     private func load() async {
@@ -187,13 +223,24 @@ private struct PicturePage: View {
             // One large picture at a time is enough to have in memory.
             large = nil
             data = nil
+            missing = nil
+            if !isAdjacent {
+                small = nil
+            } else if shownSmall == nil, let bytes = await pictures.kept(viewed.picture, .thumb), !Task.isCancelled {
+                let preview = await PictureDecoder.shared.decode(bytes, edge: 480)
+                if !Task.isCancelled { small = preview }
+            }
             return
         }
         if let data { return onLoaded(data) }
         missing = nil
         if shownSmall == nil, case .got(let bytes) = await pictures.get(viewed.entry, viewed.picture, .thumb) {
-            small = await PictureDecoder.shared.decode(bytes)
+            guard !Task.isCancelled else { return }
+            let preview = await PictureDecoder.shared.decode(bytes, edge: 480)
+            guard !Task.isCancelled else { return }
+            small = preview
         }
+        guard !Task.isCancelled else { return }
         let result = await pictures.get(viewed.entry, viewed.picture, .full)
         if Task.isCancelled { return }
         guard case .got(let bytes) = result else { return missing = NoPicture(result) }

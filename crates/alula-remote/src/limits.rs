@@ -17,7 +17,9 @@ pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 pub(crate) const BACKGROUND_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// 说完 `bye` 以后最多再等这么久，对方不关就直接断开。
 pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
-/// 两次事件至少隔这么久，中间的变化合并。
+/// 支持批处理的控制连接从第一次会话变化起等这么久，后续变化不延长窗口。
+pub(crate) const BATCH_INTERVAL: Duration = Duration::from_millis(40);
+/// 旧连接的会话事件和互传进度各自至少隔这么久，中间的变化合并。
 pub(crate) const EVENT_INTERVAL: Duration = Duration::from_millis(80);
 
 /// 还没打过招呼的连接，全部加起来最多这么多。

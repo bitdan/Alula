@@ -81,6 +81,10 @@ struct ImageStrip: View {
     var onRemove: ((LocalImage) -> Void)?
 
     var body: some View {
+        if images.count > 1 && onRemove != nil {
+            Text(text("album_draft", images.count)).font(.footnote).foregroundStyle(Color.appMuted)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+        }
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(Array(images.enumerated()), id: \.element.id) { index, image in

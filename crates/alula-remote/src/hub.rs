@@ -644,6 +644,7 @@ struct State {
     /// 各设备最近在线的时间，上次存盘时是多少。
     seen_saved: HashMap<PublicKey, u64>,
     history: HashMap<PublicKey, History>,
+    receipts: crate::receipts::Receipts,
     /// 传来还没随消息发出的图片。
     images: HashMap<PublicKey, Images>,
     peers: HashMap<u64, Peer>,
@@ -890,6 +891,10 @@ impl Hub {
                 seen_saved: (devices.iter())
                     .filter_map(|d| Some((d.key, d.seen?)))
                     .collect(),
+                receipts: crate::receipts::Receipts::read(
+                    storage.load_receipts()?.as_deref(),
+                    &devices,
+                )?,
                 devices,
                 ..State::default()
             }),
@@ -1305,6 +1310,7 @@ impl Hub {
             };
             let key = state.devices.remove(found).key;
             state.history.remove(&key);
+            state.receipts.forget(&key);
             state.images.remove(&key);
             for peer in state.peers.values().filter(|p| p.key == Some(key)) {
                 peer.line.send(Note::Bye(Reason::Revoked));
@@ -1313,7 +1319,15 @@ impl Hub {
         if let Some(courier) = &self.courier {
             courier.forget(device);
         }
-        self.save()
+        self.save()?;
+        let receipts = self.state().receipts.write();
+        self.storage.save_receipts(&receipts)
+    }
+
+    fn save_receipts(&self) -> io::Result<()> {
+        let _saving = lock(&self.saving);
+        let receipts = self.state().receipts.write();
+        self.storage.save_receipts(&receipts)
     }
 
     // ---- 调用方送来的 ----
@@ -1488,6 +1502,22 @@ impl Hub {
                 .unwrap_or_else(|| Failure::new(Code::Failed, "conversation was not given"));
             return state.abandon(pending, &why);
         };
+        if matches!(pending.call, Call::Send { .. }) {
+            let status = match &result {
+                Ok(Reply::Sent(Sent::Sent)) => "sent",
+                Ok(Reply::Sent(Sent::Queued)) => "queued",
+                Ok(Reply::Sent(Sent::Held)) => "held",
+                Ok(Reply::Sent(Sent::Steered)) => "steered",
+                Ok(_) => "done",
+                Err(why) => why.code.name(),
+            };
+            state.receipts.finish(&pending.device, &pending.id, status);
+            drop(state);
+            // A failed update leaves the durable pending marker. Never tell the
+            // phone to retry an operation that has already been executed.
+            let _ = self.save_receipts();
+            state = self.state();
+        }
         let unused = result.is_err();
         let reply = match result {
             Ok(reply) => success(&pending.id, &reply.json()),
@@ -1531,7 +1561,16 @@ impl Hub {
                 Some(why) => {
                     if let Some(pending) = state.pending.remove(&key) {
                         unused.extend_from_slice(pending.call.images());
+                        let message = matches!(pending.call, Call::Send { .. });
+                        if message {
+                            state.receipts.remove(&pending.device, &pending.id);
+                        }
                         state.abandon(pending, &why);
+                        if message {
+                            drop(state);
+                            let _ = self.save_receipts();
+                            state = self.state();
+                        }
                     }
                 }
             }
@@ -1589,7 +1628,7 @@ impl Hub {
                 .text("epoch", &self.epoch)
                 .text("access", access.name())
                 .raw("computer", &self.computer);
-            with_addresses(greeting, &state.addresses)
+            with_addresses(state.receipts.greet(key, greeting), &state.addresses)
                 .flag("present", state.present)
                 .raw("images", &image_limits())
                 .flag("archive", true)
@@ -1788,6 +1827,11 @@ impl Hub {
                 if let Some(known) = state.recall(key, id, conn) {
                     return Some(known);
                 }
+                if matches!(op, Op::Send { .. })
+                    && let Some(reply) = state.receipts.recall(key, id)
+                {
+                    return Some(Handled::Reply(reply));
+                }
                 match self.command(&mut state, key, id, conn, access, op) {
                     Ok(Some((mut call, need, taken))) => {
                         if let Call::Send { images, .. } | Call::Start { images, .. } = &mut call
@@ -1803,6 +1847,26 @@ impl Hub {
                                     state.finish(key, id, failure(id, &why));
                                     return Some(Handled::Wait);
                                 }
+                            }
+                        }
+                        if matches!(call, Call::Send { .. }) {
+                            if !state.devices.iter().any(|d| d.key == *key) {
+                                drop(state);
+                                self.drop_images(call.images());
+                                return Some(Handled::Wait);
+                            }
+                            state.receipts.start(*key, id);
+                            drop(state);
+                            let saved = self.save_receipts();
+                            state = self.state();
+                            if saved.is_err() {
+                                state.receipts.remove(key, id);
+                                let why =
+                                    Failure::new(Code::Failed, "could not save message receipt");
+                                state.finish(key, id, failure(id, &why));
+                                drop(state);
+                                self.drop_images(call.images());
+                                return Some(Handled::Wait);
                             }
                         }
                         (call, Want::Recorded, need)

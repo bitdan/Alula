@@ -15,6 +15,7 @@ public enum SendState: String, Sendable {
 public enum SendFailure: Equatable, Sendable {
     case refused(ErrorCode)
     case sessionGone
+    case storage
     case tooLong
     /// The computer does not take one of the pictures.
     case imageRefused
@@ -43,8 +44,14 @@ public struct OutgoingMessage: Equatable, Sendable {
 private let resultKept: Int64 = 24 * 60 * 60 * 1000
 
 /// What a new connection means for messages without an answer.
-func afterReconnect(_ messages: [OutgoingMessage], epoch: String, now: Int64) -> [OutgoingMessage] {
+func afterReconnect(_ messages: [OutgoingMessage], epoch: String, now: Int64, rejected: Set<String> = []) -> [OutgoingMessage] {
     messages.map { message in
+        if message.epoch != nil, rejected.contains(message.id), message.state != .delivered, message.state != .failed {
+            var refused = message
+            refused.state = .failed
+            refused.failure = .refused(.failed)
+            return refused
+        }
         guard message.epoch != nil, message.state == .sent || message.state == .waiting else { return message }
         var next = message
         // A clock rollback before creation makes the remaining deduplication window unknown.

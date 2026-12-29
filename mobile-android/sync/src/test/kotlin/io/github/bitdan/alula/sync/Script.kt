@@ -110,8 +110,10 @@ class Script(script: JsonElement) {
             "wall_shift" -> world.wallShift += step["wall_shift"].count()
             "cut" -> world.connections.toList().forEach { it.cut() }
             "ignore_pings" -> ignoresPings = step["ignore_pings"].flag()
+            "batch" -> world.connections.last().send(named(JsonObject(mapOf("t" to JsonPrimitive("batch"), "messages" to step.getValue("batch")))))
             "event" -> world.connections.last().send(named(JsonObject(step + ("t" to JsonPrimitive("event")))))
-            "hello" -> greet(step["hello"].fields())
+            "disk_full" -> storage.diskFull = step["disk_full"].flag()
+            "hello" -> greet(named(step.getValue("hello")).fields())
             "request" -> takeRequest(step)
             "answer" -> {
                 world.connections.last().send(answerTo(names.getValue(step["answer"].text()), checkNotNull(outcomeIn(step))))
@@ -171,10 +173,10 @@ class Script(script: JsonElement) {
                 val text = step["text"].text().repeat(maxOf(1, step["times"].count().toInt()))
                 computer.sendMessage(session, text, if (step["when"].text() == "now") Delivery.Now else Delivery.Queue)
             }
-            "retry_message" -> computer.retryMessage(names.getValue(step["message"].text()))
-            "discard_message" -> {
+            "retry_message", "discard_message" -> {
                 val index = step["index"]?.let { computer.state.value.outbox[it.count().toInt()].id }
-                computer.discardMessage(index ?: names.getValue(step["message"].text()))
+                val id = index ?: names.getValue(step["message"].text())
+                if (step["app"].text() == "retry_message") computer.retryMessage(id) else computer.discardMessage(id)
             }
             "stop_turn" -> computer.stopTurn(session, report)
             "next_queued" -> computer.sendNextQueued(session, report)
@@ -362,7 +364,7 @@ class Script(script: JsonElement) {
                     } ?: JsonNull
                 },
             )
-            "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress)) } ?: JsonNull
+            "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress), "image" to JsonPrimitive(it.image), "fraction" to JsonPrimitive(it.fraction)) } ?: JsonNull
             "answered" -> namesOf(state.answeredCards.sorted())
             "sessions" -> encodeComputer("", state).fields().getValue("sessions")
             "views" -> JsonObject(state.conversations.mapValues { JsonPrimitive(it.value.state.name.lowercase()) })

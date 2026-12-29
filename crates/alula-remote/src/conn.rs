@@ -72,6 +72,9 @@ struct Conn<'a> {
     stage: Stage,
     paired: bool,
     greeted: bool,
+    batch: bool,
+    read_first: bool,
+    next_transfer: Instant,
     /// App 在后台：多等一会儿再断开。
     background: bool,
     /// 配对输错的次数。
@@ -97,7 +100,7 @@ struct Conn<'a> {
     /// 登记的是等能写，不是等能读。
     writable: bool,
     /// 最早什么时候能再送事件。
-    next_event: Instant,
+    next_event: Option<Instant>,
     /// 正在断开：最晚等到什么时候，有没有发过关闭帧。
     closing: Option<(Instant, bool)>,
     /// `out` 的最后一条在告诉对方已经撤销。
@@ -226,6 +229,9 @@ fn connect<'a>(
         stage: Stage::Handshake,
         paired: false,
         greeted: false,
+        batch: false,
+        read_first: false,
+        next_transfer: started,
         background: false,
         wrong: 0,
         view: View::default(),
@@ -240,7 +246,7 @@ fn connect<'a>(
         alive: started,
         blocked: false,
         writable: false,
-        next_event: started,
+        next_event: None,
         closing: None,
         told: false,
     })
@@ -305,8 +311,13 @@ impl Conn<'_> {
             return Err(Ended);
         }
         let moved = self.transfers.is_some() && self.line.is_moved();
-        if self.greeted && (self.line.is_marked() || moved) && self.out.is_empty() {
-            limit = limit.min(self.next_event);
+        if self.greeted && !self.blocked && self.closing.is_none() && self.out.is_empty() {
+            if self.line.is_marked() {
+                limit = limit.min(self.next_event.unwrap_or(now));
+            }
+            if moved {
+                limit = limit.min(self.next_transfer);
+            }
         }
         Ok(limit)
     }
@@ -453,18 +464,24 @@ impl Conn<'_> {
 
     /// 排好的都送完了：送变化，或读下一条。
     fn work(&mut self) -> Step<Next> {
-        if let Some((session, batch)) = self.batches.pop_front() {
-            // 等的时候关上了的不送。
-            if self.view.open.contains_key(&session) {
-                self.push(event("entries", &batch.event(&session)));
-            }
+        if !self.batches.is_empty() {
+            self.queue_entries();
             return Ok(Next::Go);
         }
         let now = Instant::now();
-        if self.work_transfers(now)? {
+        // Give incoming commands a turn even when both event sources are busy.
+        if std::mem::take(&mut self.read_first) && self.read_request(now)? == Next::Go {
             return Ok(Next::Go);
         }
-        if self.greeted && self.line.is_marked() && now >= self.next_event {
+        let dirty = self.greeted && self.line.is_marked();
+        if dirty && self.batch && self.next_event.is_none() {
+            self.next_event = Some(now + BATCH_INTERVAL);
+        }
+        let due = dirty && self.next_event.is_none_or(|at| now >= at);
+        if (!due || self.introduce.is_some()) && self.work_transfers(now)? {
+            return Ok(Next::Go);
+        }
+        if due {
             let Stage::Proven(_, key) = &self.stage else {
                 return Err(Ended);
             };
@@ -477,14 +494,45 @@ impl Conn<'_> {
                     for data in changes.progress {
                         self.push(event("progress", &data));
                     }
+                    if self.batch {
+                        self.queue_entries();
+                        self.next_event = None;
+                    }
                     if !self.out.is_empty() || !self.batches.is_empty() {
-                        self.next_event = now + self.hub.timing.interval;
+                        self.read_first = true;
+                        if !self.batch {
+                            self.next_event = Some(now + self.hub.timing.interval);
+                        }
                     }
                 }
                 None => self.finish(Some(Reason::Revoked)),
             }
             return Ok(Next::Go);
         }
+        self.read_request(now)
+    }
+
+    fn queue_entries(&mut self) {
+        let mut bytes = self.out.iter().map(String::len).sum::<usize>();
+        while self.out.len() < crate::batch::COUNT && bytes < SEGMENT_BODY {
+            let Some((session, batch)) = self.batches.pop_front() else {
+                break;
+            };
+            if self.view.open.contains_key(&session) {
+                let json = event("entries", &batch.event(&session));
+                bytes += json.len();
+                self.push(json);
+            }
+            if !self.batch {
+                break;
+            }
+        }
+        if self.batch {
+            crate::batch::pack(&mut self.out);
+        }
+    }
+
+    fn read_request(&mut self, now: Instant) -> Step<Next> {
         if self.in_flight >= MAX_IN_FLIGHT {
             return Ok(Next::Wait);
         }
@@ -520,7 +568,7 @@ impl Conn<'_> {
         let Some(seen) = &mut self.transfers else {
             return Ok(false);
         };
-        if now < self.next_event || !self.line.take_moved() {
+        if now < self.next_transfer || !self.line.take_moved() {
             return Ok(false);
         }
         let items = courier.changes(&device, seen);
@@ -528,7 +576,8 @@ impl Conn<'_> {
             // 可能还有没给完的。
             self.line.mark_moved();
             self.push(event("transfers", &news(&items)));
-            self.next_event = now + self.hub.timing.interval;
+            self.next_transfer = now + self.hub.timing.interval;
+            self.read_first = true;
         }
         Ok(true)
     }
@@ -606,10 +655,14 @@ impl Conn<'_> {
                 self.push(unsupported(&id));
             }
             Op::Hello {
-                address, transfer, ..
+                address,
+                transfer,
+                batch,
+                ..
             } => match (self.hub).hello(self.id, key, address.as_deref(), &mut self.view) {
                 Some(data) => {
                     self.greeted = true;
+                    self.batch = batch;
                     self.introduce = Some(transfer);
                     self.push(success(&id, &data));
                 }

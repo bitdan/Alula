@@ -4,6 +4,19 @@ import Testing
 
 /// Every example from the computer, and what it has to become in both apps.
 struct DecodingTests {
+    @Test func validatesTheWholeBatchBeforeDelivery() {
+        let event = JSONValue.object(["t": .string("event"), "event": .string("future")])
+        func batch(_ items: [JSONValue]) -> JSONValue {
+            .object(["t": .string("batch"), "messages": .array(items)])
+        }
+        #expect(decodeMessages(batch(Array(repeating: event, count: 32)), allowBatch: true)?.count == 32)
+        #expect(decodeMessages(batch(Array(repeating: event, count: 33)), allowBatch: true) == nil)
+        #expect(decodeMessages(batch([event, event]), allowBatch: false) == nil)
+        for kind in ["res", "batch", "req"] {
+            #expect(decodeMessages(batch([event, .object(["t": .string(kind)])]), allowBatch: true) == nil)
+        }
+    }
+
     @Test func acceptsOnlySafePositiveTransferSequences() throws {
         for invalid in ["0", "-1", "1.5", "\"1\"", "9007199254740992"] {
             #expect(decodeTransferItem(try json(#"{"seq":\#(invalid)}"#)).seq == nil)

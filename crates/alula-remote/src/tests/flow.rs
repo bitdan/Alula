@@ -37,6 +37,31 @@ const ALLOW: &str = r#"{"session":"s1","card":"c1","answer":{"decision":"allow"}
 const FULL: &str = r#"{"session":"s1","mode":"auto"}"#;
 
 #[test]
+fn negotiated_batch_combines_session_and_stream_updates() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.pair(Access::Operate);
+    client.ok("hello", r#"{"protocol":1,"app":"test","batch":true}"#);
+    let mut app = Replica::default();
+    assert!(app.merge(&client.ok("session.open", r#"{"session":"s1"}"#)));
+    desk.change(|fake| {
+        fake.session("s1").title = "updated".to_owned();
+        fake.talk("s1").say("start");
+        for _ in 0..20 {
+            fake.talk("s1").stream(" more");
+        }
+    });
+    let packet = client.next().unwrap();
+    assert_eq!(text(&packet, "t"), "batch");
+    let messages = items(&packet, "messages");
+    assert_eq!(messages.len(), 2);
+    assert_eq!(text(&messages[0], "event"), "sessions");
+    assert_eq!(text(&messages[1], "event"), "entries");
+    assert!(app.merge(messages[1].get("data").unwrap()));
+    assert!(desk.run(move |_, fake| app.matches(fake.talk("s1"))));
+    client.ok("ping", "{}");
+}
+
+#[test]
 fn pair_greet_open_and_follow() {
     let desk = with_talk(3);
     let (_, mut client) = desk.pair(Access::Operate);
@@ -125,6 +150,86 @@ fn the_whole_text_comes_on_request() {
     assert!(text(full.get("entry").unwrap(), "text") == whole);
     let args = r#"{"session":"s1","gen":"old","entry":"e0"}"#;
     assert_eq!(client.err("entry.get", args), "not_found");
+}
+
+#[test]
+fn receipts_survive_restart_without_replaying_the_call() {
+    let desk = with_talk(1);
+    let storage = desk.storage.clone();
+    let (me, mut client) = desk.join(Access::Operate);
+    client.send("yes", "message.send", SEND);
+    let reply = client.answer("yes").unwrap();
+    desk.run(|_, fake| fake.refuse = true);
+    client.send("no", "message.send", SEND);
+    assert_eq!(code(&client.answer("no").unwrap()), "failed");
+    desk.run(|_, fake| fake.hold = true);
+    client.send("unknown", "message.send", SEND);
+    desk.until(|_, fake| fake.held.len() == 1);
+    client.drop_line();
+    desk.stop(Reason::Quit);
+
+    // The new server does not even have the original session.
+    let desk = Desk::with(storage, super::desk::quick());
+    let mut client = desk.dial(&me);
+    let greeting = client.hello();
+    for (field, id) in [("accepted", "yes"), ("rejected", "no")] {
+        let list = greeting.get(field).and_then(Json::as_array).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].as_str(), Some(id));
+    }
+    client.send("yes", "message.send", SEND);
+    assert_eq!(client.answer("yes").unwrap(), reply);
+    for (id, expected) in [("no", "failed"), ("unknown", "already_handled")] {
+        client.send(id, "message.send", SEND);
+        assert_eq!(code(&client.answer(id).unwrap()), expected);
+    }
+    assert!(desk.done().is_empty());
+
+    let (_, mut second) = desk.pair(Access::Operate);
+    assert!(second.hello().get("accepted").is_none());
+    desk.change(|fake| fake.sessions = vec![session("s1")]);
+    second.send("yes", "message.send", SEND);
+    assert_eq!(
+        second.answer("yes").unwrap().get("ok"),
+        Some(&Json::Bool(true))
+    );
+    assert_eq!(desk.done().len(), 1);
+}
+
+#[test]
+fn a_failed_receipt_update_keeps_the_reservation_across_restart() {
+    let desk = with_talk(1);
+    let storage = desk.storage.clone();
+    let (me, mut client) = desk.join(Access::Operate);
+    desk.run(|_, fake| fake.hold = true);
+    client.send("once", "message.send", SEND);
+    desk.until(|_, fake| fake.held.len() == 1);
+    *crate::hub::lock(&storage.broken) = true;
+    desk.run(|server, fake| {
+        let request = fake.held.pop().unwrap();
+        fake.handle(server, request);
+    });
+    assert_eq!(
+        client.answer("once").unwrap().get("ok"),
+        Some(&Json::Bool(true))
+    );
+    client.drop_line();
+    desk.stop(Reason::Quit);
+    *crate::hub::lock(&storage.broken) = false;
+    let desk = Desk::with(storage, super::desk::quick());
+    let mut client = desk.back(&me);
+    client.send("once", "message.send", SEND);
+    assert_eq!(code(&client.answer("once").unwrap()), "already_handled");
+    assert!(desk.done().is_empty());
+}
+
+#[test]
+fn a_failed_reservation_does_not_execute() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.join(Access::Operate);
+    *crate::hub::lock(&desk.storage.broken) = true;
+    assert_eq!(client.err("message.send", SEND), "failed");
+    assert!(desk.done().is_empty());
 }
 
 #[test]
