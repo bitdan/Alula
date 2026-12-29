@@ -42,9 +42,7 @@ pub(super) fn draw(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, body: Rect)
             };
             Some((r, name))
         })
-        .partition(|(r, name)| {
-            r.leg == Leg::Done && r.path.is_some() && winc_preview::image::is_image(Path::new(name))
-        });
+        .partition(|(r, _)| preview::path(r).is_some());
     const ROW: f32 = 58.0;
     let columns = ((list.w / 100.0) as usize).max(1);
     let step = (list.w / columns as f32).max(1.0);
@@ -109,7 +107,7 @@ pub(super) fn draw(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, body: Rect)
             if group == 0
                 && let Some(path) = &record.path
             {
-                let id = format!("transfer/{:?}/{}", panel.device, record.id);
+                let id = preview::key(panel, record);
                 if let Seen::Ready(thumb) = pen.app.transfer_thumb(&id, path) {
                     let scale = pen.frame.scale();
                     let edge = ((rect.w * scale).round() as u32).max(1);

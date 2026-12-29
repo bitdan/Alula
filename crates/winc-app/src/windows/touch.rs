@@ -259,6 +259,7 @@ unsafe extern "system" fn window_proc(
     id: usize,
     data: usize,
 ) -> LRESULT {
+    super::time_zone::refresh_on_change(hwnd, message);
     super::tray::note_command(message, wparam);
     let caption = wparam == HTCAPTION as usize;
     // SAFETY: `WM_NCDESTROY` 之前窗口始终持有该 `Arc` 引用，指针有效。

@@ -1,0 +1,108 @@
+//! Share the media grid's decoded thumbnail. Reserve the same space while loading.
+use super::*;
+use crate::app::agent::chat::pictures::Seen;
+
+pub(super) const WIDTH: f32 = 240.0;
+pub(super) const HEIGHT: f32 = 180.0;
+
+pub(super) fn path(record: &Record) -> Option<&Path> {
+    let Goods::File { name, .. } = &record.goods else {
+        return None;
+    };
+    record
+        .path
+        .as_deref()
+        .filter(|_| record.leg == Leg::Done && winc_preview::image::is_image(Path::new(name)))
+}
+
+pub(super) fn key(panel: &TransferPanel, record: &Record) -> String {
+    format!("transfer/{:?}/{}", panel.device, record.id)
+}
+
+pub(super) fn draw(
+    pen: &mut Pen<'_, '_>,
+    panel: &TransferPanel,
+    record: &Record,
+    path: &Path,
+    area: Rect,
+    clip: Rect,
+) {
+    let visible = area.intersect(clip);
+    if visible.w <= 0.0 || visible.h <= 0.0 {
+        return;
+    }
+    let id = key(panel, record);
+    match pen.app.transfer_thumb(&id, path) {
+        Seen::Loading => pen
+            .frame
+            .rect_clipped(area, 6.0, pen.app.palette.border, clip),
+        Seen::Lost(_) => {
+            ui_text_small(
+                pen.frame,
+                pen.app,
+                area.x,
+                area,
+                t!("agent-picture-broken"),
+                pen.app.palette.text_dim,
+                visible,
+            );
+        }
+        Seen::Ready(thumb) => {
+            let scale = pen.frame.scale();
+            let fit = (area.w.min(WIDTH) / thumb.width as f32).min(area.h / thumb.height as f32);
+            let pixels = |edge: u32| ((edge as f32 * fit * scale).round() as u32).max(1);
+            let (w, h) = (pixels(thumb.width), pixels(thumb.height));
+            let tile = pen
+                .app
+                .agent
+                .view
+                .pictures
+                .tile(&id, &thumb, (w, h), 6.0 * scale);
+            let x = area.x + (area.w - w as f32 / scale) * 0.5;
+            let y = area.y + (area.h - h as f32 / scale) * 0.5;
+            pen.frame.pixels((x, y), w, h, &tile.rgba, visible);
+            pen.hits.push((visible, TransferHit::Open(path.to_owned())));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_finished_local_pictures_have_previews() {
+        let file = |name: &str, leg, path| {
+            Record::staged(
+                "id",
+                true,
+                0,
+                Goods::File {
+                    name: name.into(),
+                    size: 1,
+                    sha256: "0".repeat(64),
+                },
+                (leg, 0, path),
+            )
+        };
+        let local = Some(std::path::PathBuf::from("photo.PNG"));
+        assert!(path(&file("photo.PNG", Leg::Done, local.clone())).is_some());
+        assert!(path(&file("photo.PNG", Leg::Moving, local.clone())).is_none());
+        assert!(path(&file("photo.PNG", Leg::Done, None)).is_none());
+        assert!(path(&file("notes.txt", Leg::Done, local)).is_none());
+    }
+
+    #[test]
+    fn binary_units() {
+        for (bytes, expected) in [
+            (0, "0 B"),
+            (1023, "1023 B"),
+            (1024, "1.0 KiB"),
+            (1280, "1.2 KiB"),
+            (1572864, "1.5 MiB"),
+            (1 << 30, "1.0 GiB"),
+        ] {
+            assert_eq!(size_text(bytes), expected);
+        }
+    }
+}

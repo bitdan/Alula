@@ -2,7 +2,8 @@ package io.github.bitdan.alula.ui
 
 import android.content.res.Resources
 import android.net.Uri
-import android.text.format.Formatter
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
@@ -18,13 +19,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,9 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,11 +68,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
-import io.github.bitdan.alula.platform.OpenResult
 import io.github.bitdan.alula.platform.SharedContent
 import io.github.bitdan.alula.platform.describeFile
-import io.github.bitdan.alula.platform.openReceived
-import io.github.bitdan.alula.platform.shareReceived
 import io.github.bitdan.alula.protocol.TransferContent
 import io.github.bitdan.alula.protocol.TransferLoss
 import io.github.bitdan.alula.protocol.TransferState
@@ -81,6 +79,9 @@ import io.github.bitdan.alula.sync.TransferRecord
 import io.github.bitdan.alula.sync.Transfers
 import io.github.bitdan.alula.sync.composeMessage
 import io.github.bitdan.alula.sync.safeFileName
+import io.github.bitdan.alula.sync.transferClock
+import io.github.bitdan.alula.sync.transferDivider
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -93,7 +94,8 @@ fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -
     val quote: (String) -> Unit = { input.setTextAndPlaceCursorAtEnd(composeMessage(listOf(it), input.text.toString()) + if (input.text.isBlank()) "\n\n" else "") }
     val name by paired.computer.state.watch { it.name.ifEmpty { paired.addresses.first() } }
     val isOnline by paired.computer.state.watch { it.status == LinkStatus.Online }
-    val received by paired.computer.transfers.state.watch { it.received.size }
+    val received by paired.computer.transfers.state.watch { it.received.maxOfOrNull { record -> record.receivedOrder } }
+    val zone = rememberTransferZone()
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(lifecycle, received) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { onSeen() } }
     Column {
@@ -105,11 +107,11 @@ fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -
                 Text(name, Modifier.semantics { heading() }, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(if (isOnline) R.string.status_online else R.string.device_offline), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            DeviceMedia(paired.computer.transfers, quote)
+            DeviceMedia(paired.computer.transfers, zone, quote)
         }
         HorizontalDivider(color = palette.border)
         TransferNotice(paired.computer)
-        RecordList(paired.computer.transfers, Modifier.weight(1f), quote)
+        RecordList(paired.computer.transfers, Modifier.weight(1f), zone, received ?: 0L, quote)
         TransferComposer(paired.computer.transfers, input)
     }
 }
@@ -131,28 +133,45 @@ private fun TransferNotice(computer: Computer) {
 }
 
 @Composable
-private fun RecordList(transfers: Transfers, modifier: Modifier, quote: (String) -> Unit) {
+private fun RecordList(transfers: Transfers, modifier: Modifier, zone: ZoneId, latestReceived: Long, quote: (String) -> Unit) {
     val records by transfers.state.watch { state -> state.records.asReversed() }
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
-        }
-    }
     val list = rememberLazyListState()
-    val newest = records.firstOrNull()?.id
-    LaunchedEffect(newest) { list.animateScrollToItem(0) }
-    LazyColumn(modifier.fillMaxWidth(), list, PaddingValues(16.dp), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
-        items(records, { it.id }) { RecordRow(it, now, transfers, quote) }
-        item(key = "about") {
-            val folder = stringResource(R.string.transfer_folder)
-            Hint(if (records.isEmpty()) stringResource(R.string.transfer_empty) + "\n" + folder else folder, Modifier.fillMaxWidth().padding(vertical = 8.dp))
+    Box(modifier.fillMaxWidth()) {
+        LazyColumn(
+            Modifier.fillMaxSize(), list, PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 7.dp),
+            reverseLayout = true, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+        ) {
+            // Keep a stable first item at the bottom. Elsewhere the visible record's key anchors the list.
+            item(key = "end") { Spacer(Modifier.size(1.dp)) }
+            itemsIndexed(records, { _, record -> record.id }) { index, record ->
+                val date = transferDivider(record.item.at, records.getOrNull(index + 1)?.item?.at, zone)
+                Column {
+                    if (date != null) {
+                        Text(date, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp), color = palette.muted, fontSize = 12.sp)
+                    }
+                    RecordRow(record, transfers, quote, zone)
+                }
+            }
+            item(key = "about") {
+                val folder = stringResource(R.string.transfer_folder)
+                Hint(if (records.isEmpty()) stringResource(R.string.transfer_empty) + "\n" + folder else folder, Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            }
+        }
+        if (list.canScrollBackward) {
+            val seen = remember(transfers) { latestReceived }
+            val unread = latestReceived > seen
+            Pill(Modifier.align(Alignment.BottomCenter), unread, onClick = { list.requestScrollToItem(0) }) {
+                Icon(painterResource(R.drawable.ic_latest), null, Modifier.size(16.dp))
+                if (unread) Text(stringResource(R.string.unread), color = palette.accent, fontSize = 14.sp)
+                Text(stringResource(R.string.latest), fontSize = 14.sp)
+            }
         }
     }
 }
 
 @Composable
-fun RecordRow(record: TransferRecord, now: Long, transfers: Transfers, quote: (String) -> Unit) {
+fun RecordRow(record: TransferRecord, transfers: Transfers, quote: (String) -> Unit, zone: ZoneId) {
+    val clock = transferClock(record.item.at, zone)
     val forward = LocalForward.current
     var open by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
@@ -166,18 +185,19 @@ fun RecordRow(record: TransferRecord, now: Long, transfers: Transfers, quote: (S
     }
     val isIncoming = record.item.isIncoming
     BoxWithConstraints(Modifier.fillMaxWidth(), if (isIncoming) Alignment.CenterStart else Alignment.CenterEnd) {
-        Column(Modifier.widthIn(max = maxWidth * 0.88f), Arrangement.spacedBy(4.dp), if (isIncoming) Alignment.Start else Alignment.End) {
-            val bubble = Modifier.clip(RoundedCornerShape(16.dp)).background(if (isIncoming) palette.card else palette.bubble)
+        val bubble = Modifier.widthIn(max = maxWidth * 0.88f)
+            .clip(RoundedCornerShape(16.dp)).background(if (isIncoming) palette.card else palette.bubble)
+        Column(bubble.padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(3.dp)) {
             when (val content = record.item.content) {
                 is TransferContent.Text -> Box {
                     Text(
-                        content.text,
-                        bubble.combinedClickable(
+                        transferText(content.text),
+                        Modifier.combinedClickable(
                             onClickLabel = stringResource(R.string.copy),
                             role = Role.Button,
                             onLongClick = { open = true },
                             onClick = { copy(content.text); hasCopied = true },
-                        ).padding(horizontal = 14.dp, vertical = 10.dp),
+                        ),
                         fontSize = 16.sp,
                         lineHeight = 23.sp,
                     )
@@ -192,19 +212,25 @@ fun RecordRow(record: TransferRecord, now: Long, transfers: Transfers, quote: (S
                     }
                     if (selecting) WholeText(content.text, stringResource(R.string.select_text)) { selecting = false }
                 }
-                is TransferContent.File -> FileActions(record, transfers, quote) { FileBubble(record, content, bubble.then(it)) }
-                TransferContent.Unknown -> Text(stringResource(R.string.transfer_unknown), bubble.padding(horizontal = 14.dp, vertical = 10.dp), color = palette.muted, fontSize = 15.sp)
+                is TransferContent.File -> FileActions(record, transfers, quote) { FileBubble(record, content, it) }
+                TransferContent.Unknown -> Text(stringResource(R.string.transfer_unknown), color = palette.muted, fontSize = 15.sp)
             }
-            Row(Modifier.padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.End), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                 val resources = LocalResources.current
                 val isLost = record.state == TransferState.Failed || record.state == TransferState.Expired
-                val state = if (hasCopied) resources.getString(R.string.copied) else describe(record, resources)
+                val state = describe(record, resources)
+                val label = when {
+                    hasCopied -> "$clock · ${resources.getString(R.string.copied)}"
+                    record.state == TransferState.Done -> if (isIncoming) clock else "$clock ✓✓"
+                    record.state == TransferState.Waiting && !record.isPreparing && record.item.have == 0L -> "$clock ◷"
+                    else -> "$clock · $state"
+                }
                 Text(
-                    listOf(agoText(record.item.at, now, resources), state).filter { it.isNotEmpty() }.joinToString(" · "),
-                    Modifier.weight(1f, fill = false),
+                    label,
+                    Modifier.weight(1f, fill = false).semantics { contentDescription = "$clock · $state" },
                     color = if (isLost) palette.danger else palette.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                 )
                 if (!record.state.isOver && record.state != TransferState.Unknown) PlainButton(stringResource(R.string.cancel)) { logic.post { transfers.cancel(record.id) } }
             }
@@ -214,43 +240,37 @@ fun RecordRow(record: TransferRecord, now: Long, transfers: Transfers, quote: (S
 
 @Composable
 private fun FileBubble(record: TransferRecord, file: TransferContent.File, modifier: Modifier) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val notice = rememberNotice()
-    val place = record.availableFile
-    val act = { action: suspend (String) -> OpenResult ->
-        scope.launch {
-            when (action(place.orEmpty())) {
-                OpenResult.Opened -> Unit
-                OpenResult.Missing -> notice(R.string.transfer_file_missing)
-                OpenResult.NoApp -> notice(R.string.transfer_no_app)
-            }
+    val active = file.size > 0 && (record.state == TransferState.Moving ||
+        (record.state == TransferState.Waiting && !record.isPreparing && record.item.have > 0))
+    val have = record.item.have.coerceIn(0, file.size.coerceAtLeast(0))
+    val image = transferThumbnail(record)
+    if (image != null) {
+        Column(modifier, Arrangement.spacedBy(4.dp)) {
+            Image(image.asImageBitmap(), safeFileName(file.name), Modifier.size(240.dp, 180.dp).clip(RoundedCornerShape(12.dp)))
+            Text(transferSize(file.size), Modifier.padding(horizontal = 6.dp), color = palette.muted, fontSize = 13.sp)
         }
-        Unit
+        return
     }
-    Column(modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+    Column(modifier, Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_file), null, Modifier.size(22.dp), palette.muted)
             Column(Modifier.weight(1f, fill = false)) {
                 // As it is on this device.
                 Text(safeFileName(file.name), fontSize = 16.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
                 // Nobody knows it yet while the file is still being copied.
-                if (!record.isPreparing || file.size > 0) Text(Formatter.formatFileSize(context, file.size), color = palette.muted, fontSize = 13.sp)
+                if (!record.isPreparing || file.size > 0) {
+                    val bytes = if (active) transferSize(have) + " / " + transferSize(file.size) else transferSize(file.size)
+                    Text(bytes, color = palette.muted, fontSize = 13.sp)
+                }
             }
         }
-        if (record.state == TransferState.Moving && file.size > 0) {
+        if (active) {
             val label = describe(record, LocalResources.current)
             LinearProgressIndicator(
-                progress = { record.item.have.toFloat() / file.size },
+                progress = { have.toFloat() / file.size },
                 Modifier.fillMaxWidth().semantics { contentDescription = label },
                 trackColor = palette.border,
             )
-        }
-        if (place != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SideButton(stringResource(R.string.transfer_open)) { act { openReceived(context, it, safeFileName(file.name)) } }
-                SideButton(stringResource(R.string.transfer_share)) { act { shareReceived(context, it, safeFileName(file.name)) } }
-            }
         }
     }
 }
@@ -291,11 +311,14 @@ private fun AddFiles(transfers: Transfers) {
     val send = rememberSendFiles()
     var isOpen by remember { mutableStateOf(false) }
     val close = { isOpen = false }
+    var isPasting by remember(transfers) { mutableStateOf(false) }
+    if (isPasting) PasteImage(transfers) { isPasting = false }
     val pickFiles = rememberLauncherForActivityResult(OpenMultipleDocuments()) { send(transfers, it) }
     val pickPhotos = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { send(transfers, it) }
     Box {
         SymbolButton(R.drawable.ic_add, stringResource(R.string.transfer_add)) { isOpen = true }
         DropdownMenu(isOpen, close, containerColor = palette.surface) {
+            MenuItem(R.string.transfer_paste_image, onClose = close) { isPasting = true }
             MenuItem(R.string.transfer_choose_files, onClose = close) { pickFiles.launch(arrayOf("*/*")) }
             MenuItem(R.string.transfer_choose_photos, onClose = close) { pickPhotos.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo)) }
         }
@@ -351,11 +374,11 @@ fun ShareSheet(shared: SharedContent, computers: List<PairedComputer>, onClose: 
 fun describe(record: TransferRecord, resources: Resources): String {
     val item = record.item
     val size = (item.content as? TransferContent.File)?.size ?: 0
-    val percent = if (size > 0) (item.have * 100 / size).toInt() else 0
+    val percent = transferPercent(item.have, size)
     return when (record.state) {
         TransferState.Waiting -> when {
             record.isPreparing -> resources.getString(R.string.transfer_preparing)
-            percent > 0 -> resources.getString(R.string.transfer_paused, percent)
+            item.have > 0 -> resources.getString(R.string.transfer_paused, percent)
             else -> resources.getString(R.string.transfer_waiting)
         }
         TransferState.Moving -> resources.getString(R.string.transfer_moving, percent)

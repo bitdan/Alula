@@ -538,6 +538,8 @@
     <string name="transfer_hint">输入要发的文字</string>
     <string name="transfer_add">添加文件</string>
     <string name="transfer_choose_files">选择文件</string>
+    <string name="transfer_paste_image">粘贴图片</string>
+    <string name="transfer_no_image">剪贴板中没有可读取的图片</string>
     <string name="transfer_choose_photos">选择照片和视频</string>
     <string name="transfer_open">打开</string>
     <string name="transfer_share">分享</string>

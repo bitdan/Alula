@@ -118,6 +118,8 @@ extension TransferRecord {
         return .documentsDirectory.appending(path: place)
     }
 
+    var previewURL: URL? { imageURL ?? sentPreview.map { URL(filePath: $0) } }
+
     var imageURL: URL? {
         guard let url = receivedFile, url.isChatImage else { return nil }
         return url
@@ -125,6 +127,7 @@ extension TransferRecord {
 }
 
 struct DeviceMedia: View {
+    @Environment(\.timeZone) private var zone
     let queue: LogicQueue
     let transfers: Transfers
     let quote: (String) -> Void
@@ -136,14 +139,14 @@ struct DeviceMedia: View {
             LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(images) { record in
                     if let url = record.imageURL {
-                        ReceivedThumbnail(file: url)
+                        ReceivedThumbnail(file: url, id: record.id)
                             .modifier(RecordActions(queue: queue, transfers: transfers, record: record, quote: quote))
                     }
                 }
             }
             LazyVStack(spacing: 14) {
                 ForEach(files.filter { $0.imageURL == nil }) { record in
-                    RecordRow(record: record, now: .now, queue: queue, transfers: transfers, quote: quote)
+                    RecordRow(record: record, queue: queue, transfers: transfers, quote: quote, zone: zone)
                 }
             }
         }
@@ -152,6 +155,7 @@ struct DeviceMedia: View {
 
 private struct ReceivedThumbnail: View {
     let file: URL
+    let id: String
     @State private var image: UIImage?
     @State private var shown: URL?
     @State private var notice: Notice?
@@ -171,7 +175,7 @@ private struct ReceivedThumbnail: View {
         .accessibilityLabel(file.lastPathComponent)
         .quickLookPreview($shown)
         .notice($notice)
-        .task(id: file) { image = await PictureDecoder.shared.thumbnail(file) }
+        .task(id: file) { image = await PictureDecoder.shared.receivedThumbnail(file, id: id) }
     }
 }
 

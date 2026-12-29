@@ -384,7 +384,7 @@ private fun ComputerRow(paired: PairedComputer, state: PairedState, now: Long, w
     val name = nameOf(paired)
     val isOnline by paired.computer.state.watch { it.status == LinkStatus.Online }
     val latest by paired.computer.transfers.state.watch { it.records.lastOrNull() }
-    val unseen by paired.computer.transfers.state.watch(state.seenReceived) { all -> all.received.count { it.item.at > (state.seenReceived[paired.id] ?: 0) } }
+    val unseen by paired.computer.transfers.state.watch(state.seenReceived) { all -> all.received.count { it.receivedOrder > (state.seenReceived[paired.id] ?: 0) } }
     val said = latest?.let { record ->
         val what = when (val content = record.item.content) {
             is TransferContent.Text -> content.text.trim().lineSequence().first()

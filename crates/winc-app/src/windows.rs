@@ -22,6 +22,7 @@ mod reveal;
 mod shortcut_icon;
 mod taskbar;
 mod theme;
+pub(crate) mod time_zone;
 mod touch;
 // 测试中不碰系统的托盘，只测消息窗口。
 #[cfg_attr(test, allow(dead_code))]

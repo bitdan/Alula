@@ -3,7 +3,11 @@
 //! 顶上是设备的名字和在不在线，下面是接收文件夹，再下面是收发记录：发出的靠右，收到的靠左，最新的在
 //! 最下面。
 
+mod history;
+mod links;
 mod media;
+mod preview;
+mod time;
 
 use std::path::Path;
 
@@ -273,6 +277,9 @@ fn chat(
     } else if !device.online {
         notes.push((t!("agent-transfer-offline").to_owned(), p.text_dim));
     }
+    if panel.pasted.is_some() {
+        notes.push((t!("agent-transfer-paste-confirm").to_owned(), p.accent));
+    }
     if let Some(error) = &panel.error {
         notes.push((error.clone(), p.error));
     }
@@ -317,19 +324,25 @@ fn chat(
     let font = Font::ui(pen.app.fonts.ui);
     let send_w = (pen.frame.measure(font, send) + 24.0).ceil();
     let left = (field.right() - send_w).max(end + 8.0);
-    let ready = !panel.input.text().trim().is_empty();
+    let ready = panel.pasted.is_some() || !panel.input.text().trim().is_empty();
     let role = ButtonRole::Primary;
     pen.button((left, buttons), send, role, ready, TransferHit::Send);
     let tip = t!("agent-transfer-drop");
     let row = Rect::new(end + 12.0, buttons, (left - end - 24.0).max(0.0), BUTTON);
-    let tip = ellipsize(pen.frame, tip, size, row.w);
-    ui_text_small(pen.frame, pen.app, row.x, row, &tip, p.text_dim, row);
+    if panel.up > 0.0 {
+        history::jump(pen, panel, row);
+    } else {
+        let tip = ellipsize(pen.frame, tip, size, row.w);
+        ui_text_small(pen.frame, pen.app, row.x, row, &tip, p.text_dim, row);
+    }
     caret
 }
 
 /// 排好的一条记录。
 struct Bubble<'a> {
     record: &'a Record,
+    date: Option<String>,
+    preview: Option<&'a Path>,
     /// 文字的各行；文件只有一行名字。
     lines: Vec<String>,
     /// 下面一行说明。
@@ -345,20 +358,43 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
     let all = panel.records.len();
     if all == 0 {
         (panel.up, panel.most) = (0.0, 0.0);
+        panel.anchor = None;
+        panel.newer = false;
         let area = list.inset(PAD, PAD);
         pen.note(area, area.y, t!("agent-transfer-empty"), p.text_dim);
         return;
     }
     let from = all.saturating_sub(panel.shown);
     let widest = ((list.w - 2.0 * PAD) * 0.82).max(0.0);
-    let now = crate::app::agent::chat::saved_now();
+    let local = time::local_clock();
+    let mut previous = None;
     let bubbles: Vec<Bubble<'_>> = (panel.records[from..].iter())
-        .map(|record| lay_out(pen, record, widest, now))
+        .map(|record| {
+            let stamp = time::Stamp::new(record.at, previous, &local);
+            let date = stamp.divider(previous);
+            previous = Some(stamp);
+            let copied = panel.copied.as_deref() == Some(&record.id);
+            lay_out(pen, record, widest, stamp.clock(), date, copied)
+        })
         .collect();
     let earlier = if from > 0 { CHIP + GAP } else { 0.0 };
-    let height = bubbles.iter().map(|b| b.h + GAP).sum::<f32>() + earlier + GAP;
+    let height = bubbles
+        .iter()
+        .map(|b| b.h + GAP + if b.date.is_some() { DIVIDER } else { 0.0 })
+        .sum::<f32>()
+        + earlier
+        + GAP;
     panel.most = (height - list.h).max(0.0);
-    panel.up = panel.up.clamp(0.0, panel.most);
+    panel.anchor = history::restore(
+        &bubbles,
+        panel.anchor.take(),
+        &mut panel.up,
+        panel.most,
+        list.h,
+    );
+    if panel.up == 0.0 {
+        panel.newer = false;
+    }
     // 放得下时从上往下排。
     let mut y = match panel.most > 0.0 {
         true => list.bottom() - height + panel.up,
@@ -372,6 +408,14 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
         y += earlier;
     }
     for bubble in bubbles {
+        if let Some(date) = &bubble.date {
+            if y + DIVIDER > list.y && y < list.bottom() {
+                let x = list.x + (list.w - pen.small(date)) * 0.5;
+                let row = Rect::new(list.x, y, list.w, DIVIDER);
+                ui_text_small(pen.frame, pen.app, x, row, date, p.text_muted, list);
+            }
+            y += DIVIDER;
+        }
         let x = match bubble.record.incoming {
             true => list.x + PAD,
             false => list.right() - PAD - bubble.w,
@@ -382,9 +426,10 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
             panel
                 .bubbles
                 .push((rect.intersect(list), bubble.record.id.clone()));
-            draw_bubble(pen, &bubble, rect, panel.copied.as_deref(), list);
+            draw_bubble(pen, &bubble, rect, panel, list);
         }
     }
+    pen.app.agent.view.pictures.end_frame();
     if panel.most > 0.0 {
         let h = (list.h * list.h / height).max(24.0);
         let top = list.y + (list.h - h) * (1.0 - panel.up / panel.most);
@@ -393,11 +438,35 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
     }
 }
 
-fn lay_out<'a>(pen: &mut Pen<'_, '_>, record: &'a Record, widest: f32, now: u64) -> Bubble<'a> {
+const DIVIDER: f32 = 30.0;
+
+fn progress(record: &Record) -> bool {
+    matches!(record.goods, Goods::File { size, .. } if size > 0)
+        && (record.leg == Leg::Moving
+            || (record.leg == Leg::Waiting && record.have > 0 && !record.preparing))
+}
+
+fn lay_out<'a>(
+    pen: &mut Pen<'_, '_>,
+    record: &'a Record,
+    widest: f32,
+    clock: String,
+    date: Option<String>,
+    copied: bool,
+) -> Bubble<'a> {
     let inner = (widest - 2.0 * INSET).max(0.0);
     let size = pen.app.fonts.ui;
-    let ago = crate::app::agent::chat::ago(now, record.at / 1000);
-    let state = state_text(record);
+    let clock = if copied {
+        format!("{} · {clock}", t!("agent-transfer-copied"))
+    } else {
+        clock
+    };
+    let footer = match record.leg {
+        Leg::Done if record.incoming => clock,
+        Leg::Done => format!("{clock} ✓✓"),
+        Leg::Waiting if !record.preparing && record.have == 0 => format!("{clock} ◷"),
+        _ => format!("{clock} · {}", state_text(record)),
+    };
     let (lines, about) = match &record.goods {
         Goods::Text(text) => {
             let (short, mut cut) = match text.char_indices().nth(TEXT_CHARS) {
@@ -423,7 +492,7 @@ fn lay_out<'a>(pen: &mut Pen<'_, '_>, record: &'a Record, widest: f32, now: u64)
             if let Some(last) = lines.last_mut().filter(|_| cut) {
                 last.push('…');
             }
-            (lines, format!("{state} · {ago}"))
+            (lines, footer)
         }
         Goods::File {
             name, size: bytes, ..
@@ -434,8 +503,16 @@ fn lay_out<'a>(pen: &mut Pen<'_, '_>, record: &'a Record, widest: f32, now: u64)
                 .map(|name| name.to_string_lossy().into_owned());
             let name = landed.unwrap_or_else(|| name.clone());
             let name = ellipsize(pen.frame, &name, size, (inner - 20.0).max(0.0)).into_owned();
-            let bytes = size_text(*bytes);
-            (vec![name], format!("{bytes} · {state} · {ago}"))
+            let bytes = if progress(record) {
+                format!(
+                    "{} / {}",
+                    size_text(record.have.min(*bytes)),
+                    size_text(*bytes)
+                )
+            } else {
+                size_text(*bytes)
+            };
+            (vec![name], format!("{bytes} · {footer}"))
         }
     };
     let is_file = matches!(record.goods, Goods::File { .. });
@@ -456,20 +533,27 @@ fn lay_out<'a>(pen: &mut Pen<'_, '_>, record: &'a Record, widest: f32, now: u64)
     for line in about.lines() {
         w = w.max(pen.small(line));
     }
-    let chips: f32 = (chips(record, None).iter())
-        .map(|(label, _)| pen.small(label) + 22.0)
-        .sum();
-    // 小按钮放不下时换行。
-    let chip_rows = (chips / inner.max(1.0)).ceil().max(0.0);
-    w = w.max(chips.min(inner)).min(inner);
+    if !record.leg.is_over() {
+        w = w.max(pen.small(t!("common-cancel")) + 16.0);
+    }
+    w = w.min(inner);
     let mut h = lines.len() as f32 * LINE + about.lines().count() as f32 * 18.0;
-    if record.leg == Leg::Moving {
+    if progress(record) {
         w = inner;
         h += 10.0;
     }
-    h += chip_rows * (CHIP + 6.0);
+    if !record.leg.is_over() {
+        h += CHIP + 4.0;
+    }
+    let preview = preview::path(record);
+    if preview.is_some() {
+        w = w.max(inner.min(preview::WIDTH));
+        h += preview::HEIGHT + 6.0;
+    }
     Bubble {
         record,
+        date,
+        preview,
         lines,
         about,
         w: w + 2.0 * INSET,
@@ -477,29 +561,11 @@ fn lay_out<'a>(pen: &mut Pen<'_, '_>, record: &'a Record, widest: f32, now: u64)
     }
 }
 
-/// 一条记录下面的按钮。
-fn chips(record: &Record, copied: Option<&str>) -> Vec<(&'static str, TransferHit)> {
-    let mut chips = Vec::new();
-    if matches!(record.goods, Goods::Text(_)) {
-        let label = match copied == Some(record.id.as_str()) {
-            true => t!("agent-transfer-copied"),
-            false => t!("agent-transfer-copy"),
-        };
-        chips.push((label, TransferHit::Copy(record.id.clone())));
-    }
-    if !record.leg.is_over() {
-        let hit = TransferHit::Cancel(record.id.clone());
-        chips.push((t!("common-cancel"), hit));
-    }
-    chips.push(("⋯", TransferHit::Menu(record.id.clone())));
-    chips
-}
-
 fn draw_bubble(
     pen: &mut Pen<'_, '_>,
     bubble: &Bubble<'_>,
     rect: Rect,
-    copied: Option<&str>,
+    panel: &TransferPanel,
     clip: Rect,
 ) {
     let p = std::sync::Arc::clone(&pen.app.palette);
@@ -511,6 +577,11 @@ fn draw_bubble(
     pen.frame.rect_clipped(rect, 8.0, fill, clip);
     let (left, right) = (rect.x + INSET, rect.right() - INSET);
     let mut y = rect.y + 8.0;
+    if let Some(path) = bubble.preview {
+        let area = Rect::new(left, y, right - left, preview::HEIGHT);
+        preview::draw(pen, panel, record, path, area, clip);
+        y += preview::HEIGHT + 6.0;
+    }
     let mut x = left;
     if matches!(record.goods, Goods::File { .. }) {
         let name = bubble.lines.first().map_or("", String::as_str);
@@ -518,12 +589,14 @@ fn draw_bubble(
         draw_file_icon(pen.frame, &p, at, name, clip);
         x += 20.0;
     }
-    for line in &bubble.lines {
-        let row = Rect::new(x, y, right - x, LINE);
-        ui_text(pen.frame, pen.app, x, row, line, p.text, clip);
-        y += LINE;
+    let top = y;
+    y = links::draw(pen, bubble, x, right, y, clip);
+    if matches!(record.goods, Goods::Text(_)) {
+        // Link targets are registered first and take precedence over copying the message.
+        let body = Rect::new(left, top, right - left, y - top).intersect(clip);
+        pen.hits.push((body, TransferHit::Copy(record.id.clone())));
     }
-    if record.leg == Leg::Moving {
+    if progress(record) {
         let track = Rect::new(left, y + 3.0, right - left, 4.0);
         pen.frame.rect_clipped(track, 2.0, p.border, clip);
         let bar = Rect::new(left, track.y, track.w * share(record), 4.0);
@@ -537,17 +610,31 @@ fn draw_bubble(
     };
     for line in bubble.about.lines() {
         let row = Rect::new(left, y, right - left, 18.0);
-        ui_text_small(pen.frame, pen.app, left, row, line, ink, clip);
+        let x = (right - pen.small(line)).max(left);
+        ui_text_small(pen.frame, pen.app, x, row, line, ink, clip);
         y += 18.0;
     }
-    y += 6.0;
-    let mut x = left;
-    for (label, hit) in chips(record, copied) {
-        let w = pen.small(label) + 16.0;
-        if x > left && x + w > right + 1.0 {
-            (x, y) = (left, y + CHIP + 6.0);
-        }
-        pen.chip((x, y), label, hit, clip);
-        x += w + 6.0;
+    if !record.leg.is_over() {
+        pen.chip(
+            (left, y + 4.0),
+            t!("common-cancel"),
+            TransferHit::Cancel(record.id.clone()),
+            clip,
+        );
+    }
+    let menu_w = pen.small("⋯") + 16.0;
+    let menu_x = if record.incoming {
+        rect.right()
+    } else {
+        rect.x - menu_w
+    };
+    let menu = Rect::new(menu_x, rect.y, menu_w, CHIP);
+    if pen.over(rect.intersect(clip)) || pen.over(menu.intersect(clip)) {
+        pen.chip(
+            (menu_x, rect.y),
+            "⋯",
+            TransferHit::Menu(record.id.clone()),
+            clip,
+        );
     }
 }

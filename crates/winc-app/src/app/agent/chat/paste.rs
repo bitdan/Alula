@@ -31,6 +31,10 @@ impl App {
         let Some(image) = self.clipboard.image() else {
             return false;
         };
+        if self.focus == crate::app::Focus::Agent(crate::app::agent::AgentFocus::Transfer) {
+            self.paste_into_transfer(image);
+            return true;
+        }
         let dir = crate::app::terminal::local_paste::paste_dir();
         let task = move || {
             let saved = crate::app::terminal::local_paste::save(&dir, image);
@@ -53,7 +57,7 @@ impl App {
     /// 粘贴的图片已存成文件（[`App::paste_into_agent`]）：成为图片附件；失败时说明原因。
     pub(crate) fn agent_image_saved(&mut self, result: Result<PathBuf, String>) {
         match result {
-            Ok(path) => self.hand_file_to_agent(&path),
+            Ok(path) => self.attach_path_to_agent(&path),
             Err(error) => self.notify(
                 NoticeKind::Error,
                 t!("agent-chat-image-paste-failed", error = error),

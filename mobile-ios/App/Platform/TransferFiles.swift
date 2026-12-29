@@ -39,6 +39,7 @@ final class TransferFiles: FileStore {
     }
 
     private enum Kind: String {
+        case preview = "jpg"
         case sent = "out"
         case received = "in"
         /// While it is being copied.
@@ -57,9 +58,10 @@ final class TransferFiles: FileStore {
         DataSource(data: Data(text.utf8))
     }
 
-    func take(_ item: String, from source: any FileSource, most: Int64, onEnd: @escaping @LogicActor (Taken) -> Void) {
+    func take(_ item: String, from source: any FileSource, most: Int64, name: String, onEnd: @escaping @LogicActor (Taken) -> Void) {
         makeFolder()
         wanted.withLock { _ = $0.insert(item) }
+        let preview = file(item, .preview)
         let (copying, copy) = (file(item, .copying), file(item, .sent))
         work.async { [wanted, queue] in
             var taken = copyFile(from: source, to: copying, most: most) { wanted.withLock { $0.contains(item) } }
@@ -67,7 +69,15 @@ final class TransferFiles: FileStore {
             if case .lost = taken { try? FileManager.default.removeItem(at: copying) }
             if let source = source as? FileAtURL, source.isOurs { try? FileManager.default.removeItem(at: source.url) }
             let result = taken
-            queue.post { onEnd(result) }
+            if case .ready = result, URL(filePath: name).isChatImage, wanted.withLock({ $0.contains(item) }) {
+                Task {
+                    await PictureDecoder.shared.saveSentPreview(copy, to: preview)
+                    if !wanted.withLock({ $0.contains(item) }) { try? FileManager.default.removeItem(at: preview) }
+                    queue.post { onEnd(result) }
+                }
+            } else {
+                queue.post { onEnd(result) }
+            }
         }
     }
 
@@ -102,16 +112,25 @@ final class TransferFiles: FileStore {
         }
     }
 
-    func drop(_ item: String) {
+    func drop(_ item: String, keepPreview: Bool) {
         wanted.withLock { _ = $0.remove(item) }
+        if !keepPreview { try? FileManager.default.removeItem(at: file(item, .preview)) }
         // What is still being copied is deleted once that has stopped.
         for kind in [Kind.sent, .received] { try? FileManager.default.removeItem(at: file(item, kind)) }
     }
 
-    func keepOnly(_ items: Set<String>) {
+    func keepOnly(_ items: Set<String>, previews: Set<String>) {
         let names = Set(items.map(hiddenName))
+        let retained = Set(previews.map { file($0, .preview).lastPathComponent })
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for file in files where !names.contains(file.deletingPathExtension().lastPathComponent) { try? FileManager.default.removeItem(at: file) }
+        for file in files where !names.contains(file.deletingPathExtension().lastPathComponent) && !retained.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    func sentPreview(_ item: String) -> String? {
+        let path = file(item, .preview).path
+        return FileManager.default.fileExists(atPath: path) ? path : nil
     }
 
     func destroy() {

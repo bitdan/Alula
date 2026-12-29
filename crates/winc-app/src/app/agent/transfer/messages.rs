@@ -23,6 +23,7 @@ pub enum Action {
     Copy,
     Path,
     Forward,
+    SaveOriginal,
     Save,
     Open,
     Reveal,
@@ -38,6 +39,7 @@ impl Action {
             Self::Copy => t!("agent-transfer-copy"),
             Self::Path => t!("agent-message-copy-path"),
             Self::Forward | Self::Send(_) => t!("agent-message-forward"),
+            Self::SaveOriginal => t!("agent-transfer-save-original"),
             Self::Save => t!("agent-message-save"),
             Self::Open => t!("agent-transfer-open"),
             Self::Reveal => t!("agent-transfer-reveal"),
@@ -122,18 +124,25 @@ impl App {
             menu.push(item(Action::Quote));
             match record.goods {
                 Goods::Text(_) => menu.extend([Action::Copy, Action::Forward].map(item)),
-                Goods::File { .. } if record.leg == Leg::Done && record.path.is_some() => menu
-                    .extend(
+                Goods::File { ref name, .. }
+                    if record.leg == Leg::Done && record.path.is_some() =>
+                {
+                    menu.extend(
                         [
                             Action::Open,
                             Action::Reveal,
                             Action::Path,
                             Action::Forward,
-                            Action::Save,
+                            if winc_preview::image::is_image(Path::new(name)) {
+                                Action::SaveOriginal
+                            } else {
+                                Action::Save
+                            },
                             Action::Hand,
                         ]
                         .map(item),
-                    ),
+                    )
+                }
                 _ => {}
             }
             if !record.leg.is_over() {
@@ -203,7 +212,9 @@ impl App {
                     Action::Reveal => self.press_transfer(TransferHit::Reveal(path)),
                     Action::Hand => self.press_transfer(TransferHit::Hand(path)),
                     Action::Path => self.set_clipboard(path.display().to_string(), false),
-                    Action::Save => self.pick(Pick::Agent(AgentPick::SaveChatFile(path))),
+                    Action::Save | Action::SaveOriginal => {
+                        self.pick(Pick::Agent(AgentPick::SaveChatFile(path)))
+                    }
                     Action::Forward => self.forward_chat_file(path),
                     _ => {}
                 }

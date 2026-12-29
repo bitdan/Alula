@@ -16,6 +16,31 @@ private let shownEdge = 8192.0
 actor PictureDecoder {
     static let shared = PictureDecoder()
 
+    private let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 12 * 1024 * 1024
+        return cache
+    }()
+
+    func saveSentPreview(_ copy: URL, to preview: URL) {
+        guard let data = thumbnail(copy, edge: 384)?.jpegData(compressionQuality: 0.7),
+              data.count <= 64 * 1024 else { return }
+        try? data.write(to: preview, options: .atomic)
+    }
+
+    func receivedThumbnail(_ file: URL, id: String) -> UIImage? {
+        let key = "\(id)/\(file.path)" as NSString
+        if let cached = thumbnails.object(forKey: key) { return cached }
+        guard !Task.isCancelled, let image = thumbnail(file), let pixels = image.cgImage else { return nil }
+        thumbnails.setObject(image, forKey: key, cost: pixels.bytesPerRow * pixels.height)
+        return image
+    }
+
+    func pastePreview(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return decode(source, edge: 480)
+    }
+
     /// With the longer side up to `edge`, or as large as can be shown. Nil for what is no picture or too large.
     func decode(_ data: [UInt8], edge: Int? = nil) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(Data(data) as CFData, nil) else { return nil }

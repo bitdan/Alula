@@ -517,10 +517,21 @@ pub fn local_time_at(secs: i64) -> (i32, i32, i32, i32, i32, i32) {
 
 /// 返回 Unix 秒 `secs` 在本机时区的时间：年、月、日、时、分、秒。夏令时按那一刻的规则算。
 #[cfg(windows)]
-#[allow(unsafe_code)] // FileTimeToSystemTime、SystemTimeToTzSpecificLocalTime
 pub fn local_time_at(secs: i64) -> (i32, i32, i32, i32, i32, i32) {
+    time_in_zone(secs, None)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)] // FileTimeToSystemTime、SystemTimeToTzSpecificLocalTimeEx
+pub(crate) fn time_in_zone(
+    secs: i64,
+    zone: Option<&windows_sys::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION>,
+) -> (i32, i32, i32, i32, i32, i32) {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
-    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    use windows_sys::Win32::System::Time::{
+        FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx,
+    };
+    let zone = zone.map_or(std::ptr::null(), std::ptr::from_ref);
     // FILETIME 从 1601 年起，以 100 纳秒为单位。
     let Some(ticks) = (secs.checked_add(11_644_473_600))
         .and_then(|s| u64::try_from(s).ok())
@@ -539,8 +550,7 @@ pub fn local_time_at(secs: i64) -> (i32, i32, i32, i32, i32, i32) {
     // SAFETY: 两个函数只读、写传入的结构体，失败时返回 0；第一个参数为空指针时按当前时区换算。
     let ok = unsafe {
         FileTimeToSystemTime(&file, utc.as_mut_ptr()) != 0
-            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), utc.as_ptr(), local.as_mut_ptr())
-                != 0
+            && SystemTimeToTzSpecificLocalTimeEx(zone, utc.as_ptr(), local.as_mut_ptr()) != 0
     };
     if !ok {
         return (1970, 1, 1, 0, 0, 0);
