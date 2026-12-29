@@ -410,6 +410,10 @@ impl Session {
     ///
     /// 启动不了时返回原因。
     pub fn ensure_open(&mut self, launcher: &Launcher) -> Result<bool, Refused> {
+        // 换 Agent 的历史或摘要还没准备好，提前启动会让新消息落在即将被替换的会话里。
+        if self.incoming.is_some() {
+            return Err(Refused::Unavailable);
+        }
         if self.chat.is_some() || self.prep.is_some() || self.links.blocked {
             return Ok(false);
         }
@@ -424,6 +428,9 @@ impl Session {
     fn send_message(&mut self, mut message: Message, launcher: &Launcher) -> Result<Done, Refused> {
         if message.text.trim().is_empty() {
             return Err(Refused::Invalid);
+        }
+        if self.incoming.is_some() && message.steer {
+            return Err(Refused::Unavailable);
         }
         message.input.extend(self.skill_input(&message.text));
         if message.steer && self.backend.supports(Capability::Steer) {
