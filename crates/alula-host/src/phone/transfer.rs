@@ -399,6 +399,10 @@ impl Transfers {
     }
 
     /// 测试用：直接放进一条记录。
+    ///
+    /// # Panics
+    ///
+    /// 该设备的记录序号已用尽时会 panic。
     #[cfg(any(test, feature = "test-support"))]
     pub fn stage(&self, device: &str, record: Record) {
         self.book().add(device, record).unwrap();
