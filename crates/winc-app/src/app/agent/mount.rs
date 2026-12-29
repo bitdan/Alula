@@ -86,6 +86,8 @@ pub enum AgentPick {
     Project(alula_agent::chat::Backend),
     /// 看图时另存这个文件。
     SaveChatFile(std::path::PathBuf),
+    /// 保存同一条消息的原图，缺失的图片保留位置。
+    SaveAlbum(Vec<Option<String>>),
     SavePicture(std::path::PathBuf),
 }
 
@@ -94,7 +96,10 @@ impl AgentPick {
     pub(in crate::app) fn folder(&self) -> bool {
         matches!(
             self,
-            Self::Attach { folder: true } | Self::TransferFolder | Self::Project(_)
+            Self::Attach { folder: true }
+                | Self::SaveAlbum(_)
+                | Self::TransferFolder
+                | Self::Project(_)
         )
     }
 
@@ -121,6 +126,7 @@ impl AgentPick {
             Self::Transfer(_) => t!("agent-transfer-choose"),
             Self::TransferFolder => t!("agent-transfer-choose-folder"),
             Self::Project(_) => t!("agent-chats-new-folder-title"),
+            Self::SaveAlbum(_) => t!("agent-picture-album"),
             Self::SaveChatFile(_) => t!("cmd-save-as"),
             Self::SavePicture(_) => t!("agent-picture-save-as"),
         }
@@ -134,6 +140,7 @@ impl App {
             AgentPick::Attach { .. } => self.editor.root().map(std::path::Path::to_path_buf),
             AgentPick::Transfer(_)
             | AgentPick::Project(_)
+            | AgentPick::SaveAlbum(_)
             | AgentPick::SaveChatFile(_)
             | AgentPick::SavePicture(_) => None,
             AgentPick::TransferFolder => self.transfer_folder_shown(),
@@ -147,6 +154,7 @@ impl App {
             AgentPick::Transfer(device) => self.send_files_to(device, vec![path]),
             AgentPick::TransferFolder => self.set_transfer_folder(path),
             AgentPick::Project(backend) => self.start_chat_in(&path, backend),
+            AgentPick::SaveAlbum(ids) => self.save_album(ids, path),
             AgentPick::SaveChatFile(from) | AgentPick::SavePicture(from) => {
                 self.save_picture(from, path)
             }

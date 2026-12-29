@@ -116,10 +116,25 @@ fn draw_top(
         BUTTON,
         BUTTON,
     );
+    let mut right = close.x;
+    if viewed.album_size > 1 {
+        let label = t!("agent-picture-album");
+        let width = frame.measure(Font::ui(app.fonts.ui), label).ceil() + 2.0 * PAD;
+        let button = Rect::new(close.x - width - 8.0, close.y, width, BUTTON);
+        let (mx, my) = app.mouse_position();
+        frame.rounded(
+            button,
+            8.0,
+            ink(if button.contains(mx, my) { 0.2 } else { 0.1 }),
+        );
+        ui_text(frame, app, button.x + PAD, button, label, ink(0.92), button);
+        viewer.hits.push((button, ViewerHit::SaveAlbum));
+        right = button.x;
+    }
     let room = Rect::new(
         row.x + SIDE,
         row.y,
-        (close.x - row.x - 2.0 * SIDE).max(0.0),
+        (right - row.x - 2.0 * SIDE).max(0.0),
         TOP,
     );
     ui_text(

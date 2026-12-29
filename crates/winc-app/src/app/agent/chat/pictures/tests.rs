@@ -155,6 +155,24 @@ fn a_picture_opens_large_and_pages_through_the_whole_talk() {
     shoot_if_asked(app, "viewer");
     let viewed = app.settle_picture().unwrap();
     assert_eq!(viewed.count, count);
+    assert_eq!(viewed.album_size, 3);
+    let ids = app.agent.chat.get().entries[entry]
+        .images
+        .iter()
+        .map(|image| image.stored().map(|s| s.id.clone()))
+        .collect::<Vec<_>>();
+    let output = tempfile::tempdir().unwrap();
+    app.save_album(
+        vec![ids[0].clone(), None, ids[2].clone()],
+        output.path().to_owned(),
+    );
+    let mut names = std::fs::read_dir(output.path())
+        .unwrap()
+        .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names.len(), 2);
+    assert!(names[0].starts_with("01-") && names[1].starts_with("03-"));
     let mut at = viewed.index;
     while at > 0 {
         app.press_viewer(crate::app::agent::chat::viewer::ViewerHit::Previous);
