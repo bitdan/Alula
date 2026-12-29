@@ -151,6 +151,25 @@ fn another_session_is_received_only_while_someone_still_waits() {
         writer,
         before: Some(Access::Ask),
     };
+    use crate::chat::remote::{Message, Op, Refused};
+    for writer in [None, Some(Backend::Claude)] {
+        let (mut pending, _job) = session.receiving(source(&session), order(writer), &settings);
+        let launcher = homes.launcher();
+        assert!(matches!(
+            pending.ensure_open(&launcher),
+            Err(Refused::Unavailable)
+        ));
+        for steer in [false, true] {
+            let mut message = Message::plain("不要在交接时丢掉");
+            message.steer = steer;
+            assert!(matches!(
+                pending.run_by_id(Op::Send(message), &launcher),
+                Err(Refused::Unavailable)
+            ));
+        }
+        assert!(pending.chat.is_none() && pending.flow.waiting.is_empty());
+        assert!(pending.incoming.is_some());
+    }
     let (mut next, job) = session.receiving(source(&session), order(None), &settings);
     assert_eq!(
         next.mode().as_deref(),
