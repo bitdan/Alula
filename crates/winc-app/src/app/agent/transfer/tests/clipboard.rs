@@ -3,7 +3,7 @@ use crate::app::agent::tasks::TaskCommand;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use messages::{Action, ChatTarget};
 
-/// 在已有的测试缓存目录里确认一次图片，避免两次并行替换 local_paste::DIR。
+/// 在已有的测试缓存目录里确认一次图片，避免两次并行替换 `local_paste::DIR`。
 pub(super) fn confirm_image(app: &mut App, transfers: &Transfers) {
     app.edit_field(|f| f.insert("草稿"));
     app.clipboard.copied_image = Some(b"original png".to_vec());
