@@ -27,6 +27,8 @@ pub enum PictureAnswer {
     Full(String, Result<Pixels, Lost>),
     /// 另存好了，或者没存成的原因。
     Saved(Result<(), String>),
+    /// 本组已保存和未保存的张数。
+    Album(usize, usize),
 }
 
 /// 一张缩略图。
@@ -204,6 +206,13 @@ impl App {
                 self.agent.view.pictures.thumbs.insert(id, thumb);
             }
             PictureAnswer::Full(id, result) => self.picture_opened(&id, result),
+            PictureAnswer::Album(saved, missed) => {
+                let note = t!("agent-picture-album-result", saved = saved, missed = missed);
+                match &mut self.overlays.picture {
+                    Some(viewer) => viewer.note = Some(note),
+                    None => self.flash(note),
+                }
+            }
             PictureAnswer::Saved(result) => self.picture_saved(result),
         }
         self.request_redraw();

@@ -1,5 +1,6 @@
 //! 看大图：盖住整个窗口，在这段对话的全部图片里翻，能放大、另存和复制。画在 `view::agent_picture`。
 
+mod album;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -26,6 +27,7 @@ const SLACK: f32 = 4.0;
 /// 看图界面上能点的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ViewerHit {
+    SaveAlbum,
     Forward,
     Close,
     Previous,
@@ -65,6 +67,7 @@ pub(crate) struct Viewed {
     pub state: PictureState,
     /// 第几张（从 0 起），一共几张。
     pub index: usize,
+    pub album_size: usize,
     pub count: usize,
     pub picture: Seen,
 }
@@ -194,6 +197,7 @@ impl App {
         Some(Viewed {
             state,
             index,
+            album_size: self.agent.chat.get().entries[at.0].images.len(),
             count: places.len(),
             picture,
         })
@@ -246,6 +250,25 @@ impl App {
 
     pub(super) fn press_viewer(&mut self, hit: ViewerHit) {
         match hit {
+            ViewerHit::SaveAlbum => {
+                if let Some(viewer) = &self.overlays.picture {
+                    let chat = self.agent.chat.get();
+                    let Some(entry) = chat
+                        .entries
+                        .get(viewer.at.0)
+                        .filter(|_| chat.id == viewer.session)
+                    else {
+                        return;
+                    };
+                    let ids = entry
+                        .images
+                        .iter()
+                        .map(|image| image.stored().map(|s| s.id.clone()))
+                        .collect();
+                    drop(chat);
+                    self.pick(Pick::Agent(AgentPick::SaveAlbum(ids)));
+                }
+            }
             ViewerHit::Forward => {
                 if let Some(path) = self.viewed_file() {
                     self.close_picture();
