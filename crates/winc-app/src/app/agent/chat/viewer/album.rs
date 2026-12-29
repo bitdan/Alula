@@ -21,6 +21,10 @@ impl App {
 }
 
 // 先复制到临时文件，写完才显示为原图。不覆盖目录里的文件。
+#[allow(
+    clippy::disallowed_methods,
+    reason = "原图来自本机媒体库，目标是本机文件夹选择器返回的目录"
+)]
 fn export(source: &Path, dir: &Path, number: usize) -> io::Result<()> {
     let mut input = File::open(source)?;
     let mut copy = tempfile::NamedTempFile::new_in(dir)?;
