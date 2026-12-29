@@ -75,6 +75,16 @@ class SavingTest {
         assertEquals(conversation, trim(conversation, 60))
     }
 
+    @Test
+    fun resendOnlyWithinKnownLifetime() {
+        val message = OutgoingMessage("id", "k", "x", Delivery.Queue, 1000, SendState.Sent, epoch = "one")
+        fun state(now: Long) = afterReconnect(listOf(message), "one", now).single().state
+        assertEquals(SendState.Unsure, state(Long.MIN_VALUE))
+        assertEquals(SendState.Waiting, state(1000))
+        assertEquals(SendState.Waiting, state(1000L + 86_399_999))
+        assertEquals(SendState.Unsure, state(1000L + 86_400_000))
+    }
+
     /** The app ended between a greeting and the resend that follows it, and the computer restarted since. */
     @Test
     fun doesNotResendWhatLeftBeforeInAnotherRun() {

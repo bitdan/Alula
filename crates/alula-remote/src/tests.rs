@@ -6,6 +6,7 @@ use winc_config::Json;
 
 use crate::test_support as client;
 
+mod benchmark;
 mod desk;
 mod examples;
 mod flow;

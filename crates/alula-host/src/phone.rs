@@ -20,7 +20,7 @@ pub mod transfer;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime};
 
 use alula_remote::{Access, Device, Failure, PairingLink, Reply, RequestKey, Server};
 
@@ -203,8 +203,7 @@ pub struct Phone {
 
 impl Default for Phone {
     fn default() -> Self {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        let millis = now.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+        let millis = alula_remote::utc::millis(SystemTime::now());
         Self {
             status: Status::default(),
             devices: Vec::new(),

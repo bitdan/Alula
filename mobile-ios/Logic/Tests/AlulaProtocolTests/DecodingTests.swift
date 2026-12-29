@@ -4,6 +4,13 @@ import Testing
 
 /// Every example from the computer, and what it has to become in both apps.
 struct DecodingTests {
+    @Test func acceptsOnlySafePositiveTransferSequences() throws {
+        for invalid in ["0", "-1", "1.5", "\"1\"", "9007199254740992"] {
+            #expect(decodeTransferItem(try json(#"{"seq":\#(invalid)}"#)).seq == nil)
+        }
+        #expect(decodeTransferItem(try json(#"{"seq":9007199254740991}"#)).seq == 9_007_199_254_740_991)
+    }
+
     private static let usual = PermissionMode(id: "default", name: "默认", fullAuto: false)
     private static let fullAuto = PermissionMode(id: "bypassPermissions", name: "全自动", fullAuto: true)
     private static let session = Session(

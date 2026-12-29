@@ -127,6 +127,8 @@ final class Script {
             world.hosts[address] = state
         } else if let time = step["pass"].numberOrNil {
             world.pass(time)
+        } else if let shift = step["wall_shift"].numberOrNil {
+            world.wallShift += shift
         } else if step["cut"] != nil {
             world.connections.forEach { $0.cut() }
         } else if step["ignore_pings"] != nil {

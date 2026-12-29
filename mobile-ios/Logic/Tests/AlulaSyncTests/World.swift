@@ -53,6 +53,7 @@ final class World {
     }
 
     private(set) var time: Int64 = 0
+    var wallShift: Int64 = 0
     private var counter = 0
     private var tasks: [Task] = []
 
@@ -237,7 +238,7 @@ final class AppTools: ConnectionTools {
     }
 
     func now() -> Int64 {
-        1_798_000_000_000 + world.time
+        1_798_000_000_000 + world.time + world.wallShift
     }
 }
 
@@ -302,6 +303,12 @@ struct Bytes: FileSource {
 /// What takes time on a device waits here until a test calls `settle`.
 @LogicActor
 final class MemoryFiles: FileStore {
+    private var thumbnails: Set<String> = []
+
+    func sentPreview(_ item: String) -> String? {
+        thumbnails.contains(item) ? "preview/\(item).jpg" : nil
+    }
+
     private(set) var copies: [String: [UInt8]] = [:]
     fileprivate(set) var parts: [String: [UInt8]] = [:]
     /// By place.
@@ -314,10 +321,11 @@ final class MemoryFiles: FileStore {
         while !waiting.isEmpty { waiting.removeFirst()() }
     }
 
-    func take(_ item: String, from source: any FileSource, most: Int64, onEnd: @escaping @LogicActor (Taken) -> Void) {
+    func take(_ item: String, from source: any FileSource, most: Int64, name: String, onEnd: @escaping @LogicActor (Taken) -> Void) {
         waiting.append {
             guard let source = source as? Bytes else { preconditionFailure("Not made by a test") }
             if source.data.count > most { return onEnd(.lost(.tooLarge)) }
+            if name.hasSuffix(".jpg") { self.thumbnails.insert(item) }
             self.copies[item] = source.data
             onEnd(.ready(size: Int64(source.data.count), sha256: sumOf(source.data)))
         }
@@ -354,17 +362,20 @@ final class MemoryFiles: FileStore {
         }
     }
 
-    func drop(_ item: String) {
+    func drop(_ item: String, keepPreview: Bool) {
+        if !keepPreview { thumbnails.remove(item) }
         copies[item] = nil
         parts[item] = nil
     }
 
-    func keepOnly(_ items: Set<String>) {
+    func keepOnly(_ items: Set<String>, previews: Set<String>) {
+        thumbnails.formIntersection(items.union(previews))
         copies = copies.filter { items.contains($0.key) }
         parts = parts.filter { items.contains($0.key) }
     }
 
     func destroy() {
+        thumbnails = []
         copies = [:]
         parts = [:]
     }

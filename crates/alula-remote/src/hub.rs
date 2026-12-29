@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime};
 
 use mio::Waker;
 
@@ -570,27 +570,31 @@ struct History {
 }
 
 impl History {
-    fn start(&mut self, id: &str, conn: u64, now: Instant) {
+    fn start(&mut self, id: &str, conn: u64) {
         (self.results).insert(id.to_owned(), Outcome::Pending(vec![conn]));
+    }
+
+    /// 只按完成顺序淘汰结果。耗时较长的请求仍可去重，也不会挡住后面的清理。
+    fn finish(&mut self, id: &str, reply: &str, now: Instant) -> Option<Vec<u64>> {
+        let outcome = self.results.get_mut(id)?;
+        let Outcome::Pending(waiting) = outcome else {
+            return None;
+        };
+        let waiting = std::mem::take(waiting);
+        *outcome = Outcome::Done(reply.into());
         self.order.push_back((now, id.to_owned()));
         while self.order.len() > HISTORY_MIN {
             let Some((at, id)) = self.order.front() else {
                 break;
             };
             let old = now.saturating_duration_since(*at) >= HISTORY_AGE;
-            // 还在做的不丢：丢了以后重发会再做一次。
-            let done = matches!(self.results.get(id), Some(Outcome::Done(_)) | None);
-            if !done || !(old || self.order.len() > HISTORY_MAX) {
+            if !old && self.order.len() <= HISTORY_MAX {
                 break;
             }
             self.results.remove(id);
             self.order.pop_front();
         }
-    }
-
-    fn forget(&mut self, id: &str) {
-        self.results.remove(id);
-        self.order.retain(|(_, known)| known != id);
+        Some(waiting)
     }
 }
 
@@ -684,11 +688,9 @@ impl State {
 
     /// 记下结果，告诉等着的连接。
     fn finish(&mut self, device: &PublicKey, id: &str, reply: String) {
-        let outcome = (self.history.get_mut(device)).and_then(|h| h.results.get_mut(id));
         // 设备撤销以后记录就没了，也没有谁在等。
-        let Some(outcome) = outcome else { return };
-        if let Outcome::Pending(waiting) =
-            std::mem::replace(outcome, Outcome::Done(reply.as_str().into()))
+        if let Some(history) = self.history.get_mut(device)
+            && let Some(waiting) = history.finish(id, &reply, Instant::now())
         {
             for conn in waiting {
                 self.send(conn, Note::Reply(reply.clone()));
@@ -703,9 +705,12 @@ impl State {
             Want::Open(conn) => self.send(conn, Note::Loaded(pending.id, Err(why.clone()))),
             Want::Once(conn) | Want::Entry(conn, ..) => self.send(conn, Note::Reply(reply)),
             Want::Recorded => {
-                self.finish(&pending.device, &pending.id, reply);
-                if let Some(history) = self.history.get_mut(&pending.device) {
-                    history.forget(&pending.id);
+                if let Some(history) = self.history.get_mut(&pending.device)
+                    && let Some(Outcome::Pending(waiting)) = history.results.remove(&pending.id)
+                {
+                    for conn in waiting {
+                        self.send(conn, Note::Reply(reply.clone()));
+                    }
                 }
             }
         }
@@ -801,7 +806,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// 现在的 Unix 毫秒。
 fn unix_now() -> u64 {
-    (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |d| d.as_millis() as u64)
+    crate::utc::millis(SystemTime::now())
 }
 
 fn not_paired() -> Failure {
@@ -1950,7 +1955,7 @@ impl Hub {
                     device.mute(&name, muted);
                 }
                 let history = state.history.entry(*key).or_default();
-                history.start(id, conn, Instant::now());
+                history.start(id, conn);
                 state.finish(key, id, success(id, "{}"));
                 if let Some(peer) = state.peers.get(&conn) {
                     peer.line.mark();
@@ -1996,7 +2001,7 @@ impl Hub {
             false => state.images.entry(*key).or_default().take(&wanted)?,
         };
         let history = state.history.entry(*key).or_default();
-        history.start(id, conn, Instant::now());
+        history.start(id, conn);
         Ok(Some((call, need, images)))
     }
 
@@ -2189,5 +2194,33 @@ impl State {
                 self.mirrors.remove(&oldest);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    #[test]
+    fn a_pending_request_does_not_block_eviction_or_lose_its_waiters() {
+        let mut history = History::default();
+        let now = Instant::now();
+        history.start("slow", 1);
+        for n in 0..=HISTORY_MAX {
+            let id = n.to_string();
+            history.start(&id, 2);
+            assert_eq!(history.finish(&id, "ok", now), Some(vec![2]));
+        }
+        assert_eq!(history.results.len(), HISTORY_MAX + 1);
+        assert!(!history.results.contains_key("0"));
+        assert_eq!(
+            history.finish("slow", "ok", now + HISTORY_AGE),
+            Some(vec![1])
+        );
+        assert_eq!(history.results.len(), HISTORY_MIN);
+        assert!(matches!(
+            history.results.get("slow"),
+            Some(Outcome::Done(_))
+        ));
     }
 }

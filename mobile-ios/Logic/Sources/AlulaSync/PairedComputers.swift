@@ -45,7 +45,7 @@ public struct PairedState: Sendable {
     public var isOpening = false
     /// While `isOpening`: it was about something from the computer itself, not about a session.
     public var opensComputer = false
-    /// When the latest thing came from each computer that the user has seen, in Unix milliseconds.
+    /// Local read cursor for incoming transfers from each computer.
     public var seenReceived: [String: Int64] = [:]
     public var settings = PairedSettings()
 
@@ -127,7 +127,7 @@ public final class PairedComputers {
         next.lastSessions = saved["last_sessions"].fields.mapValues { JSONValue?($0).text }
         next.settings = decodeSettings(saved["settings"].fields)
         let seen = saved["seen_received"].fields
-        for one in computers { next.seenReceived[one.id] = seen[one.id].numberOrNil ?? latestReceived(one) }
+        for one in computers { next.seenReceived[one.id] = one.computer.transfers.restoreSeen(seen[one.id].numberOrNil) }
         state = next
         computers.forEach { $0.computer.start() }
     }
@@ -152,6 +152,7 @@ public final class PairedComputers {
         let addresses = afterListing(known?.knownAddresses ?? [], reachedAt: channel.address, listed: link.addresses)
         guard let paired = create(device, id: id, name: known?.computer.state.name ?? "", addresses: addresses) else { return }
         paired.computer.restore()
+        _ = paired.computer.transfers.restoreSeen(state.seenReceived[id])
         var next = state
         next.computers = state.computers.filter { $0.id != id } + [paired]
         next.selectedId = id
@@ -309,7 +310,7 @@ public final class PairedComputers {
 
 @LogicActor
 private func latestReceived(_ paired: PairedComputer) -> Int64 {
-    paired.computer.transfers.state.received.map(\.item.at).max() ?? 0
+    paired.computer.transfers.state.received.map(\.receivedOrder).max() ?? 0
 }
 
 private func encodeSettings(_ settings: PairedSettings) -> JSONValue {

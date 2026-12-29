@@ -85,6 +85,36 @@ impl Dice {
 }
 
 #[test]
+fn only_versions_within_the_generation_can_resume() {
+    let (mut talk, mut side) = (Talk::default(), Side::new());
+    talk.say("one");
+    talk.say("two");
+    side.sync(&talk);
+    let mut app = Replica::default();
+    side.open(&mut app);
+    let reset = |side: &Side, app: &Replica, rev| {
+        let since = Since {
+            chain: app.chain.clone(),
+            rev,
+        };
+        let (batch, _) = side.mirror.open(Some(&since));
+        json(&batch.opened()).get("reset") == Some(&Json::Bool(true))
+    };
+    assert!(reset(&side, &app, app.rev - 1));
+    assert!(reset(&side, &app, app.rev + 1));
+    assert!(!reset(&side, &app, app.rev));
+
+    let old = app.rev;
+    talk.truncate(0);
+    side.sync(&talk);
+    side.open(&mut app);
+    assert!(reset(&side, &app, old));
+    talk.say("new");
+    side.sync(&talk);
+    assert!(!reset(&side, &app, app.rev));
+}
+
+#[test]
 fn any_mix_of_changes_ends_up_the_same_on_the_app() {
     for seed in 1..=25 {
         let mut dice = Dice(seed * 0x9E37_79B9);

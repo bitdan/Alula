@@ -13,7 +13,9 @@ pub struct Record {
     pub id: String,
     /// 是设备发来的，不是发给它的。
     pub incoming: bool,
-    /// 什么时候发的，Unix 毫秒。
+    /// 同一设备的入库顺序，加入 Book 时分配，状态变化不改。
+    pub seq: u64,
+    /// 电脑首次记录时的 UTC Unix 毫秒。
     pub at: u64,
     /// 文字，或者文件的名字和大小。收到的文件名已经整理过；重名加了编号的看 [`Record::path`]。
     pub goods: Goods,
@@ -49,6 +51,7 @@ impl Record {
         Self {
             id,
             incoming,
+            seq: 0,
             at,
             goods,
             leg: Leg::Waiting,
@@ -110,6 +113,7 @@ impl Record {
             id: self.id.clone(),
             from,
             to,
+            seq: Some(self.seq),
             at: self.at,
             goods: self.goods.clone(),
             leg: self.leg,
@@ -126,6 +130,7 @@ impl Record {
         let mut out = vec![
             ("id", text(&self.id)),
             ("incoming", Json::Bool(self.incoming)),
+            ("seq", number(self.seq)),
             ("at", number(self.at)),
             ("state", text(self.leg.name())),
             ("touched", number(self.touched)),
@@ -187,6 +192,9 @@ impl Record {
     }
 }
 
+/// JSON 数字可以精确表示的最大安全整数。
+pub(super) const MAX_SEQ: u64 = (1 << 53) - 1;
+
 /// 一台设备的全部记录。
 pub(super) fn write(records: &[Record]) -> String {
     let records = records.iter().map(Record::json).collect();
@@ -200,7 +208,21 @@ pub(super) fn write(records: &[Record]) -> String {
 /// 读回 [`write`] 写的；看不懂时为 `None`。
 pub(super) fn read(text: &str) -> Option<Vec<Record>> {
     let json = Json::parse(text)?;
-    (json.get("items")?.as_array()?.iter())
-        .map(Record::read)
-        .collect()
+    let mut last = 0;
+    let mut records = Vec::new();
+    for item in json.get("items")?.as_array()? {
+        let mut record = Record::read(item)?;
+        // 旧版按入库顺序存数组。遇到缺失、损坏或倒退的序号时延续该顺序。
+        let seq = item.get("seq").and_then(Json::as_number);
+        record.seq = match seq {
+            Some(n) if n.fract() == 0.0 && n <= MAX_SEQ as f64 && n as u64 > last => n as u64,
+            _ => last + 1,
+        };
+        if record.seq > MAX_SEQ {
+            return None;
+        }
+        last = record.seq;
+        records.push(record);
+    }
+    Some(records)
 }

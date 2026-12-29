@@ -699,6 +699,7 @@ fn read_item(json: &Json) -> Item {
         id: owned(json, "item"),
         from: read_place(json.get("from").unwrap()),
         to: read_place(json.get("to").unwrap()),
+        seq: number(json, "seq"),
         at: number(json, "at").unwrap(),
         goods: match maybe(json, "text") {
             Some(text) => Goods::Text(text),

@@ -45,13 +45,14 @@ private class Desk(var canTransfer: Boolean = true) {
 
     /** Refuses to take more. */
     var isFull = false
+    var ignoreFinish = false
 
     /** Hangs up once this many bytes of a file have gone one way or the other. */
     var breaksAfter: Int? = null
     var refusesWith: String? = null
 
-    /** Each item gets a time of its own. */
-    var hasClock = false
+    var clock = 1_798_000_000_000L
+    val sequences = mutableMapOf<String, Long>()
     val received = mutableMapOf<String, ByteArray>()
 
     class Entry(val head: String, val content: ByteArray?, val isIncoming: Boolean, var state: String = "waiting", var why: String? = null) {
@@ -131,8 +132,9 @@ private class Desk(var canTransfer: Boolean = true) {
     private fun json(id: String): String {
         val entry = items.getValue(id)
         val (from, to) = if (entry.isIncoming) "me" to "computer" else "computer" to "me"
+        val seq = sequences[id]?.let { ""","seq":$it""" }.orEmpty()
         val why = entry.why?.let { ""","why":"$it"""" }.orEmpty()
-        return """{"item":"$id","from":{"kind":"$from"},"to":{"kind":"$to"},"at":${1798000000000 + if (hasClock) items.keys.indexOf(id) else 0},${entry.head},"have":${entry.have},"state":"${entry.state}"$why}"""
+        return """{"item":"$id","from":{"kind":"$from"},"to":{"kind":"$to"},"at":$clock,${entry.head},"have":${entry.have},"state":"${entry.state}"$why$seq}"""
     }
 
     private fun event(id: String) = parseJson("""{"t":"event","event":"transfers","data":{"items":[${json(id)}]}}""".toByteArray())
@@ -177,6 +179,7 @@ private class Desk(var canTransfer: Boolean = true) {
                 replyItem()
             }
             "transfer.cancel", "transfer.finish" -> {
+                if (ignoreFinish && op == "transfer.finish") return
                 items[item]?.takeIf { it.state == "waiting" }?.let {
                     it.why = args["why"].textOrNull()
                     it.state = if (op == "transfer.cancel") "cancelled" else if (it.why == null) "done" else "failed"
@@ -248,8 +251,85 @@ private class Desk(var canTransfer: Boolean = true) {
 
 class TransfersTest {
     @Test
+    fun localFifoSurvivesRollbackRestartAndOutOfOrderAcknowledgements() {
+        val desk = Desk()
+        desk.goOffline()
+        desk.transfers.sendText("first", "x.txt")
+        desk.world.wallShift -= 60_000
+        desk.transfers.sendText("second", "x.txt")
+        desk.transfers.sendText("third", "x.txt")
+        desk.restartApp()
+        assertEquals(listOf("first", "second", "third"), desk.records.map { (it.item.content as TransferContent.Text).text })
+        val (first, second, third) = desk.records
+        desk.transfers.received(listOf(second.item.copy(seq = 3, state = TransferState.Done)))
+        assertEquals(listOf(second.id, first.id, third.id), desk.records.map { it.id })
+
+        desk.sequences[first.id] = 1
+        desk.sequences[third.id] = 5
+        desk.comeBack()
+        assertEquals(listOf(1L, 3L, 5L), desk.records.map { it.item.seq })
+        assertTrue(desk.records.all { it.isKnown && it.state == TransferState.Done })
+        desk.goOffline()
+        desk.restartApp()
+        assertEquals(listOf(first.id, second.id, third.id), desk.records.map { it.id })
+        assertEquals(listOf(1L, 3L, 5L), desk.records.map { it.item.seq })
+    }
+
+    @Test
+    fun legacyHistoryUsesUtf8AndReplaysOnlyFillMissingSequences() {
+        val desk = Desk()
+        desk.goOffline()
+        desk.transfers.sendText("text", "x.txt")
+        val base = desk.records.single().item.copy(state = TransferState.Done)
+        val earlier = base.copy(id = "z", at = base.at - 1)
+        val later = base.copy(id = "😀")
+        val middle = base.copy(id = "\uE000")
+        desk.transfers.received(listOf(later, middle, earlier, base.copy(at = base.at - 2, seq = 8)))
+        assertEquals(listOf("z", "\uE000", "😀", base.id), desk.records.map { it.id })
+
+        desk.transfers.received(listOf(earlier.copy(state = TransferState.Waiting, seq = 10)))
+        assertEquals(TransferState.Done, desk.state("z"))
+        assertEquals(listOf("\uE000", "😀", base.id, "z"), desk.records.map { it.id })
+        val waiting = base.copy(id = "file", state = TransferState.Waiting)
+        desk.transfers.received(listOf(waiting.copy(seq = 7), waiting, waiting.copy(state = TransferState.Done)))
+        assertEquals(listOf(null, null, 7L, 8L, 10L), desk.records.map { it.item.seq })
+    }
+
+    @Test
+    fun retriesOnlyTheReceiptAfterRestartAndReplays() {
+        val desk = Desk()
+        desk.ignoreFinish = true
+        desk.offerText("c1", "received")
+        desk.end("c1", "waiting")
+        assertEquals(1, desk.requests.count { it == "transfer.finish c1" })
+        desk.goOffline()
+        desk.restartApp()
+        assertEquals(TransferState.Done, desk.records.single().state)
+        desk.ignoreFinish = false
+        desk.comeBack()
+        assertEquals("done", desk.items.getValue("c1").state)
+
+        desk.end("c1", "waiting")
+        assertEquals("done", desk.items.getValue("c1").state)
+        assertEquals(1, desk.transfers.state.value.received.size)
+        assertTrue("transfer.cancel c1" !in desk.requests)
+    }
+
+    @Test
+    fun staleEventsDoNotCancelSentText() {
+        val desk = Desk()
+        desk.transfers.sendText("sent", "x.txt")
+        desk.world.pass()
+        val id = desk.records.single().id
+        desk.end(id, "waiting")
+        assertEquals(TransferState.Done, desk.records.single().state)
+        assertTrue("transfer.cancel $id" !in desk.requests)
+        assertTrue("transfer.finish $id" !in desk.requests)
+    }
+
+    @Test
     fun tellsOnceWhatArrivedUntilItIsSeen() {
-        val desk = Desk().apply { hasClock = true }
+        val desk = Desk()
         val sink = object : NoticeSink {
             val told = mutableListOf<ReceivedNotice>()
             var shown = 0
@@ -273,7 +353,8 @@ class TransfersTest {
         assertEquals(0, sink.told.size)
         notifier.setInView(InView.Nothing)
         assertEquals(0, sink.told.size)
-        desk.offerText("b", "one")
+        desk.offerText("b", "one") // Same millisecond as a.
+        desk.clock -= 60_000
         desk.offerText("c", "two")
         // The list was in front when the first one came, but the chat with the computer was not.
         assertEquals(listOf(2, 3), sink.told.map { it.count })
@@ -287,6 +368,16 @@ class TransfersTest {
         desk.paired.changeSettings { it.copy(notifiesReceived = true) }
         desk.offerText("e", "loud")
         assertEquals(listOf(2, 3, 2), sink.told.map { it.count })
+        assertEquals(TransferContent.Text("loud"), sink.told.last().latest)
+        desk.end("e", "waiting")
+        assertEquals(3, sink.told.size)
+
+        desk.goOffline()
+        desk.restartApp()
+        val seen = desk.paired.state.value.seenReceived.getValue(desk.id)
+        assertEquals(2, desk.records.count { it.isReceived && it.receivedOrder > seen })
+        desk.paired.markReceivedSeen(desk.id)
+        assertEquals(desk.records.maxOf { it.receivedOrder }, desk.paired.state.value.seenReceived[desk.id])
     }
 
     @Test
@@ -329,6 +420,23 @@ class TransfersTest {
         assertArrayEquals(data, desk.received[record.id])
         assertTrue(desk.files.copies.isEmpty())
         assertEquals(false, desk.transfers.state.value.isMoving)
+        assertNull(record.place)
+        assertEquals("preview/${record.id}.jpg", record.sentPreview)
+        desk.settle(1000)
+        desk.restartApp()
+        assertEquals(record.sentPreview, desk.records.single().sentPreview)
+    }
+
+    @Test
+    fun cancellingDuringCopyRemovesThePreview() {
+        val desk = Desk()
+        desk.transfers.sendFile("a.jpg", Bytes(random(100)), null)
+        val id = desk.records.single().id
+        desk.transfers.cancel(id)
+        desk.settle()
+        assertNull(desk.files.sentPreview(id))
+        assertNull(desk.records.single().sentPreview)
+        assertTrue(desk.files.copies.isEmpty())
     }
 
     @Test
@@ -411,9 +519,12 @@ class TransfersTest {
     @Test
     fun aFullListWaitsForItsTurn() {
         val desk = Desk()
+        desk.offerText("c1", "received")
         desk.isFull = true
         desk.transfers.sendFile("a.txt", Bytes("a".toByteArray()), 1)
         desk.settle()
+        // Replaying an old receipt does not free another slot.
+        desk.end("c1", "done")
         assertEquals(TransferState.Waiting, desk.records.last().state)
         assertEquals(1, desk.requests.count { it.startsWith("transfer.offer") })
         desk.isFull = false
@@ -460,9 +571,15 @@ class TransfersTest {
         desk.offerFile("c1", "a.bin", random(500_000))
         desk.goOffline()
         desk.items.getValue("c1").state = "expired"
-        for (at in 1..5) desk.items["t$at"] = Desk.Entry(""""text":"$at"""", null, isIncoming = false, state = "done")
+        desk.sequences["c1"] = 1
+        for (at in 1..5) {
+            val id = "t${6 - at}"
+            desk.sequences[id] = at + 1L
+            desk.items[id] = Desk.Entry(""""text":"$at"""", null, isIncoming = false, state = "done")
+        }
         desk.comeBack()
         assertEquals(TransferState.Expired, desk.state("c1"))
+        assertEquals(listOf("c1", "t5", "t4", "t3", "t2", "t1"), desk.records.map { it.id })
 
         // One that the computer has forgotten is sent again.
         desk.breaksAfter = 100_000

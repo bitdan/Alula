@@ -26,8 +26,9 @@ use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime};
 
+use alula_remote::utc::millis;
 use alula_remote::{Goods, Item, Leg, Lost, Nudge, TRANSFER_BYTES, TRANSFER_TEXT};
 
 pub use folder::FolderProblem;
@@ -126,10 +127,15 @@ impl Book {
     }
 
     /// 加一条，去掉多出来的旧记录。
-    fn add(&mut self, device: &str, mut record: Record) {
+    fn add(&mut self, device: &str, mut record: Record) -> Option<&Record> {
+        let shelf = self.shelves.entry(device.to_owned()).or_default();
+        // 淘汰时总保留最新一条，重启后也从它续号。
+        record.seq = shelf.last().map_or(1, |last| last.seq + 1);
+        if record.seq > record::MAX_SEQ {
+            return None;
+        }
         self.rev += 1;
         record.rev = self.rev;
-        let shelf = self.shelves.entry(device.to_owned()).or_default();
         shelf.push(record);
         loop {
             let texts: usize = shelf.iter().map(Record::text_len).sum();
@@ -142,6 +148,7 @@ impl Book {
             };
             shelf.remove(old);
         }
+        shelf.last()
     }
 
     fn unfinished(&self, device: &str) -> usize {
@@ -174,11 +181,6 @@ impl std::fmt::Debug for Transfers {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn millis(at: SystemTime) -> u64 {
-    let since = at.duration_since(UNIX_EPOCH);
-    since.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
 }
 
 const fn keep() -> u64 {
@@ -337,7 +339,7 @@ impl Transfers {
             if book.unfinished(device) >= PENDING {
                 return Err(Unsent::TooMany);
             }
-            book.add(device, record);
+            book.add(device, record).ok_or(Unsent::TooMany)?;
         }
         if let Err(error) = self.save(device) {
             self.remove(device, &id);
@@ -399,7 +401,7 @@ impl Transfers {
     /// 测试用：直接放进一条记录。
     #[cfg(any(test, feature = "test-support"))]
     pub fn stage(&self, device: &str, record: Record) {
-        self.book().add(device, record);
+        self.book().add(device, record).unwrap();
     }
 
     // ---- 共用的 ----

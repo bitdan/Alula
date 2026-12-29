@@ -47,7 +47,9 @@ func afterReconnect(_ messages: [OutgoingMessage], epoch: String, now: Int64) ->
     messages.map { message in
         guard message.epoch != nil, message.state == .sent || message.state == .waiting else { return message }
         var next = message
-        let canResend = message.epoch == epoch && now - message.createdAt < resultKept
+        // A clock rollback before creation makes the remaining deduplication window unknown.
+        let canResend = message.epoch == epoch && message.createdAt >= 0 && message.createdAt <= now
+            && now - message.createdAt < resultKept
         next.state = canResend ? .waiting : .unsure
         return next
     }

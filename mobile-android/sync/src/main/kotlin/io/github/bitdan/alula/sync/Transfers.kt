@@ -21,6 +21,7 @@ import io.github.bitdan.alula.protocol.decodeTransferred
 import io.github.bitdan.alula.protocol.fields
 import io.github.bitdan.alula.protocol.flag
 import io.github.bitdan.alula.protocol.list
+import io.github.bitdan.alula.protocol.numberOrNull
 import io.github.bitdan.alula.protocol.textOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,7 +55,7 @@ public interface FileStore {
      * Copies [source], which may be gone by the time the computer can be reached. Takes a while, so it is
      * done elsewhere, and [onEnd] is called after this has returned.
      */
-    public fun take(item: String, source: FileSource, most: Long, onEnd: (Taken) -> Unit)
+    public fun take(item: String, source: FileSource, most: Long, name: String = "", onEnd: (Taken) -> Unit)
 
     /** Text that is too long to be sent as such. */
     public fun sourceOf(text: String): FileSource
@@ -75,10 +76,12 @@ public interface FileStore {
     public fun keep(item: String, name: String, sha256: String, onEnd: (Kept) -> Unit)
 
     /** Deletes the copy, or the part that is here. Not what was kept. */
-    public fun drop(item: String)
+    public fun drop(item: String, keepPreview: Boolean = false)
 
     /** Deletes what belongs to none of these. */
-    public fun keepOnly(items: Set<String>)
+    public fun keepOnly(items: Set<String>, previews: Set<String> = emptySet())
+
+    public fun sentPreview(item: String): String?
 
     public fun destroy()
 }
@@ -91,8 +94,16 @@ public data class TransferRecord(
     val isPreparing: Boolean = false,
     /** Where a received file is. For a received text just not null. The computer may not have heard of it yet. */
     val place: String? = null,
+    /** Local thumbnail only. Never persisted or used as the original file. */
+    val sentPreview: String? = null,
+    internal val receipt: Long? = null,
 ) {
     public val id: String get() = item.id
+
+    public val isReceived: Boolean get() = item.isIncoming && state == TransferState.Done
+
+    /** Local read cursor. Before receipts were numbered, the computer's timestamp was the cursor. */
+    public val receivedOrder: Long get() = receipt ?: item.at
 
     /** As it is for this device: what is here has arrived, whether the computer knows or not. */
     public val state: TransferState get() = if (place != null && !item.state.isOver) TransferState.Done else item.state
@@ -109,7 +120,7 @@ public data class TransfersState(
     val isMoving: Boolean = false,
 ) {
     /** What has arrived from the computer. */
-    public val received: List<TransferRecord> get() = records.filter { it.item.isIncoming && it.state == TransferState.Done }
+    public val received: List<TransferRecord> get() = records.filter { it.isReceived }
 
     public val moving: List<TransferRecord> get() = records.filter { it.state == TransferState.Moving }
 
@@ -164,20 +175,36 @@ public class Transfers internal constructor(
     private var isFull = false
     private var saveTimer: Cancellable? = null
     private var isDestroyed = false
+    private var lastReceipt = 0L
 
     public val state: StateFlow<TransfersState> = mutableState.asStateFlow()
 
     private val records get() = state.value.records
     private val limits get() = state.value.limits ?: USUAL_LIMITS
 
+    private fun preview(item: TransferItem): String? =
+        if (!item.isIncoming && item.state == TransferState.Done && item.content is TransferContent.File) files.sentPreview(item.id) else null
+
     internal fun restore() {
         val saved = store.readJson(TRANSFERS).list().map(::decodeRecord).map { record ->
             // The app ended while it was copying, and what it copied from may be out of reach by now.
-            if (record.isPreparing) record.copy(isPreparing = false, item = record.item.failed(TransferLoss.Other)) else record
+            if (record.isPreparing) record.copy(isPreparing = false, item = record.item.failed(TransferLoss.Other))
+            else record.copy(sentPreview = preview(record.item))
         }
-        update { it.copy(records = saved) }
+        lastReceipt = saved.filter { it.isReceived }.maxOfOrNull { it.receivedOrder } ?: 0
+        update { it.copy(records = saved.sortedWith(transferOrder)) }
         expire()
-        files.keepOnly(saved.filter { !it.state.isOver }.mapTo(HashSet()) { it.id })
+        files.keepOnly(
+            records.filter { !it.state.isOver }.mapTo(HashSet()) { it.id },
+            records.filter { it.sentPreview != null }.mapTo(HashSet()) { it.id },
+        )
+    }
+
+    /** The last read record may already have been trimmed. Legacy history without a marker was read. */
+    internal fun restoreSeen(seen: Long?): Long {
+        val cursor = seen ?: state.value.received.filter { it.receipt == null }.maxOfOrNull { it.receivedOrder } ?: 0
+        lastReceipt = maxOf(lastReceipt, cursor)
+        return cursor
     }
 
     internal fun online(address: String, limits: TransferLimits?) {
@@ -247,7 +274,7 @@ public class Transfers internal constructor(
         }
         add(TransferRecord(item, isKnown = false, isPreparing = true))
         saveNow()
-        files.take(item.id, source, most) { taken ->
+        files.take(item.id, source, most, name) { taken ->
             // Cancelled meanwhile.
             if (find(item.id)?.isPreparing != true) return@take files.drop(item.id)
             when (taken) {
@@ -316,12 +343,22 @@ public class Transfers internal constructor(
 
     private fun merge(item: TransferItem) {
         val known = find(item.id) ?: return add(TransferRecord(item))
+        // A replay can supply the sequence even after delivery. Keep the local terminal state.
+        if (known.item.state.isOver && (!known.isKnown || (known.item.seq == null && item.seq != null))) {
+            change(item.id) { it.copy(item = it.item.copy(at = if (it.isKnown) it.item.at else item.at, seq = item.seq), isKnown = true) }
+        }
+        if (known.item.state == TransferState.Done) {
+            // A replay may predate the receipt. Never cancel a completed delivery or settle it twice.
+            if (item.state == TransferState.Waiting && known.item.isIncoming && known.place != null) {
+                tell(item.id, RemoteOperation.TransferFinish(item.id))
+            }
+            return
+        }
         if (known.item.state.isOver) {
             // This device gave up on it while nobody could hear, or too late.
             if (!item.state.isOver) tellAgain(known) else if (item.state == TransferState.Done) settle(item.id, item)
         } else if (item.state.isOver) {
-            settle(item.id, item)
-            change(item.id) { it.copy(isKnown = true) }
+            settle(item.id, item, fromComputer = true)
         } else {
             change(item.id) { it.copy(item = item.copy(have = maxOf(item.have, it.item.have)), isKnown = true) }
         }
@@ -374,8 +411,8 @@ public class Transfers internal constructor(
             asking -= id
             when {
                 reply is Reply.Success -> {
-                    change(id) { it.copy(isKnown = true) }
-                    decodeAnswer(reply)?.let(::merge)
+                    val item = decodeTransferred(reply.data)
+                    if (item.id == id) merge(item) else change(id) { it.copy(isKnown = true) }
                 }
                 reply is Reply.Failure && reply.error.code == ErrorCode.NotPossible -> isFull = true
                 else -> settle(id, record.item.failed(TransferLoss.Other))
@@ -518,17 +555,31 @@ public class Transfers internal constructor(
     private fun find(id: String): TransferRecord? = records.find { it.id == id }
 
     private fun add(record: TransferRecord) {
-        val index = records.indexOfLast { it.item.at <= record.item.at } + 1
-        update { it.copy(records = it.records.take(index) + record + it.records.drop(index)) }
+        val index = records.indexOfLast { transferOrder.compare(it, record) <= 0 } + 1
+        val added = if (record.isReceived) record.copy(receipt = ++lastReceipt) else record
+        update { it.copy(records = it.records.take(index) + added + it.records.drop(index)) }
     }
 
     private fun change(id: String, change: (TransferRecord) -> TransferRecord) {
-        update { state -> state.copy(records = state.records.map { if (it.id == id) change(it) else it }) }
+        val index = records.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val previous = records[index]
+        var next = change(previous)
+        if (!previous.isReceived && next.isReceived && next.receipt == null) next = next.copy(receipt = ++lastReceipt)
+        // An older response can arrive after the event that supplied the sequence.
+        if (previous.item.seq != null && previous.item.seq != next.item.seq) {
+            next = next.copy(item = next.item.copy(seq = previous.item.seq))
+        }
+        val changed = records.toMutableList()
+        changed[index] = next
+        if (transferOrder.compare(previous, next) != 0) changed.sortWith(transferOrder)
+        update { it.copy(records = changed) }
     }
 
     /** Ends it here, with what belongs to it. */
-    private fun settle(id: String, item: TransferItem) {
-        change(id) { it.copy(item = item, isPreparing = false) }
+    private fun settle(id: String, item: TransferItem, fromComputer: Boolean = false) {
+        val thumbnail = preview(item)
+        change(id) { it.copy(item = item, isKnown = it.isKnown || fromComputer, isPreparing = false, sentPreview = thumbnail) }
         isFull = false
         // What is being checked is let finish: it is not a part any more.
         for (lane in listOf(upload, download)) {
@@ -536,7 +587,7 @@ public class Transfers internal constructor(
             lane.item = null
             lane.mover.cancel()
         }
-        if (download.item != id) files.drop(id)
+        if (download.item != id) files.drop(id, keepPreview = thumbnail != null)
         showMoving()
     }
 
@@ -561,6 +612,7 @@ public class Transfers internal constructor(
             val isExtra = (count > MAX_RECORDS || text > MAX_TEXT) && record.item.state.isOver
             if (isExtra) {
                 count -= 1
+                if (record.sentPreview != null) files.drop(record.id)
                 text -= textSize(record)
             }
             !isExtra
@@ -599,6 +651,7 @@ private fun encodeRecord(record: TransferRecord): JsonElement {
             "from" to encodePlace(item.from),
             "to" to encodePlace(item.to),
             "at" to JsonPrimitive(item.at),
+            "seq" to item.seq?.let(::JsonPrimitive),
             "text" to text((item.content as? TransferContent.Text)?.text),
             "name" to text(file?.name),
             "size" to file?.let { JsonPrimitive(it.size) },
@@ -612,6 +665,7 @@ private fun encodeRecord(record: TransferRecord): JsonElement {
         "known" to JsonPrimitive(record.isKnown),
         "preparing" to JsonPrimitive(record.isPreparing),
         "place" to text(record.place),
+        "receipt" to record.receipt?.let(::JsonPrimitive),
     )
 }
 
@@ -623,5 +677,8 @@ private fun encodePlace(place: TransferPlace): JsonElement = when (place) {
 
 private fun decodeRecord(value: JsonElement): TransferRecord {
     val saved = value.fields()
-    return TransferRecord(decodeTransferItem(saved["item"]), saved["known"].flag(), saved["preparing"].flag(), saved["place"].textOrNull())
+    return TransferRecord(
+        decodeTransferItem(saved["item"]), saved["known"].flag(), saved["preparing"].flag(), saved["place"].textOrNull(),
+        receipt = saved["receipt"].numberOrNull(),
+    )
 }

@@ -1,6 +1,8 @@
 package io.github.bitdan.alula.protocol
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 // Text and files between this device and the computer, section 12 of the protocol. Apart from the
 // conversations: nothing in here reaches an agent.
@@ -74,6 +76,8 @@ public data class TransferItem(
     val have: Long = 0,
     /** When it is given up, unless something happens before. */
     val until: Long? = null,
+    /** Insertion order assigned by the computer, absent on older versions. */
+    val seq: Long? = null,
 ) {
     public val isIncoming: Boolean get() = from != TransferPlace.Me
 }
@@ -115,6 +119,8 @@ public fun decodeTransferItem(value: JsonElement?): TransferItem {
         loss = if (state == TransferState.Failed) TransferLoss.entries.find { it.wire == item["why"].text() } ?: TransferLoss.Other else null,
         have = maxOf(item["have"].count(), 0),
         until = item["until"].numberOrNull(),
+        seq = (item["seq"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+            ?.takeIf { it in 1.0..9_007_199_254_740_991.0 && it % 1.0 == 0.0 }?.toLong(),
     )
 }
 

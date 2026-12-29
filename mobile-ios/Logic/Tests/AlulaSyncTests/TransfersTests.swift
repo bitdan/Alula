@@ -39,10 +39,11 @@ private final class Desk {
     private(set) var items: [String: Entry] = [:]
     var requests: [String] = []
     var canTransfer: Bool
-    /// Each item gets a time of its own.
-    var hasClock = false
+    var clock: Int64 = 1_798_000_000_000
+    var sequences: [String: Int64] = [:]
     /// Refuses to take more.
     var isFull = false
+    var ignoreFinish = false
     /// Hangs up once this many bytes of a file have gone one way or the other.
     var breaksAfter: Int?
     var refusesWith: String?
@@ -156,7 +157,8 @@ private final class Desk {
         fields["item"] = .string(id)
         fields["from"] = .object(["kind": .string(from)])
         fields["to"] = .object(["kind": .string(to)])
-        fields["at"] = .number(1_798_000_000_000 + Double(hasClock ? order.firstIndex(of: id) ?? 0 : 0))
+        fields["at"] = .number(Double(clock))
+        fields["seq"] = sequences[id].map { .number(Double($0)) }
         fields["have"] = .number(Double(entry.have))
         fields["state"] = .string(entry.state)
         fields["why"] = entry.why.map(JSONValue.string)
@@ -224,6 +226,7 @@ private final class Desk {
             tellAll(item)
             replyItem()
         case "transfer.cancel", "transfer.finish":
+            if ignoreFinish && op == "transfer.finish" { return }
             if let entry = items[item], entry.state == "waiting" {
                 entry.why = args["why"].textOrNil
                 entry.state = op == "transfer.cancel" ? "cancelled" : entry.why == nil ? "done" : "failed"
@@ -313,16 +316,110 @@ private final class ReceivedNotices: NoticeSink {
 
 @LogicActor
 struct TransfersTests {
+    @Test func localFifoSurvivesRollbackRestartAndOutOfOrderAcknowledgements() throws {
+        let desk = try Desk()
+        desk.goOffline()
+        desk.transfers.sendText("first", fileName: "x.txt")
+        desk.world.wallShift -= 60_000
+        desk.transfers.sendText("second", fileName: "x.txt")
+        desk.transfers.sendText("third", fileName: "x.txt")
+        try desk.restartApp()
+        #expect(desk.records.map(\.item.content) == [.text("first"), .text("second"), .text("third")])
+        try #require(desk.records.count == 3)
+        let ids = desk.records.map(\.id)
+        var second = desk.records[1].item
+        second.seq = 3
+        second.state = .done
+        desk.transfers.received([second])
+        #expect(desk.records.map(\.id) == [ids[1], ids[0], ids[2]])
+
+        desk.sequences[ids[0]] = 1
+        desk.sequences[ids[2]] = 5
+        desk.comeBack()
+        #expect(desk.records.map(\.item.seq) == [1, 3, 5])
+        #expect(desk.records.allSatisfy { $0.isKnown && $0.state == .done })
+        desk.goOffline()
+        try desk.restartApp()
+        #expect(desk.records.map(\.id) == ids)
+        #expect(desk.records.map(\.item.seq) == [1, 3, 5])
+    }
+
+    @Test func legacyHistoryUsesUtf8AndReplaysOnlyFillMissingSequences() throws {
+        let desk = try Desk()
+        desk.goOffline()
+        desk.transfers.sendText("text", fileName: "x.txt")
+        var base = try #require(desk.records.first?.item)
+        base.state = .done
+        var earlier = base
+        earlier.id = "z"
+        earlier.at -= 1
+        var later = base
+        later.id = "😀"
+        var middle = base
+        middle.id = "\u{E000}"
+        base.at -= 2
+        base.seq = 8
+        desk.transfers.received([later, middle, earlier, base])
+        #expect(desk.records.map(\.id) == ["z", "\u{E000}", "😀", base.id])
+
+        earlier.state = .waiting
+        earlier.seq = 10
+        desk.transfers.received([earlier])
+        #expect(desk.state("z") == .done)
+        #expect(desk.records.map(\.id) == ["\u{E000}", "😀", base.id, "z"])
+        var waiting = base
+        waiting.id = "file"
+        waiting.state = .waiting
+        waiting.seq = 7
+        var stale = waiting
+        stale.seq = nil
+        var done = stale
+        done.state = .done
+        desk.transfers.received([waiting, stale, done])
+        #expect(desk.records.map(\.item.seq) == [nil, nil, 7, 8, 10])
+    }
+
+    @Test func retriesOnlyTheReceiptAfterRestartAndReplays() throws {
+        let desk = try Desk()
+        desk.ignoreFinish = true
+        desk.offerText("c1", "received")
+        desk.end("c1", "waiting")
+        #expect(desk.requests.count { $0 == "transfer.finish c1" } == 1)
+        desk.goOffline()
+        try desk.restartApp()
+        #expect(desk.records.count == 1)
+        #expect(desk.state("c1") == .done)
+        desk.ignoreFinish = false
+        desk.comeBack()
+        #expect(desk.items["c1"]?.state == "done")
+
+        desk.end("c1", "waiting")
+        #expect(desk.items["c1"]?.state == "done")
+        #expect(desk.records.filter(\.isReceived).count == 1)
+        #expect(!desk.requests.contains("transfer.cancel c1"))
+    }
+
+    @Test func staleEventsDoNotCancelSentText() throws {
+        let desk = try Desk()
+        desk.transfers.sendText("sent", fileName: "x.txt")
+        desk.world.pass()
+        let id = try #require(desk.records.first?.id)
+        desk.end(id, "waiting")
+        #expect(desk.state(id) == .done)
+        #expect(!desk.requests.contains("transfer.cancel \(id)"))
+        #expect(!desk.requests.contains("transfer.finish \(id)"))
+    }
+
     @Test func tellsOnceWhatArrivedUntilItIsSeen() throws {
         let desk = try Desk()
-        desk.hasClock = true
         let sink = ReceivedNotices()
         let notifier = Notifier(paired: desk.paired, sink: sink)
         desk.paired.watcher = notifier
         desk.offerText("a", "seen in the list")
         notifier.setInView(.nothing)
         #expect(sink.told.isEmpty)
-        desk.offerText("b", "one")
+        desk.offerText("b", "one") // Same millisecond as a.
+        desk.clock -= 60_000
         desk.offerText("c", "two")
         // The list was in front when the first one came, but the chat with the computer was not.
         #expect(sink.told.map(\.count) == [2, 3])
@@ -336,6 +433,16 @@ struct TransfersTests {
         desk.paired.changeSettings { $0.notifiesReceived = true }
         desk.offerText("e", "loud")
         #expect(sink.told.map(\.count) == [2, 3, 2])
+        #expect(sink.told.last?.latest == .text("loud"))
+        desk.end("e", "waiting")
+        #expect(sink.told.count == 3)
+
+        desk.goOffline()
+        try desk.restartApp()
+        let seen = try #require(desk.paired.state.seenReceived[desk.id])
+        #expect(desk.records.filter { $0.isReceived && $0.receivedOrder > seen }.count == 2)
+        desk.paired.markReceivedSeen(desk.id)
+        #expect(desk.paired.state.seenReceived[desk.id] == desk.records.map(\.receivedOrder).max())
     }
 
     @Test func textGoesBothWaysAndIsKeptWhileOffline() throws {
@@ -376,6 +483,22 @@ struct TransfersTests {
         #expect(desk.received[record.id] == data)
         #expect(desk.files.copies.isEmpty)
         #expect(!desk.transfers.state.isMoving)
+        #expect(record.place == nil)
+        #expect(record.sentPreview == "preview/\(record.id).jpg")
+        desk.settle(1000)
+        try desk.restartApp()
+        #expect(desk.records.first?.sentPreview == record.sentPreview)
+    }
+
+    @Test func cancellingDuringCopyRemovesThePreview() throws {
+        let desk = try Desk()
+        desk.transfers.sendFile("a.jpg", from: Bytes(data: random(100)), size: nil)
+        let id = try #require(desk.records.first).id
+        desk.transfers.cancel(id)
+        desk.settle()
+        #expect(desk.files.sentPreview(id) == nil)
+        #expect(desk.records.first?.sentPreview == nil)
+        #expect(desk.files.copies.isEmpty)
     }
 
     @Test func filesGoOnWhereTheyStopped() throws {
@@ -453,9 +576,12 @@ struct TransfersTests {
 
     @Test func aFullListWaitsForItsTurn() throws {
         let desk = try Desk()
+        desk.offerText("c1", "received")
         desk.isFull = true
         desk.transfers.sendFile("a.txt", from: Bytes(data: bytes("a")), size: 1)
         desk.settle()
+        // Replaying an old receipt does not free another slot.
+        desk.end("c1", "done")
         #expect(desk.records.last?.state == .waiting)
         #expect(desk.requests.count { $0.hasPrefix("transfer.offer") } == 1)
         desk.isFull = false
@@ -500,9 +626,15 @@ struct TransfersTests {
         desk.offerFile("c1", "a.bin", random(500_000))
         desk.goOffline()
         desk.items["c1"]?.state = "expired"
-        for index in 1...5 { desk.offerText("t\(index)", "\(index)", state: "done") }
+        desk.sequences["c1"] = 1
+        for index in 1...5 {
+            let id = "t\(6 - index)"
+            desk.sequences[id] = Int64(index + 1)
+            desk.offerText(id, "\(index)", state: "done")
+        }
         desk.comeBack()
         #expect(desk.state("c1") == .expired)
+        #expect(desk.records.map(\.id) == ["c1", "t5", "t4", "t3", "t2", "t1"])
 
         // One that the computer has forgotten is sent again.
         desk.breaksAfter = 100_000

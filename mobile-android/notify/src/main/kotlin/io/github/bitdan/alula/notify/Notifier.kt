@@ -93,10 +93,10 @@ public class Notifier(private val paired: PairedComputers, private val sink: Not
     private fun lookAtReceived(computer: PairedComputer) {
         val id = computer.id
         val seen = paired.state.value.seenReceived[id] ?: 0
-        val unseen = computer.computer.transfers.state.value.received.filter { it.item.at > seen }
-        val latest = unseen.maxByOrNull { it.item.at } ?: return withdrawReceived(id)
-        if (latest.item.at <= (told[id] ?: 0)) return
-        told[id] = latest.item.at
+        val unseen = computer.computer.transfers.state.value.received.filter { it.receivedOrder > seen }
+        val latest = unseen.maxByOrNull { it.receivedOrder } ?: return withdrawReceived(id)
+        if (latest.receivedOrder <= (told[id] ?: 0)) return
+        told[id] = latest.receivedOrder
         if (isChatInView(id) || !paired.state.value.settings.notifiesReceived) return
         shownReceived += id
         sink.show(ReceivedNotice(id, computer.computer.state.value.name, latest.item.content, unseen.size))

@@ -7,6 +7,14 @@ import org.junit.Test
 
 /** Every example from the computer, and what it has to become in both apps. */
 class DecodingTest {
+    @Test
+    fun acceptsOnlySafePositiveTransferSequences() {
+        for (invalid in listOf("0", "-1", "1.5", "\"1\"", "9007199254740992")) {
+            assertEquals(null, decodeTransferItem(json("""{"seq":$invalid}""")).seq)
+        }
+        assertEquals(9_007_199_254_740_991L, decodeTransferItem(json("""{"seq":9007199254740991}""")).seq)
+    }
+
     private val plan = PermissionMode("plan", "规划", false)
     private val usual = PermissionMode("default", "默认", false)
     private val fullAuto = PermissionMode("bypassPermissions", "全自动", true)

@@ -61,10 +61,12 @@ public struct TransferItem: Equatable, Sendable, Identifiable {
     public var have: Int64
     /// When it is given up, unless something happens before.
     public var until: Int64?
+    /// Insertion order assigned by the computer, absent on older versions.
+    public var seq: Int64?
 
     public init(
         id: String, from: TransferPlace, to: TransferPlace, at: Int64, content: TransferContent, state: TransferState,
-        loss: TransferLoss? = nil, have: Int64 = 0, until: Int64? = nil
+        loss: TransferLoss? = nil, have: Int64 = 0, until: Int64? = nil, seq: Int64? = nil
     ) {
         self.id = id
         self.from = from
@@ -75,6 +77,7 @@ public struct TransferItem: Equatable, Sendable, Identifiable {
         self.loss = loss
         self.have = have
         self.until = until
+        self.seq = seq
     }
 
     public var isIncoming: Bool { from != .me }
@@ -124,6 +127,12 @@ public func decodeTransferItem(_ value: JSONValue?) -> TransferItem {
     } else {
         .unknown
     }
+    let seq: Int64?
+    if case .number(let value) = item["seq"], (1.0...9_007_199_254_740_991.0).contains(value) {
+        seq = Int64(exactly: value)
+    } else {
+        seq = nil
+    }
     return TransferItem(
         id: item["item"].text,
         from: decodePlace(item["from"]),
@@ -133,7 +142,8 @@ public func decodeTransferItem(_ value: JSONValue?) -> TransferItem {
         state: state,
         loss: state == .failed ? TransferLoss(rawValue: item["why"].text) ?? .other : nil,
         have: max(item["have"].count, 0),
-        until: item["until"].numberOrNil
+        until: item["until"].numberOrNil,
+        seq: seq
     )
 }
 

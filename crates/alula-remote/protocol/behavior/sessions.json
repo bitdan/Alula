@@ -1,4 +1,22 @@
 [
+  {"name": "关闭后重开，第一次打开的迟到答复不能替换新副本", "after": "online", "steps": [
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "id": "$old"},
+    {"app": "close", "session": "claude:1"},
+    {"request": "session.close", "data": {}},
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "data": {"gen": "g2", "rev": 1, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "新内容"}]}},
+    {"answer": "$old", "data": {"gen": "g1", "rev": 4, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 4, "kind": "user", "text": "旧内容"}]}},
+    {"expect": {"entries": {"claude:1": ["新内容"]}, "views": {"claude:1": "current"}}},
+    {"no_requests": true}
+  ]},
+  {"name": "同代旧重置事件不能回滚正在流式输出的回答", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "新"}]}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 1, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 1, "kind": "user", "text": "问题"}]}},
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 3, "reset": false, "entries": [], "append": [{"id": "e1", "base": 2, "rev": 3, "text": "回答"}]}},
+    {"expect": {"entries": {"claude:1": ["问题", "新回答"]}, "views": {"claude:1": "current"}}},
+    {"no_requests": true}
+  ]},
   {"name": "流式回答接在后面", "after": "open", "steps": [
     {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "找到"}], "append": []}},
     {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 3, "reset": false, "entries": [], "append": [{"id": "e1", "base": 2, "rev": 3, "text": "原因了"}]}},

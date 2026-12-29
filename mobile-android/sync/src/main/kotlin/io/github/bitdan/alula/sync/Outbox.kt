@@ -57,7 +57,8 @@ private const val RESULT_KEPT = 24 * 60 * 60 * 1000L
 internal fun afterReconnect(messages: List<OutgoingMessage>, epoch: String, now: Long): List<OutgoingMessage> = messages.map { message ->
     val isUnanswered = message.state == SendState.Sent || message.state == SendState.Waiting
     if (message.epoch == null || !isUnanswered) return@map message
-    val canResend = message.epoch == epoch && now - message.createdAt < RESULT_KEPT
+    // A clock rollback before creation makes the remaining deduplication window unknown.
+    val canResend = message.epoch == epoch && message.createdAt in 0L..now && now - message.createdAt < RESULT_KEPT
     message.copy(state = if (canResend) SendState.Waiting else SendState.Unsure)
 }
 

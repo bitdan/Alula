@@ -8,10 +8,10 @@ enum TransferExamples {
     private static let quote = TransferItem(
         id: "5c1e", from: .computer, to: .me, at: 1_798_362_060_000,
         content: .file(name: "报价.pdf", size: 1_048_576, sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
-        state: .waiting, until: 1_798_966_860_000
+        state: .waiting, until: 1_798_966_860_000, seq: 2
     )
     private static let room = TransferItem(
-        id: "3f9a", from: .me, to: .computer, at: 1_798_362_000_000, content: .text("会议室改到 302"), state: .done
+        id: "3f9a", from: .me, to: .computer, at: 1_798_362_000_000, content: .text("会议室改到 302"), state: .done, seq: 1
     )
 
     private static func photo(_ state: TransferState, loss: TransferLoss? = nil, have: Int64 = 0, until: Int64? = nil) -> TransferItem {

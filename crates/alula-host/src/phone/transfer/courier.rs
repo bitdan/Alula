@@ -269,8 +269,7 @@ impl Courier for Transfers {
                 Err(lost) => record.leg = Leg::Failed(lost),
             },
         }
-        let item = record.item(keep());
-        {
+        let item = {
             let mut book = self.book();
             // 重连以后又发了一次，和原来的同时到。
             if let Some(first) = book.find(device, &id) {
@@ -283,8 +282,10 @@ impl Courier for Transfers {
                 }));
                 return first;
             }
-            book.add(device, record);
-        }
+            book.add(device, record)
+                .ok_or_else(|| Failure::new(Code::NotPossible, "too many items"))?
+                .item(keep())
+        };
         if self.save(device).is_err() {
             self.remove(device, &id);
             return Err(Failure::new(Code::Failed, "could not save the item"));

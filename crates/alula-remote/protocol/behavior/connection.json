@@ -1,4 +1,18 @@
 [
+  {"name": "系统时间跳变不会改变心跳间隔或超时", "after": "online", "steps": [
+    {"wall_shift": 86400000},
+    {"ignore_pings": true},
+    {"pass": 14999},
+    {"expect": {"pings": []}},
+    {"pass": 1},
+    {"expect": {"pings": [{}]}},
+    {"wall_shift": -86400000},
+    {"host": "192.168.1.5:27866", "is": "silent"},
+    {"pass": 4999},
+    {"expect": {"status": "online"}},
+    {"pass": 1},
+    {"expect": {"status": "reconnecting"}}
+  ]},
   {"name": "配对后接着用同一个连接", "steps": [
     {"host": "192.168.1.5:27866", "is": "answering"},
     {"app": "pair", "addresses": ["192.168.1.5:27866"]},
