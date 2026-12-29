@@ -83,6 +83,8 @@ public struct Draft: Equatable, Sendable {
 public struct Upload: Equatable, Sendable {
     public var message: String
     public var progress: Double
+    public var image: Int = 1
+    public var fraction: Double = 0
 }
 
 public enum ActionResult: Equatable, Sendable {
@@ -1192,12 +1194,13 @@ public final class Computer {
         }
         let before = message.images[..<index].reduce(0) { $0 + $1.size }
         let total = Double(message.images.reduce(0) { $0 + $1.size })
+        if index > 0 { state.upload = Upload(message: message.id, progress: Double(before) / total, image: index + 1) }
         ImageUpload(
             id: image.id,
             data: data,
             request: { [link] in link.request($0, onReply: $1) },
             isCancelled: { [weak self] in self?.state.outbox.contains { $0.id == message.id } != true },
-            onProgress: { [weak self] in self?.state.upload = Upload(message: message.id, progress: Double(before + $0) / total) },
+            onProgress: { [weak self] in self?.state.upload = Upload(message: message.id, progress: Double(before + $0) / total, image: index + 1, fraction: Double($0) / Double(image.size)) },
             onEnd: { [weak self] end in
                 guard let self else { return }
                 switch end {

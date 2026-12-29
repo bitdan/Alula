@@ -146,7 +146,7 @@ public data class Draft(
 }
 
 /** The [message] whose pictures are on their way, and how far they are, from 0 to 1. */
-public data class Upload(val message: String, val progress: Double)
+public data class Upload(val message: String, val progress: Double, val image: Int = 1, val fraction: Double = 0.0)
 
 public sealed interface ActionResult {
     public data object Done : ActionResult
@@ -1117,7 +1117,11 @@ public class Computer(
         val total = message.images.sumOf { it.size }.toDouble()
         val request = { operation: RemoteOperation, onReply: (Reply) -> Unit -> link.request(operation, onReply = onReply) }
         val isCancelled = { state.value.outbox.none { it.id == message.id } }
-        val onProgress = { sent: Int -> update { it.copy(upload = Upload(message.id, (before + sent) / total)) } }
+        val onProgress = { sent: Int ->
+            val upload = Upload(message.id, (before + sent) / total, index + 1, sent.toDouble() / data.size)
+            update { it.copy(upload = upload) }
+        }
+        if (index > 0) onProgress(0)
         ImageUpload(image.id, data, request, isCancelled, onProgress) { end ->
             when (end) {
                 UploadEnd.Done -> uploadFrom(message, index + 1, uploadedTo)

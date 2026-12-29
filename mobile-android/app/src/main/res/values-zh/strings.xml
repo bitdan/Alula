@@ -576,6 +576,15 @@
     <string name="picture_failed">没有加载出来，点一下重试</string>
     <string name="picture_only_small">手机上只有缩略图</string>
     <string name="picture_retry">重试</string>
+    <string name="album_upload">正在发送第 %1$d/%2$d 张 · %3$d%%</string>
+    <string name="album_save">保存本组原图（%1$d 张）</string>
+    <string name="album_retry">重试未保存的 %1$d 张</string>
+    <string name="album_saving">正在保存第 %1$d/%2$d 张</string>
+    <string name="album_done">已保存 %1$d/%2$d 张</string>
+    <string name="album_draft">将合并发送 %1$d 张图片</string>
+    <string name="picture_previous">上一张</string>
+    <string name="picture_next">下一张</string>
+    <string name="picture_details">%1$d × %2$d 像素 · %3$s</string>
     <string name="picture_place">第 %1$d 张，共 %2$d 张</string>
     <string name="picture_save">保存到相册</string>
     <string name="picture_saved">已保存到相册</string>

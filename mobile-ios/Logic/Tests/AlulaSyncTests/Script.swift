@@ -438,7 +438,7 @@ final class Script {
         case "can_finish": .bool(state.canFinish)
         case "sees_progress": .bool(state.canSeeProgress)
         case "progress": .object(state.conversations.mapValues { view in view.progress.map { describe($0) } ?? .null })
-        case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress)]) } ?? .null
+        case "upload": state.upload.map { .object(["message": .string($0.message), "progress": .number($0.progress), "image": .number(Double($0.image)), "fraction": .number($0.fraction)]) } ?? .null
         case "answered": list(of: state.answeredCards.sorted())
         case "sessions": JSONValue?(encodeComputer(epoch: "", state)).fields["sessions"] ?? .null
         case "views": .object(state.conversations.mapValues { .string($0.state.rawValue) })

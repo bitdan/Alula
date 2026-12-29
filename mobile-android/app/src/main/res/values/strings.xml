@@ -576,6 +576,15 @@
     <string name="picture_failed">Could not be loaded. Tap to try again</string>
     <string name="picture_only_small">Only the preview is on the phone</string>
     <string name="picture_retry">Try again</string>
+    <string name="album_upload">Sending %1$d/%2$d · %3$d%%</string>
+    <string name="album_save">Save originals (%1$d)</string>
+    <string name="album_retry">Retry unsaved (%1$d)</string>
+    <string name="album_saving">Saving %1$d/%2$d</string>
+    <string name="album_done">Saved %1$d/%2$d</string>
+    <string name="album_draft">Send as album (%1$d)</string>
+    <string name="picture_previous">Previous image</string>
+    <string name="picture_next">Next image</string>
+    <string name="picture_details">%1$d × %2$d px · %3$s</string>
     <string name="picture_place">%1$d of %2$d</string>
     <string name="picture_save">Save to album</string>
     <string name="picture_saved">Saved to the album</string>

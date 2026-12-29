@@ -91,7 +91,7 @@ struct NoPicture: Equatable {
 
 private let gap: CGFloat = 3
 
-/// One large, or two in a row. The first of an odd number has a row of its own. The space is there before the pictures are.
+/// One large, or rows fitted to the pictures. The space is there before the pictures are.
 struct PictureTiles: View {
     let entry: String
     let images: [EntryImage]
@@ -102,13 +102,18 @@ struct PictureTiles: View {
         if images.count == 1 {
             tile(0).aspectRatio(4 / 3, contentMode: .fit).frame(maxWidth: 230)
         } else {
-            let first = images.count % 2
             VStack(spacing: gap) {
-                if first == 1 { tile(0).aspectRatio(263 / 130, contentMode: .fit) }
-                ForEach(Array(stride(from: first, to: images.count, by: 2)), id: \.self) { index in
-                    HStack(spacing: gap) {
-                        tile(index).aspectRatio(1, contentMode: .fit)
-                        tile(index + 1).aspectRatio(1, contentMode: .fit)
+                ForEach(albumRows(images)) { row in
+                    if row.second != nil {
+                        GeometryReader { bounds in
+                            HStack(spacing: gap) {
+                                tile(row.id).frame(width: max(0, bounds.size.width - gap) * row.first / row.aspect)
+                                tile(row.id + 1)
+                            }
+                        }
+                        .aspectRatio(row.aspect, contentMode: .fit)
+                    } else {
+                        tile(row.id).aspectRatio(row.aspect, contentMode: .fit)
                     }
                 }
             }

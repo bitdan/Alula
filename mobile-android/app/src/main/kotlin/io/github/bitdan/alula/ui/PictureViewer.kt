@@ -1,6 +1,8 @@
 package io.github.bitdan.alula.ui
 
+import android.content.ClipData
 import android.graphics.Bitmap
+import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -46,8 +49,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -64,6 +69,7 @@ import io.github.bitdan.alula.R
 import io.github.bitdan.alula.platform.decodePicture
 import io.github.bitdan.alula.platform.savePicture
 import io.github.bitdan.alula.platform.sharePicture
+import io.github.bitdan.alula.platform.sharedPictureUri
 import io.github.bitdan.alula.protocol.EntryImage
 import io.github.bitdan.alula.protocol.PictureSize
 import io.github.bitdan.alula.sync.PictureResult
@@ -84,19 +90,24 @@ private class LoadedPicture(val bitmap: Bitmap, val data: ByteArray)
 fun PictureViewer(pictures: Pictures, all: List<ViewedPicture>, start: Int, locate: (String) -> Unit, onClose: () -> Unit) {
     val forward = LocalForward.current
     val context = LocalContext.current
+    val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(start) { all.size }
     val zoom = remember(pager.settledPage) { Zoom() }
     var loaded by remember { mutableStateOf<Pair<String, LoadedPicture>?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
     var isBusy by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(message) {
         if (message == null) return@LaunchedEffect
         delay(2500)
         message = null
     }
     val current = all[pager.currentPage].image
-    val file = loaded?.takeIf { it.first == current.id }?.second
+    LaunchedEffect(pager.settledPage) {
+        if (loaded?.first != all[pager.settledPage].image.id) loaded = null
+    }
+    val file = loaded?.takeIf { it.first == current.id && !pager.isScrollInProgress }?.second
     val act = { success: Int?, failure: Int, action: suspend (ByteArray) -> Boolean ->
         if (file != null && !isBusy) {
             isBusy = true
@@ -116,12 +127,15 @@ fun PictureViewer(pictures: Pictures, all: List<ViewedPicture>, start: Int, loca
             }
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoom.isZoomed) { page ->
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !zoom.isZoomed) { page ->
                 val isCurrent = page == pager.settledPage
                 Page(pictures, all[page], if (isCurrent) zoom else null) { loaded = all[page].image.id to it }
             }
             Row(Modifier.align(Alignment.TopCenter).background(Shade).fillMaxWidth().safeDrawingPadding().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (all.size > 1) stringResource(R.string.picture_place, pager.currentPage + 1, all.size) else "", Modifier.weight(1f), Color.White, fontSize = 15.sp)
+                Text(
+                    stringResource(R.string.picture_details, current.width, current.height, Formatter.formatShortFileSize(context, current.bytes)),
+                    Modifier.weight(1f), Color.White, fontSize = 14.sp,
+                )
                 PlainButton(stringResource(R.string.media_locate), color = Color.White) {
                     onClose()
                     locate(all[pager.currentPage].entry)
@@ -133,13 +147,45 @@ fun PictureViewer(pictures: Pictures, all: List<ViewedPicture>, start: Int, loca
                     val shape = RoundedCornerShape(10.dp)
                     Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.background(Button, shape).padding(horizontal = 12.dp, vertical = 8.dp), Color.White, fontSize = 14.sp)
                 }
-                Row(Modifier.background(Button, RoundedCornerShape(24.dp)).padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.background(Button, RoundedCornerShape(24.dp))) {
+                    AlbumSave(pictures, all, all[pager.currentPage].entry, !isBusy && !pager.isScrollInProgress,
+                        saved, { saved = saved + it }, { isBusy = it })
+                }
+                if (all.size > 1) {
+                    Row(Modifier.background(Button, RoundedCornerShape(24.dp)), verticalAlignment = Alignment.CenterVertically) {
+                        val page = pager.currentPage
+                        val still = !pager.isScrollInProgress
+                        IconButton({ scope.launch { pager.animateScrollToPage(page - 1) } }, enabled = still && page > 0) {
+                            Icon(painterResource(R.drawable.ic_back), stringResource(R.string.picture_previous), tint = if (page > 0) Color.White else Color.Gray)
+                        }
+                        Text(stringResource(R.string.picture_place, page + 1, all.size), color = Color.White, fontSize = 14.sp)
+                        IconButton({ scope.launch { pager.animateScrollToPage(page + 1) } }, enabled = still && page < all.lastIndex) {
+                            Icon(painterResource(R.drawable.ic_back), stringResource(R.string.picture_next), Modifier.rotate(180f), tint = if (page < all.lastIndex) Color.White else Color.Gray)
+                        }
+                    }
+                }
+                Row(Modifier.background(Button, RoundedCornerShape(24.dp)).padding(horizontal = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                     val color = if (file == null || isBusy) Color.Gray else Color.White
+                    IconButton({
+                        act(R.string.copied, R.string.copy_failed) { bytes ->
+                            val uri = sharedPictureUri(context, current.id, bytes) ?: return@act false
+                            try {
+                                clipboard.setClipEntry(ClipData.newUri(context.contentResolver, null, uri).toClipEntry())
+                                true
+                            } catch (_: SecurityException) {
+                                false
+                            }
+                        }
+                    }, enabled = file != null && !isBusy) {
+                        Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.copy_image), tint = color)
+                    }
                     PlainButton(stringResource(R.string.forward), enabled = file != null && !isBusy, color = color) {
                         forward(Forward(pictures = listOf(all[pager.currentPage]), source = pictures.source))
                     }
                     PlainButton(stringResource(R.string.picture_save), enabled = file != null && !isBusy, color = color) {
-                        act(R.string.picture_saved, R.string.picture_not_saved) { savePicture(context, current.id, it) }
+                        act(R.string.picture_saved, R.string.picture_not_saved) {
+                            savePicture(context, current.id, it).also { ok -> if (ok) saved = saved + current.id }
+                        }
                     }
                     PlainButton(stringResource(R.string.picture_share), enabled = file != null && !isBusy, color = color) {
                         act(null, R.string.picture_not_shared) { sharePicture(context, current.id, it) }
@@ -163,7 +209,20 @@ private fun Page(pictures: Pictures, picture: ViewedPicture, zoom: Zoom?, onLoad
     var attempt by remember { mutableIntStateOf(0) }
     val isCurrent = zoom != null
     LaunchedEffect(image.id, isCurrent, pictures.canLoad, attempt) {
-        if (!isCurrent) return@LaunchedEffect
+        if (!isCurrent) {
+            // An adjacent page needs only a local preview. Never fetch an unseen original.
+            if (loaded != null) {
+                loaded = null
+                shown = thumbInMemory(image.id)?.let(Shown::Picture) ?: Shown.Loading
+            }
+            problem = null
+            if (shown !is Shown.Picture) {
+                pictures.source.kept(image, PictureSize.Thumb)?.let { bytes ->
+                    decodePicture(bytes, 480)?.let { shown = Shown.Picture(it) }
+                }
+            }
+            return@LaunchedEffect
+        }
         loaded?.let { return@LaunchedEffect onLoaded(it) }
         problem = null
         if (shown !is Shown.Picture) {
@@ -204,18 +263,31 @@ private fun Page(pictures: Pictures, picture: ViewedPicture, zoom: Zoom?, onLoad
 }
 
 /** How far a page is enlarged, around its middle, and where it was moved to. */
-private class Zoom {
+internal class Zoom {
     var scale by mutableFloatStateOf(1f)
         private set
     var offset by mutableStateOf(Offset.Zero)
         private set
     val isZoomed get() = scale > 1.01f
     var page = Size.Zero
+        set(value) {
+            field = value
+            keepInside()
+        }
     var picture = Size.Zero
+        set(value) {
+            field = value
+            keepInside()
+        }
 
     /** [at] stays where it is under the fingers. */
     fun change(by: Float, at: Offset, pan: Offset) {
         val next = (scale * by).coerceIn(1f, MAX_ZOOM)
+        if (next == 1f) {
+            scale = 1f
+            offset = Offset.Zero
+            return
+        }
         val fromMiddle = at - Offset(page.width / 2, page.height / 2)
         offset = (offset - fromMiddle) * (next / scale) + fromMiddle + pan
         scale = next
@@ -224,7 +296,7 @@ private class Zoom {
 
     /** No edge of the picture comes further in than the edge of the page. */
     private fun keepInside() {
-        if (page.width == 0f || picture.width == 0f) return
+        if (page.isEmpty() || picture.isEmpty()) return
         val fit = minOf(page.width / picture.width, page.height / picture.height) * scale
         val x = maxOf(0f, (picture.width * fit - page.width) / 2)
         val y = maxOf(0f, (picture.height * fit - page.height) / 2)

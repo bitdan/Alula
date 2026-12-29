@@ -364,7 +364,7 @@ class Script(script: JsonElement) {
                     } ?: JsonNull
                 },
             )
-            "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress)) } ?: JsonNull
+            "upload" -> state.upload?.let { record("message" to text(it.message), "progress" to JsonPrimitive(it.progress), "image" to JsonPrimitive(it.image), "fraction" to JsonPrimitive(it.fraction)) } ?: JsonNull
             "answered" -> namesOf(state.answeredCards.sorted())
             "sessions" -> encodeComputer("", state).fields().getValue("sessions")
             "views" -> JsonObject(state.conversations.mapValues { JsonPrimitive(it.value.state.name.lowercase()) })
