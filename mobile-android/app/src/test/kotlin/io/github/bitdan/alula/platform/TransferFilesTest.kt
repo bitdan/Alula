@@ -147,6 +147,21 @@ class TransferFilesTest {
     }
 
     @Test
+    fun retainsOnlyTheLocalPreviewOfASentFile() {
+        take(files.sourceOf("original"))
+        val preview = File(folder, nameOf("../x") + ".jpg")
+        preview.writeText("thumbnail")
+        files.drop("../x", keepPreview = true)
+        assertNull(files.reader("../x"))
+        assertEquals(preview.absolutePath, files.sentPreview("../x"))
+        files.writer("../x")!!.close()
+        files.keepOnly(emptySet(), previews = setOf("../x"))
+        assertEquals(preview, folder.listFiles()!!.single())
+        files.keepOnly(emptySet())
+        assertNull(files.sentPreview("../x"))
+    }
+
+    @Test
     fun deletesWhatBelongsToNothing() {
         for (item in listOf("a", "b")) files.writer(item)!!.close()
         files.keepOnly(setOf("a"))

@@ -348,6 +348,51 @@ fn the_computer_sends_a_file_without_copying_it() {
 }
 
 #[test]
+fn sequence_survives_clock_changes_updates_and_restart() {
+    let mut computer = Computer::new();
+    let mut phone = computer.pair(Access::Read);
+    computer.pass(123);
+    let first = computer.transfers.send_text(&phone.id, "一").unwrap();
+    let mut client = phone.online();
+    let event = told(&mut client, &first, "waiting");
+    assert_eq!(number(&event, "seq"), 1);
+    assert_eq!(number(&event, "at"), 1_798_000_000_123);
+
+    let args = r#"{"item":"t","to":{"kind":"computer"},"text":"二"}"#;
+    let ack = client.ok("transfer.text", args);
+    let second = ack.get("item").unwrap();
+    assert_eq!(number(second, "seq"), 2);
+    assert_eq!(number(second, "at"), number(&event, "at"));
+    computer.clock.fetch_sub(DAY, Ordering::SeqCst);
+    let finished = client.ok("transfer.finish", &item(&first));
+    assert_eq!(number(finished.get("item").unwrap(), "seq"), 1);
+
+    computer.restart(&mut phone);
+    let mut client = phone.online();
+    assert_eq!(client.ok("transfer.text", args), ack);
+    let third = computer.transfers.send_text(&phone.id, "三").unwrap();
+    let newest = told(&mut client, &third, "waiting");
+    assert_eq!(number(&newest, "at"), number(second, "at") - DAY);
+    let list = client.ok("transfer.list", "{}");
+    let items = list.get("items").unwrap().as_array().unwrap();
+    let seq: Vec<_> = items.iter().map(|i| number(i, "seq")).collect();
+    assert_eq!(seq, [3, 2, 1]);
+}
+
+#[test]
+fn legacy_records_keep_insertion_order_and_sequence_gaps() {
+    let old = r#"{"items":[
+        {"id":"b","at":200,"touched":200,"state":"done","text":"b"},
+        {"id":"a","at":100,"touched":100,"state":"done","text":"a"},
+        {"id":"c","at":100,"touched":100,"state":"done","text":"c","seq":7}
+    ]}"#;
+    let records = record::read(old).unwrap();
+    let restored = record::read(&record::write(&records)).unwrap();
+    let order: Vec<_> = restored.iter().map(|r| (r.id.as_str(), r.seq)).collect();
+    assert_eq!(order, [("b", 1), ("a", 2), ("c", 7)]);
+}
+
+#[test]
 fn text_goes_both_ways() {
     let mut computer = Computer::new();
     let mut phone = computer.pair(Access::Read);
@@ -381,6 +426,12 @@ fn text_goes_both_ways() {
     assert_eq!(texts, ["手机上的", said]);
     // 重启以后重发的也不会收两遍。
     assert_eq!(done(&mut client, "transfer.text", &args), "done");
+    let changed = format!(r#"{{"item":"t",{to},"text":"另一条"}}"#);
+    assert_eq!(client.err("transfer.text", &changed), "bad_request");
+    assert_eq!(
+        client.err("transfer.offer", &offer("t", "other.txt", b"file")),
+        "bad_request"
+    );
     assert_eq!(computer.transfers.records(&phone.id).len(), 2);
 }
 
@@ -952,7 +1003,7 @@ fn records_come_in_pages_and_old_ones_go() {
         for n in 0..RECORDS + 10 {
             let mut record = Record::new(n.to_string(), true, 1, Goods::Text(n.to_string()));
             record.leg = Leg::Done;
-            book.add(&phone.id, record);
+            book.add(&phone.id, record).unwrap();
         }
         let shelf = &book.shelves[&phone.id];
         assert_eq!((shelf.len(), &*shelf[0].id), (RECORDS, &*kept));
@@ -960,15 +1011,19 @@ fn records_come_in_pages_and_old_ones_go() {
         let big = Goods::Text("x".repeat(TEXTS - 100));
         let mut record = Record::new("big".to_owned(), true, 1, big);
         record.leg = Leg::Done;
-        book.add("someone", record.clone());
+        book.add("someone", record.clone()).unwrap();
         record.id = "big2".to_owned();
-        book.add("someone", record);
+        book.add("someone", record).unwrap();
         assert_eq!(book.shelves["someone"].len(), 1);
     }
     let (mut seen, mut before) = (Vec::new(), String::new());
+    let mut previous = u64::MAX;
     loop {
         let page = client.ok("transfer.list", &format!("{{{before}}}"));
         for one in page.get("items").unwrap().as_array().unwrap() {
+            let seq = number(one, "seq");
+            assert!(seq < previous);
+            previous = seq;
             seen.push(text(one, "item").to_owned());
         }
         if page.get("more") == Some(&Json::Bool(false)) {
@@ -980,6 +1035,7 @@ fn records_come_in_pages_and_old_ones_go() {
         );
     }
     assert_eq!(seen.len(), RECORDS);
+    assert_eq!(previous, 1);
     assert_eq!(
         (&*seen[0], seen.last()),
         (&*(RECORDS + 9).to_string(), Some(&kept))
@@ -993,7 +1049,7 @@ fn records_come_in_pages_and_old_ones_go() {
     for n in 1..PENDING {
         let goods = Goods::Text(String::new());
         let record = Record::new(format!("w{n}"), false, 1, goods);
-        computer.transfers.book().add(&phone.id, record);
+        computer.transfers.book().add(&phone.id, record).unwrap();
     }
     let args = offer("more", "a", b"a");
     assert_eq!(client.err("transfer.offer", &args), "not_possible");

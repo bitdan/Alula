@@ -1,7 +1,7 @@
 package io.github.bitdan.alula.ui
 
 import androidx.core.net.toUri
-import android.util.Size
+import io.github.bitdan.alula.platform.receivedThumbnail
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +46,7 @@ import io.github.bitdan.alula.sync.Computer
 import io.github.bitdan.alula.sync.TransferRecord
 import io.github.bitdan.alula.sync.Transfers
 import io.github.bitdan.alula.sync.ViewState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import java.time.ZoneId
 
 @Composable
 private fun MediaPage(empty: Boolean, close: () -> Unit, content: LazyGridScope.() -> Unit) {
@@ -125,36 +124,44 @@ fun AgentMedia(computer: Computer, sessionKey: String, media: MediaState) {
 }
 
 @Composable
-fun DeviceMedia(transfers: Transfers, quote: (String) -> Unit) {
+fun DeviceMedia(transfers: Transfers, zone: ZoneId, quote: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     SymbolButton(R.drawable.ic_media, stringResource(R.string.media_title)) { open = true }
     if (!open) return
     val records by transfers.state.watch { it.records }
     val (pictures, files) = remember(records) {
         records.asReversed().filter { it.item.content is TransferContent.File }.partition {
-            it.availableFile != null && typeOf((it.item.content as TransferContent.File).name).startsWith("image/")
+            it.imageUri != null
         }
     }
     val onQuote: (String) -> Unit = { open = false; quote(it) }
     MediaPage(files.isEmpty() && pictures.isEmpty(), { open = false }) {
         items(pictures, key = { it.id }) { FileActions(it, transfers, onQuote) { modifier -> Thumbnail(it, modifier) } }
         items(files, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) {
-            RecordRow(it, System.currentTimeMillis(), transfers, onQuote)
+            RecordRow(it, transfers, onQuote, zone)
         }
+    }
+}
+
+private val TransferRecord.imageUri
+    get() = availableFile?.takeIf { typeOf((item.content as TransferContent.File).name).startsWith("image/") }?.toUri()
+
+@Composable
+internal fun transferThumbnail(record: TransferRecord): android.graphics.Bitmap? {
+    val uri = record.imageUri ?: record.sentPreview?.let { java.io.File(it).toUri() } ?: return null
+    val resolver = LocalContext.current.contentResolver
+    return androidx.compose.runtime.key(record.id, uri) {
+        produceState<android.graphics.Bitmap?>(null) {
+            value = receivedThumbnail(resolver, uri, record.id)
+        }.value
     }
 }
 
 @Composable
 private fun Thumbnail(record: TransferRecord, modifier: Modifier) {
-    val resolver = LocalContext.current.contentResolver
-    val bitmap by produceState<android.graphics.Bitmap?>(null, record.place) {
-        value = withContext(Dispatchers.IO) {
-            record.place?.let { runCatching { resolver.loadThumbnail(it.toUri(), Size(384, 384), null) }.getOrNull() }
-        }
-    }
     val name = (record.item.content as TransferContent.File).name
     Box(modifier.aspectRatio(1f).background(palette.card), contentAlignment = Alignment.Center) {
-        val image = bitmap
+        val image = transferThumbnail(record)
         if (image == null) Text(name, maxLines = 2) else Image(image.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.platform.OpenResult
 import io.github.bitdan.alula.platform.openReceived
+import io.github.bitdan.alula.platform.saveReceivedPicture
 import io.github.bitdan.alula.platform.shareReceived
 import io.github.bitdan.alula.platform.typeOf
 import io.github.bitdan.alula.protocol.TransferContent
@@ -71,6 +72,14 @@ fun FileActions(record: TransferRecord, transfers: Transfers, quote: (String) ->
             MenuItem(R.string.copy, onClose = close) { copy(name) }
             if (place != null) {
                 MenuItem(R.string.forward, onClose = close) { forward(Forward(file = name to place.toUri())) }
+                if (typeOf(name).startsWith("image/")) {
+                    MenuItem(R.string.picture_save, onClose = close) {
+                        scope.launch {
+                            val saved = saveReceivedPicture(context, name, place.toUri())
+                            notice(if (saved) R.string.picture_saved else R.string.picture_not_saved)
+                        }
+                    }
+                }
                 MenuItem(R.string.save_as, onClose = close) { save(name) }
             }
             if (!record.state.isOver && record.state != TransferState.Unknown) {

@@ -32,6 +32,7 @@ private class TextSource(val text: String) : FileSource
 private const val RESERVE = 64L * 1024 * 1024
 private const val PIECE = 256 * 1024
 
+private const val PREVIEW = ".jpg"
 private const val SENT = ".out"
 private const val RECEIVED = ".in"
 
@@ -60,7 +61,7 @@ class TransferFiles(
 
     override fun sourceOf(text: String): FileSource = TextSource(text)
 
-    override fun take(item: String, source: FileSource, most: Long, onEnd: (Taken) -> Unit) {
+    override fun take(item: String, source: FileSource, most: Long, name: String, onEnd: (Taken) -> Unit) {
         val copying = file(item, COPYING)
         val copy = file(item, SENT)
         wanted += item
@@ -69,6 +70,11 @@ class TransferFiles(
             val taken = copy(source, copying, most) { item in wanted }
             val isReady = taken is Taken.Ready && copying.renameTo(copy)
             if (!isReady) copying.delete()
+            if (isReady && item in wanted && name.isNotEmpty() && typeOf(name).startsWith("image/")) {
+                val preview = file(item, PREVIEW)
+                saveSentPreview(copy, preview)
+                if (item !in wanted) preview.delete()
+            }
             post { onEnd(if (isReady || taken is Taken.Lost) taken else Taken.Lost(TransferLoss.Other)) }
         }
     }
@@ -164,16 +170,20 @@ class TransferFiles(
         Kept.Lost(if (space() < RESERVE) TransferLoss.NoSpace else TransferLoss.Unwritable)
     }
 
-    override fun drop(item: String) {
+    override fun drop(item: String, keepPreview: Boolean) {
         wanted -= item
+        if (!keepPreview) file(item, PREVIEW).delete()
         // What is still being copied is deleted once that has stopped.
         for (kind in listOf(SENT, RECEIVED)) file(item, kind).delete()
     }
 
-    override fun keepOnly(items: Set<String>) {
+    override fun keepOnly(items: Set<String>, previews: Set<String>) {
         val names = items.mapTo(HashSet(), ::nameOf)
-        folder.listFiles()?.filter { it.name.substringBefore('.') !in names }?.forEach(File::delete)
+        val retained = previews.mapTo(HashSet()) { nameOf(it) + PREVIEW }
+        folder.listFiles()?.filter { it.name.substringBefore('.') !in names && it.name !in retained }?.forEach(File::delete)
     }
+
+    override fun sentPreview(item: String): String? = file(item, PREVIEW).takeIf { it.isFile }?.absolutePath
 
     override fun destroy() {
         wanted.clear()

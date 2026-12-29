@@ -78,6 +78,15 @@ struct SavingTests {
         #expect(trim(conversation, count: 60) == conversation)
     }
 
+    @Test func resendOnlyWithinKnownLifetime() {
+        let message = OutgoingMessage(id: "id", sessionKey: "k", text: "x", delivery: .queue, createdAt: 1000, state: .sent, epoch: "one")
+        func state(_ now: Int64) -> SendState { afterReconnect([message], epoch: "one", now: now)[0].state }
+        #expect(state(.min) == .unsure)
+        #expect(state(1000) == .waiting)
+        #expect(state(1000 + 86_399_999) == .waiting)
+        #expect(state(1000 + 86_400_000) == .unsure)
+    }
+
     /// The app ended between a greeting and the resend that follows it, and the computer restarted since.
     @Test func doesNotResendWhatLeftBeforeInAnotherRun() {
         let message = OutgoingMessage(id: "id", sessionKey: "k", text: "x", delivery: .queue, createdAt: 0, state: .waiting, epoch: "one")

@@ -10,6 +10,8 @@ use crate::app::agent::tasks::{Line, TaskHit};
 use crate::app::snapshot::{blank_app, shoot_if_asked, shoot_sized};
 use crate::app::workspace::file_drop::DropZone;
 
+mod clipboard;
+
 const PIXEL: &str = "pixel";
 const TABLET: &str = "tablet";
 
@@ -165,6 +167,86 @@ fn it_fits_wide_and_narrow_panels_in_both_themes() {
 }
 
 #[test]
+fn reading_history_survives_new_arrivals_and_loading_an_earlier_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    let transfers = staged(&mut app, dir.path());
+    let start = now();
+    let add = |index: usize| {
+        let id = format!("m{index}");
+        transfers.stage(
+            PIXEL,
+            Record::staged(
+                &id,
+                true,
+                start + index as u64,
+                text(&id),
+                (Leg::Done, 0, None),
+            ),
+        );
+    };
+    for index in 0..PAGE + 10 {
+        add(index);
+    }
+    app.open_device_chat(PIXEL.to_owned());
+    let draw = |app: &mut App| shoot_sized(app, (1000.0, 700.0), "transfer-history");
+    draw(&mut app);
+    app.wheel_transfer_list(-300.0);
+    draw(&mut app);
+    let visible = panel(&app).bubbles.clone();
+    add(PAGE + 10);
+    draw(&mut app);
+    assert!(panel(&app).newer);
+    for ((before, id), (after, current)) in visible.iter().zip(&panel(&app).bubbles) {
+        assert_eq!(id, current);
+        assert!((before.y - after.y).abs() < 0.1);
+    }
+    app.wheel_transfer_list(-100_000.0);
+    draw(&mut app);
+    assert!(panel(&app).shown > PAGE);
+    press(&mut app, &TransferHit::Latest);
+    draw(&mut app);
+    assert_eq!(panel(&app).up, 0.0);
+    assert!(!panel(&app).newer);
+    add(PAGE + 11);
+    draw(&mut app);
+    assert_eq!(
+        panel(&app).bubbles.last().unwrap().1,
+        format!("m{}", PAGE + 11)
+    );
+}
+
+#[test]
+fn wrapped_links_take_priority_over_copying_the_whole_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    let transfers = staged(&mut app, dir.path());
+    let long = format!("https://example.com/{}", "abcdef".repeat(24));
+    let body = text(&format!("看 {long}，还有 http://localhost:8080。"));
+    transfers.stage(
+        PIXEL,
+        Record::staged("links", true, now(), body, (Leg::Done, 0, None)),
+    );
+    app.open_device_chat(PIXEL.to_owned());
+    shoot_sized(&mut app, (900.0, 760.0), "transfer-links");
+    let hits = &panel(&app).hits;
+    assert!(has(&app, &TransferHit::Copy("links".to_owned())));
+    assert!(has(
+        &app,
+        &TransferHit::Link("http://localhost:8080".to_owned())
+    ));
+    let mut rows = 0;
+    for (rect, hit) in hits {
+        if let TransferHit::Link(url) = hit {
+            rows += usize::from(url == &long);
+            let found = hit_at(hits, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            assert_eq!(found.as_ref(), Some(hit));
+        }
+    }
+    assert!(rows > 1);
+}
+
+#[test]
 fn finished_unfinished_and_received_items_offer_different_actions() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = blank_app(false);
@@ -240,6 +322,7 @@ fn text_is_sent_kept_as_a_draft_or_turned_into_a_file() {
     let long = "长".repeat(TRANSFER_TEXT / 3 + 1);
     app.edit_field(|f| f.insert(&long));
     app.press_transfer(TransferHit::Send);
+    clipboard::confirm_image(&mut app, &transfers);
     *crate::app::terminal::local_paste::DIR.lock().unwrap() = old;
     assert_eq!(panel(&app).error, None);
     let records = transfers.records(PIXEL);
@@ -502,4 +585,45 @@ fn media_is_per_device_and_only_finished_files_can_be_saved() {
     app.open_device_chat(TABLET.to_owned());
     assert!(!panel(&app).media);
     assert!(panel(&app).bubbles.is_empty());
+}
+
+#[test]
+fn inline_picture_opens_the_original_only_after_decoding() {
+    use crate::app::agent::chat::pictures::PictureAnswer;
+    use winc_preview::image::Pixels;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    let transfers = staged(&mut app, dir.path());
+    let path = dir.path().join("photo.png");
+    transfers.stage(
+        PIXEL,
+        Record::staged(
+            "photo",
+            true,
+            now(),
+            file("photo.png", 100),
+            (Leg::Done, 100, Some(path.clone())),
+        ),
+    );
+    app.open_device_chat(PIXEL.to_owned());
+    let key = format!("transfer/{:?}/photo", panel(&app).device);
+    let open = TransferHit::Open(path);
+    let size = (900.0, 600.0);
+    app.picture_answered(PictureAnswer::Thumb(
+        key.clone(),
+        Err(alula_host::media::Lost::Broken),
+    ));
+    shoot_sized(&mut app, size, "transfer-broken-image");
+    assert!(!has(&app, &open));
+    let before = panel(&app).most;
+    let image = Pixels {
+        width: 1,
+        height: 480,
+        rgba: vec![255; 480 * 4],
+    };
+    app.picture_answered(PictureAnswer::Thumb(key, Ok(image)));
+    shoot_sized(&mut app, size, "transfer-tall-image");
+    assert!(has(&app, &open));
+    assert_eq!(panel(&app).most, before);
 }

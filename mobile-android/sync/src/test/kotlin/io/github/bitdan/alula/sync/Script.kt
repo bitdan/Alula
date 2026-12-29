@@ -107,6 +107,7 @@ class Script(script: JsonElement) {
             "app" -> act(step["app"].text(), step)
             "host" -> world.hosts[step["host"].text()] = World.HostState.entries.first { it.name.lowercase() == step["is"].text() }
             "pass" -> world.pass(step["pass"].count())
+            "wall_shift" -> world.wallShift += step["wall_shift"].count()
             "cut" -> world.connections.toList().forEach { it.cut() }
             "ignore_pings" -> ignoresPings = step["ignore_pings"].flag()
             "event" -> world.connections.last().send(named(JsonObject(step + ("t" to JsonPrimitive("event")))))

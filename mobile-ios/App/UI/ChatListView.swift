@@ -295,7 +295,7 @@ private struct ComputerRow: View {
 
     var body: some View {
         let records = paired.computer.transfers.observed.records
-        let unseen = records.count { $0.isReceived && $0.item.at > seen }
+        let unseen = records.count { $0.isReceived && $0.receivedOrder > seen }
         ChatRow(
             title: computerName(paired), time: records.last.map { describeAgo($0.item.at, now: now) } ?? "",
             line: records.last.map(line) ?? text(paired.computer.observed.status == .online ? "device_nothing" : "device_offline"), isStrong: unseen > 0

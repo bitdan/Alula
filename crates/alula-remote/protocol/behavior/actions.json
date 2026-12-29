@@ -1,4 +1,36 @@
 [
+  {"name": "系统时间回拨，断线只等到首次请求后 30 秒", "after": "open", "steps": [
+    {"app": "mode", "session": "claude:1", "mode": "plan", "result": "one"},
+    {"request": "mode.set"},
+    {"pass": 25000},
+    {"wall_shift": -86400000},
+    {"host": "192.168.1.5:27866", "is": "refusing"},
+    {"cut": true},
+    {"pass": 4999},
+    {"expect": {"results": {"one": null}}},
+    {"pass": 1},
+    {"expect": {"results": {"one": "lost"}}}
+  ]},
+  {"name": "已经过了重发期限才断线，立即报告结果丢失", "after": "open", "steps": [
+    {"app": "mode", "session": "claude:1", "mode": "plan", "result": "one"},
+    {"request": "mode.set"},
+    {"pass": 30000},
+    {"expect": {"results": {"one": null}}},
+    {"cut": true},
+    {"expect": {"results": {"one": "lost"}}}
+  ]},
+  {"name": "系统时间调快仍能重发，重发后旧定时器不会结束在途请求", "after": "online", "steps": [
+    {"pass": 6000},
+    {"app": "mode", "session": "claude:1", "mode": "plan", "result": "one"},
+    {"request": "mode.set", "id": "$action"},
+    {"wall_shift": 86400000},
+    {"cut": true},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "mode.set", "id": "$action"},
+    {"pass": 31000},
+    {"answer": "$action", "data": {"mode": "plan"}},
+    {"expect": {"results": {"one": "done"}}}
+  ]},
   {"name": "批准以后，同一张卡片不再答复第二次", "after": "open", "steps": [
     {"event": "sessions", "data": {"changed": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc", "state": "asking", "cards": [{"id": "c1", "kind": "command", "command": "cargo test", "folder": "F:/project/Winc", "reason": "", "decisions": ["allow", "deny", "cancel"]}]}], "removed": []}},
     {"app": "answer_card", "session": "claude:1", "card": "c1", "answer": {"decision": "allow"}, "result": "one"},

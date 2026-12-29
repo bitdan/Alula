@@ -110,7 +110,7 @@ private struct PendingAction {
     let sessionKey: String?
     let operation: @Sendable (String) -> RemoteOperation
     let epoch: String
-    let startedAt: Int64
+    let resendUntil: Int64
     let onEnd: @LogicActor (ActionResult, JSONValue?) -> Void
 }
 
@@ -158,7 +158,10 @@ public final class Computer {
     public nonisolated let transfers: Transfers
     private var epoch = ""
     private var openSessions: [String] = []
+    private final class OpenRequest: Sendable {}
+    private var pendingOpens: [String: OpenRequest] = [:]
     private var actions: [PendingAction] = []
+    private var actionTimers: [String: any Cancellable] = [:]
     private var saveTimers: [String: any Cancellable] = [:]
     private let images: ImageStore
     private let pictures: PictureCache
@@ -313,6 +316,7 @@ public final class Computer {
 
     public func closeSession(_ key: String) {
         guard openSessions.contains(key) else { return }
+        pendingOpens[key] = nil
         openSessions.removeAll { $0 == key }
         if isOnline, let session = session(key) { link.request(.sessionClose(session: session.id)) }
         if view(key).state != .missing {
@@ -968,7 +972,7 @@ public final class Computer {
         confirmQueued(sessions)
         saveNow(computerFile)
         saveNow(outboxFile)
-        openSessions.forEach(requestOpen)
+        openSessions.forEach { requestOpen($0) }
         resendActions()
         checkAwaited()
         flushOutbox()
@@ -1063,17 +1067,28 @@ public final class Computer {
         saveSoon(outboxFile)
     }
 
-    private func requestOpen(_ key: String) {
+    private func requestOpen(_ key: String, full: Bool = false) {
         guard isOnline, let session = session(key), openSessions.contains(key) else { return }
-        let known = view(key).conversation.map { KnownEntries(gen: $0.gen, rev: $0.rev) }
+        let baseline = view(key).conversation.map { KnownEntries(gen: $0.gen, rev: $0.rev) }
+        let known = baseline.flatMap { !full && !$0.gen.allSatisfy(\.isWhitespace) && $0.rev >= 0 ? $0 : nil }
+        let request = OpenRequest()
+        pendingOpens[key] = request
         // Those the computer already had when it was asked are covered by its answer.
         let covered = Set(state.outbox.filter { $0.sessionKey == key && $0.state == .delivered }.map(\.id))
         changeView(key) { $0.state = .opening }
         link.request(.sessionOpen(session: session.id, known: known, progress: state.canSeeProgress)) { [weak self] reply in
-            guard let self, openSessions.contains(key) else { return }
+            guard let self, pendingOpens[key] === request else { return }
+            pendingOpens[key] = nil
+            guard openSessions.contains(key), self.session(key)?.id == session.id else { return }
             switch reply {
             case .success(let data):
-                opened(key, decodeEntries(data), covered: covered)
+                let current = view(key).conversation
+                let update = decodeEntries(data)
+                if current?.gen != baseline?.gen { return requestOpen(key) }
+                if let current, current.rev != baseline?.rev, current.gen == update.gen, current.rev > update.rev {
+                    return requestOpen(key)
+                }
+                opened(key, update, covered: covered, full: known == nil)
             case .failure:
                 changeView(key) { $0.state = reply.isNotFound ? .missing : .cached }
             case .lost, .tooLong:
@@ -1082,20 +1097,16 @@ public final class Computer {
         }
     }
 
-    private func opened(_ key: String, _ update: EntriesUpdate, covered: Set<String>) {
-        if let opened = applyOpened(view(key).conversation, update) {
+    private func opened(_ key: String, _ update: EntriesUpdate, covered: Set<String>, full: Bool) {
+        if let opened = applyOpened(full ? nil : view(key).conversation, update) {
             changeView(key) { $0.state = .current }
             confirm(covered)
             conversationChanged(key, opened, update.entries)
             return
         }
-        // Without a copy the answer is always the whole end, unless the computer is broken.
-        let hadCopy = view(key).conversation != nil
-        changeView(key) {
-            $0.conversation = nil
-            $0.state = .cached
-        }
-        if hadCopy { requestOpen(key) }
+        // Retry once without a cursor, keeping the readable copy until a valid reset arrives.
+        changeView(key) { $0.state = .cached }
+        if !full { requestOpen(key, full: true) }
     }
 
     private func conversationChanged(_ key: String, _ conversation: Conversation, _ changed: [Entry]) {
@@ -1242,13 +1253,16 @@ public final class Computer {
     ) {
         guard isOnline else { return onEnd(.offline, nil) }
         let action = PendingAction(
-            id: tools.createId(), sessionKey: key, operation: operation, epoch: epoch, startedAt: tools.uptime(), onEnd: onEnd
+            id: tools.createId(), sessionKey: key, operation: operation, epoch: epoch,
+            resendUntil: tools.uptime() + actionResentWithin, onEnd: onEnd
         )
         actions.append(action)
         sendAction(action)
     }
 
     private func sendAction(_ action: PendingAction) {
+        // Only the wait for reconnection is bounded. An in-flight request can take longer.
+        actionTimers.removeValue(forKey: action.id)?.cancel()
         let session = action.sessionKey.flatMap { self.session($0) }
         if action.sessionKey != nil && session == nil { return finishAction(action.id, .refused(.notFound)) }
         link.request(action.operation(session?.id ?? ""), id: action.id) { [weak self] reply in
@@ -1257,19 +1271,25 @@ public final class Computer {
             case .success(let data): finishAction(action.id, .done, data)
             case .failure(let error): finishAction(action.id, .refused(error.code))
             case .tooLong: finishAction(action.id, .refused(.badRequest))
-            case .lost: _ = tools.after(actionResentWithin) { [weak self] in self?.finishAction(action.id, .lost) }
+            case .lost:
+                let remaining = action.resendUntil - tools.uptime()
+                guard remaining > 0 else { return finishAction(action.id, .lost) }
+                actionTimers[action.id] = tools.after(remaining) { [weak self, id = action.id] in
+                    self?.finishAction(id, .lost)
+                }
             }
         }
     }
 
     private func resendActions() {
         for action in actions {
-            let isRecent = tools.uptime() - action.startedAt < actionResentWithin
+            let isRecent = tools.uptime() < action.resendUntil
             if action.epoch == epoch && isRecent { sendAction(action) } else { finishAction(action.id, .lost) }
         }
     }
 
     private func finishAction(_ id: String, _ result: ActionResult, _ data: JSONValue? = nil) {
+        actionTimers.removeValue(forKey: id)?.cancel()
         guard let index = actions.firstIndex(where: { $0.id == id }) else { return }
         actions.remove(at: index).onEnd(result, data)
     }
@@ -1323,7 +1343,9 @@ extension Computer: LinkEvents {
         case .entries(let session, let update):
             guard let key = state.sessions.first(where: { $0.session.id == session && !$0.isGone })?.key, openSessions.contains(key)
             else { return }
-            if let next = applyUpdate(view(key).conversation, update) {
+            let current = view(key).conversation
+            if let current, current.gen == update.gen, current.rev >= update.rev { return }
+            if let next = applyUpdate(current, update) {
                 conversationChanged(key, next, update.entries)
             } else if view(key).state == .current {
                 requestOpen(key)

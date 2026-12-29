@@ -8,16 +8,16 @@ internal object TransferExamples {
     private val quote = TransferItem(
         "5c1e", TransferPlace.Computer, TransferPlace.Me, 1_798_362_060_000,
         TransferContent.File("报价.pdf", 1_048_576, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
-        TransferState.Waiting, until = 1_798_966_860_000,
+        TransferState.Waiting, until = 1_798_966_860_000, seq = 2,
     )
     private val room = TransferItem(
-        "3f9a", TransferPlace.Me, TransferPlace.Computer, 1_798_362_000_000, TransferContent.Text("会议室改到 302"), TransferState.Done,
+        "3f9a", TransferPlace.Me, TransferPlace.Computer, 1_798_362_000_000, TransferContent.Text("会议室改到 302"), TransferState.Done, seq = 1,
     )
     private val photo = TransferItem(
         "8b22", TransferPlace.Me, TransferPlace.Computer, 1_798_362_120_000,
         TransferContent.File("IMG_2041.jpg", 5, HELLO), TransferState.Waiting, until = 1_798_966_920_000,
     )
-    private val later = quote.copy(at = 1_798_362_180_000, until = null)
+    private val later = quote.copy(at = 1_798_362_180_000, until = null, seq = null)
     private val small = TransferContent.File("a.txt", 5, HELLO)
 
     val messages: Map<String, ComputerMessage> = mapOf(

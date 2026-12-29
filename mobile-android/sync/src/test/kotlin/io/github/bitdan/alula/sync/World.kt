@@ -49,6 +49,7 @@ class World {
     private class Task(val at: Long, val number: Int, val run: () -> Unit)
 
     private var time = 0L
+    var wallShift = 0L
     private var counter = 0
     private val tasks = mutableListOf<Task>()
 
@@ -165,7 +166,7 @@ class World {
 
         override fun uptime(): Long = time
 
-        override fun now(): Long = 1_798_000_000_000 + time
+        override fun now(): Long = 1_798_000_000_000 + time + wallShift
     }
 
     private fun soon(run: () -> Unit) {
@@ -228,6 +229,10 @@ fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").diges
 
 /** What takes time on a device waits here until a test calls [settle]. */
 class MemoryFiles : FileStore {
+    private val thumbnails = mutableSetOf<String>()
+
+    override fun sentPreview(item: String): String? = if (item in thumbnails) "preview/$item.jpg" else null
+
     val copies = mutableMapOf<String, ByteArray>()
     val parts = mutableMapOf<String, ByteArray>()
 
@@ -241,12 +246,13 @@ class MemoryFiles : FileStore {
         while (waiting.isNotEmpty()) waiting.removeFirst()()
     }
 
-    override fun take(item: String, source: FileSource, most: Long, onEnd: (Taken) -> Unit) {
+    override fun take(item: String, source: FileSource, most: Long, name: String, onEnd: (Taken) -> Unit) {
         waiting += {
             val data = (source as Bytes).data
             if (data.size > most) {
                 onEnd(Taken.Lost(TransferLoss.TooLarge))
             } else {
+                if (name.endsWith(".jpg")) thumbnails += item
                 copies[item] = data
                 onEnd(Taken.Ready(data.size.toLong(), sha256(data)))
             }
@@ -290,17 +296,20 @@ class MemoryFiles : FileStore {
         }
     }
 
-    override fun drop(item: String) {
+    override fun drop(item: String, keepPreview: Boolean) {
+        if (!keepPreview) thumbnails -= item
         copies -= item
         parts -= item
     }
 
-    override fun keepOnly(items: Set<String>) {
+    override fun keepOnly(items: Set<String>, previews: Set<String>) {
+        thumbnails.retainAll(items + previews)
         copies.keys.retainAll(items)
         parts.keys.retainAll(items)
     }
 
     override fun destroy() {
+        thumbnails.clear()
         copies.clear()
         parts.clear()
     }

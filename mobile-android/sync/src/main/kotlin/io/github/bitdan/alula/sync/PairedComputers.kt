@@ -64,7 +64,7 @@ public data class PairedState(
     /** While [isOpening]: it was about something from the computer itself, not about a session. */
     val opensComputer: Boolean = false,
     val settings: PairedSettings = PairedSettings(),
-    /** When the latest thing came from each computer that the user has seen, in Unix milliseconds. */
+    /** Local read cursor for incoming transfers from each computer. */
     val seenReceived: Map<String, Long> = emptyMap(),
 ) {
     val selected: PairedComputer? get() = computers.find { it.id == selectedId } ?: computers.firstOrNull()
@@ -117,7 +117,7 @@ public class PairedComputers(
                 selectedId = saved["selected"].textOrNull(),
                 lastSessions = saved["last_sessions"].fields().mapValues { (_, key) -> key.text() },
                 settings = decodeSettings(saved["settings"].fields()),
-                seenReceived = computers.associate { it.id to (seen[it.id]?.count() ?: latestReceived(it)) },
+                seenReceived = computers.associate { it.id to it.computer.transfers.restoreSeen(seen[it.id]?.count()) },
             )
         }
         computers.forEach { it.computer.start() }
@@ -139,6 +139,7 @@ public class PairedComputers(
         val addresses = afterListing(known?.knownAddresses.orEmpty(), result.channel.address, link.addresses)
         val paired = create(loaded, id, known?.computer?.state?.value?.name.orEmpty(), addresses) ?: return
         paired.computer.restore()
+        paired.computer.transfers.restoreSeen(state.value.seenReceived[id])
         update { state -> state.copy(computers = state.computers.filter { it.id != id } + paired, selectedId = id) }
         save()
         paired.computer.start(result.channel)
@@ -251,7 +252,7 @@ public class PairedComputers(
         save()
     }
 
-    private fun latestReceived(paired: PairedComputer): Long = paired.computer.transfers.state.value.received.maxOfOrNull { it.item.at } ?: 0
+    private fun latestReceived(paired: PairedComputer): Long = paired.computer.transfers.state.value.received.maxOfOrNull { it.receivedOrder } ?: 0
 
     private fun save() {
         val state = state.value

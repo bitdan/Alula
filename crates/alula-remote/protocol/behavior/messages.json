@@ -1,4 +1,14 @@
 [
+  {"name": "系统时间回拨到创建之前，无法确认去重期限，不自动重发", "after": "open", "steps": [
+    {"app": "send", "session": "claude:1", "text": "到了吗"},
+    {"request": "message.send", "id": "$m"},
+    {"cut": true},
+    {"wall_shift": -1},
+    {"hello": {"sessions": [{"id": "s1", "record": "claude:1", "title": "修登录超时", "agent": "claude", "folder": "Winc"}]}},
+    {"request": "session.open"},
+    {"expect": {"outbox": [{"id": "$m", "state": "unsure"}]}},
+    {"no_requests": true}
+  ]},
   {"name": "先答复、后出现在对话里，只显示一次", "after": "open", "steps": [
     {"app": "send", "session": "claude:1", "text": "你好"},
     {"expect": {"outbox": [{"state": "sent", "text": "你好"}]}},

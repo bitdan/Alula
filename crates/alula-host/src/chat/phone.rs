@@ -488,7 +488,8 @@ impl remote::Conversation for Talk<'_> {
             tool: (entry.tool.as_deref()).map(|tool| self.tool(at, tool)),
             took: took(entry),
             tokens: entry.tokens.as_ref().map(|t| (t.input, t.output)),
-            ended: (entry.end.as_ref()).map(|end| end.at.unwrap_or_default() * 1000),
+            ended: (entry.end.as_ref())
+                .map(|end| alula_remote::utc::from_seconds(end.at.unwrap_or_default())),
             revert: self.0.reverts() && self.0.rewind_at(at).is_some(),
             images: entry.images.iter().map(image).collect(),
         }

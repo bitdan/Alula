@@ -63,7 +63,7 @@ impl Shelf {
                     session.id = old.swap_remove(at).session.id;
                 }
                 let mut view = session.phone_view(&|_| 0);
-                view.touched = record.updated.saturating_mul(1000);
+                view.touched = alula_remote::utc::from_seconds(record.updated);
                 // 它的权限只在一次连接里有效，没有连接时谈不上全自动。
                 view.full_auto &= !session.dynamic_options();
                 Row { key, session, view }

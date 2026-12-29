@@ -176,7 +176,7 @@ private class PendingAction(
     val sessionKey: String?,
     val operation: (String) -> RemoteOperation,
     val epoch: String,
-    val startedAt: Long,
+    val resendUntil: Long,
     val onEnd: (ActionResult, JsonElement?) -> Unit,
 )
 
@@ -240,7 +240,9 @@ public class Computer(
     )
     private var epoch = ""
     private val openSessions = LinkedHashSet<String>()
+    private val pendingOpens = mutableMapOf<String, Any>()
     private val actions = LinkedHashMap<String, PendingAction>()
+    private val actionTimers = mutableMapOf<String, Cancellable>()
     private val saveTimers = LinkedHashMap<String, Cancellable>()
     private val images = ImageStore(store)
     private val pictures = PictureCache(store)
@@ -336,6 +338,7 @@ public class Computer(
 
     public fun closeSession(key: String) {
         if (!openSessions.remove(key)) return
+        pendingOpens.remove(key)
         val session = session(key)
         if (isOnline && session != null) link.request(RemoteOperation.SessionClose(session.id))
         if (view(key).state != ViewState.Missing) changeView(key) { it.copy(state = ViewState.Cached, isLoadingEarlier = false, progress = null) }
@@ -884,7 +887,7 @@ public class Computer(
         confirmQueued(sessions)
         saveNow(COMPUTER)
         saveNow(OUTBOX)
-        openSessions.toList().forEach(::requestOpen)
+        openSessions.toList().forEach { requestOpen(it) }
         resendActions()
         checkAwaited()
         flushOutbox()
@@ -897,7 +900,9 @@ public class Computer(
             is ComputerMessage.Entries -> {
                 val key = state.value.sessions.find { it.session.id == message.session && !it.isGone }?.key
                 if (key == null || key !in openSessions) return
-                val next = applyUpdate(view(key).conversation, message.update)
+                val current = view(key).conversation
+                val next = applyUpdate(current, message.update)
+                if (next != null && next === current) return
                 if (next != null) conversationChanged(key, next, message.update.entries)
                 else if (view(key).state == ViewState.Current) requestOpen(key)
             }
@@ -990,24 +995,32 @@ public class Computer(
         saveSoon(OUTBOX)
     }
 
-    private fun requestOpen(key: String) {
+    private fun requestOpen(key: String, full: Boolean = false) {
         val session = session(key)
         if (!isOnline || session == null || key !in openSessions) return
-        val conversation = view(key).conversation
+        val baseline = view(key).conversation?.let { KnownEntries(it.gen, it.rev) }
+        val known = baseline?.takeIf { !full && it.gen.isNotBlank() && it.rev >= 0 }
+        val request = Any()
+        pendingOpens[key] = request
         // Those the computer already had when it was asked are covered by its answer.
         val covered = state.value.outbox.filter { it.sessionKey == key && it.state == SendState.Delivered }.mapTo(HashSet()) { it.id }
         changeView(key) { it.copy(state = ViewState.Opening) }
-        link.request(RemoteOperation.SessionOpen(session.id, conversation?.let { KnownEntries(it.gen, it.rev) }, state.value.canSeeProgress)) { reply ->
-            if (key !in openSessions) return@request
+        link.request(RemoteOperation.SessionOpen(session.id, known, state.value.canSeeProgress)) { reply ->
+            if (pendingOpens[key] !== request) return@request
+            pendingOpens.remove(key)
+            if (key !in openSessions || this.session(key)?.id != session.id) return@request
             when (reply) {
                 is Reply.Success -> {
                     val update = decodeEntries(reply.data)
-                    val opened = applyOpened(view(key).conversation, update)
+                    val current = view(key).conversation
+                    if (current?.gen != baseline?.gen ||
+                        (current != null && current.rev != baseline?.rev && current.gen == update.gen && current.rev > update.rev)
+                    ) return@request requestOpen(key)
+                    val opened = applyOpened(if (known == null) null else current, update)
                     if (opened == null) {
-                        // Without a copy the answer is always the whole end, unless the computer is broken.
-                        val hadCopy = view(key).conversation != null
-                        changeView(key) { it.copy(conversation = null, state = ViewState.Cached) }
-                        if (hadCopy) requestOpen(key)
+                        // Retry once without a cursor, keeping the readable copy until a valid reset arrives.
+                        changeView(key) { it.copy(state = ViewState.Cached) }
+                        if (known != null) requestOpen(key, full = true)
                     } else {
                         changeView(key) { it.copy(state = ViewState.Current) }
                         confirm(covered)
@@ -1139,31 +1152,41 @@ public class Computer(
     /** [operation] gets the id of the session, or nothing when [key] is null. */
     private fun perform(key: String?, operation: (String) -> RemoteOperation, onEnd: (ActionResult, JsonElement?) -> Unit) {
         if (!isOnline) return onEnd(ActionResult.Offline, null)
-        val action = PendingAction(tools.createId(), key, operation, epoch, tools.uptime(), onEnd)
+        val action = PendingAction(tools.createId(), key, operation, epoch, tools.uptime() + ACTION_RESENT_WITHIN, onEnd)
         actions[action.id] = action
         sendAction(action)
     }
 
     private fun sendAction(action: PendingAction) {
+        // Only the wait for reconnection is bounded. An in-flight request can take longer.
+        actionTimers.remove(action.id)?.cancel()
         val session = action.sessionKey?.let { session(it) ?: return finishAction(action, ActionResult.Refused(ErrorCode.NotFound)) }
         link.request(action.operation(session?.id.orEmpty()), action.id) { reply ->
             when (reply) {
                 is Reply.Success -> finishAction(action, ActionResult.Done, reply.data)
                 is Reply.Failure -> finishAction(action, ActionResult.Refused(reply.error.code))
                 Reply.TooLong -> finishAction(action, ActionResult.Refused(ErrorCode.BadRequest))
-                Reply.Lost -> tools.after(ACTION_RESENT_WITHIN) { finishAction(action, ActionResult.Lost) }
+                Reply.Lost -> {
+                    val remaining = action.resendUntil - tools.uptime()
+                    if (remaining <= 0) {
+                        finishAction(action, ActionResult.Lost)
+                    } else {
+                        actionTimers[action.id] = tools.after(remaining) { finishAction(action, ActionResult.Lost) }
+                    }
+                }
             }
         }
     }
 
     private fun resendActions() {
         for (action in actions.values.toList()) {
-            val isRecent = tools.uptime() - action.startedAt < ACTION_RESENT_WITHIN
+            val isRecent = tools.uptime() < action.resendUntil
             if (action.epoch == epoch && isRecent) sendAction(action) else finishAction(action, ActionResult.Lost)
         }
     }
 
     private fun finishAction(action: PendingAction, result: ActionResult, data: JsonElement? = null) {
+        actionTimers.remove(action.id)?.cancel()
         if (actions.remove(action.id) != null) action.onEnd(result, data)
     }
 

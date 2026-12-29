@@ -167,7 +167,9 @@ pub struct Item {
     pub from: Place,
     /// 到哪里去。
     pub to: Place,
-    /// 什么时候发的，Unix 毫秒。
+    /// 同一设备两个方向共用的入库顺序，旧版没有。
+    pub seq: Option<u64>,
+    /// 电脑首次记录时的 UTC Unix 毫秒。
     pub at: u64,
     /// 内容。
     pub goods: Goods,
@@ -185,7 +187,8 @@ impl Item {
             .text("item", &self.id)
             .raw("from", &self.from.json())
             .raw("to", &self.to.json())
-            .number("at", self.at);
+            .number("at", self.at)
+            .maybe_number("seq", self.seq);
         let out = match &self.goods {
             Goods::Text(text) => out.text("text", text),
             Goods::File { name, size, sha256 } => (out.text("name", name))

@@ -535,6 +535,8 @@ struct Slot {
 pub(crate) struct Mirror {
     /// 约定里的 `gen`（在 Rust 里是关键字）。
     chain: Arc<str>,
+    /// 这一代首次同步完成后的版本。生成快照过程中的中间版本没有交给过客户端。
+    first_rev: Option<u64>,
     rev: u64,
     slots: Vec<Slot>,
     /// 从 `rev` 找到条目：每次改动的 `rev` 都不同，所以一一对应。
@@ -548,6 +550,7 @@ impl Mirror {
     pub(crate) fn new(chain: String) -> Self {
         Self {
             chain: chain.into(),
+            first_rev: None,
             rev: 0,
             slots: Vec::new(),
             by_rev: BTreeMap::new(),
@@ -597,6 +600,9 @@ impl Mirror {
             }
         }
         self.newest = newest;
+        if moved || self.first_rev.is_none() {
+            self.first_rev = Some(self.rev);
+        }
         self.rev != before
     }
 
@@ -656,7 +662,7 @@ impl Mirror {
         };
         let known = since.filter(|s| {
             *s.chain == *self.chain
-                && s.rev <= self.rev
+                && (self.first_rev.unwrap_or(0)..=self.rev).contains(&s.rev)
                 && self.history.as_ref().is_none_or(|h| h.accepts(s.rev))
         });
         let batch = match known {

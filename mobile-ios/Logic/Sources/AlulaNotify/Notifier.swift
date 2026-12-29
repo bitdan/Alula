@@ -108,10 +108,10 @@ public final class Notifier: PairedWatcher {
     private func lookAtReceived(_ computer: PairedComputer) {
         let id = computer.id
         let seen = paired.state.seenReceived[id] ?? 0
-        let unseen = computer.computer.transfers.state.received.filter { $0.item.at > seen }
-        guard let latest = unseen.max(by: { $0.item.at < $1.item.at }) else { return withdrawReceived(id) }
-        if latest.item.at <= told[id] ?? 0 { return }
-        told[id] = latest.item.at
+        let unseen = computer.computer.transfers.state.received.filter { $0.receivedOrder > seen }
+        guard let latest = unseen.max(by: { $0.receivedOrder < $1.receivedOrder }) else { return withdrawReceived(id) }
+        if latest.receivedOrder <= told[id] ?? 0 { return }
+        told[id] = latest.receivedOrder
         if isChatInView(id) || !paired.state.settings.notifiesReceived { return }
         shownReceived.insert(id)
         sink.show(ReceivedNotice(computer: id, name: computer.computer.state.name, latest: latest.item.content, count: unseen.count))

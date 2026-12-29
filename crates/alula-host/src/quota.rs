@@ -50,7 +50,10 @@ pub fn left(now: u64) -> Vec<Quota> {
                 QuotaWindow {
                     name: short_window(&limit.window),
                     left: (100.0 - (used * 100.0).round()).clamp(0.0, 100.0) as u8,
-                    resets: (limit.resets.filter(|_| !stale)).map(|at| at.saturating_mul(1000)),
+                    resets: limit
+                        .resets
+                        .filter(|_| !stale)
+                        .map(alula_remote::utc::from_seconds),
                 }
             })
             .collect();

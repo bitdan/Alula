@@ -10,9 +10,20 @@ public struct Conversation: Equatable, Sendable {
 
 /// The answer to `session.open`. Nil means the copy cannot take it: open again without one.
 func applyOpened(_ current: Conversation?, _ update: EntriesUpdate) -> Conversation? {
-    if update.reset { return Conversation(gen: update.gen, rev: update.rev, more: update.more, entries: update.entries) }
-    guard var next = current, next.gen == update.gen else { return nil }
-    next.rev = max(next.rev, update.rev)
+    guard update.append.isEmpty else { return nil }
+    return mergeUpdate(current, update)
+}
+
+private func mergeUpdate(_ current: Conversation?, _ update: EntriesUpdate) -> Conversation? {
+    guard !update.gen.allSatisfy(\.isWhitespace), update.rev >= 0,
+          update.entries.allSatisfy({ !$0.id.allSatisfy(\.isWhitespace) && $0.at >= 0 && (0...update.rev).contains($0.rev) })
+    else { return nil }
+    if update.reset {
+        guard update.append.isEmpty, !update.more || !update.entries.isEmpty else { return nil }
+        return Conversation(gen: update.gen, rev: update.rev, more: update.more, entries: update.entries)
+    }
+    guard var next = current, next.gen == update.gen, update.rev >= next.rev else { return nil }
+    next.rev = update.rev
     mergeEntries(&next.entries, update.entries)
     return next
 }
@@ -21,9 +32,12 @@ func applyOpened(_ current: Conversation?, _ update: EntriesUpdate) -> Conversat
 /// `gen` and `rev`. Nothing of the event is applied then, or the new `rev` would hide the very change
 /// that was missed.
 func applyUpdate(_ current: Conversation?, _ update: EntriesUpdate) -> Conversation? {
-    guard var next = applyOpened(current, update) else { return nil }
+    // Only an open reply can correct a cursor ahead of the computer. A late event cannot.
+    if let current, current.gen == update.gen, update.rev <= current.rev { return current }
+    guard var next = mergeUpdate(current, update) else { return nil }
     if update.reset { return next }
     for append in update.append {
+        guard !append.id.allSatisfy(\.isWhitespace), append.base >= 0, append.rev > append.base, append.rev <= update.rev else { return nil }
         guard let index = index(of: append.id, in: next.entries), next.entries[index].rev < append.rev else { continue }
         if next.entries[index].rev != append.base { return nil }
         add(append, to: &next.entries[index])
@@ -54,7 +68,7 @@ private func mergeEntries(_ entries: inout [Entry], _ incoming: [Entry]) {
     let earliest = entries.first?.at ?? -1
     for entry in incoming {
         if let index = index(of: entry.id, in: entries) {
-            if entry.rev >= entries[index].rev { entries[index] = entry }
+            if entry.rev > entries[index].rev { entries[index] = entry }
             continue
         }
         // Older than everything here: it belongs to a page that was not loaded yet.

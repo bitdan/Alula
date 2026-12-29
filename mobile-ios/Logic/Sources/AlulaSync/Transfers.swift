@@ -22,7 +22,7 @@ public enum Kept: Equatable, Sendable {
 public protocol FileStore: AnyObject {
     /// Copies `source`, which may be gone by the time the computer can be reached. Takes a while, so it is
     /// done elsewhere, and `onEnd` is called after this has returned.
-    func take(_ item: String, from source: any FileSource, most: Int64, onEnd: @escaping @LogicActor (Taken) -> Void)
+    func take(_ item: String, from source: any FileSource, most: Int64, name: String, onEnd: @escaping @LogicActor (Taken) -> Void)
     /// Text that is too long to be sent as such.
     func source(of text: String) -> any FileSource
     /// The copy of what is sent. Nil when it is gone.
@@ -36,9 +36,10 @@ public protocol FileStore: AnyObject {
     /// Checks what has arrived, and only then gives it a name and puts it where the user finds it. Like `take`, done elsewhere.
     func keep(_ item: String, name: String, sha256: String, onEnd: @escaping @LogicActor (Kept) -> Void)
     /// Deletes the copy, or the part that is here. Not what was kept.
-    func drop(_ item: String)
+    func drop(_ item: String, keepPreview: Bool)
     /// Deletes what belongs to none of these.
-    func keepOnly(_ items: Set<String>)
+    func keepOnly(_ items: Set<String>, previews: Set<String>)
+    func sentPreview(_ item: String) -> String?
     func destroy()
 }
 
@@ -50,8 +51,14 @@ public struct TransferRecord: Equatable, Sendable, Identifiable {
     public var isPreparing = false
     /// Where a received file is. For a received text just not nil. The computer may not have heard of it yet.
     public var place: String?
+    /// Local thumbnail only. Never persisted or used as the original file.
+    public var sentPreview: String?
+    var receipt: Int64?
 
     public var id: String { item.id }
+
+    /// Local read cursor. Before receipts were numbered, the computer's timestamp was the cursor.
+    public var receivedOrder: Int64 { receipt ?? item.at }
 
     /// As it is for this device: what is here has arrived, whether the computer knows or not.
     public var state: TransferState { place != nil && !item.state.isOver ? .done : item.state }
@@ -144,6 +151,7 @@ public final class Transfers {
     private var isFull = false
     private var saveTimer: (any Cancellable)?
     private var isDestroyed = false
+    private var lastReceipt: Int64 = 0
     private var isShowing = false
 
     public nonisolated let observed = ObservedTransfers()
@@ -188,6 +196,11 @@ public final class Transfers {
         }
     }
 
+    private func preview(_ item: TransferItem) -> String? {
+        guard !item.isIncoming, item.state == .done, case .file = item.content else { return nil }
+        return files.sentPreview(item.id)
+    }
+
     func restore() {
         state.records = store.readJson(transfersFile).list.map { value in
             var record = decodeRecord(value)
@@ -196,10 +209,22 @@ public final class Transfers {
                 record.isPreparing = false
                 record.item = record.item.failed(.other)
             }
+            record.sentPreview = preview(record.item)
             return record
-        }
+        }.sorted(by: transferOrder)
+        lastReceipt = state.received.map(\.receivedOrder).max() ?? 0
         expire()
-        files.keepOnly(Set(state.records.filter { !$0.state.isOver }.map(\.id)))
+        files.keepOnly(
+            Set(state.records.filter { !$0.state.isOver }.map(\.id)),
+            previews: Set(state.records.filter { $0.sentPreview != nil }.map(\.id))
+        )
+    }
+
+    /// The last read record may already have been trimmed. Legacy history without a marker was read.
+    func restoreSeen(_ seen: Int64?) -> Int64 {
+        let cursor = seen ?? state.received.filter { $0.receipt == nil }.map(\.receivedOrder).max() ?? 0
+        lastReceipt = max(lastReceipt, cursor)
+        return cursor
     }
 
     func online(_ address: String, _ limits: TransferLimits?) {
@@ -269,10 +294,10 @@ public final class Transfers {
         }
         add(TransferRecord(item: item, isKnown: false, isPreparing: true))
         saveNow()
-        files.take(item.id, from: source, most: most) { [weak self] taken in
+        files.take(item.id, from: source, most: most, name: name) { [weak self] taken in
             guard let self else { return }
             // Cancelled meanwhile.
-            guard find(item.id)?.isPreparing == true else { return files.drop(item.id) }
+            guard find(item.id)?.isPreparing == true else { return files.drop(item.id, keepPreview: false) }
             switch taken {
             case .ready(let size, let sha256):
                 change(item.id) {
@@ -338,12 +363,26 @@ public final class Transfers {
 
     private func merge(_ item: TransferItem) {
         guard let known = find(item.id) else { return add(TransferRecord(item: item)) }
+        // A replay can supply the sequence even after delivery. Keep the local terminal state.
+        if known.item.state.isOver && (!known.isKnown || (known.item.seq == nil && item.seq != nil)) {
+            change(item.id) {
+                if !$0.isKnown { $0.item.at = item.at }
+                $0.item.seq = item.seq
+                $0.isKnown = true
+            }
+        }
+        if known.item.state == .done {
+            // A replay may predate the receipt. Never cancel a completed delivery or settle it twice.
+            if item.state == .waiting && known.item.isIncoming && known.place != nil {
+                tell(item.id, .transferFinish(item: item.id))
+            }
+            return
+        }
         if known.item.state.isOver {
             // This device gave up on it while nobody could hear, or too late.
             if !item.state.isOver { tellAgain(known) } else if item.state == .done { settle(item.id, item) }
         } else if item.state.isOver {
-            settle(item.id, item)
-            change(item.id) { $0.isKnown = true }
+            settle(item.id, item, fromComputer: true)
         } else {
             change(item.id) { record in
                 let have = max(item.have, record.item.have)
@@ -409,8 +448,7 @@ public final class Transfers {
             case .lost: return
             case .success:
                 asking.remove(id)
-                change(id) { $0.isKnown = true }
-                if let item = answer(reply) { merge(item) }
+                if let item = answer(reply), item.id == id { merge(item) } else { change(id) { $0.isKnown = true } }
             case .failure(let error) where error.code == .notPossible:
                 asking.remove(id)
                 isFull = true
@@ -475,7 +513,7 @@ public final class Transfers {
     private func startDownload() {
         guard let address, download.item == nil, download.retry == nil, let file = next(isIncoming: true) else { return }
         let id = file.item.id
-        if files.have(id) > file.size { files.drop(id) }
+        if files.have(id) > file.size { files.drop(id, keepPreview: false) }
         let at = files.have(id)
         guard files.hasSpace(id, size: file.size) else { return lose(file.item, .noSpace) }
         guard let writer = files.writer(id) else { return lose(file.item, .unwritable) }
@@ -573,20 +611,38 @@ public final class Transfers {
     }
 
     private func add(_ record: TransferRecord) {
-        let index = state.records.lastIndex { $0.item.at <= record.item.at }.map { $0 + 1 } ?? 0
-        state.records.insert(record, at: index)
+        let index = state.records.lastIndex { !transferOrder(record, $0) }.map { $0 + 1 } ?? 0
+        var added = record
+        if added.isReceived {
+            lastReceipt += 1
+            added.receipt = lastReceipt
+        }
+        state.records.insert(added, at: index)
     }
 
     private func change(_ id: String, _ change: (inout TransferRecord) -> Void) {
         guard let index = state.records.firstIndex(where: { $0.id == id }) else { return }
-        var record = state.records[index]
+        let previous = state.records[index]
+        var record = previous
         change(&record)
-        state.records[index] = record
+        if !previous.isReceived && record.isReceived && record.receipt == nil {
+            lastReceipt += 1
+            record.receipt = lastReceipt
+        }
+        // An older response can arrive after the event that supplied the sequence.
+        record.item.seq = previous.item.seq ?? record.item.seq
+        var changed = state.records
+        changed[index] = record
+        if transferOrder(previous, record) || transferOrder(record, previous) { changed.sort(by: transferOrder) }
+        state.records = changed
     }
 
     /// Ends it here, with what belongs to it.
-    private func settle(_ id: String, _ item: TransferItem) {
+    private func settle(_ id: String, _ item: TransferItem, fromComputer: Bool = false) {
+        let thumbnail = preview(item)
         change(id) {
+            $0.sentPreview = thumbnail
+            $0.isKnown = $0.isKnown || fromComputer
             $0.item = item
             $0.isPreparing = false
         }
@@ -596,7 +652,7 @@ public final class Transfers {
             lane.item = nil
             lane.mover.cancel()
         }
-        if download.item != id { files.drop(id) }
+        if download.item != id { files.drop(id, keepPreview: thumbnail != nil) }
         showMoving()
     }
 
@@ -620,6 +676,7 @@ public final class Transfers {
         for record in state.records {
             if (count > maxRecords || text > maxText) && record.item.state.isOver {
                 count -= 1
+                if record.sentPreview != nil { files.drop(record.id, keepPreview: false) }
                 text -= textSize(record)
             } else {
                 kept.append(record)
@@ -665,6 +722,7 @@ private func encodeRecord(_ saved: TransferRecord) -> JSONValue {
         "from": encodePlace(item.from),
         "to": encodePlace(item.to),
         "at": .number(Double(item.at)),
+        "seq": item.seq.map { .number(Double($0)) },
         "have": .number(Double(item.have)),
         // Nothing is on its way while the app does not run.
         "state": .string((item.state == .moving ? .waiting : item.state).rawValue),
@@ -684,6 +742,7 @@ private func encodeRecord(_ saved: TransferRecord) -> JSONValue {
         "known": .bool(saved.isKnown),
         "preparing": .bool(saved.isPreparing),
         "place": text(saved.place),
+        "receipt": saved.receipt.map { .number(Double($0)) },
     ])
 }
 
@@ -698,6 +757,7 @@ private func encodePlace(_ place: TransferPlace) -> JSONValue {
 private func decodeRecord(_ value: JSONValue?) -> TransferRecord {
     let saved = value.fields
     return TransferRecord(
-        item: decodeTransferItem(saved["item"]), isKnown: saved["known"].flag, isPreparing: saved["preparing"].flag, place: saved["place"].textOrNil
+        item: decodeTransferItem(saved["item"]), isKnown: saved["known"].flag, isPreparing: saved["preparing"].flag, place: saved["place"].textOrNil,
+        receipt: saved["receipt"].numberOrNil
     )
 }

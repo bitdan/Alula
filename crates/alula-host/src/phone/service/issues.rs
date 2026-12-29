@@ -82,7 +82,7 @@ fn list_out(listing: Listing) -> Reply {
         number: row.number,
         title: row.title,
         labels: row.labels,
-        at: row.updated * 1000,
+        at: alula_remote::utc::from_seconds(row.updated),
     };
     Reply::Issues(Box::new(remote::IssueList {
         repos: listing.repos,

@@ -193,7 +193,7 @@ impl AgentHub {
                     folder: winc_editor::display_name(place).into_owned(),
                     project: start::project(place),
                     branch: r.task.as_ref().map(|task| task.branch.clone()),
-                    touched: r.updated.saturating_mul(1000),
+                    touched: alula_remote::utc::from_seconds(r.updated),
                     can: self.can_delete(&r.into(), None, Some(r)),
                 }
             })

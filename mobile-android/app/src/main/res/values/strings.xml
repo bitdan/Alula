@@ -538,6 +538,8 @@
     <string name="transfer_hint">Text to send</string>
     <string name="transfer_add">Add files</string>
     <string name="transfer_choose_files">Choose files</string>
+    <string name="transfer_paste_image">Paste image</string>
+    <string name="transfer_no_image">No readable image on the clipboard</string>
     <string name="transfer_choose_photos">Choose photos and videos</string>
     <string name="transfer_open">Open</string>
     <string name="transfer_share">Share</string>

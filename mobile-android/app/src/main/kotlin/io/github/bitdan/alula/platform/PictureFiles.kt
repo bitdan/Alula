@@ -4,16 +4,19 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.ContentValues
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Environment
+import android.util.LruCache
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.MediaColumns
 import androidx.core.content.FileProvider
 import io.github.bitdan.alula.MainActivity
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -36,8 +39,48 @@ private val decoding = Dispatchers.Default.limitedParallelism(2)
 
 /** With the longer side up to [edge], or as large as can be shown. Null for what is no picture or too large. */
 suspend fun decodePicture(data: ByteArray, edge: Int? = null): Bitmap? = withContext(decoding) {
+    decode(edge) { ImageDecoder.createSource(ByteBuffer.wrap(data)) }
+}
+
+private val thumbnails = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+}
+
+/** A clipboard preview belongs only to the confirmation dialog. */
+internal suspend fun pastePreview(resolver: ContentResolver, uri: Uri): Bitmap? = withContext(decoding) {
+    decode(480) { ImageDecoder.createSource(resolver, uri) }
+}
+
+internal suspend fun receivedThumbnail(resolver: ContentResolver, uri: Uri, id: String): Bitmap? = withContext(decoding) {
+    val key = "$id/$uri"
+    thumbnails.get(key) ?: decode(480) { ImageDecoder.createSource(resolver, uri) }?.also { thumbnails.put(key, it) }
+}
+
+/** Called on the transfer worker, while the private copy still exists. */
+@Synchronized
+internal fun saveSentPreview(copy: File, preview: File) {
     try {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
+        val bitmap = decode(384, software = true) { ImageDecoder.createSource(copy) } ?: return
+        val data = ByteArrayOutputStream()
+        try {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 70, data) || data.size() > 64 * 1024) return
+        } finally {
+            bitmap.recycle()
+        }
+        preview.outputStream().use { data.writeTo(it) }
+    } catch (_: IOException) {
+        preview.delete()
+    } catch (_: RuntimeException) {
+        preview.delete()
+    } catch (_: OutOfMemoryError) {
+        preview.delete()
+    }
+}
+
+private fun decode(edge: Int?, software: Boolean = false, source: () -> ImageDecoder.Source): Bitmap? {
+    return try {
+        ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
+            if (software) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val width = info.size.width
             val height = info.size.height
             if (width.toLong() * height > MAX_PIXELS) throw IOException("Too large")
@@ -71,19 +114,28 @@ private fun formatOf(data: ByteArray): Format {
 private fun nameOf(id: String, format: Format) = "Alula-${id.take(12)}.${format.ending}"
 
 /** Into the album. Adding a picture needs no permission. */
-suspend fun savePicture(context: Context, id: String, data: ByteArray): Boolean = withContext(Dispatchers.IO) {
+suspend fun savePicture(context: Context, id: String, data: ByteArray): Boolean {
     val format = formatOf(data)
+    return saveToAlbum(context, nameOf(id, format), format.type) { it.write(data) }
+}
+
+internal suspend fun saveReceivedPicture(context: Context, name: String, source: Uri): Boolean =
+    saveToAlbum(context, name, typeOf(name)) { output ->
+        checkNotNull(context.contentResolver.openInputStream(source)).use { it.copyTo(output) }
+    }
+
+private suspend fun saveToAlbum(context: Context, name: String, mime: String, write: (java.io.OutputStream) -> Unit): Boolean = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val values = ContentValues().apply {
-        put(MediaColumns.DISPLAY_NAME, nameOf(id, format))
-        put(MediaColumns.MIME_TYPE, format.type)
+        put(MediaColumns.DISPLAY_NAME, name)
+        put(MediaColumns.MIME_TYPE, mime)
         put(MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Alula")
         // Nobody else sees it before it is complete.
         put(MediaColumns.IS_PENDING, 1)
     }
     val uri = runCatching { resolver.insert(Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull() ?: return@withContext false
     val isSaved = runCatching {
-        checkNotNull(resolver.openOutputStream(uri)).use { it.write(data) }
+        checkNotNull(resolver.openOutputStream(uri)).use(write)
         resolver.update(uri, ContentValues().apply { put(MediaColumns.IS_PENDING, 0) }, null, null) > 0
     }.getOrDefault(false)
     if (!isSaved) runCatching { resolver.delete(uri, null, null) }

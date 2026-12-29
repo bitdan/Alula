@@ -4,6 +4,7 @@
 //! 不会交给 Agent。规则和记录都在 `alula_host::phone::transfer`，这里只读它；要读写磁盘的放到后台做，做完由 [`AgentEvent::Transfer`] 送回来。
 
 pub(crate) mod messages;
+mod paste;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ const KEEP: Duration = Duration::from_secs(9 * 24 * 60 * 60);
 /// 设备聊天里能点的地方。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TransferHit {
+    Latest,
+    Link(String),
     /// 回到会话。
     Close,
     Media,
@@ -82,6 +85,7 @@ pub(crate) struct TransferPanel {
     pub media_max: f32,
     pub bubbles: Vec<(Rect, String)>,
     pub input: TextField,
+    pub pasted: Option<paste::Pasted>,
     /// 接收文件夹，还没查好时为 `None`。
     pub folder: Option<Result<PathBuf, String>>,
     looked: Option<Instant>,
@@ -102,6 +106,9 @@ pub(crate) struct TransferPanel {
     /// 从最新的一条往上滚动了多少，和最多能滚动多少。
     pub up: f32,
     pub most: f32,
+    /// 第一条可见记录及其顶部离列表内容末尾的距离。
+    pub anchor: Option<(String, f32)>,
+    pub newer: bool,
 }
 
 /// 各台设备的收发记录的汇总，各窗口共用；记录变了才重新算。
@@ -196,9 +203,9 @@ pub(crate) fn share(record: &Record) -> f32 {
     (done as f32).clamp(0.0, 1.0)
 }
 
-/// `1.2 MB` 这样的大小。
+/// `1.2 MiB` 这样的大小。
 pub(crate) fn size_text(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let (mut value, mut unit) = (bytes as f64, 0);
     while value >= 1024.0 && unit + 1 < UNITS.len() {
         (value, unit) = (value / 1024.0, unit + 1);
@@ -355,6 +362,9 @@ impl App {
         });
         (panel.device, panel.shown, panel.up) = (Some(device), PAGE, 0.0);
         (panel.error, panel.copied) = (None, None);
+        panel.pasted = None;
+        panel.anchor = None;
+        panel.newer = false;
         panel.media = false;
         panel.media_scroll = 0.0;
         panel.hits.clear();
@@ -402,7 +412,16 @@ impl App {
         let version = Some((device.clone(), transfers.version()));
         let changed = panel.version != version;
         if changed {
-            (panel.records, panel.version) = (transfers.records(device), version);
+            let records = transfers.records(device);
+            if panel.up > 0.0
+                && let Some(last) = panel.records.last()
+                && let Some(index) = records.iter().rposition(|r| r.id == last.id)
+            {
+                let added = records.len() - index - 1;
+                panel.newer |= added > 0;
+                panel.shown = (panel.shown + added).min(records.len().max(PAGE));
+            }
+            (panel.records, panel.version) = (records, version);
         }
         let due = panel.looked.is_none_or(|last| last.elapsed() >= LOOK);
         if (changed || panel.folder.is_none()) && due {
@@ -516,8 +535,8 @@ impl App {
         });
     }
 
-    /// 发出输入框里的字；太长的存成文件再发。
-    fn send_transfer_text(&mut self) {
+    /// 优先确认粘贴的图片，保留文字草稿；太长的文字存成文件再发。
+    fn send_transfer_input(&mut self) {
         let transfers = self.transfers();
         let Some(panel) = &mut self.agent.transfer else {
             return;
@@ -525,6 +544,10 @@ impl App {
         let (Some(transfers), Some(device)) = (transfers, panel.device.clone()) else {
             return;
         };
+        if let Some(image) = panel.pasted.take() {
+            (panel.error, panel.up) = (None, 0.0);
+            return self.send_pasted_image(transfers, device, image);
+        }
         let text = panel.input.text().to_owned();
         if text.trim().is_empty() {
             return;
@@ -594,12 +617,14 @@ impl App {
             Key::Named(NamedKey::Escape) if panel.media => {
                 return self.press_transfer(TransferHit::Media);
             }
+            Key::Named(NamedKey::Escape) if panel.pasted.is_some() => panel.pasted = None,
             Key::Named(NamedKey::Escape) => return self.show_talk(),
             Key::Named(NamedKey::PageDown) => self.wheel_transfer_list(300.0),
             Key::Named(NamedKey::PageUp) => self.wheel_transfer_list(-300.0),
             _ if panel.media => return,
             Key::Named(NamedKey::Enter) if shift => self.edit_field(|f| f.insert("\n")),
-            Key::Named(NamedKey::Enter) => self.send_transfer_text(),
+            Key::Named(NamedKey::Enter) if event.repeat => return,
+            Key::Named(NamedKey::Enter) => self.send_transfer_input(),
             Key::Named(key @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if !cmd => {
                 let down = *key == NamedKey::ArrowDown;
                 panel.input.move_vertical(down, shift);
@@ -634,6 +659,9 @@ impl App {
                 panel.media_scroll = (panel.media_scroll + dy).clamp(0.0, panel.media_max);
             } else {
                 panel.up = (panel.up - dy).clamp(0.0, panel.most);
+                if dy < 0.0 && panel.up == panel.most && panel.shown < panel.records.len() {
+                    panel.shown += PAGE;
+                }
             }
             self.request_redraw();
         }
@@ -641,6 +669,7 @@ impl App {
 
     fn press_transfer(&mut self, hit: TransferHit) {
         match hit {
+            TransferHit::Link(url) => self.transfer_opened(system::open_url(&url)),
             TransferHit::Menu(id) => self.open_transfer_menu(id),
             TransferHit::Media => {
                 if let Some(panel) = &mut self.agent.transfer {
@@ -664,6 +693,12 @@ impl App {
                 }
             }
             TransferHit::ChooseFolder => self.pick(Pick::Agent(AgentPick::TransferFolder)),
+            TransferHit::Latest => {
+                if let Some(panel) = &mut self.agent.transfer {
+                    panel.up = 0.0;
+                    panel.shown = PAGE;
+                }
+            }
             TransferHit::Earlier => {
                 if let Some(panel) = &mut self.agent.transfer {
                     panel.shown += PAGE;
@@ -694,7 +729,7 @@ impl App {
                     self.pick(Pick::Agent(AgentPick::Transfer(device)));
                 }
             }
-            TransferHit::Send => self.send_transfer_text(),
+            TransferHit::Send => self.send_transfer_input(),
         }
         self.request_redraw();
     }
