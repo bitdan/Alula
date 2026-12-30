@@ -3,6 +3,8 @@
 //! 占着锁时只读写内存；写 socket、写文件、把对话写成 JSON 和叫醒调用方都在放开锁以后，慢的连接
 //! 挡不住别的连接和界面线程。
 
+mod scheduling;
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
 use std::net::IpAddr;
@@ -671,6 +673,8 @@ struct State {
     images: HashMap<PublicKey, Images>,
     peers: HashMap<u64, Peer>,
     pairing: Option<Pairing>,
+    burst: usize,
+    preparing: Vec<PublicKey>,
     queue: VecDeque<Queued>,
     pending: HashMap<u64, Pending>,
     next: u64,
@@ -1582,7 +1586,7 @@ impl Hub {
     /// 下一个还能做的请求；做不了的那些带着的图片放进 `unused`。
     fn next_allowed(&self, unused: &mut Vec<PathBuf>) -> Option<Request> {
         let mut state = self.state();
-        while let Some(Queued { key, need }) = state.queue.pop_front() {
+        while let Some(Queued { key, need }) = state.dequeue() {
             let Some(pending) = state.pending.get(&key) else {
                 continue;
             };
@@ -1735,8 +1739,6 @@ impl Hub {
                 if !state.sessions.contains_key(&session) {
                     return refuse(&no_session());
                 }
-                // 从现在起就算在看：交回来以后、答复以前的变化不能漏。
-                state.watch(&session, conn);
                 (Call::Load { session }, Want::Open(conn), Access::Read)
             }
             Op::Image(chunk) => {
@@ -1882,9 +1884,9 @@ impl Hub {
                             && !taken.is_empty()
                         {
                             // 写文件要放开锁。编号已经记下，这时重发的会等结果。
-                            drop(state);
-                            let saved = self.save_images(&taken);
-                            state = self.state();
+                            let saved;
+                            (state, saved) =
+                                self.with_slot(state, key, || self.save_images(&taken));
                             match saved {
                                 Ok(files) => *images = files,
                                 Err(why) => {
@@ -1900,9 +1902,8 @@ impl Hub {
                                 return Some(Handled::Wait);
                             }
                             state.receipts.start(*key, id);
-                            drop(state);
-                            let saved = self.save_receipts();
-                            state = self.state();
+                            let saved;
+                            (state, saved) = self.with_slot(state, key, || self.save_receipts());
                             if saved.is_err() {
                                 state.receipts.remove(key, id);
                                 let why =
@@ -1925,6 +1926,14 @@ impl Hub {
             }
         };
         let (call, want, need) = call;
+        if !matches!(want, Want::Recorded) {
+            if let Err(why) = state.admit(key, &call) {
+                return refuse(&why);
+            }
+            if let (Want::Open(_), Call::Load { session }) = (&want, &call) {
+                state.watch(session, conn);
+            }
+        }
         let number = state.number();
         let pending = Pending {
             id: id.to_owned(),
@@ -2104,6 +2113,7 @@ impl Hub {
                 _ => {}
             }
         }
+        state.admit(key, &call)?;
         let images = match wanted.is_empty() {
             true => Vec::new(),
             false => state.images.entry(*key).or_default().take(&wanted)?,
@@ -2255,10 +2265,12 @@ impl Hub {
 impl State {
     /// 同一个编号做过或正在做时，返回该怎么答复。
     fn recall(&mut self, key: &PublicKey, id: &str, conn: u64) -> Option<Handled> {
+        let peers = &self.peers;
         match self.history.get_mut(key)?.results.get_mut(id)? {
             Outcome::Done(reply) => Some(Handled::Reply(reply.to_string())),
             Outcome::Pending(waiting) => {
                 // 同一个连接重发时也要答两次：App 可能在等两个答复。
+                waiting.retain(|c| peers.contains_key(c));
                 waiting.push(conn);
                 Some(Handled::Wait)
             }
