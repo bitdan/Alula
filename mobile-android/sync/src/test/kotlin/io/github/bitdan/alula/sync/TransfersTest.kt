@@ -19,6 +19,7 @@ import io.github.bitdan.alula.protocol.textOrNull
 import io.github.bitdan.alula.protocol.toBase64Url
 import io.github.bitdan.alula.protocol.writeContent
 import io.github.bitdan.alula.protocol.writeHave
+import java.time.ZoneId
 import kotlinx.serialization.json.JsonElement
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -42,6 +43,7 @@ private class Desk(var canTransfer: Boolean = true) {
     /** Its list, the oldest first, as JSON without the state. */
     val items = linkedMapOf<String, Entry>()
     val requests = mutableListOf<String>()
+    val downloadOffsets = mutableListOf<Int>()
 
     /** Refuses to take more. */
     var isFull = false
@@ -197,6 +199,7 @@ private class Desk(var canTransfer: Boolean = true) {
                 val entry = items[item] ?: return refuse("not_found")
                 if (entry.state != "waiting") return refuse("already_handled")
                 val at = args["at"].count().toInt()
+                downloadOffsets += at
                 reply("""{"have":$at}""")
                 give(from, checkNotNull(entry.content), at)
             }
@@ -460,6 +463,34 @@ class TransfersTest {
         assertNull(complete.partialPhoto)
         assertEquals("b.JPEG", complete.place)
         assertArrayEquals(data, desk.files.kept["b.JPEG"])
+    }
+
+    @Test
+    fun reconnectAcrossTimeZonesKeepsTheDownloadAndItsTimestamp() {
+        val desk = Desk()
+        val data = random(900_000)
+        desk.clock = 1_767_283_200_000L
+        desk.breaksAfter = 300_000
+        desk.offerFile("c1", "report.bin", data)
+        desk.goOffline()
+        val offset = desk.files.parts.getValue("c1").size
+        assertTrue(offset in 1 until data.size)
+        val at = desk.records.single().item.at
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        assertEquals("2026-01-02", transferDivider(at, null, shanghai))
+        assertEquals("00:00", transferClock(at, shanghai))
+
+        desk.comeBack()
+        desk.settle(1000)
+        val record = desk.records.single()
+        assertEquals("c1", record.id)
+        assertEquals(TransferState.Done, record.state)
+        assertEquals(at, record.item.at)
+        val utc = ZoneId.of("UTC")
+        assertEquals("2026-01-01", transferDivider(record.item.at, null, utc))
+        assertEquals("16:00", transferClock(record.item.at, utc))
+        assertEquals(listOf(0, offset), desk.downloadOffsets)
+        assertArrayEquals(data, desk.files.kept["report.bin"])
     }
 
     @Test

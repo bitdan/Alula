@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod concurrent;
 mod priority;
 
 /// 发一段文字的参数。

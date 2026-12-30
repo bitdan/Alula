@@ -578,7 +578,7 @@
     <string name="picture_retry">Try again</string>
     <string name="album_upload">Sending %1$d/%2$d · %3$d%%</string>
     <string name="album_save">Save originals (%1$d)</string>
-    <string name="album_retry">Retry unsaved (%1$d)</string>
+    <string name="album_retry">Saved %1$d · Retry unsaved (%2$d)</string>
     <string name="album_saving">Saving %1$d/%2$d</string>
     <string name="album_done">Saved %1$d/%2$d</string>
     <string name="album_draft">Send as album (%1$d)</string>
