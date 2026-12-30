@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alula 聊天界面原型</title>
+<style>
+:root{--bg:#fff;--page:#ebebe8;--side:#f7f7f5;--card:#f5f5f4;--bubble:#e3ebfd;--other:#f1f1ef;--line:#dededb;--text:#1c1c1a;--muted:#6b6b66;--accent:#2f5fd0;--on:#fff;--sel:#e3e8f5;--danger:#b3261e;--warn:#a86500;--ok:#2b7a3f;--code:#f0f0ee;--pop:#fff}
+.dark{--bg:#161615;--page:#0c0c0b;--side:#1a1a18;--card:#222220;--bubble:#26324d;--other:#282826;--line:#373734;--text:#ececea;--muted:#a3a39d;--accent:#8fb0ff;--on:#10182b;--sel:#29334a;--danger:#ff8f86;--warn:#eab35c;--ok:#7fcb92;--code:#222220;--pop:#282826}
+body{color-scheme:light}body.dark{color-scheme:dark}
+*{box-sizing:border-box;scrollbar-width:thin}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.6 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 20px}
+.top b{font-weight:600;margin-right:auto}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.seg button{padding:5px 12px;color:var(--muted)}.seg button[aria-pressed=true]{background:var(--sel);color:var(--text)}
+.stage{display:flex;gap:24px;padding:4px 20px 28px;align-items:flex-start;flex-wrap:wrap}
+.app{position:relative;background:var(--bg);overflow:hidden;display:flex;border:1px solid var(--line)}
+.desk{flex:1 1 760px;min-width:0;height:740px;border-radius:10px}
+.phone{width:372px;height:780px;border-radius:34px;flex:none;flex-direction:column}
+.list{display:flex;flex-direction:column;background:var(--side);min-height:0}
+.desk .list{width:280px;flex:none;border-right:1px solid var(--line)}
+.phone .list{flex:1}
+.lh{display:flex;align-items:center;gap:4px;padding:12px 12px 6px 16px}
+.phone .lh{padding-top:22px}.lh h2{font-size:17px;margin:0 auto 0 0;font-weight:600}
+.ib{width:34px;height:34px;display:grid;place-items:center;border-radius:8px;color:var(--muted);flex:none}
+.phone .ib{width:44px;height:44px}.ib:hover{background:var(--sel);color:var(--text)}
+.rows{overflow:auto;flex:1;min-height:0;padding:0 8px 8px}
+.row{display:flex;gap:10px;width:100%;padding:8px;border-radius:10px;align-items:center}
+.row:hover{background:var(--card)}.row.on{background:var(--sel)}
+.av{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:12px;font-weight:600;color:#fff;font-size:15px;position:relative}
+.av.dev{border-radius:50%}.av i{position:absolute;right:-2px;bottom:-2px;width:12px;height:12px;border-radius:50%;background:#35a853;border:2px solid var(--side)}
+.av img{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;object-fit:cover}
+.avatar-demo .av{margin:8px auto;width:88px;height:88px;font-size:32px}
+.avatar-name{text-align:center;font-weight:600;overflow-wrap:anywhere}
+.avatar-actions{display:flex;justify-content:center;gap:16px;margin:14px 0}
+.ch>.av{width:34px;height:34px}
+.lh h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button:disabled{opacity:.5;cursor:default}
+.rt{min-width:0;flex:1}.l1,.l2{display:flex;gap:8px;align-items:center}
+.l1 span:first-child{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.l1 time{font-size:12px;color:var(--muted)}
+.l2{font-size:13px;color:var(--muted)}.l2 span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.l2.ask span:first-child{color:var(--warn)}.l2.bad span:first-child{color:var(--danger)}.l2.run span:first-child{color:var(--accent)}
+.n{background:var(--accent);color:var(--on);font-size:12px;border-radius:10px;min-width:20px;text-align:center;padding:0 6px;line-height:20px}
+.nav{display:flex;border-top:1px solid var(--line);background:var(--side);padding:4px 10px 14px;flex:none}
+.nav button{flex:1;display:flex;flex-direction:column;align-items:center;font-size:12px;color:var(--muted);padding:6px 0;gap:2px}
+.nav button.on{color:var(--accent)}.nav .later{opacity:.55}
+.sec{margin:6px 8px 2px;font-size:12px;color:var(--muted)}
+.av.grp{border-radius:10px}.cv svg.i{width:15px;height:15px;color:var(--muted)}.cv.o{transform:rotate(90deg)}
+.row.sub{padding-left:26px}.row.sub .av{width:32px;height:32px;font-size:13px;border-radius:9px}
+.editor{flex:1;min-width:0;border-right:1px solid var(--line);font:13px/1.75 Consolas,monospace;padding:14px 18px;white-space:pre;overflow:hidden;color:var(--muted)}
+.chat{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;min-height:0}
+.desk.split .chat{flex:0 0 400px}
+.ch{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 16px;border-bottom:1px solid var(--line);flex:none}
+.phone .ch{padding:18px 6px 6px 4px}
+.ct{flex:1;min-width:0}.ct b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}.ct small{color:var(--muted);font-size:12px}
+.pin{display:flex;gap:10px;align-items:center;width:100%;padding:7px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.pin b{color:var(--accent);font-weight:600}
+.msgs{flex:1;overflow:auto;position:relative;min-height:0;overflow-anchor:none}
+.msgs>div{position:relative}
+.m{position:absolute;left:0;right:0;padding:4px 16px}
+.phone .m{padding:4px 10px}
+.in{max-width:760px;margin:0 auto;display:flex;flex-direction:column;align-items:flex-start}
+.me .in{align-items:flex-end}
+.b{max-width:78%;border-radius:14px;background:var(--other);padding:7px 12px;overflow-wrap:anywhere;position:relative}
+.me .b{background:var(--bubble)}
+.b.pic{padding:3px;overflow:hidden}.b.pic p{margin:4px 9px 3px}
+.b p,.full p{margin:0}
+.full{width:100%;overflow-wrap:anywhere}
+.full pre{background:var(--code);border-radius:8px;padding:8px 12px;margin:6px 0;overflow:auto;font:13px/1.55 Consolas,monospace}
+.meta{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;margin-top:2px}.me .meta{justify-content:flex-end}
+.meta button{padding:3px}.meta svg.i{width:15px;height:15px}
+.day{align-self:center;font-size:12px;color:var(--muted);background:var(--card);border-radius:12px;padding:2px 12px;margin:6px 0}
+.day.manual{background:var(--bubble);color:var(--accent);font-weight:500}
+.group-title{display:flex;align-items:center;justify-content:space-between;margin:10px 8px 3px;font-size:12px;color:var(--muted)}
+.group-title.projects{border-top:1px solid var(--line);padding-top:12px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pair input,.pair select{min-width:0}
+.time-field{font-size:13px;color:var(--muted);margin-bottom:10px}
+.time-field>div{display:flex;align-items:center;gap:4px;margin-top:3px}
+.form .time-field select{margin:0;flex:1;padding-inline:6px;font-variant-numeric:tabular-nums}
+.pics{display:grid;gap:3px;grid-template-columns:repeat(2,130px)}.pics.one{grid-template-columns:230px}
+.pics button{display:block;overflow:hidden;border-radius:8px;height:130px}.pics.one button{height:172px;border-radius:11px}
+.pics button:first-child:nth-last-child(3){grid-column:1/3}
+.pics img,.grid img{width:100%;height:100%;object-fit:cover;display:block}
+.file{display:flex;gap:10px;align-items:center;min-width:230px;max-width:100%}
+.fi{width:40px;height:40px;border-radius:10px;background:var(--accent);color:var(--on);display:grid;place-items:center;flex:none}
+.file div{min-width:0}.file b{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:4px;border-radius:2px;background:var(--line);margin-top:5px;width:150px}.bar i{display:block;height:100%;border-radius:2px;background:var(--accent)}
+.act{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}.act button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:3px 10px;font-size:13px}
+.phone .act button{padding:8px 13px}
+.act .go{background:var(--text);color:var(--bg);border-color:var(--text)}
+.tool{color:var(--muted);font-size:13px;display:flex;gap:6px;align-items:center;padding:3px 0}.tool svg.i{width:15px;height:15px}
+.askc{border:1px solid var(--warn);border-radius:12px;padding:10px 14px;width:100%}
+.askc code{font:13px Consolas,monospace;background:var(--code);padding:4px 8px;border-radius:6px;display:block;margin-top:6px}
+.open{display:block;width:100%}.phone .m{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dots{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--muted);opacity:0;order:2}.dots:hover{background:var(--card)}
+.m:hover .dots,.dots:focus-visible,.held .dots{opacity:1}
+.desk .in{flex-direction:row;align-items:center;gap:4px}.desk .in>.day{margin:6px auto}.desk .me .in{flex-direction:row-reverse}.desk .full{flex:1;min-width:0}
+.held .b{outline:2px solid var(--accent)}.held .full{background:var(--card);border-radius:8px}
+.phone .menu button{padding:12px 14px}
+.act-bar{width:46px;flex:none;border-right:1px solid var(--line);background:var(--side);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0}.act-bar span{flex:1}.act-bar .ib{position:relative}.act-bar .on{background:var(--sel);color:var(--accent)}.act-bar i{position:absolute;right:5px;top:5px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.page{background:var(--side)}.page h2{margin:0;font-size:17px;font-weight:600}.phone .page .ch{padding:22px 6px 6px 16px;border:0}.pb{flex:1;overflow:auto;padding:8px 16px 20px;min-height:0}.pb>*{max-width:640px;margin-left:auto;margin-right:auto}
+.tip{color:var(--muted);font-size:13px;margin:4px 6px 10px}.grp-s{background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:14px}
+.si{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px;min-height:52px}.si+.si{border-top:1px solid var(--line)}.si>div,.tk{flex:1;min-width:0}.si b{font-weight:500;display:block}.si small{display:block;color:var(--muted);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}.si small.w{color:var(--warn)}.si em{font-style:normal;font-size:11px;color:var(--accent);background:var(--sel);border-radius:5px;padding:1px 5px;margin-left:6px}
+.sq{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:none}
+.sw{width:42px;height:24px;border-radius:12px;background:var(--line);padding:3px;flex:none}.sw i{display:block;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .12s}.sw[aria-checked=true]{background:var(--accent)}.sw[aria-checked=true] i{transform:translateX(18px)}
+.bt,.si select,.si input,.form input,.form select,.form textarea{font:inherit;font-size:13.5px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;padding:5px 10px}.si input{width:120px}.bt{white-space:nowrap}
+.form label{display:block;font-size:13px;color:var(--muted);margin-bottom:10px}.form input,.form select,.form textarea{display:block;width:100%;margin-top:3px;color:var(--text);min-height:36px;resize:vertical}.err{color:var(--danger);font-size:13px;margin:-6px 0 8px}.form .act{margin:12px 0 18px}
+.shade{position:absolute;inset:0;background:rgba(0,0,0,.35);z-index:10;display:flex;align-items:center;justify-content:center;cursor:default}.sheet{background:var(--side);width:400px;max-width:100%;max-height:86%;overflow:auto;border-radius:14px;padding:0 8px 12px}.phone .shade{align-items:flex-end}.phone .sheet{width:100%;border-radius:20px 20px 0 0;padding-bottom:22px}.phone .sheet .lh{padding-top:12px}
+.rows .arch{padding:10px 8px;gap:8px;font-size:12px}.arch .cv{margin-left:auto;display:flex}.archive-section{margin:10px 8px 0;border-top:1px solid var(--line);padding-top:3px}.archive-section .arch{padding-inline:0}.arch:hover{background:var(--card)}.ln,.arch{display:flex;gap:14px;align-items:center;width:100%;padding:10px 16px;border-radius:10px;color:var(--muted)}.ln:hover{background:var(--card)}
+.opt button{padding:3px 6px;border-radius:6px}.opt button:hover{background:var(--card)}
+.hello{position:absolute;left:0;right:0;top:38%;text-align:center;font-size:18px;color:var(--muted);margin:0;pointer-events:none}
+.ni{position:relative}.ni>i{position:absolute;left:calc(50% + 4px);top:-3px;background:var(--warn);color:var(--bg);font-style:normal;font-size:11px;line-height:16px;min-width:16px;border-radius:8px;text-align:center;font-weight:600}.ib.ni>i{top:1px}
+.oh{display:flex;align-items:baseline;gap:8px;padding:8px 4px 6px}.oh b{font-weight:600}.oh span{color:var(--muted);flex:1}.lk{color:var(--accent);font-size:13px;padding:4px}
+.wait{background:var(--bg);border:1px solid var(--warn);border-radius:14px;padding:10px 14px;margin-bottom:10px}.wait code{display:block;font:13px Consolas,monospace;background:var(--code);border-radius:6px;padding:5px 9px;margin-top:8px;overflow-wrap:anywhere}.oc{display:flex;gap:12px;align-items:center;width:100%}.oc b{display:block;font-weight:500}.oc small{color:var(--muted)}
+.page .av{width:34px;height:34px;font-size:13px;border-radius:10px}.page .av.dev{border-radius:50%}.si time{color:var(--muted);font-size:12.5px;white-space:nowrap}.si .full-w{width:100%}.si.add{color:var(--accent);min-height:44px}.calm{color:var(--muted);text-align:center;padding:14px;margin-top:0}
+.down{position:absolute;right:16px;bottom:92px;width:40px;height:40px;border-radius:50%;background:var(--pop);border:1px solid var(--line);display:grid;place-items:center;color:var(--muted)}
+.down[hidden]{display:none}
+.comp{padding:8px 12px 12px;flex:none}.phone .comp{padding-bottom:20px}
+.box{max-width:760px;margin:0 auto;border:1px solid var(--line);border-radius:16px;display:flex;align-items:flex-end;padding:3px;background:var(--bg)}
+.box textarea{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;resize:none;padding:7px 4px;height:36px;outline:0}
+.phone .box textarea{height:44px;padding:11px 4px}
+.box .send{background:var(--accent);color:var(--on);border-radius:50%}
+.opt{max-width:760px;margin:5px auto 0;font-size:12px;color:var(--muted);display:flex;gap:4px;padding:0 6px;flex-wrap:wrap}.phone .opt{font-size:13px}.phone .opt button{padding:7px 8px}
+.info{background:var(--side);display:flex;flex-direction:column;min-height:0}
+.desk .info{width:272px;flex:none;border-left:1px solid var(--line)}
+.phone .info,.desk.split .info{position:absolute;inset:0;z-index:3;width:auto}
+.desk.split .info{left:auto;width:320px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:0 10px}.grid button{aspect-ratio:1;overflow:hidden;border-radius:6px}
+.view{position:absolute;inset:0;background:rgba(10,10,10,.94);color:#fff;z-index:9;display:flex;flex-direction:column}
+.view .vh,.view .vf{display:flex;align-items:center;gap:8px;padding:12px 14px}.phone .vh{padding-top:22px}
+.view .vh div{flex:1;min-width:0}.view small{color:#bbb}.view .ib{color:#fff}.view .ib:hover{background:#333}
+.vm{flex:1;min-height:0;display:flex;align-items:center;overflow:auto}.vm img{max-width:100%;max-height:100%;margin:auto;display:block;cursor:zoom-in}
+.vm.zoom img{max-width:none;max-height:none;width:180%;cursor:zoom-out}
+.vf{justify-content:center}.phone .vf{gap:4px}.phone .vf button.t{padding:10px 9px}.phone .vf .ib{width:36px}.vf button.t{padding:7px 14px;border-radius:8px;background:#2c2c2b;font-size:13px}
+.menu{position:absolute;z-index:8;background:var(--pop);border:1px solid var(--line);border-radius:10px;padding:5px;min-width:170px;box-shadow:0 6px 20px rgba(0,0,0,.16)}
+.menu button{display:flex;gap:10px;align-items:center;width:100%;padding:7px 10px;border-radius:7px}.menu button:hover{background:var(--sel)}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:110px;background:var(--text);color:var(--bg);padding:7px 14px;border-radius:10px;z-index:10;font-size:13px;max-width:85%}
+.menu{overflow:auto;max-height:calc(100% - 16px)}
+.phone .row,.phone .m{user-select:none;touch-action:pan-y}
+.dialog-body{padding:6px 12px;overflow-wrap:anywhere}
+.dialog-body .act{justify-content:flex-end}
+.dialog-body .check,.primary{display:flex;align-items:center;gap:8px}
+.dialog-body .check input{width:auto;min-height:auto}
+.primary{background:var(--accent);color:var(--on);padding:12px;border-radius:10px;justify-content:center;width:100%;margin:16px 0}
+.qr{display:block;width:180px;margin:14px auto;border-radius:10px}
+.scan{background:#20242b;padding:24px;border-radius:16px;margin-bottom:14px}
+.scan .qr{outline:2px solid #61ceac;outline-offset:6px}
+.url,.link{overflow-wrap:anywhere;color:var(--accent);text-decoration:underline}
+.danger,.menu [data-a=deleteChat]{color:var(--danger)}
+.phone .menu button{padding:10px 14px}
+.av.provider{color:inherit;background:color-mix(in srgb,currentColor 5%,transparent)}
+.brand{width:16px;height:16px;flex:none;vertical-align:middle}
+.av.provider .brand{width:62%;height:62%}.row.sub .av.provider{width:24px;height:24px;border-radius:6px}
+.remote-sheet{width:484px;background:var(--bg);padding:0 20px 6px;font-size:13px;border:1px solid var(--line);box-shadow:0 8px 32px #0002}
+.remote-sheet .lh{padding:0;height:42px}.remote-sheet h2,.remote b{font-size:13px;font-weight:500}
+.remote section{border-top:1px solid var(--line);padding:14px 0;margin-top:14px}.remote section+section{margin:0}
+.remote p,.remote .dim{color:var(--muted);margin:6px 0 9px}.remote button,.levels button{background:color-mix(in srgb,currentColor 5%,transparent);border-radius:6px;padding:5px 10px;font-size:12px}
+.remote .blue{background:#3775ff;color:white;margin:4px 0 8px}.levels{display:flex;gap:5px}.levels button[aria-pressed=true]{background:var(--sel);color:var(--accent)}.remote button:hover,.levels button:hover{filter:brightness(.9);outline:1px solid var(--line)}
+.caution{color:var(--warn);line-height:1.6;margin-top:4px;font-size:12px}
+.addr{display:flex;align-items:center;justify-content:space-between;margin:13px 0 6px;overflow-wrap:anywhere}.addr small{color:var(--muted);font-size:12px;display:block;margin-bottom:3px}.addr span small{display:inline;margin-left:6px}.addr i{display:inline-block;background:#aaa;width:8px;height:8px;border-radius:50%;margin-right:8px}.addr .live{background:#28aa62}
+.vf,.act{flex-wrap:wrap}.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.tools input,.tools select{min-width:0;flex:1;color:inherit;background:var(--bg);border:1px solid var(--line);padding:7px;border-radius:7px;font:inherit}
+.tools button,.mini{font-size:12px;color:var(--accent);padding:4px 6px}.tools button:disabled{opacity:.45}.tk{text-align:left;overflow-wrap:anywhere}.task-results{margin-top:10px}.remote .danger{color:#ee4444}
+
+.remote-sheet{max-height:96%}
+.task-results .si input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--accent)}
+.tray,.chatTools{display:flex;align-items:center;gap:6px;padding:6px 12px;overflow:auto;flex:none}
+.tray button,.chatTools button{display:flex;align-items:center;gap:6px;background:var(--side);border-radius:7px;padding:4px 8px;white-space:nowrap;font-size:12px}.tray img{width:36px;height:36px;object-fit:cover;border-radius:5px}.tray span{max-width:90px;overflow:hidden;text-overflow:ellipsis}.chatTools button:hover{background:var(--sel)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="archInk" x2="0" y2="1"><stop stop-color="#f4703a"/><stop offset=".3" stop-color="#f2b01e"/><stop offset=".55" stop-color="#35b36b"/><stop offset=".85" stop-color="#3b82f6"/></linearGradient></defs></svg><div class="top"><b>Alula 聊天界面原型</b><button class="lk" id="previewPair">手机远程</button><span class="sec">电脑右键 · 手机长按</span>
+<div class="seg" id="layout"><button aria-pressed="true" data-v="wide">聊天放大</button><button aria-pressed="false" data-v="split">边写边聊</button></div>
+<div class="seg" id="theme"><button aria-pressed="true" data-v="">浅色</button><button aria-pressed="false" data-v="dark">深色</button></div></div>
+<div class="stage"><div class="app desk" id="desk"></div><div class="app phone" id="phone"></div></div>
+<script>
+const demoLink="alula://pair?v=3&k=prototype&s=demo&a=192.168.1.20:27866,100.88.1.20:27866",demoQR="data:image/gif;base64,R0lGODdhtAC0AIAAAAAAAP///ywAAAAAtAC0AAAC/4yPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s73/g8MCofEovGITCqXzKbzKQNIp9Sq9YqgZqeYKwDi9W6l4LBZPDqrq+PvQXtBO9bcd31OX5PyejvZ72Yh18DXVsZntoeYCGgYh/VQ2Bi5GKb4J3gXoOZoUBlICOkpuqkJl4kZclqxyjk5unjIBthqqkmxCpI7UcsIC/op2zv728l6+7ErMTzInCdsa2WsHEHN4Sz9Wo2MlzrYhg0cLe5bmqo73swdek7pTQqePj59Zoz+Xm69oK8QzqCerZg2VwJFhBuGa90/ee1++RvIkJg5UPfIWYKIT2LChv/sKGKUeHBemogIP/LruNFjwYklHZI62YWkyJXfeCnct+4hzXraKsYLOJEe0JREcWZsyfLlTQ0hMxZdljOqU1pSLQJU2aGpxafbOFJDWnNnvqUZtNpzh3Wh16pCNZpUyvGazKlQ4xrF+nVm0rVH4abdAPNuTKBawcJDO/gvU7JqFXc0TKdt4JVcfT6y2w3kXM19MSeY/JnxZceNE0PuI9Zt5sSXPnHe+rGt7NhvXZMebZtuUNqpZ/eu7bp1bti/i+82fvpn8JHDdSfnfTz6c5e2iZwMlkwvaChn+1WybJy7Tc/YPUwXP95x+azaRdvQuVe1dLZ3C9P3zteq+2Od9Q//hd5dfMqFFV2A8IEnIFX/hdeTgv5dhB9e9yVoUEQDTphXfvblV5pgDrJwVWOSRKicZH51mBmBKIRY3zMeUkdcfEgFeKFnwulVI4Sh9WciYROKeJgKLEY44o4P9vgaio8FqQqGPJGIGHAZxqgkD1PmWOWL85XjG0o/XOkgmKtJ6SR5+8Egpow/amkWm2Rt98J1fhXZ5YxhnvlhgybI6WMsbjpXlYpo2bnnm3O6CCVygTIJjW4rGtonIkqehyVuOK4gaGpTnkbges0xypx8SAIJKJd3jvUpnIstaGSJLZaqY45XpXqbeaBquiisnX536nKFspoSoa1CNySFappKWXbA/6YnbJ0WAicrk6p2JSqzlya65ZHQ9rqrjZZ6m+K1wyoaqaswEjRuCd1Wi22Xo2pJY69oSntruu5u266eRmaqLr3L5ssgrhzC+yq7/bLKr4HiHqgvn7Fi+qSXRK5Zl8GykFprCuhmCSPH1E6r8L8tbExwxyV/jCfAxtJAssrrmpayvXm+96zJ5yIqs83ZppkmiDUbO5zHxb7ccMxy8TjzsajlDPTP9yYr5M+z8uryiUk/XeAJ8E1bLMYXD4pzz8pqCzXKjhb8dbiRFQ0uf2RnXXGzV58cbbl0AyZ1zF2jHaXaS4ttq8hEq+xxvAHDrTTIYJuJMMUSPz6p43SO7TDgiP8Xri/Wm0ZcUeWS7+dw2ohvjmyTGoLu79+Qqlev4hWe3va66Ia+OOttPwp7xrJHTLvforOcq+6pz756o7Zn3BqSwk7d3/KoN2803rpaPTHSN59dduSl4x4j8bmbq3TIwkN/+9jKL3wo+VRm/ufDUTy/fvUS+ilw/GYjb356hq/MLfVNl68zn8VOXOCrW5KSxrV6JU9/7Atg/+ymswSK7GgPYlj2+ja6zQiteFrT4NwuOKaytalqjMMfKirotAY+jmecY9vxuFcpB4JwhWVyXwZLyD3LbY136UMhBP+3tBsNDFvMe80O11Y/A+bwc9YLHwJ7ODQoKlB68mFhpIoIviL/HTGIHRQcrZhYRfSpb2+vM9gXwWjF+flQR667n/GCdrLB3XCNZDSdGc+oRq+1T3uSUqEA80isGjoPe9nSI82GWEgXZrGGfDRkDdKoubwhEpJ8OyQgyXVJIDZyj5U8mBq9Z0PWfKt7ufkjxorYxv05ckOhDNUppQhAyFlrevTTWPBQGT3C1e58SPQk5ojIQy/WkpeZNOXdgImqOw6TTIg0pi6RycbWUS1dLbtcF4uJQVB6rpfE/GUOqvmuGe6PdKrbXpxaCE25PXOOWkRnDMCJL2uuk5zanGLUzJlEP6qQnsFspQ7qCMo3ejCEThQCQPspUPWJDp7/9F8M5VnQiPIx/2E3OGgyE7rGhbqTgnCU4ZJ+SClOzjCVBfOUPSN6nt4lkqCdK+UHP3pATGqUkKocpUknKK9A0lSnL3TlaMYJv4Bmk4PyW+AJgTrAXqpUpQXM31H3GVSEDhWHnUQQV5hauzpiTXwkTadDs4rGjYJVqSe9qlTjlrpX4lR+7Vyr2x4Kmmry060GxKJPr2c/tWITrxL0Ff8Cl1EA2bQ9ZK1lSAELVwLOMqaJ20wUd7qqwB4uWP5rax9leleUKhatIA3bNA/LHoUys5xvm9xICWvCsgx0Z5+VJBdPCytnanaMZwWiXIm6UluKtn6WXSQ3oRpbiMUSq4eTYyQvKtzUEje3TXcVoRijGUtRPpWlgvUoJdm6WTtKV5bFTatI9/XVXzWHq8Pz7BW9y9tcwvSmnyxvYY2IXtbSdbHs1ate7YrXTeY3VB1lp3tJO0JqrhY9BC6wgQ+M4AQreMEMbrCDHwzhCEt4whSusIUvjOEMa3jDHO6whz8M4gUXAAA7";let pairUsed=false,activePhone='pixel'
+const P={search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',plus:'<path d="M12 5v14M5 12h14"/>',back:'<path d="m15 5-7 7 7 7"/>',more:'<g fill="currentColor"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></g>',media:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 6-5 4 3 3-2 4 3"/>',clip:'<path d="m20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.400 3.400 0 0 1 5 5l-8.500 8.500a1.700 1.700 0 0 1-2.500-2.500L15 7"/>',send:'<path d="M12 19V5M6 11l6-6 6 6"/>',down:'<path d="M12 5v14M6 13l6 6 6-6"/>',copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',fork:'<circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M18 7c0 6-12 3-12 8"/>',file:'<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>',x:'<path d="m6 6 12 12M18 6 6 18"/>',left:'<path d="m15 5-7 7 7 7"/>',right:'<path d="m9 5 7 7-7 7"/>',reply:'<path d="m9 6-5 5 5 5M4 11h9a7 7 0 0 1 7 7"/>',fwd:'<path d="m15 6 5 5-5 5M20 11h-9a7 7 0 0 0-7 7"/>',save:'<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',chat:'<path d="M4 5h16v11H10l-5 4v-4H4z"/>',clock:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',gear:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',pulse:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',folder:'<path d="M3 6h7l2 2h9v11H3z"/>',git:'<circle cx="12" cy="12" r="3.500"/><path d="M12 3v5.500M12 15.500V21"/>',bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M6 6l1 1M17 17l1 1M18 6l-1 1M7 17l-1 1"/>',disk:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.700 3.600 3 8 3s8-1.300 8-3V6M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3"/>',about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',play:'<path d="M8 5l11 7-11 7z"/>',cam:'<path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3.500"/>',tool:'<path d="m5 8 4 4-4 4M12 17h7"/>'};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const ib=(n,label,act)=>`<button class="ib" data-a="${act}" aria-label="${label}" title="${label}">${ic(n)}</button>`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const svg=s=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">${s}</svg>`);
+const scene=(sky,sun,far,near)=>svg(`<rect width="400" height="300" fill="${sky}"/><circle cx="290" cy="90" r="34" fill="${sun}"/><path d="M0 210 110 110l80 80 70-60 140 110v60H0z" fill="${far}"/><path d="M0 250q120-50 220-10t180-20v80H0z" fill="${near}"/>`);
+const shot=svg(`<rect width="400" height="300" fill="#eef0f4"/><rect x="30" y="24" width="340" height="252" rx="14" fill="#fff"/>${['#f59a23','#2eb84c','#f0405a','#3b82f6','#14b8c4'].map((c,i)=>`<rect x="52" y="${42+i*45}" width="30" height="30" rx="8" fill="${c}"/><rect x="98" y="${46+i*45}" width="${120+i*17%60}" height="9" rx="4" fill="#333"/><rect x="98" y="${61+i*45}" width="${170-i*12}" height="7" rx="3" fill="#bbb"/>`).join('')}`);
+const IMG=[{src:shot,name:'设置页截图.jpg',size:'312 KB'},{src:scene('#bcdcf5','#fff3c4','#6f8fb0','#3d6350'),name:'IMG_2041.jpg',size:'4.1 MB'},{src:scene('#f7c8a0','#fff0d0','#9b6b7c','#5a3f55'),name:'IMG_2042.jpg',size:'3.8 MB'},{src:scene('#26324d','#e9eefb','#3c4f7a','#18213a'),name:'IMG_2043.jpg',size:'3.2 MB'}];
+const day=t=>({k:'day',t}),me=(t,x)=>({k:'text',me:1,t,...x}),ag=(t,x)=>({k:'agent',t,...x}),it=(t,x)=>({k:'text',t,...x});
+const CH=[
+{id:'fix',kind:'agent',project:'Winc',title:'修登录超时',av:['C','#c2683f'],sub:'Claude · Winc · fix/login',time:'15:42',state:'ask',line:'等你：git push origin fix/login',n:1,pin:'第 4/5 步：推送分支',m:[day('今天'),me('登录页偶尔超时，看下截图里这个提示',{pics:[0],time:'15:30'}),{k:'tool',t:'看了 6 个文件，运行 2 条命令'},ag('找到原因了：重试时没有重置计时，第二次请求只剩不到一秒。',{code:'let deadline = Instant::now() + TIMEOUT;\nfor attempt in 0..RETRIES {\n    request(deadline).await?;\n}'}),ag('改成每次重试重新计时，并补了一个测试，测试已通过。',{end:'用时 2 分 10 秒 · 15:41'}),{k:'ask'}]},
+{id:'dep',kind:'agent',project:'demo-erp',title:'升级依赖',av:['X','#3f7d5c'],sub:'Codex · demo-erp',time:'15:38',state:'run',line:'第 2/5 步：修编译错误',prog:40,took:'8 分钟',pin:'第 2/5 步：修编译错误 · 8 分钟',m:[day('今天'),me('把依赖升到最新的小版本，跑一遍测试',{time:'15:30'}),ag('先看有哪些能升，再逐个处理编译错误。'),{k:'tool',t:'正在运行：mvn -q compile'}]},
+{id:'pixel',kind:'device',title:'我的手机',av:['手','#5b6fc7'],on:1,sub:'在线 · Tailscale',time:'15:20',line:'3 张图片',n:3,m:[day('昨天'),me('https://example.com/docs',{time:'21:04',read:1}),{k:'file',me:1,name:'报价单.pdf',size:'1.2 MB',time:'21:05',read:1},day('今天'),it('会议室改到 302',{time:'14:58'}),it('',{pics:[1,2,3],time:'15:20'}),{k:'file',name:'会议录像.mp4',size:'700 MB',p:40,time:'15:21'}]},
+{id:'read',kind:'agent',project:'Winc',title:'整理 README',av:['C','#c2683f'],sub:'Claude · Winc',time:'14:10',state:'done',line:'四份已改好，还没提交',m:[day('今天'),me('整理 README，已完成的功能写进去',{time:'13:40'}),{k:'tool',t:'改了 4 个文件'},ag('四份已改好，还没提交。',{end:'用时 6 分 2 秒 · 14:10'})]},
+{id:'ipad',kind:'device',title:'iPad',av:['P','#8a63b8'],sub:'离线 · 发出的会等它连上',time:'昨天',line:'你：设计稿.zip，等待对方上线',m:[day('昨天'),{k:'file',me:1,name:'设计稿.zip',size:'86 MB',wait:1,time:'18:20'}]},
+{id:'long',kind:'agent',project:'Winc',title:'一万条消息',av:['A','#4d7fa8'],sub:'Antigravity · Winc · 用来试滚动',time:'周五',state:'done',line:'第 10000 条',m:Array.from({length:10000},(_,i)=>i%25==0?day(`第 ${i+1} 条起`):i%4==1?me(`第 ${i+1} 条：这里再看一下`,{time:'10:0'+i%10,pics:i%100==1?[i%4]:undefined}):i%4==2?{k:'tool',t:`运行 ${i%5+1} 条命令`}:ag(`第 ${i+1} 条。`+'这一段长短不一，用来看滚动时位置会不会跳。'.repeat(i%7+1)))}];
+const AG={Claude:['C','#c2683f'],Codex:['X','#3f7d5c'],Antigravity:['A','#4d7fa8']};
+const OPT={model:['默认模型','从 Agent 给出的列表里选'],perm:['每次询问','自动接受改动','先出计划','全自动'],tree:['当前目录','新工作树']};
+CH.splice(4,0,{id:'term',kind:'agent',project:'demo-erp',term:1,title:'终端里的 Claude',av:['>_','#555'],time:'13:20',state:'run',line:'在内置终端里运行',m:[]});
+const WK=['周一','周二','周三','周四','周五','周六','周日'];
+const TASKS=[{id:1,on:true,name:'每天看依赖更新',prompt:'检查有没有依赖的安全更新，列出要升的和原因，不要改代码。',project:'Winc',agent:'Claude',model:'默认模型',effort:'中',freq:'每天',at:'09:00',runs:[['今天 09:00 北京时间','已完成'],['昨天 14:20 北京时间','已完成','手动执行'],['昨天 09:00 北京时间','已完成'],['周五 09:00 北京时间','错过，电脑在睡眠']]},{id:2,on:true,name:'每周整理改动',prompt:'总结这周合并的改动，写成更新说明草稿。',project:'demo-erp',agent:'Codex',model:'默认模型',effort:'中',freq:'每周',day:'周五',at:'18:00',runs:[['周五 18:00 北京时间','失败，网络不可用']]},{id:3,on:false,name:'跑一次全量测试',prompt:'跑全部测试，失败的说明原因。',project:'Winc',agent:'Codex',model:'默认模型',effort:'中',freq:'只跑一次',date:'2026-12-31',at:'22:00',runs:[]}];
+const models={Claude:['Sonnet','Opus'],Codex:['GPT-6.3 Astra','GPT-5.4'],Antigravity:['Gemini Pro','Gemini Flash']}
+const zones=[...new Set(['Asia/Shanghai','Asia/Hong_Kong','Asia/Tokyo','America/Los_Angeles','America/New_York','Europe/London','UTC',Intl.DateTimeFormat().resolvedOptions().timeZone,...Intl.supportedValuesOf('timeZone')])]
+const zoneLabel=z=>({'Asia/Shanghai':'北京时间','Asia/Hong_Kong':'香港','Asia/Tokyo':'东京','America/Los_Angeles':'洛杉矶','America/New_York':'纽约','Europe/London':'伦敦'}[z]||z)
+function utcOffset(timeZone,now){
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone,timeZoneName:'longOffset'}).formatToParts(now)
+  const offset=parts.find(part=>part.type=='timeZoneName').value.slice(3)||'+00:00'
+  return {label:'UTC'+offset,minutes:(offset[0]=='-'?-1:1)*(Number(offset.slice(1,3))*60+Number(offset.slice(4)))}
+}
+let zoneCache
+function sortedZones(now=new Date()){
+  const minute=Math.floor(now.getTime()/60000)
+  if(zoneCache?.minute!=minute){
+    const rows=zones.map(z=>({z,...utcOffset(z,now)})).sort((a,b)=>a.minutes-b.minutes)
+    zoneCache={minute,rows}
+  }
+  return zoneCache.rows
+}
+const zoneKey='alula.chat-prototype.timeZone'
+let globalZone='Asia/Shanghai'
+try{const saved=localStorage.getItem(zoneKey);if(zones.includes(saved))globalZone=saved}catch{}
+
+const runLabel=(at,source='自动执行')=>({...day(at+' · '+source),manual:source.startsWith('手动')})
+const taskDraft=k=>({day:'周一',date:new Date().toLocaleDateString('sv-SE',{timeZone:globalZone}),...k})
+function timeField(at){
+  const [hour,minute]=at.split(':')
+  const part=(name,limit,value)=>'<select data-time aria-label="'+name+'">'+Array.from({length:limit},(_,i)=>{
+    const n=String(i).padStart(2,'0')
+    return '<option'+(n==value?' selected':'')+'>'+n+'</option>'
+  }).join('')+'</select>'
+  return '<div class="time-field" role="group" aria-label="执行时间">时间（24 小时制）<div>'+part('小时',24,hour)+'<span>:</span>'+part('分钟',60,minute)+'</div></div>'
+}
+const whenOf=k=>(k.freq=='每周'?`每${k.day} ${k.at}`:k.freq=='只跑一次'?`${k.date} ${k.at}，只跑一次`:`${k.freq} ${k.at}`)+' · '+zoneLabel(globalZone);
+
+
+const taskKey='alula.demo.tasks.v1'
+try{
+  const saved=JSON.parse(localStorage.getItem(taskKey))
+  if(saved?.length)TASKS.splice(0,TASKS.length,...saved)
+}catch{}
+// Only keep demo device messages and transfer metadata, never local file contents or blob URLs.
+const queueKey='alula.demo.outbox.v1'
+try{
+  const restored=JSON.parse(localStorage.getItem(queueKey)||'[]')
+  for(const {id,on,sub,line,time,items} of restored){
+    const c=CH.find(x=>x.kind=='device'&&x.id==id)
+    if(c&&Array.isArray(items))Object.assign(c,{on,sub,line,time,m:items})
+  }
+}catch{}
+function persist(){
+  try{
+    const queues=CH.filter(x=>['ipad','pixel'].includes(x.id)).map(({id,on,sub,line,time,m})=>({
+      id,on,sub,line,time,items:m.map(x=>x.pics?.some(i=>i>=4)?{...x,pics:undefined,t:[x.t,'[本地图片已清理]'].filter(Boolean).join(' ')}:x)
+    }))
+    localStorage.setItem(queueKey,JSON.stringify(queues))
+  }catch{desk.toast('设备消息仅保留到本次关闭')}
+
+  try{localStorage.setItem(taskKey,JSON.stringify(TASKS.map(({thread,...k})=>({...k,archived:!!thread?.archived}))))}
+  catch{desk.toast('浏览器存储空间不足，任务仅本次有效')}
+}
+const defaultBody=s=>s=='已完成'?'依赖检查完成，未发现需要立即升级的依赖。':s
+function refreshRuns(k){
+  for(const run of k.runs){
+    run[2]??='自动执行'
+    run[3]??=defaultBody(run[1])
+    run[4]??=k.prompt
+  }
+  const c=k.thread
+  c.m=c.m.filter(m=>m.run==null)
+  const entries=[]
+  ;[...k.runs].reverse().forEach(([at,status,source,body],i)=>{
+    const label=runLabel(at,source)
+    label.t='第 '+(i+1)+' 次 · '+label.t
+    const group=[label]
+    group.push(status=='等你处理'?{k:'approval'}:ag(body||defaultBody(status)))
+    entries.push(...group.map(m=>({...m,run:i+1})))
+  })
+  c.m=entries.concat(c.m)
+  c.state=k.runs.some(r=>r[1]=='等你处理')?'ask':null
+  if(c.state)c.n=1
+}
+function thread(k){
+  const c=k.thread??={id:'task-'+k.id,kind:'task',av:['◷','#33776e'],m:[]}
+  if(!c.task){c.archived=k.archived;refreshRuns(k)}
+
+
+  return Object.assign(c,{task:k,project:k.project,title:k.name,time:k.on?k.at:'已暂停',
+    line:projectName(k.project)+' · '+(c.state=='ask'?'等你处理':k.runs[0]?.[1]||'尚未运行'),sub:[projectName(k.project),k.agent,k.model+' · '+'推理强度 '+k.effort,whenOf(k),k.on?'已启用':'已暂停'].join(' · ')})
+}
+const chats=()=>[...CH,...TASKS.map(thread)]
+CH.find(c=>c.id=='read').archived=true
+
+const asks=()=>chats().filter(c=>c.state=='ask');
+const S=(t,d,x)=>({t,d,...x}),on=true,off=false;
+const PSET={pc:['电脑','pc','#14a3b8','家里的电脑 · 在线',[S('家里的电脑','在线 · Tailscale · 可以操作',{b:'解除配对'}),S('连接诊断','',{b:'开始'}),S('添加电脑','',{b:'扫码'})]],
+bell:['通知','bell','#e5484d','',[S('在后台保持连接','',{sw:on}),S('答完也提醒','',{sw:off}),S('收到文件时提醒','',{sw:on,n:1}),S('系统通知设置','',{b:'打开'})]],
+look:['外观','sun','#f08c1a','跟随系统',[S('颜色','',{pick:['跟随系统','浅色','深色'],n:1}),S('文字大小','',{pick:['标准','大','特大'],n:1})]],
+disk:['数据与存储','disk','#3b82f6','图片 186 MB · 文件 1.2 GB',[S('自动加载图片','',{pick:['总是','仅 Wi-Fi','不自动'],n:1}),S('图片缓存','186 MB',{b:'清理',n:1}),S('收到的文件','1.2 GB · 下载/Alula',{b:'查看',n:1})]],
+about:['关于','about','#8a63b8','',[S('检查更新','',{b:'检查'}),S('开源许可','',{b:'查看'})]]};
+const DSET=[['聊天',[S('关闭窗口后留在托盘','',{sw:on}),S('自动归档闲置会话','',{pick:['不归档','7 天','30 天']}),S('聊天图片保留时间','',{pick:['30 天','90 天','一直保留'],n:1})]],
+['手机和互传',[S('允许手机连接','',{sw:on}),S('端口','',{v:'默认'}),S('Tailscale 地址','',{v:'自动获取'}),S('连接新设备','',{b:'显示二维码'}),S('已配对的设备','',{b:'管理'}),S('接收文件夹','E:\\Downloads\\Alula',{b:'更改'})]],
+['Agent 程序',[S('Claude','',{v:'claude'}),S('Codex','',{v:'codex'}),S('Antigravity','',{v:'agy'})]]];
+const PROJ={Winc:['W','#4a6078'],'demo-erp':['E','#4a6078']};
+const projectsById=Object.fromEntries(Object.entries(PROJ).map(([title,av])=>[title,{kind:'project',title,av}]))
+const projectName=id=>projectsById[id]?.alias||id
+
+const backend=c=>c.agent||c.sub?.split(' · ')[0]
+function brandIcon(name){
+  let shape=''
+  if(name=='Claude')shape=[1,.86,.95,.88,1,.84,.96,.9,1,.86,.94,.88].map((r,i)=>`<path transform="rotate(${30*i-6.875})" stroke="#d97757" stroke-linecap="round" stroke-width="2.52" d="M0 0H${12*r-1.26}"/>`).join('')
+  if(name=='Antigravity')shape='<path transform="scale(12)" fill="url(#archInk)" d="M-.98 .78C-.5 .45 -.5 -.88 0 -.88S.5 .45 .98 .78C1.05 .95 .8 .97 .68 .86C.36 .56 .34 .16 0 .16S-.36 .56 -.68 .86C-.8 .97 -1.05 .95 -.98 .78Z"/>'
+  if(name=='Codex'){
+    let outer='',holes='',hex=''
+    for(let i=0;i<6;i++){
+      const t=i*Math.PI/3,p=(x,y)=>`${x*Math.cos(t)-y*Math.sin(t)} ${x*Math.sin(t)+y*Math.cos(t)}`,arc=(r,a)=>p(1.254+r*Math.cos(a),5.938+r*Math.sin(a))
+      outer+=(i?'L':'M')+arc(6.06,Math.PI/10)+'A6.06 6.06 0 0 1 '+arc(6.06,Math.PI/10+2*Math.PI/3)
+      holes+=`M${arc(4.4945,0)}A4.4945 4.4945 0 0 1 ${arc(4.4945,2.265)}L${p(3.298,6.552)}Q${p(3.69,6.328)} ${p(3.69,5.871)}L${p(3.69,-.866)}L${p(5.748,.325)}Z`
+      hex+=(i?'L':'M')+p(0,3)
+    }
+    shape=`<path fill="currentColor" fill-rule="evenodd" d="${outer}Z${holes}${hex}Z"/>`
+  }
+  return `<svg class="brand" role="img" aria-label="${esc(name)}" viewBox="-12 -12 24 24">${shape}</svg>`
+}
+let pairUntil=0,grant=2
+const levels=['只看','可操作','可开全自动'],access=x=>x.readonly?0:x.level??1
+function applyAccess(x,n){x.level=n;x.readonly=n===0}
+function avatar(c,online=false){
+  if(!c.image&&c.kind=="agent"&&AG[backend(c)])return '<span class="av provider" title="'+backend(c)+'">'+brandIcon(backend(c))+'</span>'
+  const shape=c.kind=='device'?'dev':c.kind=='project'?'grp':''
+  const face=c.image?'<img alt="" src="'+c.image+'">':esc(c.av[0])
+  return '<span class="av '+shape+'" style="background:'+c.av[1]+'">'+face+(online&&c.on?'<i></i>':'')+'</span>'
+}
+
+class VList{
+  constructor(el,items,html){Object.assign(this,{el,items,html,h:items.map(m=>m.k=='day'?44:m.k=='tool'?34:m.pics?200:70),nodes:new Map});
+    this.inner=document.createElement('div');el.replaceChildren(this.inner);this.sum();this.w=el.clientWidth;this.end();
+    el.onscroll=()=>{this.stick=this.el.scrollHeight-el.scrollTop-el.clientHeight<40;this.draw()};
+    this.ro=new ResizeObserver(()=>{if(el.clientWidth!=this.w){this.w=el.clientWidth;this.clear()}this.stick?this.end():this.draw()});this.ro.observe(el)}
+  sum(){this.y=[0];for(let i=0;i<this.h.length;i++)this.y.push(this.y[i]+this.h[i]);this.inner.style.height=this.y.at(-1)+16+'px'}
+  at(y){let a=0,b=this.items.length-1;while(a<b){const c=(a+b+1)>>1;this.y[c]<=y?a=c:b=c-1}return a}
+  clear(){this.nodes.forEach(n=>n.remove());this.nodes.clear()}
+  end(){this.stick=true;for(let i=0;i<4;i++){this.el.scrollTop=1e9;this.draw()}}
+  draw(){if(!this.items.length){this.stick=true;return}const {el,nodes}=this;const top=el.scrollTop,first=this.at(top),off=top-this.y[first];
+    const a=this.at(Math.max(0,top-500)),b=this.at(top+el.clientHeight+500);
+    nodes.forEach((n,i)=>{if(i<a||i>b){n.remove();nodes.delete(i)}});let moved=false;
+    for(let i=a;i<=b;i++)if(!nodes.has(i)){const n=document.createElement('div');n.className='m'+(this.items[i].me?' me':'');n.dataset.i=i;n.innerHTML=this.html(this.items[i],i);this.inner.append(n);nodes.set(i,n)}
+    nodes.forEach((n,i)=>{const h=n.offsetHeight;if(h!=this.h[i]){this.h[i]=h;moved=true}});
+    if(moved){this.sum();const t=this.y[first]+off;if(!this.stick&&Math.abs(t-top)>1)el.scrollTop=t}
+    nodes.forEach((n,i)=>n.style.top=this.y[i]+'px');this.onDraw?.()}
+  add(m){this.items.push(m);this.h.push(60);this.sum();this.end()}
+  stop(){this.ro.disconnect()}
+}
+
+class App{
+  newTask(project){this.form={name:'',prompt:'',project,agent:'Claude',model:'默认模型',effort:'中',freq:'每天',day:'周一',date:new Date().toLocaleDateString('sv-SE',{timeZone:globalZone}),at:'09:00',on:true,runs:[]};this.page='task';this.draw()}
+  constructor(el,phone){Object.assign(this,{el,phone,proj:null,open:new Set(['Winc']),cur:phone?null:thread(TASKS[0]),info:false,q:''});this.draw();
+    el.addEventListener('input',e=>{
+      if(e.target.dataset.filter){this.filters[e.target.dataset.filter]=e.target.value;el.querySelector('.task-results').innerHTML=this.results()}
+      if(e.target.matches('.task-results input'))this.selection()
+    })
+    el.addEventListener('change',e=>{
+      if(e.target.matches('[data-time]')){
+        this.form.at=Array.from(el.querySelectorAll('[data-time]'),s=>s.value).join(':')
+        return
+      }
+      if(!e.target.matches('[data-zone]')||this.readOnly())return
+      globalZone=e.target.value
+      let saved=true
+      try{localStorage.setItem(zoneKey,globalZone)}catch{saved=false}
+      const top=el.querySelector('.pb').scrollTop
+      this.sync()
+      el.querySelector('.pb').scrollTop=top
+      this.toast('全局时区已改为'+zoneLabel(globalZone)+(saved?'':'，仅本次有效'))
+    })
+    el.addEventListener('click',e=>this.click(e))
+    document.addEventListener('pointerdown',e=>{if(!el.contains(e.target))this.close()})
+    document.addEventListener('keydown',e=>{if(e.key=='Escape')this.close()})
+    el.addEventListener('paste',e=>{if(e.target.matches('.comp textarea')&&e.clipboardData.files.length){e.preventDefault();this.addFiles(e.clipboardData.files)}})
+    el.addEventListener('contextmenu',e=>this.context(e))
+    if(phone){let timer,x,y;const stop=()=>clearTimeout(timer);
+      el.addEventListener('pointerdown',e=>{stop();this.held=false;const m=e.target.closest('.m,.rows .row,.tk[data-a=task],.si[data-a=open],.oc[data-a=open]');if(!m||e.button)return;x=e.clientX;y=e.clientY;timer=setTimeout(()=>{this.held=true;this.context(e)},420)});
+      el.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>8)stop()});for(const n of['pointerup','pointercancel'])el.addEventListener(n,stop);el.addEventListener('pointerup',()=>setTimeout(()=>this.held=false,100));el.addEventListener('scroll',stop,true)}
+    el.addEventListener('keydown',e=>{if(e.key=='Escape'){this.close();this.el.querySelector('.shade')?.remove()}if(e.target.matches('.comp textarea')&&e.key=='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();this.send()}});
+    el.addEventListener('input',e=>{const k=e.target.dataset.f;if(k){this.form[k]=e.target.value;if(k=='agent')this.form.model='默认模型';if(['freq','agent'].includes(k)){const top=this.el.querySelector('.pb').scrollTop;this.draw();this.el.querySelector('.pb').scrollTop=top;this.el.querySelector('[data-f='+k+']').focus()};if(k=='prompt')this.el.querySelector('#err').textContent='';return}if(e.target.dataset.q!==undefined){this.q=e.target.value;this.el.querySelector('.rows').innerHTML=this.rows()}})}
+  row(c,cls='',inArchive=false){return `<button class="row ${cls} ${c==this.cur&&!this.phone?'on':''}" data-a="open" data-v="${c.id}">${avatar(c,true)}<span class="rt"><span class="l1"><span>${(c.archived&&!inArchive?"已归档 · ":"")+(c.pinned?"置顶 · ":"")+(c.muted?"静音 · ":"")+esc(c.title)}</span><time>${c.time}</time></span><span class="l2 ${c.state||''}"><span>${inArchive?esc(projectName(c.project))+" · ":""}${esc(c.line)}</span>${c.n?`<span class="n">${c.n}</span>`:''}</span></span></button>`}
+  archiveSection(){
+    const archived=CH.filter(c=>c.kind=='agent'&&c.archived&&!(this.phone&&c.term))
+    if(!archived.length)return ''
+    return `<div class="archive-section"><button class="arch" data-a="arch" aria-expanded="${!!this.archiveOpen}">${ic('save')}已归档 · ${archived.length}<span class="cv ${this.archiveOpen?'o':''}">${ic('right')}</span></button></div>`+
+      (this.archiveOpen?archived.map(c=>this.row(c,'sub',true)).join(''):'')
+  }
+  project(name){const all=CH.filter(c=>!c.archived&&c.project==name&&!(c.term&&this.phone)).sort(pinOrder),c=all.find(c=>c.state=='ask')||all.find(c=>c.state=='run')||all[0],n=all.reduce((s,c)=>s+(c.n||0),0),isOpen=this.open.has(name)&&!this.phone;
+    return `<button class="row" data-a="proj" data-v="${name}" ${this.phone?'':`aria-expanded="${isOpen}"`}>${avatar(projectsById[name])}<span class="rt"><span class="l1"><span>${esc(projectName(name))}</span><time>${all[0]?.time||''}</time></span><span class="l2 ${isOpen?'':c?.state=='ask'?'ask':''}"><span>${!c?'会话已归档':isOpen?`${all.length} 个会话`:esc(c.title+'：'+c.line)}</span>${n&&!isOpen?`<span class="n">${n}</span>`:''}<span class="cv ${isOpen?'o':''}">${ic('right')}</span></span></span></button>${isOpen?all.map(c=>this.row(c,'sub')).join(''):''}`}
+  rows(){const none='<p style="padding:20px;color:var(--muted)">没有符合的聊天</p>';
+    if(this.q)return chats().filter(c=>(!this.proj||c.kind=='agent'&&c.project==this.proj)&&!(c.term&&this.phone)&&[c.title,c.line,c.project,projectName(c.project),c.task?.prompt,...c.m.map(m=>m.t)].some(t=>t?.toLowerCase().includes(this.q.toLowerCase()))).map(c=>this.row(c)).join('')||none;
+    if(this.proj)return CH.filter(c=>!c.archived&&c.project==this.proj&&!(c.term&&this.phone)).sort(pinOrder).map(c=>this.row(c)).join('');
+    const active=chats().filter(c=>!c.archived&&!(this.phone&&c.term)).sort(pinOrder), section=(title,items)=>items.length?'<p class="sec" style="margin:12px 16px 4px">'+title+'</p>'+items.map(c=>this.row(c)).join(''):''
+    const projects=[...new Set(CH.filter(c=>c.kind=='agent'&&!(this.phone&&c.term)).map(c=>c.project))]
+
+    return section('设备',active.filter(c=>c.kind=='device'))+
+      '<div class="group-title">定时任务<button class="lk" data-a="sched">管理</button></div>'+active.filter(c=>c.task).map(c=>this.row(c)).join('')+
+      (projects.length?'<div class="group-title projects">项目</div>'+projects.map(p=>this.project(p)).join(''):'')+this.archiveSection()}
+  list(){return `<div class="list"><div class="lh">${this.proj?ib('back','返回聊天','up'):''}<h2>${esc(projectName(this.proj)||'聊天')}</h2>${ib('search','搜索','find')}${this.phone?'':`<button class="ib ni" data-a="tab" data-v="over" aria-label="总览" title="总览">${ic('pulse')}${asks().length?`<i>${asks().length}</i>`:''}</button>`}${ib('plus',this.proj?'在这个项目里新建会话':'新聊天','new')}</div>${this.finding?`<div style="padding:0 12px 8px"><input data-q value="${esc(this.q)}" placeholder="搜索会话、任务和消息" aria-label="搜索会话、任务和消息" style="width:100%;font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit"></div>`:''}<div class="rows">${this.rows()}</div>${this.phone&&!this.proj?this.nav('chat'):''}</div>`}
+  nav(now){return `<div class="nav">${[['chat','chat','聊天'],['over','pulse','总览'],['settings','gear','设置']].map(([v,i,t])=>`<button class="${v==now?'on':''}" data-a="tab" data-v="${v}"><span class="ni">${ic(i)}${v=='over'&&asks().length?`<i>${asks().length}</i>`:''}</span>${t}</button>`).join('')}</div>`}
+  bar(){return `<div class="act-bar">${[['folder','文件'],['search','搜索'],['git','提交']].map(([i,t])=>`<button class="ib" data-a="view" data-v="${t}" title="${t}" aria-label="${t}">${ic(i)}</button>`).join('')}<button class="ib on" title="聊天" aria-label="聊天" data-a="tab" data-v="chat">${ic('chat')}${CH.some(c=>c.state=='ask')?'<i></i>':''}</button><span></span><button class="ib ${this.page=='settings'?'on':''}" data-a="tab" data-v="settings" title="设置" aria-label="设置">${ic('gear')}</button></div>`}
+  frame(title,body,back,btn='',nav){return `<div class="chat page"><div class="ch">${back&&this.phone?ib('back','返回',back):''}<div class="ct"><h2>${title}</h2></div>${btn}${this.phone?'':ib('x','关闭，回到聊天','shut')}</div><div class="pb">${body}</div>${nav&&this.phone?this.nav(nav):''}</div>`}
+  sw(v,a,label,x=''){return `<button class="sw" role="switch" aria-checked="${!!v}" aria-label="${esc(label)}" data-a="${a}" ${x}><i></i></button>`}
+  generalSettings(){
+    const options=sortedZones().map(({z,label})=>'<option value="'+z+'" '+(globalZone==z?'selected':'')+'>('+label+') '+(z=='UTC'?'协调世界时':zoneLabel(z)==z?z:zoneLabel(z)+' · '+z)+'</option>').join('')
+    return '<p class="sec">通用</p><div class="grp-s"><div class="si"><div><b>全局时区</b><select aria-label="全局时区" data-zone style="width:100%;margin-top:6px" '+(this.readOnly()?'disabled':'')+'>'+options+'</select></div></div></div>'
+  }
+  items(list,key){return `<div class="grp-s">${list.map((s,i)=>{const id=`data-v="${key}" data-i="${i}"`;return `<div class="si"><div><b>${s.t}${s.n?'<em>新</em>':''}</b>${s.d?`<small>${esc(s.d)}</small>`:''}</div>${'sw'in s?this.sw(s.sw,'sw',s.t,id):s.pick?`<select aria-label="${s.t}">${s.pick.map(o=>`<option>${o}</option>`).join('')}</select>`:s.v?`<input value="${s.v}" aria-label="${s.t}">`:`<button class="bt" data-a="setbtn">${s.b}</button>`}</div>`}).join('')}</div>`}
+  pageHtml(){const P=this.phone;
+    if(this.page=='settings'){if(!P)return this.frame('Agent 设置',this.generalSettings()+DSET.map(([t,l],i)=>`<p class="sec">${t}</p>${this.items(l,'d'+i)}`).join(''));
+      if(this.sub)return this.frame(PSET[this.sub][0],this.items(PSET[this.sub][4],this.sub),'subup');
+      return this.frame('设置',this.generalSettings()+`<div class="grp-s">${Object.entries(PSET).map(([k,[t,i,c,d]])=>`<button class="si" data-a="sub" data-v="${k}"><span class="sq" style="background:${c}">${ic(i)}</span><div><b>${t}</b>${d?`<small>${d}</small>`:""}</div></button>`).join('')}</div>`,'','','settings')}
+    if(this.page=='over'){const w=asks(),go=CH.filter(c=>!c.archived&&c.state=='run'&&!(c.term&&P)),done=CH.filter(c=>!c.archived&&c.state=='done'&&c.id!='long'),mv=CH.flatMap(c=>c.m.filter(m=>m.p).map(m=>[c,m])),h=(t,n,x='')=>`<div class="oh"><b>${t}</b><span>${n||''}</span>${x}</div>`,av=avatar;
+      return this.frame('总览',`${w.length?h('等你处理',w.length)+w.map(c=>`<div class="wait"><button class="oc" data-a="open" data-v="${c.id}">${av(c)}<span><b>${esc(c.title)}</b><small>${esc(projectName(c.project))} · 想运行一条命令</small></span></button><code>${c.task?"git status --short":"git push origin fix/login"}</code><div class="act"><button class="go" data-a="oallow" data-v="${c.id}">允许</button><button data-a="odeny" data-v="${c.id}">拒绝</button></div></div>`).join(''):'<p class="calm">没有要你处理的</p>'}
+${go.length+mv.length?h('正在进行',go.length+mv.length)+`<div class="grp-s">${go.map(c=>`<button class="si" data-a="open" data-v="${c.id}">${av(c)}<div><b>${esc(c.title)}</b><small>${esc(c.line)}</small>${c.prog?`<div class="bar"><i style="width:${c.prog}%"></i></div>`:''}</div><time>${c.took||''}</time></button>`).join('')}${mv.map(([c,m])=>`<button class="si" data-a="open" data-v="${c.id}">${av(c)}<div><b>${esc(m.name)}</b><small>来自${esc(c.title)} · ${m.size}</small><div class="bar"><i style="width:${m.p}%"></i></div></div><time>${m.p}%</time></button>`).join('')}</div>`:''}
+
+${done.length?h('刚做完','')+`<div class="grp-s">${done.map(c=>`<button class="si" data-a="open" data-v="${c.id}">${av(c)}<div><b>${esc(c.title)}</b><small>${esc(c.line)}</small></div><time>${c.time}</time></button>`).join('')}</div>`:''}
+${h('剩余额度','')}<div class="grp-s">${[['Claude',62,'16:30 恢复'],['Codex',85,'周三恢复'],['Antigravity',null,'暂未提供额度']].map(([n,v,s])=>`<div class="si"><div><b>${brandIcon(n)} ${n}</b>${v==null?"":`<div class="bar full-w"><i style="width:${v}%"></i></div>`}</div><time>${v==null?"":v+"% · "}${s}</time></div>`).join('')}</div>`,'','','over')}
+    if(this.page=='sched')return this.schedulePage()
+    const f=this.form,opt=(l,v,k)=>l.map(o=>`<option value="${esc(o)}" ${o==v?'selected':''}>${esc(k=="project"?projectName(o):o)}</option>`).join(''),sel=(n,l,k)=>`<label>${n}<select data-f="${k}">${opt(l,f[k],k)}</select></label>`;
+    return this.frame(f.id?'修改定时任务':'新建定时任务',`<div class="form"><label>名称<input data-f="name" value="${esc(f.name)}" placeholder="不填就用提示词的开头"></label><label>提示词<textarea data-f="prompt" rows="4" aria-describedby="err" placeholder="到点要 Agent 做什么">${esc(f.prompt)}</textarea></label><p id="err" class="err" aria-live="polite"></p>
+<div class="pair">${sel('项目',Object.keys(PROJ),'project')}${sel('Agent',Object.keys(AG),'agent')}</div>
+<div class="pair">${sel("模型",["默认模型",...models[f.agent]],"model")}${sel("推理强度",["低","中","高","极高"],"effort")}</div>
+<div class="pair">${sel('多久一次',['每天','工作日','每周','只跑一次'],'freq')}${f.freq=='每周'?sel('星期',WK,'day'):''}${f.freq=='只跑一次'?`<label>日期<input type="date" data-f="date" value="${f.date}"></label>`:''}${timeField(f.at)}</div>
+
+<p class="tip">${zoneLabel(globalZone)} · ${utcOffset(globalZone,new Date()).label}</p><div class="act"><button class="go" data-a="savetask">保存</button>${f.id?'<button data-a="task" data-v="'+f.id+'">返回会话</button>':''}</div></div>`,'tasks')}
+  sheet(title,body){this.el.querySelector('.shade')?.remove();const d=document.createElement('div');d.className='shade';d.dataset.a='unsheet';d.innerHTML=`<div class="sheet" role="dialog" aria-label="${title}"><div class="lh"><h2>${title}</h2>${ib('x','关闭','unsheet')}</div>${body}</div>`;this.el.append(d);d.querySelector('button').focus()}
+  newSheet(){const row=(a,v,c,t,s)=>`<button class="row" data-a="${a}" data-v="${v}">${avatar(c)}<span class="rt"><span class="l1"><span>${t}</span></span><span class="l2"><span>${s}</span></span></span></button>`;
+    this.sheet('新聊天',`<p class="sec">让 Agent 做事</p>${Object.keys(PROJ).map(n=>row('start',n,projectsById[n],esc(projectName(n)),`${CH.filter(c=>c.project==n).length} 个会话`)).join('')}<p class="sec">发给设备</p>${CH.filter(c=>c.kind=='device').map(c=>row('open',c.id,c,esc(c.title),esc(c.sub))).join('')}<button class="ln" data-a="newtask">＋ 新建定时任务</button><p class="sec">其他</p>${[['git','从 Issue 新建'],['folder','打开别的文件夹'],['plus',this.phone?'连接另一台电脑':'连接新设备']].map(([i,t])=>`<button class="ln" data-a="stub" data-v="${t}">${ic(i)}${t}</button>`).join('')}`)}
+  start(project){const c={id:'new'+Date.now()+Math.floor(performance.now()),kind:'agent',project,title:'新会话',av:AG.Claude,agent:'Claude',sub:`${project} · 还没开始`,time:'现在',line:'还没发消息',fresh:1,m:[]};CH.unshift(c);this.open.add(project);this.cur=c;this.page=null;this.info=false;this.draw();this.el.querySelector('textarea').focus()}
+  pop(items,b){this.close();const r=this.el.getBoundingClientRect(),q=b.getBoundingClientRect(),d=document.createElement('div');d.className='menu';d.tabIndex=-1;d.innerHTML=items.map(([n,t,a,v=''])=>`<button data-a="${a}" data-v="${esc(v)}">${n?ic(n):''}${t}</button>`).join('');this.el.append(d);d.focus({preventScroll:true});d.style.left=Math.max(6,Math.min(q.left-r.left,r.width-d.offsetWidth-8))+'px';const y=q.bottom-r.top+4;d.style.top=Math.max(6,y+d.offsetHeight>r.height-8?q.top-r.top-d.offsetHeight-4:y)+'px'}
+  taskbar(c){
+    const k=c.task
+    return '<div class="act" style="padding:8px 12px;flex-wrap:wrap;border-bottom:1px solid var(--line)">'+
+      [['records','运行记录'],...(this.readOnly()?[]:[['simulate','模拟到点']]),['run',k.runs[0]?.[1].startsWith('失败')?'重试':'立即执行'],['pause',k.on?'暂停':'启用'],['edit','设置'],['archive',c.archived?'恢复':'归档']].map(([action,label])=>'<button data-a="'+action+'">'+label+'</button>').join('')+'</div>'
+  }
+  sync(){persist();for(const app of [desk,phone])app.draw()}
+
+
+
+
+
+
+
+
+  chatTools(c){
+    if(c.task)return ''
+    const actions=c.kind=='device'?(c.revoked?[]:[['network',c.on?'模拟断网':'模拟重连']]):[]
+    if(c.m.some(m=>m.p)&&(!this.readOnly()||c.kind=='device'))actions.push(['advance','模拟传输 +30%'])
+    if(c.kind=='agent'&&!c.fresh){
+      actions.push(['changes','改动'],['activity','进展'],['pr',c.pr?'PR #128':'PR'])
+      if(c.state=='run'&&!this.readOnly())actions.push(['complete','模拟答完'],['stopCurrent','停止'])
+    }
+    return actions.length?'<div class="chatTools">'+actions.map(([a,t])=>'<button data-a="'+a+'">'+t+'</button>').join('')+'</div>':''
+  }
+  chat(){const c=this.cur;return `<div class="chat"><div class="ch">${this.phone?ib('back','返回','back'):''}${c.kind!="task"||c.image?avatar(c):""}<div class="ct"><b>${c.task?brandIcon(c.task.agent)+" ":""}${esc(c.title)}</b><small>${esc(c.kind=='agent'?c.sub.split(' · ').map(t=>t==c.project?projectName(t):t).join(' · '):c.sub)}</small></div>${ib('media','图片和文件','info')}${ib('more','更多','more')}</div>${this.chatTools(c)}${c.task?this.taskbar(c):c.archived?'<button class="pin" data-a="archive">恢复到原项目</button>':''}${c.pin?`<button class="pin" data-a="plan"><b>进展</b>${esc(c.pin)}</button>`:''}${c.m.length?'':`<p class="hello">${c.task?'还没有执行记录':c.kind=='agent'?'今天想做点什么？':'发文字、图片或文件，对方能马上收到'}</p>`}<div class="msgs" tabindex="0" aria-label="消息"></div><button class="down" data-a="end" aria-label="回到最新" hidden>${ic('down')}</button><div class="comp">${this.tray()}<div class="box">${ib('clip','添加图片或文件','attach')}<textarea rows="1" aria-label="消息" placeholder="${c.kind=='device'?'发给'+esc(c.title):'发给 Agent'}"></textarea><button class="ib send" data-a="send" aria-label="发送">${ic('send')}</button></div>${c.kind=='agent'?`<div class="opt">${c.fresh?`<button data-a="opt" data-v="agent">${brandIcon(c.agent)} ${c.agent}</button>`:''}${Object.keys(OPT).filter(k=>k!='tree'||c.fresh).map(k=>`<button data-a="opt" data-v="${k}">${c[k]||OPT[k][0]}</button>`).join('')}</div>`:''}</div></div>`}
+  shared(){const c=this.cur,p=this.allPics(),f=c.m.filter(m=>m.k=='file');return `<div class="info"><div class="lh"><h2>图片和文件</h2>${ib('x','关闭','info')}</div><div style="overflow:auto;padding-bottom:12px"><div class="grid">${p.slice(-60).map(x=>`<button data-a="pic" data-i="${x.i}" data-v="${x.p}" aria-label="查看 ${esc(IMG[x.p].name)}"><img src="${IMG[x.p].src}" alt=""></button>`).join('')}</div>${f.map(m=>`<div style="padding:10px 14px 0">${this.fileHtml(m)}</div>`).join('')}${p.length+f.length?'':'<p style="padding:0 16px;color:var(--muted)">这里会列出聊天里的图片和文件</p>'}</div></div>`}
+  allPics(){const r=[];this.cur.m.forEach((m,i)=>m.pics?.forEach(p=>r.push({i,p})));return r}
+  draw(){if(this.visibleChat&&this.el.querySelector('.comp textarea'))this.visibleChat.drafts[this.phone]=this.el.querySelector('.comp textarea').value;this.v?.stop();this.v=null;const {el,phone,cur}=this;
+    const code='fn connect(addr: &str) -> Result<Conn> {\n    let mut tries = 0;\n    loop {\n        let deadline = Instant::now() + TIMEOUT;\n        match open(addr, deadline) {\n            Ok(conn) => return Ok(conn),\n            Err(_) if tries < RETRIES => tries += 1,\n            Err(error) => return Err(error),\n        }\n    }\n}';
+    el.innerHTML=phone?(this.page?this.pageHtml():cur?this.chat()+(this.info?this.shared():''):this.list()):this.bar()+this.list()+(el.classList.contains('split')?`<div class="editor">${esc(code)}</div>`:'')+(this.page?this.pageHtml():this.chat()+(this.info?this.shared():''));
+    if(this.readOnly()){
+      for(const btn of el.querySelectorAll('[data-a=allow],[data-a=deny],[data-a=oallow],[data-a=odeny],[data-a=run],[data-a=pause],[data-a=archive],[data-a=edit],[data-a=swtask],[data-a=savetask],[data-a=newtask],[data-a=start]'))btn.disabled=true
+      if(cur&&cur.kind!='device'&&!this.page){el.querySelector('.comp').hidden=true;el.querySelector('.chat').insertAdjacentHTML('beforeend','<p class="tip">当前设备只读</p>')}
+    }
+    this.visibleChat=this.page?null:cur;if(cur&&!this.page){cur.drafts??={};el.querySelector('.comp textarea').value=cur.drafts[phone]||'';const box=el.querySelector('.msgs');this.v=new VList(box,cur.m,m=>this.msg(m));this.v.onDraw=()=>{const d=el.querySelector('.down');if(d)d.hidden=!!this.v?.stick};this.v.onDraw()}}
+  fileHtml(m,stop){return `<div class="file">${stop?`<button class="fi" data-a="cancel" aria-label="取消传送" title="取消传送">${ic('x')}</button>`:`<span class="fi">${ic('file')}</span>`}<div><b>${esc(m.name)}</b><small style="color:var(--muted)">${m.size}${m.p?` · 已传 ${m.p}%`:m.wait?' · 等待对方上线':''}</small>${m.p?`<div class="bar"><i style="width:${m.p}%"></i></div>`:''}</div></div>`}
+  msg(m){const meta=m.time?`<div class="meta">${m.time}${m.queued?" · 排队中":""}${m.me&&this.cur.kind=='device'?(m.wait?' · 等待中':m.read?' · 已送达':''):''}</div>`:'';let h='';
+    if(m.k=='day')h=m.run?`<button class="day ${m.manual?"manual":""}" data-a="result" data-v="${m.run}" title="查看本次执行详情">${esc(m.t)}</button>`:`<span class="day${m.manual?' manual':''}">${esc(m.t)}</span>`;
+    else if(m.k=='tool')h=`<button class="tool" data-a="tool">${ic('tool')}${esc(m.t)}</button>`;
+    else if(m.k=='approval')h='<div class="askc"><b>允许本次任务查看工作区状态？</b><code>git status --short</code>'+(this.readOnly()?'等待电脑处理':'<div class="act"><button class="go" data-a="allow">允许</button><button data-a="deny">拒绝</button></div>')+'</div>';
+    else if(m.k=='ask')h=this.cur.answered?`<div class="tool">${ic('tool')}${this.cur.answered}：git push origin fix/login</div>`:'<div class="askc"><b>要运行这条命令吗？</b><code>git push origin fix/login</code><div class="act"><button class="go" data-a="allow">允许</button><button data-a="deny">拒绝</button></div></div>';
+    else if(m.k=='agent')h=`<div class="full"><p>${linked(m.t)}</p>${m.code?`<pre>${esc(m.code)}</pre>`:''}${this.cur.kind=="agent"?`<div class="meta">${esc(m.end||this.cur.time)} <button class="mini" data-a="copy">复制</button>${this.readOnly()?"":'<button class="mini" data-a="fork">分叉</button>'}</div>`:""}</div>`;
+    else if(m.k=='file')h=`<div class="b">${m.p||m.wait?this.fileHtml(m,true):`<button class="open" data-a="openfile" aria-label="打开 ${esc(m.name)}">${this.fileHtml(m)}</button>`}${meta}</div>`;
+    else h=`<div class="b ${m.pics?'pic':''}">${m.pics?`<div class="pics ${m.pics.length==1?'one':''}">${m.pics.map(p=>`<button data-a="pic" data-v="${p}" aria-label="查看 ${esc(IMG[p].name)}"><img src="${IMG[p].src}" alt="${esc(IMG[p].name)}"></button>`).join('')}</div>`:''}${m.t?`<p>${linked(m.t)}</p>`:''}${m.pics&&meta?`<div style="padding:0 8px 3px">${meta}</div>`:meta}</div>`;
+    return `<div class="in">${h}${this.phone||['day','ask','tool'].includes(m.k)?'':`<button class="dots" data-a="dots" aria-label="这条消息的操作" title="更多操作">${ic('more')}</button>`}</div>`}
+  toast(t){this.el.querySelector('.toast')?.remove();const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.textContent=t;this.el.append(d);setTimeout(()=>d.remove(),2200)}
+  menu(i,e){this.mi=i;this.el.querySelector('.menu')?.remove();const m=this.cur.m[i];this.el.querySelector('.held')?.classList.remove('held');if(['day','ask','tool'].includes(m.k))return;const r=this.el.getBoundingClientRect(),d=document.createElement('div');d.className='menu';
+    const file=m.k=='file',ready=!m.p&&!m.wait,items=[];
+    if(m.me&&m.t&&!this.readOnly()&&backend(this.cur)=="Codex")items.push(["reply","回退到这条提问","rollback"]);
+    if(file&&ready)items.push(['file','打开','openfile'],this.phone?['save','分享','share']:['save','所在文件夹','where']);
+    if(!this.readOnly()||this.cur.kind=='device')items.push(['reply','引用','quote']);if(!file)items.push(['copy',m.pics?'复制图片':'复制','copy']);if(this.phone&&!file&&m.t)items.push(['tool','选择文字','pick']);
+    if(!file||ready)items.push(['fwd','转发','fwd']);if(m.pics||file&&ready&&!this.phone)items.push(['save','另存为','save']);
+    if(file&&!ready)items.push(['x','取消传送','cancel']);if(!this.readOnly()&&this.cur.kind=='agent'&&(m.me||m.k=='agent'))items.push(['fork','从这里分叉','fork']);
+    const node=this.el.querySelector(`.m[data-i="${i}"]`);node?.classList.add('held');
+    d.innerHTML=items.map(([n,t,a])=>`<button data-a="${a}">${ic(n)}${t}</button>`).join('');this.el.append(d);
+    d.style.left=Math.max(6,Math.min(e.clientX-r.left,r.width-d.offsetWidth-8))+'px';d.style.top=Math.max(6,Math.min(e.clientY-r.top,r.height-d.offsetHeight-8))+'px'}
+  look(at){const all=this.allPics();this.pos=at;const x=all[at],p=IMG[x.p];this.el.querySelector('.view')?.remove();const d=document.createElement('div');d.className='view';d.tabIndex=-1;d.setAttribute('role','dialog');d.setAttribute('aria-label','查看图片');
+    d.innerHTML=`<div class="vh"><div><b>${esc(p.name)}</b><br><small>${p.size} · 第 ${at+1} 张，共 ${all.length} 张</small></div>${ib('x','关闭','vclose')}</div><div class="vm"><img src="${p.src}" width="1200" height="900" alt="${esc(p.name)}" data-a="zoom"></div><div class="vf">${at?ib('left','上一张','prev'):''}${this.cur.m[x.i].pics.length>1?'<button class="t" data-a="album">保存本组</button>':""}<button class="t" data-a="save">保存</button><button class="t" data-a="copy">复制</button><button class="t" data-a="fwd">转发</button><button class="t" data-a="locate">定位到消息</button>${at<all.length-1?ib('right','下一张','next'):''}</div>`;
+    d.onkeydown=e=>{if(e.key=='Escape')d.remove();if(e.key=='ArrowLeft'&&this.pos)this.look(this.pos-1);if(e.key=='ArrowRight'&&this.pos<all.length-1)this.look(this.pos+1)};this.el.append(d);d.focus()}
+
+pending(){
+  const c=this.cur
+  c.uploads??={}
+  return c.uploads[this.phone]??=[]
+}
+tray(){
+  const list=this.pending()
+  return list.length?`<div class="tray">${list.map(({pic,name},i)=>`<button data-a="removeUpload" data-v="${i}" title="移除 ${esc(name)}">${pic==null?ic('file'):`<img src="${IMG[pic].src}" alt="">`}<span>${esc(name)}</span> ×</button>`).join('')}</div>`:''
+}
+addFiles(files){
+  for(const f of files){
+    const name=f.name,size=f.size>1048576?(f.size/1048576).toFixed(1)+' MB':Math.ceil(f.size/1024)+' KB'
+    if(f.type.startsWith('image/')){
+      const pic=IMG.push({name,size,src:URL.createObjectURL(f)})-1
+      this.pending().push({pic,name})
+    }else this.pending().push({name,size})
+  }
+  this.draw();this.el.querySelector('.comp textarea').focus()
+}
+pickFile(v){
+  if(v=='选项目文件')return this.dialog('提到项目文件',['README.md','src/main.rs','Cargo.toml'].map(t=>`<button class="ln" data-a="mention" data-v="${t}">${ic('file')}${t}</button>`).join(''))
+  const input=document.createElement('input'),c=this.cur
+  input.type='file';input.multiple=true
+  if(v!='选文件')input.accept='image/*'
+  if(v=='拍照')input.setAttribute('capture','environment')
+  input.onchange=()=>{if(this.cur==c&&!this.page)this.addFiles(input.files)}
+  input.click()
+}
+send(){
+  const t=this.el.querySelector('.comp textarea'),c=this.cur
+  if(this.phone&&(!DSET[1][1][0].sw||CH.find(x=>x.id==activePhone)?.revoked))return this.toast('手机已断开，请重新连接')
+  if(!t||this.readOnly()&&c.kind!='device'||c.revoked)return
+  const text=t.value.trim(),files=this.pending(),pics=files.filter(x=>x.pic!=null).map(x=>x.pic)
+  if(!text&&!files.length)return t.focus()
+  const title=text||files[0].name,time=new Date().toLocaleTimeString('zh-CN',{timeZone:globalZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  const device=c.kind=='device',wait=device&&!c.on,queued=c.kind=='agent'&&this.busy(c)
+  if(text||pics.length)c.m.push(me(text,{time,wait,read:!wait,queued,pics:pics.length?pics:undefined}))
+  for(const {name,size,pic} of files)if(pic==null)c.m.push({k:'file',me:1,name,size,time,wait,p:wait?0:10,read:false})
+  if(c.fresh)Object.assign(c,{fresh:0,title:c.renamed?c.title:title.slice(0,16),sub:`${c.agent} · ${c.project}`+(c.branch?' · '+c.branch:'')})
+  c.archived=false;c.time=time
+  if(c.kind=='agent'&&!queued)c.state='run'
+  if(!queued)c.line=wait?'等待上线 · '+title:c.kind=='agent'?'正在回答':'你：'+title
+  files.length=0;t.value=''
+  this.sync();this.el.querySelector('.comp textarea').focus()
+}
+network(){
+  const c=this.cur
+  if(c.revoked)return this.toast('已撤销，请重新配对')
+  c.on=!c.on;c.sub=c.on?'在线 · 局域网':'离线 · 发出的会等它连上'
+  for(const m of c.m){
+    if(c.on&&m.wait){
+      m.wait=false
+      if(m.k=='file')m.p=m.resume||10
+      else m.read=true
+    }else if(!c.on&&m.p){m.resume=m.p;m.p=0;m.wait=true}
+  }
+  c.line=c.on?'已重连 · 消息已送达':'已断开 · 等待重连'
+  this.sync()
+}
+album(partial=false){
+  const pics=this.cur.m[this.mi].pics
+  this.dialog('保存本组',`<p>模拟保存 ${pics.length-(partial?1:0)} / ${pics.length} 张</p>${pics.map((p,i)=>`<div class="si"><img width="42" height="42" style="object-fit:cover" src="${IMG[p].src}"><div>${esc(IMG[p].name)}<small>${partial&&i==pics.length-1?'原图不可用':'已保存'}</small></div></div>`).join('')}<button class="lk" data-a="album" data-v="${partial?'':'fail'}">${partial?'重试失败项':'模拟一张原图不可用'}</button><p class="tip">仅演示，不写入磁盘。</p>`)
+}
+
+  close(){this.el.querySelector('.menu')?.remove();this.el.querySelector('.held')?.classList.remove('held')}
+  click(e){if(this.held&&!e.target.closest('.menu')){this.held=false;return}const b=e.target.closest('[data-a]');const had=!!this.el.querySelector('.menu');if(!b||had&&!b.closest('.menu')){this.close();return}if(b.disabled)return;const a=b.dataset.a,v=b.dataset.v;this.close();
+    if(this.readOnly()&&this.cur?.kind!='device'&&['fork','quote','send','forkAll','start','newtask','savetask'].includes(a))return this.toast('当前设备只读')
+    if(a=='dots'){const r=b.getBoundingClientRect();return this.menu(+b.closest('.m').dataset.i,{clientX:r.left,clientY:r.bottom+4})}
+    if(b.closest('.m'))this.mi=+b.closest('.m').dataset.i
+    if(b.closest('.view'))this.mi=this.allPics()[this.pos].i
+    if(this.flows(a,b,v)||this.extra(a,b,v))return
+    if(a=='setbtn')return this.toast('这一项按现在的做法打开');
+    ({arch:()=>{this.archiveOpen=!this.archiveOpen;this.el.querySelector('.rows').innerHTML=this.rows()},
+      archive:()=>this.toggleArchive(this.cur),
+      pause:()=>{this.cur.task.on=!this.cur.task.on;this.sync()},run:()=>this.runTask(),
+      edit:()=>{this.form=taskDraft(this.cur.task);this.page='task';this.draw()},
+      open:()=>{const c=chats().find(c=>c.id==v);this.el.querySelector('.shade')?.remove();if(c.term)return this.toast('跳到那个终端标签');this.page=null;this.cur=c;this.cur.n=0;this.info=false;this.draw()},new:()=>this.proj?this.start(this.proj):this.newSheet(),start:()=>this.start(v),unsheet:()=>{if(e.target==b||b.tagName=='BUTTON')this.el.querySelector('.shade')?.remove()},stub:()=>{this.el.querySelector('.shade').remove();this.toast(v+'：沿用现在的界面')},view:()=>this.toast(v+'：侧栏换成原来的内容'),
+      tab:()=>{this.sub=null;this.page=v=='chat'?null:v;if(this.phone)this.cur=null;this.draw()},sched:()=>{this.page='sched';this.draw()},tasks:()=>{this.page='sched';this.draw()},over:()=>{this.page='over';this.draw()},oallow:()=>this.answer(true,chats().find(c=>c.id==v)),odeny:()=>this.answer(false,chats().find(c=>c.id==v)),shut:()=>{this.page=this.page=='task'?'sched':null;this.draw()},sub:()=>{this.sub=v;this.draw()},subup:()=>{this.sub=null;this.draw()},
+      sw:()=>{const s=(v[0]=='d'&&DSET[v.slice(1)]?DSET[v.slice(1)][1]:PSET[v][4])[b.dataset.i];s.sw=!s.sw;if(s==DSET[1][1][0]){pairUntil=0;pairUsed=true;phone.draw()}b.setAttribute('aria-checked',s.sw)},swtask:()=>{const k=TASKS.find(k=>k.id==v);k.on=!k.on;this.sync()},
+      task:()=>{this.cur=thread(TASKS.find(k=>k.id==v));this.info=false;this.page=null;this.draw()},newtask:()=>this.newTask('Winc'),
+      savetask:()=>{const f=this.form;if(!f.prompt.trim()){this.el.querySelector('#err').textContent='先写提示词';this.el.querySelector('[data-f=prompt]').focus();return}if(!f.at||(f.freq=='只跑一次'&&!f.date)){this.toast('请填写执行日期和时间');return}f.name=f.name.trim()||f.prompt.trim().slice(0,12);const i=TASKS.findIndex(k=>k.id==f.id);if(i<0){f.id=Date.now();TASKS.push(f)}else Object.assign(TASKS[i],f);this.cur=thread(i<0?f:TASKS[i]);this.page=null;this.info=false;this.sync();this.toast('已保存')},
+
+      opt:()=>this.pop((v=='agent'?Object.keys(AG):OPT[v].filter(o=>o!="全自动"||!this.phone||access(CH.find(x=>x.id==activePhone))==2)).map(o=>['',AG[o]?brandIcon(o)+' '+o:o,'setopt',v+'|'+o]),b),setopt:()=>{const [k,o]=v.split('|'),c=this.cur;c[k]=o;if(k=='agent')c.av=AG[o];const s=this.el.querySelector('textarea').value;this.draw();this.el.querySelector('textarea').value=s},
+      attach:()=>this.pop([['media','图片','stub2','选图片'],['file','文件','stub2','选文件'],...(this.phone?[['cam','拍照','stub2','拍照']]:[]),...(this.cur.kind=='agent'?[['folder','提到项目里的文件','stub2','选项目文件']]:[])],b),stub2:()=>this.toast(v),
+      more:()=>this.actions(this.cur,b),
+      back:()=>{this.page=null;this.cur=null;this.info=false;this.draw()},proj:()=>{if(this.phone){this.proj=v;this.finding=false;this.q='';this.draw()}else{this.open.has(v)?this.open.delete(v):this.open.add(v);this.el.querySelector('.rows').innerHTML=this.rows()}},up:()=>{this.proj=null;this.finding=false;this.q='';this.draw()},find:()=>{this.finding=!this.finding;this.q='';this.draw();this.el.querySelector('[data-q]')?.focus()},info:()=>{this.info=!this.info;this.draw()},end:()=>this.v.end(),send:()=>this.send(),
+      pic:()=>{const i=+(b.dataset.i??b.closest('.m').dataset.i);this.look(this.allPics().findIndex(x=>x.i==i&&x.p==v))},vclose:()=>b.closest('.view').remove(),prev:()=>this.look(this.pos-1),next:()=>this.look(this.pos+1),zoom:()=>b.parentNode.classList.toggle('zoom'),
+      locate:()=>{const i=this.allPics()[this.pos].i;this.el.querySelector('.view').remove();if(this.info&&this.phone){this.info=false;this.draw()}this.v.stick=false;for(let n=0;n<3;n++){this.v.el.scrollTop=this.v.y[i]-60;this.v.draw()}},
+      allow:()=>this.answer(true),deny:()=>this.answer(false)})[a]?.()}
+
+  readOnly(){
+    const device=CH.find(x=>x.id==activePhone)
+    return this.phone&&(!device||device.readonly||device.revoked||!DSET[1][1][0].sw)
+  }
+  context(e){
+    const node=e.target.closest('.m,.rows .row,.tk[data-a=task],.si[data-a=open],.oc[data-a=open]')
+    if(!node)return
+    e.preventDefault()
+    if(node.matches('.m'))return this.menu(+node.dataset.i,e)
+    const {a,v}=node.dataset
+    const c=a=='proj'?projectsById[v]:chats().find(c=>c.id==(a=='task'?'task-'+v:v))
+    if(c)this.actions(c,{getBoundingClientRect:()=>({left:e.clientX,top:e.clientY,bottom:e.clientY})})
+  }
+  actions(c,anchor){
+    this.target=c
+    const list=[],add=(icon,label,action)=>list.push([icon,label,action])
+    const customize=()=>{add('reply','重命名','renameChat');add('media','设置头像','editImage')}
+    if(this.readOnly()&&c.kind!='device'){
+      if(c.kind=='project')add('chat','查看会话','viewProject')
+      else add('bell',c.muted?'取消静音':'静音','muteChat')
+    }else if(c.kind=='project'){
+      customize()
+      add('plus','新建会话','startProject')
+      add('clock','新建定时任务','scheduleProject')
+      add('chat','全部标为已读','seenProject')
+      add('save','查看已归档会话','historyProject')
+    }else if(c.term){add('tool','转到终端','terminal');customize()}
+    else {
+      if(c!=this.cur||this.page)add('chat','打开','goChat')
+      if(c.task){
+        add('play',c.task.runs[0]?.[1].startsWith('失败')?'重试':'立即执行','runNow')
+        add('clock',c.task.on?'暂停':'启用','toggleTask')
+        add('gear','任务设置','taskSettings')
+      }
+      if(!c.archived){
+        if(!c.task)add('save',c.pinned?'取消置顶':'置顶','pinChat')
+        if(c.n||c!=this.cur||this.page)add('chat',c.n?'标为已读':'标为未读','unread')
+      }
+      add('search','搜索这段对话','findChat')
+      add('media','图片和文件','mediaChat')
+      customize()
+      if(c.kind=='agent'&&!c.archived){
+
+        if(c.m.length)add('fork','分叉整个会话','forkAll')
+        if(!this.phone&&c.m.length)add('fwd','换 Agent 继续','handoff')
+        if(c.id=='fix'||c.branch)add('git',c.pr?'查看 PR':'创建 PR','pull')
+      }
+      add('bell',c.muted?'取消静音':'静音','muteChat')
+      if(c.kind=='device'){
+        if(!this.phone)add('gear','设备权限','deviceAccess')
+      }else{
+        if(this.busy(c))add('x','停止执行','stopChat')
+        add('save',c.archived?'恢复':'归档','archiveChat')
+        if(!c.task)add('x','删除会话','deleteChat')
+      }
+    }
+    this.pop(list,anchor)
+  }
+
+  busy(c){return !c.task&&(c.state=='ask'||c.state=='run')}
+  stopRun(c){
+    if(!this.busy(c))return
+    if(c.state=='ask')c.answered='已取消审批'
+    Object.assign(c,{state:'stopped',pin:null,prog:null,n:0,line:'已停止执行'})
+    c.m.forEach(m=>{if(m.queued)m.queued=false});c.m.push(day('已停止执行'))
+  }
+  toggleArchive(c){
+    c.archived=!c.archived
+    if(!c.archived&&c.project)this.open.add(c.project)
+    this.sync()
+    this.toast(c.archived?(c.task?.on?'已归档，仍会按时运行':'已归档'):'已恢复')
+  }
+  editAvatar(c){
+    this.dialog('设置头像','<div class="avatar-demo"></div><p class="avatar-name">'+esc(c.kind=='project'?projectName(c.title):c.title)+'</p><div class="avatar-actions"><button class="bt" data-a="chooseImage">选择本地图片</button><button class="lk" data-a="resetImage">恢复默认</button></div><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden style="display:none"><p class="tip">仅在原型中生效</p>','saveImage','保存')
+    const panel=this.el.querySelector('.sheet'),input=panel.querySelector('input'),save=panel.querySelector('[data-a=saveImage]')
+    let revision=0
+    const preview=image=>{
+      this.avatarDraft=image
+      panel.querySelector('.avatar-demo').innerHTML=avatar({...c,image})
+      save.disabled=false
+    }
+    preview(c.image)
+    panel.querySelector('[data-a=chooseImage]').onclick=()=>input.click()
+    panel.querySelector('[data-a=resetImage]').onclick=()=>{revision++;preview(null)}
+    input.onchange=async()=>{
+      const file=input.files[0]
+      if(!file)return
+      input.value=''
+      if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type)||file.size>12*1024*1024)return this.toast('请选择 12 MB 以内的 JPG、PNG、WebP 或 GIF')
+      const id=++revision
+      save.disabled=true
+      let bitmap
+      try{
+        bitmap=await createImageBitmap(file)
+        if(!panel.isConnected||id!=revision)return
+        const canvas=document.createElement('canvas'),side=Math.min(bitmap.width,bitmap.height)
+        canvas.width=canvas.height=256
+        canvas.getContext('2d').drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,256,256)
+        preview(canvas.toDataURL('image/png'))
+      }catch{
+        if(panel.isConnected&&id==revision){save.disabled=false;this.toast('无法读取这张图片，请换一张')}
+      }finally{bitmap?.close()}
+    }
+  }
+
+  dialog(title,body,ok,label){
+    this.sheet(esc(title),'<div class="dialog-body form">'+body+(ok?'<div class="act">'+(ok=='unsheet'?'':'<button data-a="unsheet">取消</button>')+'<button class="go" data-a="'+ok+'">'+label+'</button></div>':'')+'</div>')
+  }
+  showChat(c){
+    this.page=null;this.info=false;this.cur=c;c.n=0
+    if(c.kind=='agent'){this.open.add(c.project);if(this.phone)this.proj=c.project}
+    this.draw()
+  }
+  branch(c,end,agent){
+    const history=c.m.slice(0,end).filter(m=>m.k!='ask')
+    const messages=agent&&this.el.querySelector('.sheet [name=summary]')?.checked?[ag('交接摘要 · '+c.title+' · '+c.line)]:structuredClone(history)
+    const next={id:'branch'+Date.now(),kind:'agent',project:c.project,agent:agent||c.agent||c.sub.split(' · ')[0],av:agent?AG[agent]:c.av,title:c.title+(agent?' · '+agent:' · 分叉'),m:messages,time:'现在',line:'从「'+c.title+'」继续'}
+    next.sub=next.agent+' · '+c.project
+    CH.unshift(next);this.showChat(next);this.sync()
+  }
+  jumpTo(i){
+    this.el.querySelector('.shade')?.remove()
+    this.v.stick=false
+    for(let n=0;n<3;n++){this.v.el.scrollTop=Math.max(0,this.v.y[i]-60);this.v.draw()}
+    this.el.querySelector('.m[data-i="'+i+'"]')?.animate([{background:'var(--sel)'},{background:'transparent'}],1600)
+  }
+  searchMessages(q){
+    const hits=[]
+    this.cur.m.forEach((m,i)=>{const t=m.t||m.name;if(t&&t.toLowerCase().includes(q.toLowerCase()))hits.push([i,t])})
+    const panel=this.el.querySelector('.matches')
+    panel.innerHTML='<p class="tip">'+hits.length+' 条结果</p>'
+    let offset=0
+    const more=()=>{
+      panel.querySelector('.lk')?.remove()
+      panel.insertAdjacentHTML('beforeend',hits.slice(offset,offset+40).map(([i,t])=>'<button class="ln" data-a="jump" data-v="'+i+'">'+esc(t)+'</button>').join(''))
+      offset+=40
+      if(offset<hits.length){panel.insertAdjacentHTML('beforeend','<button class="lk">更多结果</button>');panel.querySelector('.lk').onclick=more}
+    }
+    more()
+  }
+  async copyText(t){
+    try{await navigator.clipboard.writeText(t);this.toast('已复制')}
+    catch{this.dialog('复制内容','<textarea readonly>'+esc(t)+'</textarea>');this.el.querySelector('.sheet textarea').select()}
+  }
+  extra(a,b,v){
+    const c=this.target,field=()=>this.el.querySelector('.sheet [name=value]'),dismiss=()=>this.el.querySelector('.shade')?.remove()
+    const original=this.cur?.m[this.mi]
+    const pic=b.closest('.view')&&this.allPics()[this.pos]
+    const msg=pic?{...original,pics:[pic.p],t:''}:original,content=msg?.t||msg?.name||'图片'
+    const act={
+      viewProject:()=>{this.proj=c.title;this.draw()},goChat:()=>this.showChat(c),startProject:()=>this.start(c.title),
+      scheduleProject:()=>{this.newTask(c.title)},
+      seenProject:()=>{CH.filter(x=>x.project==c.title).forEach(x=>x.n=0);this.sync()},
+      historyProject:()=>this.dialog(projectName(c.title)+' · 已归档',CH.filter(x=>x.archived&&x.project==c.title&&!(this.phone&&x.term)).map(x=>this.row(x)).join('')||'<p class="tip">没有已归档的会话</p>'),
+      terminal:()=>this.toast('终端标签 · '+c.title),
+      runNow:()=>{this.showChat(c);this.runTask()},
+      toggleTask:()=>{c.task.on=!c.task.on;this.sync()},
+      taskSettings:()=>{this.cur=c;this.form=taskDraft(c.task);this.page='task';this.draw()},
+      pinChat:()=>{c.pinned=!c.pinned;this.sync()},muteChat:()=>{c.muted=!c.muted;this.sync()},
+      unread:()=>{c.n=c.n?0:1;this.sync()},
+      mediaChat:()=>{this.showChat(c);this.info=true;this.draw()},
+      findChat:()=>{this.showChat(c);this.dialog('搜索这段对话','<input name="value" type="search" placeholder="搜索消息或文件"><div class="matches"></div>');field().oninput=()=>this.searchMessages(field().value);field().focus();this.searchMessages('')},
+      jump:()=>this.jumpTo(+v),
+      editImage:()=>this.editAvatar(c),
+      saveImage:()=>{c.image=this.avatarDraft;this.avatarDraft=null;this.sync()},
+      renameChat:()=>{
+        const kind={project:'项目',device:'设备',task:'定时任务',agent:'会话'}[c.kind]
+        const title=c.kind=='project'?projectName(c.title):c.title
+        this.dialog('重命名'+kind,'<label>'+kind+'名称<input name="value" maxlength="'+(c.kind=='agent'?100:32)+'" value="'+esc(title)+'"></label>'+(c.kind=='project'?'<p class="tip">项目目录不变</p>':''),'saveTitle','保存')
+        field().select()
+        field().onkeydown=e=>{if(e.key=='Enter'&&!e.isComposing)this.el.querySelector('[data-a=saveTitle]').click()}
+      },
+      saveTitle:()=>{
+        const title=field().value.trim()
+        if(!title)return this.toast('名称不能为空')
+        if(c.kind=='project'){
+          if(Object.keys(PROJ).some(id=>id!=c.title&&projectName(id).toLowerCase()==title.toLowerCase()))return this.toast('该项目名称已存在')
+          c.alias=title
+        }else{
+          c.title=title;c.renamed=true
+          if(c.task)c.task.name=title
+        }
+        this.sync()
+      },
+      forkAll:()=>this.branch(c,c.m.length),fork:()=>this.branch(this.cur,this.mi+1),
+      handoff:()=>this.dialog('换 Agent 继续','<label>接手的 Agent<select name="value">'+Object.keys(AG).filter(n=>n!=(c.agent||c.sub.split(' · ')[0])).map(n=>'<option>'+n+'</option>').join('')+'</select></label><label class="check"><input type="checkbox" name="summary">只带摘要</label>','continueChat','新建会话'),
+      continueChat:()=>this.branch(c,c.m.length,field().value),
+      pull:()=>this.pullPanel(c),
+      stopChat:()=>this.dialog('停止执行？','<p>停止「'+esc(c.title)+'」的当前执行，保留已有消息。</p>','confirmStop','停止执行'),
+      confirmStop:()=>{this.stopRun(c);this.sync()},
+      archiveChat:()=>{
+        if(!this.busy(c)&&c.bg!='run')return this.toggleArchive(c)
+        this.dialog('停止执行并归档？',(c.bg=='run'?'<p>后台开发服务器也会停止。</p>':'')+'<p>「'+esc(c.title)+'」'+(c.state=='ask'?'正在等待审批，停止后会取消本次审批。':'正在执行。')+'归档后可在项目的已归档会话中恢复。</p>','stopArchive','停止并归档')
+      },
+      stopArchive:()=>{if(c.bg=='run')c.bg='done';this.stopRun(c);this.toggleArchive(c)},
+      deleteChat:()=>this.dialog('删除「'+c.title+'」？',(c.bg=='run'?'<p>后台开发服务器也会停止。</p>':'')+(c.tree=='新工作树'?'<label class="check"><input type="checkbox" name="tree">同时移除工作树，未提交内容将移至回收站</label>':'')+(this.busy(c)?'<p class="danger">将先停止当前执行'+(c.state=='ask'?'并取消本次审批':'')+'。</p>':'')+'<p>默认只从列表移除，Agent 仍保留对话。</p><label class="check"><input name="value" type="checkbox">永久删除，无法恢复</label>','removeChat',this.busy(c)?'停止并删除':'确认删除'),
+      removeChat:()=>{const forever=field().checked,tree=this.el.querySelector('[name=tree]')?.checked;this.stopRun(c);CH.splice(CH.indexOf(c),1);for(const app of [desk,phone])if(app.cur==c){app.info=false;app.cur=app.phone?null:thread(TASKS[0])}this.sync();this.toast(tree?'已模拟移除会话和工作树':forever?'已模拟永久删除':'已从列表移除')},
+      plan:()=>this.activity(),
+      tool:()=>this.dialog('执行详情','<p>'+esc(content)+'</p><p class="tip">'+(this.cur.state=='run'?'正在执行':'已完成')+'</p>'),
+      share:()=>this.dialog('分享文件','<b>'+esc(content)+'</b><p class="tip">系统分享面板仅作演示。</p><button class="ln" data-a="fwd">转发到聊天</button>'),
+      where:()=>this.dialog('接收文件夹','<p>'+esc(DSET[1][1][5].d)+'</p><b>'+esc(content)+'</b>'),
+      openfile:()=>this.dialog('打开文件','<p>'+esc(content)+' · '+esc(msg?.size||'')+'</p><p class="tip">示例文件，未调用系统应用。</p>'),
+      save:()=>this.dialog('另存为','<label>文件名<input name="value" value="'+esc(msg?.name||IMG[msg?.pics?.[0]]?.name||'图片')+'"></label><p class="tip">仅演示保存，不写入磁盘。</p>','unsheet','完成'),
+      copy:()=>msg?.t?this.copyText(msg.t):this.toast('模拟复制图片'),
+      pick:()=>{this.dialog('选择文字','<textarea rows="6" readonly name="value">'+esc(content)+'</textarea>','copySelection','复制');field().select()},
+      copySelection:()=>{const f=field();this.copyText(f.value.slice(f.selectionStart,f.selectionEnd));dismiss()},
+      quote:()=>{const t=this.el.querySelector('.comp textarea');t.value='> '+content.replaceAll('\n','\n> ')+'\n'+t.value;t.focus()},
+      fwd:()=>{this.forward=msg;this.dialog('转发到',CH.filter(x=>!x.term&&!x.archived&&x!=this.cur&&(!this.readOnly()||x.kind=='device')).map(x=>'<button class="ln" data-a="sendForward" data-v="'+x.id+'">'+esc(x.title)+'</button>').join(''))},
+      sendForward:()=>{const msg=this.forward,dest=CH.find(x=>x.id==v);dest.m.push(msg.k=='file'?{...msg,me:1,time:'现在'}:me(msg.t||'',{pics:msg.pics,time:'现在'}));dest.line='转发 · '+(msg.name||msg.t||'图片').slice(0,28);this.sync();this.toast('已转发到 '+dest.title)},
+      cancel:()=>this.dialog('取消传送？','<p>'+esc(content)+'</p>','cancelFile','取消传送'),
+      cancelFile:()=>{this.cur.m.splice(this.mi,1);this.sync()},
+      webLink:()=>this.dialog('打开链接？','<p class="url">'+esc(v)+'</p><div class="act"><button data-a="copyLink" data-v="'+esc(v)+'">复制链接</button><a class="lk" target="_blank" rel="noopener noreferrer" href="'+esc(v)+'">在浏览器里打开</a></div>'),
+      copyLink:()=>this.copyText(v)
+    }
+    if(!act[a])return this.connection(a,b,v)
+    act[a]();return true
+  }
+
+  connection(a,b,v){
+    const field=()=>this.el.querySelector('.sheet [name=value]')
+    const input='<input name="value" autocomplete="off" placeholder="alula://pair?…">'
+    const devices=()=>CH.filter(x=>x.kind=='device'&&!x.revoked)
+    if(a=='stub'&&v.startsWith('连接'))a='pair'
+    if(a=='setbtn')a=({'扫码':'pair','显示二维码':'pair','管理':'devices','解除配对':'forget','开始':'probe'})[b.textContent]
+    const enabled=DSET[1][1][0].sw
+    const act={
+      pair:()=>{
+        if(this.phone){
+          this.dialog('连接电脑','<p class="tip">在电脑的「设置 → 手机和互传」里显示二维码。</p><button class="primary" data-a="scan">'+ic('cam')+' 扫描二维码</button><label>或粘贴配对链接'+input+'</label><button class="lk" data-a="demoLink">填入演示链接</button><p role="alert" class="err"></p>','confirmPair','下一步')
+        }else{
+          if(!enabled)return this.remotePanel()
+          this.remotePanel()
+
+        }
+      },
+      phonePair:()=>{phone.connection('pair');phone.el.scrollIntoView({block:'nearest'})},
+      demoLink:()=>{field().value=demoLink;field().focus()},
+      scan:()=>this.dialog('扫描二维码','<div class="scan"><img class="qr" alt="模拟取景框" src="'+demoQR+'"></div><p class="tip">模拟扫描，不使用摄像头。</p><button class="lk" data-a="pair">改用配对链接</button>','confirmPair','模拟识别'),
+      confirmPair:()=>{
+        const t=field()?.value.trim()??demoLink
+        if(t!=demoLink){this.el.querySelector('.sheet .err').textContent=t.startsWith('alula://pair?')?'原型只接受演示链接，请点「填入演示链接」。':'这不是 Alula 的配对链接。';return}
+        this.dialog('确认连接','<p class="sec">电脑地址</p><div class="grp-s"><div class="si">192.168.1.20:27866</div><div class="si">100.88.1.20:27866</div></div><p class="tip">只连接你自己的电脑。配对后，这台设备的权限为：'+levels[grant]+'。</p><label>设备名称<input name="value" maxlength="32" value="新手机"></label><button class="lk" data-a="pair">返回</button>','connectDemo','连接')
+      },
+      connectDemo:()=>{
+        const name=field().value.trim()
+        if(!name)return this.toast('请填写设备名称')
+        if(!enabled||pairUsed||pairUntil&&Date.now()>pairUntil)return this.dialog('连接失败','<p>'+(pairUsed?'配对码已使用，请在电脑上重新显示二维码。':pairUntil&&Date.now()>pairUntil?'配对码已过期，请重新显示二维码。':'无法连接电脑，请检查手机远程设置和网络。')+'</p>','pair','重试')
+        pairUsed=true
+        activePhone='dev'+Date.now();CH.push({kind:'device',id:activePhone,title:name,av:['手','#33776e'],on:1,sub:'在线 · 局域网',line:'配对成功',time:'现在',m:[]});applyAccess(CH.at(-1),grant)
+        if(!PSET.pc[4].some(s=>s.t=='工作电脑'))PSET.pc[4].unshift(S('工作电脑','在线 · 局域网 · 可以操作',{b:'解除配对'}))
+        PSET.pc[3]='工作电脑 · 在线'
+        this.page=null;this.cur=null;this.proj=null;this.sync()
+        desk.toast('已连接 '+name);this.dialog('已连接工作电脑','<p>可以开始聊天和传文件了。</p>','unsheet','完成')
+      },
+      devices:()=>this.dialog('已配对的设备',devices().map(x=>'<button class="si" data-a="deviceAccess" data-v="'+x.id+'">'+avatar(x)+'<div><b>'+esc(x.title)+'</b><small>'+esc(x.sub)+'</small></div>'+(x.readonly?'只读':'可以操作')+ic('right')+'</button>').join('')||'暂无设备'),
+      deviceAccess:()=>{
+        if(v)this.target=devices().find(x=>x.id==v)
+        const x=this.target
+        this.dialog(x.title,avatar(x)+'<p>'+esc(x.sub)+'</p>'+(x.revoked?'<p>授权已撤销</p>':'<label>设备权限<select name="value">'+['只读','可以操作','可开全自动'].map((t,i)=>'<option '+(access(x)==i?'selected':'')+'>'+t+'</option>').join('')+'</select></label><button class="lk danger" data-a="revoke">撤销授权</button>'),x.revoked?'unsheet':'saveAccess',x.revoked?'关闭':'保存')
+      },
+      saveAccess:()=>{applyAccess(this.target,field().selectedIndex);this.sync();this.toast('已保存设备权限')},
+      revoke:()=>this.dialog('撤销授权？','<p>'+esc(this.target.title)+' 将断开连接，需要重新配对。</p>','revokeYes','撤销'),
+      revokeYes:()=>{Object.assign(this.target,{revoked:true,on:0,sub:'已撤销 · 需要重新配对'});this.sync()},
+      forget:()=>{this.computer=b.closest('.si').querySelector('b').textContent;this.dialog('解除配对？','<p>将删除本机与「'+esc(this.computer)+'」相关的对话、草稿和未发送消息。电脑上的会话不受影响。</p>','forgetYes','解除配对')},
+      forgetYes:()=>{PSET.pc[4]=PSET.pc[4].filter(s=>s.t!=this.computer);PSET.pc[3]=PSET.pc[4].find(s=>s.b=='解除配对')?.t||'尚未连接';this.draw()},
+      probe:()=>this.dialog('连接诊断','<p>局域网 · '+(enabled?'可达':'未连接')+'</p><p>Tailscale · '+(enabled?'可达':'未连接')+'</p><p class="tip">演示结果，不探测实际网络。</p>')
+    }
+    if(!act[a])return false
+    act[a]();return true
+  }
+
+
+remotePanel(){
+  const enabled=DSET[1][1][0].sw,devices=CH.filter(c=>c.kind=='device'&&!c.revoked)
+  const controls=(id,n)=>`<div class="levels">${levels.map((s,i)=>`<button data-a="level" data-v="${id}" data-level="${i}" aria-pressed="${n==i}">${s}</button>`).join('')}</div>${n==2?'<div class="caution">还可以把会话切到全自动，之后 Agent 做任何事都不再询问。只给自己的设备。</div>':''}`
+  const code=enabled&&!pairUsed&&pairUntil>Date.now()
+  this.sheet('手机远程',`<div class="remote"><div class="dim">${enabled?'已开启，端口 27866，'+devices.filter(c=>c.on).length+' 台设备在线':'手机远程已关闭'}</div>
+  <section><b>连接新设备</b>${enabled?`<p>用手机上的 App 扫描二维码。二维码 5 分钟有效，只能用一次。</p>
+  ${code?`<img class="qr" src="${demoQR}" alt="演示配对二维码"><p>仅供原型演示 · <span data-countdown></span></p><button data-a="copyLink" data-v="${esc(demoLink)}">复制配对链接</button> <button class="blue" data-a="phonePair">在手机上演示</button>`:`<button class="blue" data-a="showQR">显示二维码</button>`}
+  <p>配对以后，这台设备可以：</p>${controls('new',grant)}`:'<button class="blue" data-a="enableRemote">开启手机远程</button>'}</section>
+  <section><b>这台电脑的地址</b>${[['局域网','192.168.1.20:27866'],['Tailscale · 手动填写','100.88.1.20:27866']].map(([t,addr])=>`<div class="addr"><div><small>${t}</small>${addr}</div><button data-a="copyLink" data-v="${addr}">复制</button></div>`).join('')}</section>
+  <section><b>已配对的设备</b>${devices.map(x=>`<div class="addr"><span><i class="${x.on&&enabled?'live':''}"></i>${esc(x.title)} <small>${x.on&&enabled?'在线':'离线'}</small></span><button class="danger" data-a="unpair" data-v="${x.id}">撤销</button></div><div style="margin-left:16px">${controls(x.id,access(x))}</div>`).join('')||'<p>暂无设备</p>'}</section></div>`)
+  this.el.querySelector('.sheet').classList.add('remote-sheet')
+  clearInterval(this.countdown)
+  if(code){
+    const tick=()=>{
+      const s=this.el.querySelector('[data-countdown]'),left=Math.ceil((pairUntil-Date.now())/1000)
+      if(!s)return clearInterval(this.countdown)
+      if(left<=0)return this.remotePanel()
+      s.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' 后过期'
+    }
+    this.countdown=setInterval(tick,1000);tick()
+  }
+}
+
+schedulePage(){
+  this.filters??={project:'',q:'',arch:false}
+  const f=this.filters
+  return this.frame('定时任务',`<div class="levels">${['未归档','已归档'].map((t,i)=>`<button data-a="scope" data-v="${i}" aria-pressed="${+f.arch==i}">${t}</button>`).join('')}</div>
+  <div class="tools"><input aria-label="搜索任务" type="search" data-filter="q" placeholder="任务、项目或提示词" value="${esc(f.q)}"><select data-filter="project" aria-label="筛选项目"><option value="">全部项目</option>${Object.keys(PROJ).map(id=>`<option value="${id}" ${id==f.project?'selected':''}>${esc(projectName(id))}</option>`).join('')}</select></div>
+  <div class="task-results">${this.results()}</div>`,'back',ib('plus','新建定时任务','newtask'))
+}
+results(){
+  const f=this.filters,ro=this.readOnly()
+  const rows=TASKS.filter(k=>!!thread(k).archived==f.arch&&(!f.project||f.project==k.project)&&[k.name,k.prompt,projectName(k.project),k.project].join(' ').toLowerCase().includes(f.q.trim().toLowerCase()))
+  if(!rows.length)return '<p class="calm">没有符合条件的任务</p>'
+  return (ro?'':`<div class="tools"><button data-a="selectAll">全选</button><span style="flex:1">${rows.length} 个任务</span><button data-a="batch" disabled>${f.arch?'恢复':'归档'}所选</button></div>`)+`<div class="grp-s">${rows.map(k=>{
+    const r=k.runs[0]
+    return `<div class="si">${ro?'':`<input type="checkbox" aria-label="选择 ${esc(k.name)}" data-id="${k.id}">`}<button class="tk" data-a="task" data-v="${k.id}"><b>${brandIcon(k.agent)} ${esc(k.name)}</b><small>${esc(projectName(k.project))} · ${esc(whenOf(k))}</small><small class="${r?.[1]=='等你处理'?'w':''}">${k.on?'':'已暂停 · '}${r?esc((r[2]||'自动执行')+' · '+r[1]):'尚未运行'}</small></button>${ro?'':this.sw(k.on,'swtask',k.name,`data-v="${k.id}"`)}</div>`}).join('')}</div>`
+}
+selection(){
+  const list=this.el.querySelectorAll('.task-results input:checked'),btn=this.el.querySelector('[data-a=batch]')
+  btn.disabled=!list.length;btn.textContent=(this.filters.arch?'恢复':'归档')+'所选'+(list.length?' ('+list.length+')':'')
+  this.el.querySelector('[data-a=selectAll]').textContent=list.length==this.el.querySelectorAll('.task-results input').length?'取消全选':'全选'
+  return Array.from(list,x=>thread(TASKS.find(k=>k.id==x.dataset.id)))
+}
+history(limit=10){
+  const runs=this.cur.task.runs
+  this.limit=limit
+  this.dialog('运行记录 · '+runs.length+' 次',runs.slice(0,limit).map(([at,status,source],i)=>`<button class="si" data-a="result" data-v="${runs.length-i}"><div><b>第 ${runs.length-i} 次 · ${source||'自动执行'} · ${esc(status)}</b><small>${esc(at)}</small></div>${ic('right')}</button>`).join('')+(runs.length>limit?`<button class="lk" data-a="older">查看更早记录</button>`:runs.length?'':'还没有执行记录'))
+}
+result(num){
+  const k=this.cur.task,[at,status,source,body,prompt]=k.runs[k.runs.length-num]
+  this.dialog('第 '+num+' 次 · '+status,`<small>${esc(at)} · ${source||'自动执行'}</small><p>${esc(prompt||k.prompt)}</p><div style="white-space:pre-wrap">${esc(body||defaultBody(status))}</div><div class="tools"><button data-a="records">返回列表</button>${!this.readOnly()&&status.startsWith('失败')?`<button data-a="retryRecord" data-v="${num}">重试这次执行</button>`:''}</div>`)
+}
+runTask(mode='',num){
+  const c=this.cur,k=c.task
+  if(c.state=='ask'&&!mode)return this.toast('请先处理上一次执行')
+  if(mode&&!k.on)return this.toast('已暂停，不会自动触发')
+  const at=new Date().toLocaleString('zh-CN',{timeZone:globalZone,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' '+zoneLabel(globalZone)
+  const source=mode?'自动执行':num||k.runs[0]?.[1].startsWith('失败')?'手动重试':'手动执行'
+  const status=k.runs.some(r=>r[1]=='等你处理')?'跳过，上次尚未结束':({sleep:'错过，电脑在睡眠',fail:'失败，网络不可用',ask:'等你处理'})[mode]||'已完成'
+  const prior=num?k.runs[k.runs.length-num]:source=='手动重试'?k.runs[0]:null
+  const prompt=prior?.[4]||k.prompt
+  const body=status=='已完成'?`模拟执行完成 · 第 ${k.runs.length+1} 次 · ${k.agent} · ${k.model} · 推理强度 ${k.effort}`:status
+  k.runs.unshift([at,status,source,body,prompt])
+  if(mode&&k.freq=='只跑一次')k.on=false
+  refreshRuns(k);this.sync()
+  if(status=='等你处理')phone.toast(k.name+' · 等待审批，请到总览处理')
+}
+
+
+issueList(){
+  this.dialog('从 Issue 新建',`<label>仓库<select name="repo"><option>bitdan/Alula</option><option>DEEIX-AI/Winc</option></select></label><label>编号或 GitHub 链接<input name="issue" placeholder="#86 或 https://github.com/…"></label><button class="lk" data-a="issuePreview">预览</button><div class="err" role="alert"></div><div class="options"></div><p class="tip">演示数据 · 不会访问 GitHub。</p>`)
+  const repo=this.el.querySelector('[name=repo]')
+  repo.onchange=()=>{
+    this.issues=repo.selectedIndex?{43:'优化长文件滚动',57:'修复搜索高亮'}:{86:'支持发送滚动截图',92:'断线后继续传输'}
+    this.el.querySelector('.options').innerHTML=Object.entries(this.issues).map(([id,t])=>`<button class="ln" data-a="issuePreview" data-v="${id}">#${id}　${t}</button>`).join('')
+  }
+  repo.onchange()
+}
+issuePreview(v){
+  const val=v||this.el.querySelector('[name=issue]').value.trim(),err=this.el.querySelector('.sheet .err')
+  if(val.includes('/pull/'))return err.textContent='这是 PR 链接，请选择 Issue。'
+  const match=val.match(/^(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|#?)(\d+)\/?$/)
+  if(!match)return err.textContent='请输入 Issue 编号或完整链接'
+  const repo=match[1]||this.el.querySelector('[name=repo]').value,id=match[2],title=this.issues[id]||'待处理的 Issue'
+  this.issue={repo,id,title}
+  this.dialog('Issue #'+id,`<small>${esc(repo)}</small><h3>${title}</h3><p>${({86:'长截图选择后无法添加到输入区，请保留原始比例并验证预览。',92:'大文件发送中断，重连后应该从上次进度继续。',43:'打开长文件时滚动卡顿，请检查可见区域的绘制。',57:'切换文件后，旧高亮没有清除。'})[id]||'原型未加载此编号的正文。'}</p><label>工作树分支<input name="branch" value="issue-${id}"></label><label>Agent<select name="backend">${Object.keys(AG).map(t=>`<option>${t}</option>`).join('')}</select></label><button class="lk" data-a="plain">移除 Issue，改为普通会话</button>`,'beginIssue','新建工作树并开始')
+}
+beginIssue(){
+  const branch=this.el.querySelector('[name=branch]').value.trim(),agent=this.el.querySelector('[name=backend]').value
+  if(!/^[\w\u4e00-\u9fff-]+(?:\/[\w\u4e00-\u9fff-]+)*$/.test(branch)||CH.some(x=>x.branch==branch))return this.toast('分支名称不可用，请换一个名称')
+  const {repo,id,title}=this.issue
+  this.start('Winc')
+  Object.assign(this.cur,{agent,av:AG[agent],branch,repo,tree:'新工作树',renamed:true,title:'#'+id+' '+title})
+  this.el.querySelector('.comp textarea').value=`处理 ${repo} #${id}：${title}`
+  this.send()
+}
+changes(){
+  const c=this.cur
+  c.files??=c.id=='fix'?[['src/login.rs','重试超时','let deadline = start + TIMEOUT;','let deadline = Instant::now() + TIMEOUT;'],['tests/retry.rs','命令新建','','assert!(retry().is_ok());']]:c.id=='dep'?[['pom.xml','命令修改','<version>1.2.0</version>','<version>1.2.1</version>']]:[]
+  this.dialog('改动 · '+c.files.length,c.files.map(([name,type],i)=>`<button class="si" data-a="diff" data-v="${i}"><div><b>${name}</b><small>${type}</small></div>+1 ${ic('right')}</button>`).join('')||'<p>暂无未提交的改动</p>')
+}
+diff(i){
+  this.fileIndex=+i
+  const [name,type,before,after]=this.cur.files[i]
+  this.dialog(name,`<small>${type} · 第 12 行</small><pre style="white-space:pre-wrap">${before?`<span style="color:var(--danger)">− ${esc(before)}</span>\n`:''}<span style="color:#28a568">+ ${esc(after)}</span></pre><div class="tools"><button data-a="changes">返回列表</button>${this.readOnly()?'':`<button data-a="filePreview">打开文件</button>${this.phone?'':'<button data-a="followDiff">追问</button><button data-a="discard">丢弃</button>'}`}</div>`)
+}
+activity(){
+  const c=this.cur
+  this.dialog('会话进展',`<b>计划</b><p>${esc(c.pin||c.line)}</p>${c.m.filter(x=>x.k=='tool').slice(-3).map(m=>`<small>${esc(m.t)}</small><br>`).join('')}<p>子代理 · ${c.id=='fix'?'检查重试逻辑，已完成':'暂无'}</p><b>后台任务</b>${c.bg?`<p>开发服务器 · ${c.bg=='run'?'运行中':'已停止'}</p><pre>localhost:5173 · Ready\n${'GET / 200 OK\n'.repeat(c.ticks||0)}</pre>`:'<p>暂无后台任务</p>'}${this.readOnly()?'':`<div class="tools">${c.bg=='run'?'<button data-a="log">模拟输出</button><button data-a="bg" data-v="done">停止服务器</button>':'<button data-a="bg" data-v="run">模拟启动开发服务器</button>'}<button data-a="bg" data-v="">清空已完成</button></div>`}`)
+}
+pullPanel(c){
+  this.target=c
+  const repo=c.repo||'bitdan/Alula',branch=c.branch||(c.id=='fix'?'fix/login':'main')
+  if(c.pr)return this.dialog('草稿 PR #128',`<b>${esc(c.pr.title)}</b><p>${esc(c.pr.body)}</p><small>${esc(repo)} · ${esc(branch)} → main</small><button class="ln" data-a="review" data-v="检查失败">检查失败 · 单元测试</button><button class="ln" data-a="review" data-v="评审意见">评审意见 · 1 条</button>`)
+  if(branch=='main'||this.readOnly())return this.dialog('Pull Request',branch=='main'?'当前为默认分支，请在其他分支提交改动。':'当前没有 PR，设备只读。')
+  this.dialog('创建草稿 PR',`<p>${esc(repo)} · ${esc(branch)} → main</p><label>标题<input name="value" value="${esc(c.title)}"></label><label>说明<textarea rows="3">${esc(c.prDraft?.body||'补充实现和测试。')}</textarea></label>`,'previewPull','预览')
+}
+flows(a,b,v){
+  if(a=='stub'&&v=='从 Issue 新建'){if(this.readOnly())this.toast('当前设备只读');else this.issueList();return true}
+  const c=this.cur,device=CH.find(x=>x.id==v)
+  if(this.readOnly()&&['beginIssue','plain','deliver','publishDemo','bg','discard','discardYes','filePreview','rollback','doRollback','selectAll','batch','retryRecord','simulate','trigger','allow','deny','oallow','odeny'].includes(a))return true
+  const handlers={
+    issuePreview:()=>this.issuePreview(v),plain:()=>this.start('Winc'),beginIssue:()=>this.beginIssue(),
+    changes:()=>this.changes(),diff:()=>this.diff(v),activity:()=>this.activity(),
+    stopCurrent:()=>{this.target=c;this.extra('stopChat',b)},
+    bg:()=>{if(!v&&c.bg=='run')return this.toast('运行中的任务已保留');c.bg=v;c.ticks=0;this.activity()},
+    log:()=>{c.ticks=Math.min(6,(c.ticks||0)+1);this.activity()},
+    followDiff:()=>{this.el.querySelector('.shade').remove();const t=this.el.querySelector('.comp textarea');t.value+='@'+c.files[this.fileIndex][0]+':12 '+c.files[this.fileIndex][3]+'\n';t.focus()},
+    discard:()=>this.dialog('丢弃这项改动？',esc(c.files[this.fileIndex][0])+' 将恢复到修改前的状态。','discardYes','丢弃'),
+    discardYes:()=>{c.files.splice(this.fileIndex,1);this.changes()},
+    filePreview:()=>this.dialog(c.files[this.fileIndex][0],'<pre style="white-space:pre-wrap">11  …\n12  '+esc(c.files[this.fileIndex][3])+'\n13  …</pre><button class="lk" data-a="diff" data-v="'+this.fileIndex+'">返回差异</button>'),
+    pr:()=>this.pullPanel(c),
+    previewPull:()=>{
+      const title=this.el.querySelector('.sheet input').value.trim(),body=this.el.querySelector('.sheet textarea').value
+      if(!title)return this.toast('请填写标题')
+      this.target.prDraft={title,body}
+      this.dialog('草稿 PR 预览','<b>'+esc(title)+'</b><p>'+esc(body)+'</p><small>仅在原型中创建，不会提交到 GitHub。</small>','publishDemo','模拟创建')
+    },
+    publishDemo:()=>{const x=this.target;x.pr??=x.prDraft;this.sync();this.pullPanel(x)},
+    review:()=>{this.review=v+' · '+(v=='检查失败'?'重试测试失败，请检查第二次请求的超时。':'请增加超时边界测试。');this.dialog(v,esc(this.review),this.readOnly()?null:'deliver','交给 Agent')},
+    deliver:()=>{this.showChat(this.target);const t=this.el.querySelector('.comp textarea'),draft=t.value;t.value=this.review;this.send();this.el.querySelector('.comp textarea').value=draft},
+
+    stub2:()=>this.pickFile(v),
+    removeUpload:()=>{this.pending().splice(+v,1);this.draw()},
+    mention:()=>{this.el.querySelector('.shade').remove();const t=this.el.querySelector('.comp textarea');t.value+='@'+v+' ';t.focus()},
+    network:()=>this.network(),
+    advance:()=>{for(const m of c.m)if(m.p){m.p+=30;if(m.p>=100){m.p=0;m.read=true;c.line='传输完成 · '+m.name}}this.sync()},
+    album:()=>this.album(v=='fail'),
+    complete:()=>{
+      const next=c.m.find(m=>m.queued)
+      if(next)next.queued=false
+      const end=new Date().toLocaleTimeString('zh-CN',{timeZone:globalZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+      c.m.push(ag('模拟回答完成，已处理本轮请求。',{end}))
+      Object.assign(c,{state:next?'run':'done',pin:null,prog:null,line:next?'正在回答 · '+next.t:'已完成',time:end})
+      this.sync()
+    },
+    rollback:()=>this.dialog('回退到这条提问？','<p>'+esc(c.m[this.mi].t)+'</p><p>这条提问及后续消息将从会话移除。提问回到输入框，文件保持不变。</p>','doRollback','确认回退'),
+    doRollback:()=>{const [m]=c.m.splice(this.mi);Object.assign(c,{state:'done',line:'已回退',pin:null,prog:null});this.el.querySelector('.comp textarea').value=m.t;this.sync()},
+
+    showQR:()=>{pairUntil=Date.now()+300000;pairUsed=false;this.remotePanel()},
+    level:()=>{
+      const n=+b.dataset.level,top=b.closest('.sheet').scrollTop
+      if(v=='new')grant=n
+      else{applyAccess(device,n);phone.draw()}
+      this.remotePanel();this.el.querySelector('.sheet').scrollTop=top
+    },
+    enableRemote:()=>{DSET[1][1][0].sw=true;phone.draw();this.remotePanel()},
+    unpair:()=>{this.target=device;this.connection('revoke')},
+    scope:()=>{this.filters.arch=!!+v;this.draw()},
+    selectAll:()=>{for(const x of this.el.querySelectorAll('.task-results input'))x.checked=b.textContent=='全选';this.selection()},
+    batch:()=>{const rows=this.selection();for(const x of rows)x.archived=!this.filters.arch;this.sync();this.toast('已'+(this.filters.arch?'恢复':'归档')+' '+rows.length+' 个任务')},
+    records:()=>this.history(this.limit||10),older:()=>this.history(this.limit+10),
+    result:()=>this.result(+v),retryRecord:()=>this.runTask('',+v),
+    simulate:()=>this.pop(['成功','网络失败','等待审批','电脑睡眠'].map((t,i)=>['','模拟到点 · '+t,'trigger',['ok','fail','ask','sleep'][i]]),b),
+    trigger:()=>this.runTask(v)
+  }
+  if(!handlers[a])return false
+  handlers[a]();return true
+}
+  answer(ok,c=this.cur){
+    if(c.state!='ask')return
+    if(c.task){
+      const r=c.task.runs.find(r=>r[1]=='等你处理')
+      r[1]=ok?'已完成':'失败，审批被拒绝';r[3]=ok?'已允许 · 工作区状态检查完成。':r[1]
+      c.n=0;refreshRuns(c.task);this.sync();return
+    }
+    Object.assign(c,{answered:ok?'已允许':'已拒绝',state:'run',line:ok?'正在推送':'在想别的做法',n:0});for(const a of[desk,phone])a.draw();this.toast(ok?'已允许':'已拒绝，Agent 会换别的做法')}
+}
+const pinOrder=(x,y)=>Number(!!y.pinned)-Number(!!x.pinned)
+const linked=t=>String(t).split(/(https?:\/\/[^\s<>"']+)/gi).map((part,i)=>i%2?'<button class="link" data-a="webLink" data-v="'+esc(part)+'">'+esc(part)+'</button>':esc(part)).join('')
+const desk=new App(document.getElementById('desk'),false),phone=new App(document.getElementById('phone'),true);
+document.getElementById('previewPair').onclick=()=>{desk.remotePanel();phone.connection('pair');phone.el.scrollIntoView({block:'nearest'})}
+const seg=(id,f)=>document.getElementById(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x==b));f(b.dataset.v)};
+seg('theme',v=>document.body.className=v);
+seg('layout',v=>{desk.el.classList.toggle('split',v=='split');desk.draw()});
+
+</script>
+</body>
+</html>
