@@ -7,6 +7,7 @@ import io.github.bitdan.alula.protocol.Hello
 import io.github.bitdan.alula.protocol.KeyPair
 import io.github.bitdan.alula.protocol.MessageJoiner
 import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.RemoteWire
 import io.github.bitdan.alula.protocol.Outcome
 import io.github.bitdan.alula.protocol.Platform
 import io.github.bitdan.alula.protocol.Transport
@@ -41,13 +42,14 @@ class FakeComputerSession(link: String) : WebSocketListener() {
     fun run(): Pair<Access, Hello> {
         val client = OkHttpClient()
         // The last address is 127.0.0.1, which also works on a device after `adb reverse`.
-        val socket = client.newWebSocket(Request.Builder().url("ws://${link.addresses.last()}/v3").build(), this)
+        val socket = client.newWebSocket(Request.Builder().url("ws://${link.addresses.last()}${RemoteWire.PATH}").build(), this)
         try {
             val handshake = Handshake(randomKeyPair(), randomKeyPair(), link.publicKey)
             socket.send(handshake.message.toByteString())
             val transport = handshake.finish(next())
             val access = decodePaired(ask(socket, transport, "1", RemoteOperation.Pair(link.secret, "Test", Platform.Android)))
-            return access to decodeHello(ask(socket, transport, "2", RemoteOperation.Hello(3, "0.1.0", link.addresses.last())))
+            val hello = RemoteOperation.Hello(RemoteWire.VERSION, "0.1.0", link.addresses.last())
+            return access to decodeHello(ask(socket, transport, "2", hello))
         } finally {
             socket.cancel()
             client.dispatcher.executorService.shutdown()
