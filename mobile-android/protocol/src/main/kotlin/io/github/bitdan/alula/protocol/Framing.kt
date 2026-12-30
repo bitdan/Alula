@@ -31,7 +31,7 @@ public class MessageJoiner(private val limit: Int = COMPUTER_MESSAGE_LIMIT) {
     public val isEmpty: Boolean get() = joined.size() == 0
 
     /** Returns the message once it is complete. */
-    public fun add(segment: ByteArray): JsonElement? {
+    public fun add(segment: ByteArray, protobufAppend: Boolean = false, zstd: Boolean = false): JsonElement? {
         val flag = segment.firstOrNull()
         if (flag != LAST && flag != MORE) throw ProtocolException(ProtocolError.UnknownFlag)
         val length = segment.size - 1
@@ -41,7 +41,7 @@ public class MessageJoiner(private val limit: Int = COMPUTER_MESSAGE_LIMIT) {
         if (flag == MORE) return null
         val json = joined.toByteArray()
         joined.reset()
-        return parseJson(json)
+        return decodeFrame(json, limit, protobufAppend, zstd)
     }
 }
 

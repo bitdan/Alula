@@ -43,7 +43,10 @@ struct ExportFile: Identifiable, UIViewControllerRepresentable {
 }
 
 private struct MediaPage<Content: View>: View {
+    @Binding var query: String
+    let prompt: LocalizedStringKey
     let empty: Bool
+    let emptyLabel: LocalizedStringKey
     @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
 
@@ -52,13 +55,14 @@ private struct MediaPage<Content: View>: View {
             ScrollView {
                 VStack(spacing: 14) {
                     if empty {
-                        Text("chat_media_empty").foregroundStyle(Color.appMuted).multilineTextAlignment(.center).padding(24)
+                        Text(emptyLabel).foregroundStyle(Color.appMuted).multilineTextAlignment(.center).padding(24)
                     }
                     content()
                 }.padding(12)
             }
             .background(Color.appBackground)
-            .navigationTitle("chat_media")
+            .navigationTitle("browse_title")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("close") { dismiss() } } }
         }
@@ -72,6 +76,10 @@ struct AgentMedia: View {
     let computer: Computer
     let sessionKey: String
     @Environment(\.loadsPictures) private var loadsPictures
+    let locate: (String) -> Void
+    @State private var query = ""
+    @State private var hits: [MessageHit] = []
+    @State private var browser = MessageBrowser()
     @State private var viewed: ViewedPictures?
 
     var body: some View {
@@ -87,14 +95,27 @@ struct AgentMedia: View {
         let pictures = Pictures(queue: queue, computer: computer, sessionKey: sessionKey, canLoad: canLoad, isAutomatic: loadsPictures) { entry, index in
             viewed = viewedPictures(groups, entry, index)
         }
-        MediaPage(empty: groups.isEmpty) {
-            LazyVGrid(columns: columns, spacing: 5) {
-                ForEach(groups.indices.reversed(), id: \.self) { group in
-                    let (entry, images) = groups[group]
-                    ForEach(images.indices, id: \.self) { index in
-                        PictureTile(entry: entry, image: images[index], index: index, preview: nil)
-                            .aspectRatio(1, contentMode: .fit)
-                            .id("\(entry)/\(index)")
+        let request = BrowseRequest(items: entries, query: query.trimmingCharacters(in: .whitespacesAndNewlines))
+        MediaPage(query: $query, prompt: "browse_messages", empty: request.query.isEmpty ? groups.isEmpty : hits.isEmpty,
+                  emptyLabel: request.query.isEmpty ? "chat_media_empty" : "browse_empty") {
+            if !request.query.isEmpty {
+                LazyVStack(spacing: 8) {
+                    ForEach(hits) { hit in
+                        Button { locate(hit.id) } label: {
+                            Text(verbatim: hit.excerpt).multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            } else {
+                LazyVGrid(columns: columns, spacing: 5) {
+                    ForEach(groups.indices.reversed(), id: \.self) { group in
+                        let (entry, images) = groups[group]
+                        ForEach(images.indices, id: \.self) { index in
+                            PictureTile(entry: entry, image: images[index], index: index, preview: nil)
+                                .aspectRatio(1, contentMode: .fit)
+                                .id("\(entry)/\(index)")
+                        }
                     }
                 }
             }
@@ -105,6 +126,10 @@ struct AgentMedia: View {
                     Button("chat_media_earlier") { queue.post { [computer, sessionKey] in computer.loadEarlier(sessionKey) } }.disabled(!canLoad)
                 }
             }
+        }
+        .task(id: request) {
+            let found = await browser.search(request)
+            if !Task.isCancelled { hits = found }
         }
         .environment(\.pictures, pictures)
         .fullScreenCover(item: $viewed) { PictureViewer(pictures: pictures, viewed: $0) }
@@ -118,7 +143,12 @@ extension TransferRecord {
         return .documentsDirectory.appending(path: place)
     }
 
-    var previewURL: URL? { imageURL ?? sentPreview.map { URL(filePath: $0) } }
+    var videoURL: URL? {
+        guard let url = receivedFile, url.isChatVideo else { return nil }
+        return url
+    }
+
+    var previewURL: URL? { imageURL ?? videoURL ?? sentPreview.map { URL(filePath: $0) } }
 
     var imageURL: URL? {
         guard let url = receivedFile, url.isChatImage else { return nil }
@@ -132,10 +162,19 @@ struct DeviceMedia: View {
     let transfers: Transfers
     let quote: (String) -> Void
 
+    @State private var query = ""
+    @State private var kind = MediaKind.all
+    @State private var browser = MessageBrowser()
+    @State private var results: [TransferRecord] = []
+
     var body: some View {
-        let files = transfers.observed.records.reversed().filter { if case .file = $0.item.content { true } else { false } }
-        let images = files.filter { $0.imageURL != nil }
-        MediaPage(empty: files.isEmpty) {
+        let request = BrowseRequest(items: transfers.observed.records, query: query.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind)
+        let images = results.filter { request.query.isEmpty && $0.imageURL != nil }
+        MediaPage(query: $query, prompt: "browse_device", empty: false, emptyLabel: "browse_none") {
+            MediaFilters(selected: $kind)
+            if results.isEmpty {
+                Text(verbatim: text(request.query.isEmpty ? "browse_none" : "browse_empty")).foregroundStyle(Color.appMuted).padding(24)
+            }
             LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(images) { record in
                     if let url = record.imageURL {
@@ -145,10 +184,14 @@ struct DeviceMedia: View {
                 }
             }
             LazyVStack(spacing: 14) {
-                ForEach(files.filter { $0.imageURL == nil }) { record in
+                ForEach(results.filter { !request.query.isEmpty || $0.imageURL == nil }) { record in
                     RecordRow(record: record, queue: queue, transfers: transfers, quote: quote, zone: zone)
                 }
             }
+        }
+        .task(id: request) {
+            let found = await browser.filter(request)
+            if !Task.isCancelled { results = found }
         }
     }
 }

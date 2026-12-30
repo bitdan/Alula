@@ -564,7 +564,11 @@ fn media_is_per_device_and_only_finished_files_can_be_saved() {
     press(&mut app, &TransferHit::Media);
     shoot_sized(&mut app, (1200.0, 900.0), "transfer-media");
     assert!(panel(&app).media);
-    assert!(!has(&app, &TransferHit::Menu("r1".to_owned())));
+    assert!(has(
+        &app,
+        &TransferHit::Link("https://example.com/a?b=1".to_owned())
+    ));
+    assert!(!has(&app, &TransferHit::Menu("r0".to_owned())));
     for (id, done) in [("r8", false), ("r6", true)] {
         let (rect, _) = panel(&app).bubbles.iter().find(|(_, s)| s == id).unwrap();
         let target = app
@@ -582,7 +586,24 @@ fn media_is_per_device_and_only_finished_files_can_be_saved() {
         });
         assert_eq!(save, done);
     }
+    let current = app.agent.transfer.as_mut().unwrap();
+    current.input.set_text("draft");
+    current.media_search.set_text("  第三行 ");
+    shoot_sized(&mut app, (1200.0, 900.0), "transfer-search-text");
+    assert_eq!(panel(&app).bubbles.len(), 1);
+    assert_eq!(panel(&app).bubbles[0].1, "r2");
+    app.agent
+        .transfer
+        .as_mut()
+        .unwrap()
+        .media_search
+        .set_text(".PDF");
+    shoot_sized(&mut app, (1200.0, 900.0), "transfer-search-file");
+    assert_eq!(panel(&app).bubbles.len(), 1);
+    assert_eq!(panel(&app).bubbles[0].1, "r6");
+    assert_eq!(panel(&app).input.text(), "draft");
     app.open_device_chat(TABLET.to_owned());
+    assert!(panel(&app).media_search.text().is_empty());
     assert!(!panel(&app).media);
     assert!(panel(&app).bubbles.is_empty());
 }

@@ -150,7 +150,7 @@ private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onMedia: () 
                 Text(session?.let(::placeOf).orEmpty(), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        SymbolButton(R.drawable.ic_media, stringResource(R.string.media_title), onClick = onMedia)
+        SymbolButton(R.drawable.ic_media, stringResource(R.string.browse_title), onClick = onMedia)
         if (onChanges != null && session != null && !local.isGone) SymbolButton(R.drawable.ic_changes, stringResource(R.string.changes), onClick = onChanges)
         Box(Modifier.size(48.dp)) {
             if (session != null && !local.isGone) SymbolButton(R.drawable.ic_options, stringResource(R.string.session_options), onClick = onOptions)

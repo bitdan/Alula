@@ -196,7 +196,7 @@ export class FakeComputer {
   readonly pings: Record<string, unknown>[] = [];
   /** Requests whose answer gets lost together with the connection. */
   readonly loseAnswerTo = new Set<string>();
-  minProtocol = 1;
+  minProtocol = 2;
   /** Cannot store who switched to full auto. */
   failsFullAuto = false;
   /** What it takes with one message. Null for a computer too old for images. */
@@ -223,10 +223,10 @@ export class FakeComputer {
 
   pairingLink(addresses: readonly string[]): string {
     const list = encodeURIComponent(addresses.join(','));
-    return `alula://pair?v=1&k=${toBase64Url(this.keys.publicKey)}&s=${this.secret}&a=${list}`;
+    return `alula://pair?v=2&k=${toBase64Url(this.keys.publicKey)}&s=${this.secret}&a=${list}`;
   }
 
-  /** A new socket. Returns what to call with its data and when it closes. [isForFiles]: it asked for `/v1/files`. */
+  /** A new socket. Returns what to call with its data and when it closes. [isForFiles]: it asked for `/v2/files`. */
   accept(sendBytes: (data: Uint8Array) => void, closeSocket: () => void, isForFiles = false) {
     let transport: Transport | null = null;
     let deviceKey = '';
@@ -499,7 +499,7 @@ export class FakeComputer {
   }
 
   private hello(connection: Connection, args: Record<string, unknown>): Outcome {
-    if (Number(args.protocol) < this.minProtocol) return refuse('unsupported_version', { min: this.minProtocol, max: this.minProtocol });
+    if (args.protocol !== this.minProtocol) return refuse('unsupported_version', { min: this.minProtocol, max: this.minProtocol });
     connection.hasGreeted = true;
     connection.canTransfer = args.transfer === true && this.transfers.limits !== null;
     for (const other of [...this.connections]) {
@@ -508,7 +508,8 @@ export class FakeComputer {
       other.close();
     }
     return done({
-      protocol: 1,
+      protocol: this.minProtocol,
+      capabilities: { eventBatch: 1 }, // The simulator delivers events individually.
       epoch: this.epoch,
       access: connection.device?.access,
       computer: { name: 'FAKE-PC', version: '0.0.0', platform: 'windows' },

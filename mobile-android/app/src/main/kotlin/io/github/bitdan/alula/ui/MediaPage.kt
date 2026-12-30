@@ -1,7 +1,8 @@
 package io.github.bitdan.alula.ui
 
 import androidx.core.net.toUri
-import io.github.bitdan.alula.platform.receivedThumbnail
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.bitdan.alula.R
+import io.github.bitdan.alula.platform.receivedThumbnail
+import io.github.bitdan.alula.platform.receivedVideoThumbnail
 import io.github.bitdan.alula.platform.typeOf
 import io.github.bitdan.alula.protocol.TransferContent
 import io.github.bitdan.alula.sync.Computer
@@ -47,16 +50,26 @@ import io.github.bitdan.alula.sync.TransferRecord
 import io.github.bitdan.alula.sync.Transfers
 import io.github.bitdan.alula.sync.ViewState
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 @Composable
-private fun MediaPage(empty: Boolean, close: () -> Unit, content: LazyGridScope.() -> Unit) {
+private fun MediaPage(
+    empty: Boolean,
+    close: () -> Unit,
+    controls: @Composable () -> Unit,
+    emptyLabel: Int,
+    content: LazyGridScope.() -> Unit,
+) {
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.text) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     SymbolButton(R.drawable.ic_back, stringResource(R.string.back), onClick = close)
-                    Text(stringResource(R.string.media_title), fontSize = 18.sp)
+                    Text(stringResource(R.string.browse_title), fontSize = 18.sp)
                 }
+                controls()
                 HorizontalDivider(color = palette.border)
                 LazyVerticalGrid(
                     GridCells.Adaptive(96.dp),
@@ -65,7 +78,7 @@ private fun MediaPage(empty: Boolean, close: () -> Unit, content: LazyGridScope.
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (empty) item(span = { GridItemSpan(maxLineSpan) }) {
-                        Hint(stringResource(R.string.media_empty), Modifier.fillMaxWidth().padding(vertical = 24.dp))
+                        Hint(stringResource(emptyLabel), Modifier.fillMaxWidth().padding(vertical = 24.dp))
                     }
                     content()
                 }
@@ -101,14 +114,31 @@ fun AgentMedia(computer: Computer, sessionKey: String, media: MediaState) {
         viewed = picturesFrom(entries, waiting, entry, index)
     }
     val withPictures = remember(entries) { entries.asReversed().filter { it.images.isNotEmpty() } }
-    MediaPage(withPictures.isEmpty() && outgoing.isEmpty(), { media.isOpen = false }) {
-        for (message in outgoing.asReversed()) {
+    val search = rememberTextFieldState()
+    val query = search.text.toString().trim()
+    val hits by produceState<List<MessageHit>>(emptyList(), entries, query) {
+        value = if (query.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
+            entries.asReversed().mapNotNull { ensureActive(); it.hit(query) }
+        }
+    }
+    MediaPage(
+        if (query.isEmpty()) withPictures.isEmpty() && outgoing.isEmpty() else hits.isEmpty(),
+        { media.isOpen = false },
+        { SearchBox(search, Modifier.padding(12.dp), stringResource(R.string.browse_messages)) },
+        if (query.isEmpty()) R.string.media_empty else R.string.browse_empty,
+    ) {
+        if (query.isNotEmpty()) {
+            items(hits, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { hit ->
+                Text(hit.excerpt, Modifier.fillMaxWidth().clickable { media.showEntry(hit.id) }.padding(12.dp))
+            }
+        }
+        if (query.isEmpty()) for (message in outgoing.asReversed()) {
             items(message.images.size, key = { "outgoing/${message.id}/$it" }) { index ->
                 val image = message.images[index]
                 Tile(pictures, message.id, image.picture, index, Modifier.aspectRatio(1f), image.thumbnail, null)
             }
         }
-        for (entry in withPictures) {
+        if (query.isEmpty()) for (entry in withPictures) {
             items(entry.images.size, key = { "${entry.id}/$it" }) { index ->
                 Tile(pictures, entry.id, entry.images[index], index, Modifier.aspectRatio(1f), null, null)
             }
@@ -126,16 +156,28 @@ fun AgentMedia(computer: Computer, sessionKey: String, media: MediaState) {
 @Composable
 fun DeviceMedia(transfers: Transfers, zone: ZoneId, quote: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    SymbolButton(R.drawable.ic_media, stringResource(R.string.media_title)) { open = true }
+    SymbolButton(R.drawable.ic_media, stringResource(R.string.browse_title)) { open = true }
     if (!open) return
     val records by transfers.state.watch { it.records }
-    val (pictures, files) = remember(records) {
-        records.asReversed().filter { it.item.content is TransferContent.File }.partition {
-            it.imageUri != null
-        }
+    val search = rememberTextFieldState()
+    val query = search.text.toString().trim()
+    var kind by remember { mutableStateOf(MediaKind.All) }
+    val results by produceState<List<TransferRecord>>(emptyList(), records, query, kind) {
+        val filter = kind
+        value = withContext(Dispatchers.Default) { records.asReversed().filter { ensureActive(); it.matchesMedia(filter, query) } }
+    }
+    val (pictures, files) = remember(results, query) {
+        results.partition { query.isEmpty() && it.item.content is TransferContent.File && it.imageUri != null }
     }
     val onQuote: (String) -> Unit = { open = false; quote(it) }
-    MediaPage(files.isEmpty() && pictures.isEmpty(), { open = false }) {
+    MediaPage(
+        results.isEmpty(), { open = false },
+        {
+            SearchBox(search, Modifier.padding(horizontal = 12.dp), stringResource(R.string.browse_device))
+            MediaFilters(kind) { kind = it }
+        },
+        if (query.isEmpty()) R.string.browse_none else R.string.browse_empty,
+    ) {
         items(pictures, key = { it.id }) { FileActions(it, transfers, onQuote) { modifier -> Thumbnail(it, modifier) } }
         items(files, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) {
             RecordRow(it, transfers, onQuote, zone)
@@ -146,13 +188,18 @@ fun DeviceMedia(transfers: Transfers, zone: ZoneId, quote: (String) -> Unit) {
 private val TransferRecord.imageUri
     get() = availableFile?.takeIf { typeOf((item.content as TransferContent.File).name).startsWith("image/") }?.toUri()
 
+internal val TransferRecord.videoUri
+    get() = availableFile?.takeIf { typeOf((item.content as TransferContent.File).name).startsWith("video/") }?.toUri()
+
 @Composable
 internal fun transferThumbnail(record: TransferRecord): android.graphics.Bitmap? {
-    val uri = record.imageUri ?: record.sentPreview?.let { java.io.File(it).toUri() } ?: return null
+    val video = record.videoUri
+    val uri = video ?: record.imageUri ?: record.sentPreview?.let { java.io.File(it).toUri() } ?: return null
     val resolver = LocalContext.current.contentResolver
     return androidx.compose.runtime.key(record.id, uri) {
         produceState<android.graphics.Bitmap?>(null) {
-            value = receivedThumbnail(resolver, uri, record.id)
+            value = if (video != null) receivedVideoThumbnail(resolver, video, record.id)
+                else receivedThumbnail(resolver, uri, record.id)
         }.value
     }
 }

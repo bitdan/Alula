@@ -49,8 +49,21 @@ impl Stamp {
     }
 }
 
+pub(super) fn continues(previous: u64, current: u64, same_side: bool) -> bool {
+    same_side && previous > 0 && current >= previous && current - previous <= 120_000
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nearby_messages_keep_their_direction_and_order() {
+        assert!(super::continues(1, 120_001, true));
+        assert!(!super::continues(1, 120_002, true));
+        assert!(!super::continues(1, 2, false));
+        assert!(!super::continues(2, 1, true));
+        assert!(!super::continues(0, 1, true));
+    }
+
     use super::Stamp;
 
     #[test]

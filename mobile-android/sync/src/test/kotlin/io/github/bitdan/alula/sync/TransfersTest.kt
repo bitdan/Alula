@@ -157,7 +157,7 @@ private class Desk(var canTransfer: Boolean = true) {
                 assertEquals("true", args["transfer"].toString())
                 chats += from
                 val limits = if (canTransfer) ""","transfer":{"bytes":1000000,"text":20,"window":600000}""" else ""
-                reply("""{"protocol":1,"epoch":"e","access":"read","computer":{"name":"PC"},"sessions":[]$limits}""")
+                reply("""{"protocol":2,"epoch":"e","access":"read","computer":{"name":"PC"},"sessions":[]$limits}""")
                 if (canTransfer) items.filter { it.value.state == "waiting" }.keys.forEach { from.send(event(it)) }
             }
             "transfer.list" -> {

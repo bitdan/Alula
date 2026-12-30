@@ -60,23 +60,24 @@ fn only_nearby_addresses_may_connect() {
 #[test]
 fn web_pages_and_other_paths_are_refused() {
     let desk = Desk::new();
-    let mut page = upgrade(desk.port, "/v1");
+    let mut page = upgrade(desk.port, "/v2");
     let headers = page.headers_mut();
     headers.insert("origin", "http://127.0.0.1".parse().unwrap());
     assert!(dial(desk.port, page).is_none());
     // 说是「没有来源」的也是网页。
-    let mut page = upgrade(desk.port, "/v1");
+    let mut page = upgrade(desk.port, "/v2");
     page.headers_mut().insert("origin", "null".parse().unwrap());
     assert!(dial(desk.port, page).is_none());
     // 域名解析到这台电脑的网页：两个头相同，但不是 IP。
     let name = format!("evil.example:{}", desk.port);
-    let mut page = upgrade(desk.port, "/v1");
+    let mut page = upgrade(desk.port, "/v2");
     page.headers_mut().insert("host", name.parse().unwrap());
     let origin = format!("http://{name}").parse().unwrap();
     page.headers_mut().insert("origin", origin);
     assert!(dial(desk.port, page).is_none());
-    assert!(dial(desk.port, upgrade(desk.port, "/v2")).is_none());
-    assert!(dial(desk.port, upgrade(desk.port, "/v1")).is_some());
+    assert!(dial(desk.port, upgrade(desk.port, "/v1")).is_none());
+    assert!(dial(desk.port, upgrade(desk.port, "/v1/files")).is_none());
+    assert!(dial(desk.port, upgrade(desk.port, "/v2")).is_some());
 }
 
 #[test]
@@ -86,7 +87,7 @@ fn a_computer_without_transfers_offers_nothing() {
     assert!(client.hello_with_transfer().get("transfer").is_none());
     assert_eq!(client.err("transfer.list", "{}"), "unknown_op");
     assert_eq!(client.err("transfer.later", "{}"), "unknown_op");
-    assert!(dial(desk.port, upgrade(desk.port, "/v1/files")).is_none());
+    assert!(dial(desk.port, upgrade(desk.port, "/v2/files")).is_none());
 }
 
 #[test]
@@ -94,11 +95,11 @@ fn android_apps_send_the_address_they_dial_as_the_origin() {
     let desk = Desk::new();
     let own: tungstenite::http::HeaderValue =
         format!("http://127.0.0.1:{}", desk.port).parse().unwrap();
-    let mut app = upgrade(desk.port, "/v1");
+    let mut app = upgrade(desk.port, "/v2");
     app.headers_mut().insert("origin", own.clone());
     assert!(dial(desk.port, app).is_some());
     // 多带一个就说不清是谁了。
-    let mut page = upgrade(desk.port, "/v1");
+    let mut page = upgrade(desk.port, "/v2");
     page.headers_mut().insert("origin", own);
     let other = "http://evil.example".parse().unwrap();
     page.headers_mut().append("origin", other);
@@ -110,7 +111,7 @@ fn strangers_get_nothing() {
     let desk = Desk::new();
     desk.change(|fake| fake.sessions = vec![session("s1")]);
     for (op, args) in [
-        ("hello", r#"{"protocol":1}"#),
+        ("hello", r#"{"protocol":2}"#),
         ("ping", "{}"),
         ("session.open", r#"{"session":"s1"}"#),
         (
@@ -127,7 +128,7 @@ fn strangers_get_nothing() {
         assert!(client.events.is_empty());
     }
     // 不知道电脑的公钥，连握手都过不去。
-    let mut ws = dial(desk.port, upgrade(desk.port, "/v1")).unwrap();
+    let mut ws = dial(desk.port, upgrade(desk.port, "/v2")).unwrap();
     send(&mut ws, vec![7; 96]);
     assert_eq!(receive(&mut ws), Err(Closed));
     assert!(desk.done().is_empty());
@@ -140,12 +141,12 @@ fn a_replayed_handshake_does_nothing() {
     client.drop_line();
     // 录下一次完整的连接：握手的第一条，和随后加密的 `hello`。
     let (mut client, first) = Client::dial(desk.port, &me, &desk.key);
-    let hello = r#"{"t":"req","id":"h","op":"hello","args":{"protocol":1}}"#;
+    let hello = r#"{"t":"req","id":"h","op":"hello","args":{"protocol":2}}"#;
     let (sealed, _) = client.channel.seal(hello.as_bytes(), 0).unwrap();
     send(&mut client.ws, sealed.clone());
     client.answer("h").unwrap();
 
-    let mut replay = dial(desk.port, upgrade(desk.port, "/v1")).unwrap();
+    let mut replay = dial(desk.port, upgrade(desk.port, "/v2")).unwrap();
     send(&mut replay, first);
     // 会回握手的第二条，但用的是新的临时密钥。
     assert!(receive(&mut replay).is_ok());
@@ -275,7 +276,7 @@ fn the_link_is_what_the_spec_says() {
     let link = pairing.link(&[255; 32], &addresses);
     assert_eq!(
         link.as_str(),
-        "alula://pair?v=1&k=__________________________________________8\
+        "alula://pair?v=2&k=__________________________________________8\
          &s=AAAAAAAAAAAAAAAAAAAAAA&a=192.168.1.2:27866,%5Bfe80::1%5D:27866"
     );
     addresses.resize(20, "a&b".to_owned());
@@ -412,7 +413,7 @@ fn connections_that_never_start_are_dropped() {
 fn connections_that_stop_halfway_are_dropped() {
     let desk = timing(|t| t.handshake = ROOMY);
     // 升级了不握手、握手了不说话。
-    let mut upgraded = dial(desk.port, upgrade(desk.port, "/v1")).unwrap();
+    let mut upgraded = dial(desk.port, upgrade(desk.port, "/v2")).unwrap();
     let mut shaken = desk.dial(&Identity::generate().unwrap());
     assert_eq!(receive(&mut upgraded), Err(Closed));
     assert_eq!(shaken.next(), Err(Closed));
@@ -443,7 +444,7 @@ fn too_many_waiting_connections_are_refused() {
         .collect();
     let refused = || {
         let stream = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
-        tungstenite::client(upgrade(desk.port, "/v1"), stream).is_err()
+        tungstenite::client(upgrade(desk.port, "/v2"), stream).is_err()
     };
     assert!(refused());
     // 让出一个位置就又能连。
@@ -509,12 +510,17 @@ fn hello_picks_a_version_and_comes_first() {
     let desk = Desk::new();
     let (_, mut client) = desk.pair(Access::Read);
     assert_eq!(client.err("ping", "{}"), "bad_request");
-    let old = client.ask("hello", r#"{"protocol":0}"#).unwrap();
+    let old = client.ask("hello", r#"{"protocol":1}"#).unwrap();
     let error = old.get("error").unwrap();
     assert_eq!(text(error, "code"), "unsupported_version");
-    assert_eq!(super::replica::number(error, "min"), Some(1));
-    let newer = client.ok("hello", r#"{"protocol":9}"#);
-    assert_eq!(super::replica::number(&newer, "protocol"), Some(1));
+    assert_eq!(super::replica::number(error, "min"), Some(2));
+    assert_eq!(super::replica::number(error, "max"), Some(2));
+    assert_eq!(
+        client.err("hello", r#"{"protocol":9}"#),
+        "unsupported_version"
+    );
+    let current = client.ok("hello", r#"{"protocol":2}"#);
+    assert_eq!(super::replica::number(&current, "protocol"), Some(2));
 }
 
 #[test]

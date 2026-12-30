@@ -10,8 +10,7 @@ public data class Conversation(val gen: String, val rev: Long, val more: Boolean
 
 /** The answer to `session.open`. Null means the copy cannot take it: open again without one. */
 internal fun applyOpened(current: Conversation?, update: EntriesUpdate): Conversation? {
-    if (update.append.isNotEmpty()) return null
-    return mergeUpdate(current, update)
+    return mergeWithAppends(current, update, opening = true)
 }
 
 private fun mergeUpdate(current: Conversation?, update: EntriesUpdate): Conversation? {
@@ -34,13 +33,21 @@ private fun mergeUpdate(current: Conversation?, update: EntriesUpdate): Conversa
 internal fun applyUpdate(current: Conversation?, update: EntriesUpdate): Conversation? {
     // Only an open reply can correct a cursor ahead of the computer. A late event cannot.
     if (current != null && current.gen == update.gen && update.rev <= current.rev) return current
+    return mergeWithAppends(current, update, opening = false)
+}
+
+private fun mergeWithAppends(current: Conversation?, update: EntriesUpdate, opening: Boolean): Conversation? {
     val merged = mergeUpdate(current, update) ?: return null
     if (update.reset || update.append.isEmpty()) return merged
     val entries = merged.entries.toMutableList()
     for (append in update.append) {
         if (append.id.isBlank() || append.base < 0 || append.rev <= append.base || append.rev > update.rev) return null
         val index = indexOf(entries, append.id)
-        if (index < 0 || entries[index].rev >= append.rev) continue
+        if (index < 0) {
+            if (opening) return null
+            continue
+        }
+        if (entries[index].rev >= append.rev) continue
         if (entries[index].rev != append.base) return null
         entries[index] = appendTo(entries[index], append)
     }

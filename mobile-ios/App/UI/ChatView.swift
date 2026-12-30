@@ -42,7 +42,7 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { 
                 ToolbarItem(placement: .principal) { ChatTitle(session: local?.session) }
-                ToolbarItem(placement: .topBarTrailing) { Button("chat_media", systemImage: "photo.on.rectangle") { showsMedia = true } }
+                ToolbarItem(placement: .topBarTrailing) { Button("browse_title", systemImage: "photo.on.rectangle") { showsMedia = true } }
                 if canSeeFiles {
                     ToolbarItem(placement: .topBarTrailing) { Button("changes", systemImage: "plus.forwardslash.minus") { files = .list } }
                 }
@@ -50,7 +50,12 @@ struct ChatView: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("session_options", systemImage: "slider.horizontal.3") { isChoosing = true } }
                 }
             }
-            .sheet(isPresented: $showsMedia) { AgentMedia(queue: queue, computer: computer, sessionKey: sessionKey) }
+            .sheet(isPresented: $showsMedia) {
+                AgentMedia(queue: queue, computer: computer, sessionKey: sessionKey) { entry in
+                    anchor = entry
+                    showsMedia = false
+                }
+            }
             .sheet(isPresented: $isChoosing) {
                 next?()
                 next = nil

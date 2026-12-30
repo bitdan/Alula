@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "AlulaLogic", targets: ["AlulaProtocol", "AlulaConnection", "AlulaSync", "AlulaNotify", "AlulaMarkdown"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/facebook/zstd.git", exact: "1.5.7"),
         // Apple's CryptoKit for other systems, with the same interface. Not part of the app.
         .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0"),
     ],
@@ -17,6 +18,7 @@ let package = Package(
         .target(
             name: "AlulaProtocol",
             dependencies: [
+                .product(name: "libzstd", package: "zstd"),
                 .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
             ]
         ),

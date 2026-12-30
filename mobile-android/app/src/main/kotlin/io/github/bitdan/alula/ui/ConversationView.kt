@@ -152,7 +152,7 @@ private fun Items(
     val media = LocalMedia.current
     LaunchedEffect(media?.locate, items) {
         val entry = media?.locate ?: return@LaunchedEffect
-        val index = items.indexOfFirst { it.key == entry || (it is ChatItem.Outgoing && it.message.id == entry) }
+        val index = items.indexOfFirst { it.key == entry || it.key.startsWith("$entry/") || (it is ChatItem.Outgoing && it.message.id == entry) }
         if (index >= 0) {
             follow.locate(index)
             media.locate = null

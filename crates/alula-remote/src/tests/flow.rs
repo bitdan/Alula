@@ -37,10 +37,87 @@ const ALLOW: &str = r#"{"session":"s1","card":"c1","answer":{"decision":"allow"}
 const FULL: &str = r#"{"session":"s1","mode":"auto"}"#;
 
 #[test]
+fn negotiated_stream_frames_follow_plain_hello() {
+    let desk = with_talk(1);
+    desk.change(|fake| fake.session("s1").title = "hello".repeat(300));
+    let (_, mut client) = desk.pair(Access::Operate);
+    let hello = client.ok(
+        "hello",
+        r#"{"protocol":2,"capabilities":{"protobufAppend":true,"zstd":true}}"#,
+    );
+    for name in ["protobufAppend", "zstd"] {
+        assert_eq!(
+            hello.get("capabilities").unwrap().get(name),
+            Some(&Json::Bool(true))
+        );
+    }
+    client.ok("session.open", r#"{"session":"s1"}"#);
+    desk.change(|fake| fake.talk("s1").stream("追加"));
+    let small = client.next_payload().unwrap();
+    assert_eq!(&small[..2], &[255, 1]);
+    assert!(small.ends_with("追加".as_bytes()));
+    desk.change(|fake| fake.talk("s1").stream(&"追加".repeat(300)));
+    let large = client.next_payload().unwrap();
+    assert_eq!(&large[..2], &[255, 3]);
+    let raw = zstd::bulk::decompress(&large[2..], COMPUTER_MESSAGE).unwrap();
+    assert!(raw.ends_with("追加".repeat(300).as_bytes()));
+}
+
+#[test]
+fn batch_limit_is_local_to_each_connection() {
+    let desk = with_talk(1);
+    let (_, mut client) = desk.pair(Access::Operate);
+    let hello = client.ok("hello", r#"{"protocol":2,"app":"test"}"#);
+    assert_eq!(
+        hello
+            .get("capabilities")
+            .unwrap()
+            .get("eventBatch")
+            .unwrap()
+            .as_number(),
+        Some(1.0)
+    );
+    client.ok("session.open", r#"{"session":"s1"}"#);
+    let (_, mut other) = desk.pair(Access::Operate);
+    let agreed = other.ok("hello", r#"{"protocol":2,"capabilities":{"eventBatch":2}}"#);
+    assert_eq!(
+        agreed
+            .get("capabilities")
+            .unwrap()
+            .get("eventBatch")
+            .unwrap()
+            .as_number(),
+        Some(2.0)
+    );
+    other.ok("session.open", r#"{"session":"s1"}"#);
+    desk.change(|fake| {
+        fake.session("s1").title = "updated".to_owned();
+        fake.talk("s1").say("start");
+    });
+    let packet = other.next_packet().unwrap();
+    assert_eq!(items(&packet, "messages").len(), 2);
+    for name in ["sessions", "entries"] {
+        assert_eq!(text(&client.next_packet().unwrap(), "event"), name);
+    }
+}
+
+#[test]
 fn negotiated_batch_combines_session_and_stream_updates() {
     let desk = with_talk(1);
     let (_, mut client) = desk.pair(Access::Operate);
-    client.ok("hello", r#"{"protocol":1,"app":"test","batch":true}"#);
+    let hello = client.ok(
+        "hello",
+        r#"{"protocol":2,"app":"test","capabilities":{"eventBatch":99,"future":true}}"#,
+    );
+    assert_eq!(
+        hello
+            .get("capabilities")
+            .unwrap()
+            .get("eventBatch")
+            .unwrap()
+            .as_number(),
+        Some(32.0)
+    );
     let mut app = Replica::default();
     assert!(app.merge(&client.ok("session.open", r#"{"session":"s1"}"#)));
     desk.change(|fake| {
@@ -50,7 +127,7 @@ fn negotiated_batch_combines_session_and_stream_updates() {
             fake.talk("s1").stream(" more");
         }
     });
-    let packet = client.next().unwrap();
+    let packet = client.next_packet().unwrap();
     assert_eq!(text(&packet, "t"), "batch");
     let messages = items(&packet, "messages");
     assert_eq!(messages.len(), 2);
@@ -395,7 +472,7 @@ fn revoking_cuts_the_device_off() {
 
     // 重新连上也什么都没有；别的设备不受影响。
     let mut client = desk.dial(&me);
-    assert_eq!(client.err("hello", r#"{"protocol":1}"#), "not_paired");
+    assert_eq!(client.err("hello", r#"{"protocol":2}"#), "not_paired");
     assert_eq!(client.next(), Err(Closed));
     other.ok("ping", "{}");
     assert_eq!(desk.run(|server, _| server.devices().len()), 1);
@@ -1075,7 +1152,7 @@ fn the_computer_remembers_how_and_when_a_device_was_here() {
     // 旧的 App 不说连的是哪个地址，来源又是回环：不乱写。
     client.hello();
     assert_eq!(device(&desk).via, None);
-    let args = r#"{"protocol":1,"app":"test","address":"100.101.2.3:27866"}"#;
+    let args = r#"{"protocol":2,"app":"test","address":"100.101.2.3:27866"}"#;
     client.ok("hello", args);
     let now = device(&desk);
     assert_eq!((now.online, now.via), (true, Some(Via::Tailscale)));

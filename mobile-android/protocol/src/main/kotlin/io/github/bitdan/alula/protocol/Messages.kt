@@ -410,6 +410,9 @@ public data class Hello(
     val transfer: TransferLimits? = null,
     val accepted: Set<String> = emptySet(),
     val rejected: Set<String> = emptySet(),
+    val batchLimit: Int = 1,
+    val protobufAppend: Boolean = false,
+    val zstd: Boolean = false,
 )
 
 public enum class ErrorCode(override val wire: String) : Wire {

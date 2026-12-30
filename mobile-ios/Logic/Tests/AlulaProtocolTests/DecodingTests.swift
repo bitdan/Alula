@@ -9,6 +9,16 @@ struct DecodingTests {
         func batch(_ items: [JSONValue]) -> JSONValue {
             .object(["t": .string("batch"), "messages": .array(items)])
         }
+        func limit(_ value: JSONValue) -> Int {
+            decodeHello(.object(["capabilities": .object(["eventBatch": value])])).batchLimit
+        }
+        #expect(decodeHello(nil).batchLimit == 1)
+        for invalid in [JSONValue.number(0), .number(-1), .number(2.5), .number(33), .bool(true), .string("2")] {
+            #expect(limit(invalid) == 1)
+        }
+        #expect(decodeMessages(batch([event, event]), allowBatch: true, batchLimit: limit(.number(2)))?.count == 2)
+        #expect(decodeMessages(batch([event, event]), allowBatch: true, batchLimit: 1) == nil)
+        #expect(decodeMessages(batch([event, event, event]), allowBatch: true, batchLimit: 2) == nil)
         #expect(decodeMessages(batch(Array(repeating: event, count: 32)), allowBatch: true)?.count == 32)
         #expect(decodeMessages(batch(Array(repeating: event, count: 33)), allowBatch: true) == nil)
         #expect(decodeMessages(batch([event, event]), allowBatch: false) == nil)
@@ -320,7 +330,7 @@ struct DecodingTests {
         session.project = project
         session.abilities.formUnion([.openPull, .revert, .removeTree])
         return Hello(
-            protocol: 1,
+            protocol: 2,
             epoch: "b1f0",
             access: .operate,
             computer: ComputerInfo(name: "WORK-PC", version: "0.3.1030", platform: "windows"),
@@ -332,7 +342,10 @@ struct DecodingTests {
             canSeeFiles: true,
             canSeeProgress: true,
             canFinish: true,
-            transfer: TransferLimits(bytes: 2_147_483_648, text: 65_536, window: 8_388_608)
+            transfer: TransferLimits(bytes: 2_147_483_648, text: 65_536, window: 8_388_608),
+            batchLimit: 32,
+            protobufAppend: true,
+            zstd: true
         )
     }
 
@@ -528,7 +541,7 @@ struct DecodingTests {
     }
 
     @Test func knowsWhatAnOlderComputerCannotDo() throws {
-        let hello = try decodeHello(json(#"{"protocol":1,"sessions":[{"id":"s1"}]}"#))
+        let hello = try decodeHello(json(#"{"protocol":2,"sessions":[{"id":"s1"}]}"#))
         #expect(hello.images == nil)
         #expect(hello.addresses == nil)
         #expect(!hello.present)

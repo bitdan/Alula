@@ -43,8 +43,8 @@ class AlulaApp : Application() {
     /** Only for [logic], except for its state. */
     val paired: PairedComputers by lazy {
         // Never in a backup, wherever the rules for backups are read or not.
-        val storage = SealedStorage(File(noBackupFilesDir, "sealed"), KeystoreBox()) { name ->
-            TransferFiles(File(File(noBackupFilesDir, "transfers"), name), SystemFiles(this), { copying.execute(it) }, logic::post)
+        val storage = SealedStorage(File(noBackupFilesDir, "sealed-v2"), KeystoreBox()) { name ->
+            TransferFiles(File(File(noBackupFilesDir, "transfers-v2"), name), SystemFiles(this), { copying.execute(it) }, logic::post)
         }
         PairedComputers(storage, AndroidConnectionTools(logic, Timers(this, logic)), Platform.Android, BuildConfig.VERSION_NAME)
     }

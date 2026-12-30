@@ -171,6 +171,14 @@ private struct DataSettings: View {
             row("picture_cache", text("picture_cache_note", Int64(bytes).formatted(.byteCount(style: .file)))) {
                 Button("clear_cache") { clear() }.disabled(bytes == 0)
             }
+            row("browse_cache", text("browse_cache_note")) {
+                Button("clear_cache") {
+                    Task {
+                        await PictureDecoder.shared.clearTransferThumbnails()
+                        notice = Notice(id: "browse_cleared")
+                    }
+                }
+            }
             row("received_files", text("received_files_note")) { Button("view") { openFiles() } }
         }
         .buttonStyle(SideButtonStyle())

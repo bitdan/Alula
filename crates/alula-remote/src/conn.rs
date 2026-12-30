@@ -72,7 +72,8 @@ struct Conn<'a> {
     stage: Stage,
     paired: bool,
     greeted: bool,
-    batch: bool,
+    capabilities: crate::codec::Capabilities,
+    encoded: Option<Vec<u8>>,
     read_first: bool,
     next_transfer: Instant,
     /// App 在后台：多等一会儿再断开。
@@ -229,7 +230,8 @@ fn connect<'a>(
         stage: Stage::Handshake,
         paired: false,
         greeted: false,
-        batch: false,
+        capabilities: crate::codec::Capabilities::negotiate(None),
+        encoded: None,
         read_first: false,
         next_transfer: started,
         background: false,
@@ -311,9 +313,18 @@ impl Conn<'_> {
             return Err(Ended);
         }
         let moved = self.transfers.is_some() && self.line.is_moved();
-        if self.greeted && !self.blocked && self.closing.is_none() && self.out.is_empty() {
+        if self.greeted
+            && !self.blocked
+            && self.closing.is_none()
+            && self.out.is_empty()
+            && self.encoded.is_none()
+        {
             if self.line.is_marked() {
-                limit = limit.min(self.next_event.unwrap_or(now));
+                limit = limit.min(if self.line.is_urgent() {
+                    now
+                } else {
+                    self.next_event.unwrap_or(now)
+                });
             }
             if moved {
                 limit = limit.min(self.next_transfer);
@@ -338,18 +349,34 @@ impl Conn<'_> {
             if std::mem::take(&mut self.blocked) {
                 self.alive = Instant::now();
             }
-            let Some(json) = self.out.front() else {
+            if self.encoded.is_none()
+                && self.sent == 0
+                && let Some(frame) = self
+                    .out
+                    .front()
+                    .and_then(|json| self.capabilities.json_frame(json))
+            {
+                self.out.pop_front();
+                self.encoded = Some(frame);
+            }
+            let Some(body) = self
+                .encoded
+                .as_deref()
+                .or_else(|| self.out.front().map(String::as_bytes))
+            else {
                 return Ok(Next::Go);
             };
             let (Stage::Unproven(channel, _) | Stage::Proven(channel, _)) = &mut self.stage else {
                 return Err(Ended);
             };
-            let (sealed, next) = (channel.seal(json.as_bytes(), self.sent)).map_err(|_| Ended)?;
+            let (sealed, next) = (channel.seal(body, self.sent)).map_err(|_| Ended)?;
             match next {
                 Some(at) => self.sent = at,
                 None => {
                     self.sent = 0;
-                    self.out.pop_front();
+                    if self.encoded.take().is_none() {
+                        self.out.pop_front();
+                    }
                 }
             }
             self.write(sealed)?;
@@ -415,6 +442,7 @@ impl Conn<'_> {
                 // 这里可能已经先发现撤销了：排好的那句原因留着，已经送走的话这时是空的。
                 let why = self.out.pop_back().filter(|_| self.told);
                 self.out.clear();
+                self.encoded = None;
                 if self.sent > 0 {
                     return Err(Ended);
                 }
@@ -423,7 +451,11 @@ impl Conn<'_> {
             }
             Note::Bye(reason) => {
                 // 送了一半的先送完，其余的不送了。
-                self.out.truncate(usize::from(self.sent > 0));
+                if self.sent == 0 {
+                    self.encoded = None;
+                }
+                self.out
+                    .truncate(usize::from(self.sent > 0 && self.encoded.is_none()));
                 self.finish(Some(reason));
             }
             _ if self.closing.is_some() => {}
@@ -474,10 +506,20 @@ impl Conn<'_> {
             return Ok(Next::Go);
         }
         let dirty = self.greeted && self.line.is_marked();
-        if dirty && self.batch && self.next_event.is_none() {
-            self.next_event = Some(now + BATCH_INTERVAL);
+        if dirty && self.next_event.is_none() {
+            self.next_event = Some(now + self.hub.timing.batch_interval);
         }
-        let due = dirty && self.next_event.is_none_or(|at| now >= at);
+        let due = dirty && (self.line.is_urgent() || self.next_event.is_none_or(|at| now >= at));
+        // 上一轮已写完才取最新状态，慢连接不积压过期地址和在线状态。
+        if self.greeted && !due {
+            let latest = self.line.take_latest();
+            self.out.extend(latest.present);
+            self.out.extend(latest.addresses);
+            if !self.out.is_empty() {
+                self.read_first = true;
+                return Ok(Next::Go);
+            }
+        }
         if (!due || self.introduce.is_some()) && self.work_transfers(now)? {
             return Ok(Next::Go);
         }
@@ -494,15 +536,10 @@ impl Conn<'_> {
                     for data in changes.progress {
                         self.push(event("progress", &data));
                     }
-                    if self.batch {
-                        self.queue_entries();
-                        self.next_event = None;
-                    }
-                    if !self.out.is_empty() || !self.batches.is_empty() {
+                    self.queue_entries();
+                    self.next_event = None;
+                    if self.encoded.is_some() || !self.out.is_empty() || !self.batches.is_empty() {
                         self.read_first = true;
-                        if !self.batch {
-                            self.next_event = Some(now + self.hub.timing.interval);
-                        }
                     }
                 }
                 None => self.finish(Some(Reason::Revoked)),
@@ -519,17 +556,20 @@ impl Conn<'_> {
                 break;
             };
             if self.view.open.contains_key(&session) {
+                if self.capabilities.append
+                    && self.out.is_empty()
+                    && self.batches.is_empty()
+                    && let Some(frame) = batch.protobuf(&session)
+                {
+                    self.encoded = Some(self.capabilities.append_frame(frame));
+                    return;
+                }
                 let json = event("entries", &batch.event(&session));
                 bytes += json.len();
                 self.push(json);
             }
-            if !self.batch {
-                break;
-            }
         }
-        if self.batch {
-            crate::batch::pack(&mut self.out);
-        }
+        crate::batch::pack(&mut self.out, self.capabilities.batch);
     }
 
     fn read_request(&mut self, now: Instant) -> Step<Next> {
@@ -651,20 +691,27 @@ impl Conn<'_> {
                     }
                 }
             },
-            Op::Hello { protocol, .. } if protocol < u64::from(crate::PROTOCOL) => {
+            Op::Hello { protocol, .. } if protocol != u64::from(crate::PROTOCOL) => {
                 self.push(unsupported(&id));
             }
             Op::Hello {
                 address,
                 transfer,
-                batch,
+                capabilities,
                 ..
-            } => match (self.hub).hello(self.id, key, address.as_deref(), &mut self.view) {
+            } => match (self.hub).hello(
+                self.id,
+                key,
+                address.as_deref(),
+                capabilities,
+                &mut self.view,
+            ) {
                 Some(data) => {
                     self.greeted = true;
-                    self.batch = batch;
+                    self.capabilities = capabilities;
                     self.introduce = Some(transfer);
-                    self.push(success(&id, &data));
+                    // The peer cannot use negotiated codecs until it receives hello.
+                    self.encoded = Some(success(&id, &data).into_bytes());
                 }
                 None => self.finish(Some(Reason::Revoked)),
             },

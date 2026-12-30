@@ -475,6 +475,7 @@ pub(super) struct Desk {
 pub(super) fn quick() -> Timing {
     Timing {
         interval: std::time::Duration::from_millis(1),
+        batch_interval: std::time::Duration::from_millis(1),
         ..Timing::default()
     }
 }

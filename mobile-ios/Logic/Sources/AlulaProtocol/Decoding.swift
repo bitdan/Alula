@@ -6,11 +6,11 @@ private func known<T: RawRepresentable>(_ value: JSONValue?) -> T? where T.RawVa
     value.textOrNil.flatMap(T.init(rawValue:))
 }
 
-public func decodeMessages(_ value: JSONValue, allowBatch: Bool) -> [ComputerMessage]? {
+public func decodeMessages(_ value: JSONValue, allowBatch: Bool, batchLimit: Int = RemoteWire.batchLimit) -> [ComputerMessage]? {
     let envelope = Optional(value).fields
     guard envelope["t"].text == "batch" else { return [decodeMessage(value)] }
     let messages = envelope["messages"].list
-    guard allowBatch, (2...32).contains(messages.count),
+    guard allowBatch, messages.count <= batchLimit, (2...RemoteWire.batchLimit).contains(messages.count),
           messages.allSatisfy({ Optional($0).fields["t"].text == "event" }) else { return nil }
     return messages.map { decodeMessage($0) }
 }
@@ -67,6 +67,11 @@ public func decodePaired(_ data: JSONValue?) -> Access {
 public func decodeHello(_ data: JSONValue?) -> Hello {
     let hello = data.fields
     let computer = hello["computer"].fields
+    var batchLimit = 1
+    if case .number(let limit) = hello["capabilities"].fields[RemoteWire.batchCapability],
+       let whole = Int(exactly: limit), (1...RemoteWire.batchLimit).contains(whole) {
+        batchLimit = whole
+    }
     return Hello(
         protocol: hello["protocol"].count,
         epoch: hello["epoch"].text,
@@ -82,7 +87,10 @@ public func decodeHello(_ data: JSONValue?) -> Hello {
         canFinish: hello["finish"].flag,
         transfer: decodeTransferLimits(hello["transfer"]),
         accepted: Set(hello["accepted"].list.compactMap { JSONValue?($0).textOrNil }),
-        rejected: Set(hello["rejected"].list.compactMap { JSONValue?($0).textOrNil })
+        rejected: Set(hello["rejected"].list.compactMap { JSONValue?($0).textOrNil }),
+        batchLimit: batchLimit,
+        protobufAppend: hello["capabilities"].fields[RemoteWire.appendCapability].flag,
+        zstd: hello["capabilities"].fields[RemoteWire.zstdCapability].flag
     )
 }
 

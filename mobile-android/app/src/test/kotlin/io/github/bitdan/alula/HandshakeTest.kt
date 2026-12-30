@@ -13,7 +13,7 @@ class HandshakeTest {
         assumeTrue(link.isNotEmpty())
         val (access, hello) = FakeComputerSession(link).run()
         assertEquals(access, hello.access)
-        assertEquals(1, hello.protocol)
+        assertEquals(2, hello.protocol)
         assertTrue(hello.sessions.isNotEmpty())
         println("Connected to ${hello.computer.name}, ${hello.sessions.size} sessions")
     }

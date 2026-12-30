@@ -1,6 +1,7 @@
 package io.github.bitdan.alula.protocol
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 // Turns what the computer sent into this app's types. A newer computer may send fields and kinds this
 // version does not know: unknown fields are dropped and unknown kinds become what the protocol says to
@@ -11,11 +12,11 @@ private inline fun <reified T> known(value: JsonElement?): T? where T : Enum<T>,
     return enumValues<T>().find { it.wire == name }
 }
 
-public fun decodeMessages(value: JsonElement, allowBatch: Boolean): List<ComputerMessage>? {
+public fun decodeMessages(value: JsonElement, allowBatch: Boolean, batchLimit: Int = RemoteWire.BATCH_LIMIT): List<ComputerMessage>? {
     val envelope = value.fields()
     if (envelope["t"].textOrNull() != "batch") return listOf(decodeMessage(value))
     val messages = envelope["messages"].list()
-    if (!allowBatch || messages.size !in 2..32 || messages.any { it.fields()["t"].textOrNull() != "event" }) return null
+    if (!allowBatch || messages.size > batchLimit || messages.size !in 2..RemoteWire.BATCH_LIMIT || messages.any { it.fields()["t"].textOrNull() != "event" }) return null
     return messages.map(::decodeMessage)
 }
 
@@ -59,7 +60,12 @@ public fun decodePaired(data: JsonElement?): Access = decodeAccess(data.fields()
 public fun decodeHello(data: JsonElement?): Hello {
     val hello = data.fields()
     val computer = hello["computer"].fields()
+    val offered = hello["capabilities"].fields()[RemoteWire.BATCH_CAPABILITY] as? JsonPrimitive
+    val limit = offered?.takeUnless { it.isString }?.content?.toDoubleOrNull()
     return Hello(
+        protobufAppend = hello["capabilities"].fields()[RemoteWire.APPEND_CAPABILITY].flag(),
+        zstd = hello["capabilities"].fields()[RemoteWire.ZSTD_CAPABILITY].flag(),
+        batchLimit = limit?.takeIf { it % 1.0 == 0.0 && it >= 1 && it <= RemoteWire.BATCH_LIMIT }?.toInt() ?: 1,
         protocol = hello["protocol"].count(),
         epoch = hello["epoch"].text(),
         access = decodeAccess(hello["access"]),

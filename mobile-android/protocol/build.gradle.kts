@@ -18,6 +18,8 @@ java {
 }
 
 dependencies {
+    compileOnly("com.github.luben:zstd-jni:1.5.7-4")
+    testImplementation("com.github.luben:zstd-jni:1.5.7-4")
     api(libs.serialization.json)
     implementation(libs.bouncycastle)
     testImplementation(libs.junit)

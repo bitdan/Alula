@@ -36,10 +36,10 @@ mod imp;
 mod imp;
 
 /// 私钥的名字。
-const KEY: &str = "phone-key";
+const KEY: &str = "phone-key-v2";
 /// 设备列表的名字。
-const DEVICES: &str = "phone-devices";
-const RECEIPTS: &str = "phone-receipts";
+const DEVICES: &str = "phone-devices-v2";
+const RECEIPTS: &str = "phone-receipts-v2";
 
 /// 存在目录 `dir` 里；macOS 上存在钥匙串里，用不到它。
 #[derive(Debug, Clone)]
@@ -73,7 +73,7 @@ impl Store {
 
     /// 互传的记录放在哪个目录里。
     pub(super) fn transfers(&self) -> PathBuf {
-        self.dir.join("transfers")
+        self.dir.join("transfers-v2")
     }
 
     /// 删掉私钥和设备列表：下次启动时另生成私钥，配过对的设备都要重新配对。
@@ -145,6 +145,19 @@ mod tests {
             .collect();
         files.sort();
         files
+    }
+
+    #[test]
+    fn legacy_pairings_and_receipts_are_not_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        for name in ["phone-key", "phone-devices", "phone-receipts"] {
+            imp::save(dir.path(), name, b"old").unwrap();
+        }
+        assert_eq!(store.load_key().unwrap(), None);
+        assert_eq!(store.load_devices().unwrap(), None);
+        assert_eq!(store.load_receipts().unwrap(), None);
+        assert_ne!(store.transfers(), dir.path().join("transfers"));
     }
 
     #[test]

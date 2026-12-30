@@ -133,7 +133,7 @@ class Script(script: JsonElement) {
         when (action) {
             "pair" -> {
                 val addresses = step["addresses"].list().joinToString(",") { it.text() }
-                val link = "alula://pair?v=1&k=$computerId&s=$secret&a=$addresses"
+                val link = "alula://pair?v=2&k=$computerId&s=$secret&a=$addresses"
                 pairing = app.pair(parsePairingLink(link), "Test") { results["pair"] = JsonPrimitive(describe(it)) }
             }
             "cancel_pairing" -> pairing?.cancel()
@@ -275,7 +275,7 @@ class Script(script: JsonElement) {
 
     private fun greet(changes: Map<String, JsonElement>) {
         val request = next("hello")
-        val usual = """{"protocol": 1, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}"""
+        val usual = """{"protocol": 2, "capabilities": {"eventBatch": 32}, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}"""
         val data = JsonObject(Json.parseToJsonElement(usual).fields() + changes)
         request.from.send(answerTo(request.id, JsonObject(mapOf("ok" to JsonPrimitive(true), "data" to data))))
     }

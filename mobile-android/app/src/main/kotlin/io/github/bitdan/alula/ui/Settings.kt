@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import io.github.bitdan.alula.BuildConfig
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
+import io.github.bitdan.alula.platform.clearTransferThumbnails
 import io.github.bitdan.alula.platform.openDownloads
 import io.github.bitdan.alula.sync.ColorChoice
 import io.github.bitdan.alula.sync.KnownAddress
@@ -189,6 +190,10 @@ private fun DataSettings(paired: PairedComputers, state: PairedState) {
             }
         }
         GroupLine()
+        ButtonRow(stringResource(R.string.browse_cache), stringResource(R.string.browse_cache_note), stringResource(R.string.clear_cache)) {
+            clearTransferThumbnails()
+            notice(R.string.browse_cleared)
+        }
         ButtonRow(stringResource(R.string.received_files), stringResource(R.string.received_files_note), stringResource(R.string.view)) {
             if (!openDownloads(context)) notice(R.string.transfer_no_app)
         }

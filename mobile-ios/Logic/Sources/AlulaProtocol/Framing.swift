@@ -34,7 +34,7 @@ public final class MessageJoiner {
     public var isEmpty: Bool { joined.isEmpty }
 
     /// Returns the message once it is complete.
-    public func add(_ segment: [UInt8]) throws(ProtocolError) -> JSONValue? {
+    public func add(_ segment: [UInt8], protobufAppend: Bool = false, zstd: Bool = false) throws(ProtocolError) -> JSONValue? {
         guard let flag = segment.first, flag == last || flag == more else { throw .unknownFlag }
         let content = segment.dropFirst()
         if flag == more && content.isEmpty { throw .emptySegment }
@@ -42,7 +42,7 @@ public final class MessageJoiner {
         joined += content
         if flag == more { return nil }
         defer { joined = [] }
-        return try parseJson(joined)
+        return try decodeFrame(joined, limit: limit, protobufAppend: protobufAppend, zstd: zstd)
     }
 }
 

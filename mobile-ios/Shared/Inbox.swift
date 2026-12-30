@@ -59,8 +59,8 @@ struct Inbox: Sendable {
     /// Nil when the app was signed without the group.
     init?() {
         guard let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        folder = shared.appending(path: "Inbox")
-        targetsFile = shared.appending(path: "computers.json")
+        folder = shared.appending(path: "Inbox-v2")
+        targetsFile = shared.appending(path: "computers-v2.json")
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {

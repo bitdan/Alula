@@ -442,8 +442,9 @@ pub(crate) enum Note {
 pub(crate) struct Line {
     waker: Waker,
     notes: Mutex<Vec<Note>>,
+    latest: Mutex<crate::pending::Latest>,
     /// 会话或打开着的对话有变化，还没取。
-    dirty: AtomicBool,
+    dirty: crate::pending::Pending,
     /// 互传的记录有变化，还没取。
     moved: AtomicBool,
 }
@@ -453,7 +454,8 @@ impl Line {
         Self {
             waker,
             notes: Mutex::new(Vec::new()),
-            dirty: AtomicBool::new(false),
+            latest: Mutex::default(),
+            dirty: crate::pending::Pending::default(),
             moved: AtomicBool::new(false),
         }
     }
@@ -467,6 +469,16 @@ impl Line {
         self.wake();
     }
 
+    fn update_latest(&self, update: impl FnOnce(&mut crate::pending::Latest)) {
+        if crate::pending::Latest::replace(&self.latest, update) {
+            self.wake();
+        }
+    }
+
+    pub(crate) fn take_latest(&self) -> crate::pending::Latest {
+        std::mem::take(&mut *lock(&self.latest))
+    }
+
     /// 要断开了。
     pub(crate) fn is_leaving(&self) -> bool {
         (lock(&self.notes).iter()).any(|note| matches!(note, Note::Bye(_)))
@@ -478,13 +490,21 @@ impl Line {
 
     /// 有变化。连接还没取走上一次的就不再叫醒它：流式回答时界面线程不必每次都做系统调用。
     pub(crate) fn mark(&self) {
-        if !self.dirty.swap(true, Ordering::SeqCst) {
+        self.mark_change(false);
+    }
+
+    fn mark_change(&self, urgent: bool) {
+        if self.dirty.mark(urgent) {
             self.wake();
         }
     }
 
     pub(crate) fn is_marked(&self) -> bool {
-        self.dirty.load(Ordering::SeqCst)
+        self.dirty.marked()
+    }
+
+    pub(crate) fn is_urgent(&self) -> bool {
+        self.dirty.urgent()
     }
 
     /// 互传的记录有变化，其余同 [`Line::mark`]。
@@ -504,7 +524,7 @@ impl Line {
     }
 
     fn unmark(&self) {
-        self.dirty.store(false, Ordering::SeqCst);
+        self.dirty.clear();
     }
 }
 
@@ -517,6 +537,7 @@ pub(crate) struct Timing {
     pub(crate) background: Duration,
     pub(crate) close: Duration,
     pub(crate) interval: Duration,
+    pub(crate) batch_interval: Duration,
 }
 
 impl Default for Timing {
@@ -528,6 +549,7 @@ impl Default for Timing {
             background: BACKGROUND_TIMEOUT,
             close: CLOSE_TIMEOUT,
             interval: EVENT_INTERVAL,
+            batch_interval: BATCH_INTERVAL,
         }
     }
 }
@@ -673,9 +695,9 @@ impl State {
         }
     }
 
-    fn mark_all(&self) {
+    fn mark_all(&self, urgent: bool) {
         for peer in self.peers.values().filter(|p| p.greeted) {
-            peer.line.mark();
+            peer.line.mark_change(urgent);
         }
     }
 
@@ -1339,7 +1361,8 @@ impl Hub {
         }
         let data = Object::new().flag("present", present).done();
         for peer in state.peers.values().filter(|p| p.greeted) {
-            peer.line.send(Note::Event(event("present", &data)));
+            peer.line
+                .update_latest(|latest| latest.present = Some(event("present", &data)));
         }
     }
 
@@ -1352,7 +1375,8 @@ impl Hub {
         let data = with_addresses(Object::new(), &addresses).done();
         state.addresses = addresses;
         for peer in state.peers.values().filter(|p| p.greeted) {
-            peer.line.send(Note::Event(event("addresses", &data)));
+            peer.line
+                .update_latest(|latest| latest.addresses = Some(event("addresses", &data)));
         }
     }
 
@@ -1360,12 +1384,17 @@ impl Hub {
         let mut state = self.state();
         let state = &mut *state;
         let mut old = std::mem::take(&mut state.sessions);
+        let mut urgent = false;
         let mut changed = false;
         for session in sessions {
             let published = match old.remove(&session.id) {
                 Some(known) if known.session == session => known,
                 known => {
                     changed = true;
+                    urgent |= match &known {
+                        Some(previous) => previous.session.cards != session.cards,
+                        None => !session.cards.is_empty(),
+                    };
                     // 有了记录以后，静音改记到记录上。
                     if let (Some(known), Some(record)) = (&known, &session.record)
                         && known.session.record.is_none()
@@ -1390,7 +1419,7 @@ impl Hub {
             state.idle.retain(|id| id != gone);
         }
         if changed {
-            state.mark_all();
+            state.mark_all(urgent || old.values().any(|s| !s.session.cards.is_empty()));
         }
     }
 
@@ -1588,6 +1617,7 @@ impl Hub {
         conn: u64,
         key: &PublicKey,
         address: Option<&str>,
+        capabilities: crate::codec::Capabilities,
         view: &mut View,
     ) -> Option<String> {
         let data = {
@@ -1625,6 +1655,7 @@ impl Hub {
             }
             let greeting = Object::new()
                 .number("protocol", u64::from(crate::PROTOCOL))
+                .raw("capabilities", &capabilities.json())
                 .text("epoch", &self.epoch)
                 .text("access", access.name())
                 .raw("computer", &self.computer);

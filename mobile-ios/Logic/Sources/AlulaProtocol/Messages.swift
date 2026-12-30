@@ -513,6 +513,9 @@ public struct Hello: Equatable, Sendable {
     public var transfer: TransferLimits?
     public var accepted: Set<String> = []
     public var rejected: Set<String> = []
+    public var batchLimit = 1
+    public var protobufAppend = false
+    public var zstd = false
 }
 
 public enum ErrorCode: String, Sendable {

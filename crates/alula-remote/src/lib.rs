@@ -17,6 +17,7 @@
 mod batch;
 mod brief;
 mod carry;
+mod codec;
 mod conn;
 mod device;
 mod files;
@@ -32,6 +33,7 @@ mod mirror;
 mod noise;
 mod options;
 mod pairing;
+mod pending;
 mod progress;
 mod receipts;
 mod server;
@@ -41,6 +43,7 @@ pub mod test_support;
 mod transfer;
 pub mod utc;
 mod via;
+mod wire;
 mod write;
 
 pub use brief::{Brief, Quota, QuotaWindow};
@@ -75,8 +78,7 @@ pub use transfer::{
 pub use via::Via;
 pub use zeroize::Zeroizing;
 
-/// 支持的协议版本。
-pub const PROTOCOL: u32 = 1;
+pub use wire::PROTOCOL;
 
 #[cfg(test)]
 mod tests;

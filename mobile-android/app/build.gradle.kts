@@ -62,7 +62,7 @@ android {
             signingConfig = signingConfigs.findByName("alula")
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "zstd.pro")
         }
     }
 
@@ -146,6 +146,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation("com.github.luben:zstd-jni:1.5.7-4@aar")
     implementation(project(":protocol"))
     implementation(project(":connection"))
     implementation(project(":sync"))

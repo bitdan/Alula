@@ -53,7 +53,7 @@ export class Phone {
 
   start(): Message {
     this.ask('pair', { secret: this.secret });
-    return this.ask('hello', { protocol: 1, transfer: true });
+    return this.ask('hello', { protocol: 2, transfer: true });
   }
 
   close(): void {

@@ -15,11 +15,12 @@ public struct PairingLink: Sendable, CustomStringConvertible {
 
 public enum PairingLinkError: Error, Equatable {
     case notALink
+    case olderVersion
     case newerVersion
     case damaged
 }
 
-/// Reads `alula://pair?v=1&k=…&s=…&a=…`.
+/// Reads `alula://pair?v=2&k=…&s=…&a=…`.
 public func parsePairingLink(_ text: String) throws(PairingLinkError) -> PairingLink {
     let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
     var query = link.dropFirst(prefix.count)
@@ -32,7 +33,8 @@ public func parsePairingLink(_ text: String) throws(PairingLinkError) -> Pairing
         values[String(pair[..<equals])] = value
     }
     let version = values["v"]
-    if let version, version != "1" { throw .newerVersion }
+    if version == "1" { throw .olderVersion }
+    if let version, version != String(RemoteWire.version) { throw .newerVersion }
     let secret = values["s"] ?? ""
     let addresses = (values["a"] ?? "").split(separator: ",").map(String.init)
     guard version != nil,

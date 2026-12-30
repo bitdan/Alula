@@ -41,13 +41,13 @@ class FakeComputerSession(link: String) : WebSocketListener() {
     fun run(): Pair<Access, Hello> {
         val client = OkHttpClient()
         // The last address is 127.0.0.1, which also works on a device after `adb reverse`.
-        val socket = client.newWebSocket(Request.Builder().url("ws://${link.addresses.last()}/v1").build(), this)
+        val socket = client.newWebSocket(Request.Builder().url("ws://${link.addresses.last()}/v2").build(), this)
         try {
             val handshake = Handshake(randomKeyPair(), randomKeyPair(), link.publicKey)
             socket.send(handshake.message.toByteString())
             val transport = handshake.finish(next())
             val access = decodePaired(ask(socket, transport, "1", RemoteOperation.Pair(link.secret, "Test", Platform.Android)))
-            return access to decodeHello(ask(socket, transport, "2", RemoteOperation.Hello(1, "0.1.0", link.addresses.last())))
+            return access to decodeHello(ask(socket, transport, "2", RemoteOperation.Hello(2, "0.1.0", link.addresses.last())))
         } finally {
             socket.cancel()
             client.dispatcher.executorService.shutdown()
