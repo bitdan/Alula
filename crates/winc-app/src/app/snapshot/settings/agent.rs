@@ -69,6 +69,11 @@ fn agent_settings_pages() {
     let modules = app.settings_modules();
     for (setting, cn, en) in [
         (
+            S::Agent(A::ScheduleZone),
+            "定时任务时区",
+            "Schedule time zone",
+        ),
+        (
             S::Agent(A::Archive),
             "自动归档闲置会话",
             "Auto-archive idle sessions",
@@ -117,7 +122,7 @@ fn agent_settings_pages() {
     config.git_enabled = Some(false);
     app.settings.selected = S::AiCommitPrompt;
     app.adopt_config(config);
-    assert_eq!(app.settings.selected, S::Agent(A::Archive));
+    assert_eq!(app.settings.selected, S::Agent(A::ScheduleZone));
     assert!(app.settings_layout().row(S::AiCommitPrompt).is_none());
     assert!(
         !S::found(
