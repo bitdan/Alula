@@ -13,6 +13,7 @@ const PAGE = 50;
 const MAX_CONNECTIONS = 2;
 
 export type FakeTransfer = {
+  seq: number;
   id: string;
   /** From the app to the computer. */
   isIncoming: boolean;
@@ -43,12 +44,11 @@ export const sumOf = (data: Uint8Array) => createHash('sha256').update(data).dig
 function describe(item: FakeTransfer): object {
   const [from, to] = item.isIncoming ? ['me', 'computer'] : ['computer', 'me'];
   const content = item.text === undefined ? { name: item.name, size: item.size, sha256: item.sha256, have: item.have } : { text: item.text };
-  return { item: item.id, from: { kind: from }, to: { kind: to }, at: item.at, ...content, state: item.state, ...(item.why && { why: item.why }) };
+  return { item: item.id, seq: item.seq, from: { kind: from }, to: { kind: to }, at: item.at, ...content, state: item.state, ...(item.why && { why: item.why }) };
 }
 
 export class FakeTransfers {
-  /** Null for a computer too old for it. */
-  limits: { bytes: number; text: number; window: number } | null = { bytes: 256 * 1024 * 1024, text: 64 * 1024, window: 8 * 1024 * 1024 };
+  limits: { bytes: number; text: number; window: number } = { bytes: 256 * 1024 * 1024, text: 64 * 1024, window: 8 * 1024 * 1024 };
   /** Milliseconds before each piece that is sent, to have time to look at it. */
   delay = 0;
   /** Why the next file from the app is not taken. */
@@ -87,7 +87,6 @@ export class FakeTransfers {
     const list = this.of(device);
     const known = list.find((item) => item.id === args.item);
     const { limits } = this;
-    if (!limits) return refuse('unknown_op');
     switch (op) {
       case 'transfer.list': {
         const end = args.before === undefined ? list.length : list.findIndex((item) => item.id === args.before);
@@ -133,7 +132,8 @@ export class FakeTransfers {
     this.changed(device, item);
   }
 
-  private add(device: string, item: FakeTransfer): FakeTransfer {
+  private add(device: string, input: Omit<FakeTransfer, 'seq'>): FakeTransfer {
+    const item = { ...input, seq: (this.of(device).at(-1)?.seq ?? 0) + 1 };
     this.of(device).push(item);
     this.changed(device, item);
     return item;
@@ -160,7 +160,7 @@ export class FakeTransfers {
     };
     const give = () => {
       clearTimeout(timer);
-      while (job && !job.isPut && job.at < job.item.data.length && job.at - job.told < (this.limits?.window ?? 0)) {
+      while (job && !job.isPut && job.at < job.item.data.length && job.at - job.told < this.limits.window) {
         const { item, at } = job;
         if (isOver(item)) return;
         const piece = item.data.subarray(at, at + MAX_SEGMENT_CONTENT);

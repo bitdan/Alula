@@ -2642,13 +2642,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alula on the computer is too old for this."
+            "value" : "The computer does not support this request."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "电脑上的 Alula 版本太低，还不支持。"
+            "value" : "电脑不支持此请求。"
           }
         }
       }
@@ -9980,19 +9980,19 @@
         }
       }
     },
-    "transfer_too_old" : {
+    "transfer_disabled" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alula on the computer can’t transfer yet. Update it first. What you send now stays on this device until then."
+            "value" : "Transfers are disabled on the computer. New messages and files stay on this device."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "电脑上的 Alula 还不会互传，更新以后才能用。现在发的内容先留在这台设备上。"
+            "value" : "电脑当前未启用互传。现在发的内容先留在这台设备上。"
           }
         }
       }
@@ -10003,13 +10003,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Update the app to see this"
+            "value" : "Unsupported transfer content"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要更新 App 才能看"
+            "value" : "暂不支持此内容"
           }
         }
       }

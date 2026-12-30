@@ -76,7 +76,7 @@ public data class TransferItem(
     val have: Long = 0,
     /** When it is given up, unless something happens before. */
     val until: Long? = null,
-    /** Insertion order assigned by the computer, absent on older versions. */
+    /** Required on received records. Local sends have no sequence until acknowledged. */
     val seq: Long? = null,
     val replyTo: String? = null,
     val asFile: Boolean = false,

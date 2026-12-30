@@ -132,7 +132,7 @@ private class Desk(var canTransfer: Boolean = true) {
     private fun json(id: String): String {
         val entry = items.getValue(id)
         val (from, to) = if (entry.isIncoming) "me" to "computer" else "computer" to "me"
-        val seq = sequences[id]?.let { ""","seq":$it""" }.orEmpty()
+        val seq = ""","seq":${sequences[id] ?: (items.keys.indexOf(id) + 1L)}"""
         val why = entry.why?.let { ""","why":"$it"""" }.orEmpty()
         return """{"item":"$id","from":{"kind":"$from"},"to":{"kind":"$to"},"at":$clock,${entry.head},"have":${entry.have},"state":"${entry.state}"$why$seq}"""
     }
@@ -157,7 +157,7 @@ private class Desk(var canTransfer: Boolean = true) {
                 assertEquals("true", args["transfer"].toString())
                 chats += from
                 val limits = if (canTransfer) ""","transfer":{"bytes":1000000,"text":20,"window":600000}""" else ""
-                reply("""{"protocol":2,"epoch":"e","access":"read","computer":{"name":"PC"},"sessions":[]$limits}""")
+                reply("""{"protocol":3,"epoch":"e","access":"read","computer":{"name":"PC"},"sessions":[]$limits}""")
                 if (canTransfer) items.filter { it.value.state == "waiting" }.keys.forEach { from.send(event(it)) }
             }
             "transfer.list" -> {
@@ -276,23 +276,15 @@ class TransfersTest {
     }
 
     @Test
-    fun legacyHistoryUsesUtf8AndReplaysOnlyFillMissingSequences() {
+    fun ignoresMissingSequencesAndOrdersReplays() {
         val desk = Desk()
         desk.goOffline()
         desk.transfers.sendText("text", "x.txt")
         val base = desk.records.single().item.copy(state = TransferState.Done)
-        val earlier = base.copy(id = "z", at = base.at - 1)
-        val later = base.copy(id = "😀")
-        val middle = base.copy(id = "\uE000")
-        desk.transfers.received(listOf(later, middle, earlier, base.copy(at = base.at - 2, seq = 8)))
-        assertEquals(listOf("z", "\uE000", "😀", base.id), desk.records.map { it.id })
-
-        desk.transfers.received(listOf(earlier.copy(state = TransferState.Waiting, seq = 10)))
-        assertEquals(TransferState.Done, desk.state("z"))
-        assertEquals(listOf("\uE000", "😀", base.id, "z"), desk.records.map { it.id })
-        val waiting = base.copy(id = "file", state = TransferState.Waiting)
-        desk.transfers.received(listOf(waiting.copy(seq = 7), waiting, waiting.copy(state = TransferState.Done)))
-        assertEquals(listOf(null, null, 7L, 8L, 10L), desk.records.map { it.item.seq })
+        val earlier = base.copy(id = "z", seq = 7)
+        desk.transfers.received(listOf(base.copy(id = "invalid"), base.copy(seq = 8), earlier, earlier))
+        assertEquals(listOf("z", base.id), desk.records.map { it.id })
+        assertEquals(listOf(7L, 8L), desk.records.map { it.item.seq })
     }
 
     @Test
@@ -638,9 +630,9 @@ class TransfersTest {
     }
 
     @Test
-    fun anOlderComputerIsAskedForNothing() {
+    fun noRequestsWithoutTransferCapability() {
         val desk = Desk(canTransfer = false)
-        assertTrue(desk.transfers.state.value.isTooOld)
+        assertTrue(desk.transfers.state.value.isTransferDisabled)
         desk.transfers.sendText("留着", "x.txt")
         desk.world.pass()
         assertEquals(listOf("hello"), desk.requests)
@@ -648,7 +640,7 @@ class TransfersTest {
         // After an update there.
         desk.canTransfer = true
         desk.goOffline()
-        assertEquals(false, desk.transfers.state.value.isTooOld)
+        assertEquals(false, desk.transfers.state.value.isTransferDisabled)
         desk.comeBack()
         assertEquals(TransferState.Done, desk.records.single().state)
     }

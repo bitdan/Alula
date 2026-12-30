@@ -175,7 +175,7 @@ final class Script {
         switch action {
         case "pair":
             let addresses = step["addresses"].list.map { JSONValue?($0).text }.joined(separator: ",")
-            let link = try parsePairingLink("alula://pair?v=2&k=\(computerId)&s=\(secret)&a=\(addresses)")
+            let link = try parsePairingLink("alula://pair?v=3&k=\(computerId)&s=\(secret)&a=\(addresses)")
             pairing = app.pair(link, deviceName: "Test") { [unowned self] in results["pair"] = .string(describe($0)) }
         case "cancel_pairing": pairing?.cancel()
         case "restart":
@@ -336,7 +336,7 @@ final class Script {
         let request = try next("hello")
         let usual: [String: JSONValue] = [
             "capabilities": .object(["eventBatch": .number(32)]),
-            "protocol": .number(2), "epoch": .string("one"), "access": .string("operate"), "computer": .object(["name": .string("PC")]),
+            "protocol": .number(3), "epoch": .string("one"), "access": .string("operate"), "computer": .object(["name": .string("PC")]),
             "sessions": .array([]),
         ]
         let data = usual.merging(changes) { _, changed in changed }

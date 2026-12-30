@@ -17,7 +17,7 @@ fn approval_flushes_pending_stream_as_one_append() {
     let (_, mut client) = desk.pair(Access::Operate);
     client.ok(
         "hello",
-        r#"{"protocol":2,"app":"test","capabilities":{"eventBatch":32}}"#,
+        r#"{"protocol":3,"app":"test","capabilities":{"eventBatch":32}}"#,
     );
     let mut app = Replica::default();
     assert!(app.merge(&client.ok("session.open", r#"{"session":"s1"}"#)));

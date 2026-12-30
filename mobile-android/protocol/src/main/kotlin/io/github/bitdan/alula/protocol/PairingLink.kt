@@ -15,7 +15,7 @@ public enum class PairingLinkError { NotALink, OlderVersion, NewerVersion, Damag
 
 public class PairingLinkException(public val error: PairingLinkError) : Exception(error.name)
 
-/** Reads `alula://pair?v=2&k=…&s=…&a=…`, or throws [PairingLinkException]. */
+/** Reads `alula://pair?v=3&k=…&s=…&a=…`, or throws [PairingLinkException]. */
 public fun parsePairingLink(text: String): PairingLink {
     val link = text.trim()
     val query = link.drop(PREFIX.length).removePrefix("/")
@@ -29,7 +29,7 @@ public fun parsePairingLink(text: String): PairingLink {
         values[pair.take(equals)] = percentDecode(pair.drop(equals + 1)) ?: throw PairingLinkException(PairingLinkError.Damaged)
     }
     val version = values["v"]
-    if (version == "1") throw PairingLinkException(PairingLinkError.OlderVersion)
+    if ((version?.toIntOrNull() ?: Int.MAX_VALUE) < RemoteWire.VERSION) throw PairingLinkException(PairingLinkError.OlderVersion)
     if (version != null && version != RemoteWire.VERSION.toString()) throw PairingLinkException(PairingLinkError.NewerVersion)
     val publicKey = values["k"]?.let(::fromBase64Url)
     val secret = values["s"].orEmpty()

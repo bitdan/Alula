@@ -72,11 +72,8 @@ public struct StartOptions: Equatable, Sendable {
     public var projects: [Project]
     public var agents: [AgentOptions]
     public var agent: String
-    /// False from an older computer, which would ignore the wish and start right in the project.
     public var canUseWorktree: Bool
-    /// False from an older computer, which would send the words alone.
     public var canUseImages = false
-    /// False from an older computer, which would send the words without the issue.
     public var canUseIssues = false
 }
 
@@ -199,7 +196,7 @@ public struct Session: Equatable, Sendable {
     public var title: String
     public var agent: String
     public var folder: String
-    /// The repository or folder it belongs to. Nil from a computer too old to say.
+    /// The repository or folder it belongs to.
     public var project: Project?
     public var branch: String?
     public var state: SessionState
@@ -208,7 +205,7 @@ public struct Session: Equatable, Sendable {
     public var mode: String
     public var fullAuto: Bool
     public var modes: [PermissionMode]
-    /// A name to show, empty when not known yet. Nil from a computer too old to change it from here.
+    /// A name to show, empty when not known yet.
     public var model: String?
     public var effort: String
     /// Agents that can take over with the history, as a new session.
@@ -219,14 +216,13 @@ public struct Session: Equatable, Sendable {
     public var held: Bool
     public var cards: [Card]
     public var muted: Bool
-    /// None from a computer too old to say.
     public var abilities: Set<Ability> = []
     public var pinned = false
     /// The user marked it on purpose, unlike `SessionState.done`.
     public var unread = false
     /// Something still runs in the background, and stops when this is archived or deleted.
     public var background = false
-    /// Nil when it opened none, and from a computer too old to say.
+    /// Nil when it opened none.
     public var pulls: PullSummary?
     /// One line for lists. Nil when there is nothing to say beyond the `state`.
     public var brief: Brief?
@@ -498,18 +494,12 @@ public struct Hello: Equatable, Sendable {
     public var addresses: [String]?
     /// Someone is using Alula on the computer.
     public var present: Bool
-    /// Nil from a computer too old to take images.
     public var images: ImageLimits?
     public var sessions: [Session]
-    /// False from a computer too old to list what is archived.
     public var canSeeArchive = false
-    /// False from a computer too old to show changes and files.
     public var canSeeFiles = false
-    /// False from a computer too old to show progress and pull requests.
     public var canSeeProgress = false
-    /// False from a computer too old to open pull requests, go back and remove worktrees.
     public var canFinish = false
-    /// Nil from a computer too old to send and take files.
     public var transfer: TransferLimits?
     public var accepted: Set<String> = []
     public var rejected: Set<String> = []

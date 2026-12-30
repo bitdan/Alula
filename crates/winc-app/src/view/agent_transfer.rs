@@ -140,7 +140,7 @@ fn draw_in(
         let device = found.map(|device| Device {
             name: device.name.clone(),
             online: device.online,
-            old: transfers.is_some_and(|all| all.is_able(&device.id) == Some(false)),
+            unavailable: transfers.is_some_and(|all| all.is_able(&device.id) == Some(false)),
         });
         (hub.phone.status.clone(), device)
     };
@@ -199,8 +199,8 @@ fn draw_in(
 struct Device {
     name: String,
     online: bool,
-    /// App 太旧，不会互传。
-    old: bool,
+    /// 设备没有声明互传能力。
+    unavailable: bool,
 }
 
 /// 接收文件夹一行，返回它下边的位置。
@@ -279,8 +279,8 @@ fn chat(
     let mut top = field.y - 10.0;
 
     let mut notes: Vec<(String, Color)> = Vec::new();
-    if device.old {
-        notes.push((t!("agent-transfer-old-app").to_owned(), p.warning));
+    if device.unavailable {
+        notes.push((t!("agent-transfer-device-disabled").to_owned(), p.warning));
     } else if !device.online {
         notes.push((t!("agent-transfer-offline").to_owned(), p.text_dim));
     }

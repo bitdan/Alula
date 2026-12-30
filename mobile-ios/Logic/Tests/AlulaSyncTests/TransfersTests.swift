@@ -158,7 +158,7 @@ private final class Desk {
         fields["from"] = .object(["kind": .string(from)])
         fields["to"] = .object(["kind": .string(to)])
         fields["at"] = .number(Double(clock))
-        fields["seq"] = sequences[id].map { .number(Double($0)) }
+        fields["seq"] = .number(Double(sequences[id] ?? Int64(order.firstIndex(of: id)! + 1)))
         fields["have"] = .number(Double(entry.have))
         fields["state"] = .string(entry.state)
         fields["why"] = entry.why.map(JSONValue.string)
@@ -197,7 +197,7 @@ private final class Desk {
             #expect(args["transfer"].flag)
             chats.append(from)
             var hello: [String: JSONValue] = [
-                "protocol": .number(2), "epoch": .string("e"), "access": .string("read"), "computer": .object(["name": .string("PC")]),
+                "protocol": .number(3), "epoch": .string("e"), "access": .string("read"), "computer": .object(["name": .string("PC")]),
                 "sessions": .array([]),
             ]
             if canTransfer { hello["transfer"] = .object(["bytes": .number(1_000_000), "text": .number(20), "window": .number(Double(window))]) }
@@ -344,39 +344,21 @@ struct TransfersTests {
         #expect(desk.records.map(\.item.seq) == [1, 3, 5])
     }
 
-    @Test func legacyHistoryUsesUtf8AndReplaysOnlyFillMissingSequences() throws {
+    @Test func ignoresMissingSequencesAndOrdersReplays() throws {
         let desk = try Desk()
         desk.goOffline()
         desk.transfers.sendText("text", fileName: "x.txt")
         var base = try #require(desk.records.first?.item)
         base.state = .done
+        var invalid = base
+        invalid.id = "invalid"
         var earlier = base
         earlier.id = "z"
-        earlier.at -= 1
-        var later = base
-        later.id = "😀"
-        var middle = base
-        middle.id = "\u{E000}"
-        base.at -= 2
+        earlier.seq = 7
         base.seq = 8
-        desk.transfers.received([later, middle, earlier, base])
-        #expect(desk.records.map(\.id) == ["z", "\u{E000}", "😀", base.id])
-
-        earlier.state = .waiting
-        earlier.seq = 10
-        desk.transfers.received([earlier])
-        #expect(desk.state("z") == .done)
-        #expect(desk.records.map(\.id) == ["\u{E000}", "😀", base.id, "z"])
-        var waiting = base
-        waiting.id = "file"
-        waiting.state = .waiting
-        waiting.seq = 7
-        var stale = waiting
-        stale.seq = nil
-        var done = stale
-        done.state = .done
-        desk.transfers.received([waiting, stale, done])
-        #expect(desk.records.map(\.item.seq) == [nil, nil, 7, 8, 10])
+        desk.transfers.received([invalid, base, earlier, earlier])
+        #expect(desk.records.map(\.id) == ["z", base.id])
+        #expect(desk.records.map(\.item.seq) == [7, 8])
     }
 
     @Test func retriesOnlyTheReceiptAfterRestartAndReplays() throws {
@@ -692,9 +674,9 @@ struct TransfersTests {
         #expect(desk.files.copies.isEmpty)
     }
 
-    @Test func anOlderComputerIsAskedForNothing() throws {
+    @Test func noRequestsWithoutTransferCapability() throws {
         let desk = try Desk(canTransfer: false)
-        #expect(desk.transfers.state.isTooOld)
+        #expect(desk.transfers.state.isTransferDisabled)
         desk.transfers.sendText("留着", fileName: "x.txt")
         desk.world.pass()
         #expect(desk.requests == ["hello"])
@@ -702,7 +684,7 @@ struct TransfersTests {
         // After an update there.
         desk.canTransfer = true
         desk.goOffline()
-        #expect(!desk.transfers.state.isTooOld)
+        #expect(!desk.transfers.state.isTransferDisabled)
         desk.comeBack()
         #expect(desk.records.first?.state == .done)
     }

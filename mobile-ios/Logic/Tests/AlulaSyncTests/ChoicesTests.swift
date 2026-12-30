@@ -52,7 +52,7 @@ struct ChoicesTests {
             let one = JSONValue?(item).fields
             let start = one["start"].fields
             let project = start["project"].map { Project(path: JSONValue?($0).fields["path"].text, name: JSONValue?($0).fields["name"].text) }
-            let from = NewChatStart(project: project, folder: start["folder"].textOrNil, agent: start["agent"].textOrNil)
+            let from = NewChatStart(project: project, agent: start["agent"].textOrNil)
             let choice = try #require(firstChoice(options, from, access: decodeAccess(one["access"])))
             let actual = [
                 "project": choice.project?.path, "agent": choice.agent, "model": choice.model, "effort": choice.effort, "mode": choice.mode,

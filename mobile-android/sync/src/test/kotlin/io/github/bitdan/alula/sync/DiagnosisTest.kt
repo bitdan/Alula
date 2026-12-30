@@ -34,7 +34,7 @@ class DiagnosisTest {
             val op = request.jsonObject["op"]?.jsonPrimitive?.content.orEmpty()
             requests += op
             if (op == "hello") {
-                val data = Json.parseToJsonElement("""{"protocol": 2, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}""")
+                val data = Json.parseToJsonElement("""{"protocol": 3, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}""")
                 connection.send(record("t" to JsonPrimitive("res"), "id" to request.jsonObject.getValue("id"), "ok" to JsonPrimitive(true), "data" to data))
             }
         }

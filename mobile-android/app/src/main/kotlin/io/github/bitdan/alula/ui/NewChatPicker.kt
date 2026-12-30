@@ -33,7 +33,7 @@ fun NewChatPicker(
                 GroupRows(projects) { (paired, group) ->
                     val count = stringResource(R.string.session_count, group.sessions.size)
                     GroupRow(group.name, note = if (several) "${nameOf(paired)} · $count" else count, icon = R.drawable.ic_folder) {
-                        onAgent(paired, NewChatStart(group.sessions.first().session.project, group.name), null)
+                        onAgent(paired, NewChatStart(group.sessions.first().session.project), null)
                     }
                 }
             }

@@ -12,8 +12,8 @@ import { FakeComputer } from './fakeComputer';
  * `--strict-origin` refuses connections with an Origin header, as the protocol asks for.
  */
 const PORT = Number(process.env.FAKE_PORT ?? 27866);
-const FILES = '/v2/files';
-const PATHS = ['/v2', FILES];
+const FILES = '/v3/files';
+const PATHS = ['/v3', FILES];
 const isStrict = process.argv.includes('--strict-origin');
 const fake = new FakeComputer((length) => Uint8Array.from(randomBytes(length)));
 startDemo(fake);

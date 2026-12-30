@@ -29,7 +29,7 @@ struct NewChatPicker: View {
                         ForEach(places) { place in
                             let count = text("session_count", place.group.sessions.count)
                             ChoiceRow(label: place.group.name, note: isSeveral ? "\(computerName(place.paired)) · \(count)" : count, symbol: "folder") {
-                                onAgent(place.paired, NewChatStart(project: place.group.sessions.first?.session.project, folder: place.group.name), nil)
+                                onAgent(place.paired, NewChatStart(project: place.group.sessions.first?.session.project), nil)
                             }
                         }
                     }

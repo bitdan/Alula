@@ -29,7 +29,7 @@ struct SystemErrorsTests {
 
     private func connect(to port: UInt16) async throws -> End {
         let (stream, ends) = AsyncStream.makeStream(of: End.self)
-        let task = URLSession(configuration: .ephemeral).webSocketTask(with: try #require(URL(string: "ws://127.0.0.1:\(port)/v2")))
+        let task = URLSession(configuration: .ephemeral).webSocketTask(with: try #require(URL(string: "ws://127.0.0.1:\(port)/v3")))
         task.delegate = Listener(ends)
         task.resume()
         return try #require(await stream.first { _ in true })

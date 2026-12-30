@@ -108,11 +108,12 @@ describe('transfers on the fake computer', () => {
     expect(stranger.isClosed).toBe(true);
   });
 
-  it('can be too old', () => {
-    const fake = new FakeComputer(random);
-    fake.transfers.limits = null;
-    const phone = new Phone(fake);
-    expect(phone.start().data).not.toHaveProperty('transfer');
-    expect(phone.ask('transfer.list').error?.code).toBe('unknown_op');
+  it('keeps sequence numbers across history reads', () => {
+    const { fake, phone, device } = setUp();
+    fake.transfers.sendText(device, 'first');
+    fake.transfers.sendText(device, 'second');
+    for (let i = 0; i < 2; i++) {
+      expect(phone.ask('transfer.list').data?.items).toMatchObject([{ seq: 2 }, { seq: 1 }]);
+    }
   });
 });

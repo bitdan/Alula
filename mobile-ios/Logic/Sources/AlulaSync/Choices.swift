@@ -10,13 +10,10 @@ public func mayUse(_ mode: PermissionMode, access: Access) -> Bool {
 /// Where a new chat starts from: the session it was opened from, or nothing.
 public struct NewChatStart: Equatable, Sendable {
     public var project: Project?
-    /// The name alone, from a computer too old to say which project it is.
-    public var folder: String?
     public var agent: String?
 
-    public init(project: Project? = nil, folder: String? = nil, agent: String? = nil) {
+    public init(project: Project? = nil, agent: String? = nil) {
         self.project = project
-        self.folder = folder
         self.agent = agent
     }
 }
@@ -82,7 +79,7 @@ public struct NewChat: Equatable, Sendable {
 
 /// Nil when no agent is installed.
 public func firstChoice(_ options: StartOptions, _ start: NewChatStart, access: Access) -> NewChat? {
-    let project = start.project ?? options.projects.first { $0.name == start.folder } ?? options.projects.first
+    let project = start.project ?? options.projects.first
     let installed = options.agents.filter { !$0.isMissing }
     let wanted = installed.first { $0.id == start.agent } ?? installed.first { $0.id == options.agent }
     guard let agent = wanted ?? installed.first else { return nil }

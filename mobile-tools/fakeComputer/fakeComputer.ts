@@ -165,14 +165,6 @@ export class FakeComputer {
   sessions: FakeSession[] = [];
   /** Put away, the latest first. */
   archive: FakeArchived[] = [];
-  /** Whether it can pin, rename, archive and delete. An older computer can not. */
-  canManage = true;
-  /** Whether it shows changes and files. An older computer does not. */
-  canShowFiles = true;
-  /** Whether it shows plans, background tasks and pull requests. An older computer does not. */
-  canShowProgress = true;
-  /** Whether it can open pull requests, go back and remove worktrees. An older computer can not. */
-  canFinish = true;
   /** How long finishing takes, in milliseconds. */
   finishDelay = 0;
   /** Why the next step of finishing fails: a `why` of the protocol, or `failed`. */
@@ -196,11 +188,11 @@ export class FakeComputer {
   readonly pings: Record<string, unknown>[] = [];
   /** Requests whose answer gets lost together with the connection. */
   readonly loseAnswerTo = new Set<string>();
-  minProtocol = 2;
+  readonly protocol = 3;
   /** Cannot store who switched to full auto. */
   failsFullAuto = false;
-  /** What it takes with one message. Null for a computer too old for images. */
-  imageLimits: { count: number; bytes: number } | null = { count: 6, bytes: 2 * 1024 * 1024 };
+  /** What it takes with one message. */
+  imageLimits: { count: number; bytes: number } = { count: 6, bytes: 2 * 1024 * 1024 };
   /** What came with messages, in base64. */
   readonly received: string[][] = [];
   /** Runs after each chunk of an image. */
@@ -223,10 +215,10 @@ export class FakeComputer {
 
   pairingLink(addresses: readonly string[]): string {
     const list = encodeURIComponent(addresses.join(','));
-    return `alula://pair?v=2&k=${toBase64Url(this.keys.publicKey)}&s=${this.secret}&a=${list}`;
+    return `alula://pair?v=3&k=${toBase64Url(this.keys.publicKey)}&s=${this.secret}&a=${list}`;
   }
 
-  /** A new socket. Returns what to call with its data and when it closes. [isForFiles]: it asked for `/v2/files`. */
+  /** A new socket. Returns what to call with its data and when it closes. [isForFiles]: it asked for `/v3/files`. */
   accept(sendBytes: (data: Uint8Array) => void, closeSocket: () => void, isForFiles = false) {
     let transport: Transport | null = null;
     let deviceKey = '';
@@ -499,27 +491,23 @@ export class FakeComputer {
   }
 
   private hello(connection: Connection, args: Record<string, unknown>): Outcome {
-    if (args.protocol !== this.minProtocol) return refuse('unsupported_version', { min: this.minProtocol, max: this.minProtocol });
+    if (args.protocol !== this.protocol) return refuse('unsupported_version', { min: this.protocol, max: this.protocol });
     connection.hasGreeted = true;
-    connection.canTransfer = args.transfer === true && this.transfers.limits !== null;
+    connection.canTransfer = args.transfer === true;
     for (const other of [...this.connections]) {
       if (other === connection || other.device !== connection.device || !other.hasGreeted) continue;
       other.send({ t: 'event', event: 'bye', data: { reason: 'replaced' } });
       other.close();
     }
     return done({
-      protocol: this.minProtocol,
+      protocol: this.protocol,
       capabilities: { eventBatch: 1 }, // The simulator delivers events individually.
       epoch: this.epoch,
       access: connection.device?.access,
       computer: { name: 'FAKE-PC', version: '0.0.0', platform: 'windows' },
       present: this.isPresent,
-      ...(this.imageLimits && { images: this.imageLimits }),
-      ...(this.canManage && { archive: true }),
-      ...(this.canShowFiles && { files: true }),
-      ...(this.canShowProgress && { progress: true }),
-      ...(this.canFinish && { finish: true }),
-      ...(this.transfers.limits && { transfer: this.transfers.limits }),
+      images: this.imageLimits, archive: true, files: true, progress: true, finish: true,
+      transfer: this.transfers.limits,
       sessions: this.sessions.map((session) => this.describe(session, connection)),
     });
   }
@@ -532,10 +520,9 @@ export class FakeComputer {
     if (request.op.startsWith('transfer.')) return this.transfers.answer(device.key, request.op, args);
     if (request.op === 'start.options' || request.op === 'session.start') {
       if (device.access === 'read') return refuse('forbidden');
-      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true, images: this.imageLimits !== undefined, issues: this.canFinish });
+      return request.op === 'session.start' ? this.startSession(device, request.id, args) : done({ projects: PROJECTS, agents: AGENTS, agent: 'claude', worktree: true, images: true, issues: true });
     }
     if (ISSUING.includes(request.op)) {
-      if (!this.canFinish) return refuse('unknown_op');
       if (device.access === 'read') return refuse('forbidden');
       return answerIssues(request.op, args, this.takeFailure());
     }
@@ -548,23 +535,22 @@ export class FakeComputer {
       return done({ path, parent, folders: folders.map(projectAt), more: false });
     }
     if (isManaging(request.op, args)) {
-      if (!this.canManage) return refuse('unknown_op');
       return manage(this, device.access, request.op, args);
     }
     if (request.op === 'quota.get') return done({ agents: this.quotas });
-    if (request.op === 'archive.list') return this.canManage ? done(describeArchive(this)) : refuse('unknown_op');
-    if (request.op === 'image.put') return this.imageLimits ? this.putImage(device, args) : refuse('unknown_op');
+    if (request.op === 'archive.list') return done(describeArchive(this));
+    if (request.op === 'image.put') return this.putImage(device, args);
     const session = this.sessions.find((candidate) => candidate.id === args.session);
     const operating = ['model.set', 'session.carry', 'session.fork', 'message.send', 'turn.stop', 'queue.next', 'card.answer', 'mode.set', 'task.stop'].includes(request.op);
     if (operating && device.access === 'read') return refuse('forbidden');
     if (!session) return refuse('not_found');
-    if (FILING.includes(request.op)) return this.canShowFiles ? answerFiles(session, device.access, request.op, args) : refuse('unknown_op');
-    if (FINISHING.includes(request.op)) return this.canFinish ? finish(this, device.access, session, request.op, args) : refuse('unknown_op');
-    if (PROGRESSING.includes(request.op)) return this.canShowProgress ? answerProgress(this, session, request.op, args) : refuse('unknown_op');
+    if (FILING.includes(request.op)) return answerFiles(session, device.access, request.op, args);
+    if (FINISHING.includes(request.op)) return finish(this, device.access, session, request.op, args);
+    if (PROGRESSING.includes(request.op)) return answerProgress(this, session, request.op, args);
     switch (request.op) {
       case 'session.open':
         // After the answer to this request.
-        if (this.canShowProgress && args.progress === true) {
+        if (args.progress === true) {
           connection.watching.add(session.id);
           queueMicrotask(() => this.sendProgress(session, connection));
         } else connection.watching.delete(session.id);
@@ -683,8 +669,7 @@ export class FakeComputer {
 
   /** The pictures of a message as the conversation lists them, or nothing when one is not there. */
   private takeImages(device: Device, args: Record<string, unknown>): FakeImage[] | undefined {
-    // An older computer does not know the field, and sends the words alone.
-    const ids = this.imageLimits && Array.isArray(args.images) ? args.images.map(String) : [];
+    const ids = Array.isArray(args.images) ? args.images.map(String) : [];
     const images = ids.flatMap((id) => device.images.get(id) ?? []);
     if (images.length < ids.length || images.some(({ size, data }) => sizeOf(data) < size)) return undefined;
     ids.forEach((id) => device.images.delete(id));
@@ -700,8 +685,7 @@ export class FakeComputer {
     if (!mode || !AGENTS.some((agent) => agent.id === args.agent)) return refuse('bad_request');
     if (mode.full_auto && device.access !== 'full_auto') return refuse('forbidden');
     if (args.worktree === true && project.name === 'unused') return refuse('not_possible');
-    // An older computer does not know the field, and sends the words alone.
-    const issue = args.issue !== undefined && this.canFinish ? startFrom(args.issue, this.takeFailure()) : undefined;
+    const issue = args.issue !== undefined ? startFrom(args.issue, this.takeFailure()) : undefined;
     if (issue && 'ok' in issue) return issue;
     if (issue && args.worktree !== true) return refuse('bad_request');
     const said = String(args.text);
@@ -767,7 +751,7 @@ export class FakeComputer {
   private putImage(device: Device, args: Record<string, unknown>): Outcome {
     if (device.access === 'read') return refuse('forbidden');
     const [id, size, at] = [String(args.image), Number(args.size), Number(args.at)];
-    if (size > (this.imageLimits?.bytes ?? 0)) return refuse('bad_request');
+    if (size > this.imageLimits.bytes) return refuse('bad_request');
     const image = device.images.get(id) ?? { size, data: '' };
     if (at === sizeOf(image.data)) image.data += String(args.data);
     device.images.set(id, image);
@@ -856,9 +840,9 @@ export class FakeComputer {
   private describe(session: FakeSession, connection: Connection): object {
     const { gen: _gen, rev: _rev, entries: _entries, full: _full, files: _files, progress: _progress, pulls: _pulls, tree: _tree, ...shown } = session;
     const full_auto = MODES.find((mode) => mode.id === session.mode)?.full_auto ?? false;
-    const managing = this.canManage && { can: [...session.can, ...abilitiesOf(session), ...(this.canFinish ? finishesOf(session) : [])], pinned: session.pinned ?? false, unread: session.unread ?? false };
+    const managing = { can: [...session.can, ...abilitiesOf(session), ...finishesOf(session)], pinned: session.pinned ?? false, unread: session.unread ?? false };
     const queue = session.queue.map(({ text, sent, images }) => ({ text, sent, ...(images?.length && { images: images.length }) }));
-    return { modes: MODES, ...shown, ...describeBrief(session), queue, ...managing, ...(this.canShowProgress && describePulls(session)), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
+    return { modes: MODES, ...shown, ...describeBrief(session), queue, ...managing, ...describePulls(session), full_auto: shown.full_auto ?? full_auto, muted: connection.device?.muted.has(session.id) ?? false };
   }
 
   /** The reason that the next step was told to go wrong for. */

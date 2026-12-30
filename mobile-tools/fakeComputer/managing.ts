@@ -38,6 +38,7 @@ export function manage(fake: FakeComputer, access: string, op: string, args: Rec
     if (op === 'archive.delete') return done();
     return done({ session: fake.addSession({ ...found.session, id: fake.nextId('s'), gen: fake.nextId('g') }).id });
   }
+  if ((op === 'session.archive' || op === 'session.delete') && typeof args.warned !== 'boolean') return refuse('bad_request');
   const session = fake.sessions.find((candidate) => candidate.id === args.session);
   if (!session) return refuse('not_found');
   const needs = op === 'session.fork' ? 'fork_all' : op === 'session.delete' && args.forever === true ? 'delete_forever' : op.slice('session.'.length);

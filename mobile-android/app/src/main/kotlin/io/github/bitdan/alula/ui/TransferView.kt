@@ -128,9 +128,9 @@ fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -
 @Composable
 private fun TransferNotice(computer: Computer) {
     val status by computer.state.watch { it.status }
-    val isTooOld by computer.transfers.state.watch { it.isTooOld }
+    val isTransferDisabled by computer.transfers.state.watch { it.isTransferDisabled }
     val text = when (status) {
-        LinkStatus.Online -> if (isTooOld) R.string.transfer_too_old else return
+        LinkStatus.Online -> if (isTransferDisabled) R.string.transfer_disabled else return
         LinkStatus.Connecting, LinkStatus.Reconnecting -> describe(status)
         else -> R.string.transfer_offline
     }

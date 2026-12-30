@@ -175,7 +175,7 @@ struct DecodingTests {
 
     private static let connection: [String: ComputerMessage] = [
         "配对失败": failed("req-pair", .pairFailed),
-        "没有共同的版本": failed("req-hello", .unsupportedVersion, min: 2, max: 3),
+        "没有共同的版本": failed("req-hello", .unsupportedVersion, min: 3, max: 3),
         "没配对或已撤销": failed("req-hello", .notPaired),
         "保持连接的答复": done("req-ping"),
         "离开电脑了": .presentChanged(false),
@@ -330,7 +330,7 @@ struct DecodingTests {
         session.project = project
         session.abilities.formUnion([.openPull, .revert, .removeTree])
         return Hello(
-            protocol: 2,
+            protocol: 3,
             epoch: "b1f0",
             access: .operate,
             computer: ComputerInfo(name: "WORK-PC", version: "0.3.1030", platform: "windows"),
@@ -540,8 +540,8 @@ struct DecodingTests {
         #expect(decodeTransferItem(try json(#"{"state":"failed","why":"new"}"#)).loss == .other)
     }
 
-    @Test func knowsWhatAnOlderComputerCannotDo() throws {
-        let hello = try decodeHello(json(#"{"protocol":2,"sessions":[{"id":"s1"}]}"#))
+    @Test func omittedCapabilitiesAreDisabled() throws {
+        let hello = try decodeHello(json(#"{"protocol":3,"sessions":[{"id":"s1"}]}"#))
         #expect(hello.images == nil)
         #expect(hello.addresses == nil)
         #expect(!hello.present)

@@ -877,31 +877,36 @@ fn a_revoked_device_leaves_nothing_behind() {
 }
 
 #[test]
-fn an_old_app_hears_nothing_new_and_a_phone_sees_only_its_own() {
+fn transfer_events_require_opt_in_and_are_scoped_to_the_device() {
     let computer = Computer::new();
-    let old = computer.pair(Access::FullAuto);
+    let device = computer.pair(Access::FullAuto);
     let other = computer.pair(Access::FullAuto);
     let path = computer.file("secret.txt", b"secret");
     let secret = computer.send_file(&other, &path);
     computer.until("算完", || !computer.record(&other, &secret).preparing);
-    let mut client = old.phone.dial();
+    let mut client = device.phone.dial();
     let hello = client.hello();
     let limits = hello.get("transfer").expect("说明支持互传");
     assert_eq!(number(limits, "bytes"), TRANSFER_BYTES);
-    computer.transfers.send_text(&old.id, "给旧的").unwrap();
+    computer
+        .transfers
+        .send_text(&device.id, "未启用互传")
+        .unwrap();
     client.ok("ping", "{}");
-    computer.until("记下", || computer.transfers.is_able(&old.id).is_some());
-    assert_eq!(computer.transfers.is_able(&old.id), Some(false));
+    computer.until("记下", || {
+        computer.transfers.is_able(&device.id).is_some()
+    });
+    assert_eq!(computer.transfers.is_able(&device.id), Some(false));
     client.ok("ping", "{}");
-    assert!(client.events.is_empty(), "旧的 App 没有收到新的事件");
-    // 更新以后就送到。
-    let mut client = old.online();
+    assert!(client.events.is_empty(), "未声明互传能力时不发事件");
+    // 声明互传能力后补发。
+    let mut client = device.online();
     let news = client.event("transfers");
     assert_eq!(news.get("items").unwrap().as_array().unwrap().len(), 1);
-    assert_eq!(computer.transfers.is_able(&old.id), Some(true));
+    assert_eq!(computer.transfers.is_able(&device.id), Some(true));
 
     // 发给别人的，看不到也拿不到；也不能靠它读别的文件。
-    let mut files = old.files();
+    let mut files = device.files();
     for (id, wanted) in [
         (&*secret, "not_found"),
         (path.to_str().unwrap(), "not_found"),
@@ -918,7 +923,7 @@ fn an_old_app_hears_nothing_new_and_a_phone_sees_only_its_own() {
     let args = format!(r#"{{"item":"t","to":{to},"text":"x"}}"#);
     assert_eq!(client.err("transfer.text", &args), "not_possible");
     assert_eq!(client.err("transfer.put", &item("x")), "bad_request");
-    let hello = files.ask("hello", r#"{"protocol":2}"#);
+    let hello = files.ask("hello", r#"{"protocol":3}"#);
     assert_eq!(code(&hello), "bad_request");
 }
 

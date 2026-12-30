@@ -49,15 +49,10 @@ public struct ComputerState: Equatable, Sendable {
     public var conversations: [String: ConversationView] = [:]
     public var drafts: [String: Draft] = [:]
     public var outbox: [OutgoingMessage] = []
-    /// Nil when the computer is too old to take pictures.
     public var imageLimits: ImageLimits?
-    /// False when the computer is too old to list what is archived.
     public var canSeeArchive = false
-    /// False when the computer is too old to show changes and files.
     public var canSeeFiles = false
-    /// False when the computer is too old to show progress and pull requests.
     public var canSeeProgress = false
-    /// False when the computer is too old to open pull requests, go back and remove worktrees.
     public var canFinish = false
     public var upload: Upload?
     /// Cards answered here that the computer has not taken away yet.

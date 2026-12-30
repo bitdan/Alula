@@ -1,4 +1,4 @@
-# Alula 远程协议 v2
+# Alula 远程协议 v3
 
 手机、平板（App）和电脑上的 Alula 之间的通信约定。电脑端是 `alula-remote`，App 是
 [`mobile-android/`](../../../mobile-android/README.md) 和 [`mobile-ios/`](../../../mobile-ios/README.md)。
@@ -9,7 +9,7 @@
 `behavior/` 是 App 的行为用例：断线、重连、重发、合并条目这些规则，写成一步一步的操作和应该得到的结果，安卓和 iOS
 原生版的测试读同一份，见 [`behavior/README.md`](behavior/README.md)。电脑端不用它。
 
-## v2 下行二进制消息
+## v3 下行二进制消息
 
 hello 请求和成功答复的 capabilities 可分别声明 protobufAppend 和 zstd，值为 true 才启用，按当前控制连接独立取交集。握手本身、上行、文件通道及媒体字节保持原格式。能力未协商时收到对应编码须断开。分段和 Noise 不变，先编码、按需压缩，再分段加密。
 
@@ -23,30 +23,17 @@ hello 请求和成功答复的 capabilities 可分别声明 protobufAppend 和 z
 - 会话只有一份，在电脑上。App 显示的是副本，断线后以电脑为准。
 - App 和电脑可以同时用同一段会话，没有「谁在控制」的切换。
 - 不直接暴露到公网。连接方式（局域网、Tailscale，以后的中继）不影响消息格式。
-- 看不懂的字段忽略；看不懂的种类按本文说的方式降级，不能报错断开。
+- 同一协议版本内，忽略未知的可选字段。未知种类按各节约定处理。
 
-## 升级和清理
+## 版本策略
 
-v2 只接受新版连接和配对码。升级前先发送或另存草稿、待发消息，完成文件传输并保存需要的附件。电脑和手机都更新后，在电脑生成新二维码，再用手机扫码。旧设备、回执、互传记录和手机本地消息不会导入。电脑上的 Agent 会话仍可重新同步。
+只维护 [wire.json](wire.json) 定义的当前协议。配对和握手拒绝其他版本，提示更新对应的一端。协议变更直接更新三端和共享样例，不保留旧路径、字段别名或跨版本回退。破坏性变更同步提升协议版本。
 
-新版使用独立存储，旧文件不会自动删除。需要释放空间时，建议在首次使用新版前完成以下操作。
+同一版本内仍要按连接协商编码和批量能力，按设备权限、Agent 能力和会话状态显示入口。未声明的能力不能使用，也不能静默丢弃图片、工作树或 Issue 等用户输入。
 
-- Windows 完全退出 Alula 和后台主机。普通安装打开 `%LOCALAPPDATA%\alula`，便携版打开包含 `state.json` 的便携数据目录。只删除旧的 `phone-key.bin`、`phone-devices.bin`、`phone-receipts.bin`。要清空旧互传记录，再删除同目录的 `transfers`。保留带 `-v2` 的文件和目录、`state.json`、下载目录和会话数据。建议先备份需要的记录。
-- Android 在系统设置中打开 Alula 的应用信息，选择存储，清除应用数据。单独清缓存不会删除配对。
-- iOS 先把 App 内需要的文件另存到其他位置，选择删除 App 后重装。卸载保留文稿的选项不会清空数据。系统钥匙串可能保留旧项，新版使用独立的钥匙串服务。
-- 两种手机清理方式都会清除本机新版数据和设置。已经重新配对的手机如无需释放空间，可跳过清理。
+改格式先改本目录的约定和示例，改重连、重发或合并规则先更新 [行为用例](behavior/README.md)。在同一个 PR 中同步 Rust、Kotlin 和 Swift。两个 App 的测试都要覆盖每条共享示例。
 
-Windows 普通安装也可以在 PowerShell 7 中预览要删除的旧配对和回执文件。确认路径后去掉 `-WhatIf` 再执行。便携版先将 `$dir` 换成实际数据目录。此命令保留旧互传记录。
-
-```powershell
-$dir = Join-Path $env:LOCALAPPDATA 'alula'
-foreach ($name in 'phone-key.bin', 'phone-devices.bin', 'phone-receipts.bin') {
-    $path = Join-Path $dir $name
-    if (Test-Path -LiteralPath $path -PathType Leaf) {
-        Remove-Item -LiteralPath $path -WhatIf
-    }
-}
-```
+三端需同步更新。升级通信版本不清空本地配对、回执和互传记录。
 
 ## 生成协议常量
 
@@ -68,12 +55,12 @@ MessagePack 按原键名和最短整数编码计算长度。Protobuf 用 protoc 
 
 ## 1. 连接
 
-- WebSocket，路径 `/v2`（互传的文件和对话里的图片是 `/v2/files`，见第 12、14 节），默认端口 27866，可以在设置里改。端口被占用时启动失败并说明，不自动换：
+- WebSocket，路径 `/v3`（互传的文件和对话里的图片是 `/v3/files`，见第 12、14 节），默认端口 27866，可以在设置里改。端口被占用时启动失败并说明，不自动换：
   配过对的设备记着端口。
 - 电脑只接受来自这些地址的连接，其他的在握手前关闭：回环、`10/8`、`172.16/12`、`192.168/16`、
   `169.254/16`、`100.64/10`（Tailscale）、`fc00::/7`、`fe80::/10`。IPv4 映射的 IPv6 地址按 IPv4 判断。
 - 网页不能连：升级请求带 `Origin` 时，只有它正好是 `http://` 加上 `Host`、而且 `Host` 是「IP:端口」才接受，其他
-  一律拒绝。安卓上的 React Native 会自动带这样的 `Origin`，App 去不掉。所以 App 要用 IP 连，不能用主机名。
+  一律拒绝。App 用 IP 地址连接。
 - App 记着电脑的几个地址，同时去连，谁先完成加密握手就用谁，关掉其余的。地址先来自配对链接，连上以后由电脑更新，
   见第 3 节的「地址的更新」。
 - 所有 WebSocket 消息都是二进制消息。收到文本消息就断开。
@@ -115,12 +102,12 @@ MessagePack 按原键名和最短整数编码计算长度。Protobuf 用 protoc 
 二维码的内容，也可以复制后粘贴到 App：
 
 ```text
-alula://pair?v=2&k=<公钥>&s=<一次性密码>&a=<地址>,<地址>
+alula://pair?v=3&k=<公钥>&s=<一次性密码>&a=<地址>,<地址>
 ```
 
 - `k`：电脑的 32 字节静态公钥。`s`：16 字节随机数。都是不带填充的 base64url。
 - `a`：`主机:端口`，按推荐顺序，IPv6 加方括号，最多 8 个。按 URL 规则转义，App 先还原再按逗号分开。
-- `v`：链接的版本，只接受 2。遇到 1 提示更新电脑，遇到更高版本提示更新 App，不看其他参数对不对；没有 `v` 时当成损坏的链接。
+- `v`：链接的版本，只接受 3。遇到更低版本提示更新电脑，遇到更高版本提示更新 App，不看其他参数对不对；没有 `v` 时当成损坏的链接。
 - `s` 五分钟后过期，只能成功用一次；一共输错 5 次作废，不管是谁输的。关掉二维码窗口也作废。
 
 App 扫到后先显示要连的地址，用户确认后才连接。握手后发 `pair`，成功后接着发 `hello`，不用重连。
@@ -160,7 +147,7 @@ App 收到不认识的权限时按 `read`。
 电脑换了地址不用重新扫码：`hello` 的答复里有电脑现在的 `addresses`，连着的时候变了再发 `addresses` 事件。写法、次序和上限
 与配对链接的 `a` 相同，是现在的全部地址，不是差别。
 
-- 电脑一个地址也没找到、只监听回环，或刚启动还没查好时，不带这个字段，也不发事件；从不发空的。版本旧的电脑也没有。
+- 电脑一个地址也没找到、只监听回环，或刚启动还没查好时，不带这个字段，也不发事件；从不发空的。
 - App 只从握手过的连接上收地址，格式和配对链接一样检查，不合格的去掉。没有这个字段，或去掉以后一个不剩时，存着的地址不变。
 - 新列表里的都存下，按列表的次序排在前面。这次连通用的地址一定留着：它可能是电脑自己不知道的，例如代理软件内置的
   Tailscale。
@@ -180,8 +167,8 @@ App 收到不认识的权限时按 `read`。
 ```
 
 - 请求只由 App 发出，事件只由电脑发出。
-- v2 控制连接在每次 hello 时协商能力。App 在 args 中发送 `"capabilities":{"eventBatch":32}`，电脑在成功答复的 data 中返回同名对象，取双方上限的较小值。
-  eventBatch 为正整数，1 表示只发单条。缺失或非法值按 1 处理，App 收到超出报价的答复也按 1 处理。未知能力忽略。只对当前控制连接生效，重连重新协商，不改变 v2 版本要求。
+- v3 控制连接在每次 hello 时协商能力。App 在 args 中发送 `"capabilities":{"eventBatch":32}`，电脑在成功答复的 data 中返回同名对象，取双方上限的较小值。
+  eventBatch 为正整数，1 表示只发单条。缺失或非法值按 1 处理，App 收到超出报价的答复也按 1 处理。未知能力忽略。只对当前控制连接生效，重连重新协商，不改变 v3 版本要求。
   电脑可把同一轮的 `sessions`、`progress`、`entries` 按原顺序封装成
   `{"t":"batch","messages":[{"t":"event","event":"sessions","data":{}},{"t":"event","event":"entries","data":{}}]}`。
   每包至少 2 条，最多为协商上限（最高 32 条），整个 JSON 放在单个分段内（最多 65518 字节）。放不下的大事件单独按原规则分段。
@@ -271,8 +258,8 @@ App 收到不认识的权限时按 `read`。
 | `session.pin` | 改 | `operate` | `session` `pinned` | |
 | `session.unread` | 改 | `operate` | `session` `unread` | |
 | `session.rename` | 改 | `operate` | `session` `name` | |
-| `session.archive` | 改 | `operate` | `session` `warned`? | |
-| `session.delete` | 改 | `operate` | `session` `forever` `warned`? | |
+| `session.archive` | 改 | `operate` | `session` `warned` | |
+| `session.delete` | 改 | `operate` | `session` `forever` `warned` | |
 | `quota.get` | | `read` | | 见「剩余额度」 |
 | `archive.list` | | `read` | | 见「已归档的会话」 |
 | `archive.restore` | 改 | `operate` | `record` | `session` |
@@ -296,14 +283,14 @@ App 收到不认识的权限时按 `read`。
 
 ### `hello`
 
-配过对的连接第一条必须是它，在它之前发别的（除了 `pair`）回 `bad_request`。双方只接受整数 2。App 必须在进入在线状态前检查成功答复的 protocol，低于 2 提示更新电脑，高于 2 提示更新 App。电脑遇到其他版本时回 `unsupported_version`，带上 `min`、`max`，App 据此说明该更新哪一边。回 `not_paired` 说明这台设备
+配过对的连接第一条必须是它，在它之前发别的（除了 `pair`）回 `bad_request`。双方只接受整数 3。App 必须在进入在线状态前检查成功答复的 protocol，低于 3 提示更新电脑，高于 3 提示更新 App。电脑遇到其他版本时回 `unsupported_version`，带上 `min`、`max`，App 据此说明该更新哪一边。回 `not_paired` 说明这台设备
 已经撤销，和收到 `bye` 的 `revoked` 一样处理。
 
 `address` 是 App 这次连通用的地址，写法和配对链接的 `a` 里的一个相同。电脑只用它显示这台设备经局域网还是 Tailscale 连着：代理软件
 转发进来的连接，电脑看到的来源都是 `127.0.0.1`，分不出来。没有或看不懂时按来源地址判断，来源是回环就不写。
 
 ```json
-{"protocol": 2, "capabilities": {"eventBatch": 32, "protobufAppend": true, "zstd": true}, "epoch": "…", "access": "operate",
+{"protocol": 3, "capabilities": {"eventBatch": 32, "protobufAppend": true, "zstd": true}, "epoch": "…", "access": "operate",
  "computer": {"name": "WORK-PC", "version": "0.3.1030", "platform": "windows"},
  "addresses": ["192.168.1.20:27866", "100.101.2.3:27866"],
  "present": false, "images": {"count": 6, "bytes": 2097152}, "archive": true,
@@ -313,14 +300,12 @@ App 收到不认识的权限时按 `read`。
 
 - `addresses`：电脑现在的地址，见第 3 节的「地址的更新」。可能没有。
 
-- `images`：能随消息发图片，一条消息最多 `count` 张，每张最多 `bytes` 字节。电脑版本旧时没有，这时 App 不能给出加图片的
-  按钮：旧版会忽略 `message.send` 的 `images`，只发出文字。
-- `archive` 为真时能看已归档的会话（`archive.list`）。电脑版本旧时没有，这时 App 不给出入口。
-- `files` 为真时能看改动和文件（`changes.list`、`changes.diff`、`file.read`）。电脑版本旧时没有，这时 App 不给出入口。
-- `progress` 为真时能看进度（`session.open` 的 `progress`、`task.output`、`task.stop`）和 PR（`pull.list`）。电脑版本旧时没有，这时
-  App 不给出入口。
-- `finish` 为真时能做收尾：开 PR、看检查结果和评审意见、回退对话、移除工作树。电脑版本旧时没有，这时 App 不给出入口。
-- `transfer`：能互相发文字和文件，见第 12 节。电脑版本旧时没有，这时 App 不给出入口。
+- `images`：能随消息发图片，一条消息最多 `count` 张，每张最多 `bytes` 字节。
+- `archive` 为真时能看已归档的会话（`archive.list`）。
+- `files` 为真时能看改动和文件（`changes.list`、`changes.diff`、`file.read`）。
+- `progress` 为真时能看进度（`session.open` 的 `progress`、`task.output`、`task.stop`）和 PR（`pull.list`）。
+- `finish` 为真时能做收尾：开 PR、看检查结果和评审意见、回退对话、移除工作树。
+- `transfer`：能互相发文字和文件，见第 12 节。
 - `present`：有人正在用电脑上的 Alula，见第 11 节。没有时按假。
 - `sessions` 是全部会话，先后没有含义：开着的，和历史记录里最近用过、没归档的最多 100 段，收藏的都在。`computer.platform`：`windows`、`macos`、`linux`。
 - 会话加起来太大时，放不下的 `cards` 和 `queue` 先是空的，紧接着用 `sessions` 事件补上。
@@ -380,12 +365,10 @@ App 收到不认识的权限时按 `read`。
 
 - `projects` 是电脑上开着的和以前用过的文件夹，最近用过的在前，最多 50 个。`agent` 是平时用的那家，各家的 `model`、
   `effort` 和 `mode` 也是平时用的。
-- `missing` 为真时电脑上没装这家 Agent，不能选。这时 `help` 是一句说明，写着要在哪台电脑上做什么，照原文显示；电脑版本旧时没有。
-- `worktree` 为真时，`session.start` 能选在新工作树里做。电脑版本旧时没有，这时 App 不能给出这个选项：旧版会忽略
-  `worktree`，直接在 `project` 里开始。
-- `images` 为真时，`session.start` 能带图片，张数和大小的上限在 `hello` 的 `images` 里。电脑版本旧时没有，这时 App 不能给出
-  加图片的按钮：旧版会忽略 `images`，只发出文字。
-- `issues` 为真时能从 Issue 新建，见「从 Issue 新建」。电脑版本旧时没有，这时 App 不能给出这个选项：旧版会忽略 `issue`，只发出要求。
+- `missing` 为真时电脑上没装这家 Agent，不能选。这时 `help` 是一句说明，写着要在哪台电脑上做什么，照原文显示。
+- `worktree` 为真时，`session.start` 能选在新工作树里做。
+- `images` 为真时，`session.start` 能带图片，张数和大小的上限在 `hello` 的 `images` 里。
+- `issues` 为真时能从 Issue 新建，见「从 Issue 新建」。
 - `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。
 
 ### `folder.list`
@@ -399,7 +382,7 @@ App 收到不认识的权限时按 `read`。
 
 - 没有 `path` 时列最上面一层：主目录和各个盘，答复里也没有 `path`。有 `path` 而没有 `parent` 时，上一层就是它。
 - `path` 原样用收到过的，App 不自己拼。只有文件夹，没有文件，不含隐藏的；最多 500 个，没列全时 `more` 为真。
-- 只能看电脑本机盘上的。不在了、读不了或不是本机的回 `not_found`。电脑版本旧时回 `unknown_op`。
+- 只能看电脑本机盘上的。不在了、读不了或不是本机的回 `not_found`。
 
 ### 从 Issue 新建
 
@@ -706,7 +689,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
   - `project` 不在本机的 Git 仓库里时回 `not_possible`。什么也不建。
   - 仓库有准备命令、还没有人同意过时，照样回新会话的编号，会话停在一张 `setup` 卡片上（`asking`），消息在 `queue` 里。
     同意以后才建工作树、运行命令、启动 Agent；拒绝或停止（`turn.stop`）时会话整个移除，什么都不留下。电脑重启后还没答的会话和
-    卡片都没有了，命令没有运行过，要重新新建。旧的电脑版本不问，回 `needs_computer`，什么也不建。
+    卡片都没有了，命令没有运行过，要重新新建。
   - 答复以后才失败的，会话变成 `failed`，消息和原因留在对话里，不会改在 `project` 里做。
 
 ### `session.carry`
@@ -722,8 +705,8 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - `gen` 对不上或条目不在了时回 `not_found`。
 - 正在回答、停不到这一轮（会话的 `can` 里没有，或那一轮已经压缩）时回 `not_possible`，什么都不建。
 - 权限和原来的一样。
-- `gen` 和 `entry` 都不写时分叉整段会话，不用先打开。会话的 `can` 里有 `fork_all` 才能这样发，没有时回 `not_possible`；旧的电脑版本回
-  `bad_request`。只写一个回 `bad_request`。会话的目录不在了时回 `not_found`。
+- `gen` 和 `entry` 都不写时分叉整段会话，不用先打开。会话的 `can` 里有 `fork_all` 才能这样发，没有时回 `not_possible`。
+  只写一个回 `bad_request`。会话的目录不在了时回 `not_found`。
 
 ### 管理会话
 
@@ -740,7 +723,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - 归档和删除会结束会话的后台任务。会话的 `background` 为真时，App 要先提醒用户，用户同意后才发。
   - `warned` 是有没有提醒过。为假而还有后台任务在跑时回 `background_running`，什么都不做：可能是刚开始跑，App 还不知道。App 这时
     提醒用户，同意后用 `warned` 为真再发一次。
-  - 没有 `warned` 时照做，旧的 App 都是这样。旧的电脑版本不看它，也没有 `background`，直接结束。
+  - App 发送活动会话的归档或删除请求时必须显式填写布尔值 `warned`。
 - 归档、删除时会话已经不在了，回 `not_found`；App 当成已经做好。
 
 ### 剩余额度
@@ -842,22 +825,21 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 - 在电脑上打开历史记录里的会话时，它会换一个 `id`：同一个 `sessions` 事件里，`removed` 是旧的，`changed` 里有
   `record` 相同的新的。App 要当成同一段，草稿、待发消息和打开着的对话都接着用。
 - `project`：会话属于哪个项目，列表按 `path` 分组，也能用它新建对话。同一个 Git 仓库的子文件夹和工作树都算在主工作树下，
-  不在仓库里的是它自己的文件夹。仓库要查一下才知道，所以可能先是文件夹，随后由 `sessions` 事件改过来。电脑版本旧时没有，
-  App 按 `folder` 分组。
+  不在仓库里的是它自己的文件夹。仓库要查一下才知道，所以可能先是文件夹，随后由 `sessions` 事件改过来。
 - `state`：`asking`、`failed`、`preparing`、`running`、`done`（答完还没看）、`idle`。不认识的按 `idle`。
 - `brief`：列表里显示的一行进展，没有可说的时没有，App 只显示状态。`text` 是一行文字，最多 512 字节，是对话里的内容，只当文字显示，
   说的是什么要看 `state`：`asking` 是等着答复的命令、文件或问题；`running` 是计划现在的一步，另有 `step`（第几步，从 1 起）和
   `steps`（一共几步），没有计划时没有 `brief`；`failed`、`done` 和 `idle` 是最后一次提问以后，最后一段回答或出错的开头。
   前面的「等你」「第几步」由 App 用自己的话写。
 - `agent`：`claude`、`codex`、`antigravity`。不认识的照原文显示。
-- `model`、`effort` 是显示用的名字，不知道时是空的；电脑版本旧时没有 `model`，App 不显示换模型和新建对话。
+- `model`、`effort` 是显示用的名字，不知道时是空的。
 - `carry`：现在能带着历史换到哪几家 Agent（`session.carry`）；正在回答时是空的。
 - `since`：这一轮的开始时间，只在运行中有。`branch`：只有工作树任务有。
 - `can`：这家 Agent 会的。`steer`：途中追加。`fork`：从任意一轮的末尾分叉（`session.fork`）；`fork_last`：只能从最后一轮。
   下面几样说的是这段会话现在能不能做，会随状态变；没有的 App 不给按钮，不认识的忽略：`fork_all`（分叉整段）、`pin`、`unread`、`rename`、
-  `archive`、`delete`、`delete_forever`，见第 5 节的「管理会话」；`open_pull`、`revert`、`remove_tree`，见第 5 节里各自的一节。例如正在回答时没有 `archive` 和 `delete`。电脑版本旧时都没有。
+  `archive`、`delete`、`delete_forever`，见第 5 节的「管理会话」；`open_pull`、`revert`、`remove_tree`，见第 5 节里各自的一节。例如正在回答时没有 `archive` 和 `delete`。
 - `pinned`：收藏了，App 把它们单独列在前面。`unread`：用户标为未读，和 `done` 一样显示成没看过，但不提醒；用户看过以后发
-  `session.seen`。电脑版本旧时没有，按假。
+  `session.seen`。未提供时按假处理。
 - `background` 为真时有后台任务在跑，包括后台的子代理。没有时按假。
 - `pulls` 是开过的 PR 的摘要，没开过时没有：`{"count": 2, "state": "open"}`。`state` 是合起来的状态，写法和 `pull.list` 的一样：有开着的
   就是 `open`，依次是 `draft`、`merged`、`closed`；都还没查到时没有。标题和链接用 `pull.list` 取。有设备连着时，电脑定时去查。
@@ -917,11 +899,10 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
   分隔，不显示。
 - `tool.state`：`running`、`ok`、`failed`，不认识的按 `ok`。`tool.format`：`output`、`diff`、`thinking`，不认识的按
   `output`。
-- `tool.file` 是这一步改的文件，能用 `file.read` 看；不在会话的目录里时没有。电脑版本旧时也没有。
+- `tool.file` 是这一步改的文件，能用 `file.read` 看；不在会话的目录里时没有。
 - `took`（毫秒）和 `tokens`（`input`、`output`）只在一轮的最后一条上有。
-- `ended` 说明这一条是一轮的最后一段回答，值是答完的时间（Unix 毫秒），不知道时是 0。App 在它下面放复制和分叉的按钮。电脑版本
-  旧时没有。
-- `revert` 为真的提问能退到它之前，见第 5 节的「回退对话」。只有会这样做的 Agent（现在是 Codex）的提问有，电脑版本旧时没有。
+- `ended` 说明这一条是一轮的最后一段回答，值是答完的时间（Unix 毫秒），不知道时是 0。App 在它下面放复制和分叉的按钮。
+- `revert` 为真的提问能退到它之前，见第 5 节的「回退对话」。只有会这样做的 Agent（现在是 Codex）的提问有。
 - `images` 是提问带的图片，见第 14 节。
 - `text` 最多 64 KiB，`tool.detail` 最多 16 KiB，按字符边界截断。截断时 `cut` 是原来的字节数：`text` 的写在
   条目上，`detail` 的写在 `tool` 里。`tool.title` 和 `tool.result` 各最多 4 KiB，截断时以「…」结尾。
@@ -979,7 +960,7 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 ### 进度
 
 `session.open` 的 `progress` 为真时，答复以后电脑再发一次 `progress` 事件，哪怕什么都没有；之后有变化就再发，直到关上。没有
-`progress` 的不发，旧的 App 都是这样。内容和电脑上输入框上方的那一条相同：
+`progress` 的不发。内容和电脑上输入框上方的那一条相同：
 
 ```json
 {"session": "s7",
@@ -1018,8 +999,8 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 | `code` | 含义 |
 |---|---|
 | `bad_request` | 参数不对 |
-| `unknown_op` | 没有这个请求，通常是版本低 |
-| `unsupported_version` | 没有共同的协议版本 |
+| `unknown_op` | 没有这个请求 |
+| `unsupported_version` | 协议版本不匹配 |
 | `not_paired` | 设备没配对或已撤销 |
 | `pair_failed` | 一次性密码不对、过期、作废或用过；不说明是哪一种 |
 | `forbidden` | 设备的权限不够 |
@@ -1051,7 +1032,7 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 ```
 
 - `bytes`：一个文件最多多少字节。`text`：一段文字最多多少字节。`window`：见「文件的连接」。
-- App 会互传时，`hello` 的参数里带 `transfer` 为真。没有时电脑不发 `transfers` 事件，旧的 App 都是这样。
+- App 会互传时，`hello` 的参数里带 `transfer` 为真。没有时电脑不发 `transfers` 事件。
 - 配过对的设备都能用，只要 `read`：设备只能发出自己的东西，和拿走发给它的东西，不能列出或读取电脑上别的文件，也看不到别的设备的记录。
 - **没有自动打开。** 收到的东西由用户点了才打开。
 
@@ -1066,9 +1047,8 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 ```
 
 - `at` 是电脑首次记录时的 UTC Unix 毫秒，`until` 是绝对到期时间。手机离线时先显示本机时间，确认后采用电脑的时间。
-- 可选的 `seq` 是电脑为每台配对设备的双向记录分配的入库顺序号，范围 1 到 9007199254740991，可以有间隔。状态更新、重试和重启沿用原值。
+- 电脑下发的每条记录必须带有 `seq`。它是电脑为每台配对设备的双向记录分配的入库顺序号，范围 1 到 9007199254740991，可以有间隔。状态更新、重试和重启沿用原值。
   聊天按 `seq` 升序显示，`transfer.list` 按降序返回。时钟回拨或同毫秒发送都不改变顺序。未确认的本地消息按持久化的发送顺序排在末尾，确认后按 `seq` 归位。
-  旧电脑没有 `seq`，这类历史排在有序号的记录之前，按 `at` 升序排列，同毫秒按 `item` 的 UTF-8 字节升序排列。旧包不能清除已知的顺序号。
 - `item` 是发送方定的编号，最长 128 字节，App 用 UUID。有 `text` 的是文字，有 `name` 的是文件，两样都没有的不认识，App 显示「请更新 App」。
 - `from`、`to` 的 `kind`：`me` 是看这条记录的设备自己；`computer` 是这台电脑；`device` 是另一台设备，`device` 是它的编号，`name` 是它的
   名字。不认识的照「另一台设备」显示。
@@ -1113,7 +1093,7 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 
 - 答复里的 `item` 是整条记录。请求字段见 [transfer.json](transfer.json)，运行 `node generate.mjs --check` 检查三端生成代码。
 - `replyTo` 是本对话引用的原记录编号，限制同 `item`。引用正文仍在 `text` 里，多条引用只关联最后一次选择。原记录可能已过期，不按编号跨设备查找。
-- `asFile` 为 true 时按普通文件展示，省略时按文件类型展示。两种方式都传原件。旧版可忽略两个可选字段，新版收发记录保留它们。
+- `asFile` 为 true 时按普通文件展示，省略时按文件类型展示。两种方式都传原件。收发记录保留这两个可选字段。
 - `to` 是 `{"kind": "computer"}`，或者 `{"kind": "device", "device": "…"}`，由电脑转交给另一台设备。**现在的电脑还不会转交，回 `not_possible`**；会了以后
   在 `hello` 的 `transfer` 里说明，没有说明时 App 只给出「这台电脑」。
 - **按 `item` 去重，不用第 4 节的那一份。** 同一个 `item`、同样的内容再发一次，得到的是它现在的记录，不会收两遍。记录存在磁盘上，所以 `epoch`
@@ -1138,7 +1118,7 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 
 ### 文件的连接
 
-文件的内容单独走一条 WebSocket，路径是 `/v2/files`，端口和对话的一样。它不和对话抢：传多大的文件，对话的请求都照常答复。
+文件的内容单独走一条 WebSocket，路径是 `/v3/files`，端口和对话的一样。它不和对话抢：传多大的文件，对话的请求都照常答复。
 
 - 握手、加密、来源地址和 `Origin` 的规则与第 1、2 节相同，用的是同一把设备密钥。电脑据此认出是哪台设备，不用 `hello`；没配对的回 `not_paired` 并断开。
 - 只收 `transfer.` 开头的请求和 `ping`，别的回 `bad_request`；第一个请求是 `media.get` 的是另一种连接，见第 14 节。一条 JSON 最多 4 KiB，超过就断开，所以发文字和 `transfer.offer` 要走对话的连接。
@@ -1180,7 +1160,7 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 - 批准前，命令能完整展开看到；`diff` 和文件的内容被截断时说明只显示了一部分。
 - 对话、草稿、待发消息、还没发出的图片和对话里的图片，本地缓存要加密或放在系统保护的位置，解除配对时一起删掉。
 - 收到的文件不自动打开；文件名是别处来的，存到自己的目录里，不能照着它写到别处。
-- 经过第三方的推送以后另行约定，v2 没有。
+- 经过第三方的推送以后另行约定，v3 没有。
 
 ## 14. 对话里的图片
 
@@ -1200,7 +1180,7 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 
 ### 取图
 
-内容走 `/v2/files` 上**单独的一条**连接，不和对话抢，也不打断正在传的文件。握手、认设备、标志和第 12 节的「文件的连接」一样。第一个请求是 `media.get` 的
+内容走 `/v3/files` 上**单独的一条**连接，不和对话抢，也不打断正在传的文件。握手、认设备、标志和第 12 节的「文件的连接」一样。第一个请求是 `media.get` 的
 就是取图的连接，以后也只收 `media.get` 和 `ping`；互传的连接上不收 `media.get`，回 `bad_request`。每台设备最多同时 2 条取图的，和互传的分开数。
 
 ```json

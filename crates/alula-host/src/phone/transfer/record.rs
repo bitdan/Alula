@@ -119,7 +119,7 @@ impl Record {
             id: self.id.clone(),
             from,
             to,
-            seq: Some(self.seq),
+            seq: self.seq,
             at: self.at,
             goods: self.goods.clone(),
             reply_to: self.reply_to.clone(),

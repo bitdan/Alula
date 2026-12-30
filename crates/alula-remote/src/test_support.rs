@@ -88,7 +88,7 @@ pub(crate) fn send(ws: &mut WebSocket<TcpStream>, bytes: Vec<u8>) {
 impl Client {
     /// 连上并握手，返回的第二项是第一条握手消息。
     pub(crate) fn dial(port: u16, me: &Identity, computer: &PublicKey) -> (Self, Vec<u8>) {
-        Self::dial_at(port, "/v2", me, computer)
+        Self::dial_at(port, "/v3", me, computer)
     }
 
     pub(crate) fn dial_at(
@@ -212,14 +212,14 @@ impl Client {
     pub fn hello(&mut self) -> Json {
         self.ok(
             "hello",
-            r#"{"protocol":2,"app":"test","capabilities":{"eventBatch":32}}"#,
+            r#"{"protocol":3,"app":"test","capabilities":{"eventBatch":32}}"#,
         )
     }
 
     /// 同 [`Client::hello`]，说自己会互传。
     pub fn hello_with_transfer(&mut self) -> Json {
         let args =
-            r#"{"protocol":2,"app":"test","capabilities":{"eventBatch":32},"transfer":true}"#;
+            r#"{"protocol":3,"app":"test","capabilities":{"eventBatch":32},"transfer":true}"#;
         self.ok("hello", args)
     }
 

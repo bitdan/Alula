@@ -20,7 +20,7 @@ public enum PairingLinkError: Error, Equatable {
     case damaged
 }
 
-/// Reads `alula://pair?v=2&k=…&s=…&a=…`.
+/// Reads `alula://pair?v=3&k=…&s=…&a=…`.
 public func parsePairingLink(_ text: String) throws(PairingLinkError) -> PairingLink {
     let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
     var query = link.dropFirst(prefix.count)
@@ -33,7 +33,7 @@ public func parsePairingLink(_ text: String) throws(PairingLinkError) -> Pairing
         values[String(pair[..<equals])] = value
     }
     let version = values["v"]
-    if version == "1" { throw .olderVersion }
+    if let version, let number = Int(version), number < RemoteWire.version { throw .olderVersion }
     if let version, version != String(RemoteWire.version) { throw .newerVersion }
     let secret = values["s"] ?? ""
     let addresses = (values["a"] ?? "").split(separator: ",").map(String.init)

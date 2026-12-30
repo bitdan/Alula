@@ -330,7 +330,7 @@ fn a_phone_goes_all_the_way_with_the_real_program() {
     assert!(!unknown.status.success());
     assert!(machine.ask(&["revoke", "测试手机"]).status.success());
     assert_eq!(client.bye(), "revoked");
-    let hello = phone.dial().ask("hello", r#"{"protocol":2,"app":"test"}"#);
+    let hello = phone.dial().ask("hello", r#"{"protocol":3,"app":"test"}"#);
     assert_eq!(code(&hello.unwrap()), "not_paired");
     assert!(!machine.devices().contains("测试手机"));
 

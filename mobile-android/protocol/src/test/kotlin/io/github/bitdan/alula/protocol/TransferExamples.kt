@@ -15,9 +15,9 @@ internal object TransferExamples {
     )
     private val photo = TransferItem(
         "8b22", TransferPlace.Me, TransferPlace.Computer, 1_798_362_120_000,
-        TransferContent.File("IMG_2041.jpg", 5, HELLO), TransferState.Waiting, until = 1_798_966_920_000,
+        TransferContent.File("IMG_2041.jpg", 5, HELLO), TransferState.Waiting, until = 1_798_966_920_000, seq = 3,
     )
-    private val later = quote.copy(at = 1_798_362_180_000, until = null, seq = null)
+    private val later = quote.copy(at = 1_798_362_180_000, until = null)
     private val small = TransferContent.File("a.txt", 5, HELLO)
 
     val messages: Map<String, ComputerMessage> = mapOf(
@@ -25,21 +25,21 @@ internal object TransferExamples {
         "已经结束，不用再发" to FinishExamples.failed("req-transfer-put", ErrorCode.AlreadyHandled),
         "互传有变化" to ComputerMessage.Transfers(
             listOf(
-                later.copy(id = "9e40", content = TransferContent.Text("https://example.com/a?b=1"), until = 1_798_966_980_000),
+                later.copy(id = "9e40", seq = 4, content = TransferContent.Text("https://example.com/a?b=1"), until = 1_798_966_980_000),
                 photo.copy(state = TransferState.Moving, have = 3, until = 1_798_966_980_000),
             ),
         ),
         "不再等了，和各种没传成" to ComputerMessage.Transfers(
             listOf(
-                later.copy(id = "a1", content = TransferContent.Text("旧的"), state = TransferState.Expired),
-                later.copy(id = "a2", content = small, state = TransferState.Failed, loss = TransferLoss.Changed),
+                later.copy(id = "a1", seq = 5, content = TransferContent.Text("旧的"), state = TransferState.Expired),
+                later.copy(id = "a2", seq = 6, content = small, state = TransferState.Failed, loss = TransferLoss.Changed),
                 TransferItem(
-                    "a3", TransferPlace.Me, TransferPlace.Computer, later.at, small, TransferState.Failed, TransferLoss.Mismatch, have = 5,
+                    "a3", TransferPlace.Me, TransferPlace.Computer, later.at, small, TransferState.Failed, TransferLoss.Mismatch, have = 5, seq = 7,
                 ),
             ),
         ),
         "另一台设备发来的" to ComputerMessage.Transfers(
-            listOf(later.copy(id = "b7", from = tablet, content = TransferContent.Text("收到"), until = 1_798_966_980_000)),
+            listOf(later.copy(id = "b7", seq = 8, from = tablet, content = TransferContent.Text("收到"), until = 1_798_966_980_000)),
         ),
     )
 
@@ -54,7 +54,7 @@ internal object TransferExamples {
     )
 
     val requests: Map<String, RemoteOperation> = mapOf(
-        "会互传的 App 打招呼" to RemoteOperation.Hello(2, "0.2.0", "100.101.2.3:27866", transfer = true),
+        "会互传的 App 打招呼" to RemoteOperation.Hello(3, "0.2.0", "100.101.2.3:27866", transfer = true),
         "看收发记录" to RemoteOperation.TransferList(),
         "往前翻和电脑之间的记录" to RemoteOperation.TransferList(TransferPlace.Computer, "3f9a"),
         "给电脑发文字" to RemoteOperation.TransferText("3f9a", TransferPlace.Computer, "会议室改到 302"),
