@@ -1,5 +1,4 @@
 <resources>
-    <string name="media_title">图片和文件</string>
     <string name="media_empty">暂无图片或文件</string>
     <string name="media_earlier">加载更早的消息</string>
     <string name="forward">转发</string>

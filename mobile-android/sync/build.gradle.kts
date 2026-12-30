@@ -21,6 +21,8 @@ dependencies {
     // The scripts in protocol/behavior play the whole logic together.
     testImplementation(project(":notify"))
     testImplementation(testFixtures(project(":protocol")))
+    // protocol's MessageJoiner references Zstd classes when tests run on the JVM.
+    testImplementation(libs.zstd.jni)
     testImplementation(libs.junit)
 }
 

@@ -146,7 +146,9 @@ androidComponents {
 }
 
 dependencies {
-    implementation("com.github.luben:zstd-jni:1.5.7-4@aar")
+    implementation(libs.zstd.jni) {
+        artifact { type = "aar" }
+    }
     implementation(project(":protocol"))
     implementation(project(":connection"))
     implementation(project(":sync"))

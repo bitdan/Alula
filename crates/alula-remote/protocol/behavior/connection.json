@@ -16,7 +16,7 @@
     {"expect": {"status": "reconnecting"}}
   ]},
   {"name": "前台已确认的双向通信推迟心跳，单向事件不推迟", "after": "open", "steps": [
-    {"pass": 10000},
+    {"pass": 7000},
     {"app": "close", "session": "claude:1"},
     {"pass": 1000},
     {"request": "session.close", "data": {}},
