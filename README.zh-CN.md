@@ -22,70 +22,102 @@
 > [!NOTE]
 > Alula 是 [Winc](https://github.com/DEEIX-AI/Winc) 的修改版，由个人维护，与 Winc 的作者和 DEEIX AI 没有隶属关系，也未经其认可。只想要一个轻快的编辑器、不需要 Agent，请直接使用 [Winc](https://github.com/DEEIX-AI/Winc)。
 
-## 为什么有 Alula
+## 功能
 
-Winc 是一个启动快、占用低、编辑和 Git 都很顺手的编辑器，我们很喜欢它。但我们每天还要同时用几个编程 Agent，希望会话、审批和改动审查就在编辑器里完成，也希望用竖向的图标栏来切换这些视图。
+### 在编辑器里和 Agent 对话
 
-Winc 的维护者已经明确，这两件事目前都不在 Winc 的计划内：
+- 支持 Claude Code、Codex 和 Antigravity，用同一个面板（`Ctrl+Alt+I`，macOS 为 `⌥⌘I`）。
+- 可选模型、思考强度和权限模式，带上选中的代码、文件和图片，也可以粘贴和拖入。
+- 命令、改动、计划和 Agent 的提问都在卡片上答复。
+- 回答途中可以排队下一条，或马上追加；每轮末尾能复制、分叉，显示用时和用量。
+- 后台任务能看输出、单独停止（Claude、Codex）。
+- 状态栏显示 Claude 和 Codex 的额度，用完后可以选择在重置后自动继续。
 
-- **Agent**：Winc 专注轻量、编辑和 Git，Agent 可以在内置终端里运行，内置 Agent 会话会让它变成另一类产品（见 [#650 的说明](https://github.com/DEEIX-AI/Winc/pull/650#issuecomment-7250618036)）；以后这类功能可能由插件提供（见 [#1553](https://github.com/DEEIX-AI/Winc/pull/1553#issuecomment-7610182765)）。
-- **界面布局**：有人提议加入竖向的活动栏，得到的答复是暂不计划更改外观（见 [#859](https://github.com/DEEIX-AI/Winc/issues/859#issuecomment-7332263861)）；之后提议让这些按钮的位置可以配置，也不在计划内（见 [#1828](https://github.com/DEEIX-AI/Winc/issues/1828#issuecomment-7727044454)）。
+### 审查改动
 
-我们理解并尊重这个取舍，所以不要求上游改变方向，而是另开一个项目：
+- 查看本轮或整段会话的差异，逐个或全部保留、丢弃；用命令改的文件也列出来。
+- 对着差异追问，不打断主会话（Claude、Codex）；写下多处意见，一次发给 Agent。
+- 用选定的 Agent 生成提交信息。
 
-- **Alula 做什么**：在 Winc 的基础上加入 Agent 工作流，并为它调整界面。
-- **Alula 不做什么**：不替代 Winc。编辑器本身的能力来自 Winc，我们会持续合并上游的更新。
+### 管理会话
 
-Alula（小翼羽）是鸟翼前缘的一小簇羽毛，让鸟在低速时也能飞得稳。
+- 同一目录可以有多段会话，换目录、关窗口后接着跑；需要时留在系统托盘。
+- 搜索、收藏、重命名、标记未读、归档和删除；等你处理的排在最上面。
+- 从任意一轮分叉（Antigravity 只能从最后一轮），或回退到某条提问之前（只有 Codex）。
+- 带着对话历史或一份摘要，换到 Claude 或 Codex 继续。
+- 输入 `/resume` 接入命令行里的会话；内置终端里运行的 `claude` 会连上当前窗口。
 
-## 比 Winc 多了什么
+### 工作树、Issue 和 PR
 
-Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。会话归档、程序路径和提交信息生成可在「设置 → Agent」中配置。需要先安装并登录要用的 Agent 的命令行程序：[Claude Code](https://claude.com/claude-code)（`claude`）、[Codex](https://github.com/openai/codex)（`codex`）或 [Antigravity](https://antigravity.google/)（`agy`）；账号和费用由各自的服务管理。
+- 让 Agent 在独立的 Git 工作树和分支里改，主目录不受影响，可以先运行项目的准备命令。
+- 选一个 GitHub Issue，看过内容、写好要求，在新工作树里开始。
+- 从会话开 PR，看检查结果和评审意见，把失败的检查和意见交给 Agent。
+- 让 Claude 分派任务、Codex 执行，最多 3 个并行，各在自己的工作树里。
 
-| 方面 | 能力 |
-| --- | --- |
-| 聊天面板 | 在编辑器右侧与 Claude、Codex 或 Antigravity 对话（`Ctrl+Alt+I`，macOS 为 `⌥⌘I`），可选模型、思考强度和权限模式，带上选中的代码、文件和图片 |
-| 审批与审查 | 在面板里允许或拒绝命令和改动；查看每个文件的差异，逐个或全部保留、丢弃 |
-| 多会话 | 同一目录可以有多段会话；换目录或新开会话后，原来的接着跑 |
-| 会话视图 | 按项目或标题搜索，支持分叉任一 Agent 的会话、收藏、标记未读、归档和删除。在面板里按 `Ctrl+F` 搜索当前对话。等你处理的会话排在最上面。默认闲置 7 天后自动归档。输入 `/resume` 可接入命令行会话 |
-| 工作树任务 | 让 Agent 在独立的 Git 工作树和分支里改，主目录不受影响；可与基准分支比较，也可以先运行项目的准备命令 |
-| 换 Agent 继续 | 把一段会话从 Claude 转给 Codex，或反过来；Antigravity 的会话可以换到 Claude 或 Codex 继续，对话历史一起带过去（思考过程除外）；暂不支持换到 Antigravity |
-| 用量与额度 | 显示每一轮的输入、输出 token；状态栏显示 Claude 和 Codex 的额度，用完后可以选择在重置后自动继续 |
-| 终端接入 | 在内置终端里运行的 `claude` 会连上当前窗口：能看到选区，提出的修改以差异打开 |
-| 图标栏 | 可选的竖向图标栏，切换文件、搜索、提交、Agent 和终端 |
+Issue 和 PR 只支持 github.com，要装好并登录 [GitHub CLI](https://cli.github.com/)（`gh`）。
 
-工作树只隔离文件，**不是安全沙箱**：在全自动模式下，Agent 仍能以你的权限运行命令。
+### 在手机上继续
 
-## 来自 Winc 的能力
+离开电脑时，用手机看会话、答审批、继续提问；代码、Agent 和账号都留在电脑上。
 
-多光标编辑和 Vim 模式、语法高亮、语言服务器、外部格式化工具、Markdown / PDF / 图片 / 表格预览、Git 差异与提交图、内置终端、SSH 远程和 WSL、插件与主题，这些都来自 Winc。完整说明和性能数据见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md)。
+- 发消息和图片，新建对话和工作树任务，换模型、权限和 Agent，管理会话。
+- 看计划、子代理、后台任务、改动和文件；开 PR、看检查结果、移除工作树。
+- 等你处理、出错或答完时提醒，点开直达那段会话。
+- 通过局域网或 Tailscale 直接连电脑，内容端到端加密，不经过我们的服务器。每台设备可以设成只读、可操作，或允许全自动。只读设备可以查看会话和图片、与电脑互传，不能答审批、控制 Agent 或读取项目中的完整文件。
+
+安卓版已发布。iOS 版功能相同，还没有在真机上试过，也没有发布。
+
+### 没有桌面的机器
+
+`alula-host` 是没有界面的后台服务，装在 Linux 上，用手机操作那台机器上的 Agent。安装方法见[它的说明](crates/alula-hostd/README.md)。
+
+### 来自 Winc 的能力
+
+多光标和 Vim 模式、语法高亮、语言服务器、外部格式化工具、Markdown / PDF / 图片 / 表格预览、Git 差异与提交图、内置终端、SSH 远程和 WSL、插件与主题，都来自 Winc，见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md)。Alula 另外加了可选的竖向图标栏。
 
 现有的 Winc 插件、项目里的 `.winc/` 配置和 `.winc-project` 文件可以继续使用。官方 Winc 列表里的插件可以在「设置 › 插件 › 浏览」中安装。
 
 ## 下载安装
 
-在 [Releases](https://github.com/bitdan/Alula/releases) 下载，各平台都有 x64 和 arm64 版本：
+在 [Releases](https://github.com/bitdan/Alula/releases) 下载：
 
 | 系统 | 安装包 |
 | --- | --- |
-| Windows | `setup.exe`、`.msi`，或免安装的 `portable.zip` |
+| Windows | `setup.exe`、`.msi`，或免安装的 `portable.zip`；x64 和 arm64 |
 | macOS | `.dmg`（Apple 芯片选 `arm64`，Intel 选 `x64`）；不是每个版本都有，没有时到以前的版本里找 |
-| Linux | `.deb` 或 `.tar.gz`，需要 glibc 2.28 或更新版本 |
+| Linux | `.deb` 或 `.tar.gz`，需要 glibc 2.28 或更新版本；x64 和 arm64 |
+| Linux 后台服务 | `alula-host-*.tar.gz`；x64 和 arm64 |
+| 安卓 | 名为「Alula Android」的版本里的 `.apk`，需要 Android 10 或更新版本 |
 
-安装包没有代码签名，首次打开时系统会拦截：
+桌面安装包没有代码签名，首次打开时系统会拦截：
 
 - **Windows**：在 SmartScreen 提示里选「更多信息 → 仍要运行」。
 - **macOS**：到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
-下载后可以用同一页的 `SHA256SUMS` 核对文件。
+桌面版可以用同一页的 `SHA256SUMS` 核对文件。Windows 安装版、macOS 版和安卓版在应用内更新；Windows 便携版和 Linux 版只提醒，要自己下载。
 
-## 现状
+## 开始使用
 
-Alula 还在早期：
+1. 安装并登录要用的 Agent：[Claude Code](https://claude.com/claude-code)（`claude`）、[Codex](https://github.com/openai/codex)（`codex`）或 [Antigravity](https://antigravity.google/)（`agy`）。账号和费用由各自的服务管理。
+2. Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。程序路径、会话归档和提交信息在「设置 → Agent」中配置。
+3. 要用手机时，在「设置 → Agent → 手机远程」打开「允许手机连接」，再用 App 扫描二维码。请将电脑和手机都更新到最新版。两端必须使用[相同的协议版本](crates/alula-remote/protocol/README.md#版本策略)。
 
-- 主要在 Windows 10 上开发和使用；macOS 和 Linux 的安装包由 CI 构建，还没有经过日常使用的验证。
-- 没有应用内更新，新版本需要到 [Releases](https://github.com/bitdan/Alula/releases) 下载。
-- SSH 远程在 `0.3.601-1` 中不能用；之后的版本会在连接时从 Releases 自动下载所需的服务程序，这个功能还没有充分验证。
+## 现状和限制
+
+Alula 还在早期，主要在 Windows 10 上开发和使用。macOS 和 Linux 的安装包、后台服务由 CI 构建，还没有经过日常使用的验证。
+
+- 工作树只隔离文件，**不是安全沙箱**：在全自动模式下，Agent 仍能以你的权限运行命令。
+- 聊天面板里的 Agent 在本机运行，不能在 SSH 或 WSL 的目录里启动。
+- 会话可以从 Antigravity 换出，不能换进；它也没有后台任务和差异追问。
+- 电脑关机或休眠时，手机连不上；开着手机远程、有会话在跑时，Alula 会阻止电脑自动休眠。
+
+## 和 Winc 的关系
+
+[Winc](https://github.com/DEEIX-AI/Winc) 启动快、占用低，编辑和 Git 都很顺手。我们还希望会话、审批和改动审查就在编辑器里完成，并用竖向的图标栏切换视图，而这两件事目前都不在 Winc 的计划内（见 [#650](https://github.com/DEEIX-AI/Winc/pull/650#issuecomment-7250618036)、[#1553](https://github.com/DEEIX-AI/Winc/pull/1553#issuecomment-7610182765)、[#859](https://github.com/DEEIX-AI/Winc/issues/859#issuecomment-7332263861)、[#1828](https://github.com/DEEIX-AI/Winc/issues/1828#issuecomment-7727044454)）。我们尊重这个取舍，所以另开一个项目，并持续合并上游的更新。
+
+Alula 有自己的程序名（`alula`）、数据目录和系统登记，可以与 Winc 同时安装、同时运行。第一次启动时，会把 Winc 的设置、插件和最近打开的目录复制一份过来，不改动 Winc 的数据；保存过的密码和令牌不会带过来。
+
+Alula（小翼羽）是鸟翼前缘的一小簇羽毛，让鸟在低速时也能飞得稳。
 
 ## 从源代码构建
 
@@ -105,10 +137,6 @@ cargo build --release -p winc -p winc-pty
 ```
 
 `winc-pty` 是内置终端的辅助程序，要与 `alula` 放在同一目录。
-
-## 与 Winc 同时安装
-
-Alula 有自己的程序名（`alula`）、数据目录和系统登记，可以与 Winc 同时安装、同时运行。第一次启动时，会把 Winc 的设置、插件和最近打开的目录复制一份过来，不改动 Winc 的数据；保存过的密码和令牌不会带过来。
 
 ## 命令行
 
@@ -134,8 +162,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 | --- | --- |
 | `crates/alula-agent` | 与 Claude Code、Codex、Antigravity 通信，会话转换 |
 | `crates/alula-host` | Agent 的核心：会话、审批、记录和工作树任务，不含界面 |
+| `crates/alula-remote` | 手机连接：配对、加密和[通信约定](crates/alula-remote/protocol/README.md) |
+| `crates/alula-hostd` | 没有界面的后台服务 |
 | `crates/winc-app/src/app/agent` | 聊天面板、会话视图、工作树任务 |
 | `mobile-android`、`mobile-ios` | 安卓和 iOS 上的 App，见 [mobile-android](mobile-android/README.md) 和 [mobile-ios](mobile-ios/README.md) |
+| `mobile-tools` | 假电脑和安卓的发布工具，见 [mobile-tools](mobile-tools/README.md) |
 | `crates/winc-version/src/product.rs` | 产品名、命令名和各链接 |
 
 其余 crate 的职责见 [Winc 的 README](https://github.com/DEEIX-AI/Winc/blob/dev/README.zh-CN.md#开发)。

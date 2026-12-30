@@ -22,70 +22,102 @@
 > [!NOTE]
 > Alula is a modified version of [Winc](https://github.com/DEEIX-AI/Winc), maintained by an individual. It is not affiliated with or endorsed by the authors of Winc or DEEIX AI. If you want a light, fast editor and don’t need agents, use [Winc](https://github.com/DEEIX-AI/Winc) itself.
 
-## Why Alula exists
+## Features
 
-Winc starts quickly, stays light, and makes editing and Git a pleasure. We like it a lot. We also work with several coding agents every day, and want their sessions, approvals and changes to live inside the editor, with a vertical activity bar to switch between these views.
+### Talk to agents in the editor
 
-The maintainers of Winc have made it clear that neither is currently planned for Winc:
+- Claude Code, Codex and Antigravity share one panel (`Ctrl+Alt+I`, `⌥⌘I` on macOS).
+- Choose the model, effort and permission mode; attach selected code, files and images, or paste and drop them.
+- Answer commands, edits, plans and questions from the agent on cards.
+- Queue the next message during an answer, or add to it right away. Each turn ends with copy and fork buttons, its duration and its usage.
+- See the output of background tasks and stop them one by one (Claude and Codex).
+- The status bar shows the Claude and Codex limits; when one is used up, you can choose to continue automatically after it resets.
 
-- **Agents**: Winc focuses on being light, on editing and on Git, agents can already run in its terminal, and built-in agent sessions would turn it into a different kind of product (see [their explanation in #650](https://github.com/DEEIX-AI/Winc/pull/650#issuecomment-7250618036), in Chinese). Plugins may offer something similar later (see [#1553](https://github.com/DEEIX-AI/Winc/pull/1553#issuecomment-7610182765)).
-- **Layout**: a request for a vertical activity bar was answered with no current plans to change the appearance (see [#859](https://github.com/DEEIX-AI/Winc/issues/859#issuecomment-7332263861)), and a later one to make the position of those buttons configurable is not planned either (see [#1828](https://github.com/DEEIX-AI/Winc/issues/1828#issuecomment-7727044454)).
+### Review changes
 
-We understand and respect that choice, so this is a separate project rather than a request for Winc to change:
+- See the diff of a turn or of the whole session, and keep or discard changes one by one or all at once. Files changed by commands are listed too.
+- Ask about a diff without interrupting the main session (Claude and Codex), or write several comments and send them together.
+- Generate commit messages with the agent you choose.
 
-- **What Alula does**: adds an agent workflow on top of Winc, and adapts the interface to it.
-- **What Alula doesn’t do**: replace Winc. The editor itself comes from Winc, and we keep merging its updates.
+### Manage sessions
 
-An alula is the small group of feathers at the front edge of a bird’s wing that keeps it steady in slow flight.
+- Keep several sessions per folder. They go on running when you switch folders or close the window, in the system tray if needed.
+- Search, favorite, rename, mark unread, archive and delete. Sessions waiting for you come first.
+- Fork from any turn (only the last one for Antigravity), or rewind to before a prompt (Codex only).
+- Continue in Claude or Codex with the conversation history or a summary.
+- Use `/resume` to continue a CLI session. `claude` running in the built-in terminal connects to the window.
 
-## What Alula adds
+### Worktrees, issues and pull requests
 
-The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. Settings → Agent lets you configure session archiving, program paths and commit message generation. You need the command-line program of the agent you want to use, installed and signed in: [Claude Code](https://claude.com/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`) or [Antigravity](https://antigravity.google/) (`agy`); accounts and costs are handled by those services.
+- Let an agent work in its own Git worktree and branch, leaving your main folder alone. A project setup command can run first.
+- Pick a GitHub issue, read it, write what to do, and start in a new worktree.
+- Open a pull request from a session, see its checks and reviews, and hand failed checks and comments to the agent.
+- Let Claude assign tasks and Codex carry them out, up to 3 at a time, each in its own worktree.
 
-| Area | Capabilities |
-| --- | --- |
-| Chat panel | Talk to Claude, Codex or Antigravity beside the editor (`Ctrl+Alt+I`, `⌥⌘I` on macOS); choose the model, effort and permission mode, and attach selected code, files and images |
-| Approval and review | Allow or deny commands and edits in the panel; open the diff of each file, and keep or discard changes one by one or all at once |
-| Several sessions | Keep more than one session per folder; they go on running when you switch folders or start another |
-| Sessions view | Search by project or title, fork sessions of any agent, add them to favorites, mark them unread, archive them, or delete them. Press `Ctrl+F` in the panel to find text in a conversation. Sessions waiting for you come first. Idle sessions are archived after 7 days by default. Use `/resume` to continue a CLI session |
-| Worktree tasks | Let an agent work in its own Git worktree and branch, leaving your main folder alone; compare with the base branch, and run a project setup command first |
-| Switch agents | Hand a session from Claude to Codex or back, or continue an Antigravity session in Claude or Codex, with its conversation history (except the thinking); continuing in Antigravity is not available yet |
-| Usage and limits | See the input and output tokens of each turn, and the Claude and Codex limits in the status bar; when a limit is used up, you can choose to continue automatically after it resets |
-| Terminal link | `claude` running in the built-in terminal connects to the window: it sees your selection, and its edits open as diffs |
-| Activity bar | An optional vertical bar for files, search, commit, the agent and the terminal |
+Issues and pull requests work with github.com only and need the [GitHub CLI](https://cli.github.com/) (`gh`), installed and signed in.
 
-A worktree separates files; it is **not a security sandbox**. In full-auto mode an agent can still run commands with your permissions.
+### Continue on your phone
 
-## What comes from Winc
+Away from the computer, use your phone to read sessions, answer approvals and keep asking. The code, agents and accounts stay on the computer.
 
-Multiple cursors and Vim mode, syntax highlighting, language servers, external formatters, previews for Markdown, PDF, images and spreadsheets, Git diffs and the commit graph, the integrated terminal, SSH remote and WSL, plugins and themes all come from Winc. See [Winc’s README](https://github.com/DEEIX-AI/Winc/blob/dev/README.md) for the full description and performance figures.
+- Send messages and pictures, start chats and worktree tasks, switch model, permissions and agent, and manage sessions.
+- See plans, subagents, background tasks, changes and files; open pull requests, see checks, and remove worktrees.
+- Get notified when a session needs you, fails or finishes, and tap to go straight to it.
+- The phone connects directly to the computer over the local network or Tailscale, end-to-end encrypted and without a server of ours. Each device can be read-only, able to operate, or also allowed full auto. Read-only devices can view sessions and images and exchange files, but cannot approve requests, control agents or read full project files.
+
+The Android app is released. The iOS app has the same features, but has not been tried on a real device and is not released.
+
+### Machines without a desktop
+
+`alula-host` is a background service without a UI. Install it on Linux and use your phone to work with the agents on that machine. See [its guide](crates/alula-hostd/README.md) (in Chinese).
+
+### From Winc
+
+Multiple cursors and Vim mode, syntax highlighting, language servers, external formatters, previews for Markdown, PDF, images and spreadsheets, Git diffs and the commit graph, the integrated terminal, SSH remote and WSL, plugins and themes all come from Winc; see [Winc’s README](https://github.com/DEEIX-AI/Winc/blob/dev/README.md). Alula adds an optional vertical activity bar.
 
 Existing Winc plugins, `.winc/` project settings and `.winc-project` files keep working. Plugins from the official Winc list can be installed in **Settings › Plugins › Browse**.
 
 ## Download
 
-Get a package from [Releases](https://github.com/bitdan/Alula/releases). Every platform has x64 and arm64 versions:
+Get a package from [Releases](https://github.com/bitdan/Alula/releases):
 
 | System | Packages |
 | --- | --- |
-| Windows | `setup.exe`, `.msi`, or `portable.zip`, which needs no installation |
+| Windows | `setup.exe`, `.msi`, or `portable.zip`, which needs no installation; x64 and arm64 |
 | macOS | `.dmg` (`arm64` for Apple silicon, `x64` for Intel); not in every release, look in earlier ones |
-| Linux | `.deb` or `.tar.gz`; needs glibc 2.28 or newer |
+| Linux | `.deb` or `.tar.gz`; needs glibc 2.28 or newer; x64 and arm64 |
+| Linux service | `alula-host-*.tar.gz`; x64 and arm64 |
+| Android | The `.apk` in the releases named “Alula Android”; needs Android 10 or newer |
 
-The packages are not code-signed, so the system blocks them the first time:
+The desktop packages are not code-signed, so the system blocks them the first time:
 
 - **Windows**: in the SmartScreen prompt, choose More info → Run anyway.
 - **macOS**: go to System Settings → Privacy & Security and click Open Anyway.
 
-You can check your download against `SHA256SUMS` on the same page.
+You can check desktop downloads against `SHA256SUMS` on the same page. The installed Windows version, macOS and Android update in the app; the portable Windows version and Linux only tell you about new versions.
 
-## Status
+## Getting started
 
-Alula is at an early stage:
+1. Install and sign in to the agent you want to use: [Claude Code](https://claude.com/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`) or [Antigravity](https://antigravity.google/) (`agy`). Accounts and costs are handled by those services.
+2. The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. Program paths, session archiving and commit messages are in Settings → Agent.
+3. To use your phone, turn on “Allow phones to connect” in Settings → Agent → Phone Remote, then scan the QR code with the app. Update both devices to the latest release. Both must use the [same protocol version](crates/alula-remote/protocol/README.md#版本策略).
 
-- It is developed and used mainly on Windows 10. The macOS and Linux packages are built by CI and have not been proven in daily use.
-- There are no in-app updates; get new versions from [Releases](https://github.com/bitdan/Alula/releases).
-- SSH remote does not work in `0.3.601-1`. Later versions download the server program it needs from Releases when connecting; this has not been tested much yet.
+## Status and limits
+
+Alula is at an early stage, and is developed and used mainly on Windows 10. The macOS and Linux packages and the background service are built by CI and have not been proven in daily use.
+
+- A worktree separates files; it is **not a security sandbox**. In full-auto mode an agent can still run commands with your permissions.
+- Agents in the chat panel run on this computer; they can’t be started in SSH or WSL folders.
+- Sessions can move out of Antigravity but not into it. It also has no background tasks and no questions about a diff.
+- The phone can’t connect while the computer is off or asleep. Alula keeps the computer from going to sleep on its own while Phone Remote is on and a session is running.
+
+## Alula and Winc
+
+[Winc](https://github.com/DEEIX-AI/Winc) starts quickly, stays light, and makes editing and Git a pleasure. We also want sessions, approvals and reviews inside the editor, with a vertical activity bar to switch between them, and neither is currently planned for Winc (see [#650](https://github.com/DEEIX-AI/Winc/pull/650#issuecomment-7250618036), [#1553](https://github.com/DEEIX-AI/Winc/pull/1553#issuecomment-7610182765), [#859](https://github.com/DEEIX-AI/Winc/issues/859#issuecomment-7332263861) and [#1828](https://github.com/DEEIX-AI/Winc/issues/1828#issuecomment-7727044454)). We respect that choice, so this is a separate project that keeps merging Winc’s updates.
+
+Alula has its own program name (`alula`), data folders and system entries, so it can be installed and run beside Winc. On the first launch it copies Winc’s settings, plugins and recent folders, leaving Winc’s own data untouched. Saved passwords and tokens are not copied.
+
+An alula is the small group of feathers at the front edge of a bird’s wing that keeps it steady in slow flight.
 
 ## Build from source
 
@@ -105,10 +137,6 @@ cargo build --release -p winc -p winc-pty
 ```
 
 `winc-pty` is the helper of the built-in terminal and must sit in the same folder as `alula`.
-
-## Side by side with Winc
-
-Alula has its own program name (`alula`), data folders and system entries, so it can be installed and run beside Winc. On the first launch it copies Winc’s settings, plugins and recent folders, leaving Winc’s own data untouched. Saved passwords and tokens are not copied.
 
 ## Command line
 
@@ -134,8 +162,11 @@ The crates from upstream keep their `winc-*` names to make merging easier; `alul
 | --- | --- |
 | `crates/alula-agent` | Communication with Claude Code, Codex and Antigravity, and converting sessions between them |
 | `crates/alula-host` | The agent core: sessions, approvals, records and worktree tasks, without any UI |
+| `crates/alula-remote` | Phone connections: pairing, encryption and the [protocol](crates/alula-remote/protocol/README.md) (in Chinese) |
+| `crates/alula-hostd` | The background service without a UI |
 | `crates/winc-app/src/app/agent` | The chat panel, the sessions view and worktree tasks |
 | `mobile-android`, `mobile-ios` | The apps for Android and iOS, see [mobile-android](mobile-android/README.md) and [mobile-ios](mobile-ios/README.md) (in Chinese) |
+| `mobile-tools` | A fake computer for testing and the Android release tools, see [mobile-tools](mobile-tools/README.md) (in Chinese) |
 | `crates/winc-version/src/product.rs` | The product name, command name and links |
 
 For the other crates, see [Winc’s README](https://github.com/DEEIX-AI/Winc/blob/dev/README.md#development).
