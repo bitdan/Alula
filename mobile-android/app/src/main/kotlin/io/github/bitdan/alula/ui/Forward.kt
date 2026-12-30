@@ -68,7 +68,7 @@ private fun ForwardSheet(message: Forward, computers: List<PairedComputer>, clos
                 for (paired in computers) {
                     val computer = paired.computer
                     val name by computer.state.watch { it.name.ifEmpty { paired.addresses.first() } }
-                    val tooOld by computer.transfers.state.watch { it.isTooOld }
+                    val tooOld by computer.transfers.state.watch { it.isTransferDisabled }
                     val sessions by computer.state.watch {
                         if (!message.canSendToAgent || it.access == Access.Read || (it.imageLimits?.count ?: 0) < message.count) {
                             emptyList()
@@ -77,7 +77,7 @@ private fun ForwardSheet(message: Forward, computers: List<PairedComputer>, clos
                         }
                     }
                     Group {
-                        GroupRow(name, icon = R.drawable.ic_computer, enabled = !tooOld, note = if (tooOld) stringResource(R.string.transfer_too_old) else null) {
+                        GroupRow(name, icon = R.drawable.ic_computer, enabled = !tooOld, note = if (tooOld) stringResource(R.string.transfer_disabled) else null) {
                             chosen = Destination(computer, name)
                         }
                     }
@@ -133,7 +133,7 @@ private suspend fun sendForward(context: Context, logic: LogicThread, to: Destin
     val transfers = computer.transfers
     val name = textFileName(context.getString(R.string.transfer_text_name))
     return logic.ask { done ->
-        if (transfers.state.value.isTooOld) {
+        if (transfers.state.value.isTransferDisabled) {
             done(false)
         } else {
             if (message.text.isNotBlank()) transfers.sendText(message.text, name)

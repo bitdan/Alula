@@ -167,8 +167,8 @@ pub struct Item {
     pub from: Place,
     /// 到哪里去。
     pub to: Place,
-    /// 同一设备两个方向共用的入库顺序，旧版没有。
-    pub seq: Option<u64>,
+    /// 同一设备两个方向共用的入库顺序。
+    pub seq: u64,
     /// 电脑首次记录时的 UTC Unix 毫秒。
     pub at: u64,
     /// 内容。
@@ -192,7 +192,7 @@ impl Item {
             .raw("from", &self.from.json())
             .raw("to", &self.to.json())
             .number("at", self.at)
-            .maybe_number("seq", self.seq);
+            .number("seq", self.seq);
         let out = crate::write::if_so(out, "asFile", self.as_file)
             .maybe_text("replyTo", self.reply_to.as_deref());
         let out = match &self.goods {

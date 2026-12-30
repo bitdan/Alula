@@ -83,7 +83,7 @@ struct ChatView: View {
             next = { onOpen(key) }
             isChoosing = false
         } onNewChat: { agent in
-            next = { onNewChat(NewChatStart(project: session.project, folder: session.folder, agent: agent)) }
+            next = { onNewChat(NewChatStart(project: session.project, agent: agent)) }
             isChoosing = false
         } onAction: { action in
             next = { onAction(local, action) }

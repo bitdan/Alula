@@ -5,7 +5,7 @@ import io.github.bitdan.alula.protocol.SessionState
 
 // What the list of chats and the overview show, from what the sessions say. Nothing of it is kept.
 
-/** [key] is the path of the project, or the name of the folder when the computer is too old to say more. */
+/** [key] is the path of the project, or the name of the folder for sessions without a project. */
 public data class ProjectGroup(val key: String, val name: String, val sessions: List<LocalSession>) {
     /** How many wait for the user. */
     val asking: Int = sessions.count { it.session.needsUser }

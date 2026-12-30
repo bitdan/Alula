@@ -152,8 +152,8 @@ class World {
         }
 
         override fun openSocket(url: String, events: SocketEvents): Socket {
-            val isForFiles = url.endsWith("/v2/files")
-            val address = url.removePrefix("ws://").removeSuffix(if (isForFiles) "/v2/files" else "/v2")
+            val isForFiles = url.endsWith("/v3/files")
+            val address = url.removePrefix("ws://").removeSuffix(if (isForFiles) "/v3/files" else "/v3")
             if (!isForFiles) opened += address
             return Connection(address, isForFiles, this, events).also { it.open() }
         }

@@ -161,7 +161,7 @@ struct ProjectView: View {
         .toolbar {
             if computer.access != .read, let group, let latest = group.sessions.first?.session {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(text("new_chat_in", group.name), systemImage: "plus") { ways.onNew(paired, NewChatStart(project: latest.project, folder: group.name)) }
+                    Button(text("new_chat_in", group.name), systemImage: "plus") { ways.onNew(paired, NewChatStart(project: latest.project)) }
                 }
             }
         }

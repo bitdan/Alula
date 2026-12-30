@@ -10,7 +10,6 @@ import { createRandom } from './random';
 import { makeReply } from './replies';
 
 const TICK_MS = 100;
-let transferLimits: FakeComputer['transfers']['limits'] = null;
 const HELP = `这是假电脑端。发这些字可以看不同的情况：
 
 - **命令、文件、权限、工具、委托、计划、提问、电脑**：对应的卡片
@@ -28,7 +27,6 @@ const HELP = `这是假电脑端。发这些字可以看不同的情况：
 - **拒收 no_space**：不收下一个文件，原因是协议里的 why，如 no_folder、unwritable、too_large
 - **清理图片**：电脑上的图片都清掉了，手机上缓存着的还能看，再发一次变回来
 - **慢图**：每张图片等 3 秒，再发一次变回来
-- **旧版**：变成看不了改动、文件、进度和 PR，也不能收尾和互传的旧电脑，再发一次变回来
 - **失败 push**：下一步收尾按这个原因没做成。原因是协议里的 why，如 create、gh_missing、busy、trash、left_branch、future_reason，或者 failed
 - **Issue**：在「新聊天」里选，自己的仓库里没有，换成上游才有。#98 是 PR，#12 已经关闭；「失败 offline」这类字对它也有用
 - **很慢**：收尾的每一步等 12 秒，再发一次变回 1.5 秒
@@ -132,7 +130,6 @@ export function startDemo(fake: FakeComputer): void {
   addFinishing(fake);
   fake.quotas = demoQuotas();
   addPictures(fake);
-  transferLimits = fake.transfers.limits;
   fake.transfers.onReceived = (device, item) => {
     if (item.text !== undefined) setTimeout(() => fake.transfers.sendText(device, `收到：${item.text}`), 1000);
     else console.log(`Received ${item.data.length} bytes`);
@@ -205,13 +202,6 @@ function react(fake: FakeComputer, session: FakeSession, text: string, random: (
     慢传: () => (fake.transfers.delay = fake.transfers.delay ? 0 : 60),
     清理图片: () => (fake.pictures.lost = fake.pictures.lost === null ? 'gone' : null),
     慢图: () => (fake.pictures.delay = fake.pictures.delay ? 0 : 3000),
-    旧版: () => {
-      fake.transfers.limits = fake.canShowFiles ? null : transferLimits;
-      fake.canShowFiles = !fake.canShowFiles;
-      fake.canShowProgress = fake.canShowFiles;
-      fake.canFinish = fake.canShowFiles;
-      fake.cutConnections();
-    },
   };
   const why = /^失败 (\w+)$/.exec(text)?.[1];
   const loss = /^拒收 (\w+)$/.exec(text)?.[1];

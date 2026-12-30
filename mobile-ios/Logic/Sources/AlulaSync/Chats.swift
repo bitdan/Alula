@@ -2,7 +2,7 @@ import AlulaProtocol
 
 // What the list of chats and the overview show, from what the sessions say. Nothing of it is kept.
 
-/// `key` is the path of the project, or the name of the folder when the computer is too old to say more.
+/// `key` is the path of the project, or the name of the folder for sessions without a project.
 /// There is always at least one session in it.
 public struct ProjectGroup: Equatable, Sendable, Identifiable {
     public let key: String

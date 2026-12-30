@@ -626,7 +626,7 @@ fn only_a_trusted_device_turns_on_full_auto_and_revoking_takes_it_back() {
             assert_eq!(operator.bye(), "revoked");
             assert_eq!(owner.bye(), "revoked");
             let mut again = trusted.dial();
-            let hello = again.ask("hello", r#"{"protocol":2,"app":"test"}"#);
+            let hello = again.ask("hello", r#"{"protocol":3,"app":"test"}"#);
             assert_eq!(code(&hello.unwrap()), "not_paired");
         });
         assert_eq!(desk.hub(|hub| hub.phone.devices.len()), 1);

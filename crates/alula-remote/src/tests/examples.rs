@@ -701,7 +701,7 @@ fn read_item(json: &Json) -> Item {
         id: owned(json, "item"),
         from: read_place(json.get("from").unwrap()),
         to: read_place(json.get("to").unwrap()),
-        seq: number(json, "seq"),
+        seq: number(json, "seq").unwrap(),
         at: number(json, "at").unwrap(),
         goods: match maybe(json, "text") {
             Some(text) => Goods::Text(text),
@@ -814,6 +814,9 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"task.stop","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"changes.diff","args":{"session":"s"}}"#,
         r#"{"t":"req","id":"1","op":"file.read","args":{"session":"s","path":""}}"#,
+        r#"{"t":"req","id":"1","op":"session.archive","args":{"session":"s"}}"#,
+        r#"{"t":"req","id":"1","op":"session.archive","args":{"session":"s","warned":null}}"#,
+        r#"{"t":"req","id":"1","op":"session.delete","args":{"session":"s","forever":false}}"#,
         r#"{"t":"req","id":"1","op":"session.archive","args":{"session":"s","warned":1}}"#,
         r#"{"t":"req","id":"1","op":"pull.create","args":{"session":"s","mark":"m","title":"t","body":"b","base":"main"}}"#,
         r#"{"t":"req","id":"1","op":"pull.hand","args":{"session":"s","mark":"m","what":"secrets"}}"#,

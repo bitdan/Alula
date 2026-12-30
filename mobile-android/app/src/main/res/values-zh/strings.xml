@@ -155,7 +155,7 @@
     <string name="error_offline">还没连上电脑，没有执行。</string>
     <string name="error_lost">没收到电脑的答复，请看会话现在的样子。</string>
     <string name="error_bad_request">电脑不接受这个请求。</string>
-    <string name="error_unknown_op">电脑上的 Alula 版本太低，还不支持。</string>
+    <string name="error_unknown_op">电脑不支持此请求。</string>
     <string name="error_not_paired">电脑已经移除这台设备。</string>
     <string name="error_forbidden">这台设备没有权限。</string>
     <string name="error_not_possible">现在做不了。</string>
@@ -532,7 +532,7 @@
     <string name="stop_offline">电脑连不上 GitHub。检查电脑的网络后再试。</string>
     <string name="stop_other">没有做成。请到电脑上看看。</string>
     <string name="pull_nothing_pushed">还没有推送，PR 也没有开。</string>
-    <string name="transfer_too_old">电脑上的 Alula 还不会互传，更新以后才能用。现在发的内容先留在这台设备上。</string>
+    <string name="transfer_disabled">电脑当前未启用互传。现在发的内容先留在这台设备上。</string>
     <string name="transfer_offline">电脑不在线，连上以后自动传，最多等 7 天。</string>
     <string name="transfer_empty">还没有收发记录。发一段文字，或者选文件和照片。</string>
     <string name="transfer_folder">收到的文件在「下载/Alula」里。</string>
@@ -568,7 +568,7 @@
     <string name="transfer_changed_there">没收成：电脑上的原文件不在了、变了，或者读不了</string>
     <string name="transfer_mismatch">没传成：收到的内容和原文件对不上，请再发一次</string>
     <string name="transfer_other">没传成，请再发一次</string>
-    <string name="transfer_unknown">需要更新 App 才能看</string>
+    <string name="transfer_unknown">暂不支持此内容</string>
     <string name="picture">图片</string>
     <string name="picture_gone">图片已清理</string>
     <string name="picture_broken">图片无法显示</string>

@@ -94,7 +94,7 @@ ${lines(f => '        ' + f.mobile + ' = try reader.' + f.method + '(' + f.tag +
 }
 `);
 
-// Optional fields are absent on legacy peers. File bytes and quoted text stay unchanged.
+// File bytes and quoted text stay unchanged.
 const transfers = JSON.parse(readFileSync(new URL('transfer.json', import.meta.url)));
 const requests = Object.entries(transfers).map(([op, args]) => {
   if (!/^transfer\.[a-z]+$/.test(op)) throw Error('Invalid transfer operation: ' + op);

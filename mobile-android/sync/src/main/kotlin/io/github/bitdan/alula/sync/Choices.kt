@@ -19,8 +19,6 @@ public fun mayUse(mode: PermissionMode, access: Access): Boolean =
 /** Where a new chat starts from: the session it was opened from, or nothing. */
 public data class NewChatStart(
     val project: Project? = null,
-    /** The name alone, from a computer too old to say which project it is. */
-    val folder: String? = null,
     val agent: String? = null,
 )
 
@@ -63,7 +61,7 @@ public data class NewChat(
 
 /** Null when no agent is installed. */
 public fun firstChoice(options: StartOptions, start: NewChatStart, access: Access): NewChat? {
-    val project = start.project ?: options.projects.find { it.name == start.folder } ?: options.projects.firstOrNull()
+    val project = start.project ?: options.projects.firstOrNull()
     val installed = options.agents.filterNot { it.isMissing }
     val agent = installed.find { it.id == start.agent } ?: installed.find { it.id == options.agent } ?: installed.firstOrNull() ?: return null
     return NewChat(project, agent.id, null, null, null).with(agent, access)

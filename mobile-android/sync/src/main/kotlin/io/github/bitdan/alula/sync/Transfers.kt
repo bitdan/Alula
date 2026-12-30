@@ -115,10 +115,10 @@ public data class TransferRecord(
 public data class TransfersState(
     /** The oldest first. */
     val records: List<TransferRecord> = emptyList(),
-    /** Null until the computer has said so, and when it is too old. */
+    /** Null until the computer has said so. */
     val limits: TransferLimits? = null,
     /** The computer is there, and does not know how to send and take files. */
-    val isTooOld: Boolean = false,
+    val isTransferDisabled: Boolean = false,
     /** A file is on its way right now. */
     val isMoving: Boolean = false,
 ) {
@@ -203,7 +203,7 @@ public class Transfers internal constructor(
         )
     }
 
-    /** The last read record may already have been trimmed. Legacy history without a marker was read. */
+    /** The last read record may already have been trimmed. */
     internal fun restoreSeen(seen: Long?): Long {
         val cursor = seen ?: state.value.received.filter { it.receipt == null }.maxOfOrNull { it.receivedOrder } ?: 0
         lastReceipt = maxOf(lastReceipt, cursor)
@@ -212,7 +212,7 @@ public class Transfers internal constructor(
 
     internal fun online(address: String, limits: TransferLimits?) {
         this.address = address.takeIf { limits != null }
-        update { it.copy(limits = limits, isTooOld = limits == null) }
+        update { it.copy(limits = limits, isTransferDisabled = limits == null) }
         asking.clear()
         isFull = false
         for (lane in listOf(upload, download)) {
@@ -229,7 +229,7 @@ public class Transfers internal constructor(
     internal fun offline() {
         address = null
         asking.clear()
-        if (state.value.isTooOld) update { it.copy(isTooOld = false) }
+        if (state.value.isTransferDisabled) update { it.copy(isTransferDisabled = false) }
     }
 
     internal fun received(items: List<TransferItem>) {
@@ -316,6 +316,7 @@ public class Transfers internal constructor(
                 when (reply) {
                     is Reply.Success -> {
                         val page = decodeTransferPage(reply.data)
+                        if (page.items.any { it.seq == null }) return@request work()
                         page.items.forEach { open -= it.id }
                         // Still being merged when the next page is asked for: that may be answered at once.
                         page.items.forEach { merge(it) }
@@ -345,10 +346,10 @@ public class Transfers internal constructor(
     }
 
     private fun merge(item: TransferItem) {
+        if (item.seq == null) return
         val known = find(item.id) ?: return add(TransferRecord(item))
-        // A replay can supply the sequence even after delivery. Keep the local terminal state.
-        if (known.item.state.isOver && (!known.isKnown || (known.item.seq == null && item.seq != null))) {
-            change(item.id) { it.copy(item = it.item.copy(at = if (it.isKnown) it.item.at else item.at, seq = item.seq), isKnown = true) }
+        if (known.item.state.isOver && !known.isKnown) {
+            change(item.id) { it.copy(item = it.item.copy(at = item.at, seq = item.seq), isKnown = true) }
         }
         if (known.item.state == TransferState.Done) {
             // A replay may predate the receipt. Never cancel a completed delivery or settle it twice.
@@ -380,7 +381,9 @@ public class Transfers internal constructor(
             if (reply is Reply.Lost) return@request
             asking -= id
             // One that is only now being put in place cannot be called off. The computer says so when it is done.
-            decodeAnswer(reply)?.takeIf { it.state.isOver }?.let(::merge)
+            val item = decodeAnswer(reply)
+            if (item != null && (item.id != id || item.seq == null)) return@request
+            if (item != null && item.state.isOver) merge(item)
             // Whatever it said, asking the same again would not help.
             forgotten(id)
             saveSoon()
@@ -415,7 +418,7 @@ public class Transfers internal constructor(
             when {
                 reply is Reply.Success -> {
                     val item = decodeTransferred(reply.data)
-                    if (item.id == id) merge(item) else change(id) { it.copy(isKnown = true) }
+                    if (item.id == id && item.seq != null) merge(item) else settle(id, record.item.failed(TransferLoss.Other))
                 }
                 reply is Reply.Failure && reply.error.code == ErrorCode.NotPossible -> isFull = true
                 else -> settle(id, record.item.failed(TransferLoss.Other))

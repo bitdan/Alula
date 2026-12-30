@@ -69,10 +69,10 @@ public struct TransferRecord: Equatable, Sendable, Identifiable {
 public struct TransfersState: Equatable, Sendable {
     /// The oldest first.
     public var records: [TransferRecord] = []
-    /// Nil until the computer has said so, and when it is too old.
+    /// Nil until the computer has said so.
     public var limits: TransferLimits?
     /// The computer is there, and does not know how to send and take files.
-    public var isTooOld = false
+    public var isTransferDisabled = false
     /// A file is on its way right now.
     public var isMoving = false
 
@@ -91,14 +91,14 @@ public extension TransferRecord {
 @Observable
 public final class ObservedTransfers {
     public private(set) var records: [TransferRecord] = []
-    public private(set) var isTooOld = false
+    public private(set) var isTransferDisabled = false
     public private(set) var isMoving = false
 
     nonisolated init() {}
 
     func show(_ state: TransfersState) {
         if records != state.records { records = state.records }
-        if isTooOld != state.isTooOld { isTooOld = state.isTooOld }
+        if isTransferDisabled != state.isTransferDisabled { isTransferDisabled = state.isTransferDisabled }
         if isMoving != state.isMoving { isMoving = state.isMoving }
     }
 }
@@ -222,7 +222,7 @@ public final class Transfers {
         )
     }
 
-    /// The last read record may already have been trimmed. Legacy history without a marker was read.
+    /// The last read record may already have been trimmed.
     func restoreSeen(_ seen: Int64?) -> Int64 {
         let cursor = seen ?? state.received.filter { $0.receipt == nil }.map(\.receivedOrder).max() ?? 0
         lastReceipt = max(lastReceipt, cursor)
@@ -232,7 +232,7 @@ public final class Transfers {
     func online(_ address: String, _ limits: TransferLimits?) {
         self.address = limits == nil ? nil : address
         state.limits = limits
-        state.isTooOld = limits == nil
+        state.isTransferDisabled = limits == nil
         asking = []
         isFull = false
         for lane in lanes {
@@ -248,7 +248,7 @@ public final class Transfers {
     func offline() {
         address = nil
         asking = []
-        if state.isTooOld { state.isTooOld = false }
+        if state.isTransferDisabled { state.isTransferDisabled = false }
     }
 
     func received(_ items: [TransferItem]) {
@@ -341,6 +341,7 @@ public final class Transfers {
             switch reply {
             case .success(let data):
                 let page = decodeTransferPage(data)
+                guard page.items.allSatisfy({ $0.seq != nil }) else { return work() }
                 page.items.forEach { merge($0) }
                 let open = open.subtracting(page.items.map(\.id))
                 if !open.isEmpty && page.more, let last = page.items.last { return ask(before: last.id, open: open) }
@@ -365,11 +366,11 @@ public final class Transfers {
     }
 
     private func merge(_ item: TransferItem) {
+        guard item.seq != nil else { return }
         guard let known = find(item.id) else { return add(TransferRecord(item: item)) }
-        // A replay can supply the sequence even after delivery. Keep the local terminal state.
-        if known.item.state.isOver && (!known.isKnown || (known.item.seq == nil && item.seq != nil)) {
+        if known.item.state.isOver && !known.isKnown {
             change(item.id) {
-                if !$0.isKnown { $0.item.at = item.at }
+                $0.item.at = item.at
                 $0.item.seq = item.seq
                 $0.isKnown = true
             }
@@ -412,7 +413,10 @@ public final class Transfers {
             if case .lost = reply { return }
             asking.remove(id)
             // One that is only now being put in place cannot be called off. The computer says so when it is done.
-            if let item = answer(reply), item.state.isOver { merge(item) }
+            if let item = answer(reply) {
+                guard item.id == id, item.seq != nil else { return }
+                if item.state.isOver { merge(item) }
+            }
             // Whatever it said, asking the same again would not help.
             forgotten(id)
             saveSoon()
@@ -451,7 +455,7 @@ public final class Transfers {
             case .lost: return
             case .success:
                 asking.remove(id)
-                if let item = answer(reply), item.id == id { merge(item) } else { change(id) { $0.isKnown = true } }
+                if let item = answer(reply), item.id == id, item.seq != nil { merge(item) } else { settle(id, record.item.failed(.other)) }
             case .failure(let error) where error.code == .notPossible:
                 asking.remove(id)
                 isFull = true

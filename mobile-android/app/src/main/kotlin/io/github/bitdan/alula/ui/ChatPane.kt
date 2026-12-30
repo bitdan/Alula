@@ -114,7 +114,7 @@ fun ChatPane(
     }
     if (isChoosing && live != null) {
         val session = live.session
-        val newChat = { agent: String -> onNewChat(NewChatStart(session.project, session.folder, agent)) }
+        val newChat = { agent: String -> onNewChat(NewChatStart(session.project, agent)) }
         SessionOptions(computer, sessionKey, session, isOnline, onClose = { isChoosing = false }, onOpen = onOpen, onNewChat = newChat) { onAction(live, it) }
     }
 }

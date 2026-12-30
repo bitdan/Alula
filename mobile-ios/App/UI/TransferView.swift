@@ -76,7 +76,7 @@ private struct TransferNotice: View {
 
     private var words: String? {
         switch computer.status {
-        case .online: transfers.isTooOld ? text("transfer_too_old") : nil
+        case .online: transfers.isTransferDisabled ? text("transfer_disabled") : nil
         case .connecting, .reconnecting: describe(computer.status)
         default: text("transfer_offline")
         }

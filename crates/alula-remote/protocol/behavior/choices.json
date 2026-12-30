@@ -39,9 +39,9 @@
   "start_options": {"projects": [{"path": "F:/a", "name": "a"}, {"path": "F:/b", "name": "b"}], "agent": "codex", "worktree": true, "agents": [{"id": "claude", "missing": false, "models": [{"id": "opus", "name": "Opus", "efforts": [{"id": "high", "name": "高"}]}, {"id": "haiku", "name": "Haiku", "efforts": []}], "model": "opus", "effort": "high", "modes": [{"id": "default", "name": "默认", "full_auto": false}, {"id": "full", "name": "全自动", "full_auto": true}], "mode": "full"}, {"id": "codex", "missing": false, "models": [], "modes": [], "mode": ""}, {"id": "antigravity", "missing": true, "models": [], "modes": [], "mode": ""}]},
   "first": [
     {"start": {}, "access": "operate", "choice": {"project": "F:/a", "agent": "codex", "model": null, "effort": null, "mode": null}},
-    {"start": {"folder": "b", "agent": "claude"}, "access": "operate", "choice": {"project": "F:/b", "agent": "claude", "model": "opus", "effort": "high", "mode": "default"}},
+    {"start": {"project": {"path": "F:/b", "name": "b"}, "agent": "claude"}, "access": "operate", "choice": {"project": "F:/b", "agent": "claude", "model": "opus", "effort": "high", "mode": "default"}},
     {"start": {"project": {"path": "F:/c", "name": "c"}, "agent": "claude"}, "access": "full_auto", "choice": {"project": "F:/c", "agent": "claude", "mode": "full"}},
-    {"start": {"folder": "没有", "agent": "antigravity"}, "access": "operate", "choice": {"project": "F:/a", "agent": "codex"}}
+    {"start": {"agent": "antigravity"}, "access": "operate", "choice": {"project": "F:/a", "agent": "codex"}}
   ],
   "models": [
     ["opus", "high"],

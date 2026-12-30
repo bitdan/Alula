@@ -169,7 +169,7 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
                 val latest = group?.sessions?.firstOrNull()?.session
                 val canStart by inProject.computer.state.watch { it.access != Access.Read }
                 if (canStart && latest != null) {
-                    SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat_in, group.name)) { ways.onNew(inProject, NewChatStart(latest.project, group.name)) }
+                    SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat_in, group.name)) { ways.onNew(inProject, NewChatStart(latest.project)) }
                 }
             }
             if (showsStatus) StatusBanner(inProject.computer) { ways.onDiagnose(inProject) }

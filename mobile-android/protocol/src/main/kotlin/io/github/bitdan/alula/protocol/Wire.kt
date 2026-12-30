@@ -2,9 +2,9 @@
 package io.github.bitdan.alula.protocol
 
 public object RemoteWire {
-    public const val VERSION: Int = 2
-    public const val PATH: String = "/v2"
-    public const val FILES_PATH: String = "/v2/files"
+    public const val VERSION: Int = 3
+    public const val PATH: String = "/v3"
+    public const val FILES_PATH: String = "/v3/files"
     internal const val BATCH_CAPABILITY: String = "eventBatch"
     internal const val APPEND_CAPABILITY: String = "protobufAppend"
     internal const val ZSTD_CAPABILITY: String = "zstd"

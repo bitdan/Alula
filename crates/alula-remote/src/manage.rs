@@ -62,14 +62,14 @@ pub enum Manage {
     /// 归档。
     Archive {
         /// 见 [`Manage::unwarned`]。
-        warned: Option<bool>,
+        warned: bool,
     },
     /// 删除。
     Delete {
         /// 连 Agent 自己存的一起永久删除。
         forever: bool,
         /// 见 [`Manage::unwarned`]。
-        warned: Option<bool>,
+        warned: bool,
     },
 }
 
@@ -87,16 +87,10 @@ impl Manage {
     }
 
     /// 会结束后台任务，而用户没有被提醒过：还有后台任务在跑时答复 [`crate::Code::BackgroundRunning`]，什么都不做。
-    /// 旧的 App 不会说有没有提醒过，照做。
     pub fn unwarned(&self) -> bool {
         matches!(
             self,
-            Manage::Archive {
-                warned: Some(false)
-            } | Manage::Delete {
-                warned: Some(false),
-                ..
-            }
+            Manage::Archive { warned: false } | Manage::Delete { warned: false, .. }
         )
     }
 }

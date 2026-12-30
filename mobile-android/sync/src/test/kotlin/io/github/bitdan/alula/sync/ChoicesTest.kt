@@ -56,7 +56,7 @@ class ChoicesTest {
             val start = case["start"].fields()
             val project = start["project"]?.fields()?.let { Project(it["path"].text(), it["name"].text()) }
             val choice = checkNotNull(
-                firstChoice(options, NewChatStart(project, start["folder"].textOrNull(), start["agent"].textOrNull()), decodeAccess(case["access"])),
+                firstChoice(options, NewChatStart(project, start["agent"].textOrNull()), decodeAccess(case["access"])),
             )
             val actual = mapOf(
                 "project" to choice.project?.path, "agent" to choice.agent, "model" to choice.model, "effort" to choice.effort, "mode" to choice.mode,

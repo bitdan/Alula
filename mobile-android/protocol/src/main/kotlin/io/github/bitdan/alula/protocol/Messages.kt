@@ -48,11 +48,8 @@ public data class StartOptions(
     val projects: List<Project>,
     val agents: List<AgentOptions>,
     val agent: String,
-    /** False from an older computer, which would ignore the wish and start right in the project. */
     val canUseWorktree: Boolean,
-    /** False from an older computer, which would send the words alone. */
     val canUseImages: Boolean = false,
-    /** False from an older computer, which would send the words without the issue. */
     val canUseIssues: Boolean = false,
 )
 
@@ -162,7 +159,7 @@ public data class Session(
     val title: String,
     val agent: String,
     val folder: String,
-    /** The repository or folder it belongs to. Null from a computer too old to say. */
+    /** The repository or folder it belongs to. */
     val project: Project?,
     val branch: String?,
     val state: SessionState,
@@ -171,7 +168,7 @@ public data class Session(
     val mode: String,
     val fullAuto: Boolean,
     val modes: List<PermissionMode>,
-    /** A name to show, empty when not known yet. Null from a computer too old to change it from here. */
+    /** A name to show, empty when not known yet. */
     val model: String?,
     val effort: String,
     /** Agents that can take over with the history, as a new session. */
@@ -182,14 +179,13 @@ public data class Session(
     val held: Boolean,
     val cards: List<Card>,
     val muted: Boolean,
-    /** None from a computer too old to say. */
     val abilities: Set<Ability> = emptySet(),
     val pinned: Boolean = false,
     /** The user marked it on purpose, unlike [SessionState.Done]. */
     val unread: Boolean = false,
     /** Something still runs in the background, and stops when this is archived or deleted. */
     val background: Boolean = false,
-    /** Null when it opened none, and from a computer too old to say. */
+    /** Null when it opened none. */
     val pulls: PullSummary? = null,
     /** One line for lists. Null when there is nothing to say beyond the [state]. */
     val brief: Brief? = null,
@@ -395,18 +391,12 @@ public data class Hello(
     val addresses: List<String>?,
     /** Someone is using Alula on the computer. */
     val present: Boolean,
-    /** Null from a computer too old to take images. */
     val images: ImageLimits?,
     val sessions: List<Session>,
-    /** False from a computer too old to list what is archived. */
     val canSeeArchive: Boolean = false,
-    /** False from a computer too old to show changes and files. */
     val canSeeFiles: Boolean = false,
-    /** False from a computer too old to show progress and pull requests. */
     val canSeeProgress: Boolean = false,
-    /** False from a computer too old to open pull requests, go back and remove worktrees. */
     val canFinish: Boolean = false,
-    /** Null from a computer too old to send and take files. */
     val transfer: TransferLimits? = null,
     val accepted: Set<String> = emptySet(),
     val rejected: Set<String> = emptySet(),

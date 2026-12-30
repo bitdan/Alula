@@ -11,12 +11,12 @@ it('keeps all three clients in sync with the wire contract', () => {
 
 it('pairs with a new code and refuses a different protocol', () => {
   const fake = new FakeComputer(random);
-  expect(fake.pairingLink(['x'])).toMatch(/^alula:\/\/pair\?v=2&/);
+  expect(fake.pairingLink(['x'])).toMatch(/^alula:\/\/pair\?v=3&/);
   const phone = new Phone(fake);
-  expect(phone.start().data?.protocol).toBe(2);
-  const agreed = phone.ask('hello', { protocol: 2, capabilities: { eventBatch: 32 } });
+  expect(phone.start().data?.protocol).toBe(3);
+  const agreed = phone.ask('hello', { protocol: 3, capabilities: { eventBatch: 32 } });
   expect(agreed.data?.capabilities).toEqual({ eventBatch: 1 });
-  for (const protocol of [1, 3, '2', null]) {
-    expect(phone.ask('hello', { protocol }).error).toMatchObject({ code: 'unsupported_version', min: 2, max: 2 });
+  for (const protocol of [1, 2, 4, '3', null]) {
+    expect(phone.ask('hello', { protocol }).error).toMatchObject({ code: 'unsupported_version', min: 3, max: 3 });
   }
 });

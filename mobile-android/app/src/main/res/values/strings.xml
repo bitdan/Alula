@@ -155,7 +155,7 @@
     <string name="error_offline">Not connected, so nothing was done.</string>
     <string name="error_lost">No answer from the computer. See what the session looks like now.</string>
     <string name="error_bad_request">The computer does not accept this request.</string>
-    <string name="error_unknown_op">Alula on the computer is too old for this.</string>
+    <string name="error_unknown_op">The computer does not support this request.</string>
     <string name="error_not_paired">The computer removed this device.</string>
     <string name="error_forbidden">This device is not allowed to do this.</string>
     <string name="error_not_possible">Not possible right now.</string>
@@ -532,7 +532,7 @@
     <string name="stop_offline">The computer cannot reach GitHub. Check its connection and try again.</string>
     <string name="stop_other">That did not work. Please look at the computer.</string>
     <string name="pull_nothing_pushed">Nothing was pushed, and no pull request was opened.</string>
-    <string name="transfer_too_old">Alula on the computer can’t transfer yet. Update it first. What you send now stays on this device until then.</string>
+    <string name="transfer_disabled">Transfers are disabled on the computer. New messages and files stay on this device.</string>
     <string name="transfer_offline">The computer is offline. Items are sent when it connects, for up to 7 days.</string>
     <string name="transfer_empty">Nothing sent or received yet. Send some text, or choose files and photos.</string>
     <string name="transfer_folder">Received files are in Downloads/Alula.</string>
@@ -568,7 +568,7 @@
     <string name="transfer_changed_there">Not received: the original file on the computer is gone, has changed or can’t be read</string>
     <string name="transfer_mismatch">Failed: what arrived doesn’t match the original. Send it again.</string>
     <string name="transfer_other">Failed. Send it again.</string>
-    <string name="transfer_unknown">Update the app to see this</string>
+    <string name="transfer_unknown">Unsupported transfer content</string>
     <string name="picture">Image</string>
     <string name="picture_gone">This image was cleaned up</string>
     <string name="picture_broken">This image cannot be shown</string>

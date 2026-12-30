@@ -61,7 +61,7 @@ public struct TransferItem: Equatable, Sendable, Identifiable {
     public var have: Int64
     /// When it is given up, unless something happens before.
     public var until: Int64?
-    /// Insertion order assigned by the computer, absent on older versions.
+    /// Required on received records. Local sends have no sequence until acknowledged.
     public var seq: Int64?
     public var replyTo: String?
     public var asFile: Bool

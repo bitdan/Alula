@@ -43,7 +43,7 @@ fn negotiated_stream_frames_follow_plain_hello() {
     let (_, mut client) = desk.pair(Access::Operate);
     let hello = client.ok(
         "hello",
-        r#"{"protocol":2,"capabilities":{"protobufAppend":true,"zstd":true}}"#,
+        r#"{"protocol":3,"capabilities":{"protobufAppend":true,"zstd":true}}"#,
     );
     for name in ["protobufAppend", "zstd"] {
         assert_eq!(
@@ -67,7 +67,7 @@ fn negotiated_stream_frames_follow_plain_hello() {
 fn batch_limit_is_local_to_each_connection() {
     let desk = with_talk(1);
     let (_, mut client) = desk.pair(Access::Operate);
-    let hello = client.ok("hello", r#"{"protocol":2,"app":"test"}"#);
+    let hello = client.ok("hello", r#"{"protocol":3,"app":"test"}"#);
     assert_eq!(
         hello
             .get("capabilities")
@@ -79,7 +79,7 @@ fn batch_limit_is_local_to_each_connection() {
     );
     client.ok("session.open", r#"{"session":"s1"}"#);
     let (_, mut other) = desk.pair(Access::Operate);
-    let agreed = other.ok("hello", r#"{"protocol":2,"capabilities":{"eventBatch":2}}"#);
+    let agreed = other.ok("hello", r#"{"protocol":3,"capabilities":{"eventBatch":2}}"#);
     assert_eq!(
         agreed
             .get("capabilities")
@@ -107,7 +107,7 @@ fn negotiated_batch_combines_session_and_stream_updates() {
     let (_, mut client) = desk.pair(Access::Operate);
     let hello = client.ok(
         "hello",
-        r#"{"protocol":2,"app":"test","capabilities":{"eventBatch":99,"future":true}}"#,
+        r#"{"protocol":3,"app":"test","capabilities":{"eventBatch":99,"future":true}}"#,
     );
     assert_eq!(
         hello
@@ -472,7 +472,7 @@ fn revoking_cuts_the_device_off() {
 
     // 重新连上也什么都没有；别的设备不受影响。
     let mut client = desk.dial(&me);
-    assert_eq!(client.err("hello", r#"{"protocol":2}"#), "not_paired");
+    assert_eq!(client.err("hello", r#"{"protocol":3}"#), "not_paired");
     assert_eq!(client.next(), Err(Closed));
     other.ok("ping", "{}");
     assert_eq!(desk.run(|server, _| server.devices().len()), 1);
@@ -869,7 +869,10 @@ fn sessions_are_managed_only_as_far_as_they_can_be() {
         ("session.fork", r#"{"session":"s1"}"#),
         ("session.pin", r#"{"session":"s1","pinned":true}"#),
         ("session.rename", r#"{"session":"s1","name":""}"#),
-        ("session.delete", r#"{"session":"s1","forever":false}"#),
+        (
+            "session.delete",
+            r#"{"session":"s1","forever":false,"warned":false}"#,
+        ),
         ("archive.restore", r#"{"record":"claude:1"}"#),
         ("archive.delete", r#"{"record":"claude:1","forever":false}"#),
     ];
@@ -882,8 +885,11 @@ fn sessions_are_managed_only_as_far_as_they_can_be() {
     // 会话的 `can` 里没有的。
     for (op, args) in [
         ("session.unread", r#"{"session":"s1","unread":true}"#),
-        ("session.archive", r#"{"session":"s1"}"#),
-        ("session.delete", r#"{"session":"s1","forever":true}"#),
+        ("session.archive", r#"{"session":"s1","warned":false}"#),
+        (
+            "session.delete",
+            r#"{"session":"s1","forever":true,"warned":false}"#,
+        ),
     ] {
         assert_eq!(client.err(op, args), "not_possible", "{op}");
     }
@@ -918,7 +924,7 @@ fn progress_goes_only_to_those_who_look_and_ask_for_it() {
     let (_, mut old) = desk.join(Access::Read);
     let first = |json: &Json| items(json, "tasks")[0].clone();
 
-    // 打开以后先送一次；没要的（旧的 App）不送。
+    // 打开以后先送一次；没要的不送。
     old.ok("session.open", r#"{"session":"s1"}"#);
     client.ok("session.open", r#"{"session":"s1","progress":true}"#);
     assert_eq!(text(&first(&client.event("progress")), "state"), "running");
@@ -1149,10 +1155,10 @@ fn the_computer_remembers_how_and_when_a_device_was_here() {
     let desk = with_talk(0);
     let (_, mut client) = desk.pair(Access::Read);
     let device = |desk: &Desk| desk.run(|server, _| server.devices().remove(0));
-    // 旧的 App 不说连的是哪个地址，来源又是回环：不乱写。
+    // App 未声明连的是哪个地址，来源又是回环：不乱写。
     client.hello();
     assert_eq!(device(&desk).via, None);
-    let args = r#"{"protocol":2,"app":"test","address":"100.101.2.3:27866"}"#;
+    let args = r#"{"protocol":3,"app":"test","address":"100.101.2.3:27866"}"#;
     client.ok("hello", args);
     let now = device(&desk);
     assert_eq!((now.online, now.via), (true, Some(Via::Tailscale)));

@@ -213,8 +213,8 @@ final class AppTools: ConnectionTools {
     }
 
     func openSocket(_ url: String, _ events: any SocketEvents) -> any Socket {
-        let isForFiles = url.hasSuffix("/v2/files")
-        let address = String(url.dropFirst("ws://".count).dropLast((isForFiles ? "/v2/files" : "/v2").count))
+        let isForFiles = url.hasSuffix("/v3/files")
+        let address = String(url.dropFirst("ws://".count).dropLast((isForFiles ? "/v3/files" : "/v3").count))
         if !isForFiles { world.opened.append(address) }
         let connection = Connection(world, address, isForFiles: isForFiles, self, events)
         connection.open()

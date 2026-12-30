@@ -111,7 +111,7 @@ struct ForwardView: View {
         for paired in computers {
             let name = computerName(paired)
             let observed = paired.computer.observed
-            if !paired.computer.transfers.observed.isTooOld {
+            if !paired.computer.transfers.observed.isTransferDisabled {
                 all.append(ForwardTarget(paired: paired, session: nil, title: name, detail: ""))
             }
             let count = message.images.count + (message.file == nil ? 0 : 1)
@@ -152,13 +152,13 @@ struct ForwardView: View {
             let sent: Bool = await queue.ask { $0(computer.forwardMessage(session.key, words, images: prepared)) }
             if !sent { return notice = Notice(id: "forward_failed") }
         } else {
-            guard computers.contains(where: { $0.id == target.paired.id }), !computer.transfers.observed.isTooOld else {
+            guard computers.contains(where: { $0.id == target.paired.id }), !computer.transfers.observed.isTransferDisabled else {
                 return notice = Notice(id: "forward_failed")
             }
             let textName = transferTextName()
             let sent: Bool = await queue.ask { [words = message.words, file = message.file, name = message.name, images = message.images, data] done in
                 let transfers = computer.transfers
-                guard !transfers.state.isTooOld else { return done(false) }
+                guard !transfers.state.isTransferDisabled else { return done(false) }
                 if !words.allSatisfy(\.isWhitespace) { transfers.sendText(words, fileName: textName) }
                 if let file { transfers.sendFile(name ?? file.lastPathComponent, from: FileAtURL(url: file), size: nil) }
                 for (one, bytes) in zip(images, data) {

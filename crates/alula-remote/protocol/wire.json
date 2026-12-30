@@ -1,1 +1,1 @@
-{"version": 2, "batchLimit": 32, "batchCapability": "eventBatch", "appendCapability": "protobufAppend", "zstdCapability": "zstd"}
+{"version": 3, "batchLimit": 32, "batchCapability": "eventBatch", "appendCapability": "protobufAppend", "zstdCapability": "zstd"}

@@ -100,7 +100,7 @@ class DecodingTest {
     /** Events, refusals and answers without content. */
     private val messages: Map<String, ComputerMessage> = mapOf(
         "配对失败" to failed("req-pair", ErrorCode.PairFailed),
-        "没有共同的版本" to failed("req-hello", ErrorCode.UnsupportedVersion, 2, 3),
+        "没有共同的版本" to failed("req-hello", ErrorCode.UnsupportedVersion, 3, 3),
         "没配对或已撤销" to failed("req-hello", ErrorCode.NotPaired),
         "保持连接的答复" to done("req-ping"),
         "离开电脑了" to ComputerMessage.PresentChanged(false),
@@ -258,7 +258,7 @@ class DecodingTest {
         "配对成功" to Answer(Access.Operate, ::decodePaired),
         "打招呼的答复" to Answer(
             Hello(
-                protocol = 2,
+                protocol = 3,
                 batchLimit = 32,
                 protobufAppend = true,
                 zstd = true,
@@ -469,8 +469,8 @@ class DecodingTest {
     }
 
     @Test
-    fun knowsWhatAnOlderComputerCannotDo() {
-        val hello = decodeHello(json("""{"protocol":2,"sessions":[{"id":"s1"}]}"""))
+    fun omittedCapabilitiesAreDisabled() {
+        val hello = decodeHello(json("""{"protocol":3,"sessions":[{"id":"s1"}]}"""))
         assertEquals(null, hello.images)
         assertEquals(null, hello.addresses)
         assertEquals(false, hello.present)

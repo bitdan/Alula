@@ -34,7 +34,7 @@ fn deleting_for_good_answers_only_when_the_agent_is_done() {
     assert!(can(session, "delete_forever"));
     let id = text(session, "id").to_owned();
     service.serve(|| {
-        let delete = format!(r#"{{"session":"{id}","forever":true}}"#);
+        let delete = format!(r#"{{"session":"{id}","forever":true,"warned":false}}"#);
         assert_eq!(client.err("session.delete", &delete), "failed");
         // 先去掉，没删成又列回来，编号可能变了。
         let event = loop {

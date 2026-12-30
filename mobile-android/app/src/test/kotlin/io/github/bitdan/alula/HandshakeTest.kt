@@ -1,5 +1,6 @@
 package io.github.bitdan.alula
 
+import io.github.bitdan.alula.protocol.RemoteWire
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -13,7 +14,7 @@ class HandshakeTest {
         assumeTrue(link.isNotEmpty())
         val (access, hello) = FakeComputerSession(link).run()
         assertEquals(access, hello.access)
-        assertEquals(2, hello.protocol)
+        assertEquals(RemoteWire.VERSION.toLong(), hello.protocol)
         assertTrue(hello.sessions.isNotEmpty())
         println("Connected to ${hello.computer.name}, ${hello.sessions.size} sessions")
     }

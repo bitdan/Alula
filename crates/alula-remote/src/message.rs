@@ -396,11 +396,6 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
     let switch = |key: &str| {
         (args.get(key).and_then(Json::as_bool)).ok_or_else(|| bad(&format!("missing {key}")))
     };
-    // 旧的 App 没有；写错了不能当成没有：那样会不提醒就结束后台任务。
-    let warned = || match args.get("warned") {
-        None | Some(Json::Null) => Ok(None),
-        Some(flag) => (flag.as_bool().map(Some)).ok_or_else(|| bad("wrong warned")),
-    };
     let manage = |what| {
         let session = session()?;
         Ok(Op::Manage { session, what })
@@ -637,10 +632,12 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         "session.pin" => manage(Manage::Pin(switch("pinned")?))?,
         "session.unread" => manage(Manage::Unread(switch("unread")?))?,
         "session.rename" => manage(Manage::Rename(text("name")?))?,
-        "session.archive" => manage(Manage::Archive { warned: warned()? })?,
+        "session.archive" => manage(Manage::Archive {
+            warned: switch("warned")?,
+        })?,
         "session.delete" => manage(Manage::Delete {
             forever: switch("forever")?,
-            warned: warned()?,
+            warned: switch("warned")?,
         })?,
         "quota.get" => Op::Quota,
         "archive.list" => Op::Archived,

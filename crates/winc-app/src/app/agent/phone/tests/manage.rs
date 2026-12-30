@@ -67,9 +67,9 @@ fn an_open_session_is_managed_wherever_it_is() {
         // 正在回答的不能归档，也不能删除。
         desk.look(|s| s.flow.in_turn = true);
         desk.while_phone(|| {
-            let only = format!(r#"{{"session":"{id}"}}"#);
+            let only = format!(r#"{{"session":"{id}","warned":true}}"#);
             assert_eq!(client.err("session.archive", &only), "not_possible");
-            let delete = set(r#""forever":false"#);
+            let delete = set(r#""forever":false,"warned":false"#);
             assert_eq!(client.err("session.delete", &delete), "not_possible");
         });
         desk.look(|s| s.flow.in_turn = false);
@@ -77,7 +77,10 @@ fn an_open_session_is_managed_wherever_it_is() {
         desk.catch_up();
 
         let restored = desk.while_phone(|| {
-            client.ok("session.archive", &format!(r#"{{"session":"{id}"}}"#));
+            client.ok(
+                "session.archive",
+                &format!(r#"{{"session":"{id}","warned":true}}"#),
+            );
             until_removed(&mut client, &id);
             let archive = client.ok("archive.list", "{}");
             let archived = list(&archive, "sessions");
@@ -103,7 +106,7 @@ fn an_open_session_is_managed_wherever_it_is() {
 
         // 现在只有记录，删掉。
         desk.while_phone(|| {
-            let delete = format!(r#"{{"session":"{restored}","forever":true}}"#);
+            let delete = format!(r#"{{"session":"{restored}","forever":true,"warned":false}}"#);
             assert_eq!(client.err("session.delete", &delete), "not_possible");
             client.ok("session.delete", &delete.replace("true", "false"));
             until_removed(&mut client, &restored);
@@ -125,7 +128,7 @@ fn an_open_session_is_deleted_wherever_it_is() {
         let id = desk.session();
         let (_, mut client, _) = desk.pair(Access::Operate);
         desk.while_phone(|| {
-            let delete = format!(r#"{{"session":"{id}","forever":false}}"#);
+            let delete = format!(r#"{{"session":"{id}","forever":false,"warned":false}}"#);
             client.ok("session.delete", &delete);
             until_removed(&mut client, &id);
             assert_eq!(client.err("session.delete", &delete), "not_found");
@@ -140,7 +143,7 @@ fn an_open_session_is_deleted_wherever_it_is() {
     }
 }
 
-/// 手机列出以后才开始跑的后台任务，手机没提醒过用户就不做；旧的 App 不说有没有提醒过，照做。
+/// 手机列出以后才开始跑的后台任务，手机没提醒过用户就不做。
 #[test]
 fn background_tasks_are_ended_only_after_a_warning() {
     use alula_agent::chat::{Background, BackgroundKind, Event};
@@ -179,7 +182,10 @@ fn background_tasks_are_ended_only_after_a_warning() {
             &format!(r#"{{"session":"{id}","name":"还在"}}"#),
         );
         until(&mut client, &id, running);
-        client.ok("session.archive", &format!(r#"{{"session":"{id}"}}"#));
+        client.ok(
+            "session.archive",
+            &format!(r#"{{"session":"{id}","warned":true}}"#),
+        );
         until_removed(&mut client, &id);
     });
     assert!(record("rec1").unwrap().archived);
@@ -240,7 +246,10 @@ fn a_session_from_the_history_is_managed_without_opening_it() {
     assert_eq!(from.as_deref(), Some("old"));
 
     desk.while_phone(|| {
-        client.ok("session.archive", &format!(r#"{{"session":"{old}"}}"#));
+        client.ok(
+            "session.archive",
+            &format!(r#"{{"session":"{old}","warned":true}}"#),
+        );
         until_removed(&mut client, &old);
     });
     assert!(record("old").unwrap().archived);

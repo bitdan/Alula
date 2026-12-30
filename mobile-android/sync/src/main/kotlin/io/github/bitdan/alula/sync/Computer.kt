@@ -121,15 +121,10 @@ public data class ComputerState(
     val conversations: Map<String, ConversationView> = emptyMap(),
     val drafts: Map<String, Draft> = emptyMap(),
     val outbox: List<OutgoingMessage> = emptyList(),
-    /** Null when the computer is too old to take pictures. */
     val imageLimits: ImageLimits? = null,
-    /** False when the computer is too old to list what is archived. */
     val canSeeArchive: Boolean = false,
-    /** False when the computer is too old to show changes and files. */
     val canSeeFiles: Boolean = false,
-    /** False when the computer is too old to show progress and pull requests. */
     val canSeeProgress: Boolean = false,
-    /** False when the computer is too old to open pull requests, go back and remove worktrees. */
     val canFinish: Boolean = false,
     val upload: Upload? = null,
     /** Cards answered here that the computer has not taken away yet. */
