@@ -331,6 +331,7 @@ pub(crate) enum Op {
         session: String,
         what: Manage,
     },
+    Schedule(Box<crate::schedule::Command>),
     Quota,
     Archived,
     Restore {
@@ -639,6 +640,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             forever: switch("forever")?,
             warned: switch("warned")?,
         })?,
+        "schedule.manage" => Op::Schedule(Box::new(crate::schedule::parse(text)?)),
         "quota.get" => Op::Quota,
         "archive.list" => Op::Archived,
         "archive.restore" => Op::Restore {

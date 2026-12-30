@@ -1,0 +1,71 @@
+{
+  "operation": "schedule.manage",
+  "access": "operate",
+  "actions": {
+    "list": [],
+    "pause": [
+      "id"
+    ],
+    "resume": [
+      "id"
+    ],
+    "run": [
+      "id"
+    ],
+    "create": [
+      "plan"
+    ],
+    "edit": [
+      "id",
+      "plan"
+    ]
+  },
+  "plan": {
+    "name": "string",
+    "prompt": "string",
+    "project": "absolute host path",
+    "agent": [
+      "Claude",
+      "Codex"
+    ],
+    "mode": "host mode",
+    "model": "string or empty",
+    "effort": "string or empty",
+    "time": "HH:mm in host schedule zone",
+    "repeat": [
+      "daily",
+      "weekdays",
+      "weekly:1..7 (Monday=1)",
+      "once:YYYY-MM-DD"
+    ]
+  },
+  "encoding": "Flat string arguments. IDs are decimal strings. Mutations are never automatically retried.",
+  "reply": {
+    "zone": "host zone label",
+    "tasks": [
+      {
+        "id": "string",
+        "plan": "flattened plan fields",
+        "paused": "bool",
+        "archived": "bool",
+        "next": "local date/time or empty",
+        "runs": [
+          {
+            "at": "local date/time",
+            "zone": "string",
+            "outcome": [
+              "Running",
+              "Asking",
+              "Done",
+              "Failed",
+              "Missed",
+              "Busy",
+              "Interrupted"
+            ],
+            "session": "optional session ID for session.open and card.answer"
+          }
+        ]
+      }
+    ]
+  }
+}

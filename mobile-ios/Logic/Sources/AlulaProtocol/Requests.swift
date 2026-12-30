@@ -117,6 +117,7 @@ public enum RemoteOperation: Equatable, Sendable {
     /// `forever`: also what the agent keeps of it. `warned`: as in `sessionArchive`.
     case sessionDelete(session: String, forever: Bool, warned: Bool)
     case archiveList
+    case schedule(action: String, id: String?, plan: SchedulePlan?)
     case quotaGet
     case archiveRestore(record: String)
     case archiveDelete(record: String, forever: Bool)
@@ -277,6 +278,18 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("session.delete", ["session": text(session), "forever": .bool(forever), "warned": .bool(warned)])
     case .archiveList:
         ("archive.list", [:])
+    case .schedule(let action, let id, let plan):
+        ("schedule.manage", ["action": text(action), "id": text(id),
+            "name": text(plan?.name),
+            "prompt": text(plan?.prompt),
+            "project": text(plan?.project),
+            "agent": text(plan?.agent),
+            "mode": text(plan?.mode),
+            "model": text(plan?.model),
+            "effort": text(plan?.effort),
+            "time": text(plan?.time),
+            "repeat": text(plan?.recurrence),
+        ])
     case .quotaGet:
         ("quota.get", [:])
     case .archiveRestore(let record):

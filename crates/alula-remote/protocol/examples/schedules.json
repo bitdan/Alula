@@ -1,0 +1,60 @@
+[
+  {
+    "name": "新建定时任务",
+    "from": "app",
+    "message": {
+      "t": "req",
+      "id": "req-schedule",
+      "op": "schedule.manage",
+      "args": {
+        "action": "create",
+        "name": "check",
+        "prompt": "inspect",
+        "project": "/tmp/demo",
+        "agent": "Claude",
+        "mode": "default",
+        "model": "",
+        "effort": "",
+        "time": "09:00",
+        "repeat": "weekly:3"
+      }
+    }
+  },
+  {
+    "name": "定时任务等待审批",
+    "from": "computer",
+    "message": {
+      "t": "res",
+      "id": "req-schedule",
+      "ok": true,
+      "data": {
+        "zone": "UTC",
+        "tasks": [
+          {
+            "id": "1",
+            "name": "check",
+            "prompt": "inspect",
+            "project": "/tmp/demo",
+            "agent": "Claude",
+            "mode": "default",
+            "model": "",
+            "effort": "",
+            "time": "09:00",
+            "repeat": "weekly:3",
+            "paused": false,
+            "archived": false,
+            "next": "",
+            "runs": [
+              {
+                "at": "2026-12-30 09:00",
+                "zone": "UTC",
+                "outcome": "Asking",
+                "session": "s1"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+]

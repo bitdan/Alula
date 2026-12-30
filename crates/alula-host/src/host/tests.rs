@@ -459,6 +459,8 @@ fn a_phone_goes_all_the_way_without_a_window() {
     assert!(service.devices().is_empty());
 }
 
+mod schedules;
+
 #[test]
 fn scheduled_chat_uses_regular_approval_and_cannot_run_twice() {
     use crate::schedule::{Error, Plan, Repeat, Schedule};

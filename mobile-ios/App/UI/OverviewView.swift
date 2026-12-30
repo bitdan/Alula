@@ -43,6 +43,7 @@ struct OverviewView: View {
                         OverviewTitle(title: "waiting_for_you", count: waiting.count)
                         ForEach(waiting) { WaitingCard(queue: queue, one: $0, showsComputer: isSeveral, now: time.date, ways: ways) }
                     }
+                    ForEach(state.computers) { ScheduleEntry(queue: queue, paired: $0, ways: ways) }
                     if !running.isEmpty || !moving.isEmpty {
                         OverviewTitle(title: "overview_running", count: running.count + moving.count)
                         OverviewGroup {

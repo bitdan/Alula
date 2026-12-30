@@ -34,6 +34,9 @@ import io.github.bitdan.alula.protocol.KnownEntries
 import io.github.bitdan.alula.protocol.ModelOptions
 import io.github.bitdan.alula.protocol.PictureSize
 import io.github.bitdan.alula.protocol.Quota
+import io.github.bitdan.alula.protocol.Schedules
+import io.github.bitdan.alula.protocol.SchedulePlan
+import io.github.bitdan.alula.protocol.decodeSchedules
 import io.github.bitdan.alula.protocol.PullDetail
 import io.github.bitdan.alula.protocol.PullReady
 import io.github.bitdan.alula.protocol.PullRequest
@@ -675,6 +678,9 @@ public class Computer(
     }) { RemoteOperation.SessionDelete(it, forever, isWarned) }
 
     public fun getArchive(onResult: (Answer<Archive>) -> Unit): Unit = ask(RemoteOperation.ArchiveList, onResult, ::decodeArchive)
+
+    public fun schedules(action: String, id: String?, plan: SchedulePlan?, onResult: (Answer<Schedules>) -> Unit): Unit =
+        ask(RemoteOperation.Schedule(action, id, plan), onResult, ::decodeSchedules)
 
     /** What is left of each account on the computer. */
     public fun getQuotas(onResult: (Answer<List<Quota>>) -> Unit): Unit = ask(RemoteOperation.QuotaGet, onResult, ::decodeQuotas)

@@ -160,6 +160,8 @@ public sealed interface RemoteOperation {
 
     public data object ArchiveList : RemoteOperation
 
+    public class Schedule(public val action: String, public val id: String?, public val plan: SchedulePlan?) : RemoteOperation
+
     public data object QuotaGet : RemoteOperation
 
     public data class ArchiveRestore(val record: String) : RemoteOperation
@@ -290,6 +292,18 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.SessionDelete ->
             "session.delete" to record("session" to text(session), "forever" to JsonPrimitive(forever), "warned" to JsonPrimitive(warned))
         is RemoteOperation.ArchiveList -> "archive.list" to record()
+        is RemoteOperation.Schedule -> "schedule.manage" to record(
+            "action" to text(action), "id" to text(id),
+            "name" to text(plan?.name),
+            "prompt" to text(plan?.prompt),
+            "project" to text(plan?.project),
+            "agent" to text(plan?.agent),
+            "mode" to text(plan?.mode),
+            "model" to text(plan?.model),
+            "effort" to text(plan?.effort),
+            "time" to text(plan?.time),
+            "repeat" to text(plan?.repeat),
+        )
         is RemoteOperation.QuotaGet -> "quota.get" to record()
         is RemoteOperation.ArchiveRestore -> "archive.restore" to record("record" to text(record))
         is RemoteOperation.ArchiveDelete -> "archive.delete" to record("record" to text(record), "forever" to JsonPrimitive(forever))
