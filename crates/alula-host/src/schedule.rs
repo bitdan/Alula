@@ -95,7 +95,7 @@ pub struct Run {
     /// 本进程内的编号，不保存到磁盘。
     pub session: Option<u64>,
 }
-/// 任务及最近的运行。
+/// 任务及其长期会话的运行索引。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Task {
     /// 任务编号。
@@ -106,13 +106,28 @@ pub struct Task {
     pub paused: bool,
     /// 下次触发。暂停或单次已过时为空。
     pub next: Option<Minute>,
-    /// 最近十次，新的在前。
+    /// 仅影响会话列表，不改变调度。
+    pub archived: bool,
+    /// 新的在前，正文由各次执行的 Agent 会话保存。
     pub runs: Vec<Run>,
     manual: bool,
     last: Option<Minute>,
 }
 
 impl Task {
+    /// 同一任务内按写入先后从 1 编号。同一分钟手动执行多次也能区分。
+    pub fn run(&self, ordinal: usize) -> Option<&Run> {
+        self.runs.get(self.runs.len().checked_sub(ordinal)?)
+    }
+
+    /// 概览只显示最近十条和仍在等待处理的执行。
+    pub fn recent(&self) -> impl Iterator<Item = &Run> {
+        self.runs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, run)| (i < 10 || run.outcome.active()).then_some(run))
+    }
+
     fn busy(&self) -> bool {
         self.manual || self.runs.iter().any(|r| r.outcome.active())
     }
@@ -155,12 +170,6 @@ impl Task {
                 record: None,
             },
         );
-        if self.runs.len() > 10 {
-            // 长时间等审批时保留仍在运行的那一条。
-            if let Some(i) = self.runs.iter().rposition(|r| !r.outcome.active()) {
-                self.runs.remove(i);
-            }
-        }
     }
 }
 
@@ -240,6 +249,7 @@ impl Schedule {
                     plan,
                     next: Some(next),
                     paused: false,
+                    archived: false,
                     runs: vec![],
                     manual: false,
                     last: None,
@@ -254,6 +264,17 @@ impl Schedule {
             .find(|t| t.id == id)
             .ok_or(Error::Invalid)
     }
+    /// 归档或恢复任务会话。保留项目、运行历史和下次触发时间。
+    ///
+    /// # Errors
+    /// 任务不存在或保存失败。
+    pub fn archive(&mut self, id: u64, archived: bool) -> Result<(), Error> {
+        self.change(|s| {
+            s.find(id)?.archived = archived;
+            Ok(())
+        })
+    }
+
     /// 暂停或恢复，暂停期间不补跑。
     ///
     /// # Errors

@@ -124,3 +124,35 @@ fn first_run_outcome_survives_reading_and_follow_up() {
     });
     assert_eq!(session.scheduled, Some(Outcome::Failed));
 }
+
+#[test]
+fn task_history_survives_restart_and_archive_is_independent_of_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Schedule::load(dir.path().into()).unwrap();
+    let mut s = open();
+    let now = at("2026-12-25 08:59");
+    s.save(None, plan(dir.path()), now).unwrap();
+    s.archive(1, true).unwrap();
+    assert_eq!(s.reserve(at("2026-12-25 09:00")).unwrap().len(), 1);
+    for n in 1..=12 {
+        if n > 1 {
+            s.run_now(1).unwrap();
+            assert_eq!(s.reserve(at("2026-12-25 09:00")).unwrap().len(), 1);
+        }
+        let run = &mut s.tasks[0].runs[0];
+        run.record = Some(format!("record-{n}"));
+        run.outcome = Outcome::Done;
+    }
+    s.pause(1, true, now).unwrap();
+    drop(s);
+    let mut s = open();
+    let task = &s.tasks()[0];
+    assert!(task.archived && task.paused);
+    assert_eq!(task.recent().count(), 10);
+    assert_eq!(task.run(1).unwrap().record.as_deref(), Some("record-1"));
+    assert_eq!(task.run(12).unwrap().record.as_deref(), Some("record-12"));
+    assert!(task.run(0).is_none() && task.run(13).is_none());
+    s.archive(1, false).unwrap();
+    assert!(s.tasks()[0].paused);
+    assert_eq!(s.tasks()[0].plan.project, dir.path());
+}
