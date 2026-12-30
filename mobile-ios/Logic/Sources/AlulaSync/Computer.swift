@@ -882,6 +882,10 @@ public final class Computer {
         ask(.startOptions, onResult, decodeStartOptions)
     }
 
+    public func schedules(action: String, id: String?, plan: SchedulePlan?, onResult: @escaping @LogicActor (Answer<Schedules>) -> Void) {
+        ask(.schedule(action: action, id: id, plan: plan), onResult, decodeSchedules)
+    }
+
     /// What is left of each account on the computer.
     public func getQuotas(onResult: @escaping @LogicActor (Answer<[Quota]>) -> Void) {
         ask(.quotaGet, onResult, decodeQuotas)

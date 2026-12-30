@@ -455,6 +455,7 @@ struct DecodingTests {
         checks["开过的 PR，新的在前"] = answer(pulls(), decodePulls)
         checks["回到列表里了"] = answer("s11", decodeStarted)
         return checks.merging(FinishExamples.answers()) { one, _ in one }.merging(IssueExamples.answers()) { one, _ in one }
+            .merging(ScheduleExamples.answers()) { one, _ in one }
             .merging(TransferExamples.answers()) { one, _ in one }
             .merging(PictureExamples.answers()) { one, _ in one }
     }

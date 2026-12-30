@@ -232,6 +232,8 @@ pub enum Call {
     },
     /// 各 Agent 剩下多少额度。答复 [`Reply::Quota`]。
     Quota,
+    /// Manage scheduled tasks on the host.
+    Schedule(Box<crate::schedule::Command>),
     /// 有哪些已经归档的会话。答复 [`Reply::Archive`]。
     Archived,
     /// 取消归档。答复 [`Reply::Started`]，是它在列表里的编号。
@@ -282,6 +284,7 @@ impl std::fmt::Debug for Call {
             Call::Carry { .. } => "Carry",
             Call::Fork { .. } => "Fork",
             Call::Manage { .. } => "Manage",
+            Call::Schedule(_) => "Schedule",
             Call::Quota => "Quota",
             Call::Archived => "Archived",
             Call::Restore { .. } => "Restore",
@@ -325,7 +328,11 @@ impl Call {
             | Call::Fork { session, .. }
             | Call::Manage { session, .. }
             | Call::Seen { session } => Some(session),
-            Call::Quota | Call::StartOptions | Call::Folders { .. } | Call::Start { .. } => None,
+            Call::Schedule(_)
+            | Call::Quota
+            | Call::StartOptions
+            | Call::Folders { .. }
+            | Call::Start { .. } => None,
             Call::Issues { .. } | Call::Issue { .. } => None,
             Call::Archived | Call::Restore { .. } | Call::DeleteArchived { .. } => None,
         }
@@ -378,6 +385,8 @@ pub enum Reply {
     Finish(Finished),
     /// 各 Agent 剩下的额度。
     Quota(Vec<Quota>),
+    /// Current scheduled tasks.
+    Schedule(crate::schedule::Snapshot),
     /// 已经归档的会话。
     Archive(Archive),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
@@ -405,6 +414,7 @@ impl Reply {
             Reply::Output(output) => return output.json(),
             Reply::Pulls(pulls) => return pulls_json(pulls),
             Reply::Finish(finished) => return finished.json(),
+            Reply::Schedule(snapshot) => return snapshot.json(),
             Reply::Quota(quotas) => return quotas_json(quotas),
             Reply::Archive(archive) => return archive.json(),
             Reply::Started(session) => out.text("session", session),
@@ -1854,6 +1864,12 @@ impl Hub {
                     issue,
                 };
                 (call, Want::Once(conn), Access::Operate)
+            }
+            Op::Schedule(command) => {
+                if access < Access::Operate {
+                    return refuse(&needs(Access::Operate));
+                }
+                (Call::Schedule(command), Want::Once(conn), Access::Operate)
             }
             Op::Quota => (Call::Quota, Want::Once(conn), Access::Read),
             Op::Archived => (Call::Archived, Want::Once(conn), Access::Read),

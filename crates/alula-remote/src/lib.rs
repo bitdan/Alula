@@ -36,6 +36,7 @@ mod pairing;
 mod pending;
 mod progress;
 mod receipts;
+pub mod schedule;
 mod server;
 mod session;
 #[cfg(any(test, feature = "test-support"))]

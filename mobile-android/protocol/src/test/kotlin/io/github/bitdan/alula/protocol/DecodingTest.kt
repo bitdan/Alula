@@ -402,7 +402,7 @@ class DecodingTest {
             ::decodePulls,
         ),
         "回到列表里了" to Answer("s11", ::decodeStarted),
-    ) + FinishExamples.answers + IssueExamples.answers + TransferExamples.answers + PictureExamples.answers
+    ) + FinishExamples.answers + IssueExamples.answers + ScheduleExamples.answers + TransferExamples.answers + PictureExamples.answers
 
     @Test
     fun understandsEveryExample() {
