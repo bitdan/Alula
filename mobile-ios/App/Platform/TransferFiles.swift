@@ -69,9 +69,9 @@ final class TransferFiles: FileStore {
             if case .lost = taken { try? FileManager.default.removeItem(at: copying) }
             if let source = source as? FileAtURL, source.isOurs { try? FileManager.default.removeItem(at: source.url) }
             let result = taken
-            if case .ready = result, URL(filePath: name).isChatImage, wanted.withLock({ $0.contains(item) }) {
+            if case .ready = result, !name.isEmpty, URL(filePath: name).isChatImage || URL(filePath: name).isChatVideo, wanted.withLock({ $0.contains(item) }) {
                 Task {
-                    await PictureDecoder.shared.saveSentPreview(copy, to: preview)
+                    await PictureDecoder.shared.saveSentPreview(copy, name: name, to: preview)
                     if !wanted.withLock({ $0.contains(item) }) { try? FileManager.default.removeItem(at: preview) }
                     queue.post { onEnd(result) }
                 }

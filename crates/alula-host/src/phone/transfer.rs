@@ -285,27 +285,52 @@ impl Transfers {
     ///
     /// 不能发时返回原因。
     pub fn send_text(&self, device: &str, text: &str) -> Result<String, Unsent> {
+        self.send_reply(device, text, None)
+    }
+
+    /// Send quoted text with a reference to its original item.
+    ///
+    /// # Errors
+    /// Returns the same validation and storage errors as [`Self::send_text`].
+    pub fn send_reply(
+        &self,
+        device: &str,
+        text: &str,
+        reply_to: Option<String>,
+    ) -> Result<String, Unsent> {
         if text.trim().is_empty() {
             return Err(Unsent::Empty);
         }
         if text.len() > TRANSFER_TEXT {
             return Err(Unsent::TooLarge);
         }
-        self.send(device, Goods::Text(text.to_owned()), |_| {})
+        self.send(device, Goods::Text(text.to_owned()), |r| {
+            r.reply_to = reply_to
+        })
     }
 
     /// 给设备发文件，返回各个的编号，和 `files` 一一对应。只记下在哪里，不复制；先在后台算 SHA-256，算完设备才看得到。
     /// 要读磁盘上的大小和时间，网络盘上可能慢，不要在界面线程上调用。
     pub fn send_files(&self, device: &str, files: &[PathBuf]) -> Vec<Result<String, Unsent>> {
+        self.send_with_mode(device, files, false)
+    }
+
+    /// Keep originals intact, optionally suppressing media previews.
+    pub fn send_with_mode(
+        &self,
+        device: &str,
+        files: &[PathBuf],
+        as_file: bool,
+    ) -> Vec<Result<String, Unsent>> {
         let sent: Vec<_> = (files.iter())
-            .map(|file| self.send_file(device, file))
+            .map(|file| self.send_file(device, file, as_file))
             .collect();
         let new = sent.iter().flatten().cloned();
         self.prepare_later(new.map(|id| (device.to_owned(), id)).collect());
         sent
     }
 
-    fn send_file(&self, device: &str, file: &Path) -> Result<String, Unsent> {
+    fn send_file(&self, device: &str, file: &Path, as_file: bool) -> Result<String, Unsent> {
         let file = std::path::absolute(file).map_err(|_| Unsent::NotFile)?;
         let (size, modified) = outgoing::stamp(&file).ok_or(Unsent::NotFile)?;
         if size > self.0.world.most {
@@ -319,6 +344,7 @@ impl Transfers {
         let sha256 = String::new();
         let goods = Goods::File { name, size, sha256 };
         self.send(device, goods, |record| {
+            record.as_file = as_file;
             record.path = Some(file);
             record.modified = modified;
             record.preparing = true;

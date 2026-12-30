@@ -154,7 +154,7 @@ fun AgentMedia(computer: Computer, sessionKey: String, media: MediaState) {
 }
 
 @Composable
-fun DeviceMedia(transfers: Transfers, zone: ZoneId, quote: (String) -> Unit) {
+fun DeviceMedia(transfers: Transfers, zone: ZoneId, quote: (String, String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     SymbolButton(R.drawable.ic_media, stringResource(R.string.browse_title)) { open = true }
     if (!open) return
@@ -169,7 +169,7 @@ fun DeviceMedia(transfers: Transfers, zone: ZoneId, quote: (String) -> Unit) {
     val (pictures, files) = remember(results, query) {
         results.partition { query.isEmpty() && it.item.content is TransferContent.File && it.imageUri != null }
     }
-    val onQuote: (String) -> Unit = { open = false; quote(it) }
+    val onQuote: (String, String) -> Unit = { id, words -> open = false; quote(id, words) }
     MediaPage(
         results.isEmpty(), { open = false },
         {
@@ -186,13 +186,14 @@ fun DeviceMedia(transfers: Transfers, zone: ZoneId, quote: (String) -> Unit) {
 }
 
 private val TransferRecord.imageUri
-    get() = availableFile?.takeIf { typeOf((item.content as TransferContent.File).name).startsWith("image/") }?.toUri()
+    get() = availableFile?.takeIf { !item.asFile && typeOf((item.content as TransferContent.File).name).startsWith("image/") }?.toUri()
 
 internal val TransferRecord.videoUri
-    get() = availableFile?.takeIf { typeOf((item.content as TransferContent.File).name).startsWith("video/") }?.toUri()
+    get() = availableFile?.takeIf { !item.asFile && typeOf((item.content as TransferContent.File).name).startsWith("video/") }?.toUri()
 
 @Composable
 internal fun transferThumbnail(record: TransferRecord): android.graphics.Bitmap? {
+    if (record.item.asFile) return null
     val video = record.videoUri
     val uri = video ?: record.imageUri ?: record.sentPreview?.let { java.io.File(it).toUri() } ?: return null
     val resolver = LocalContext.current.contentResolver

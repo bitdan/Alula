@@ -4,13 +4,15 @@ use sha2::{Digest, Sha256};
 use super::{Conversation, Mirror};
 
 pub(super) struct History {
-    initial: u64,
-    live: u64,
+    pub(super) initial: u64,
+    pub(super) live: u64,
+    pub(super) previous: std::collections::VecDeque<u64>,
+    pub(super) fingerprints: Vec<[u8; 32]>,
 }
 
 impl History {
     pub(super) fn accepts(&self, rev: u64) -> bool {
-        rev == self.initial || rev >= self.live
+        rev == self.initial || rev >= self.live || self.previous.contains(&rev)
     }
 }
 
@@ -42,14 +44,20 @@ impl Mirror {
                 field(&tool.detail);
             }
         }
+        self.track_versions();
+        self.chain = format!("h1-{:x}", hash.finalize()).into();
+    }
+
+    pub(super) fn track_versions(&mut self) {
         // 从相同历史开始的两个副本可能各自追加不同内容。实时版本起点取自原有的
         // epoch 和副本编号，给后续递增留出空间，保持在 JSON 精确整数范围内。
         let digest = Sha256::digest(self.chain.as_bytes());
         let start = u64::from_le_bytes(digest[..8].try_into().unwrap()) >> 12;
         self.history = Some(History {
+            previous: Default::default(),
+            fingerprints: Vec::new(),
             initial: self.rev,
             live: self.rev + 1 + start,
         });
-        self.chain = format!("h1-{:x}", hash.finalize()).into();
     }
 }

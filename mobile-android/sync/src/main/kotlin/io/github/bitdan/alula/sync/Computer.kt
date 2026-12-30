@@ -182,7 +182,6 @@ private class PendingAction(
 
 private class Awaited(val session: String, val timer: Cancellable, val onListed: (String?) -> Unit)
 
-private const val CACHED_ENTRIES = 50
 private const val SAVE_DELAY = 1500L
 
 /** Resending an old "stop" could stop a later answer, so an action is given up after this long. */
@@ -330,7 +329,7 @@ public class Computer(
     public fun openSession(key: String) {
         openSessions.add(key)
         if (view(key).conversation == null) {
-            val cached = store.readJson(CONVERSATION + key)?.let(::decodeConversation)
+            val cached = store.readJson(CONVERSATION + key)?.let(::decodeConversation)?.let(::validatedCache)
             changeView(key) { it.copy(conversation = cached) }
         }
         requestOpen(key)
@@ -342,6 +341,7 @@ public class Computer(
         val session = session(key)
         if (isOnline && session != null) link.request(RemoteOperation.SessionClose(session.id))
         if (view(key).state != ViewState.Missing) changeView(key) { it.copy(state = ViewState.Cached, isLoadingEarlier = false, progress = null) }
+        changeView(key) { it.copy(conversation = it.conversation?.let { current -> cacheTail(current) }) }
         dropEmptyGone()
     }
 
@@ -1237,7 +1237,7 @@ public class Computer(
             OUTBOX -> store.writeJson(name, encodeOutbox(state.outbox))
             DRAFTS -> store.writeJson(name, encodeDrafts(state.drafts))
             else -> view(name.removePrefix(CONVERSATION)).conversation?.let {
-                store.writeJson(name, encodeConversation(trim(it, CACHED_ENTRIES)))
+                store.writeJson(name, encodeConversation(cacheTail(it)))
             }
         }
     }

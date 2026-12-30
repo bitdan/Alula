@@ -63,10 +63,13 @@ public struct TransferItem: Equatable, Sendable, Identifiable {
     public var until: Int64?
     /// Insertion order assigned by the computer, absent on older versions.
     public var seq: Int64?
+    public var replyTo: String?
+    public var asFile: Bool
 
     public init(
         id: String, from: TransferPlace, to: TransferPlace, at: Int64, content: TransferContent, state: TransferState,
-        loss: TransferLoss? = nil, have: Int64 = 0, until: Int64? = nil, seq: Int64? = nil
+        loss: TransferLoss? = nil, have: Int64 = 0, until: Int64? = nil, seq: Int64? = nil,
+        replyTo: String? = nil, asFile: Bool = false
     ) {
         self.id = id
         self.from = from
@@ -78,6 +81,8 @@ public struct TransferItem: Equatable, Sendable, Identifiable {
         self.have = have
         self.until = until
         self.seq = seq
+        self.replyTo = replyTo
+        self.asFile = asFile
     }
 
     public var isIncoming: Bool { from != .me }
@@ -143,7 +148,7 @@ public func decodeTransferItem(_ value: JSONValue?) -> TransferItem {
         loss: state == .failed ? TransferLoss(rawValue: item["why"].text) ?? .other : nil,
         have: max(item["have"].count, 0),
         until: item["until"].numberOrNil,
-        seq: seq
+        seq: seq, replyTo: item["replyTo"].textOrNil, asFile: item["asFile"].flag
     )
 }
 

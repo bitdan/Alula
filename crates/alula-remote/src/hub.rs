@@ -804,6 +804,7 @@ pub(crate) struct Hub {
     state: Mutex<State>,
     /// 改设备列表并存下来的过程，一次只有一个；先占它再占 `state`。
     saving: Mutex<()>,
+    journal: crate::mirror::journal::Journal,
     storage: Arc<dyn Storage>,
     wake: Box<dyn Fn() + Send + Sync>,
     /// 设备互传由谁来做。调用它时不占着 `state`。
@@ -920,6 +921,7 @@ impl Hub {
                 devices,
                 ..State::default()
             }),
+            journal: crate::mirror::journal::Journal::new(storage.clone()),
             saving: Mutex::new(()),
             storage,
             wake,
@@ -1471,12 +1473,23 @@ impl Hub {
                 let changed = mirror.sync(now, next);
                 if let Some(record) = record.filter(|_| changed) {
                     mirror.remember(record, now);
+                    self.journal.restore(record, &mut mirror, now);
                 }
                 free.insert(mirror);
                 return changed;
             }
         };
-        mirror.sync(now, next)
+        let before = mirror.version();
+        let changed = mirror.sync(now, next);
+        if changed
+            && let Some(record) = state
+                .sessions
+                .get(session)
+                .and_then(|p| p.session.record.as_deref())
+        {
+            self.journal.record(record, mirror, now, before);
+        }
+        changed
     }
 
     pub(crate) fn show(&self, key: RequestKey, now: &dyn Conversation) {

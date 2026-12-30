@@ -19,6 +19,10 @@ pub struct Record {
     pub at: u64,
     /// 文字，或者文件的名字和大小。收到的文件名已经整理过；重名加了编号的看 [`Record::path`]。
     pub goods: Goods,
+    /// Quoted message in this conversation.
+    pub reply_to: Option<String>,
+    /// Suppress inline media.
+    pub as_file: bool,
     /// 传到哪一步了。
     pub leg: Leg,
     /// 接收方已经有多少字节。
@@ -54,6 +58,8 @@ impl Record {
             seq: 0,
             at,
             goods,
+            reply_to: None,
+            as_file: false,
             leg: Leg::Waiting,
             have: 0,
             path: None,
@@ -116,6 +122,8 @@ impl Record {
             seq: Some(self.seq),
             at: self.at,
             goods: self.goods.clone(),
+            reply_to: self.reply_to.clone(),
+            as_file: self.as_file,
             leg: self.leg,
             have: self.have,
             until: (!self.leg.is_over()).then(|| self.touched.saturating_add(keep)),
@@ -135,6 +143,10 @@ impl Record {
             ("state", text(self.leg.name())),
             ("touched", number(self.touched)),
         ];
+        if self.as_file {
+            out.push(("asFile", Json::Bool(true)));
+        }
+        out.extend(self.reply_to.as_deref().map(|id| ("replyTo", text(id))));
         match &self.goods {
             Goods::Text(said) => out.push(("text", text(said))),
             Goods::File { name, size, sha256 } => out.extend([
@@ -179,6 +191,8 @@ impl Record {
             _ => Leg::Waiting,
         };
         Some(Self {
+            reply_to: text("replyTo"),
+            as_file: flag("asFile"),
             leg,
             have: number("have").unwrap_or_default(),
             path: text("path").map(PathBuf::from),

@@ -21,6 +21,7 @@ use crate::*;
 #[derive(Default)]
 pub(super) struct Memory {
     pub(super) key: Mutex<Option<Vec<u8>>>,
+    pub(super) journal: Mutex<Option<String>>,
     pub(super) receipts: Mutex<Option<String>>,
     pub(super) devices: Mutex<Option<String>>,
     /// 为真时存设备列表会失败。
@@ -37,6 +38,14 @@ impl Storage for Memory {
     fn save_key(&self, key: &[u8]) -> io::Result<()> {
         *lock(&self.key) = Some(key.to_vec());
         Ok(())
+    }
+
+    fn load_journal(&self) -> Option<String> {
+        lock(&self.journal).clone()
+    }
+
+    fn save_journal(&self, data: &str) {
+        *lock(&self.journal) = Some(data.to_owned());
     }
 
     fn load_receipts(&self) -> io::Result<Option<String>> {

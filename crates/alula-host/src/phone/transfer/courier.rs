@@ -233,7 +233,13 @@ impl Courier for Transfers {
     }
 
     fn offer(&self, device: &str, parcel: Parcel) -> Result<Item, Failure> {
-        let Parcel { id, to, goods } = parcel;
+        let Parcel {
+            id,
+            to,
+            goods,
+            reply_to,
+            as_file,
+        } = parcel;
         if to != Place::Computer {
             let what = "forwarding to another device is not supported yet";
             return Err(Failure::new(Code::NotPossible, what));
@@ -246,7 +252,11 @@ impl Courier for Transfers {
             },
             text => text,
         };
-        let known = |record: &Record| match record.incoming && record.goods == goods {
+        let known = |record: &Record| match record.incoming
+            && record.goods == goods
+            && record.reply_to == reply_to
+            && record.as_file == as_file
+        {
             true => Ok(record.item(keep())),
             false => Err(Failure::new(Code::BadRequest, "the item id is taken")),
         };
@@ -260,6 +270,8 @@ impl Courier for Transfers {
             }
         }
         let mut record = Record::new(id.clone(), true, self.now(), goods.clone());
+        record.reply_to = reply_to.clone();
+        record.as_file = as_file;
         match goods {
             Goods::Text(_) => record.leg = Leg::Done,
             Goods::File { size, .. } => match self.make_room(size) {

@@ -319,7 +319,20 @@ fn chat(
     );
     let choose = t!("agent-transfer-choose");
     let at = (field.x, buttons);
-    let end = pen.button(at, choose, ButtonRole::Normal, true, TransferHit::Choose);
+    let end = pen.button(
+        at,
+        choose,
+        ButtonRole::Normal,
+        true,
+        TransferHit::Choose(true),
+    );
+    let end = pen.button(
+        (end + 6.0, buttons),
+        t!("agent-transfer-media"),
+        ButtonRole::Normal,
+        true,
+        TransferHit::Choose(false),
+    );
     let send = t!("agent-transfer-send");
     let font = Font::ui(pen.app.fonts.ui);
     let send_w = (pen.frame.measure(font, send) + 24.0).ceil();
@@ -339,11 +352,18 @@ fn chat(
 }
 
 /// 排好的一条记录。
+struct Row<'a> {
+    record: &'a Record,
+    stamp: time::Stamp,
+    date: Option<String>,
+    gap_after: f32,
+    h: f32,
+    measured: Option<Bubble<'a>>,
+}
+
 struct Bubble<'a> {
     record: &'a Record,
-    gap_after: f32,
     link: Option<&'a str>,
-    date: Option<String>,
     preview: Option<&'a Path>,
     /// 文字的各行；文件只有一行名字。
     lines: Vec<String>,
@@ -370,13 +390,23 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
     let widest = ((list.w - 2.0 * PAD) * 0.82).max(0.0);
     let local = time::local_clock();
     let mut previous = None;
-    let mut bubbles: Vec<Bubble<'_>> = (panel.records[from..].iter())
+    let mut bubbles: Vec<Row<'_>> = (panel.records[from..].iter())
         .map(|record| {
             let stamp = time::Stamp::new(record.at, previous, &local);
             let date = stamp.divider(previous);
             previous = Some(stamp);
-            let copied = panel.copied.as_deref() == Some(&record.id);
-            lay_out(pen, record, widest, stamp.clock(), date, copied)
+            Row {
+                record,
+                stamp,
+                date,
+                gap_after: GAP,
+                h: panel
+                    .row_heights
+                    .get(&record.id)
+                    .copied()
+                    .unwrap_or(LINE + 34.0),
+                measured: None,
+            }
         })
         .collect();
     for index in 1..bubbles.len() {
@@ -389,20 +419,50 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
         }
     }
     let earlier = if from > 0 { CHIP + GAP } else { 0.0 };
-    let height = bubbles
-        .iter()
-        .map(|b| b.h + b.gap_after + if b.date.is_some() { DIVIDER } else { 0.0 })
-        .sum::<f32>()
-        + earlier
-        + GAP;
-    panel.most = (height - list.h).max(0.0);
-    panel.anchor = history::restore(
-        &bubbles,
-        panel.anchor.take(),
-        &mut panel.up,
-        panel.most,
-        list.h,
-    );
+    // 未测量的行用上次的高度估算。每轮至少补齐一行，直到可见区域全部排好。
+    let previous = panel.anchor.take();
+    let original_up = panel.up;
+    let height = loop {
+        let height = bubbles
+            .iter()
+            .map(|b| b.h + b.gap_after + if b.date.is_some() { DIVIDER } else { 0.0 })
+            .sum::<f32>()
+            + earlier
+            + GAP;
+        panel.most = (height - list.h).max(0.0);
+        panel.up = original_up;
+        panel.anchor = history::restore(
+            &bubbles,
+            previous.as_ref(),
+            &mut panel.up,
+            panel.most,
+            list.h,
+        );
+        let mut bottom = if panel.most > 0.0 {
+            list.h + panel.up
+        } else {
+            height
+        };
+        let mut changed = false;
+        for row in bubbles.iter_mut().rev() {
+            bottom -= row.gap_after;
+            if bottom <= 0.0 {
+                break;
+            }
+            if bottom - row.h < list.h && row.measured.is_none() {
+                let copied = panel.copied.as_deref() == Some(&row.record.id);
+                let bubble = lay_out(pen, row.record, widest, row.stamp.clock(), copied);
+                changed |= row.h != bubble.h;
+                row.h = bubble.h;
+                panel.row_heights.insert(row.record.id.clone(), row.h);
+                row.measured = Some(bubble);
+            }
+            bottom -= row.h + if row.date.is_some() { DIVIDER } else { 0.0 };
+        }
+        if !changed {
+            break height;
+        }
+    };
     if panel.up == 0.0 {
         panel.newer = false;
     }
@@ -418,8 +478,8 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
         pen.chip(at, label, TransferHit::Earlier, list);
         y += earlier;
     }
-    for bubble in bubbles {
-        if let Some(date) = &bubble.date {
+    for row in bubbles {
+        if let Some(date) = &row.date {
             if y + DIVIDER > list.y && y < list.bottom() {
                 let x = list.x + (list.w - pen.small(date)) * 0.5;
                 let row = Rect::new(list.x, y, list.w, DIVIDER);
@@ -427,12 +487,16 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
             }
             y += DIVIDER;
         }
+        let Some(bubble) = row.measured else {
+            y += row.h + row.gap_after;
+            continue;
+        };
         let x = match bubble.record.incoming {
             true => list.x + PAD,
             false => list.right() - PAD - bubble.w,
         };
         let rect = Rect::new(x, y, bubble.w, bubble.h);
-        y += bubble.h + bubble.gap_after;
+        y += bubble.h + row.gap_after;
         if rect.bottom() > list.y && rect.y < list.bottom() {
             panel
                 .bubbles
@@ -462,7 +526,6 @@ fn lay_out<'a>(
     record: &'a Record,
     widest: f32,
     clock: String,
-    date: Option<String>,
     copied: bool,
 ) -> Bubble<'a> {
     let inner = (widest - 2.0 * INSET).max(0.0);
@@ -571,9 +634,7 @@ fn lay_out<'a>(
     }
     Bubble {
         link,
-        gap_after: GAP,
         record,
-        date,
         preview,
         lines,
         about,

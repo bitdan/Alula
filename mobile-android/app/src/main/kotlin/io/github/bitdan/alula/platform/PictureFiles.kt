@@ -90,9 +90,11 @@ internal suspend fun receivedVideoThumbnail(resolver: ContentResolver, uri: Uri,
 
 /** Called on the transfer worker, while the private copy still exists. */
 @Synchronized
-internal fun saveSentPreview(copy: File, preview: File) {
+internal fun saveSentPreview(copy: File, preview: File, video: Boolean) {
     try {
-        val bitmap = decode(384, software = true) { ImageDecoder.createSource(copy) } ?: return
+        val bitmap = if (video) {
+            android.media.ThumbnailUtils.createVideoThumbnail(copy, android.util.Size(384, 384), null)
+        } else decode(384, software = true) { ImageDecoder.createSource(copy) } ?: return
         val data = ByteArrayOutputStream()
         try {
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 70, data) || data.size() > 64 * 1024) return

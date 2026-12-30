@@ -73,6 +73,15 @@ struct SavingTests {
             return one
         }
         let conversation = Conversation(gen: "g", rev: 9, more: false, entries: entries)
+        #expect(cacheTail(conversation, budget: 2) == trim(conversation, count: 2))
+        #expect(cacheTail(conversation, budget: 0) == trim(conversation, count: 1))
+        #expect(validatedCache(conversation) == trim(conversation, count: 50))
+        var invalid = conversation
+        invalid.entries = [entry, entry]
+        #expect(validatedCache(invalid) == nil)
+        invalid = conversation
+        invalid.rev = 1
+        #expect(validatedCache(invalid) == nil)
         let trimmed = trim(conversation, count: 50)
         #expect(trimmed.more && trimmed.entries.count == 50 && trimmed.entries[0].id == "e10")
         #expect(trim(conversation, count: 60) == conversation)

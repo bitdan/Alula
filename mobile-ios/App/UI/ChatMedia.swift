@@ -144,14 +144,14 @@ extension TransferRecord {
     }
 
     var videoURL: URL? {
-        guard let url = receivedFile, url.isChatVideo else { return nil }
+        guard !item.asFile, let url = receivedFile, url.isChatVideo else { return nil }
         return url
     }
 
-    var previewURL: URL? { imageURL ?? videoURL ?? sentPreview.map { URL(filePath: $0) } }
+    var previewURL: URL? { item.asFile ? nil : imageURL ?? videoURL ?? sentPreview.map { URL(filePath: $0) } }
 
     var imageURL: URL? {
-        guard let url = receivedFile, url.isChatImage else { return nil }
+        guard !item.asFile, let url = receivedFile, url.isChatImage else { return nil }
         return url
     }
 }
@@ -160,7 +160,7 @@ struct DeviceMedia: View {
     @Environment(\.timeZone) private var zone
     let queue: LogicQueue
     let transfers: Transfers
-    let quote: (String) -> Void
+    let quote: (String, String) -> Void
 
     @State private var query = ""
     @State private var kind = MediaKind.all
@@ -226,7 +226,7 @@ struct RecordActions: ViewModifier {
     let queue: LogicQueue
     let transfers: Transfers
     let record: TransferRecord
-    let quote: (String) -> Void
+    let quote: (String, String) -> Void
     @State private var exporting: ExportFile?
     @State private var selecting = false
     @State private var forwarding: ForwardMessage?
@@ -237,12 +237,12 @@ struct RecordActions: ViewModifier {
         content.contextMenu {
             switch record.item.content {
             case .text(let words):
-                Button("quote", systemImage: "text.quote") { quote(words) }
+                Button("quote", systemImage: "text.quote") { quote(record.id, words) }
                 Button("copy", systemImage: "square.on.square") { UIPasteboard.general.string = words }
                 Button("select_text", systemImage: "selection.pin.in.out") { selecting = true }
                 Button("forward", systemImage: "arrowshape.turn.up.right") { forwarding = ForwardMessage(words: words) }
             case .file(let name, _, _):
-                Button("quote", systemImage: "text.quote") { quote(safeFileName(name)) }
+                Button("quote", systemImage: "text.quote") { quote(record.id, safeFileName(name)) }
                 if let file = record.receivedFile, FileManager.default.fileExists(atPath: file.path) {
                     Button("transfer_open", systemImage: "doc") { shown = file }
                     Button("save_as", systemImage: "folder") { exporting = ExportFile(file: file) }
@@ -262,7 +262,7 @@ struct RecordActions: ViewModifier {
         }
         .sheet(item: $exporting) { $0 }
         .sheet(isPresented: $selecting) {
-            if case .text(let words) = record.item.content { SelectText(content: words, onQuote: quote) }
+            if case .text(let words) = record.item.content { SelectText(content: words) { quote(record.id, $0) } }
         }
         .sheet(item: $forwarding) { ForwardView(queue: queue, message: $0) }
         .quickLookPreview($shown)

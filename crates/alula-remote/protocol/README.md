@@ -280,8 +280,8 @@ App 收到不认识的权限时按 `read`。
 | `session.seen` | 改 | `read` | `session` | |
 | `session.mute` | 改 | `read` | `session` `muted` | |
 | `transfer.list` | | `read` | `peer`? `before`? | 这几个见第 12 节 |
-| `transfer.text` | | `read` | `item` `to` `text` | `item` |
-| `transfer.offer` | | `read` | `item` `to` `name` `size` `sha256` | `item` |
+| `transfer.text` | | `read` | `item` `to` `text` `replyTo`? | `item` |
+| `transfer.offer` | | `read` | `item` `to` `name` `size` `sha256` `asFile`? | `item` |
 | `transfer.cancel` | | `read` | `item` | `item` |
 | `transfer.finish` | | `read` | `item` `why`? | `item` |
 | `transfer.put` | | `read` | `item` | `have` |
@@ -1104,14 +1104,16 @@ App 收得慢时，等上一次写完再按最新状态算差别。未送出的�
 | 请求 | 参数 | 答复 | 做什么 |
 |---|---|---|---|
 | `transfer.list` | `peer`? `before`? | `items` `more` | 收发记录，新的在前 |
-| `transfer.text` | `item` `to` `text` | `item` | 发一段文字 |
-| `transfer.offer` | `item` `to` `name` `size` `sha256` | `item` | 要发一个文件，问收不收 |
+| `transfer.text` | `item` `to` `text` `replyTo`? | `item` | 发一段文字 |
+| `transfer.offer` | `item` `to` `name` `size` `sha256` `asFile`? | `item` | 要发一个文件，问收不收 |
 | `transfer.cancel` | `item` | `item` | 取消，收的和发的都行 |
 | `transfer.finish` | `item` `why`? | `item` | 发给 App 的，收好了；有 `why` 时是没收成 |
 | `transfer.put` | `item` | `have` | 只在文件的连接上：开始发内容 |
 | `transfer.get` | `item` `at` | `have` | 只在文件的连接上：从第 `at` 个字节起收内容 |
 
-- 答复里的 `item` 是整条记录。
+- 答复里的 `item` 是整条记录。请求字段见 [transfer.json](transfer.json)，运行 `node generate.mjs --check` 检查三端生成代码。
+- `replyTo` 是本对话引用的原记录编号，限制同 `item`。引用正文仍在 `text` 里，多条引用只关联最后一次选择。原记录可能已过期，不按编号跨设备查找。
+- `asFile` 为 true 时按普通文件展示，省略时按文件类型展示。两种方式都传原件。旧版可忽略两个可选字段，新版收发记录保留它们。
 - `to` 是 `{"kind": "computer"}`，或者 `{"kind": "device", "device": "…"}`，由电脑转交给另一台设备。**现在的电脑还不会转交，回 `not_possible`**；会了以后
   在 `hello` 的 `transfer` 里说明，没有说明时 App 只给出「这台电脑」。
 - **按 `item` 去重，不用第 4 节的那一份。** 同一个 `item`、同样的内容再发一次，得到的是它现在的记录，不会收两遍。记录存在磁盘上，所以 `epoch`

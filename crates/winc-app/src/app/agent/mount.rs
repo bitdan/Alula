@@ -79,7 +79,7 @@ pub enum AgentPick {
         folder: bool,
     },
     /// 「互传」：选要发给这台设备的文件。
-    Transfer(String),
+    Transfer(String, bool),
     /// 「互传」：选接收文件夹。
     TransferFolder,
     /// 「新聊天」：选一个文件夹，和这个 Agent 在里面开始。
@@ -115,7 +115,7 @@ impl AgentPick {
     /// 可以一次选几个；只有 Windows 的对话框会。
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(in crate::app) fn many(&self) -> bool {
-        matches!(self, Self::Transfer(_))
+        matches!(self, Self::Transfer(..))
     }
 
     /// 对话框的标题。
@@ -123,7 +123,7 @@ impl AgentPick {
     pub(in crate::app) fn title(&self) -> &'static str {
         match self {
             Self::Attach { folder } => super::chat::attach_title(*folder),
-            Self::Transfer(_) => t!("agent-transfer-choose"),
+            Self::Transfer(..) => t!("agent-transfer-choose"),
             Self::TransferFolder => t!("agent-transfer-choose-folder"),
             Self::Project(_) => t!("agent-chats-new-folder-title"),
             Self::SaveAlbum(_) => t!("agent-picture-album"),
@@ -138,7 +138,7 @@ impl App {
     pub(in crate::app) fn agent_pick_dir(&self, pick: &AgentPick) -> Option<std::path::PathBuf> {
         match pick {
             AgentPick::Attach { .. } => self.editor.root().map(std::path::Path::to_path_buf),
-            AgentPick::Transfer(_)
+            AgentPick::Transfer(..)
             | AgentPick::Project(_)
             | AgentPick::SaveAlbum(_)
             | AgentPick::SaveChatFile(_)
@@ -151,7 +151,9 @@ impl App {
     pub(in crate::app) fn agent_picked(&mut self, pick: AgentPick, path: std::path::PathBuf) {
         match pick {
             AgentPick::Attach { .. } => self.attach_path_to_agent(&path),
-            AgentPick::Transfer(device) => self.send_files_to(device, vec![path]),
+            AgentPick::Transfer(device, as_file) => {
+                self.send_selected_files(device, vec![path], as_file)
+            }
             AgentPick::TransferFolder => self.set_transfer_folder(path),
             AgentPick::Project(backend) => self.start_chat_in(&path, backend),
             AgentPick::SaveAlbum(ids) => self.save_album(ids, path),

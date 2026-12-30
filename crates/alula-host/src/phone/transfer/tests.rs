@@ -403,7 +403,7 @@ fn text_goes_both_ways() {
     assert_eq!(done(&mut client, "transfer.finish", &item(&id)), "done");
 
     let to = r#""to":{"kind":"computer"}"#;
-    let args = format!(r#"{{"item":"t",{to},"text":"手机上的"}}"#);
+    let args = format!(r#"{{"item":"t",{to},"replyTo":"{id}","text":"手机上的"}}"#);
     assert_eq!(done(&mut client, "transfer.text", &args), "done");
     assert_eq!(done(&mut client, "transfer.text", &args), "done");
     let empty = format!(r#"{{"item":"e",{to},"text":" "}}"#);
@@ -420,6 +420,13 @@ fn text_goes_both_ways() {
     computer.restart(&mut phone);
     let mut client = phone.online();
     let list = client.ok("transfer.list", "{}");
+    assert_eq!(
+        text(
+            &list.get("items").unwrap().as_array().unwrap()[0],
+            "replyTo"
+        ),
+        id
+    );
     let texts: Vec<&str> = (list.get("items").unwrap().as_array().unwrap().iter())
         .map(|i| text(i, "text"))
         .collect();

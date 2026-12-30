@@ -6,16 +6,17 @@ use super::{Cursor, GROWING, Slot};
 
 const LIMIT: usize = 256;
 
-struct Growth {
-    at: usize,
-    base: u64,
-    next: u64,
-    text: usize,
-    detail: usize,
+#[derive(Clone)]
+pub(super) struct Growth {
+    pub(super) at: usize,
+    pub(super) base: u64,
+    pub(super) next: u64,
+    pub(super) text: usize,
+    pub(super) detail: usize,
 }
 
-#[derive(Default)]
-pub(super) struct Recent(VecDeque<Growth>);
+#[derive(Clone, Default)]
+pub(super) struct Recent(pub(super) VecDeque<Growth>);
 
 impl Recent {
     pub(super) fn record(&mut self, at: usize, slot: &Slot, next: u64) {

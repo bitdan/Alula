@@ -167,6 +167,8 @@ fn draw_buttons(
     let mut buttons = vec![
         (t!("agent-picture-save"), ViewerHit::Save, here),
         (t!("agent-message-forward"), ViewerHit::Forward, here),
+        #[cfg(windows)]
+        (t!("agent-picture-share"), ViewerHit::Share, here),
         (t!("agent-picture-copy"), ViewerHit::Copy, here),
     ];
     if viewed.count > 1 {

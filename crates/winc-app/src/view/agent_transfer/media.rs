@@ -2,7 +2,7 @@
 use super::*;
 use crate::app::agent::chat::pictures::Seen;
 
-fn video(name: &str) -> bool {
+pub(super) fn video(name: &str) -> bool {
     Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())
@@ -35,10 +35,12 @@ fn classify(records: &[Record], query: &str) -> [Vec<usize>; 5] {
                 if !query.is_empty() && !name.to_lowercase().contains(query) {
                     continue;
                 }
-                if preview::path(record).is_some() {
-                    0
+                if record.as_file {
+                    2
                 } else if video(name) {
                     1
+                } else if preview::path(record).is_some() {
+                    0
                 } else {
                     2
                 }
@@ -114,7 +116,12 @@ pub(super) fn draw(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, body: Rect)
             columns,
             step,
         ),
-        (t!("agent-transfer-videos"), videos.as_slice(), 1, ROW),
+        (
+            t!("agent-transfer-videos"),
+            videos.as_slice(),
+            if cfg!(windows) { columns } else { 1 },
+            if cfg!(windows) { step } else { ROW },
+        ),
         (t!("agent-message-files"), files.as_slice(), 1, ROW),
         (t!("agent-transfer-links"), links.as_slice(), 1, ROW),
         (t!("agent-transfer-matches"), messages.as_slice(), 1, ROW),
@@ -193,11 +200,11 @@ pub(super) fn draw(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, body: Rect)
                 },
                 list,
             );
-            if group == 0
-                && let Some(path) = &record.path
-            {
+            if group == 0 || (cfg!(windows) && group == 1) {
                 let id = preview::key(panel, record);
-                if let Seen::Ready(thumb) = pen.app.transfer_thumb(&id, path) {
+                if let Some(path) = preview::path(record)
+                    && let Seen::Ready(thumb) = pen.app.transfer_thumb(&id, path)
+                {
                     let scale = pen.frame.scale();
                     let edge = ((rect.w * scale).round() as u32).max(1);
                     let tile =
@@ -225,7 +232,11 @@ pub(super) fn draw(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, body: Rect)
                         list,
                     );
                 }
-                pen.hits.push((shown, TransferHit::Open(path.clone())));
+                if record.leg == Leg::Done
+                    && let Some(path) = &record.path
+                {
+                    pen.hits.push((shown, TransferHit::Open(path.clone())));
+                }
                 continue;
             }
             let x = left + if group < 3 { 30.0 } else { 8.0 };

@@ -34,7 +34,7 @@ val TransferRecord.availableFile: String?
     get() = place?.takeIf { state == TransferState.Done && it.isNotBlank() }
 
 @Composable
-fun FileActions(record: TransferRecord, transfers: Transfers, quote: (String) -> Unit, content: @Composable (Modifier) -> Unit) {
+fun FileActions(record: TransferRecord, transfers: Transfers, quote: (String, String) -> Unit, content: @Composable (Modifier) -> Unit) {
     val name = safeFileName((record.item.content as TransferContent.File).name)
     val place = record.availableFile
     val context = LocalContext.current
@@ -68,7 +68,7 @@ fun FileActions(record: TransferRecord, transfers: Transfers, quote: (String) ->
                 MenuItem(R.string.transfer_open, onClose = close) { show(false) }
                 MenuItem(R.string.transfer_share, onClose = close) { show(true) }
             }
-            MenuItem(R.string.quote, onClose = close) { quote(name) }
+            MenuItem(R.string.quote, onClose = close) { quote(record.id, name) }
             MenuItem(R.string.copy, onClose = close) { copy(name) }
             if (place != null) {
                 MenuItem(R.string.forward, onClose = close) { forward(Forward(file = name to place.toUri())) }

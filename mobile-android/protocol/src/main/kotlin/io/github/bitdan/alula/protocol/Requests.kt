@@ -173,7 +173,7 @@ public sealed interface RemoteOperation {
     /** The latest ones, or those before the item [before]. */
     public data class TransferList(val peer: TransferPlace? = null, val before: String? = null) : RemoteOperation
 
-    public data class TransferText(val item: String, val to: TransferPlace, val text: String) : RemoteOperation
+    public data class TransferText(val item: String, val to: TransferPlace, val text: String, val replyTo: String? = null) : RemoteOperation
 
     /** Asks whether a file is wanted. */
     public data class TransferOffer(
@@ -182,6 +182,7 @@ public sealed interface RemoteOperation {
         val name: String,
         val size: Long,
         val sha256: String,
+        val asFile: Boolean = false,
     ) : RemoteOperation
 
     public data class TransferCancel(val item: String) : RemoteOperation
@@ -294,19 +295,13 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.ArchiveDelete -> "archive.delete" to record("record" to text(record), "forever" to JsonPrimitive(forever))
         is RemoteOperation.SessionSeen -> "session.seen" to record("session" to text(session))
         is RemoteOperation.SessionMute -> "session.mute" to record("session" to text(session), "muted" to JsonPrimitive(muted))
-        is RemoteOperation.TransferList -> "transfer.list" to record("peer" to peer?.let(::describePlace), "before" to text(before))
-        is RemoteOperation.TransferText -> "transfer.text" to record("item" to text(item), "to" to describePlace(to), "text" to text(text))
-        is RemoteOperation.TransferOffer -> "transfer.offer" to record(
-            "item" to text(item),
-            "to" to describePlace(to),
-            "name" to text(name),
-            "size" to number(size),
-            "sha256" to text(sha256),
-        )
-        is RemoteOperation.TransferCancel -> "transfer.cancel" to record("item" to text(item))
-        is RemoteOperation.TransferFinish -> "transfer.finish" to record("item" to text(item), "why" to text(why?.wire))
-        is RemoteOperation.TransferPut -> "transfer.put" to record("item" to text(item))
-        is RemoteOperation.TransferGet -> "transfer.get" to record("item" to text(item), "at" to number(at))
+        is RemoteOperation.TransferList -> wireRequest()
+        is RemoteOperation.TransferText -> wireRequest()
+        is RemoteOperation.TransferOffer -> wireRequest()
+        is RemoteOperation.TransferCancel -> wireRequest()
+        is RemoteOperation.TransferFinish -> wireRequest()
+        is RemoteOperation.TransferPut -> wireRequest()
+        is RemoteOperation.TransferGet -> wireRequest()
         is RemoteOperation.MediaGet -> "media.get" to record(
             "session" to text(session),
             "gen" to text(gen),
@@ -317,7 +312,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
     }
 }
 
-private fun describePlace(place: TransferPlace): JsonObject = when (place) {
+internal fun describePlace(place: TransferPlace): JsonObject = when (place) {
     TransferPlace.Me -> record("kind" to text("me"))
     TransferPlace.Computer -> record("kind" to text("computer"))
     is TransferPlace.Device -> record("kind" to text("device"), "device" to text(place.id))
@@ -333,13 +328,13 @@ private fun describeAnswer(answer: CardAnswer): JsonObject = when (answer) {
     is CardAnswer.Skip -> record("skip" to JsonPrimitive(true))
 }
 
-private fun record(vararg fields: kotlin.Pair<String, JsonElement?>): JsonObject =
+internal fun record(vararg fields: kotlin.Pair<String, JsonElement?>): JsonObject =
     JsonObject(fields.mapNotNull { (name, value) -> value?.let { name to it } }.toMap())
 
-private fun text(value: String?): JsonElement? = value?.let(::JsonPrimitive)
+internal fun text(value: String?): JsonElement? = value?.let(::JsonPrimitive)
 
-private fun number(value: Number?): JsonElement? = value?.let(::JsonPrimitive)
+internal fun number(value: Number?): JsonElement? = value?.let(::JsonPrimitive)
 
 private fun idsOrLeftOut(ids: List<String>): JsonElement? = if (ids.isEmpty()) null else JsonArray(ids.map(::JsonPrimitive))
 
-private fun trueOrLeftOut(value: Boolean): JsonElement? = if (value) JsonPrimitive(true) else null
+internal fun trueOrLeftOut(value: Boolean): JsonElement? = if (value) JsonPrimitive(true) else null

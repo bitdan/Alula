@@ -124,9 +124,9 @@ public enum RemoteOperation: Equatable, Sendable {
     case sessionMute(session: String, muted: Bool)
     /// The latest ones, or those before the item `before`.
     case transferList(peer: TransferPlace? = nil, before: String? = nil)
-    case transferText(item: String, to: TransferPlace, text: String)
+    case transferText(item: String, to: TransferPlace, text: String, replyTo: String? = nil)
     /// Asks whether a file is wanted.
-    case transferOffer(item: String, to: TransferPlace, name: String, size: Int64, sha256: String)
+    case transferOffer(item: String, to: TransferPlace, name: String, size: Int64, sha256: String, asFile: Bool = false)
     case transferCancel(item: String)
     /// This device has it, or with `why` could not take it.
     case transferFinish(item: String, why: TransferLoss? = nil)
@@ -288,25 +288,25 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
     case .sessionMute(let session, let muted):
         ("session.mute", ["session": text(session), "muted": .bool(muted)])
     case .transferList(let peer, let before):
-        ("transfer.list", ["peer": peer.map(describePlace), "before": text(before)])
-    case .transferText(let item, let to, let content):
-        ("transfer.text", ["item": text(item), "to": describePlace(to), "text": text(content)])
-    case .transferOffer(let item, let to, let name, let size, let sha256):
-        ("transfer.offer", ["item": text(item), "to": describePlace(to), "name": text(name), "size": number(size), "sha256": text(sha256)])
+        transferListRequest(peer, before)
+    case .transferText(let item, let to, let content, let replyTo):
+        transferTextRequest(item, to, content, replyTo)
+    case .transferOffer(let item, let to, let name, let size, let sha256, let asFile):
+        transferOfferRequest(item, to, name, size, sha256, asFile)
     case .transferCancel(let item):
-        ("transfer.cancel", ["item": text(item)])
+        transferCancelRequest(item)
     case .transferFinish(let item, let why):
-        ("transfer.finish", ["item": text(item), "why": text(why?.rawValue)])
+        transferFinishRequest(item, why)
     case .transferPut(let item):
-        ("transfer.put", ["item": text(item)])
+        transferPutRequest(item)
     case .transferGet(let item, let at):
-        ("transfer.get", ["item": text(item), "at": number(at)])
+        transferGetRequest(item, at)
     case .mediaGet(let session, let gen, let entry, let image, let size):
         ("media.get", ["session": text(session), "gen": text(gen), "entry": text(entry), "image": text(image), "size": text(size.rawValue)])
     }
 }
 
-private func describePlace(_ place: TransferPlace) -> JSONValue {
+func describePlace(_ place: TransferPlace) -> JSONValue {
     switch place {
     case .me: record(["kind": text("me")])
     case .computer: record(["kind": text("computer")])
@@ -331,11 +331,11 @@ private func record(_ fields: [String: JSONValue?]) -> JSONValue {
     .object(fields.compactMapValues { $0 })
 }
 
-private func text(_ value: String?) -> JSONValue? {
+func text(_ value: String?) -> JSONValue? {
     value.map(JSONValue.string)
 }
 
-private func number(_ value: (some BinaryInteger)?) -> JSONValue? {
+func number(_ value: (some BinaryInteger)?) -> JSONValue? {
     value.map { .number(Double($0)) }
 }
 
@@ -354,6 +354,6 @@ private func idsOrLeftOut(_ ids: [String]) -> JSONValue? {
     ids.isEmpty ? nil : .array(ids.map(JSONValue.string))
 }
 
-private func trueOrLeftOut(_ value: Bool) -> JSONValue? {
+func trueOrLeftOut(_ value: Bool) -> JSONValue? {
     value ? .bool(true) : nil
 }

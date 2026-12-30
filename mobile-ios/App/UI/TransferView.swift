@@ -14,7 +14,7 @@ struct ComputerView: View {
     let paired: PairedComputer
     /// Everything that has arrived is in front of the user.
     let onSeen: () -> Void
-    @State private var quotes: [String] = []
+    @State private var quotes: [(id: String, words: String)] = []
     @State private var showsMedia = false
     @Environment(\.scenePhase) private var phase
 
@@ -29,7 +29,7 @@ struct ComputerView: View {
         let latest = transfers.observed.records.filter(\.isReceived).map(\.receivedOrder).max() ?? 0
         VStack(spacing: 0) {
             TransferNotice(computer: computer, transfers: transfers.observed)
-            RecordList(queue: queue, transfers: transfers, latestReceived: latest) { quotes.append($0) }
+            RecordList(queue: queue, transfers: transfers, latestReceived: latest) { quotes.append(($0, $1)) }
             TransferComposer(queue: queue, transfers: transfers, quotes: $quotes)
         }
         .background(Color.appBackground)
@@ -45,7 +45,7 @@ struct ComputerView: View {
         }
         .sheet(isPresented: $showsMedia) {
             DeviceMedia(queue: queue, transfers: transfers) {
-                quotes.append($0)
+                quotes.append(($0, $1))
                 showsMedia = false
             }
         }
@@ -87,7 +87,7 @@ private struct RecordList: View {
     let queue: LogicQueue
     let transfers: Transfers
     let latestReceived: Int64
-    let quote: (String) -> Void
+    let quote: (String, String) -> Void
 
     @Environment(\.timeZone) private var zone
     @State private var position: String? = "end"
@@ -158,7 +158,7 @@ struct RecordRow: View {
     let record: TransferRecord
     let queue: LogicQueue
     let transfers: Transfers
-    let quote: (String) -> Void
+    let quote: (String, String) -> Void
     let zone: TimeZone
     @State private var hasCopied = false
 
@@ -289,12 +289,12 @@ private struct FileBubble: View {
 private struct TransferComposer: View {
     let queue: LogicQueue
     let transfers: Transfers
-    @Binding var quotes: [String]
+    @Binding var quotes: [(id: String, words: String)]
     @State private var input = ""
 
     var body: some View {
         if !quotes.isEmpty {
-            Quotes(quotes: quotes) { quotes.remove(at: $0) }.padding(.horizontal, 12)
+            Quotes(quotes: quotes.map { $0.words }) { quotes.remove(at: $0) }.padding(.horizontal, 12)
         }
         HStack(alignment: .bottom, spacing: 6) {
             AddFiles(queue: queue, transfers: transfers)
@@ -310,8 +310,9 @@ private struct TransferComposer: View {
 
     private func send() {
         let name = transferTextName()
-        let message = quotes.isEmpty ? input : composeMessage(quotes, input)
-        queue.post { [transfers] in transfers.sendText(message, fileName: name) }
+        let message = quotes.isEmpty ? input : composeMessage(quotes.map { $0.words }, input)
+        let replyTo = quotes.last?.id
+        queue.post { [transfers] in transfers.sendText(message, fileName: name, replyTo: replyTo) }
         quotes = []
         input = ""
     }
@@ -348,7 +349,7 @@ private struct AddFiles: View {
         .sheet(isPresented: $isPasting) { PasteImage(queue: queue, transfers: transfers) }
         .fileImporter(isPresented: $isPickingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             guard let urls = try? result.get() else { return }
-            for url in urls { send(url.lastPathComponent, FileAtURL(url: url)) }
+            for url in urls { send(url.lastPathComponent, FileAtURL(url: url), asFile: true) }
         }
         // The system's own picker hands over only what is chosen, so the album needs no permission.
         .photosPicker(isPresented: $isPickingPhotos, selection: $picked, selectionBehavior: .ordered, preferredItemEncoding: .current)
@@ -369,8 +370,8 @@ private struct AddFiles: View {
         .notice($notice)
     }
 
-    private func send(_ name: String, _ source: FileAtURL) {
-        queue.post { [transfers] in transfers.sendFile(name, from: source, size: nil) }
+    private func send(_ name: String, _ source: FileAtURL, asFile: Bool = false) {
+        queue.post { [transfers] in transfers.sendFile(name, from: source, size: nil, asFile: asFile) }
     }
 }
 

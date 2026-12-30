@@ -187,6 +187,7 @@ impl App {
                     .join("\n");
                 if let Some(panel) = &mut self.agent.transfer {
                     panel.media = false;
+                    panel.reply = Some((id.to_owned(), quote.clone()));
                     append(&mut panel.input, &format!("{quote}\n\n"));
                     self.set_focus(Focus::Agent(AgentFocus::Transfer));
                 }
@@ -309,7 +310,7 @@ impl App {
                 self.open_device_chat(device.clone());
                 match content {
                     ForwardContent::Text(text) => {
-                        if let Err(error) = self.send_text_to(&transfers, device, &text) {
+                        if let Err(error) = self.send_text_to(&transfers, device, &text, None) {
                             self.transfer_trouble(error);
                         }
                     }

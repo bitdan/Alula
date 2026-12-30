@@ -91,7 +91,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -> Unit) {
     val input = rememberTextFieldState()
-    val quote: (String) -> Unit = { input.setTextAndPlaceCursorAtEnd(composeMessage(listOf(it), input.text.toString()) + if (input.text.isBlank()) "\n\n" else "") }
+    var reply by remember(paired) { mutableStateOf<Pair<String, String>?>(null) }
+    val quote: (String, String) -> Unit = { id, words ->
+        val excerpt = composeMessage(listOf(words), "")
+        reply = id to excerpt
+        input.setTextAndPlaceCursorAtEnd(composeMessage(listOf(words), input.text.toString()) + if (input.text.isBlank()) "\n\n" else "")
+    }
     val name by paired.computer.state.watch { it.name.ifEmpty { paired.addresses.first() } }
     val isOnline by paired.computer.state.watch { it.status == LinkStatus.Online }
     val received by paired.computer.transfers.state.watch { it.received.maxOfOrNull { record -> record.receivedOrder } }
@@ -112,7 +117,7 @@ fun ComputerPane(paired: PairedComputer, onShowList: (() -> Unit)?, onSeen: () -
         HorizontalDivider(color = palette.border)
         TransferNotice(paired.computer)
         RecordList(paired.computer.transfers, Modifier.weight(1f), zone, received ?: 0L, quote)
-        TransferComposer(paired.computer.transfers, input)
+        TransferComposer(paired.computer.transfers, input, reply) { reply = null }
     }
 }
 
@@ -133,7 +138,7 @@ private fun TransferNotice(computer: Computer) {
 }
 
 @Composable
-private fun RecordList(transfers: Transfers, modifier: Modifier, zone: ZoneId, latestReceived: Long, quote: (String) -> Unit) {
+private fun RecordList(transfers: Transfers, modifier: Modifier, zone: ZoneId, latestReceived: Long, quote: (String, String) -> Unit) {
     val records by transfers.state.watch { state -> state.records.asReversed() }
     val list = rememberLazyListState()
     Box(modifier.fillMaxWidth()) {
@@ -173,7 +178,7 @@ private fun RecordList(transfers: Transfers, modifier: Modifier, zone: ZoneId, l
 }
 
 @Composable
-fun RecordRow(record: TransferRecord, transfers: Transfers, quote: (String) -> Unit, zone: ZoneId) {
+fun RecordRow(record: TransferRecord, transfers: Transfers, quote: (String, String) -> Unit, zone: ZoneId) {
     val clock = transferClock(record.item.at, zone)
     val forward = LocalForward.current
     var open by remember { mutableStateOf(false) }
@@ -206,7 +211,7 @@ fun RecordRow(record: TransferRecord, transfers: Transfers, quote: (String) -> U
                     )
                     LinkCard(content.text)
                     DropdownMenu(open, close, containerColor = palette.surface) {
-                        MenuItem(R.string.quote, onClose = close) { quote(content.text) }
+                        MenuItem(R.string.quote, onClose = close) { quote(record.id, content.text) }
                         MenuItem(R.string.copy, onClose = close) { copy(content.text) }
                         MenuItem(R.string.select_text, onClose = close) { selecting = true }
                         MenuItem(R.string.forward, onClose = close) { forward(Forward(content.text)) }
@@ -281,7 +286,7 @@ private fun FileBubble(record: TransferRecord, file: TransferContent.File, modif
 }
 
 @Composable
-private fun TransferComposer(transfers: Transfers, input: TextFieldState) {
+private fun TransferComposer(transfers: Transfers, input: TextFieldState, reply: Pair<String, String>?, onSent: () -> Unit) {
     val logic = LocalLogic.current
     val textName = stringResource(R.string.transfer_text_name)
     val canSend = input.text.isNotBlank()
@@ -303,7 +308,9 @@ private fun TransferComposer(transfers: Transfers, input: TextFieldState) {
         SymbolButton(R.drawable.ic_send, stringResource(R.string.send), isFilled = true, enabled = canSend) {
             val text = input.text.toString()
             input.clearText()
-            logic.post { transfers.sendText(text, textFileName(textName)) }
+            val replyTo = reply?.takeIf { text.startsWith(it.second) }?.first
+            onSent()
+            logic.post { transfers.sendText(text, textFileName(textName), replyTo) }
         }
     }
 }
@@ -313,12 +320,13 @@ internal fun textFileName(name: String) = "$name-${System.currentTimeMillis()}.t
 
 @Composable
 private fun AddFiles(transfers: Transfers) {
+    val files = rememberSendFiles(asFile = true)
     val send = rememberSendFiles()
     var isOpen by remember { mutableStateOf(false) }
     val close = { isOpen = false }
     var isPasting by remember(transfers) { mutableStateOf(false) }
     if (isPasting) PasteImage(transfers) { isPasting = false }
-    val pickFiles = rememberLauncherForActivityResult(OpenMultipleDocuments()) { send(transfers, it) }
+    val pickFiles = rememberLauncherForActivityResult(OpenMultipleDocuments()) { files(transfers, it) }
     val pickPhotos = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { send(transfers, it) }
     Box {
         SymbolButton(R.drawable.ic_add, stringResource(R.string.transfer_add)) { isOpen = true }
@@ -332,7 +340,7 @@ private fun AddFiles(transfers: Transfers) {
 
 /** Goes on when the page that began it is closed. */
 @Composable
-private fun rememberSendFiles(): (Transfers, List<Uri>) -> Unit {
+private fun rememberSendFiles(asFile: Boolean = false): (Transfers, List<Uri>) -> Unit {
     val logic = LocalLogic.current
     val scope = LocalAppScope.current
     val context = LocalContext.current.applicationContext
@@ -340,7 +348,7 @@ private fun rememberSendFiles(): (Transfers, List<Uri>) -> Unit {
         scope.launch {
             for (uri in files) {
                 val file = describeFile(context, uri)
-                logic.post { transfers.sendFile(file.name, file.source, file.size) }
+                logic.post { transfers.sendFile(file.name, file.source, file.size, asFile) }
             }
         }
     }

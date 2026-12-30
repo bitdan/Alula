@@ -39,7 +39,7 @@ internal fun MediaFilters(selected: MediaKind, select: (MediaKind) -> Unit) {
 internal fun TransferRecord.matchesMedia(kind: MediaKind, query: String): Boolean = when (val content = item.content) {
     is TransferContent.File -> {
         val name = safeFileName(content.name)
-        val category = when (typeOf(name).substringBefore('/')) {
+        val category = if (item.asFile) MediaKind.Files else when (typeOf(name).substringBefore('/')) {
             "image" -> MediaKind.Pictures
             "video" -> MediaKind.Videos
             else -> MediaKind.Files

@@ -60,7 +60,7 @@ pub(crate) enum TransferHit {
     Reveal(PathBuf),
     /// 作为附件加到当前对话。
     Hand(PathBuf),
-    Choose,
+    Choose(bool),
     Send,
 }
 
@@ -88,6 +88,7 @@ pub(crate) struct TransferPanel {
     pub media_max: f32,
     pub bubbles: Vec<(Rect, String)>,
     pub input: TextField,
+    reply: Option<(String, String)>,
     pub pasted: Option<paste::Pasted>,
     /// 接收文件夹，还没查好时为 `None`。
     pub folder: Option<Result<PathBuf, String>>,
@@ -95,6 +96,7 @@ pub(crate) struct TransferPanel {
     looking: bool,
     /// 选中的设备的记录，和它们是第几版。
     pub records: Vec<Record>,
+    pub row_heights: HashMap<String, f32>,
     version: Option<(String, u64)>,
     /// 显示最近的多少条。
     pub shown: usize,
@@ -361,6 +363,7 @@ impl App {
         let draft = self.agent.transfer_drafts.get(&device).cloned();
         let panel = self.agent.transfer.get_or_insert_with(|| TransferPanel {
             input: TextField::multiline(),
+            reply: None,
             ..TransferPanel::default()
         });
         (panel.device, panel.shown, panel.up) = (Some(device), PAGE, 0.0);
@@ -374,6 +377,7 @@ impl App {
         panel.media_scroll = 0.0;
         panel.hits.clear();
         panel.bubbles.clear();
+        panel.reply = None;
         panel.input.set_text(&draft.unwrap_or_default());
         self.ime.field_preedit.clear();
     }
@@ -412,6 +416,7 @@ impl App {
         };
         let (Some(transfers), Some(device)) = (&transfers, &panel.device) else {
             panel.media_groups = None;
+            panel.row_heights.clear();
             (panel.records, panel.version) = (Vec::new(), None);
             return;
         };
@@ -428,6 +433,9 @@ impl App {
                 panel.shown = (panel.shown + added).min(records.len().max(PAGE));
             }
             panel.media_groups = None;
+            if panel.row_heights.len() > records.len().saturating_mul(2) {
+                panel.row_heights.clear();
+            }
             (panel.records, panel.version) = (records, version);
         }
         let due = panel.looked.is_none_or(|last| last.elapsed() >= LOOK);
@@ -525,6 +533,15 @@ impl App {
 
     /// 把文件发给 `device`：读磁盘在后台做。
     pub(in crate::app::agent) fn send_files_to(&mut self, device: String, files: Vec<PathBuf>) {
+        self.send_selected_files(device, files, false);
+    }
+
+    pub(in crate::app::agent) fn send_selected_files(
+        &mut self,
+        device: String,
+        files: Vec<PathBuf>,
+        as_file: bool,
+    ) {
         let Some(transfers) = self.transfers() else {
             return self.transfer_trouble(t!("agent-transfer-off").to_owned());
         };
@@ -532,7 +549,7 @@ impl App {
             (panel.error, panel.up) = (None, 0.0);
         }
         self.transfer_job(move || {
-            let sent = transfers.send_files(&device, &files);
+            let sent = transfers.send_with_mode(&device, &files, as_file);
             let failed = files.iter().zip(sent).filter_map(|(file, sent)| {
                 let why = unsent_text(&sent.err()?);
                 let name = winc_editor::display_name(file);
@@ -560,11 +577,17 @@ impl App {
             return;
         }
         (panel.error, panel.up) = (None, 0.0);
-        if let Err(problem) = self.send_text_to(&transfers, &device, &text) {
+        let reply = panel
+            .reply
+            .as_ref()
+            .filter(|(_, quote)| text.contains(quote))
+            .map(|(id, _)| id.clone());
+        if let Err(problem) = self.send_text_to(&transfers, &device, &text, reply) {
             return self.transfer_trouble(problem);
         }
         if let Some(panel) = &mut self.agent.transfer {
             panel.input.set_text("");
+            panel.reply = None;
         }
         self.agent.transfer_drafts.remove(&device);
     }
@@ -574,6 +597,7 @@ impl App {
         transfers: &Transfers,
         device: &str,
         text: &str,
+        reply: Option<String>,
     ) -> Result<(), String> {
         if text.len() > TRANSFER_TEXT {
             let dir = crate::app::terminal::local_paste::paste_dir().with_file_name("transfer");
@@ -583,7 +607,7 @@ impl App {
             Ok(())
         } else {
             transfers
-                .send_text(device, text)
+                .send_reply(device, text, reply)
                 .map(|_| ())
                 .map_err(|error| unsent_text(&error))
         }
@@ -733,10 +757,10 @@ impl App {
                 self.show_talk();
                 return self.attach_path_to_agent(&path);
             }
-            TransferHit::Choose => {
+            TransferHit::Choose(as_file) => {
                 let device = self.agent.transfer.as_ref().and_then(|p| p.device.clone());
                 if let Some(device) = device {
-                    self.pick(Pick::Agent(AgentPick::Transfer(device)));
+                    self.pick(Pick::Agent(AgentPick::Transfer(device, as_file)));
                 }
             }
             TransferHit::Send => self.send_transfer_input(),

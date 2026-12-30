@@ -114,6 +114,14 @@ pub trait Storage: Send + Sync {
     /// 未写入时返回错误。
     fn save_receipts(&self, receipts: &str) -> io::Result<()>;
 
+    /// 可丢弃的恢复索引。读取失败时重新发送快照。
+    fn load_journal(&self) -> Option<String> {
+        None
+    }
+
+    /// 原子替换恢复索引。失败不影响在线同步。
+    fn save_journal(&self, _journal: &str) {}
+
     /// 读出设备列表；从来没存过时返回 `None`。
     ///
     /// # Errors

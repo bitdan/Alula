@@ -275,18 +275,18 @@ public final class Transfers {
     // MARK: What the user does
 
     /// Text that is too long goes as a file with this name.
-    public func sendText(_ text: String, fileName: String) {
+    public func sendText(_ text: String, fileName: String, replyTo: String? = nil) {
         if isDestroyed || text.allSatisfy(\.isWhitespace) { return }
         if text.utf8.count > limits.text { return sendFile(fileName, from: files.source(of: text), size: nil) }
-        add(TransferRecord(item: outgoing(.text(text)), isKnown: false))
+        add(TransferRecord(item: outgoing(.text(text), replyTo: replyTo), isKnown: false))
         saveNow()
         work()
     }
 
     /// `size` is nil when nobody knows before it is read.
-    public func sendFile(_ name: String, from source: any FileSource, size: Int64?) {
+    public func sendFile(_ name: String, from source: any FileSource, size: Int64?, asFile: Bool = false) {
         if isDestroyed { return }
-        let item = outgoing(.file(name: safeFileName(name), size: size ?? 0, sha256: ""))
+        let item = outgoing(.file(name: safeFileName(name), size: size ?? 0, sha256: ""), asFile: asFile)
         let most = limits.bytes
         if let size, size > most {
             add(TransferRecord(item: item.failed(.tooLarge), isKnown: false))
@@ -294,7 +294,7 @@ public final class Transfers {
         }
         add(TransferRecord(item: item, isKnown: false, isPreparing: true))
         saveNow()
-        files.take(item.id, from: source, most: most, name: name) { [weak self] taken in
+        files.take(item.id, from: source, most: most, name: asFile ? "" : name) { [weak self] taken in
             guard let self else { return }
             // Cancelled meanwhile.
             guard find(item.id)?.isPreparing == true else { return files.drop(item.id, keepPreview: false) }
@@ -320,9 +320,9 @@ public final class Transfers {
         work()
     }
 
-    private func outgoing(_ content: TransferContent) -> TransferItem {
+    private func outgoing(_ content: TransferContent, replyTo: String? = nil, asFile: Bool = false) -> TransferItem {
         let now = tools.now()
-        return TransferItem(id: tools.createId(), from: .me, to: .computer, at: now, content: content, state: .waiting, until: now + keptFor)
+        return TransferItem(id: tools.createId(), from: .me, to: .computer, at: now, content: content, state: .waiting, until: now + keptFor, replyTo: replyTo, asFile: asFile)
     }
 
     // MARK: In step with the computer
@@ -436,9 +436,9 @@ public final class Transfers {
         let id = record.id
         let operation: RemoteOperation
         switch record.item.content {
-        case .text(let text): operation = .transferText(item: id, to: record.item.to, text: text)
+        case .text(let text): operation = .transferText(item: id, to: record.item.to, text: text, replyTo: record.item.replyTo)
         case .file(let name, let size, let sha256):
-            operation = .transferOffer(item: id, to: record.item.to, name: name, size: size, sha256: sha256)
+            operation = .transferOffer(item: id, to: record.item.to, name: name, size: size, sha256: sha256, asFile: record.item.asFile)
         case .unknown: return
         }
         asking.insert(id)
@@ -722,6 +722,8 @@ private func encodeRecord(_ saved: TransferRecord) -> JSONValue {
         "from": encodePlace(item.from),
         "to": encodePlace(item.to),
         "at": .number(Double(item.at)),
+        "replyTo": text(item.replyTo),
+        "asFile": item.asFile ? .bool(true) : nil,
         "seq": item.seq.map { .number(Double($0)) },
         "have": .number(Double(item.have)),
         // Nothing is on its way while the app does not run.
