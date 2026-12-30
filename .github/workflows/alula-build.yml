@@ -193,7 +193,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  # 没有界面的后台服务，给没有桌面的 Linux。静态链接 musl，不用系统里的任何库；程序里没有 C 代码，
+  # 没有界面的后台服务，给没有桌面的 Linux。静态链接 musl，不用系统里的任何库；用 musl-gcc 编译 zstd，
   # 用 Rust 自带的链接器。不放进 servers：那个任务的内容算在 macOS 服务程序的指纹里。
   host:
     name: Background service ${{ matrix.arch }}
@@ -229,7 +229,10 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: node release/common/alula-updates.mjs config --tag "$TAG"
       - name: Compile
-        run: cargo build --release --locked --target "$TARGET" -p alula-hostd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          TARGET_CC=musl-gcc cargo build --release --locked --target "$TARGET" -p alula-hostd
       - name: Check
         run: |
           program="target/$TARGET/release/alula-host"
