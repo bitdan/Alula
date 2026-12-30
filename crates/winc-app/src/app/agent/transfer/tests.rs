@@ -637,6 +637,7 @@ fn inline_picture_opens_the_original_only_after_decoding() {
     let open = TransferHit::Open(path);
     let size = (900.0, 600.0);
     app.picture_answered(PictureAnswer::Thumb(
+        0,
         key.clone(),
         Err(alula_host::media::Lost::Broken),
     ));
@@ -648,7 +649,7 @@ fn inline_picture_opens_the_original_only_after_decoding() {
         height: 480,
         rgba: vec![255; 480 * 4],
     };
-    app.picture_answered(PictureAnswer::Thumb(key, Ok(image)));
+    app.picture_answered(PictureAnswer::Thumb(0, key, Ok(image)));
     shoot_sized(&mut app, size, "transfer-tall-image");
     assert!(has(&app, &open));
     assert_eq!(panel(&app).most, before);

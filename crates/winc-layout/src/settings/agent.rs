@@ -27,6 +27,8 @@ pub enum AgentSetting {
     Archive,
     /// 对话里的图片保留多少天（`agent.keepImageDays`）。
     Images,
+    /// 清理当前窗口的缩略图。清理不改变保留天数。
+    ClearThumbnails,
     /// 关掉最后一个窗口后留在托盘（`agent.stayInTray`），只在 Windows 上列出。
     Tray,
     /// 手机远程的开关（`agent.phoneRemote`）。
@@ -60,7 +62,7 @@ impl AgentSetting {
             Self::Phone => "agent.phoneRemote",
             Self::PhonePort => "agent.phonePort",
             Self::PhoneTailscale => "agent.phoneTailscaleAddress",
-            Self::PhonePair | Self::PhoneDevices => return None,
+            Self::ClearThumbnails | Self::PhonePair | Self::PhoneDevices => return None,
             Self::TransferFolder => "agent.transferFolder",
             Self::ClaudePath => "agent.claudePath",
             Self::CodexPath => "agent.codexPath",
@@ -73,6 +75,7 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module"),
             Self::Archive => t!("settings-agent-archive"),
+            Self::ClearThumbnails => t!("settings-agent-thumbnails"),
             Self::Images => t!("settings-agent-images"),
             Self::Tray => t!("settings-agent-tray"),
             Self::Phone => t!("settings-agent-phone"),
@@ -92,6 +95,7 @@ impl AgentSetting {
         match self {
             Self::Module => t!("settings-agent-module-desc"),
             Self::Archive => t!("settings-agent-archive-desc"),
+            Self::ClearThumbnails => t!("settings-agent-thumbnails-desc"),
             Self::Images => t!("settings-agent-images-desc"),
             Self::Tray => t!("settings-agent-tray-desc"),
             Self::Phone => t!("settings-agent-phone-desc"),
@@ -111,7 +115,7 @@ impl AgentSetting {
         match self {
             Self::Module | Self::Tray | Self::Phone => SettingControl::Switch,
             Self::PhonePort => SettingControl::Stepper,
-            Self::PhonePair | Self::PhoneDevices => SettingControl::Button,
+            Self::ClearThumbnails | Self::PhonePair | Self::PhoneDevices => SettingControl::Button,
             Self::Archive | Self::Images => SettingControl::Choice,
             Self::PhoneTailscale
             | Self::TransferFolder
@@ -124,6 +128,7 @@ impl AgentSetting {
     /// 按钮上的字；不是按钮的为空。
     pub fn button(self) -> &'static str {
         match self {
+            Self::ClearThumbnails => t!("settings-agent-thumbnails-button"),
             Self::PhonePair => t!("settings-agent-phone-pair-button"),
             Self::PhoneDevices => t!("settings-agent-phone-devices-button"),
             _ => "",
@@ -174,6 +179,7 @@ impl Setting {
             Self::Agent(AgentSetting::Module) => "settings-agent-module",
             Self::Agent(AgentSetting::Tray) => "settings-agent-tray",
             Self::Agent(AgentSetting::Archive) => "settings-agent-archive",
+            Self::Agent(AgentSetting::ClearThumbnails) => "settings-agent-thumbnails",
             Self::Agent(AgentSetting::Images) => "settings-agent-images",
             Self::Agent(
                 AgentSetting::Phone
@@ -213,11 +219,15 @@ pub(super) fn sections() -> Vec<Section> {
         group(
             t!("settings-group-agent-sessions"),
             // 其他系统上没有可靠的托盘。
-            [AgentSetting::Archive, AgentSetting::Images]
-                .into_iter()
-                .chain(cfg!(windows).then_some(AgentSetting::Tray))
-                .map(Setting::Agent)
-                .collect(),
+            [
+                AgentSetting::Archive,
+                AgentSetting::Images,
+                AgentSetting::ClearThumbnails,
+            ]
+            .into_iter()
+            .chain(cfg!(windows).then_some(AgentSetting::Tray))
+            .map(Setting::Agent)
+            .collect(),
         ),
         group(
             t!("settings-group-agent-phone"),
