@@ -89,8 +89,12 @@ internal fun AlbumSave(
         Text(stringResource(R.string.album_done, originals.size, originals.size), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White)
         return
     }
-    val label = if (entry in attempted) R.string.album_retry else R.string.album_save
-    PlainButton(stringResource(label, pending.size), enabled = enabled, color = if (enabled) Color.White else Color.Gray) {
+    val label = if (entry in attempted) {
+        stringResource(R.string.album_retry, originals.size - pending.size, pending.size)
+    } else {
+        stringResource(R.string.album_save, pending.size)
+    }
+    PlainButton(label, enabled = enabled, color = if (enabled) Color.White else Color.Gray) {
         busy(true)
         attempted = attempted + entry
         scope.launch {

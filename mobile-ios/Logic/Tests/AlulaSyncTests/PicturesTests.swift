@@ -202,6 +202,26 @@ struct PicturesTests {
         #expect(gallery.asked.first == "\(gallery.picture(7).id.prefix(4)) full")
     }
 
+    @Test func missingOriginalNeverUsesThumbnailAndOnlyItNeedsAnotherDownload() throws {
+        let gallery = try Gallery([[1], [2], [3]])
+        gallery.replacement = [9]
+        #expect(gallery.get(1) == [.got([9])])
+        gallery.replacement = nil
+
+        #expect(gallery.get(0, .full) == [.got([1])])
+        gallery.lost = "gone"
+        #expect(gallery.get(1, .full) == [.missing(.gone)])
+        #expect(gallery.computer.keptPicture(gallery.picture(1), .full) == nil)
+        gallery.lost = nil
+        #expect(gallery.get(2, .full) == [.got([3])])
+
+        let before = gallery.asked.count
+        for index in 0...2 {
+            #expect(gallery.get(index, .full) == [.got([UInt8(index + 1)])])
+        }
+        #expect(Array(gallery.asked.dropFirst(before)) == ["\(gallery.picture(1).id.prefix(4)) full"])
+    }
+
     @Test func saysWhyAPictureIsNotThere() throws {
         let gallery = try Gallery([[1]])
         gallery.lost = "gone"

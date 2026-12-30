@@ -12,6 +12,22 @@
     {"expect": {"outbox": [{"state": "delivered"}], "upload": null}},
     {"no_requests": true}
   ]},
+  {"name": "第二张上传时重开 App，保留说明和选图顺序，整组只发一次", "after": "pictures", "steps": [
+    {"app": "add_images", "session": "claude:1", "sizes": [10, 61440], "ids": ["$a", "$b"], "result": "kept"},
+    {"app": "send_draft", "session": "claude:1", "text": "修改前和修改后", "for_images": "请看图片。"},
+    {"request": "image.put", "args": {"image": "$a", "at": 0}, "data": {"have": 10}},
+    {"request": "image.put", "args": {"image": "$b", "at": 0}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$b", "at": 30720}},
+    {"app": "restart"},
+    {"expect": {"outbox": [{"state": "waiting", "text": "修改前和修改后"}]}},
+    {"hello": {"sessions": [{"id": "s2", "record": "claude:1", "agent": "claude"}], "images": {"count": 2, "bytes": 2097152}}},
+    {"request": "image.put", "args": {"image": "$a", "at": 0}, "data": {"have": 10}},
+    {"request": "image.put", "args": {"image": "$b", "at": 0}, "data": {"have": 30720}},
+    {"request": "image.put", "args": {"image": "$b", "at": 30720}, "data": {"have": 61440}},
+    {"request": "message.send", "args": {"session": "s2", "text": "修改前和修改后", "images": ["$a", "$b"]}, "data": {"as": "sent"}},
+    {"expect": {"outbox": [{"state": "delivered"}], "upload": null}},
+    {"no_requests": true}
+  ]},
   {"name": "分块传完再发，发到就删掉", "after": "pictures", "steps": [
     {"app": "add_images", "session": "claude:1", "sizes": [100000], "ids": ["$a"], "result": "kept"},
     {"expect": {"drafts": {"claude:1": {"images": [{"id": "$a", "size": 100000}]}}, "files": 6, "results": {"kept": true}}},

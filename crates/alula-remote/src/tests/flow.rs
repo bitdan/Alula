@@ -230,6 +230,46 @@ fn the_whole_text_comes_on_request() {
 }
 
 #[test]
+fn offline_batch_is_not_executed_again_after_restart_before_acknowledgement() {
+    let desk = with_talk(0);
+    desk.change(|fake| fake.session("s1").held = true);
+    let storage = desk.storage.clone();
+    let (me, mut client) = desk.join(Access::Operate);
+    let batch = ["first", "second", "third"].map(|id| {
+        let args = format!(r#"{{"session":"s1","text":"{id}","when":"queue"}}"#);
+        (id, args)
+    });
+    for (id, args) in &batch {
+        client.send(id, "message.send", args);
+    }
+    desk.until(|_, fake| fake.done.len() == 3);
+    let queued = desk.run(|_, fake| {
+        fake.session("s1")
+            .queue
+            .iter()
+            .map(|message| message.text.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(queued, ["first", "second", "third"]);
+    client.drop_line();
+    desk.stop(Reason::Quit);
+
+    let desk = Desk::with(storage, super::desk::quick());
+    desk.change(|fake| fake.sessions = vec![session("s1")]);
+    let mut client = desk.dial(&me);
+    let greeting = client.hello();
+    let accepted = items(&greeting, "accepted");
+    assert_eq!(accepted.len(), 3);
+    for (id, args) in batch {
+        assert!(accepted.iter().any(|item| item.as_str() == Some(id)));
+        client.send(id, "message.send", &args);
+        let reply = client.answer(id).unwrap();
+        assert_eq!(text(reply.get("data").unwrap(), "as"), "held");
+    }
+    assert!(desk.done().is_empty());
+}
+
+#[test]
 fn receipts_survive_restart_without_replaying_the_call() {
     let desk = with_talk(1);
     let storage = desk.storage.clone();

@@ -192,6 +192,27 @@ class PicturesTest {
     }
 
     @Test
+    fun missingOriginalNeverUsesThumbnailAndOnlyItNeedsAnotherDownload() {
+        val gallery = Gallery(listOf(byteArrayOf(1), byteArrayOf(2), byteArrayOf(3)))
+        gallery.replacement = byteArrayOf(9)
+        assertArrayEquals(byteArrayOf(9), bytes(gallery.get(1)))
+        gallery.replacement = null
+
+        assertArrayEquals(byteArrayOf(1), bytes(gallery.get(0, PictureSize.Full)))
+        gallery.lost = "gone"
+        assertEquals(listOf(PictureResult.Missing(PictureLoss.Gone)), gallery.get(1, PictureSize.Full))
+        assertNull(gallery.computer.keptPicture(gallery.image(1), PictureSize.Full))
+        gallery.lost = null
+        assertArrayEquals(byteArrayOf(3), bytes(gallery.get(2, PictureSize.Full)))
+
+        val before = gallery.asked.size
+        for (index in 0..2) {
+            assertArrayEquals(gallery.pictures[index], bytes(gallery.get(index, PictureSize.Full)))
+        }
+        assertEquals(listOf(gallery.image(1).id.take(4) + " full"), gallery.asked.drop(before))
+    }
+
+    @Test
     fun saysWhyAPictureIsNotThere() {
         val gallery = Gallery(listOf(byteArrayOf(1)))
         gallery.lost = "gone"

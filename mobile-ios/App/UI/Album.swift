@@ -63,7 +63,9 @@ struct AlbumSave: View {
                     Button {
                         start(pending)
                     } label: {
-                        Text(text(attempted.contains(entry) ? "album_retry" : "album_save", pending.count))
+                        Text(attempted.contains(entry)
+                            ? text("album_retry", originals.count - pending.count, pending.count)
+                            : text("album_save", pending.count))
                             .padding(.horizontal, 14).frame(minHeight: 44)
                     }
                     .disabled(busy)

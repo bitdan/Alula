@@ -1,5 +1,6 @@
 import AlulaConnection
 import AlulaNotify
+import struct Foundation.TimeZone
 import Testing
 
 @testable import AlulaProtocol
@@ -38,6 +39,7 @@ private final class Desk {
     private(set) var order: [String] = []
     private(set) var items: [String: Entry] = [:]
     var requests: [String] = []
+    var downloadOffsets: [Int] = []
     var canTransfer: Bool
     var clock: Int64 = 1_798_000_000_000
     var sequences: [String: Int64] = [:]
@@ -241,6 +243,7 @@ private final class Desk {
                 if content.isEmpty { landed(from, item) }
             } else {
                 let at = Int(args["at"].count)
+                downloadOffsets.append(at)
                 reply(["have": .number(Double(at))])
                 give(from, content, at, told: at)
             }
@@ -514,6 +517,34 @@ struct TransfersTests {
         #expect(complete.partialPhoto == nil)
         #expect(complete.place == "b.JPEG")
         #expect(desk.files.kept["b.JPEG"] == data)
+    }
+
+    @Test func reconnectAcrossTimeZonesKeepsTheDownloadAndItsTimestamp() throws {
+        let desk = try Desk()
+        let data = random(900_000)
+        desk.clock = 1_767_283_200_000
+        desk.breaksAfter = 300_000
+        desk.offerFile("c1", "report.bin", data)
+        desk.goOffline()
+        let offset = try #require(desk.files.parts["c1"]?.count)
+        #expect((1..<data.count).contains(offset))
+        let at = try #require(desk.records.first).item.at
+        let shanghai = try #require(TimeZone(identifier: "Asia/Shanghai"))
+        #expect(transferDivider(at, nil, zone: shanghai) == "2026-01-02")
+        #expect(transferClock(at, zone: shanghai) == "00:00")
+
+        desk.comeBack()
+        desk.settle(1000)
+        #expect(desk.records.count == 1)
+        let record = try #require(desk.records.first)
+        #expect(record.id == "c1")
+        #expect(record.state == .done)
+        #expect(record.item.at == at)
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        #expect(transferDivider(record.item.at, nil, zone: utc) == "2026-01-01")
+        #expect(transferClock(record.item.at, zone: utc) == "16:00")
+        #expect(desk.downloadOffsets == [0, offset])
+        #expect(desk.files.kept["report.bin"] == data)
     }
 
     @Test func filesGoOnWhereTheyStopped() throws {
