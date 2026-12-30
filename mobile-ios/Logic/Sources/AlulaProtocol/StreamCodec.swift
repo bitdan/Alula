@@ -1,3 +1,4 @@
+import Foundation
 import libzstd
 
 struct StreamReader {
@@ -27,7 +28,7 @@ struct StreamReader {
         guard length <= Int64(bytes.count - at) else { throw .unknownFlag }
         let start = at
         at += Int(length)
-        guard let value = String(validating: bytes[start..<at], as: UTF8.self) else { throw .unknownFlag }
+        guard let value = String(bytes: bytes[start..<at], encoding: .utf8) else { throw .unknownFlag }
         return value
     }
 
