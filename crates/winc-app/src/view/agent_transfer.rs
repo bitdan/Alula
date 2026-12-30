@@ -264,7 +264,14 @@ fn chat(
     let field_w = (area.w - 2.0 * PAD).max(0.0);
     let focused = pen.app.focus == Focus::Agent(AgentFocus::Transfer);
     let text_w = (field_w - 16.0).max(0.0);
-    let wrap = wrap_area_field(pen.app, pen.frame, text_w, &mut panel.input, focused);
+    let wrap = wrap_area_field(
+        pen.app,
+        pen.frame,
+        text_w,
+        &mut panel.input,
+        focused,
+        Font::ui(pen.app.fonts.ui),
+    );
     let rows = (wrap.lines() as f32).clamp(ROWS.0, ROWS.1);
     let field_h = rows * AREA_LINE + 12.0;
     let buttons = area.bottom() - PAD - BUTTON;
@@ -313,9 +320,9 @@ fn chat(
         pen.frame,
         inner,
         &mut panel.input,
-        wrap,
-        hint,
+        &wrap,
         focused,
+        (Font::ui(pen.app.fonts.ui), hint, None),
     );
     let choose = t!("agent-transfer-choose");
     let at = (field.x, buttons);
@@ -668,7 +675,7 @@ fn draw_bubble(
     if matches!(record.goods, Goods::File { .. }) {
         let name = bubble.lines.first().map_or("", String::as_str);
         let at = (left, y + LINE / 2.0);
-        draw_file_icon(pen.frame, &p, at, name, clip);
+        draw_file_icon(pen.frame, pen.app, at, name, clip);
         x += 20.0;
     }
     let top = y;

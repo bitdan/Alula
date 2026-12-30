@@ -172,7 +172,16 @@ mod tests {
         let mut app = blank_app(false);
         app.config.ui_activity_bar = Some(true);
         for shown in [1.0, 0.6, 0.2, 0.0] {
-            app.layout = Layout::compute(1000.0, 700.0, 250.0, shown, (0.0, 0.0), 40.0, 24.0, 0.0);
+            app.layout = Layout::compute(
+                1000.0,
+                700.0,
+                250.0,
+                shown,
+                (0.0, 0.0),
+                40.0,
+                24.0,
+                (0.0, 0),
+            );
             app.apply_activity_bar();
             let (bar, card) = (app.activity_bar_rect().unwrap(), app.sidebar_card());
             assert_eq!(card.w > 0.0, shown >= 0.6, "{shown}");
@@ -190,7 +199,7 @@ mod tests {
         app.relayout();
         paint(&mut app);
         assert_eq!(app.sidebar_card(), app.layout.sidebar);
-        let (x, y) = middle(app.sidebar_tabs()[0].0);
+        let (x, y) = middle(app.sidebar_tabs().next().unwrap().0);
         app.on_mouse_move(x, y);
         app.on_mouse_down(MouseButton::Left);
         app.on_mouse_up(MouseButton::Left);

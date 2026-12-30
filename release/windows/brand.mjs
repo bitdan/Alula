@@ -43,7 +43,7 @@ const kept = new Set([
   "WINC_CLOSE_DIR", "WINC_UPDATE_", "WINC_UPDATE_PARENT", "WINC_UPDATE_SETUP", "WINC_UPDATE_SHA256",
   "WINC_UPDATE_EXE", "WINC_UPDATE_KIND", "WINC_UPDATE_RELAUNCH",
   "WincRunning", "WaitForWinc", "un.WaitForWinc", "RequestCloseWinc",
-  "CloseWinc", "WaitWincPty", "WincIcon", "WincExe", "WincWatch", "WincLauncher", "WincLauncherCmd", "WincPath",
+  "CloseWinc", "WaitWincPty", "WincIcon", "WincExe", "WincServer", "WincLauncher", "WincLauncherCmd", "WincPath",
   "winc-installer-verification", "winc-app", "WincVerify",
 ]);
 

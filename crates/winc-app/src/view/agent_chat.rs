@@ -452,7 +452,14 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
     let chips = layout_chips(app, frame, box_w - 16.0);
     let chips_h = chips.height();
     let mut field = std::mem::take(&mut app.agent.view.input);
-    let wrap_info = wrap_area_field(app, frame, text_w, &mut field, focused);
+    let wrap_info = wrap_area_field(
+        app,
+        frame,
+        text_w,
+        &mut field,
+        focused,
+        Font::ui(app.fonts.ui),
+    );
     // 面板矮时留出大半给对话。
     let most = (area.h * 0.4 / AREA_LINE).floor().clamp(2.0, INPUT_ROWS);
     let rows = (wrap_info.lines() as f32).clamp(2.0, most);
@@ -503,9 +510,9 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
             frame,
             text_area,
             &mut field,
-            wrap_info,
-            &placeholder,
+            &wrap_info,
             focused,
+            (Font::ui(app.fonts.ui), &placeholder, None),
         )
     });
     app.agent.view.input = field;

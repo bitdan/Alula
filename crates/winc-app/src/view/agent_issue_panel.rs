@@ -184,7 +184,14 @@ fn confirming(column: &mut Column<'_, '_>, confirm: &mut Confirm) {
     }
     let focused = column.app.focus == Focus::Agent(AgentFocus::Issue(IssueField::Ask));
     let text_w = (column.w - 16.0).max(0.0);
-    let wrap = wrap_area_field(column.app, column.frame, text_w, &mut confirm.ask, focused);
+    let wrap = wrap_area_field(
+        column.app,
+        column.frame,
+        text_w,
+        &mut confirm.ask,
+        focused,
+        Font::ui(column.app.fonts.ui),
+    );
     let rows = (wrap.lines() as f32).clamp(ASK_ROWS.0, ASK_ROWS.1);
     let ask = t!("agent-issue-ask-label");
     column.field(ask, IssueField::Ask, rows * AREA_LINE + 8.0);
@@ -279,8 +286,23 @@ fn draw_field(
     };
     if field == IssueField::Ask {
         let area = Rect::new(rect.x + 8.0, rect.y + 4.0, rect.w - 16.0, rect.h - 8.0);
-        let wrap = wrap_area_field(app, frame, area.w.max(0.0), text, focused);
-        return draw_area_field(app, frame, area, text, wrap, "", focused);
+        let wrap = wrap_area_field(
+            app,
+            frame,
+            area.w.max(0.0),
+            text,
+            focused,
+            Font::ui(app.fonts.ui),
+        );
+        return draw_area_field(
+            app,
+            frame,
+            area,
+            text,
+            &wrap,
+            focused,
+            (Font::ui(app.fonts.ui), "", None),
+        );
     }
     let hint = match field {
         IssueField::Search => t!("agent-issue-search"),

@@ -97,6 +97,8 @@ impl Approvals {
             args: Vec::new(),
             cwd: None,
             env: Vec::new(),
+            depends_on: Vec::new(),
+            depends_order: Default::default(),
         };
         Self {
             command,

@@ -159,7 +159,14 @@ fn draw_input(
     let line_w = w - 2.0 * PAD - buttons - 8.0;
     let focused = app.focus == Focus::Agent(AgentFocus::Review);
     let text_w = (line_w - 14.0).max(0.0);
-    let wrap = wrap_area_field(app, frame, text_w, &mut input.field, focused);
+    let wrap = wrap_area_field(
+        app,
+        frame,
+        text_w,
+        &mut input.field,
+        focused,
+        Font::ui(app.fonts.ui),
+    );
     let rows = (wrap.lines() as f32).clamp(1.0, INPUT_ROWS);
     let line_h = BUTTON_H + (rows - 1.0) * AREA_LINE;
     let h = CARD.1 - BUTTON_H + line_h;
@@ -191,9 +198,9 @@ fn draw_input(
             frame,
             field,
             &mut input.field,
-            wrap,
-            placeholder,
+            &wrap,
             focused,
+            (Font::ui(app.fonts.ui), placeholder, None),
         )
     });
     if focused {

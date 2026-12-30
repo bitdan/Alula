@@ -119,7 +119,7 @@ fn tabs_without_a_folder_ask_first_and_come_back() {
     winc.settle_for_test();
     assert!(winc.app(key).window.hidden);
     // 这时退出的话，下次启动恢复它们。
-    let kept = winc.app(key).standalone_session().unwrap();
+    let kept = winc.app(key).standalone_session(true).unwrap();
     assert_eq!(kept.tabs, files.clone().map(Tab::File));
 
     winc.tray_action_for_test(TrayAction::Open);

@@ -174,6 +174,8 @@ mod tests {
                 args: Vec::new(),
                 cwd: None,
                 env: vec![("WINC_SETUP_TEST".into(), "中文".into())],
+                depends_on: Vec::new(),
+                depends_order: Default::default(),
             },
             shell: None,
         }

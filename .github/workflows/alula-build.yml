@@ -306,7 +306,7 @@ jobs:
         arch: [x64, arm64]
     env:
       TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
-      WATCH_TARGET: ${{ matrix.arch == 'arm64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
+      WSL_SERVER: ${{ matrix.arch == 'arm64' && 'winc-server-Linux-aarch64' || 'winc-server-Linux-x86_64' }}
     defaults:
       run:
         shell: bash
@@ -322,7 +322,7 @@ jobs:
       - name: Install Rust
         run: |
           rustup toolchain install
-          rustup target add "$TARGET" "$WATCH_TARGET"
+          rustup target add "$TARGET"
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.arch }}
@@ -339,11 +339,14 @@ jobs:
       # 再记下带序号的版本，有公钥时加上更新清单的地址。只试构建、不发布时没有下载地址，不记，
       # 也不检查更新。
       - uses: actions/download-artifact@v7
-        if: needs.prepare.outputs.tag != ''
         with:
           pattern: remote-servers*
           path: ${{ runner.temp }}/remote-servers
           merge-multiple: true
+      - name: Stage the WSL remote server
+        run: |
+          mkdir -p target/remote-server
+          cp "$RUNNER_TEMP/remote-servers/$WSL_SERVER" target/remote-server/
       - name: Record remote servers and updates
         if: needs.prepare.outputs.tag != ''
         env:
@@ -363,11 +366,6 @@ jobs:
             LC_ALL=C grep -aqF -- "$value" "target/$TARGET/release/alula.exe"
           done
           LC_ALL=C grep -aqE 'Linux-x86_64:[0-9]+:[0-9a-f]{64}' "target/$TARGET/release/alula.exe"
-      - name: Compile WSL file watcher
-        env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-        run: cargo build --release --locked --target "$WATCH_TARGET" -p winc-watch
       - name: Fetch console host
         shell: pwsh
         run: ./release/windows/conpty.ps1 -Destination "target/$env:TARGET/release" -Target $env:TARGET
@@ -422,11 +420,14 @@ jobs:
       # 再记下带序号的版本，有公钥时加上更新清单的地址。只试构建、不发布时没有下载地址，不记，
       # 也不检查更新。
       - uses: actions/download-artifact@v7
-        if: needs.prepare.outputs.tag != ''
         with:
           pattern: remote-servers*
           path: ${{ runner.temp }}/remote-servers
           merge-multiple: true
+      - name: Stage the WSL remote server
+        run: |
+          mkdir -p target/remote-server
+          cp "$RUNNER_TEMP/remote-servers/$WSL_SERVER" target/remote-server/
       - name: Record remote servers and updates
         if: needs.prepare.outputs.tag != ''
         env:
