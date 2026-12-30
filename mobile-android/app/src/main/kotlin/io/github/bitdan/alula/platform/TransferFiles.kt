@@ -183,6 +183,8 @@ class TransferFiles(
         folder.listFiles()?.filter { it.name.substringBefore('.') !in names && it.name !in retained }?.forEach(File::delete)
     }
 
+    override fun incomingPath(item: String): String = file(item, RECEIVED).absolutePath
+
     override fun sentPreview(item: String): String? = file(item, PREVIEW).takeIf { it.isFile }?.absolutePath
 
     override fun destroy() {

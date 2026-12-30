@@ -3,6 +3,8 @@
 //! 图片是哪几张由核心记着（`alula_host::chat::pictures`），这里只按编号取。读文件和解码都在后台，没好之前气泡里
 //! 是同样大小的空位，所以对话不会跳动。
 
+mod receiving;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

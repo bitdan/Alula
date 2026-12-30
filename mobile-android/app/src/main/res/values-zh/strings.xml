@@ -584,6 +584,7 @@
     <string name="album_draft">将合并发送 %1$d 张图片</string>
     <string name="picture_previous">上一张</string>
     <string name="picture_next">下一张</string>
+    <string name="picture_downloading">下载原图 %1$d%%</string>
     <string name="picture_details">%1$d × %2$d 像素 · %3$s</string>
     <string name="picture_place">第 %1$d 张，共 %2$d 张</string>
     <string name="picture_save">保存到相册</string>

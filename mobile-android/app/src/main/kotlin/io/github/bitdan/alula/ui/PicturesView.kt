@@ -66,8 +66,8 @@ private val thumbs = object : LruCache<String, Bitmap>(THUMB_MEMORY) {
 
 /** Those of one conversation. A message that has not arrived yet stands for its entry. */
 class PictureSource(private val logic: LogicThread, private val computer: Computer, private val sessionKey: String) {
-    suspend fun get(entry: String, image: EntryImage.Here, size: PictureSize): PictureResult =
-        logic.ask { computer.getPicture(sessionKey, entry, image, size, it) }
+    suspend fun get(entry: String, image: EntryImage.Here, size: PictureSize, progress: ((Int) -> Unit)? = null): PictureResult =
+        logic.ask { computer.getPicture(sessionKey, entry, image, size, progress, it) }
 
     /** Only from this device. */
     suspend fun kept(image: EntryImage.Here, size: PictureSize): ByteArray? = logic.ask { it(computer.keptPicture(image, size)) }

@@ -1,3 +1,4 @@
+import AlulaConnection
 import AlulaProtocol
 import AlulaSync
 import SwiftUI
@@ -30,8 +31,8 @@ struct Pictures {
     let open: @MainActor (_ entry: String, _ index: Int) -> Void
 
     /// A message that has not arrived yet stands for its entry.
-    func get(_ entry: String, _ picture: Picture, _ size: PictureSize) async -> PictureResult {
-        await queue.ask { [computer, sessionKey] in computer.getPicture(sessionKey, entry: entry, picture, size, onResult: $0) }
+    func get(_ entry: String, _ picture: Picture, _ size: PictureSize, progress: (@LogicActor @Sendable (Int) -> Void)? = nil) async -> PictureResult {
+        await queue.ask { [computer, sessionKey] in computer.getPicture(sessionKey, entry: entry, picture, size, progress: progress, onResult: $0) }
     }
 
     /// Only from this device.

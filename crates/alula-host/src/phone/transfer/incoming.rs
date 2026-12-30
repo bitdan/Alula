@@ -57,7 +57,7 @@ struct Receiving {
 }
 
 /// 同 `File::options`，不跟随链接。
-fn plain_options() -> OpenOptions {
+pub(super) fn plain_options() -> OpenOptions {
     let mut options = File::options();
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, NO_FOLLOW);

@@ -440,6 +440,37 @@ class TransfersTest {
     }
 
     @Test
+    fun previewsWhileMovingNeverBecomeAvailableFiles() {
+        val desk = Desk()
+        val data = random(900_000)
+        desk.breaksAfter = 300_000
+        desk.transfers.sendFile("a.jpg", Bytes(data), null)
+        desk.settle()
+        val outgoing = desk.records.single()
+        assertEquals(TransferState.Waiting, outgoing.state)
+        assertEquals("preview/${outgoing.id}.jpg", outgoing.sentPreview)
+        desk.transfers.cancel(outgoing.id)
+        desk.settle()
+        assertNull(desk.records.single().sentPreview)
+
+        desk.breaksAfter = 300_000
+        desk.offerFile("photo", "b.JPEG", data)
+        val incoming = desk.records.single { it.id == "photo" }
+        assertNull(incoming.place)
+        assertEquals("part/photo", incoming.partialPhoto?.path)
+        assertEquals(32_768, incoming.copy(item = incoming.item.copy(have = 61_000)).partialPhoto?.count)
+        assertEquals(524_288, incoming.copy(item = incoming.item.copy(have = Long.MAX_VALUE)).partialPhoto?.count)
+        val large = TransferContent.File("large.jpg", 5_000_000, "")
+        assertEquals(2_097_152, incoming.copy(item = incoming.item.copy(content = large, have = 4_000_000)).partialPhoto?.count)
+        assertNull(incoming.copy(item = incoming.item.copy(have = 100)).partialPhoto)
+        desk.settle(1000)
+        val complete = desk.records.single { it.id == "photo" }
+        assertNull(complete.partialPhoto)
+        assertEquals("b.JPEG", complete.place)
+        assertArrayEquals(data, desk.files.kept["b.JPEG"])
+    }
+
+    @Test
     fun filesGoOnWhereTheyStopped() {
         val desk = Desk()
         val data = random(900_000)

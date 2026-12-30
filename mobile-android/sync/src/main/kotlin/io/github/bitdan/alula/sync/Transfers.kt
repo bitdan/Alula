@@ -81,6 +81,8 @@ public interface FileStore {
     /** Deletes what belongs to none of these. */
     public fun keepOnly(items: Set<String>, previews: Set<String> = emptySet())
 
+    public fun incomingPath(item: String): String
+
     public fun sentPreview(item: String): String?
 
     public fun destroy()
@@ -96,6 +98,7 @@ public data class TransferRecord(
     val place: String? = null,
     /** Local thumbnail only. Never persisted or used as the original file. */
     val sentPreview: String? = null,
+    internal val part: String? = null,
     internal val receipt: Long? = null,
 ) {
     public val id: String get() = item.id
@@ -183,7 +186,7 @@ public class Transfers internal constructor(
     private val limits get() = state.value.limits ?: USUAL_LIMITS
 
     private fun preview(item: TransferItem): String? =
-        if (!item.isIncoming && item.state == TransferState.Done && item.content is TransferContent.File) files.sentPreview(item.id) else null
+        if (!item.isIncoming && (!item.state.isOver || item.state == TransferState.Done) && item.content is TransferContent.File) files.sentPreview(item.id) else null
 
     internal fun restore() {
         val saved = store.readJson(TRANSFERS).list().map(::decodeRecord).map { record ->
@@ -280,7 +283,7 @@ public class Transfers internal constructor(
             when (taken) {
                 is Taken.Ready -> change(item.id) {
                     val content = TransferContent.File(safeFileName(name), taken.size, taken.sha256)
-                    it.copy(isPreparing = false, item = it.item.copy(content = content))
+                    it.copy(isPreparing = false, item = it.item.copy(content = content), sentPreview = files.sentPreview(item.id))
                 }
                 is Taken.Lost -> settle(item.id, item.failed(taken.loss))
             }
@@ -469,6 +472,7 @@ public class Transfers internal constructor(
         if (!files.hasSpace(id, content.size)) return lose(item, TransferLoss.NoSpace)
         val writer = files.writer(id) ?: return lose(item, TransferLoss.Unwritable)
         begin(download, id)
+        if (isPreviewPhoto(content.name)) change(id) { it.copy(part = files.incomingPath(id)) }
         if (at == content.size) {
             writer.close()
             return check(id, content)
@@ -503,7 +507,7 @@ public class Transfers internal constructor(
             when (kept) {
                 is Kept.At -> {
                     val item = record.item.copy(state = if (record.item.state.isOver) TransferState.Done else record.item.state, have = content.size)
-                    change(id) { it.copy(place = kept.place, item = item) }
+                    change(id) { it.copy(place = kept.place, item = item, part = null) }
                 }
                 is Kept.Lost -> if (!record.item.state.isOver) lose(record.item, kept.loss)
             }
@@ -522,15 +526,20 @@ public class Transfers internal constructor(
     private fun progress(lane: Lane, id: String, have: Long) {
         lane.failures = 0
         val now = tools.uptime()
-        val size = (find(id)?.item?.content as? TransferContent.File)?.size
-        if (lane.shownAt != 0L && now - lane.shownAt < SHOW_EVERY && have != size) return
+        val record = find(id) ?: return
+        val size = (record.item.content as? TransferContent.File)?.size
+        val firstPreview = record.part != null && record.item.have < PREVIEW_START && have >= PREVIEW_START
+        if (!firstPreview && lane.shownAt != 0L && now - lane.shownAt < SHOW_EVERY && have != size) return
         lane.shownAt = maxOf(now, 1)
         change(id) { it.copy(item = it.item.copy(state = TransferState.Moving, have = have)) }
         saveSoon()
     }
 
     private fun goOnLater(lane: Lane, id: String, end: MoveEnd) {
-        if (find(id)?.item?.state == TransferState.Moving) change(id) { it.copy(item = it.item.copy(state = TransferState.Waiting)) }
+        if (find(id)?.item?.state == TransferState.Moving) change(id) {
+            val have = if (lane === download) files.have(id) else it.item.have
+            it.copy(item = it.item.copy(state = TransferState.Waiting, have = have))
+        }
         // The next connection goes on at once.
         if (address == null) return
         val delay = MOVE_AGAIN_AFTER[minOf(lane.failures, MOVE_AGAIN_AFTER.size - 1)]
@@ -579,7 +588,7 @@ public class Transfers internal constructor(
     /** Ends it here, with what belongs to it. */
     private fun settle(id: String, item: TransferItem, fromComputer: Boolean = false) {
         val thumbnail = preview(item)
-        change(id) { it.copy(item = item, isKnown = it.isKnown || fromComputer, isPreparing = false, sentPreview = thumbnail) }
+        change(id) { it.copy(item = item, isKnown = it.isKnown || fromComputer, isPreparing = false, sentPreview = thumbnail, part = null) }
         isFull = false
         // What is being checked is let finish: it is not a part any more.
         for (lane in listOf(upload, download)) {

@@ -39,10 +39,21 @@ private const val IN_FLIGHT = 4
 
 /** Gets the pictures of conversations, on a connection of its own. It is opened when needed. */
 public class PictureFetcher(private val computerKey: ByteArray, private val device: KeyPair, private val tools: ConnectionTools) {
-    private class Job(val ask: RemoteOperation.MediaGet, val onEnd: (FetchEnd) -> Unit) {
+    private class Job(val ask: RemoteOperation.MediaGet, val progress: (Int) -> Unit, val onEnd: (FetchEnd) -> Unit) {
         var id = ""
         var data: ByteArray? = null
         var have = 0
+        var percent = -1
+
+        fun report() {
+            if (ask.size != PictureSize.Full) return
+            val total = data?.size ?: return
+            val next = minOf(99, (100L * have / total).toInt())
+            if (next != percent) {
+                percent = next
+                progress(next)
+            }
+        }
     }
 
     private var address = ""
@@ -61,8 +72,8 @@ public class PictureFetcher(private val computerKey: ByteArray, private val devi
     private var told = 0L
 
     /** [onEnd] is called once, unless [close] comes first. */
-    public fun fetch(address: String, ask: RemoteOperation.MediaGet, onEnd: (FetchEnd) -> Unit) {
-        val job = Job(ask, onEnd)
+    public fun fetch(address: String, ask: RemoteOperation.MediaGet, progress: (Int) -> Unit = {}, onEnd: (FetchEnd) -> Unit) {
+        val job = Job(ask, progress, onEnd)
         // The user looks at this one, while the others are only on the screen.
         if (ask.size == PictureSize.Full) waiting.addFirst(job) else waiting.addLast(job)
         if (address != this.address) hangUp()
@@ -158,6 +169,7 @@ public class PictureFetcher(private val computerKey: ByteArray, private val devi
             is PictureAnswer.Follows -> {
                 if (answer.bytes in 1..MAX_PICTURE_BYTES) {
                     job.data = ByteArray(answer.bytes.toInt())
+                    job.report()
                     return
                 }
                 // What follows cannot be skipped.
@@ -174,6 +186,7 @@ public class PictureFetcher(private val computerKey: ByteArray, private val devi
         if (content.data.size > data.size - job.have) return giveUp()
         content.data.copyInto(data, job.have)
         job.have += content.data.size
+        job.report()
         received += content.data.size
         if (received - told >= TELL_EVERY) {
             told = received

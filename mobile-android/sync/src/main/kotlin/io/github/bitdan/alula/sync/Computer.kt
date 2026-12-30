@@ -248,7 +248,7 @@ public class Computer(
     private val pictureFetcher = PictureFetcher(options.computerKey, options.device, tools)
 
     /** Who waits for a picture that is on its way, by its id and size. */
-    private val pictureWaiters = HashMap<Pair<String, PictureSize>, MutableList<(PictureResult) -> Unit>>()
+    private val pictureWaiters = HashMap<Pair<String, PictureSize>, PictureLoad>()
 
     /** How often the computer had lost the pictures of a message by the time it was sent. */
     private val lostImages = HashMap<String, Int>()
@@ -379,7 +379,8 @@ public class Computer(
     public fun keptPicture(image: EntryImage.Here, size: PictureSize): ByteArray? = localPicture(image, size)
 
     /** A picture that [entry] lists. What is on this device needs no connection. [onResult] is called once. */
-    public fun getPicture(key: String, entry: String, image: EntryImage.Here, size: PictureSize, onResult: (PictureResult) -> Unit) {
+    public fun getPicture(key: String, entry: String, image: EntryImage.Here, size: PictureSize,
+        progress: ((Int) -> Unit)? = null, onResult: (PictureResult) -> Unit) {
         localPicture(image, size)?.let { return onResult(PictureResult.Got(it)) }
         val address = state.value.address
         if (!isOnline || address == null) return onResult(PictureResult.Offline)
@@ -388,17 +389,24 @@ public class Computer(
         // Those of another message can be asked for only once the computer has it.
         if (session == null || gen == null || view(key).state != ViewState.Current) return onResult(PictureResult.Failed)
         val wanted = image.id to size
-        val waiters = pictureWaiters[wanted]
-        if (waiters != null) return waiters.plusAssign(onResult)
-        pictureWaiters[wanted] = mutableListOf(onResult)
-        pictureFetcher.fetch(address, RemoteOperation.MediaGet(session.id, gen, entry, image.id, size)) { end ->
-            if (end is FetchEnd.Fetched && !isDestroyed) pictures.add(image.id, size, end.data)
+        pictureWaiters[wanted]?.let { return it.join(progress, onResult) }
+        val load = PictureLoad()
+        load.join(progress, onResult)
+        pictureWaiters[wanted] = load
+        val ask = RemoteOperation.MediaGet(session.id, gen, entry, image.id, size)
+        pictureFetcher.fetch(address, ask, load::report) { end ->
             val result = when (end) {
-                is FetchEnd.Fetched -> PictureResult.Got(end.data)
+                is FetchEnd.Fetched -> {
+                    val valid = size != PictureSize.Full || (end.data.size.toLong() == image.bytes && pictureId(end.data) == image.id)
+                    if (!valid) PictureResult.Failed else {
+                        if (!isDestroyed) pictures.add(image.id, size, end.data)
+                        PictureResult.Got(end.data)
+                    }
+                }
                 is FetchEnd.Missing -> PictureResult.Missing(end.why)
                 FetchEnd.Refused, FetchEnd.Interrupted -> PictureResult.Failed
             }
-            pictureWaiters.remove(wanted)?.forEach { it(result) }
+            pictureWaiters.remove(wanted)?.finish(result)
         }
     }
 
@@ -417,9 +425,9 @@ public class Computer(
 
     private fun closePictures() {
         pictureFetcher.close()
-        val waiting = pictureWaiters.values.flatten()
+        val waiting = pictureWaiters.values.toList()
         pictureWaiters.clear()
-        waiting.forEach { it(PictureResult.Offline) }
+        waiting.forEach { it.finish(PictureResult.Offline) }
     }
 
     // --- Messages

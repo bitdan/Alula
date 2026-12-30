@@ -306,6 +306,8 @@ struct Bytes: FileSource {
 final class MemoryFiles: FileStore {
     private var thumbnails: Set<String> = []
 
+    func incomingPath(_ item: String) -> String { "part/\(item)" }
+
     func sentPreview(_ item: String) -> String? {
         thumbnails.contains(item) ? "preview/\(item).jpg" : nil
     }

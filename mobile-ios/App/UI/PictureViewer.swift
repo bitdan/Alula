@@ -198,6 +198,8 @@ private struct PicturePage: View {
     @State private var large: UIImage?
     @State private var data: [UInt8]?
     @State private var missing: NoPicture?
+    @State private var request: UUID?
+    @State private var percent: Int?
     @State private var attempt = 0
 
     var body: some View {
@@ -211,7 +213,7 @@ private struct PicturePage: View {
                 }
                 .modifier(Plate())
             } else if large == nil {
-                Text("loading_short").modifier(Plate())
+                Text(percent.map { text("picture_downloading", $0) } ?? text("loading_short")).modifier(Plate())
             }
         }
         .ignoresSafeArea()
@@ -219,6 +221,8 @@ private struct PicturePage: View {
     }
 
     private func load() async {
+        request = nil
+        percent = nil
         if !isCurrent {
             // One large picture at a time is enough to have in memory.
             large = nil
@@ -241,11 +245,19 @@ private struct PicturePage: View {
             small = preview
         }
         guard !Task.isCancelled else { return }
-        let result = await pictures.get(viewed.entry, viewed.picture, .full)
-        if Task.isCancelled { return }
+        let token = UUID()
+        request = token
+        let result = await pictures.get(viewed.entry, viewed.picture, .full) { value in
+            DispatchQueue.main.async {
+                if request == token { percent = value }
+            }
+        }
+        guard !Task.isCancelled, request == token else { return }
+        request = nil
         guard case .got(let bytes) = result else { return missing = NoPicture(result) }
-        guard let decoded = await PictureDecoder.shared.decode(bytes) else { return missing = NoPicture(.broken) }
+        let decoded = await PictureDecoder.shared.decode(bytes)
         if Task.isCancelled { return }
+        guard let decoded else { return missing = NoPicture(.broken) }
         large = decoded
         data = bytes
         onLoaded(bytes)

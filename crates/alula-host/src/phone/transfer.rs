@@ -20,6 +20,7 @@ pub mod folder;
 mod incoming;
 mod name;
 mod outgoing;
+mod preview;
 mod record;
 
 use std::collections::HashMap;

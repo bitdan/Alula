@@ -1,5 +1,8 @@
 package io.github.bitdan.alula.ui
 
+import androidx.compose.runtime.produceState
+import io.github.bitdan.alula.platform.thumbnail
+import io.github.bitdan.alula.sync.partialPhoto
 import android.content.res.Resources
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -252,8 +255,13 @@ private fun FileBubble(record: TransferRecord, file: TransferContent.File, modif
     val active = file.size > 0 && (record.state == TransferState.Moving ||
         (record.state == TransferState.Waiting && !record.isPreparing && record.item.have > 0))
     val have = record.item.have.coerceIn(0, file.size.coerceAtLeast(0))
-    val image = transferThumbnail(record)
-    if (image != null) {
+    val part = record.partialPhoto
+    val image = if (part == null) transferThumbnail(record) else androidx.compose.runtime.key(record.id, part.path) {
+        produceState<android.graphics.Bitmap?>(null, part.count) {
+            part.thumbnail()?.let { value = it }
+        }.value
+    }
+    if (image != null && record.state == TransferState.Done) {
         Column(modifier, Arrangement.spacedBy(4.dp)) {
             Image(image.asImageBitmap(), safeFileName(file.name), Modifier.size(240.dp, 180.dp).clip(RoundedCornerShape(12.dp)))
             if (record.videoUri != null) Text("▶ " + safeFileName(file.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -262,6 +270,9 @@ private fun FileBubble(record: TransferRecord, file: TransferContent.File, modif
         return
     }
     Column(modifier, Arrangement.spacedBy(8.dp)) {
+        if (image != null) {
+            Image(image.asImageBitmap(), safeFileName(file.name), Modifier.size(240.dp, 180.dp).clip(RoundedCornerShape(12.dp)))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_file), null, Modifier.size(22.dp), palette.muted)
             Column(Modifier.weight(1f, fill = false)) {

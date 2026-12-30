@@ -208,6 +208,7 @@ private fun Page(pictures: Pictures, picture: ViewedPicture, zoom: Zoom?, onLoad
     var loaded by remember(image.id) { mutableStateOf<LoadedPicture?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val isCurrent = zoom != null
+    var percent by remember(image.id, isCurrent, pictures.canLoad, attempt) { mutableStateOf<Int?>(null) }
     LaunchedEffect(image.id, isCurrent, pictures.canLoad, attempt) {
         if (!isCurrent) {
             // An adjacent page needs only a local preview. Never fetch an unseen original.
@@ -227,9 +228,11 @@ private fun Page(pictures: Pictures, picture: ViewedPicture, zoom: Zoom?, onLoad
         problem = null
         if (shown !is Shown.Picture) {
             val small = pictures.source.get(picture.entry, image, PictureSize.Thumb)
-            if (small is PictureResult.Got) decodePicture(small.data)?.let { shown = Shown.Picture(it) }
+            if (small is PictureResult.Got) decodePicture(small.data, 480)?.let { shown = Shown.Picture(it) }
         }
-        val result = pictures.source.get(picture.entry, image, PictureSize.Full)
+        val result = pictures.source.get(picture.entry, image, PictureSize.Full) { value ->
+            launch { percent = value }
+        }
         val bitmap = (result as? PictureResult.Got)?.let { decodePicture(it.data) }
         if (bitmap != null) {
             shown = Shown.Picture(bitmap)
@@ -257,7 +260,8 @@ private fun Page(pictures: Pictures, picture: ViewedPicture, zoom: Zoom?, onLoad
                 if (trouble.canRetry && pictures.canLoad) PlainButton(stringResource(R.string.picture_retry), color = Color.White) { attempt += 1 }
             }
         } else if (loaded == null) {
-            Text(stringResource(R.string.loading), Modifier.background(Button, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp), Color.White, fontSize = 14.sp)
+            val label = percent?.let { stringResource(R.string.picture_downloading, it) } ?: stringResource(R.string.loading)
+            Text(label, Modifier.background(Button, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp), Color.White, fontSize = 14.sp)
         }
     }
 }

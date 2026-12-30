@@ -364,7 +364,7 @@ struct Row<'a> {
 struct Bubble<'a> {
     record: &'a Record,
     link: Option<&'a str>,
-    preview: Option<&'a Path>,
+    preview: Option<preview::Source<'a>>,
     /// 文字的各行；文件只有一行名字。
     lines: Vec<String>,
     /// 下面一行说明。
@@ -619,7 +619,7 @@ fn lay_out<'a>(
     if !record.leg.is_over() {
         h += CHIP + 4.0;
     }
-    let preview = preview::path(record);
+    let preview = preview::source(record);
     if preview.is_some() {
         w = w.max(inner.min(preview::WIDTH));
         h += preview::HEIGHT + 6.0;
@@ -659,9 +659,9 @@ fn draw_bubble(
     pen.frame.rect_clipped(rect, 8.0, fill, clip);
     let (left, right) = (rect.x + INSET, rect.right() - INSET);
     let mut y = rect.y + 8.0;
-    if let Some(path) = bubble.preview {
+    if let Some(source) = bubble.preview {
         let area = Rect::new(left, y, right - left, preview::HEIGHT);
-        preview::draw(pen, panel, record, path, area, clip);
+        preview::draw(pen, panel, record, source, area, clip);
         y += preview::HEIGHT + 6.0;
     }
     let mut x = left;
