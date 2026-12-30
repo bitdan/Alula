@@ -1,0 +1,29 @@
+{
+  "tag": "v0.4.0",
+  "commit": "4b1a55ec1aafa154ffecc3122385d368af5623c8",
+  "inputs": {
+    "format": "1",
+    "Cargo.toml": "55977f1cf21cf80e80fdfe75814241c1469f0462141fe73c5ef4b97ceb66fbd4",
+    ".cargo, rust-toolchain.toml": "bb89342b98884d7343f777832b6ffed439bab3a667d726c87295c57a6190a6f2",
+    "xtask": "1dd40b492ef29f7a2fe08ef2d2607266a17a7c9a19630ace048d7c5b3dd93369",
+    ".github/workflows/alula-build.yml": "c5ceb259717a7b4f094992b6b6b6872c8a9a4963f9655d9397930d0a45b0d551",
+    "packages aarch64-apple-darwin": "400ed216f154f814746903b1e9f9503266318df8d4d4f2c6359ffd75669af569",
+    "packages x86_64-apple-darwin": "188f98d0e6663896dee2c3562bdc2f4b69145009eea83824ab71b4ca74cd7389",
+    "crates/winc-backend": "f782bc5677fe83f6cbe32f57457ebebef61f55c99e0cfec68a45d5c1f784c6ad",
+    "crates/winc-core": "36005b4480d2d686dbe1cac9ae0b5d9054f43170114a10f509d41803748d8190",
+    "crates/winc-emoji": "b4d543abd30a64198b5f57d11d3bc0efee60d50e48aff6c8972abff6d99056ec",
+    "crates/winc-search": "297eb5b767db0f4a8ac04fde4bb2b0ce0e41b73198995c93928c32b85f34b6df",
+    "crates/winc-server": "e17eedba689f43c8f4229a2f6cc0995f1376a8235723496f0cb3daa92329c178",
+    "crates/winc-watch": "1095c4af551a2c94b056c69d6aedd7598f638b2c273481088137cf69aed6cdf0"
+  },
+  "servers": {
+    "Darwin-arm64": {
+      "size": 2117136,
+      "sha256": "c56a9bea6ad69a5b6dd9c4b8a4381deb89518c1573d7c3352d4a5bddf3615c90"
+    },
+    "Darwin-x86_64": {
+      "size": 2409168,
+      "sha256": "1291764aac4089d696fad3db1b550a874c921a8f9830319037f488c2147ae903"
+    }
+  }
+}
