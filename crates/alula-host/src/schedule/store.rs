@@ -81,6 +81,7 @@ impl Task {
             ("mode", string(&plan.mode)),
             ("repeat", string(repeat)),
             ("time", string(plan.time)),
+            ("archived", Json::Bool(self.archived)),
             ("paused", Json::Bool(self.paused)),
             ("next", self.next.map_or(Json::Null, string)),
             ("last", self.last.map_or(Json::Null, string)),
@@ -120,6 +121,10 @@ impl Task {
         Some(Self {
             id: text(j, "id")?.parse().ok()?,
             plan,
+            archived: match j.get("archived") {
+                Some(value) => value.as_bool()?,
+                None => false,
+            },
             paused,
             next,
             last,

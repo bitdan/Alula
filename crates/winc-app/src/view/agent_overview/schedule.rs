@@ -167,7 +167,7 @@ impl Pen<'_, '_> {
                 && !task.runs.is_empty()
             {
                 self.head(t!("schedule-recent"), "", p.text);
-                for run in &task.runs {
+                for run in task.recent() {
                     self.history(run);
                 }
             }
