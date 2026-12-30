@@ -180,3 +180,19 @@ test("sources that may read files or variables outside the crate are refused", (
   ]) assert.throws(() => selfContained("crates/a", text), /crates\/a/);
   selfContained("crates/a", 'let path = std::env::var("X");\n#[cfg(unix)]\nlet x = [path];\nconst PATH: &str = "x";\n');
 });
+
+test("upstream requires matching local inputs and both pinned hashes even with valid release checksums", () => {
+  const tag = "v0.4.0";
+  const upstream = { tag, inputs, servers: serversOf(tag) };
+  const files = release(tag, Object.fromEntries(systems.map(system => [
+    "winc-server-0.4.0-" + system, tag + " " + system,
+  ]))).files;
+  const source = { download(t, name) { assert.equal(t, tag); return files[name]; } };
+  const found = find([], { upstream, source });
+  assert.equal(found.from, "DEEIX-AI/Winc@v0.4.0");
+  assert.deepEqual(Object.keys(found.servers), systems);
+  assert.equal(find([], { upstream, inputs: { ...inputs, extra: "changed" } }).servers, undefined);
+  assert.equal(find([recorded("alula-v0.4.0-1", inputs)], { upstream }).tag, "alula-v0.4.0-1");
+  upstream.servers[systems[1]].sha256 = "wrong";
+  assert.throws(() => find([], { upstream, source }), /与记录不符/);
+});

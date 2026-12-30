@@ -187,7 +187,7 @@ function download(releases, tag, name) {
 ///
 /// 返回 `{ from, servers: { 系统: 内容 } }`；没有指纹相同的 Release 时返回 `{ reason }`。下载失败或
 /// 核对不过时抛出错误。
-export function findServers({ inputs, releases, seed }) {
+export function findServers({ inputs, releases, seed, upstream, source }) {
   // 接口按时间从新到旧返回；草稿、预发布和手机 App 的 Release 不用。
   const published = releases.list().filter((release) => !release.draft && !release.prerelease && releaseVersion(release.tag_name));
   const recorded = published.filter((release) => release.assets.some((asset) => asset.name === recordName)).slice(0, searched);
@@ -202,18 +202,26 @@ export function findServers({ inputs, releases, seed }) {
     if (sameInputs(seed.inputs, inputs)) match = seed;
     else if (!recorded.length) reason = `与 ${seed.tag} 相比变了：${changes(seed.inputs, inputs).join("、")}`;
   }
+  // 与 Winc v0.4.0 比对过两个 Darwin 目标，源码仅多了 #[cfg(windows)] 的 directory_id。
+  // 只允许这次核对过的完整 Alula 指纹，不能由下载的记录指定其他仓库。
+  if (!match && upstream && sameInputs(upstream.inputs, inputs)) {
+    return verifiedServers(source, upstream, upstream.tag.slice(1), "DEEIX-AI/Winc@" + upstream.tag);
+  }
   if (!match) return { reason };
+  return verifiedServers(releases, match, releaseVersion(match.tag), match.from ?? match.tag);
+}
 
+function verifiedServers(releases, match, version, from) {
   const servers = {};
   for (const system of systems) {
-    const bytes = download(releases, match.tag, serverAsset(releaseVersion(match.tag), system));
+    const bytes = download(releases, match.tag, serverAsset(version, system));
     const expected = match.servers[system];
     if (bytes.length !== expected?.size || sha256(bytes) !== expected.sha256) {
       throw new Error(`${match.tag} 的 ${system} 服务程序与记录不符`);
     }
     servers[system] = bytes;
   }
-  return { tag: match.tag, from: match.from ?? match.tag, servers };
+  return { tag: match.tag, from, servers };
 }
 
 /// 生成随 Release 保存的记录。
@@ -234,7 +242,11 @@ function reuse(root, out) {
     output.inputs = JSON.stringify(inputs);
     const seedFile = fileURLToPath(new URL("alula-servers-seed.json", import.meta.url));
     const seed = existsSync(seedFile) ? JSON.parse(readFileSync(seedFile, "utf8")) : undefined;
-    const found = findServers({ inputs, releases: githubReleases(process.env.GITHUB_REPOSITORY || "bitdan/Alula"), seed });
+    const upstream = JSON.parse(readFileSync(new URL("alula-servers-winc-040.json", import.meta.url), "utf8"));
+    const found = findServers({
+      inputs, releases: githubReleases(process.env.GITHUB_REPOSITORY || "bitdan/Alula"), seed,
+      upstream, source: githubReleases("DEEIX-AI/Winc"),
+    });
     if (found.servers) {
       mkdirSync(out, { recursive: true });
       for (const [system, bytes] of Object.entries(found.servers)) {
