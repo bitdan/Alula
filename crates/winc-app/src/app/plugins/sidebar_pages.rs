@@ -86,7 +86,14 @@ impl App {
             )
             .chain(self.contributed_views().iter().map(|&v| (v, 1.0)))
             .chain(self.agent_tasks_view().map(|v| (v, 1.0)));
-        winc_layout::view_tabs(self.layout.sidebar_button, self.layout.sidebar, views)
+        let vertical = self.activity_tabs();
+        let horizontal = vertical.is_none().then(|| {
+            winc_layout::view_tabs(self.layout.sidebar_button, self.layout.sidebar, views)
+        });
+        vertical
+            .into_iter()
+            .flatten()
+            .chain(horizontal.into_iter().flatten())
     }
 
     /// 指针所在的侧栏视图。
