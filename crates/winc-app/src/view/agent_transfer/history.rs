@@ -2,8 +2,8 @@ use super::*;
 
 /// 用记录位置的变化修正滚动量，保留本帧滚轮输入。向前翻页不会改变记录到末尾的距离。
 pub(super) fn restore(
-    bubbles: &[Bubble<'_>],
-    previous: Option<(String, f32)>,
+    bubbles: &[Row<'_>],
+    previous: Option<&(String, f32)>,
     up: &mut f32,
     most: f32,
     viewport: f32,
@@ -24,7 +24,7 @@ pub(super) fn restore(
         })
     };
     if let Some((id, old)) = previous
-        && let Some((_, new)) = positions().find(|(b, _)| b.record.id == id)
+        && let Some((_, new)) = positions().find(|(b, _)| &b.record.id == id)
     {
         *up += new - old;
     }

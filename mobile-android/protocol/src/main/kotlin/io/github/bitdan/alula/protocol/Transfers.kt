@@ -78,6 +78,8 @@ public data class TransferItem(
     val until: Long? = null,
     /** Insertion order assigned by the computer, absent on older versions. */
     val seq: Long? = null,
+    val replyTo: String? = null,
+    val asFile: Boolean = false,
 ) {
     public val isIncoming: Boolean get() = from != TransferPlace.Me
 }
@@ -107,6 +109,8 @@ public fun decodeTransferItem(value: JsonElement?): TransferItem {
     val name = item["name"].textOrNull()
     return TransferItem(
         id = item["item"].text(),
+        replyTo = item["replyTo"].textOrNull(),
+        asFile = item["asFile"].flag(),
         from = decodePlace(item["from"]),
         to = decodePlace(item["to"]),
         at = item["at"].count(),

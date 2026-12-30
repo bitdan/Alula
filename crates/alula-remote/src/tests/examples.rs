@@ -696,6 +696,8 @@ fn read_item(json: &Json) -> Item {
         Leg::Expired,
     ];
     Item {
+        reply_to: None,
+        as_file: false,
         id: owned(json, "item"),
         from: read_place(json.get("from").unwrap()),
         to: read_place(json.get("to").unwrap()),

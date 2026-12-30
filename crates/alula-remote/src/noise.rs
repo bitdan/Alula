@@ -118,11 +118,11 @@ pub(crate) fn respond_with(
 }
 
 /// 文件的连接上解出来的一段。
-pub(crate) enum Frame {
+pub(crate) enum Frame<'a> {
     /// JSON 的一段；凑齐了一条时有内容。
     Json(Option<Vec<u8>>),
-    /// 文件的一段内容，第一个字节是标志，后面才是。
-    Bytes(Vec<u8>),
+    /// 借用接收缓冲区中的文件内容，不含帧标志。
+    Bytes(&'a [u8]),
     /// 收方有了开头的多少字节。
     Have(u64),
 }
@@ -188,17 +188,29 @@ impl Channel {
     }
 
     /// 同 [`Channel::open`]，文件的连接上用：也收内容和进度。它们不能插在一条 JSON 的中间。
-    pub(crate) fn open_frame(&mut self, sealed: &[u8], limit: usize) -> Result<Frame, Broken> {
-        let plain = self.decrypt(sealed)?;
+    pub(crate) fn open_frame<'a>(
+        &mut self,
+        sealed: &[u8],
+        limit: usize,
+        buffer: &'a mut Vec<u8>,
+    ) -> Result<Frame<'a>, Broken> {
+        if buffer.len() < sealed.len() {
+            buffer.resize(sealed.len(), 0);
+        }
+        let len = self
+            .state
+            .read_message(sealed, buffer)
+            .map_err(|_| Broken)?;
+        let plain = &buffer[..len];
         match plain.split_first() {
             Some((&BYTES, body)) if self.partial.is_empty() && !body.is_empty() => {
-                Ok(Frame::Bytes(plain))
+                Ok(Frame::Bytes(body))
             }
             Some((&HAVE, have)) if self.partial.is_empty() => {
                 let have = have.try_into().map_err(|_| Broken)?;
                 Ok(Frame::Have(u64::from_be_bytes(have)))
             }
-            _ => self.join(&plain, limit).map(Frame::Json),
+            _ => self.join(plain, limit).map(Frame::Json),
         }
     }
 

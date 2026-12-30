@@ -84,7 +84,12 @@ impl Files {
         loop {
             let bytes = receive(&mut self.0.ws)?;
             let limit = crate::limits::COMPUTER_MESSAGE;
-            let frame = self.0.channel.open_frame(&bytes, limit).expect("能解密");
+            let mut buffer = Vec::new();
+            let frame = self
+                .0
+                .channel
+                .open_frame(&bytes, limit, &mut buffer)
+                .expect("能解密");
             return Ok(match frame {
                 Frame::Json(None) => continue,
                 Frame::Json(Some(json)) => {
@@ -97,7 +102,7 @@ impl Files {
                         _ => Got::Reply(json),
                     }
                 }
-                Frame::Bytes(bytes) => Got::Bytes(bytes[1..].to_vec()),
+                Frame::Bytes(bytes) => Got::Bytes(bytes.to_vec()),
                 Frame::Have(have) => Got::Have(have),
             });
         }

@@ -39,6 +39,7 @@ mod imp;
 const KEY: &str = "phone-key-v2";
 /// 设备列表的名字。
 const DEVICES: &str = "phone-devices-v2";
+const JOURNAL: &str = "phone-journal-v1";
 const RECEIPTS: &str = "phone-receipts-v2";
 
 /// 存在目录 `dir` 里；macOS 上存在钥匙串里，用不到它。
@@ -84,6 +85,7 @@ impl Store {
     pub fn reset(&self) -> io::Result<()> {
         // 先删设备列表：中途失败时不会留下「有设备、没有私钥」。
         imp::remove(&self.dir, DEVICES)?;
+        imp::remove(&self.dir, JOURNAL)?;
         imp::remove(&self.dir, RECEIPTS)?;
         imp::remove(&self.dir, KEY)
     }
@@ -100,6 +102,15 @@ impl Storage for Store {
 
     fn save_key(&self, key: &[u8]) -> io::Result<()> {
         imp::save(&self.dir, KEY, key)
+    }
+
+    fn load_journal(&self) -> Option<String> {
+        let bytes = imp::load(&self.dir, JOURNAL).ok()??;
+        String::from_utf8(bytes.to_vec()).ok()
+    }
+
+    fn save_journal(&self, journal: &str) {
+        let _ = imp::save(&self.dir, JOURNAL, journal.as_bytes());
     }
 
     fn load_receipts(&self) -> io::Result<Option<String>> {
@@ -181,7 +192,10 @@ mod tests {
         store.save_receipts("second").unwrap();
         assert_eq!(store.load_receipts().unwrap().as_deref(), Some("second"));
 
+        store.save_journal("checkpoint");
+        assert_eq!(store.load_journal().as_deref(), Some("checkpoint"));
         store.reset().unwrap();
+        assert!(store.load_journal().is_none());
         assert!(files(&store.dir).is_empty());
         assert_eq!(store.load_key().unwrap(), None);
         store.reset().unwrap();

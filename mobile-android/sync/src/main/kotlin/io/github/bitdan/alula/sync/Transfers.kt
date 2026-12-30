@@ -255,18 +255,18 @@ public class Transfers internal constructor(
     // --- What the user does
 
     /** Text that is too long goes as a file with this name. */
-    public fun sendText(text: String, fileName: String) {
+    public fun sendText(text: String, fileName: String, replyTo: String? = null) {
         if (isDestroyed || text.isBlank()) return
         if (text.toByteArray().size > limits.text) return sendFile(fileName, files.sourceOf(text), null)
-        add(TransferRecord(outgoing(TransferContent.Text(text)), isKnown = false))
+        add(TransferRecord(outgoing(TransferContent.Text(text)).copy(replyTo = replyTo), isKnown = false))
         saveNow()
         work()
     }
 
     /** [size] is null when nobody knows before it is read. */
-    public fun sendFile(name: String, source: FileSource, size: Long?) {
+    public fun sendFile(name: String, source: FileSource, size: Long?, asFile: Boolean = false) {
         if (isDestroyed) return
-        val item = outgoing(TransferContent.File(safeFileName(name), size ?: 0, ""))
+        val item = outgoing(TransferContent.File(safeFileName(name), size ?: 0, "")).copy(asFile = asFile)
         val most = limits.bytes
         if (size != null && size > most) {
             add(TransferRecord(item.failed(TransferLoss.TooLarge), isKnown = false))
@@ -274,7 +274,7 @@ public class Transfers internal constructor(
         }
         add(TransferRecord(item, isKnown = false, isPreparing = true))
         saveNow()
-        files.take(item.id, source, most, name) { taken ->
+        files.take(item.id, source, most, if (asFile) "" else name) { taken ->
             // Cancelled meanwhile.
             if (find(item.id)?.isPreparing != true) return@take files.drop(item.id)
             when (taken) {
@@ -401,8 +401,8 @@ public class Transfers internal constructor(
     private fun offer(record: TransferRecord) {
         val id = record.id
         val operation = when (val content = record.item.content) {
-            is TransferContent.Text -> RemoteOperation.TransferText(id, record.item.to, content.text)
-            is TransferContent.File -> RemoteOperation.TransferOffer(id, record.item.to, content.name, content.size, content.sha256)
+            is TransferContent.Text -> RemoteOperation.TransferText(id, record.item.to, content.text, record.item.replyTo)
+            is TransferContent.File -> RemoteOperation.TransferOffer(id, record.item.to, content.name, content.size, content.sha256, record.item.asFile)
             TransferContent.Unknown -> return
         }
         asking += id
@@ -651,6 +651,8 @@ private fun encodeRecord(record: TransferRecord): JsonElement {
             "from" to encodePlace(item.from),
             "to" to encodePlace(item.to),
             "at" to JsonPrimitive(item.at),
+            "replyTo" to text(item.replyTo),
+            "asFile" to if (item.asFile) JsonPrimitive(true) else null,
             "seq" to item.seq?.let(::JsonPrimitive),
             "text" to text((item.content as? TransferContent.Text)?.text),
             "name" to text(file?.name),

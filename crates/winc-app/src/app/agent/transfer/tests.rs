@@ -191,6 +191,11 @@ fn reading_history_survives_new_arrivals_and_loading_an_earlier_page() {
     app.open_device_chat(PIXEL.to_owned());
     let draw = |app: &mut App| shoot_sized(app, (1000.0, 700.0), "transfer-history");
     draw(&mut app);
+    let measured = &panel(&app).row_heights;
+    assert!(measured.len() < PAGE);
+    for (_, id) in &panel(&app).bubbles {
+        assert!(measured.contains_key(id));
+    }
     app.wheel_transfer_list(-300.0);
     draw(&mut app);
     let visible = panel(&app).bubbles.clone();

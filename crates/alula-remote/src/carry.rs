@@ -103,7 +103,8 @@ fn serve(wire: &mut Wire<'_>, id: u64) -> Step {
     wire.write(reply)?;
     // 第一条握手消息可以是重放的：能解密下一条才算数。
     let sealed = wire.wait_for(until)?;
-    let frame = (channel.open_frame(&sealed, FILES_MESSAGE)).map_err(|_| Ended)?;
+    let mut incoming = Vec::new();
+    let frame = (channel.open_frame(&sealed, FILES_MESSAGE, &mut incoming)).map_err(|_| Ended)?;
     let first = match &frame {
         Frame::Json(Some(json)) => Some(parse(json)),
         _ => None,
@@ -128,7 +129,7 @@ fn serve(wire: &mut Wire<'_>, id: u64) -> Step {
         return carry.close();
     }
     carry.frame(frame)?;
-    carry.run()
+    carry.run(&mut incoming)
 }
 
 impl Wire<'_> {
@@ -217,7 +218,7 @@ struct Carry<'a, 'w> {
 }
 
 impl Carry<'_, '_> {
-    fn run(&mut self) -> Step {
+    fn run(&mut self, incoming: &mut Vec<u8>) -> Step {
         loop {
             for note in self.wire.line.notes() {
                 if let Note::Bye(reason) = note {
@@ -230,7 +231,7 @@ impl Carry<'_, '_> {
             // 上一条没写完时不读新的，也不读文件。
             if self.wire.flush()? {
                 if let Some(bytes) = self.wire.read()? {
-                    let frame = self.channel.open_frame(&bytes, FILES_MESSAGE);
+                    let frame = self.channel.open_frame(&bytes, FILES_MESSAGE, incoming);
                     self.frame(frame.map_err(|_| Ended)?)?;
                     continue;
                 }
@@ -357,7 +358,7 @@ impl Carry<'_, '_> {
         Ok(true)
     }
 
-    fn frame(&mut self, frame: Frame) -> Step {
+    fn frame(&mut self, frame: Frame<'_>) -> Step {
         match frame {
             Frame::Json(None) => Ok(()),
             Frame::Json(Some(json)) => match parse(&json) {
@@ -385,7 +386,7 @@ impl Carry<'_, '_> {
             }
             // 没在收：刚取消或没收成，路上的还没停。
             Frame::Bytes(bytes) => match &self.task {
-                Task::In(..) => self.take(&bytes[1..]),
+                Task::In(..) => self.take(bytes),
                 _ => Ok(()),
             },
         }

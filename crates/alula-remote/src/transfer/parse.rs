@@ -2,73 +2,89 @@
 
 use winc_config::Json;
 
-use super::{Ask, Goods, Lost, Parcel, Place};
+use super::{Ask, Lost, Place};
 use crate::limits::{ID_LEN, PATH_LEN, TRANSFER_TEXT};
 use crate::message::{Code, Failure, bad, whole};
 
 pub(crate) fn parse(op: &str, args: &Json) -> Result<Ask, Failure> {
-    let text = |key: &str| {
-        (args.get(key).and_then(Json::as_str)).ok_or_else(|| bad(&format!("missing {key}")))
-    };
-    let id = |key: &str| match text(key)? {
-        id if (1..=ID_LEN).contains(&id.len()) => Ok(id.to_owned()),
-        _ => Err(bad(&format!("wrong {key}"))),
-    };
-    let given = |key: &str| !matches!(args.get(key), None | Some(Json::Null));
-    let number = |key: &str| whole(args.get(key)).ok_or_else(|| bad(&format!("missing {key}")));
-    let parcel = |goods| {
-        Ok::<_, Failure>(Ask::Offer(Parcel {
-            id: id("item")?,
-            to: place(args.get("to"))?,
-            goods,
-        }))
-    };
-    Ok(match op {
-        "transfer.list" => Ask::List {
-            peer: match given("peer") {
-                true => Some(place(args.get("peer"))?),
-                false => None,
-            },
-            before: match given("before") {
-                true => Some(id("before")?),
-                false => None,
-            },
-        },
-        "transfer.text" => match text("text")? {
-            text if text.trim().is_empty() => return Err(bad("empty text")),
-            text if text.len() > TRANSFER_TEXT => return Err(bad("text is too long")),
-            text => parcel(Goods::Text(text.to_owned()))?,
-        },
-        "transfer.offer" => {
-            let name = text("name")?;
-            let sha256 = text("sha256")?;
-            if name.len() > PATH_LEN {
-                return Err(bad("name is too long"));
-            }
-            if !is_sha256(sha256) {
-                return Err(bad("wrong sha256"));
-            }
-            parcel(Goods::File {
-                name: name.to_owned(),
-                size: number("size")?,
-                sha256: sha256.to_owned(),
-            })?
+    requests::request(op, &Fields(args))?.ok_or_else(|| Failure::new(Code::UnknownOp, "unknown op"))
+}
+
+#[path = "requests.rs"]
+mod requests;
+
+struct Fields<'a>(&'a Json);
+
+impl Fields<'_> {
+    fn text(&self, key: &str) -> Result<String, Failure> {
+        self.0
+            .get(key)
+            .and_then(Json::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| bad(&format!("missing {key}")))
+    }
+    fn id(&self, key: &str) -> Result<String, Failure> {
+        self.optional_id(key)?
+            .ok_or_else(|| bad(&format!("missing {key}")))
+    }
+    fn optional_id(&self, key: &str) -> Result<Option<String>, Failure> {
+        if matches!(self.0.get(key), None | Some(Json::Null)) {
+            return Ok(None);
         }
-        "transfer.cancel" => Ask::Cancel { item: id("item")? },
-        "transfer.finish" => Ask::Finish {
-            item: id("item")?,
-            lost: match given("why") {
-                true => Some(Lost::parse(text("why")?)),
-                false => None,
-            },
-        },
-        "transfer.put" => Ask::Put { item: id("item")? },
-        "transfer.get" => Ask::Get {
-            item: id("item")?,
-            at: number("at")?,
-        },
-        _ => return Err(Failure::new(Code::UnknownOp, "unknown op")),
-    })
+        let value = self.text(key)?;
+        if !(1..=ID_LEN).contains(&value.len()) {
+            return Err(bad("wrong id"));
+        }
+        Ok(Some(value))
+    }
+    fn destination(&self, key: &str) -> Result<Place, Failure> {
+        place(self.0.get(key))
+    }
+    fn peer(&self, key: &str) -> Result<Option<Place>, Failure> {
+        match self.0.get(key) {
+            None | Some(Json::Null) => Ok(None),
+            _ => self.destination(key).map(Some),
+        }
+    }
+    fn loss(&self, key: &str) -> Result<Option<Lost>, Failure> {
+        match self.0.get(key) {
+            None | Some(Json::Null) => Ok(None),
+            _ => Ok(Some(Lost::parse(&self.text(key)?))),
+        }
+    }
+    fn number(&self, key: &str) -> Result<u64, Failure> {
+        whole(self.0.get(key)).ok_or_else(|| bad(&format!("missing {key}")))
+    }
+    fn flag(&self, key: &str) -> Result<bool, Failure> {
+        match self.0.get(key) {
+            None | Some(Json::Null) => Ok(false),
+            Some(value) => value.as_bool().ok_or_else(|| bad("wrong flag")),
+        }
+    }
+    fn message(&self, key: &str) -> Result<String, Failure> {
+        let text = self.text(key)?;
+        if text.trim().is_empty() {
+            return Err(bad("empty text"));
+        }
+        if text.len() > TRANSFER_TEXT {
+            return Err(bad("text is too long"));
+        }
+        Ok(text)
+    }
+    fn filename(&self, key: &str) -> Result<String, Failure> {
+        let name = self.text(key)?;
+        if name.len() > PATH_LEN {
+            return Err(bad("name is too long"));
+        }
+        Ok(name)
+    }
+    fn digest(&self, key: &str) -> Result<String, Failure> {
+        let digest = self.text(key)?;
+        if !is_sha256(&digest) {
+            return Err(bad("wrong sha256"));
+        }
+        Ok(digest)
+    }
 }
 
 fn place(json: Option<&Json>) -> Result<Place, Failure> {

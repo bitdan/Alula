@@ -128,7 +128,6 @@ private struct Awaited {
     let onListed: @LogicActor (String?) -> Void
 }
 
-private let cachedEntries = 50
 private let saveDelay: Int64 = 1500
 
 /// Resending an old "stop" could stop a later answer, so an action is given up after this long.
@@ -310,7 +309,7 @@ public final class Computer {
     public func openSession(_ key: String) {
         if !openSessions.contains(key) { openSessions.append(key) }
         if view(key).conversation == nil {
-            let cached = store.readJson(conversationFile + key).map { decodeConversation($0) }
+            let cached = store.readJson(conversationFile + key).flatMap { validatedCache(decodeConversation($0)) }
             changeView(key) { $0.conversation = cached }
         }
         requestOpen(key)
@@ -328,6 +327,7 @@ public final class Computer {
                 $0.progress = nil
             }
         }
+        changeView(key) { $0.conversation = $0.conversation.map { cacheTail($0) } }
         dropEmptyGone()
     }
 
@@ -1342,7 +1342,7 @@ public final class Computer {
         case draftsFile: store.writeJson(name, encodeDrafts(state.drafts))
         default:
             guard let conversation = view(String(name.dropFirst(conversationFile.count))).conversation else { return }
-            store.writeJson(name, encodeConversation(trim(conversation, count: cachedEntries)))
+            store.writeJson(name, encodeConversation(cacheTail(conversation)))
         }
     }
 }

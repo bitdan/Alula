@@ -34,7 +34,7 @@ extension TransferRecord {
         switch item.content {
         case .file(let name, _, _):
             let file = URL(filePath: safeFileName(name))
-            let category: MediaKind = file.isChatImage ? .pictures : file.isChatVideo ? .videos : .files
+            let category: MediaKind = item.asFile ? .files : file.isChatImage ? .pictures : file.isChatVideo ? .videos : .files
             return (kind == .all || kind == category) && (query.isEmpty || safeFileName(name).localizedCaseInsensitiveContains(query))
         case .text(let words):
             if kind == .all { return !query.isEmpty && words.localizedCaseInsensitiveContains(query) }

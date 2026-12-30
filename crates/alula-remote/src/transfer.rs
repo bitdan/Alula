@@ -173,6 +173,10 @@ pub struct Item {
     pub at: u64,
     /// 内容。
     pub goods: Goods,
+    /// Original item in this device conversation.
+    pub reply_to: Option<String>,
+    /// Keep media as an ordinary file.
+    pub as_file: bool,
     /// 传到哪一步了。
     pub leg: Leg,
     /// 接收方已经有文件开头的多少字节。
@@ -189,6 +193,8 @@ impl Item {
             .raw("to", &self.to.json())
             .number("at", self.at)
             .maybe_number("seq", self.seq);
+        let out = crate::write::if_so(out, "asFile", self.as_file)
+            .maybe_text("replyTo", self.reply_to.as_deref());
         let out = match &self.goods {
             Goods::Text(text) => out.text("text", text),
             Goods::File { name, size, sha256 } => (out.text("name", name))
@@ -215,6 +221,10 @@ pub struct Parcel {
     pub to: Place,
     /// 内容。
     pub goods: Goods,
+    /// Original item in this device conversation.
+    pub reply_to: Option<String>,
+    /// Keep media as an ordinary file.
+    pub as_file: bool,
 }
 
 /// 一个连接已经知道到哪里了，见 [`Courier::changes`]。

@@ -85,6 +85,9 @@ rfd = { version = "0.15", default-features = false }
 # 跳转列表、快捷方式图标、拖出文件等 COM 接口；版本与 winc-preview 保持一致。
 windows = { version = "0.62", default-features = false, features = [
     "std",
+    "ApplicationModel_DataTransfer",
+    "Storage_FileProperties",
+    "Storage_Streams",
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

@@ -30,8 +30,22 @@ actor PictureDecoder {
         thumbnails.removeAllObjects()
     }
 
-    func saveSentPreview(_ copy: URL, to preview: URL) {
-        guard let data = thumbnail(copy, edge: 384)?.jpegData(compressionQuality: 0.7),
+    func saveSentPreview(_ copy: URL, name: String, to preview: URL) async {
+        let original = URL(filePath: name)
+        let image: UIImage?
+        if original.isChatVideo {
+            let link = copy.appendingPathExtension(original.pathExtension)
+            guard (try? FileManager.default.linkItem(at: copy, to: link)) != nil else { return }
+            defer { try? FileManager.default.removeItem(at: link) }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: link))
+            generator.maximumSize = CGSize(width: 384, height: 384)
+            generator.appliesPreferredTrackTransform = true
+            guard let frame = try? await generator.image(at: .zero) else { return }
+            image = UIImage(cgImage: frame.image)
+        } else {
+            image = thumbnail(copy, edge: 384)
+        }
+        guard let data = image?.jpegData(compressionQuality: 0.7),
               data.count <= 64 * 1024 else { return }
         try? data.write(to: preview, options: .atomic)
     }

@@ -414,3 +414,96 @@ fn only_identical_recorded_history_survives_restart() {
         }
     ));
 }
+
+#[test]
+fn journal_restarts_restore_growth_and_reject_damaged_or_changed_history() {
+    use crate::mirror::journal::Journal;
+    let storage = std::sync::Arc::new(super::desk::Memory::default());
+    let mut talk = Talk::default();
+    talk.say("私密内容");
+    let load = |epoch: &str, talk: &Talk| {
+        let journal = Journal::new(storage.clone());
+        let mut m = Mirror::new(epoch.into());
+        m.sync(talk, || unreachable!());
+        m.remember("private-record", talk);
+        journal.restore("private-record", &mut m, talk);
+        (m, journal)
+    };
+    let (mut m, journal) = load("boot1", &talk);
+    let mut app = Replica::default();
+    assert!(app.merge(&json(&m.open(None).0.opened())));
+    let checkpoint = |m: &mut Mirror, j: &Journal, t: &Talk| {
+        let before = m.version();
+        assert!(m.sync(t, || unreachable!()));
+        j.record("private-record", m, t, before);
+    };
+    talk.stream("一");
+    checkpoint(&mut m, &journal, &talk);
+    let since = Since {
+        chain: app.chain.clone(),
+        rev: app.rev,
+    };
+    assert!(app.merge(&json(&m.open(Some(&since)).0.opened())));
+    let since = Since {
+        chain: app.chain.clone(),
+        rev: app.rev,
+    };
+    talk.stream("二");
+    checkpoint(&mut m, &journal, &talk);
+    drop(journal);
+    let stored = storage.load_journal().unwrap();
+    assert!(!stored.contains("私密内容") && !stored.contains("private-record"));
+    let (mut recovered, journal) = load("boot2", &talk);
+    let reply = json(&recovered.open(Some(&since)).0.opened());
+    assert_eq!(items(&reply, "append").len(), 1);
+    assert!(app.merge(&reply));
+    assert!(app.matches(&talk));
+    talk.edit(0, |e| e.text = "重写".into());
+    checkpoint(&mut recovered, &journal, &talk);
+    drop(journal);
+    let (again, _) = load("boot3", &talk);
+    let reply = json(&again.open(Some(&since)).0.opened());
+    assert_eq!(reply.get("reset"), Some(&Json::Bool(false)));
+    assert_eq!(items(&reply, "entries").len(), 1);
+    let resets = |talk: &Talk| {
+        let (snapshot, _) = load("boot4", talk);
+        let reply = json(&snapshot.open(Some(&since)).0.opened());
+        assert_eq!(reply.get("reset"), Some(&Json::Bool(true)));
+        assert_eq!(items(&reply, "entries").len(), 1);
+    };
+    let good = storage.load_journal().unwrap();
+    storage.save_journal(&good[..good.len() - 3]);
+    resets(&talk);
+    storage.save_journal(&good);
+    talk.edit(0, |e| e.text = "不同".into());
+    resets(&talk);
+}
+
+#[test]
+fn journal_tracks_records_assigned_after_the_first_message() {
+    use crate::mirror::journal::Journal;
+    let storage = std::sync::Arc::new(super::desk::Memory::default());
+    let mut talk = Talk::default();
+    talk.say("开始");
+    let mut first = Mirror::new("first".into());
+    first.sync(&talk, || unreachable!());
+    let journal = Journal::new(storage.clone());
+    let before = first.version();
+    talk.stream("一");
+    first.sync(&talk, || unreachable!());
+    journal.record("record", &mut first, &talk, before);
+    let since = Since {
+        chain: "first".into(),
+        rev: first.version(),
+    };
+    talk.stream("二");
+    first.sync(&talk, || unreachable!());
+    journal.record("record", &mut first, &talk, since.rev);
+    drop(journal);
+    let mut second = Mirror::new("second".into());
+    second.sync(&talk, || unreachable!());
+    second.remember("record", &talk);
+    Journal::new(storage).restore("record", &mut second, &talk);
+    let reply = json(&second.open(Some(&since)).0.opened());
+    assert_eq!(items(&reply, "append").len(), 1);
+}

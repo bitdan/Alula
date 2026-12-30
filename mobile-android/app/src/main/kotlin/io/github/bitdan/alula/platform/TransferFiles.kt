@@ -70,9 +70,9 @@ class TransferFiles(
             val taken = copy(source, copying, most) { item in wanted }
             val isReady = taken is Taken.Ready && copying.renameTo(copy)
             if (!isReady) copying.delete()
-            if (isReady && item in wanted && name.isNotEmpty() && typeOf(name).startsWith("image/")) {
+            if (isReady && item in wanted && name.isNotEmpty() && (typeOf(name).startsWith("image/") || typeOf(name).startsWith("video/"))) {
                 val preview = file(item, PREVIEW)
-                saveSentPreview(copy, preview)
+                saveSentPreview(copy, preview, typeOf(name).startsWith("video/"))
                 if (item !in wanted) preview.delete()
             }
             post { onEnd(if (isReady || taken is Taken.Lost) taken else Taken.Lost(TransferLoss.Other)) }

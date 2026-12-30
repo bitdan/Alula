@@ -1,6 +1,8 @@
 //! 看大图：盖住整个窗口，在这段对话的全部图片里翻，能放大、另存和复制。画在 `view::agent_picture`。
 
 mod album;
+#[cfg(windows)]
+mod share;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -27,6 +29,8 @@ const SLACK: f32 = 4.0;
 /// 看图界面上能点的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ViewerHit {
+    #[cfg(windows)]
+    Share,
     SaveAlbum,
     Forward,
     Close,
@@ -42,6 +46,8 @@ type Full = Result<Arc<Pixels>, Lost>;
 /// 开着的看图界面。
 #[derive(Debug)]
 pub(crate) struct PictureViewer {
+    #[cfg(windows)]
+    sharing: Option<share::Sharing>,
     /// 哪段会话（本进程里的编号）、第几段的第几张。
     session: u64,
     at: (usize, usize),
@@ -134,6 +140,8 @@ impl App {
     /// 看第 `entry` 段的第 `index` 张。
     pub(super) fn open_picture(&mut self, entry: usize, index: usize) {
         let mut viewer = PictureViewer {
+            #[cfg(windows)]
+            sharing: None,
             session: self.agent.chat.get().id,
             at: (entry, index),
             zoom: 1.0,
@@ -250,6 +258,8 @@ impl App {
 
     pub(super) fn press_viewer(&mut self, hit: ViewerHit) {
         match hit {
+            #[cfg(windows)]
+            ViewerHit::Share => self.share_picture(),
             ViewerHit::SaveAlbum => {
                 if let Some(viewer) = &self.overlays.picture {
                     let chat = self.agent.chat.get();

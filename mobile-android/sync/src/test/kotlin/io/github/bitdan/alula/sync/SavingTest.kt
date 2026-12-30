@@ -70,6 +70,11 @@ class SavingTest {
     @Test
     fun keepsOnlyTheEnd() {
         val conversation = Conversation("g", 9, false, List(60) { entry.copy(id = "e$it", at = it.toLong()) })
+        assertEquals(trim(conversation, 2), cacheTail(conversation, 2))
+        assertEquals(trim(conversation, 1), cacheTail(conversation, 0))
+        assertEquals(trim(conversation, 50), validatedCache(conversation))
+        assertNull(validatedCache(conversation.copy(entries = listOf(entry, entry))))
+        assertNull(validatedCache(conversation.copy(rev = 1)))
         val trimmed = trim(conversation, 50)
         assertEquals(listOf(true, 50, "e10"), listOf(trimmed.more, trimmed.entries.size, trimmed.entries.first().id))
         assertEquals(conversation, trim(conversation, 60))

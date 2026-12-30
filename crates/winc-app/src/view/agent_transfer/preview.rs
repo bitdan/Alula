@@ -6,13 +6,17 @@ pub(super) const WIDTH: f32 = 240.0;
 pub(super) const HEIGHT: f32 = 180.0;
 
 pub(super) fn path(record: &Record) -> Option<&Path> {
+    if record.as_file {
+        return None;
+    }
     let Goods::File { name, .. } = &record.goods else {
         return None;
     };
-    record
-        .path
-        .as_deref()
-        .filter(|_| record.leg == Leg::Done && winc_preview::image::is_image(Path::new(name)))
+    record.path.as_deref().filter(|_| {
+        record.leg == Leg::Done
+            && (winc_preview::image::is_image(Path::new(name))
+                || (cfg!(windows) && media::video(name)))
+    })
 }
 
 pub(super) fn key(panel: &TransferPanel, record: &Record) -> String {
@@ -37,12 +41,19 @@ pub(super) fn draw(
             .frame
             .rect_clipped(area, 6.0, pen.app.palette.border, clip),
         Seen::Lost(_) => {
+            let label = match &record.goods {
+                Goods::File { name, .. } if media::video(name) => {
+                    pen.hits.push((visible, TransferHit::Open(path.to_owned())));
+                    name.as_str()
+                }
+                _ => t!("agent-picture-broken"),
+            };
             ui_text_small(
                 pen.frame,
                 pen.app,
                 area.x,
                 area,
-                t!("agent-picture-broken"),
+                label,
                 pen.app.palette.text_dim,
                 visible,
             );
@@ -87,6 +98,13 @@ mod tests {
         };
         let local = Some(std::path::PathBuf::from("photo.PNG"));
         assert!(path(&file("photo.PNG", Leg::Done, local.clone())).is_some());
+        let mut plain = file("photo.PNG", Leg::Done, local.clone());
+        plain.as_file = true;
+        assert!(path(&plain).is_none());
+        assert_eq!(
+            path(&file("clip.mp4", Leg::Done, Some("clip.mp4".into()))).is_some(),
+            cfg!(windows)
+        );
         assert!(path(&file("photo.PNG", Leg::Moving, local.clone())).is_none());
         assert!(path(&file("photo.PNG", Leg::Done, None)).is_none());
         assert!(path(&file("notes.txt", Leg::Done, local)).is_none());

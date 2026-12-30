@@ -4,6 +4,7 @@
 //! 存的是截断后的，全文要用时再向调用方要。
 
 mod history;
+pub(crate) mod journal;
 mod resume;
 mod stream;
 

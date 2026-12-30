@@ -1,0 +1,9 @@
+{
+  "transfer.list": {"peer":"place?","before":"id?"},
+  "transfer.cancel": {"item":"id"},
+  "transfer.finish": {"item":"id","why":"loss?"},
+  "transfer.put": {"item":"id"},
+  "transfer.get": {"item":"id","at":"number"},
+  "transfer.text": {"item":"id","to":"place","text":"text","replyTo":"id?"},
+  "transfer.offer": {"item":"id","to":"place","name":"name","size":"number","sha256":"digest","asFile":"flag?"}
+}

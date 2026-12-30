@@ -93,3 +93,82 @@ ${lines(f => '        ' + f.mobile + ' = try reader.' + f.method + '(' + f.tag +
     }
 }
 `);
+
+// Optional fields are absent on legacy peers. File bytes and quoted text stay unchanged.
+const transfers = JSON.parse(readFileSync(new URL('transfer.json', import.meta.url)));
+const requests = Object.entries(transfers).map(([op, args]) => {
+  if (!/^transfer\.[a-z]+$/.test(op)) throw Error('Invalid transfer operation: ' + op);
+  const name = op.split('.')[1];
+  const suffix = name[0].toUpperCase() + name.slice(1);
+  const fields = Object.entries(args).map(([key, type]) => {
+    if (!/^[a-z][a-zA-Z0-9]*$/.test(key)) throw Error(key);
+    const fn = {id:'text',place:'describePlace',text:'text',name:'text',number:'number',digest:'text','flag?':'trueOrLeftOut','id?':'text','place?':'optionalPlace','loss?':'optionalLoss'}[type];
+    if (typeof fn !== "string" || typeof type !== "string") throw Error(type);
+    return {key, type, fn};
+  });
+  return {op, suffix, fields};
+});
+generate('mobile-android/protocol/src/main/kotlin/io/github/bitdan/alula/protocol/TransferWire.kt', `package io.github.bitdan.alula.protocol
+
+import kotlinx.serialization.json.JsonObject
+
+private fun optionalPlace(peer: TransferPlace?) = peer?.let(::describePlace)
+private fun optionalLoss(why: TransferLoss?) = text(why?.wire)
+
+${requests.map(({op,suffix,fields}) => `internal fun RemoteOperation.Transfer${suffix}.wireRequest(): Pair<String, JsonObject> =
+    "${op}" to record(
+${fields.map(({key,fn}) => `        "${key}" to ${fn}(${key}),`).join('\n')}
+    )`).join('\n\n')}
+`);
+generate('mobile-ios/Logic/Sources/AlulaProtocol/TransferWire.swift', `private func optionalPlace(_ peer: TransferPlace?) -> JSONValue? { peer.map(describePlace) }
+private func optionalLoss(_ why: TransferLoss?) -> JSONValue? { text(why?.rawValue) }
+
+` + requests.map(({op,suffix,fields}) =>
+  `func transfer${suffix}Request(
+${fields.map(({key,type}) => '    _ ' + (key === 'text' ? 'content' : key) + ': ' + ({place:'TransferPlace',number:'Int64','id?':'String?','flag?':'Bool','place?':'TransferPlace?','loss?':'TransferLoss?'}[type] ?? 'String')).join(',\n')}
+) -> (String, [String: JSONValue?]) {
+    ("${op}", [
+${fields.map(({key,fn}) => `        "${key}": ${fn}(${key === "text" ? "content" : key}),`).join('\n')}
+    ])
+}
+`).join('\n'));
+const parseField = {id:'id',place:'destination',text:'message',name:'filename',number:'number',digest:'digest','id?':'optional_id','flag?':'flag','loss?':'loss','place?':'peer'};
+generate('crates/alula-remote/src/transfer/requests.rs', `use super::Fields;
+use crate::message::Failure;
+use crate::transfer::{Ask, Goods, Parcel};
+
+pub(super) fn request(op: &str, fields: &Fields<'_>) -> Result<Option<Ask>, Failure> {
+    Ok(Some(match op {
+${requests.map(({op,suffix,fields}) => {
+    const used = new Set();
+    const read = key => {
+      used.add(key);
+      const field = fields.find(f => f.key === key);
+      if (!field && !['replyTo', 'asFile'].includes(key)) throw Error(op + ' missing ' + key);
+      return field ? 'fields.' + parseField[field.type] + '("' + key + '")?' : key === 'asFile' ? 'false' : 'None';
+    };
+    if (!fields.some(f => f.key === 'to')) {
+      const args = fields.map(({key}) => '            ' + (key === 'why' ? 'lost' : key) + ': ' + read(key) + ',');
+      return '        "' + op + '" => Ask::' + suffix + ' {\n' + args.join('\n') + '\n        },';
+    }
+    const goods = fields.some(f => f.key === 'text') ? 'Goods::Text(' + read('text') + ')' : `Goods::File {
+                name: ${read('name')},
+                size: ${read('size')},
+                sha256: ${read('sha256')},
+            }`;
+    const offer = `        "${op}" => Ask::Offer(Parcel {
+            id: ${read('item')},
+            to: ${read('to')},
+            goods: ${goods},
+            reply_to: ${read('replyTo')},
+            as_file: ${read('asFile')},
+        }),`;
+    for (const {key} of fields) {
+      if (!used.has(key)) throw Error(op + ' has an unmapped field: ' + key);
+    }
+    return offer;
+}).join('\n')}
+        _ => return Ok(None),
+    }))
+}
+`);

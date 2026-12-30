@@ -152,7 +152,13 @@ impl App {
 
     pub(crate) fn transfer_thumb(&mut self, id: &str, path: &Path) -> Seen {
         let path = path.to_owned();
-        self.cached_thumb(id, move |_, _| alula_host::media::file_thumbnail(&path))
+        self.cached_thumb(id, move |_, _| {
+            #[cfg(windows)]
+            if !winc_preview::image::is_image(&path) {
+                return video_cover(&path).ok_or(Lost::Broken);
+            }
+            alula_host::media::file_thumbnail(&path)
+        })
     }
 
     fn cached_thumb(
@@ -221,3 +227,39 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(windows)]
+fn video_cover(path: &Path) -> Option<Pixels> {
+    use windows::Storage::{
+        FileProperties::{ThumbnailMode, ThumbnailType},
+        StorageFile,
+        Streams::DataReader,
+    };
+    use windows::core::HSTRING;
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))
+        .ok()?
+        .join()
+        .ok()?;
+    let cover = file
+        .GetThumbnailAsyncOverloadDefaultOptions(ThumbnailMode::VideosView, 480)
+        .ok()?
+        .join()
+        .ok()?;
+    if cover.Type().ok()? != ThumbnailType::Image {
+        return None;
+    }
+    let len = u32::try_from(cover.Size().ok()?).ok()?;
+    if !(1..=2 * 1024 * 1024).contains(&len) {
+        return None;
+    }
+    let reader = DataReader::CreateDataReader(&cover.GetInputStreamAt(0).ok()?).ok()?;
+    if reader.LoadAsync(len).ok()?.join().ok()? != len {
+        return None;
+    }
+    let mut bytes = vec![0; len as usize];
+    reader.ReadBytes(&mut bytes).ok()?;
+    Some(alula_host::media::shrink(
+        winc_preview::image::decode_bytes(&bytes).ok()?,
+        480,
+    ))
+}
