@@ -31,6 +31,7 @@ mod delete {
 }
 
 pub(crate) mod list {
+    mod sidebar;
     pub(crate) use alula_host::tasks::list::*;
 
     mod ui;

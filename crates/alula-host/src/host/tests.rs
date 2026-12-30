@@ -461,17 +461,19 @@ fn a_phone_goes_all_the_way_without_a_window() {
 
 #[test]
 fn scheduled_chat_uses_regular_approval_and_cannot_run_twice() {
-    use crate::schedule::{Error, Minute, Plan, Repeat, Schedule};
+    use crate::schedule::{Error, Plan, Repeat, Schedule};
     let mut service = Service::new(&[command("scheduled")]);
     let dir = service.dir.path().to_owned();
     let mut schedule = Schedule::load(dir.join("schedules")).unwrap();
-    let now = Minute::now().unwrap();
+    let now = schedule.now().unwrap();
     let plan = Plan {
         name: "check".into(),
         prompt: "inspect".into(),
         project: dir,
         backend: Backend::Claude,
         mode: "default".into(),
+        model: None,
+        effort: None,
         repeat: Repeat::Daily,
         time: now.time,
     };

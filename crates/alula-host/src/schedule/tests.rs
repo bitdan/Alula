@@ -1,3 +1,4 @@
+mod history;
 use super::*;
 
 fn at(s: &str) -> Minute {
@@ -10,10 +11,38 @@ fn plan(dir: &std::path::Path) -> Plan {
         project: dir.into(),
         backend: Backend::Claude,
         mode: "default".into(),
+        model: None,
+        effort: None,
         repeat: Repeat::Daily,
         time: 540,
     }
 }
+#[test]
+fn batch_archive_is_atomic_and_preserves_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Schedule::load(dir.path().to_owned()).unwrap();
+    let now = at("2026-12-25 08:00");
+    for _ in 0..3 {
+        s.save(None, plan(dir.path()), now).unwrap();
+    }
+    s.pause(2, true, now).unwrap();
+    assert!(s.archive_many(&[1, 99], true).is_err());
+    assert!(s.tasks().iter().all(|t| !t.archived));
+    s.archive_many(&[1, 2], true).unwrap();
+    drop(s);
+    let mut s = Schedule::load(dir.path().to_owned()).unwrap();
+    for t in s.tasks() {
+        assert_eq!(t.archived, t.id != 3);
+        assert_eq!(t.next.is_none(), t.id == 2);
+    }
+    s.archive_many(&[1, 2], false).unwrap();
+    assert!(
+        s.tasks()
+            .iter()
+            .all(|t| !t.archived && t.paused == (t.id == 2))
+    );
+}
+
 #[test]
 fn local_dates_and_recurrence() {
     assert_eq!(
@@ -103,7 +132,7 @@ fn cannot_run_if_reservation_cannot_be_saved() {
     assert!(!s.tasks[0].manual);
     assert_eq!(s.tasks[0].next, Some(due));
     assert!(s.tasks[0].runs.is_empty());
-    std::fs::write(dir.path().join("tasks.json"), r#"{"version":"2"}"#).unwrap();
+    std::fs::write(dir.path().join("tasks.json"), r#"{"version":"3"}"#).unwrap();
     assert!(Schedule::load(dir.path().into()).is_none());
 }
 
@@ -155,4 +184,96 @@ fn task_history_survives_restart_and_archive_is_independent_of_pause() {
     s.archive(1, false).unwrap();
     assert!(s.tasks()[0].paused);
     assert_eq!(s.tasks()[0].plan.project, dir.path());
+}
+
+#[test]
+fn changing_zone_preserves_clock_pause_and_run_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Schedule::load(dir.path().into()).unwrap();
+    let mut s = open();
+    let now = at("2026-12-25 08:30");
+    let mut p = plan(dir.path());
+    p.model = Some("test-model".into());
+    p.effort = Some("high".into());
+    s.save(None, p.clone(), now).unwrap();
+    s.save(None, p.clone(), now).unwrap();
+    s.pause(2, true, now).unwrap();
+    s.run_now(2).unwrap();
+    assert_eq!(s.reserve(now).unwrap(), vec![(2, p.clone())]);
+    s.tasks[1].runs[0].outcome = Outcome::Done;
+    let stamp = "2026-12-25T00:30:00Z".parse().unwrap();
+    s.switch_zone("Asia/Tokyo", stamp).unwrap();
+    assert_eq!(s.tasks[0].next, Some(at("2026-12-26 09:00")));
+    assert_eq!(
+        s.reserve(at("2026-12-26 09:00")).unwrap(),
+        vec![(1, p.clone())]
+    );
+    drop(s);
+    let mut s = open();
+    assert_eq!(s.zone.name(), Some("Asia/Tokyo"));
+    assert_eq!(s.tasks[0].plan, p);
+    assert!(s.tasks[1].paused && s.tasks[1].next.is_none());
+    let manual = &s.tasks[1].runs[0];
+    assert_eq!(manual.manual, Some(true));
+    assert_eq!(manual.zone.as_deref(), Some("Asia/Shanghai · UTC+08:00"));
+    let auto = &s.tasks[0].runs[0];
+    assert_eq!(auto.manual, Some(false));
+    assert_eq!(auto.zone.as_deref(), Some("Asia/Tokyo · UTC+09:00"));
+    assert_eq!(s.set_zone("Invalid/Nowhere"), Err(Error::Invalid));
+    s.store = None;
+    assert_eq!(s.switch_zone("UTC", stamp), Err(Error::Storage));
+    assert_eq!(s.zone.name(), Some("Asia/Tokyo"));
+}
+
+#[test]
+fn repeated_fall_hour_only_fires_once_and_keeps_both_offsets() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Schedule::load(dir.path().into()).unwrap();
+    let first = "2026-11-01T05:30Z".parse().unwrap();
+    let second = "2026-11-01T06:30Z".parse().unwrap();
+    s.switch_zone("America/New_York", first).unwrap();
+    let mut p = plan(dir.path());
+    p.time = 90;
+    s.save(None, p, at("2026-11-01 00:30")).unwrap();
+    let minute = s.zone.minute(first).unwrap();
+    assert_eq!(minute, s.zone.minute(second).unwrap());
+    assert_eq!(s.reserve_at(minute, first).unwrap().len(), 1);
+    s.tasks[0].runs[0].outcome = Outcome::Done;
+    assert!(s.reserve_at(minute, second).unwrap().is_empty());
+    s.run_now(1).unwrap();
+    assert_eq!(s.reserve_at(minute, second).unwrap().len(), 1);
+    assert_eq!(
+        s.tasks[0].runs[1].zone.as_deref(),
+        Some("America/New_York · UTC-04:00")
+    );
+    assert_eq!(
+        s.tasks[0].runs[0].zone.as_deref(),
+        Some("America/New_York · UTC-05:00")
+    );
+    assert!(
+        zones()
+            .iter()
+            .any(|(id, title)| id == "Asia/Kathmandu" && title.ends_with("UTC+05:45"))
+    );
+}
+
+#[test]
+fn retry_uses_original_prompt_after_edit_and_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Schedule::load(dir.path().into()).unwrap();
+    let mut s = open();
+    let now = at("2026-12-25 08:00");
+    let mut p = plan(dir.path());
+    s.save(None, p.clone(), now).unwrap();
+    s.run_now(1).unwrap();
+    s.reserve(now).unwrap();
+    s.tasks[0].runs[0].outcome = Outcome::Failed;
+    p.prompt = "changed".into();
+    s.save(Some(1), p.clone(), now).unwrap();
+    drop(s);
+    let mut s = open();
+    s.retry_run(1, 1).unwrap();
+    assert_eq!(s.reserve(now).unwrap()[0].1.prompt, plan(dir.path()).prompt);
+    assert_eq!(s.tasks[0].plan, p);
+    assert_eq!(s.tasks[0].run(2).unwrap().manual, Some(true));
 }

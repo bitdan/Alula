@@ -4,6 +4,12 @@
 //! 已收藏                              1
 //! ★ 修复登录超时                  2 分钟前
 //!   改好了，超时改成 30 秒
+//! 设备
+//! □ Pixel 9                        昨天
+//!   报价.pdf · 已收到
+//! 定时任务                          管理
+//!   每日检查
+//! 项目
 //! ⌄ app                            刚刚
 //!   2 个会话
 //!     跑测试                      1 分 5 秒
@@ -11,18 +17,15 @@
 //!     更新 README                   3 天前
 //! › site                           刚刚 ①
 //!   装依赖：等你：npm install
-//! □ Pixel 9                        昨天
-//!   报价.pdf · 已收到
 //! › 已归档 5
 //! ```
 //!
 //! - 各项目收藏的会话排最前，只列一次，不再计入项目个数。
 //! - 项目按 Git 仓库算：子目录和链接的工作树都归在主工作树下，不在仓库里的目录自成一个。
 //!   仓库在后台查，查到之前先按目录分。本窗口的项目排最前、默认展开；别的项目和设备按最近一次有动静
-//!   排在一起，默认收起。收起时一行说最要紧的一段会话：等你处理、出错、运行中、答完没看，再是最近的。
-//! - 搜索不受折叠影响，按标题、项目、分支和设备的名字找。归档里也有匹配时，点末行带着搜索词过去。
-//! - 归档页按项目列出所有已归档会话。命令行页按 Agent 列出本项目还没接入的会话，
-//!   已归档的也不重复列。两页都只搜索本页，点顶部的页名返回。
+//!   在各自分区里排序。项目收起时显示最要紧的会话：等你处理、出错、运行中、答完没看，再是最近的。
+//! - 搜索不受折叠影响，按标题、项目、分支和设备的名字找。归档匹配项可在列表末尾展开。
+//! - 归档独立展开，跨项目显示。命令行页按 Agent 列出本项目还没接入的会话。
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -41,8 +44,6 @@ pub enum Page {
     /// 各项目未归档的会话。
     #[default]
     Sessions,
-    /// 各项目已归档的会话。
-    Archived,
     /// 当前项目可以接入的命令行会话。
     Cli,
 }
@@ -51,8 +52,22 @@ pub enum Page {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum Line {
+    /// 设备、项目分区标题。
+    Section(&'static str),
+    /// 任务管理入口。
+    Schedules,
+    /// 每个未归档的定时任务只占一行。
+    Schedule {
+        id: u64,
+        backend: Backend,
+        title: String,
+        detail: String,
+        state: TaskState,
+        current: bool,
+    },
     /// 项目：点了展开或收起。
     Project {
+        archived_only: bool,
         key: String,
         name: String,
         /// 会话的个数。
@@ -160,6 +175,10 @@ impl SavedLine {
 /// 认一行用的：列表变了以后键盘还停在同一段会话上。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum LineKey {
+    /// 管理定时任务。
+    Schedules,
+    /// 定时任务编号。
+    Schedule(u64),
     /// 项目的标题，按目录认。
     Project(String),
     /// 开着的会话，按本进程里的编号。
@@ -180,7 +199,9 @@ impl Line {
     /// 能点的行是哪一行；标题和说明为 `None`。
     pub fn key(&self) -> Option<LineKey> {
         Some(match self {
-            Line::Hint(_) | Line::Empty(_) => return None,
+            Line::Section(_) | Line::Hint(_) | Line::Empty(_) => return None,
+            Line::Schedules => LineKey::Schedules,
+            Line::Schedule { id, .. } => LineKey::Schedule(*id),
             Line::Project { key, .. } => LineKey::Project(key.clone()),
             Line::Live(live) => LineKey::Live(live.row.id),
             Line::Terminal { row, .. } => LineKey::Terminal(row.window, row.tab),
@@ -252,6 +273,8 @@ pub fn folder_key(dir: &Path) -> String {
 
 /// 一个项目下面的会话。
 pub struct Group {
+    /// 即使全部会话都归档了，也保留项目入口。
+    pub has_archive: bool,
     /// 认项目用的写法，见 [`folder_key`]。
     pub key: String,
     /// 项目名。
@@ -285,6 +308,7 @@ impl Groups<'_> {
         let at = self.list.iter().position(|g| g.key == key);
         let at = at.unwrap_or_else(|| {
             self.list.push(Group {
+                has_archive: false,
                 key,
                 name: winc_editor::git::repo_name(&home),
                 live: Vec::new(),

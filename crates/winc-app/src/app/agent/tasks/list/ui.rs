@@ -21,7 +21,7 @@ impl App {
         let here = folder_key(&cwd);
         let devices = match tasks.page {
             Page::Sessions => self.device_lines(),
-            Page::Archived | Page::Cli => Vec::new(),
+            Page::Cli => Vec::new(),
         };
         let hub = self.link.shared.agents.borrow();
         let overview = hub.overview();
@@ -66,8 +66,12 @@ impl App {
             (self.agent.review.parked_side(&hub)).map(|s| s.row(None))
         };
         let normal = tasks.page == Page::Sessions;
+        let runs = super::sidebar::Runs::new(hub.schedule.tasks());
         if normal {
             for row in side.iter().chain(&overview.sessions) {
+                if runs.live(row) {
+                    continue;
+                }
                 let mut row = row.clone();
                 if row.state == TaskState::Idle
                     && records.list.iter().any(|r| row.matches(r) && r.unread)
@@ -97,11 +101,17 @@ impl App {
             }
         }
         let open = |record: &Record| overview.sessions.iter().any(|r| r.matches(record));
-        let saved = |record: &Record| SavedLine {
-            title: (record.name.as_ref().into_iter().chain([&record.title]))
+        fn title(record: &Record) -> &str {
+            record
+                .name
+                .as_deref()
+                .into_iter()
+                .chain([record.title.as_str()])
                 .find(|t| !t.trim().is_empty())
-                .cloned()
-                .unwrap_or_else(|| t!("agent-chat-title-new").to_owned()),
+                .unwrap_or_else(|| t!("agent-chat-title-new"))
+        }
+        let saved = |record: &Record| SavedLine {
+            title: title(record).to_owned(),
             // 选中到下一次刷新总览之间也要高亮。
             nested: false,
             current: chat.backend == record.backend && chat.record_id() == Some(&record.session),
@@ -113,7 +123,6 @@ impl App {
         let mut lines = Vec::new();
         match tasks.page {
             Page::Sessions => {}
-            Page::Archived => lines.push(Line::Back(t!("agent-sessions-archive-title"))),
             Page::Cli => lines.push(Line::Back(t!("agent-sessions-cli"))),
         }
         if tasks.page == Page::Cli {
@@ -129,24 +138,31 @@ impl App {
             }
             return lines;
         }
-        let mut archived = 0;
-        for record in records.list.iter().filter(|r| !open(r)) {
+        let mut archived = Vec::new();
+        let mut archive_count = 0;
+        for record in records.list.iter().filter(|r| !open(r) && !runs.saved(r)) {
             let group =
                 groups.of(lead_dir(record.worker.as_deref()).unwrap_or(Path::new(&record.dir)));
-            let line = saved(record);
             if !words.is_empty()
                 && !words.found(
                     &group.name,
-                    &line.title,
+                    title(record),
                     record.task.as_ref().map(|t| t.branch.as_str()),
                 )
             {
                 continue;
             }
-            if record.archived == (tasks.page == Page::Archived) {
-                group.saved.push(line);
-            } else if normal {
-                archived += 1;
+            if record.archived {
+                group.has_archive = words.is_empty();
+                archive_count += 1;
+                if !tasks.archive_open {
+                    continue;
+                }
+                let mut line = saved(record);
+                line.project = Some(group.name.clone());
+                archived.push(line);
+            } else {
+                group.saved.push(saved(record));
             }
         }
         if !words.is_empty() {
@@ -162,20 +178,19 @@ impl App {
         if normal {
             push_pinned(&mut groups, &mut lines);
         }
-        let devices = devices.into_iter().filter(|d| words.all_in(&d.name));
-        tasks.push_chats(groups, devices.collect(), &words, &mut lines);
-        if archived > 0 {
-            lines.push(Line::Archived(archived, !words.is_empty()));
-        }
-        if lines.is_empty() || matches!(lines.as_slice(), [Line::Back(_)]) {
-            let note = if tasks.page == Page::Archived && words.is_empty() {
-                t!("agent-sessions-archive-empty")
-            } else {
-                t!("agent-chat-no-matching-sessions")
-            };
-            lines.push(Line::Empty(note));
-        }
+        super::sidebar::sections(devices, hub.schedule.tasks(), &chat, &words, &mut lines);
+        tasks.push_chats(groups, &words, &mut lines);
         nest_workers(&mut lines);
+        if archive_count > 0 {
+            lines.push(Line::Archived(archive_count, !words.is_empty()));
+            if tasks.archive_open {
+                archived.sort_by_key(|s| std::cmp::Reverse(s.record.updated));
+                lines.extend(archived.into_iter().map(Line::Saved));
+            }
+        }
+        if lines.is_empty() {
+            lines.push(Line::Empty(t!("agent-chat-no-matching-sessions")));
+        }
         lines
     }
 
@@ -200,44 +215,34 @@ impl App {
 }
 
 impl TasksView {
-    /// 项目和设备：本窗口的项目在最前，其余按最近一次有动静排。项目的计数只包含展开后实际列在这一组里的
-    /// 会话。
-    fn push_chats(
-        &self,
-        groups: Groups<'_>,
-        mut devices: Vec<DeviceLine>,
-        words: &Words,
-        lines: &mut Vec<Line>,
-    ) {
-        let normal = self.page == Page::Sessions;
+    /// 本窗口的项目在最前，其余按最近一次有动静排。
+    fn push_chats(&self, groups: Groups<'_>, words: &Words, lines: &mut Vec<Line>) {
+        let mut heading = true;
         let now = crate::app::agent::chat::saved_now();
         let mut list: Vec<_> = (groups.list.into_iter().enumerate())
-            .map(|(i, group)| (i == 0 && normal, group.top(now), group))
+            .map(|(i, group)| (i == 0, group.top(now), group))
             .collect();
         list.sort_by_key(|(first, (_, at), _)| (!first, std::cmp::Reverse(*at)));
-        devices.sort_by_key(|device| std::cmp::Reverse(device.at));
-        let mut devices = devices.into_iter().peekable();
         for (first, (top, at), group) in list {
-            while let Some(device) = devices.next_if(|device| !first && device.at > at) {
-                lines.push(Line::Device(device));
-            }
             let here = first && words.is_empty();
             let count = group.live.len() + group.terminals.len() + group.saved.len();
-            if count == 0 && !here {
+            let archived_only = count == 0 && group.has_archive;
+            if count == 0 && !here && !archived_only {
                 continue;
             }
-            let folds = if normal {
-                &self.folds
-            } else {
-                &self.archive_folds
-            };
+            if heading {
+                lines.push(Line::Section(t!("agent-chats-projects")));
+                heading = false;
+            }
+            let folds = &self.folds;
             let open = !words.is_empty()
                 || folds
                     .iter()
                     .find(|(k, _)| *k == group.key)
-                    .map_or(here || !normal, |(_, v)| *v);
+                    .map_or(here, |(_, v)| *v);
             let asking = group.asking();
             lines.push(Line::Project {
+                archived_only,
                 asking,
                 top,
                 at,
@@ -253,10 +258,9 @@ impl TasksView {
             let terminals = group.terminals.into_iter();
             lines.extend(terminals.map(|(row, away)| Line::Terminal { row, away }));
             lines.extend(group.saved.into_iter().map(Line::Saved));
-            if count == 0 {
+            if count == 0 && !archived_only {
                 lines.push(Line::Empty(t!("agent-tasks-empty")));
             }
         }
-        lines.extend(devices.map(Line::Device));
     }
 }

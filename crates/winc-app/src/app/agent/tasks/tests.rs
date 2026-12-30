@@ -419,9 +419,9 @@ fn subfolders_and_worktrees_join_the_project_of_their_repository() {
     app.agent_projects_found(vec![(folder_key(&cwd), site)]);
     assert_eq!(projects(&app), named(&[("site", 3), ("notes", 1)]));
     let lines = app.agent_session_lines();
-    assert!(matches!(&lines[0], Line::Project { open: true, .. }));
+    assert!(matches!(&lines[2], Line::Project { open: true, .. }));
     assert_eq!(
-        lines[2].elsewhere(),
+        lines[4].elsewhere(),
         Some(PathBuf::from("F:/code/site/web"))
     );
 
@@ -482,20 +482,27 @@ fn pins_leave_the_project_count_and_folding_says_what_was_not_seen() {
             Line::Live(_),
             Line::Live(_),
             Line::Saved(_),
+            Line::Schedules,
+            Line::Section(_),
             Line::Project { count: 2, .. },
             Line::Saved(_),
             Line::Saved(_),
             Line::Archived(1, false)
         ]
     ));
-    app.open_agent_line(&lines[4]);
+    app.open_agent_line(&lines[6]);
     let folded = app.agent_session_lines();
-    assert_eq!(folded.len(), 6);
-    let Line::Project { top: Some(top), .. } = &folded[4] else {
-        panic!("{:?}", folded[4]);
+    assert_eq!(folded.len(), 8);
+    let Line::Project { top: Some(top), .. } = &folded[6] else {
+        panic!("{:?}", folded[6]);
     };
     assert_eq!(*top, ("unread".to_owned(), TaskState::Done));
-    app.open_agent_line(&lines[7]);
+    app.open_agent_line(&lines[9]);
+    let expanded = app.agent_session_lines();
+    assert!(matches!(&expanded[6], Line::Project { open: false, .. }));
+    assert!(
+        matches!(expanded.last(), Some(Line::Saved(s)) if s.record.archived && s.project.is_some())
+    );
     shoot_if_asked(&mut app, "agent-sessions-archived");
     saved::edit(Backend::Claude, "archive", |r| r.archived = false);
     shoot_if_asked(&mut app, "agent-sessions-archive-empty");

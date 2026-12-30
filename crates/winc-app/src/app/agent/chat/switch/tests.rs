@@ -259,7 +259,10 @@ fn searching_finds_sessions_of_every_project_and_agent() {
     app.session_search_changed();
     assert_eq!(titles(app), found);
     let rows = lines(app);
-    assert_eq!(app.agent.tasks.cursor, rows[1].key());
+    assert_eq!(
+        app.agent.tasks.cursor,
+        rows.iter().find(|row| row.is_session()).unwrap().key()
+    );
 
     // 别的项目的交给那个目录的窗口。
     open(app, found[1]);
