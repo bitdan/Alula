@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod priority;
+
 /// 发一段文字的参数。
 fn said(item: &str) -> String {
     format!(r#"{{"item":"{item}","to":{{"kind":"computer"}},"text":"手机上的"}}"#)

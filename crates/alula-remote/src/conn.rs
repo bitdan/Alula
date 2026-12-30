@@ -75,6 +75,7 @@ struct Conn<'a> {
     capabilities: crate::codec::Capabilities,
     encoded: Option<Vec<u8>>,
     read_first: bool,
+    transfer_turn: bool,
     next_transfer: Instant,
     /// App 在后台：多等一会儿再断开。
     background: bool,
@@ -233,6 +234,7 @@ fn connect<'a>(
         capabilities: crate::codec::Capabilities::negotiate(None),
         encoded: None,
         read_first: false,
+        transfer_turn: false,
         next_transfer: started,
         background: false,
         wrong: 0,
@@ -520,7 +522,11 @@ impl Conn<'_> {
                 return Ok(Next::Go);
             }
         }
-        if (!due || self.introduce.is_some()) && self.work_transfers(now)? {
+        // Give transfer notifications a turn between sustained stream updates.
+        if (!due || self.introduce.is_some() || (self.transfer_turn && !self.line.is_urgent()))
+            && self.work_transfers(now)?
+        {
+            self.transfer_turn = false;
             return Ok(Next::Go);
         }
         if due {
@@ -529,6 +535,7 @@ impl Conn<'_> {
             };
             match (self.hub).changes(self.id, key, self.line, &mut self.view) {
                 Some(changes) => {
+                    self.transfer_turn = true;
                     self.batches = changes.entries.into();
                     if let Some(data) = changes.sessions {
                         self.push(event("sessions", &data));
