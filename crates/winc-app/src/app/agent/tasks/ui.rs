@@ -71,7 +71,7 @@ pub(crate) struct TasksView {
     pub reveal: bool,
     /// 用户展开或收起过的项目。
     pub(super) folds: Vec<(String, bool)>,
-    pub(super) archive_folds: Vec<(String, bool)>,
+    pub(crate) archive_open: bool,
     pub(in crate::app::agent) page: Page,
     /// 只有记录的会话。
     pub(in crate::app::agent) records: chat::records::Records,
@@ -164,10 +164,11 @@ impl App {
             Line::Terminal { row, .. } => self.open_agent_terminal(row),
             Line::Saved(saved) => self.open_saved_session(&saved.record),
             Line::Archived(..) => {
-                self.agent.tasks.page = Page::Archived;
-                self.set_focus(Focus::Agent(AgentFocus::Sessions));
-                self.session_search_changed();
+                self.agent.tasks.archive_open ^= true;
             }
+            Line::Schedules => self.show_schedule_list(None),
+            Line::Schedule { id, .. } => self.show_schedule_list(Some(*id)),
+            Line::Section(_) => {}
             Line::Back(_) => {
                 self.agent.tasks.page = Page::Sessions;
                 self.session_search_changed();
@@ -176,11 +177,7 @@ impl App {
             // 搜索时总是展开的。
             Line::Project { key, open, .. } if self.agent.tasks.search.text().trim().is_empty() => {
                 let tasks = &mut self.agent.tasks;
-                let folds = if tasks.page == Page::Archived {
-                    &mut tasks.archive_folds
-                } else {
-                    &mut tasks.folds
-                };
+                let folds = &mut tasks.folds;
                 folds.retain(|(k, _)| k != key);
                 folds.push((key.clone(), !*open));
             }
@@ -236,7 +233,14 @@ impl App {
         self.refresh_agent_records();
         let searching = !self.agent.tasks.search.text().trim().is_empty();
         let first = (self.agent_session_lines().iter())
-            .find(|line| searching && (line.is_session() || matches!(line, Line::Archived(..))))
+            .find(|line| {
+                searching
+                    && (line.is_session()
+                        || matches!(
+                            line,
+                            Line::Archived(..) | Line::Schedule { .. } | Line::Device(_)
+                        ))
+            })
             .and_then(Line::key);
         self.agent.tasks.cursor = first;
         self.agent.tasks.scroll = 0.0;

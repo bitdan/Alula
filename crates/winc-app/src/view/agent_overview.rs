@@ -2,6 +2,7 @@
 //!
 //! 从上往下排，边排边画；前三节没有内容时不占地方。
 
+mod manage;
 mod schedule;
 use alula_agent::chat::{Backend, Decision};
 use alula_host::quota::{self, Quota};
@@ -64,7 +65,13 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
     for at in (digest.asking.iter().chain(&digest.done)).filter_map(|row| row.touched) {
         app.watch_ago(at.elapsed().as_secs());
     }
-    let title = t!("agent-overview-title");
+    use crate::app::agent::overview::schedule::View;
+    let title =
+        if panel.schedules == View::Overview && panel.editor.is_none() && panel.zones.is_none() {
+            t!("agent-overview-title")
+        } else {
+            t!("schedule-title")
+        };
     let close = agent_pane::bar(app, frame, area, area.x + PAD, title, "");
     let top = area.y + agent_pane::BAR + 1.0;
     let clip = Rect::new(area.x, top, area.w, (area.bottom() - top).max(0.0));
@@ -84,8 +91,15 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
     if let Some(problem) = panel.problem {
         pen.line(problem, p.warning);
     }
-    if let Some(editor) = &panel.editor {
+    if let Some(zones) = &panel.zones {
+        pen.schedule_zones(zones);
+    } else if let Some(editor) = &panel.editor {
         pen.schedule_editor(editor);
+    } else if panel.schedules != View::Overview {
+        pen.schedules(
+            panel.schedules,
+            (panel.schedules == View::Manage).then_some(&panel.manager),
+        );
     } else {
         draw_digest(&mut pen, &digest);
     }
@@ -135,7 +149,7 @@ fn draw_digest(pen: &mut Pen<'_, '_>, digest: &crate::app::agent::overview::Dige
             .for_each(|row| pen.terminal(row));
         digest.moving.iter().for_each(|file| pen.moving(file));
     }
-    pen.schedules();
+    pen.schedules(crate::app::agent::overview::schedule::View::Overview, None);
     if !(digest.done.is_empty() && digest.done_terminals.is_empty()) {
         pen.head(t!("agent-overview-done"), "", p.text);
         digest.done.iter().for_each(|row| pen.session(row));

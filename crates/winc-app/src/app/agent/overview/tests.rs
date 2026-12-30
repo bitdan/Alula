@@ -1,5 +1,6 @@
 //! 总览：四节什么时候出现、能不能就地答复、和侧栏、会话怎么来回切。
 
+mod history;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -186,6 +187,93 @@ fn the_sidebar_opens_and_closes_it_and_the_session_stays() {
 }
 
 #[test]
+fn schedule_filtered_batch() {
+    use manage::Command;
+    use schedule::{Action, Field, View};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = staged(false, vec![]);
+    let mut schedule =
+        alula_host::schedule::Schedule::for_test(dir.path().join("schedules")).unwrap();
+    let now = schedule.now().unwrap();
+    for (project, name, prompt) in [
+        ("Alpha", "Weekly summary", "汇总"),
+        ("Alpha", "检查", "Weekly notes"),
+        ("Alpha", "其他", "检查"),
+        ("Beta", "Weekly summary", "汇总"),
+    ] {
+        schedule
+            .save(
+                None,
+                alula_host::schedule::Plan {
+                    name: name.into(),
+                    prompt: prompt.into(),
+                    project: dir.path().join(project),
+                    backend: Backend::Claude,
+                    mode: "default".into(),
+                    model: None,
+                    effort: None,
+                    repeat: alula_host::schedule::Repeat::Daily,
+                    time: 540,
+                },
+                now,
+            )
+            .unwrap();
+    }
+    app.link.shared.agents.borrow_mut().schedule = schedule;
+    app.agent.overview.as_mut().unwrap().schedules = View::Manage;
+    let click = |app: &mut App, cmd: Command, name: &str| {
+        shoot_sized(app, (1280., 900.), name);
+        press(
+            app,
+            |h| matches!(h, OverviewHit::Schedule(Action::List(c)) if c == &cmd),
+        );
+    };
+    app.schedule_input(Field::Search, " bETa ".into());
+    click(&mut app, Command::All, "batch-project-search");
+    let selected = |app: &App| {
+        app.agent
+            .overview
+            .as_ref()
+            .unwrap()
+            .manager
+            .selected
+            .iter()
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&app), [4]);
+    app.schedule_input(Field::Search, "weekly".into());
+    assert!(selected(&app).is_empty());
+    click(&mut app, Command::Projects, "batch-search");
+    click(
+        &mut app,
+        Command::Project(Some(dir.path().join("Alpha"))),
+        "batch-projects",
+    );
+    click(&mut app, Command::Toggle(1), "batch-filtered");
+    assert_eq!(selected(&app), [1]);
+    click(&mut app, Command::All, "batch-one");
+    assert_eq!(selected(&app), [1, 2]);
+    click(&mut app, Command::All, "batch-all");
+    assert!(selected(&app).is_empty());
+    click(&mut app, Command::All, "batch-reset");
+    click(&mut app, Command::Apply, "batch-archive");
+    let check = |app: &App, archived| {
+        for t in app.link.shared.agents.borrow().schedule.tasks() {
+            assert_eq!(t.archived, archived && t.id <= 2);
+        }
+    };
+    check(&app, true);
+    click(&mut app, Command::Scope(true), "batch-empty");
+    click(&mut app, Command::All, "batch-archived");
+    click(&mut app, Command::Apply, "batch-restore");
+    check(&app, false);
+    click(&mut app, Command::Clear, "batch-clear");
+    let m = &app.agent.overview.as_ref().unwrap().manager;
+    assert!(m.query.is_empty() && m.project.is_none() && m.selected.is_empty());
+}
+
+#[test]
 fn schedule_editor_round_trip() {
     use schedule::{Action, Field};
     let dir = tempfile::tempdir().unwrap();
@@ -202,7 +290,82 @@ fn schedule_editor_round_trip() {
     };
     click(&mut app, Action::New, "schedule-empty");
     app.schedule_input(Field::Prompt, "检查项目最近的改动".into());
+    let editor = app
+        .agent
+        .overview
+        .as_mut()
+        .unwrap()
+        .editor
+        .as_mut()
+        .unwrap();
+    editor.models = vec![alula_agent::chat::ModelInfo {
+        id: "test".into(),
+        name: "Test".into(),
+        description: String::new(),
+        efforts: vec!["medium".into(), "high".into()],
+        default_effort: Some("medium".into()),
+        is_default: true,
+    }];
+    click(&mut app, Action::Model, "schedule-model");
+    click(&mut app, Action::Effort, "schedule-effort");
     click(&mut app, Action::Save, "schedule-create");
+    {
+        let hub = app.link.shared.agents.borrow();
+        let plan = &hub.schedule.tasks()[0].plan;
+        assert_eq!(plan.model.as_deref(), Some("test"));
+        assert_eq!(plan.effort.as_deref(), Some("medium"));
+    }
+    use crate::app::agent::tasks::Line;
+    let lines = app.agent_session_lines();
+    let task = lines
+        .iter()
+        .find(|l| matches!(l, Line::Schedule { id: 1, .. }))
+        .unwrap();
+    app.open_agent_line(task);
+    click(&mut app, Action::History(1, 10), "schedule-detail");
+    click(&mut app, Action::Task(1), "schedule-history");
+    click(&mut app, Action::Archive(1, true), "schedule-archive");
+    assert!(app.link.shared.agents.borrow().schedule.pending());
+    let lines = app.agent_session_lines();
+    assert!(
+        !lines
+            .iter()
+            .any(|l| matches!(l, Line::Schedule { .. } | Line::Archived(..)))
+    );
+    app.open_agent_line(lines.iter().find(|l| matches!(l, Line::Schedules)).unwrap());
+    click(&mut app, Action::Zones, "schedule-zones");
+    app.schedule_input(Field::Zone, "tokyo".into());
+    click(
+        &mut app,
+        Action::SetZone("Asia/Tokyo".into()),
+        "schedule-filter",
+    );
+    assert!(
+        app.link
+            .shared
+            .agents
+            .borrow()
+            .schedule
+            .zone_label()
+            .ends_with("UTC+09:00")
+    );
+    use manage::Command;
+    click(
+        &mut app,
+        Action::List(Command::Scope(true)),
+        "schedule-unarchived",
+    );
+    click(&mut app, Action::Archive(1, false), "schedule-archived");
+    click(
+        &mut app,
+        Action::List(Command::Scope(false)),
+        "schedule-restored",
+    );
+    assert!(
+        app.agent_session_lines()
+            .iter()
+            .any(|l| matches!(l, Line::Schedule { id: 1, .. }))
+    );
     click(&mut app, Action::Pause(1, true), "schedule-list");
     assert!(!app.link.shared.agents.borrow().schedule.pending());
     click(&mut app, Action::Edit(1), "schedule-paused");

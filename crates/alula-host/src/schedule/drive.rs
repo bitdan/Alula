@@ -28,7 +28,16 @@ impl Outcome {
 }
 
 impl Schedule {
+    #[cfg(test)]
     pub(super) fn reserve(&mut self, now: Minute) -> Result<Vec<(u64, Plan)>, Error> {
+        self.reserve_at(now, jiff::Timestamp::now())
+    }
+
+    pub(super) fn reserve_at(
+        &mut self,
+        now: Minute,
+        stamp: jiff::Timestamp,
+    ) -> Result<Vec<(u64, Plan)>, Error> {
         let mut launches = vec![];
         if self
             .tasks
@@ -37,8 +46,12 @@ impl Schedule {
         {
             self.change(|s| {
                 for t in &mut s.tasks {
-                    if t.advance(now) {
-                        launches.push((t.id, t.plan.clone()));
+                    if t.advance(now, &s.zone, stamp) {
+                        let mut plan = t.plan.clone();
+                        if let Some(prompt) = &t.runs[0].prompt {
+                            plan.prompt.clone_from(prompt);
+                        }
+                        launches.push((t.id, plan));
                     }
                 }
                 Ok(())
@@ -46,6 +59,7 @@ impl Schedule {
             .inspect_err(|_| {
                 for task in &mut self.tasks {
                     task.manual = false;
+                    task.retry_prompt = None;
                 }
                 self.write_failed = true;
             })?;
@@ -65,6 +79,8 @@ impl<S: Shell> Host<'_, S> {
         session.backend = plan.backend;
         session.dir = plan.project;
         session.load_cached_models();
+        session.settings_mut().model = plan.model;
+        session.settings_mut().effort = plan.effort;
         session.own_mode = Some(Some(plan.mode.clone()));
         if session.settings().mode.as_ref() != Some(&plan.mode) {
             return None;
@@ -109,6 +125,9 @@ impl<S: Shell> Host<'_, S> {
                 };
                 if state != run.outcome {
                     run.outcome = state;
+                    if state == Outcome::Done {
+                        run.prompt = None;
+                    }
                     schedule.dirty = true;
                 }
             }
@@ -147,7 +166,8 @@ impl<S: Shell> Host<'_, S> {
             return None;
         }
         let wake = now + Duration::from_secs(5);
-        let Some(local) = Minute::now() else {
+        let stamp = jiff::Timestamp::now();
+        let Some(local) = self.hub().schedule.zone.minute(stamp) else {
             return Some(wake);
         };
         self.refresh_runs();
@@ -160,7 +180,7 @@ impl<S: Shell> Host<'_, S> {
                     .iter()
                     .any(|t| t.manual || t.next.is_some_and(|at| at <= local))
         };
-        let launches = self.hub().schedule.reserve(local);
+        let launches = self.hub().schedule.reserve_at(local, stamp);
         if let Ok(plans) = launches {
             for (id, plan) in plans {
                 let session = self.launch_schedule(plan);

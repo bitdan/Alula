@@ -33,6 +33,7 @@ data-encoding = "2"
 sha2 = { version = "0.10", default-features = false }
 # 产品名。
 winc-version.workspace = true
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 
 # 网卡的地址和这台电脑的名字（phone/address）。
 [target.'cfg(unix)'.dependencies]

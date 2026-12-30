@@ -1,5 +1,7 @@
 //! 定时任务。每次到点预先持久化运行记录和下次时刻，再启动一段普通会话。
 //! 一个状态目录只有一个调度者。错过的时刻只记一笔，不补跑。
+mod zone;
+pub use zone::zones;
 mod calendar;
 mod drive;
 mod store;
@@ -23,6 +25,10 @@ pub struct Plan {
     pub backend: Backend,
     /// 显式权限，不继承平时的全自动设置。
     pub mode: String,
+    /// 固定模型，留空使用 Agent 默认值。
+    pub model: Option<String>,
+    /// 该模型的推理强度。
+    pub effort: Option<String>,
     /// 重复方式。
     pub repeat: Repeat,
     /// 本地午夜起的分钟数。
@@ -37,6 +43,11 @@ impl Plan {
             && self.project.to_str().is_some()
             && !self.prompt.trim().is_empty()
             && self.backend.modes().contains(&self.mode.as_str())
+            && self
+                .model
+                .iter()
+                .chain(&self.effort)
+                .all(|s| !s.trim().is_empty())
             && self.time < 1440
             && !matches!(self.repeat,Repeat::Weekly(n) if !(1..=7).contains(&n))
     }
@@ -86,6 +97,12 @@ impl Outcome {
 pub struct Run {
     /// 本地计划时刻或手动启动时刻。
     pub at: Minute,
+    /// 手动或自动，旧版没有记录来源。
+    pub manual: Option<bool>,
+    /// 触发时的时区和 UTC 偏移。
+    pub zone: Option<String>,
+    // 失败时重试原始提示词，成功后的正文由聊天记录保存。
+    prompt: Option<String>,
     /// 当前结果。
     pub outcome: Outcome,
     /// 运行时选用的 Agent。
@@ -111,6 +128,7 @@ pub struct Task {
     /// 新的在前，正文由各次执行的 Agent 会话保存。
     pub runs: Vec<Run>,
     manual: bool,
+    retry_prompt: Option<String>,
     last: Option<Minute>,
 }
 
@@ -131,7 +149,7 @@ impl Task {
     fn busy(&self) -> bool {
         self.manual || self.runs.iter().any(|r| r.outcome.active())
     }
-    fn advance(&mut self, now: Minute) -> bool {
+    fn advance(&mut self, now: Minute, zone: &zone::Zone, stamp: jiff::Timestamp) -> bool {
         let due = self.next.filter(|at| *at <= now);
         if due.is_none() && !self.manual {
             return false;
@@ -139,11 +157,12 @@ impl Task {
         // 睡过了前几天，今天恰好在计划分钟唤醒时仍要运行今天的任务。
         let current =
             due.is_some() && self.plan.time == now.time && self.plan.repeat.matches(now.date);
-        let start = self.manual || current;
+        let manual = self.manual;
+        let start = manual || current;
         self.manual = false;
         if let Some(at) = due {
             if at < now && start {
-                self.record(at, Outcome::Missed);
+                self.record(at, Outcome::Missed, false, zone.snapshot(at, stamp));
             }
             self.last = Some(if current { now } else { at });
             self.next = self.plan.repeat.next(self.plan.time, now);
@@ -156,14 +175,21 @@ impl Task {
             Outcome::Running
         };
         let at = if start { now } else { due.unwrap_or(now) };
-        self.record(at, outcome);
+        self.record(at, outcome, manual, zone.snapshot(at, stamp));
         outcome == Outcome::Running
     }
-    fn record(&mut self, at: Minute, outcome: Outcome) {
+    fn record(&mut self, at: Minute, outcome: Outcome, manual: bool, zone: String) {
         self.runs.insert(
             0,
             Run {
                 at,
+                prompt: (outcome == Outcome::Running).then(|| {
+                    self.retry_prompt
+                        .take()
+                        .unwrap_or_else(|| self.plan.prompt.clone())
+                }),
+                manual: Some(manual),
+                zone: Some(zone),
                 outcome,
                 backend: self.plan.backend,
                 session: None,
@@ -176,6 +202,7 @@ impl Task {
 /// 本进程的任务表，和桌面各窗口共享。
 #[derive(Debug, Default)]
 pub struct Schedule {
+    zone: zone::Zone,
     tasks: Vec<Task>,
     serial: u64,
     store: Option<store::Store>,
@@ -212,9 +239,11 @@ impl Schedule {
         &self.tasks
     }
     fn change(&mut self, edit: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<(), Error> {
+        let zone = self.zone.clone();
         let before = self.tasks.clone();
         let serial = self.serial;
         if let Err(e) = edit(self).and_then(|()| self.persist()) {
+            self.zone = zone;
             self.tasks = before;
             self.serial = serial;
             return Err(e);
@@ -252,6 +281,7 @@ impl Schedule {
                     archived: false,
                     runs: vec![],
                     manual: false,
+                    retry_prompt: None,
                     last: None,
                 });
             }
@@ -269,8 +299,27 @@ impl Schedule {
     /// # Errors
     /// 任务不存在或保存失败。
     pub fn archive(&mut self, id: u64, archived: bool) -> Result<(), Error> {
+        self.archive_many(&[id], archived)
+    }
+
+    /// 一次保存整批归档状态，不改变暂停状态或下次触发时间。
+    ///
+    /// # Errors
+    /// 任一任务不存在或保存失败时整批回滚。
+    pub fn archive_many(&mut self, ids: &[u64], archived: bool) -> Result<(), Error> {
+        let mut pending: std::collections::HashSet<_> = ids.iter().copied().collect();
+        if pending.is_empty() {
+            return Ok(());
+        }
         self.change(|s| {
-            s.find(id)?.archived = archived;
+            for task in &mut s.tasks {
+                if pending.remove(&task.id) {
+                    task.archived = archived;
+                }
+            }
+            if !pending.is_empty() {
+                return Err(Error::Invalid);
+            }
             Ok(())
         })
     }
@@ -309,6 +358,25 @@ impl Schedule {
             Ok(())
         })
     }
+    /// 手动重试某次失败的提示词，沿用当前项目、权限和模型。
+    ///
+    /// # Errors
+    /// 记录不存在、没有失败或任务正在运行。
+    pub fn retry_run(&mut self, id: u64, ordinal: usize) -> Result<(), Error> {
+        let task = self.find(id)?;
+        let run = task.run(ordinal).ok_or(Error::Invalid)?;
+        if !matches!(run.outcome, Outcome::Failed | Outcome::Interrupted) {
+            return Err(Error::Invalid);
+        }
+        if task.busy() {
+            return Err(Error::Busy);
+        }
+        task.retry_prompt = run.prompt.clone();
+        task.manual = true;
+        self.wake = None;
+        Ok(())
+    }
+
     /// 立即运行一次，不会恢复已暂停的计划。
     ///
     /// # Errors

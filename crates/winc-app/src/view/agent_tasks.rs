@@ -52,7 +52,7 @@ fn line_height(line: &Line, hint: usize) -> f32 {
     match line {
         Line::Hint(_) => hint as f32 * HINT_LINE + 8.0,
         Line::Project { .. } | Line::Device(_) => CHAT_H,
-        Line::Live(_) | Line::Saved(_) | Line::Terminal { .. } => ROW_H,
+        Line::Schedule { .. } | Line::Live(_) | Line::Saved(_) | Line::Terminal { .. } => ROW_H,
         _ => HEAD_H,
     }
 }
@@ -166,6 +166,7 @@ pub(crate) fn draw_agent_tasks(app: &mut App, frame: &mut Frame<'_>) {
             hovered,
         };
         let current = match &line {
+            Line::Schedule { current, .. } => *current && app.agent_talking(),
             Line::Live(live) => live.current && app.agent_talking(),
             Line::Saved(saved) => saved.current && app.agent_talking(),
             Line::Device(device) => app.device_chat_with(&device.id),
@@ -268,6 +269,30 @@ impl RowPen<'_, '_> {
 
         let p = self.app.palette.clone();
         match line {
+            Line::Section(title) => self.head(None, title, "", p.text_muted, true),
+            Line::Schedules => self.head(
+                None,
+                t!("schedule-title"),
+                t!("agent-chats-manage"),
+                p.text_muted,
+                true,
+            ),
+            Line::Schedule {
+                backend,
+                title,
+                detail,
+                state,
+                ..
+            } => {
+                let center = (self.clip.x + PAD + MARK / 2., self.rect.y + ROW_H / 2.);
+                icons::agent(self.frame, *backend, center, MARK, p.text_muted, self.clip);
+                self.lines(
+                    (center.0 + MARK / 2. + 8., 3.),
+                    (self.clip.right() - PAD, self.clip.right() - PAD),
+                    (title, true, ""),
+                    (detail, self.ink(*state)),
+                );
+            }
             Line::Project { .. } => self.project(line),
             Line::Device(device) => self.device(device),
             Line::Agent { backend, note } => {
@@ -290,7 +315,12 @@ impl RowPen<'_, '_> {
                 } else {
                     t!("agent-sessions-archived", count = *n)
                 };
-                self.head(Some(Direction::Right), &label, "", p.text_muted, false);
+                let arrow = if self.app.agent.tasks.archive_open {
+                    Direction::Down
+                } else {
+                    Direction::Right
+                };
+                self.head(Some(arrow), &label, "", p.text_muted, true);
             }
             Line::Back(title) => self.head(Some(Direction::Left), title, "", p.text, true),
             Line::Hint(_) => {
@@ -392,6 +422,7 @@ impl RowPen<'_, '_> {
 
     fn project(&mut self, line: &Line) {
         let Line::Project {
+            archived_only,
             key,
             name,
             count,
@@ -437,6 +468,7 @@ impl RowPen<'_, '_> {
         // 展开时下面就是各段会话，只说有几个。
         let counted = t!("agent-chats-count", count = *count);
         let (text, state) = match top {
+            _ if *archived_only => (t!("agent-chats-all-archived"), TaskState::Idle),
             Some((text, state)) if !open => (text.as_str(), *state),
             _ => (counted.as_str(), TaskState::Idle),
         };

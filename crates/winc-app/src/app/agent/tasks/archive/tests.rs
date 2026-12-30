@@ -1,9 +1,88 @@
-use crate::app::App;
 use crate::app::agent::chat::Restore;
+use crate::app::agent::chat::Session;
 use crate::app::agent::chat::saved;
 use crate::app::agent::tasks::{TaskRow, TaskState};
 use crate::app::agent::{chat::EntryKind, hub::tests::opened, tasks::Line};
 use crate::winc::Winc;
+
+#[test]
+fn archive_spans_folded_projects_and_restores_into_the_original_group() {
+    use crate::app::agent::chat::records::{SessionCommand, SessionTarget};
+    use crate::app::input::context_menu::MenuCommand;
+
+    let root = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(root.path().join("chat.json")));
+    let alpha = root.path().join("alpha");
+    let beta = root.path().join("beta");
+    std::fs::create_dir(&alpha).unwrap();
+    std::fs::create_dir(&beta).unwrap();
+    let mut app = opened(&alpha);
+    app.sync_agent_folder();
+    let backend = app.agent.chat.get().backend;
+    for (dir, id, updated) in [
+        (&alpha, "one", 2),
+        (&beta, "two", 1),
+        (&alpha, "three", 0),
+        (&beta, "four", 0),
+    ] {
+        let mut chat = Session {
+            backend,
+            dir: dir.clone(),
+            session: Some(id.into()),
+            ..Session::default()
+        };
+        chat.push_for_test(EntryKind::User, id);
+        saved::remember(&chat, None);
+        saved::edit(backend, id, |r| {
+            r.archived = updated > 0;
+            r.updated = updated;
+        });
+    }
+    saved::edit(backend, "four", |r| r.archived = true);
+    app.refresh_agent_records();
+    assert!(app.agent_session_lines().iter().any(|line|
+        matches!(line, Line::Project {name, archived_only:true, count:0, ..} if name == "beta")));
+    saved::edit(backend, "four", |r| r.archived = false);
+    app.refresh_agent_records();
+    for line in app.agent_session_lines() {
+        if matches!(
+            line,
+            Line::Project { open: true, .. } | Line::Archived(2, false)
+        ) {
+            app.open_agent_line(&line);
+        }
+    }
+    let lines = app.agent_session_lines();
+    assert!(
+        matches!(lines.as_slice(), [.., Line::Project {open:false,count:1,..}, Line::Project {open:false,count:1,..}, Line::Archived(2,false),Line::Saved(a),Line::Saved(b)]
+        if a.project.as_deref()==Some("alpha") && b.project.as_deref()==Some("beta"))
+    );
+    app.agent.tasks.search.set_text("beta");
+    app.session_search_changed();
+    assert!(
+        matches!(app.agent_session_lines().as_slice(), [.., Line::Archived(1,true), Line::Saved(s)] if s.record.session=="two")
+    );
+    app.agent.tasks.search.set_text("");
+    app.run_agent_session_menu(
+        MenuCommand::AgentSession(SessionCommand::Archive(false)),
+        SessionTarget {
+            backend,
+            session: "two".into(),
+        },
+    );
+    app.refresh_agent_records();
+    let lines = app.agent_session_lines();
+    let beta = lines
+        .iter()
+        .find(|l| matches!(l,Line::Project{name,count:2,open:false,..} if name=="beta"))
+        .unwrap();
+    app.open_agent_line(beta);
+    assert!(
+        matches!(app.agent_session_lines().as_slice(), [.., Line::Project{name,open:true,..}, Line::Saved(a), Line::Saved(b),Line::Archived(1,false),Line::Saved(c)]
+        if name=="beta" && [a.record.session.as_str(),b.record.session.as_str()].contains(&"two") && c.record.session=="one")
+    );
+    saved::use_file_for_test(None);
+}
 
 #[test]
 fn only_seen_idle_sessions_with_known_age_expire() {
@@ -136,26 +215,18 @@ fn live_archive_checks_owner_and_activity_then_opens_as_read() {
     let lines = app.agent_session_lines();
     assert!(matches!(
         lines.as_slice(),
-        [
-            Line::Back(_),
-            Line::Project { count: 1, .. },
-            Line::Saved(_)
-        ]
+        [Line::Archived(1, true), Line::Saved(s)] if s.project.is_some()
     ));
-    app.open_agent_line(&lines[2]);
+    app.open_agent_line(&lines[1]);
     let r = &saved::Saved::load().sessions[0];
     assert!(!r.archived && !r.unread);
     app.refresh_agent_records();
-    let empty = |app: &App| {
-        let lines = app.agent_session_lines();
-        let [Line::Back(_), Line::Empty(note)] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
-        *note
-    };
-    assert_eq!(empty(app), winc_i18n::t!("agent-chat-no-matching-sessions"));
     app.agent.tasks.search.set_text("");
-    assert_eq!(empty(app), winc_i18n::t!("agent-sessions-archive-empty"));
+    assert!(
+        !app.agent_session_lines()
+            .iter()
+            .any(|l| matches!(l, Line::Archived(..)))
+    );
     saved::use_file_for_test(None);
 }
 

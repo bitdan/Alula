@@ -17,6 +17,7 @@ pub mod handoff;
 pub mod handoff_file;
 pub mod lead;
 mod models;
+pub use models::cached as cached_models;
 pub mod no_plan;
 pub mod options;
 pub mod pass;

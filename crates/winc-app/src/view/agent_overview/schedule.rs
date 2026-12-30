@@ -1,8 +1,33 @@
 //! 总览中列出本机计划。编辑时沿用总览的滚动和点击范围。
 use super::*;
-use crate::app::agent::overview::schedule::{Action, Editor, Field};
+use crate::app::agent::overview::schedule::{Action, Editor, Field, View, Zones, zone_title};
 use alula_host::schedule::{Outcome, Repeat, Run};
 
+fn frequency(repeat: Repeat) -> &'static str {
+    match repeat {
+        Repeat::Daily => t!("schedule-daily"),
+        Repeat::Weekdays => t!("schedule-weekdays"),
+        Repeat::Weekly(_) => t!("schedule-weekly"),
+        Repeat::Once(_) => t!("schedule-once"),
+    }
+}
+fn weekday(n: u8) -> &'static str {
+    [
+        t!("schedule-mon"),
+        t!("schedule-tue"),
+        t!("schedule-wed"),
+        t!("schedule-thu"),
+        t!("schedule-fri"),
+        t!("schedule-sat"),
+        t!("schedule-sun"),
+    ][usize::from(n - 1)]
+}
+fn effort(value: Option<&str>) -> String {
+    value.map_or_else(
+        || t!("schedule-default").into(),
+        alula_host::chat::options::effort_label,
+    )
+}
 fn outcome(run: &Run) -> String {
     let state = match run.outcome {
         Outcome::Running => t!("agent-overview-running"),
@@ -13,10 +38,53 @@ fn outcome(run: &Run) -> String {
         Outcome::Busy => t!("schedule-skipped"),
         Outcome::Interrupted => t!("schedule-interrupted"),
     };
-    format!("{} · {state}", run.at)
+    let source = match run.manual {
+        Some(true) => t!("schedule-manual"),
+        Some(false) => t!("schedule-trigger"),
+        None => "",
+    };
+    format!("{} · {source} {state}", run.at)
 }
 impl Pen<'_, '_> {
-    fn choices(&mut self, choices: &[(&str, Action)]) {
+    pub(super) fn schedule_zones(&mut self, zones: &Zones) {
+        let p = std::sync::Arc::clone(&self.app.palette);
+        self.head(t!("schedule-zone"), "", p.text);
+        self.line(
+            &zone_title(&self.app.link.shared.agents.borrow().schedule.zone_label()),
+            p.text,
+        );
+        self.line(t!("schedule-zone-help"), p.text_dim);
+        let query = if zones.filter.is_empty() {
+            t!("schedule-zone-search")
+        } else {
+            &zones.filter
+        };
+        self.choices(&[
+            (query, Action::Input(Field::Zone)),
+            (t!("schedule-cancel"), Action::Back),
+        ]);
+        let mut found = false;
+        for (name, title) in &zones.rows {
+            if !zones.filter.is_empty()
+                && !title
+                    .to_lowercase()
+                    .replace('_', " ")
+                    .contains(&zones.filter)
+            {
+                continue;
+            }
+            found = true;
+            if self.y + BUTTON < self.clip.y || self.y >= self.clip.bottom() {
+                self.y += BUTTON + 7.;
+            } else {
+                self.choices(&[(title, Action::SetZone(name.clone()))]);
+            }
+        }
+        if !found {
+            self.line(t!("schedule-zone-empty"), p.text_dim);
+        }
+    }
+    pub(super) fn choices(&mut self, choices: &[(&str, Action)]) {
         let p = std::sync::Arc::clone(&self.app.palette);
         let width = ((self.w + 6.) / choices.len() as f32).max(1.);
         for (i, (label, action)) in choices.iter().enumerate() {
@@ -32,27 +100,92 @@ impl Pen<'_, '_> {
         }
         self.y += BUTTON + 7.;
     }
-    fn history(&mut self, run: &Run) {
-        let label = outcome(run);
+    fn history(&mut self, run: &Run, ordinal: usize) {
+        let label = format!(
+            "{} · {}",
+            t!("schedule-number", count = ordinal),
+            outcome(run)
+        );
+        self.line(&label, self.app.palette.text);
+        if let Some(zone) = &run.zone {
+            self.line(
+                &format!("{} · {}", run.backend.name(), zone_title(zone)),
+                self.app.palette.text_dim,
+            );
+        }
         if run.session.is_some() || run.record.is_some() {
-            self.choices(&[(&format!("{label}  ›"), Action::Open(run.clone()))]);
-        } else {
-            self.line(&label, self.app.palette.text_dim);
+            self.choices(&[(t!("schedule-result"), Action::Open(run.clone()))]);
         }
     }
-    pub(super) fn schedules(&mut self) {
+    pub(super) fn schedules(
+        &mut self,
+        view: View,
+        manager: Option<&crate::app::agent::overview::manage::Manager>,
+    ) {
         let p = std::sync::Arc::clone(&self.app.palette);
         let hub = self.app.link.shared.agents.borrow();
         let schedule = &hub.schedule;
-        self.head(t!("schedule-title"), "", p.text);
+        if view == View::Overview {
+            self.head(t!("schedule-title"), "", p.text);
+        }
         if !schedule.ready() || schedule.write_failed() {
             self.line(t!("schedule-storage"), p.text_dim);
         }
         if !schedule.ready() {
             return;
         }
-        self.choices(&[(t!("schedule-new"), Action::New)]);
-        for task in schedule.tasks() {
+        match view {
+            View::History(id, count) => {
+                self.choices(&[(t!("schedule-title"), Action::Task(id))]);
+                if let Some(task) = schedule.tasks().iter().find(|t| t.id == id) {
+                    self.head(t!("schedule-history"), &task.runs.len().to_string(), p.text);
+                    self.line(&task.plan.title(), p.text_dim);
+                    if task.runs.is_empty() {
+                        self.line(t!("schedule-no-runs"), p.text_dim);
+                    }
+                    for (index, run) in task.runs.iter().take(count).enumerate() {
+                        let ordinal = task.runs.len() - index;
+                        self.history(run, ordinal);
+                        if matches!(run.outcome, Outcome::Failed | Outcome::Interrupted) {
+                            self.choices(&[(t!("schedule-retry"), Action::Retry(id, ordinal))]);
+                        }
+                    }
+                    if task.runs.len() > count {
+                        self.choices(&[(t!("schedule-more"), Action::History(id, count + 10))]);
+                    }
+                }
+                return;
+            }
+            View::Manage => {
+                self.choices(&[(t!("schedule-new"), Action::New)]);
+                self.choices(&[(
+                    &format!(
+                        "{} · {}  ›",
+                        t!("schedule-zone"),
+                        zone_title(&schedule.zone_label())
+                    ),
+                    Action::Zones,
+                )]);
+            }
+            View::Task(_) => self.choices(&[(t!("agent-chats-manage"), Action::Manage)]),
+            _ => self.choices(&[(t!("schedule-new"), Action::New)]),
+        }
+        let tasks: Vec<_> = schedule
+            .tasks()
+            .iter()
+            .filter(|task| match view {
+                View::Overview => !task.archived,
+                View::Manage => manager.is_some_and(|m| m.matches(task)),
+                View::History(..) => false,
+                View::Task(id) => task.id == id,
+            })
+            .collect();
+        if let Some(m) = manager
+            && !self.filters(m, schedule.tasks(), &tasks)
+        {
+            return;
+        }
+        for task in tasks {
             let when = if task.paused {
                 t!("schedule-paused").to_owned()
             } else if let Some(next) = task.next {
@@ -60,9 +193,48 @@ impl Pen<'_, '_> {
             } else {
                 t!("schedule-ended").to_owned()
             };
-            let title = format!("{} · {}  ›", task.plan.title(), task.plan.backend.name());
+            let title = format!("{} · {}", task.plan.title(), task.plan.backend.name());
             self.y += 6.;
-            self.choices(&[(&title, Action::Edit(task.id))]);
+            if let Some(m) = manager {
+                self.selectable_task(
+                    task.id,
+                    &format!("{title}  ›"),
+                    m.selected.contains(&task.id),
+                );
+            } else if view != View::Task(task.id) {
+                self.choices(&[(&format!("{title}  ›"), Action::Task(task.id))]);
+            } else {
+                let heading = ellipsize(self.frame, &title, self.app.fonts.ui_small, self.w);
+                self.head(&heading, "", p.text);
+                let plan = &task.plan;
+                let repeat = match plan.repeat {
+                    Repeat::Weekly(n) => format!("{} {}", frequency(plan.repeat), weekday(n)),
+                    Repeat::Once(date) => date.to_string(),
+                    other => frequency(other).to_owned(),
+                };
+                self.line(
+                    &format!(
+                        "{} {} · {} · {} {}",
+                        t!("schedule-mode"),
+                        alula_host::chat::mode_label(Some(&plan.mode)),
+                        plan.model
+                            .as_deref()
+                            .unwrap_or(t!("agent-chat-model-default")),
+                        t!("schedule-effort"),
+                        effort(plan.effort.as_deref())
+                    ),
+                    p.text_dim,
+                );
+                self.line(
+                    &format!(
+                        "{repeat} {:02}:{:02} · {}",
+                        plan.time / 60,
+                        plan.time % 60,
+                        zone_title(&schedule.zone_label())
+                    ),
+                    p.text_dim,
+                );
+            }
             self.line(
                 &format!(
                     "{} · {when}",
@@ -70,19 +242,53 @@ impl Pen<'_, '_> {
                 ),
                 p.text_dim,
             );
-            if let Some(last) = task.runs.first() {
-                self.history(last);
+            if view != View::Overview {
+                let label = if task.archived {
+                    t!("agent-chats-restore")
+                } else {
+                    t!("agent-session-archive")
+                };
+                self.choices(&[
+                    (t!("schedule-edit"), Action::Edit(task.id)),
+                    (label, Action::Archive(task.id, !task.archived)),
+                ]);
             }
             let toggle = if task.paused {
                 t!("schedule-resume")
             } else {
                 t!("schedule-pause")
             };
-            let run = (t!("schedule-now"), Action::Run(task.id));
+            let retry = task
+                .runs
+                .first()
+                .is_some_and(|r| matches!(r.outcome, Outcome::Failed | Outcome::Interrupted));
+            let run = (
+                if retry {
+                    t!("schedule-retry")
+                } else {
+                    t!("schedule-now")
+                },
+                if retry {
+                    Action::Retry(task.id, task.runs.len())
+                } else {
+                    Action::Run(task.id)
+                },
+            );
             if task.next.is_some() || task.paused {
                 self.choices(&[(toggle, Action::Pause(task.id, !task.paused)), run]);
             } else {
                 self.choices(&[run]);
+            }
+            if view == View::Task(task.id) {
+                self.choices(&[(
+                    &format!("{} ({})  ›", t!("schedule-history"), task.runs.len()),
+                    Action::History(task.id, 10),
+                )]);
+                self.head(t!("schedule-prompt"), "", p.text);
+                self.line(&task.plan.prompt, p.text_dim);
+            }
+            if let Some(last) = task.runs.first() {
+                self.history(last, task.runs.len());
             }
         }
     }
@@ -122,33 +328,44 @@ impl Pen<'_, '_> {
         if matches!(plan.mode.as_str(), "full-access" | "bypassPermissions") {
             self.line(t!("schedule-auto"), p.warning);
         }
-        let repeat = match plan.repeat {
-            Repeat::Daily => t!("schedule-daily"),
-            Repeat::Weekdays => t!("schedule-weekdays"),
-            Repeat::Weekly(_) => t!("schedule-weekly"),
-            Repeat::Once(_) => t!("schedule-once"),
-        };
+        let model = plan.model.as_deref().unwrap_or(t!("schedule-default"));
+        let mut options = vec![(format!("{} · {model}", t!("schedule-model")), Action::Model)];
+        if !editor.efforts().is_empty() || plan.effort.is_some() {
+            options.push((
+                format!(
+                    "{} · {}",
+                    t!("schedule-effort"),
+                    effort(plan.effort.as_deref())
+                ),
+                Action::Effort,
+            ));
+        }
+        self.choices(
+            &options
+                .iter()
+                .map(|(name, action)| (name.as_str(), action.clone()))
+                .collect::<Vec<_>>(),
+        );
+        if editor.models.is_empty() {
+            self.line(t!("schedule-model-help"), p.text_dim);
+        }
+        let repeat = frequency(plan.repeat);
         self.choices(&[(
             &format!("{} · {repeat}", t!("schedule-frequency")),
             Action::Repeat,
         )]);
         match plan.repeat {
             Repeat::Weekly(n) => {
-                let days = [
-                    t!("schedule-mon"),
-                    t!("schedule-tue"),
-                    t!("schedule-wed"),
-                    t!("schedule-thu"),
-                    t!("schedule-fri"),
-                    t!("schedule-sat"),
-                    t!("schedule-sun"),
-                ];
-                self.choices(&[(days[usize::from(n - 1)], Action::Day)]);
+                self.choices(&[(weekday(n), Action::Day)]);
             }
             Repeat::Once(_) => input(self, Field::Date),
             _ => {}
         }
         input(self, Field::Time);
+        self.line(
+            &zone_title(&self.app.link.shared.agents.borrow().schedule.zone_label()),
+            p.text_dim,
+        );
         self.choices(&[
             (t!("schedule-save"), Action::Save),
             (t!("schedule-cancel"), Action::Cancel),
@@ -167,8 +384,8 @@ impl Pen<'_, '_> {
                 && !task.runs.is_empty()
             {
                 self.head(t!("schedule-recent"), "", p.text);
-                for run in task.recent() {
-                    self.history(run);
+                for (i, run) in task.runs.iter().take(10).enumerate() {
+                    self.history(run, task.runs.len() - i);
                 }
             }
         }

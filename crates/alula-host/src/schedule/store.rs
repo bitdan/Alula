@@ -1,5 +1,6 @@
 //! 独占本机调度目录，先写临时文件再原子替换。损坏或未知版本不执行、不覆盖。
 #![allow(clippy::disallowed_methods, reason = "仅访问本机状态目录")]
+mod segments;
 use super::*;
 use std::io::{ErrorKind, Write};
 use winc_config::Json;
@@ -8,6 +9,7 @@ use winc_config::Json;
 pub(super) struct Store {
     _claim: crate::data::Claim,
     file: PathBuf,
+    sealed: std::collections::BTreeMap<u64, usize>,
 }
 
 fn string(v: impl ToString) -> Json {
@@ -15,6 +17,12 @@ fn string(v: impl ToString) -> Json {
 }
 fn text<'a>(j: &'a Json, k: &str) -> Option<&'a str> {
     j.get(k)?.as_str()
+}
+fn optional(j: &Json, key: &str) -> Option<Option<String>> {
+    match j.get(key) {
+        None | Some(Json::Null) => Some(None),
+        Some(v) => Some(Some(v.as_str()?.to_owned())),
+    }
 }
 fn backend(j: &Json) -> Option<Backend> {
     let key = text(j, "agent")?;
@@ -43,6 +51,9 @@ impl Run {
             .map_or("interrupted", |p| p.1);
         Json::object([
             ("at", string(self.at)),
+            ("prompt", self.prompt.as_ref().map_or(Json::Null, string)),
+            ("manual", self.manual.map_or(Json::Null, Json::Bool)),
+            ("zone", self.zone.as_ref().map_or(Json::Null, string)),
             ("state", string(state)),
             ("agent", string(self.backend.key())),
             ("record", self.record.as_ref().map_or(Json::Null, string)),
@@ -53,6 +64,12 @@ impl Run {
         let outcome = STATES.iter().find(|p| p.1 == state)?.0;
         Some(Self {
             at: Minute::parse(text(j, "at")?)?,
+            prompt: optional(j, "prompt")?,
+            manual: match j.get("manual") {
+                None | Some(Json::Null) => None,
+                Some(v) => Some(v.as_bool()?),
+            },
+            zone: optional(j, "zone")?,
             outcome,
             backend: backend(j)?,
             session: None,
@@ -64,7 +81,7 @@ impl Run {
     }
 }
 impl Task {
-    fn json(&self) -> Json {
+    fn json(&self, sealed: usize) -> Json {
         let plan = &self.plan;
         let repeat = match plan.repeat {
             Repeat::Daily => "daily".into(),
@@ -74,11 +91,14 @@ impl Task {
         };
         Json::object([
             ("id", string(self.id)),
+            ("sealed", string(sealed)),
             ("name", string(&plan.name)),
             ("prompt", string(&plan.prompt)),
             ("project", string(plan.project.display())),
             ("agent", string(plan.backend.key())),
             ("mode", string(&plan.mode)),
+            ("model", plan.model.as_ref().map_or(Json::Null, string)),
+            ("effort", plan.effort.as_ref().map_or(Json::Null, string)),
             ("repeat", string(repeat)),
             ("time", string(plan.time)),
             ("archived", Json::Bool(self.archived)),
@@ -87,7 +107,12 @@ impl Task {
             ("last", self.last.map_or(Json::Null, string)),
             (
                 "runs",
-                Json::Array(self.runs.iter().map(Run::json).collect()),
+                Json::Array(
+                    self.runs[..self.runs.len() - sealed]
+                        .iter()
+                        .map(Run::json)
+                        .collect(),
+                ),
             ),
         ])
     }
@@ -104,6 +129,8 @@ impl Task {
             project: text(j, "project")?.into(),
             backend: backend(j)?,
             mode: text(j, "mode")?.into(),
+            model: optional(j, "model")?,
+            effort: optional(j, "effort")?,
             repeat,
             time: text(j, "time")?.parse().ok()?,
         };
@@ -129,6 +156,7 @@ impl Task {
             next,
             last,
             manual: false,
+            retry_prompt: None,
             runs: j
                 .get("runs")?
                 .as_array()?
@@ -147,20 +175,31 @@ impl Schedule {
     }
     pub(crate) fn load(dir: PathBuf) -> Option<Self> {
         let claim = crate::data::Claim::alone(&dir).ok()??;
-        let file = dir.join("tasks.json");
+        let mut store = Store {
+            _claim: claim,
+            file: dir.join("tasks.json"),
+            sealed: std::collections::BTreeMap::new(),
+        };
         let mut s = Self::default();
-        match std::fs::read_to_string(&file) {
+        let mut migrate = false;
+        match std::fs::read_to_string(&store.file) {
             Ok(data) => {
                 let root = Json::parse(&data)?;
-                if text(&root, "version")? != "1" {
-                    return None;
-                }
+                migrate = match text(&root, "version")? {
+                    "1" => true,
+                    "2" => false,
+                    _ => return None,
+                };
+                s.zone = zone::Zone::read(optional(&root, "zone")?.as_deref())?;
                 s.serial = text(&root, "serial")?.parse().ok()?;
                 for item in root.get("tasks")?.as_array()? {
                     let mut t = Task::read(item)?;
                     if t.id == 0 || t.id > s.serial || s.tasks.iter().any(|other| other.id == t.id)
                     {
                         return None;
+                    }
+                    if !migrate {
+                        store.restore(&mut t, item)?;
                     }
                     for run in &mut t.runs {
                         if run.outcome.active() {
@@ -174,28 +213,29 @@ impl Schedule {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(_) => return None,
         }
-        s.store = Some(Store {
-            _claim: claim,
-            file,
-        });
+        s.store = Some(store);
+        if migrate {
+            s.persist().ok()?;
+        }
         Some(s)
     }
     pub(super) fn persist(&mut self) -> Result<(), Error> {
-        let store = self.store.as_ref().ok_or(Error::Storage)?;
+        let store = self.store.as_mut().ok_or(Error::Storage)?;
+        let mut sealed = std::collections::BTreeMap::new();
+        let mut tasks = Vec::with_capacity(self.tasks.len());
+        for task in &self.tasks {
+            let count = store.stage(task)?;
+            sealed.insert(task.id, count);
+            tasks.push(task.json(count));
+        }
         let data = Json::object([
-            ("version", string(1)),
+            ("version", string(2)),
+            ("zone", self.zone.name().map_or(Json::Null, string)),
             ("serial", string(self.serial)),
-            (
-                "tasks",
-                Json::Array(self.tasks.iter().map(Task::json).collect()),
-            ),
+            ("tasks", Json::Array(tasks)),
         ]);
-        let mut tmp = tempfile::NamedTempFile::new_in(store.file.parent().ok_or(Error::Storage)?)
-            .map_err(|_| Error::Storage)?;
-        tmp.write_all(data.compact().as_bytes())
-            .and_then(|()| tmp.as_file().sync_all())
-            .map_err(|_| Error::Storage)?;
-        tmp.persist(&store.file).map_err(|_| Error::Storage)?;
+        segments::write(&store.file, &data)?;
+        store.commit(sealed);
         self.dirty = false;
         self.write_failed = false;
         Ok(())

@@ -33,7 +33,7 @@ fn read_cache() -> Option<Json> {
 }
 
 /// 上次记下的 `backend` 的模型列表；没有时为空。
-pub(super) fn cached(backend: Backend) -> Vec<ModelInfo> {
+pub fn cached(backend: Backend) -> Vec<ModelInfo> {
     let Some(cache) = read_cache() else {
         return Vec::new();
     };

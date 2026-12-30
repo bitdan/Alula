@@ -246,16 +246,21 @@ fn delegation_frames() {
     }
     let lines = app.agent_session_lines();
     assert!(
-        matches!(lines.as_slice(),[Line::Project{count:2,..},Line::Live(_),Line::Live(w)] if w.nested)
+        matches!(lines.as_slice(),[Line::Schedules,Line::Section(_),Line::Project{count:2,..},Line::Live(_),Line::Live(w)] if w.nested)
     );
-    app.open_agent_line(&lines[0]);
+    app.open_agent_line(&lines[2]);
     let folded = app.agent_session_lines();
-    let [Line::Project { count: 2, top, .. }] = folded.as_slice() else {
+    let [
+        Line::Schedules,
+        Line::Section(_),
+        Line::Project { count: 2, top, .. },
+    ] = folded.as_slice()
+    else {
         panic!("{folded:?}");
     };
     let state = top.as_ref().map(|(_, state)| *state);
     assert_eq!(state, Some(TaskState::Running), "收起时说正在做的执行者");
-    app.open_agent_line(&folded[0]);
+    app.open_agent_line(&folded[2]);
 
     app.agent.tasks.search.set_text("登录超时");
     assert_eq!(
@@ -270,7 +275,7 @@ fn delegation_frames() {
     app.link.shared.agents.borrow_mut().set_overview(overview);
     assert!(matches!(
         app.agent_session_lines().as_slice(),
-        [Line::Project { asking: 1, .. }, Line::Live(_), Line::Live(w), ..] if w.nested && w.row.id == id
+        [Line::Schedules, Line::Section(_), Line::Project { asking: 1, .. }, Line::Live(_), Line::Live(w), ..] if w.nested && w.row.id == id
     ));
     app.press_agent_chat(ChatHit::StopWorker(id));
     assert_eq!(

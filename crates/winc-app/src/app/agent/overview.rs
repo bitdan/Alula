@@ -3,6 +3,7 @@
 //! 每帧从现成的数据拼出来（会话的汇总、互传的记录、最近报过的额度），这里只记滚动和上一帧画出的能点的
 //! 地方，所以手机上答复了、别的窗口看过了，这里跟着变。
 
+pub(crate) mod manage;
 pub(crate) mod schedule;
 use alula_agent::chat::Decision;
 use alula_host::phone::transfer::Record;
@@ -30,6 +31,9 @@ pub(crate) enum OverviewHit {
 /// 打开着的总览。
 #[derive(Debug, Default)]
 pub(crate) struct OverviewPanel {
+    pub manager: manage::Manager,
+    pub zones: Option<schedule::Zones>,
+    pub schedules: schedule::View,
     pub editor: Option<schedule::Editor>,
     pub problem: Option<&'static str>,
     /// 上一帧画出的能点的地方。
@@ -131,6 +135,15 @@ impl App {
         let hit = (self.agent.overview.as_ref()).and_then(|p| hit_at(&p.hits, x, y));
         match hit {
             Some(OverviewHit::Schedule(action)) => self.schedule_action(action),
+            Some(OverviewHit::Close)
+                if self
+                    .agent
+                    .overview
+                    .as_ref()
+                    .is_some_and(|p| p.zones.is_some()) =>
+            {
+                self.schedule_action(schedule::Action::Back)
+            }
             Some(OverviewHit::Close)
                 if self
                     .agent
