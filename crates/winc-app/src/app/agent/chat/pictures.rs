@@ -21,8 +21,8 @@ const KEEP: usize = 48;
 /// 后台做完的一件事。
 #[derive(Debug)]
 pub enum PictureAnswer {
-    /// 缩略图：编号和内容。
-    Thumb(String, Result<Pixels, Lost>),
+    /// 缩略图：缓存代次、编号和内容。
+    Thumb(u64, String, Result<Pixels, Lost>),
     /// 看大图用的：编号和内容。
     Full(String, Result<Pixels, Lost>),
     /// 另存好了，或者没存成的原因。
@@ -53,9 +53,10 @@ pub(crate) enum Seen {
 /// 解码好的缩略图，和按气泡里的格子裁好的。
 #[derive(Debug, Default)]
 pub(crate) struct ChatPictures {
+    generation: u64,
     thumbs: HashMap<String, Thumb>,
     /// 编号和格子的大小（物理像素）。
-    tiles: HashMap<(String, u32, u32), Arc<Pixels>>,
+    tiles: HashMap<(String, u32, u32), cache::Tile>,
     /// 这一帧画了哪些。
     used: HashSet<String>,
 }
@@ -71,8 +72,8 @@ impl ChatPictures {
     ) -> Arc<Pixels> {
         let key = (id.to_owned(), width, height);
         let tile = (self.tiles.entry(key))
-            .or_insert_with(|| Arc::new(cover(thumb, (width, height), radius)));
-        Arc::clone(tile)
+            .or_insert_with(|| cache::Tile::new(cover(thumb, (width, height), radius)));
+        tile.draw()
     }
 
     /// 画完一帧：太多时放掉没用到的。
@@ -81,9 +82,7 @@ impl ChatPictures {
         if self.thumbs.len() > KEEP {
             self.thumbs.retain(|id, _| used.contains(id));
         }
-        if self.tiles.len() > KEEP {
-            self.tiles.retain(|(id, ..), _| used.contains(id));
-        }
+        self.trim_tiles(KEEP);
     }
 }
 
@@ -170,10 +169,11 @@ impl App {
         pictures.used.insert(id.to_owned());
         if !pictures.thumbs.contains_key(id) {
             pictures.thumbs.insert(id.to_owned(), Thumb::Loading);
+            let generation = pictures.generation;
             let id = id.to_owned();
             self.picture_job(move |library| {
                 let thumb = load(library, &id);
-                PictureAnswer::Thumb(id, thumb)
+                PictureAnswer::Thumb(generation, id, thumb)
             });
         }
         match self.agent.view.pictures.thumbs.get(id) {
@@ -204,7 +204,10 @@ impl App {
     /// 后台做完了。
     pub(in crate::app::agent) fn picture_answered(&mut self, answer: PictureAnswer) {
         match answer {
-            PictureAnswer::Thumb(id, result) => {
+            PictureAnswer::Thumb(generation, id, result) => {
+                if generation != self.agent.view.pictures.generation {
+                    return;
+                }
                 let thumb = match result {
                     Ok(pixels) => Thumb::Ready(Arc::new(pixels)),
                     Err(why) => Thumb::Lost(why),
@@ -225,6 +228,7 @@ impl App {
     }
 }
 
+mod cache;
 #[cfg(test)]
 mod tests;
 

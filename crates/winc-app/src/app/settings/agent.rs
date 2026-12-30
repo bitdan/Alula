@@ -99,6 +99,10 @@ impl App {
     /// 点了 Agent 设置项 `setting` 的按钮或菜单，它在 `control`。
     pub(super) fn press_agent_setting(&mut self, setting: AgentSetting, control: Rect) {
         match setting {
+            AgentSetting::ClearThumbnails => {
+                self.settings.selected = Setting::Agent(setting);
+                self.clear_chat_thumbnails();
+            }
             AgentSetting::PhonePair | AgentSetting::PhoneDevices => {
                 self.settings.selected = Setting::Agent(setting);
                 self.open_phone_panel(setting == AgentSetting::PhonePair);
