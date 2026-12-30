@@ -2,6 +2,16 @@ import Testing
 @testable import AlulaProtocol
 
 struct StreamCodecTests {
+    @Test func strictUTF8() throws {
+        var reader = StreamReader(bytes: [10, 4, 0, 0xe4, 0xb8, 0xad], at: 0)
+        let value = try reader.string(10)
+        #expect(value == "\0中")
+        #expect(throws: ProtocolError.unknownFlag) {
+            var invalid = StreamReader(bytes: [10, 2, 0xc3, 0x28], at: 0)
+            _ = try invalid.string(10)
+        }
+    }
+
     @Test func sharedVectors() throws {
         for sample in try JSONValue?(Examples.read("stream")).list {
             let fields = JSONValue?(sample).fields
