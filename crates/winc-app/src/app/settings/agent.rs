@@ -159,7 +159,7 @@ impl App {
             self.check_session_archive();
         }
         if self.settings.open && !self.git_enabled() && self.settings.selected.is_commit_message() {
-            self.settings.selected = SettingsPage::Agent.first();
+            self.settings.selected = SettingsPage::Agent.first(&self.settings.listed);
         }
     }
 

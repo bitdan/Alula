@@ -531,7 +531,7 @@ fn a_caret_in_the_editable_side_takes_comments() {
                     _ => panic!("还没有差异"),
                 },
             };
-            crate::app::diff_parts(area, view, app.metrics.cell, app.diff.split_share)
+            app.diff_parts_in(area, view)
         };
         let text = parts.panes[RIGHT].text;
         app.on_mouse_move(text.x + 20.0, text.y + app.fonts.line_height * row);

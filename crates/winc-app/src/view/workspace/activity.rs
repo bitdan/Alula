@@ -50,6 +50,7 @@ pub(in crate::view) fn draw_activity_bar(app: &App, frame: &mut Frame<'_>) {
             SidebarView::Search => icons::search(frame, at, ICON, color, clip),
             SidebarView::Commit => icons::commit(frame, at, ICON, color, clip),
             SidebarView::Tasks => icons::chats(frame, at, color, clip),
+            SidebarView::Plugin(id) => app.draw_plugin_view_icon(frame, id, at, color, clip),
         }
         if view == SidebarView::Commit && app.commit_count_text().is_some() {
             draw_dot(frame, p.accent, rect, base, clip);

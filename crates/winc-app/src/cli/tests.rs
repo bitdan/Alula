@@ -108,6 +108,11 @@ fn winc_links_open_files_at_a_line() {
         "alula://file//host/share/a.rs".to_owned(),
         "alula://file/%5C%5Chost%5Cshare%5Ca.rs".to_owned(),
         "alula://file/%2F%2Fhost/share/a.rs".to_owned(),
+        // 虚拟路径指定连接的主机，消去 `..` 之后才成为虚拟路径的同样不接受。
+        #[cfg(unix)]
+        "alula://file/dev/null/winc-remote:me@host/x".to_owned(),
+        #[cfg(unix)]
+        "alula://file/x/../dev/null/winc-remote:me@host/x".to_owned(),
     ] {
         assert_eq!(link(&bad), None, "{bad}");
     }

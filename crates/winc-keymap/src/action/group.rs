@@ -27,12 +27,14 @@ impl Action {
             | Settings
             | ExportSettings
             | OpenConfigFile
+            | OpenProjectConfigFile
             | ImportSettings
             | ReleaseNotes
             | RecentNotices
             | KeyboardShortcuts
             | RecordKeys
             | NewPlugin
+            | NewCodePlugin
             | EditSnippets
             | EditProjectSnippets
             | InstallShellCommand
@@ -69,6 +71,7 @@ impl Action {
             | FocusTab7
             | FocusTab8
             | FocusTab9
+            | SelectLastTab
             | SwitchTab
             | SwitchTabBack
             | CloseFolder
@@ -154,6 +157,7 @@ impl Action {
             | MoveLinesDown
             | CopyLinesUp
             | CopyLinesDown
+            | DuplicateLineOrSelection
             | JoinLines
             | ExpandSelection
             | ShrinkSelection
@@ -255,6 +259,8 @@ impl Action {
             | ThemeLight
             | ThemeDark
             | ToggleStickyScroll
+            | ScrollLineUp
+            | ScrollLineDown
             | ToggleVimMode
             | ToggleWordWrap
             | ToggleMinimap
@@ -265,6 +271,9 @@ impl Action {
             | ShowPreviewSource
             | ShowPreviewSplit
             | ShowPreviewOnly
+            | PreviewWith
+            | RevealInPreview
+            | GoToSource
             | ToggleReadOnly
             | ToggleReadOnlyAll
             | LspStart
@@ -306,6 +315,7 @@ impl Action {
             | GitNewWorktree
             | GitSwitchBranch
             | GitNewBranch
+            | GitMergeBranch
             | GitFetch
             | GitPull
             | GitPullRebase
@@ -354,6 +364,8 @@ impl Action {
             | NextTerminal
             | PreviousTerminal
             | SplitTerminal
+            | SplitTerminalRight
+            | SplitTerminalDown
             | MoveTerminalToGroup
             | MoveTerminalToOtherDock
             | MoveTerminalToEditor
@@ -387,6 +399,7 @@ impl Action {
             | MoveToSplitRight
             | MoveToSplitDown
             | MoveToNewWindow
+            | CopyToNewWindow
             | MoveToOtherWindow
             | Unsplit
             | NextPane
@@ -420,6 +433,7 @@ impl Action {
             | Action::GitNewWorktree
             | Action::GitSwitchBranch
             | Action::GitNewBranch
+            | Action::GitMergeBranch
             | Action::GitFetch
             | Action::GitPull
             | Action::GitPullRebase
@@ -457,6 +471,8 @@ impl Action {
             | Action::NextTerminal
             | Action::PreviousTerminal
             | Action::SplitTerminal
+            | Action::SplitTerminalRight
+            | Action::SplitTerminalDown
             | Action::MoveTerminalToGroup
             | Action::MoveTerminalToOtherDock
             | Action::MoveTerminalToEditor
@@ -499,6 +515,7 @@ impl Action {
             }
             Action::InsertSnippet
             | Action::NewPlugin
+            | Action::NewCodePlugin
             | Action::EditSnippets
             | Action::EditProjectSnippets => Some(Module::Plugins),
             Action::GoToImplementation

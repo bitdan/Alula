@@ -300,6 +300,7 @@ fn worker_cards_follow_the_same_task_across_rounds_and_removal() {
             staged: None,
             unstaged: Some(winc_editor::git::Change::Modified),
             is_dir: false,
+            is_submodule: false,
         }],
         ..Default::default()
     });
@@ -411,6 +412,7 @@ fn finished_tasks_and_dirty_rework() {
             staged: None,
             unstaged: Some(winc_editor::git::Change::Modified),
             is_dir: false,
+            is_submodule: false,
         }],
         ..Default::default()
     });

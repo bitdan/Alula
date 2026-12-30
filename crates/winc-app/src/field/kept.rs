@@ -5,15 +5,30 @@
 use super::*;
 use crate::app::agent::chat::draft::{DraftStep, DraftText};
 
+/// 撤销栈里的一步换成草稿的一步；等待图片判定的粘贴占位（`Snapshot::Paste`）没有文字，
+/// 草稿里不留。
+fn kept_step(step: Snapshot) -> Option<DraftStep> {
+    matches!(step, Snapshot::Edit { .. }).then(|| step.into())
+}
+
 impl From<Snapshot> for DraftStep {
     fn from(step: Snapshot) -> Self {
-        let Snapshot {
+        // 等待图片判定的粘贴占位（`Snapshot::Paste`）没有文字，草稿里不留。
+        let Snapshot::Edit {
             text,
             caret,
             anchor,
-        } = step;
+            ..
+        } = step
+        else {
+            return Self {
+                text: String::new(),
+                caret: 0,
+                anchor: 0,
+            };
+        };
         Self {
-            text,
+            text: text.to_string(),
             caret,
             anchor,
         }
@@ -27,8 +42,9 @@ impl From<DraftStep> for Snapshot {
             caret,
             anchor,
         } = step;
-        Self {
-            text,
+        Self::Edit {
+            text: Buffer::Local(text),
+            _charge: None,
             caret,
             anchor,
         }
@@ -39,12 +55,12 @@ impl From<TextField> for DraftText {
     fn from(field: TextField) -> Self {
         Self {
             now: DraftStep {
-                text: field.text,
+                text: field.text.to_string(),
                 caret: field.caret,
                 anchor: field.anchor,
             },
-            undo: field.undo.into_iter().map(Into::into).collect(),
-            redo: field.redo.into_iter().map(Into::into).collect(),
+            undo: field.undo.into_iter().filter_map(kept_step).collect(),
+            redo: field.redo.into_iter().filter_map(kept_step).collect(),
             typing: field.typing,
             history: field.history.entries,
             recalled: field.history.cursor,
@@ -60,12 +76,12 @@ impl From<DraftText> for TextField {
     fn from(draft: DraftText) -> Self {
         let mut undo: Vec<Snapshot> = draft.undo.into_iter().map(Into::into).collect();
         // 停放期间放回的提问也占一步，上限和 `replace_selection` 的一样。
-        let mut bytes: usize = undo.iter().map(|s| s.text.len()).sum();
+        let mut bytes: usize = undo.iter().map(Snapshot::bytes).sum();
         while undo.len() > 1 && (undo.len() > UNDO_LIMIT || bytes > UNDO_BYTES) {
-            bytes -= undo.remove(0).text.len();
+            bytes -= undo.remove(0).bytes();
         }
         Self {
-            text: draft.now.text,
+            text: Buffer::Local(draft.now.text),
             caret: draft.now.caret,
             anchor: draft.now.anchor,
             undo,

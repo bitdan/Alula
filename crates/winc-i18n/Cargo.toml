@@ -11,8 +11,12 @@ homepage.workspace = true
 [dependencies]
 winc-version.workspace = true
 fluent-bundle.workspace = true
+miniz_oxide.workspace = true
 unic-langid.workspace = true
 sys-locale.workspace = true
+
+[build-dependencies]
+miniz_oxide.workspace = true
 
 [lints]
 workspace = true

@@ -41,7 +41,7 @@ impl App {
                     start: position(d.range.start),
                     end: position(d.range.end),
                     source: d.source.clone(),
-                    code: d.code.clone(),
+                    code: d.code.as_ref().map(ToString::to_string),
                 });
                 files.entry(path).or_default().extend(items);
             }

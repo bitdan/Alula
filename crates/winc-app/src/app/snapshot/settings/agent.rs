@@ -22,10 +22,45 @@ fn agent_settings_pages() {
     let visible = pages(&app);
     let index = |p| visible.iter().position(|&page| page == p).unwrap();
     assert!(index(P::Terminal) < index(P::Agent) && index(P::Agent) < index(P::Plugins));
-    // 上游的 AI 页不列出，分类栏也不留位置。
-    assert!(!visible.contains(&P::Ai));
-    let layout = app.settings_layout();
-    assert!(layout.pages.iter().all(|&(page, _)| page != P::Ai));
+    // 上游的模型服务设置不列出：Git 页没有 AI 的行，搜索也找不到。
+    let listed = &app.settings.listed;
+    let modules = app.settings_modules();
+    let git_rows = P::Git.sections(listed);
+    assert!(
+        git_rows
+            .iter()
+            .flat_map(|section| &section.items)
+            .all(|setting| !matches!(
+                setting,
+                S::AiBaseUrl
+                    | S::AiApiKey
+                    | S::AiProtocol
+                    | S::AiModel
+                    | S::AiReasoningEffort
+                    | S::AiTimeout
+                    | S::AiVerifyCertificate
+                    | S::AiHeader(_)
+                    | S::AddAiHeader
+            ))
+    );
+    for query in ["API", "base URL", "model"] {
+        assert!(
+            S::found(query, listed, modules)
+                .iter()
+                .all(|setting| !matches!(
+                    setting,
+                    S::AiBaseUrl
+                        | S::AiApiKey
+                        | S::AiProtocol
+                        | S::AiModel
+                        | S::AiReasoningEffort
+                        | S::AiTimeout
+                        | S::AiVerifyCertificate
+                        | S::AiHeader(_)
+                        | S::AddAiHeader
+                ))
+        );
+    }
     assert_eq!(S::Agent(A::Module).page(), P::Modules);
     shoot_if_asked(&mut app, "settings-modules");
     app.settings_show_page(P::Agent);

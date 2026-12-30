@@ -36,7 +36,8 @@ mod tests {
     fn only_large_adam7_cells_need_an_intermediate_image() {
         assert_eq!(png_limit(4000, 3000, true, 480), 480);
         assert_eq!(png_limit(320_000, 200, true, 480), KEEP_MAX);
-        assert_eq!(png_limit(200, 320_000, true, 480), KEEP_MAX);
+        // 上游的 kept_size 会为竖长图保留更高分辨率，单格不再超出累加器上限。
+        assert_eq!(png_limit(200, 320_000, true, 480), 480);
         assert_eq!(png_limit(320_000, 200, false, 480), 480);
         assert_eq!(
             png_limit(4000, 3000, true, super::super::FULL),

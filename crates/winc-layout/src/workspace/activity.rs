@@ -97,7 +97,7 @@ mod tests {
     /// 侧栏露出 `shown` 时的布局，查找条开着。
     fn laid_out(width: f32, shown: f32) -> Layout {
         let rows = (30.0, 0.0);
-        let mut layout = Layout::compute(width, 700.0, 250.0, shown, rows, 40.0, 24.0, 0.0);
+        let mut layout = Layout::compute(width, 700.0, 250.0, shown, rows, 40.0, 24.0, (0.0, 0));
         layout.keep_activity_bar();
         layout
     }
@@ -105,7 +105,8 @@ mod tests {
     #[test]
     fn the_editor_starts_after_the_bar_when_the_sidebar_is_hidden() {
         for width in [1000.0, 360.0] {
-            let before = Layout::compute(width, 700.0, 250.0, 0.0, (30.0, 0.0), 40.0, 24.0, 0.0);
+            let before =
+                Layout::compute(width, 700.0, 250.0, 0.0, (30.0, 0.0), 40.0, 24.0, (0.0, 0));
             let l = laid_out(width, 0.0);
             let bar = activity_bar(l.sidebar);
             assert_eq!((bar.x, bar.h), (ISLAND_MARGIN, l.sidebar.h));
@@ -124,7 +125,7 @@ mod tests {
     #[test]
     fn the_bar_stays_put_while_the_sidebar_slides() {
         let open = laid_out(1000.0, 1.0);
-        let same = Layout::compute(1000.0, 700.0, 250.0, 1.0, (30.0, 0.0), 40.0, 24.0, 0.0);
+        let same = Layout::compute(1000.0, 700.0, 250.0, 1.0, (30.0, 0.0), 40.0, 24.0, (0.0, 0));
         assert_eq!(open.editor, same.editor, "展开时不变");
         let mut last = f32::MAX;
         for shown in [1.0, 0.7, 0.3, 0.1, 0.0] {

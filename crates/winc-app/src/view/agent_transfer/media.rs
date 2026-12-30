@@ -242,7 +242,7 @@ pub(super) fn draw(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, body: Rect)
             let x = left + if group < 3 { 30.0 } else { 8.0 };
             let width = (rect.right() - x - 44.0).max(0.0);
             if group < 3 {
-                draw_file_icon(pen.frame, &p, (left + 6.0, rect.y + 16.0), name, list);
+                draw_file_icon(pen.frame, pen.app, (left + 6.0, rect.y + 16.0), name, list);
             }
             let file = ellipsize(pen.frame, name, pen.app.fonts.ui, width);
             ui_text(

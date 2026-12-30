@@ -189,7 +189,7 @@ impl App {
         }
         self.agent.left = match self.session_key() {
             Some(folder) => Some(Left::Folder(folder)),
-            None => (self.standalone_session()).map(|tabs| Left::Tabs(Box::new(tabs))),
+            None => (self.standalone_session(true)).map(|tabs| Left::Tabs(Box::new(tabs))),
         };
     }
 

@@ -198,7 +198,14 @@ fn fill_in(column: &mut Column<'_, '_>, form: &mut Form) {
     column.field(t!("agent-pull-panel-title"), PullField::Title, FIELD);
     let focused = column.app.focus == Focus::Agent(AgentFocus::Pull(PullField::Body));
     let text_w = (column.w - 16.0).max(0.0);
-    let wrap = wrap_area_field(column.app, column.frame, text_w, &mut form.body, focused);
+    let wrap = wrap_area_field(
+        column.app,
+        column.frame,
+        text_w,
+        &mut form.body,
+        focused,
+        Font::ui(column.app.fonts.ui),
+    );
     let rows = (wrap.lines() as f32).clamp(BODY_ROWS.0, BODY_ROWS.1);
     let body = t!("agent-pull-panel-body");
     column.field(body, PullField::Body, rows * AREA_LINE + 8.0);
@@ -374,8 +381,23 @@ fn draw_field(
     let text = form.field(field);
     if field == PullField::Body {
         let area = Rect::new(rect.x + 8.0, rect.y + 4.0, rect.w - 16.0, rect.h - 8.0);
-        let wrap = wrap_area_field(app, frame, area.w.max(0.0), text, focused);
-        return draw_area_field(app, frame, area, text, wrap, "", focused);
+        let wrap = wrap_area_field(
+            app,
+            frame,
+            area.w.max(0.0),
+            text,
+            focused,
+            Font::ui(app.fonts.ui),
+        );
+        return draw_area_field(
+            app,
+            frame,
+            area,
+            text,
+            &wrap,
+            focused,
+            (Font::ui(app.fonts.ui), "", None),
+        );
     }
     let area = Rect::new(rect.x + 8.0, rect.y, rect.w - 16.0, rect.h);
     draw_form_field(app, frame, area, text, "", focused)
