@@ -168,7 +168,7 @@ public final class Computer {
     private let pictures: PictureCache
     private let pictureFetcher: PictureFetcher
     /// Who waits for a picture that is on its way.
-    private var pictureWaiters: [WantedPicture: [@LogicActor (PictureResult) -> Void]] = [:]
+    private var pictureWaiters: [WantedPicture: PictureLoad] = [:]
     /// How often the computer had lost the pictures of a message by the time it was sent.
     private var lostImages: [String: Int] = [:]
     private var awaited: [Awaited] = []
@@ -360,30 +360,32 @@ public final class Computer {
 
     /// A picture that `entry` lists. What is on this device needs no connection. `onResult` is called once.
     public func getPicture(
-        _ key: String, entry: String, _ picture: Picture, _ size: PictureSize, onResult: @escaping @LogicActor (PictureResult) -> Void
+        _ key: String, entry: String, _ picture: Picture, _ size: PictureSize,
+        progress: (@LogicActor (Int) -> Void)? = nil, onResult: @escaping @LogicActor (PictureResult) -> Void
     ) {
         if let data = localPicture(picture, size) { return onResult(.got(data)) }
         guard isOnline, let address = state.address else { return onResult(.offline) }
         // Those of another message can be asked for only once the computer has it.
         guard let session = session(key), let gen = view(key).conversation?.gen, view(key).state == .current else { return onResult(.failed) }
         let wanted = WantedPicture(id: picture.id, size: size)
-        if pictureWaiters[wanted] != nil {
-            pictureWaiters[wanted]?.append(onResult)
-            return
-        }
-        pictureWaiters[wanted] = [onResult]
+        if let load = pictureWaiters[wanted] { return load.join(progress, onResult) }
+        let load = PictureLoad()
+        load.join(progress, onResult)
+        pictureWaiters[wanted] = load
         let ask = PictureRequest(session: session.id, gen: gen, entry: entry, image: picture.id, size: size)
-        pictureFetcher.fetch(address, ask) { [weak self] end in
+        pictureFetcher.fetch(address, ask, progress: { load.report($0) }) { [weak self] end in
             guard let self else { return }
             let result: PictureResult
             switch end {
+            case .fetched(let data) where size == .full && (Int64(data.count) != picture.bytes || pictureId(data) != picture.id):
+                result = .failed
             case .fetched(let data):
                 if !isDestroyed { pictures.add(picture.id, size, data) }
                 result = .got(data)
             case .missing(let why): result = .missing(why)
             case .refused, .interrupted: result = .failed
             }
-            pictureWaiters.removeValue(forKey: wanted)?.forEach { $0(result) }
+            pictureWaiters.removeValue(forKey: wanted)?.finish(result)
         }
     }
 
@@ -413,9 +415,9 @@ public final class Computer {
 
     private func closePictures() {
         pictureFetcher.close()
-        let waiting = pictureWaiters.values.flatMap { $0 }
+        let waiting = Array(pictureWaiters.values)
         pictureWaiters = [:]
-        waiting.forEach { $0(.offline) }
+        waiting.forEach { $0.finish(.offline) }
     }
 
     // MARK: Messages

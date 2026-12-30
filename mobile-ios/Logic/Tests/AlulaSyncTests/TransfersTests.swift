@@ -501,6 +501,39 @@ struct TransfersTests {
         #expect(desk.files.copies.isEmpty)
     }
 
+    @Test func previewsWhileMovingNeverBecomeAvailableFiles() throws {
+        let desk = try Desk()
+        let data = random(900_000)
+        desk.breaksAfter = 300_000
+        desk.transfers.sendFile("a.jpg", from: Bytes(data: data), size: nil)
+        desk.settle()
+        let outgoing = try #require(desk.records.first)
+        #expect(outgoing.state == .waiting)
+        #expect(outgoing.sentPreview == "preview/\(outgoing.id).jpg")
+        desk.transfers.cancel(outgoing.id)
+        desk.settle()
+        #expect(desk.records.first?.sentPreview == nil)
+
+        desk.breaksAfter = 300_000
+        desk.offerFile("photo", "b.JPEG", data)
+        var incoming = try #require(desk.records.first { $0.id == "photo" })
+        #expect(incoming.place == nil)
+        #expect(incoming.partialPhoto?.path == "part/photo")
+        incoming.item.have = 61_000
+        #expect(incoming.partialPhoto?.count == 32_768)
+        incoming.item.have = Int64.max
+        #expect(incoming.partialPhoto?.count == 524_288)
+        incoming.item.content = .file(name: "large.jpg", size: 5_000_000, sha256: "")
+        #expect(incoming.partialPhoto?.count == 2_097_152)
+        incoming.item.have = 100
+        #expect(incoming.partialPhoto == nil)
+        desk.settle(1000)
+        let complete = try #require(desk.records.first { $0.id == "photo" })
+        #expect(complete.partialPhoto == nil)
+        #expect(complete.place == "b.JPEG")
+        #expect(desk.files.kept["b.JPEG"] == data)
+    }
+
     @Test func filesGoOnWhereTheyStopped() throws {
         let desk = try Desk()
         let data = random(900_000)

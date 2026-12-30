@@ -128,6 +128,8 @@ final class TransferFiles: FileStore {
         }
     }
 
+    func incomingPath(_ item: String) -> String { file(item, .received).path }
+
     func sentPreview(_ item: String) -> String? {
         let path = file(item, .preview).path
         return FileManager.default.fileExists(atPath: path) ? path : nil

@@ -19,6 +19,30 @@ pub(super) fn path(record: &Record) -> Option<&Path> {
     })
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Source<'a> {
+    Finished(&'a Path),
+    Sending(&'a Path),
+    Receiving(usize),
+}
+
+pub(super) fn source(record: &Record) -> Option<Source<'_>> {
+    if record.as_file {
+        return None;
+    }
+    if record.leg.is_over() {
+        return path(record).map(Source::Finished);
+    }
+    if record.incoming {
+        return record.preview_bytes().map(Source::Receiving);
+    }
+    let Goods::File { name, .. } = &record.goods else {
+        return None;
+    };
+    winc_preview::image::is_image(Path::new(name))
+        .then_some(Source::Sending(record.path.as_deref()?))
+}
+
 pub(super) fn key(panel: &TransferPanel, record: &Record) -> String {
     format!("transfer/{:?}/{}", panel.device, record.id)
 }
@@ -27,7 +51,7 @@ pub(super) fn draw(
     pen: &mut Pen<'_, '_>,
     panel: &TransferPanel,
     record: &Record,
-    path: &Path,
+    source: Source<'_>,
     area: Rect,
     clip: Rect,
 ) {
@@ -36,24 +60,40 @@ pub(super) fn draw(
         return;
     }
     let id = key(panel, record);
-    match pen.app.transfer_thumb(&id, path) {
+    let (id, seen) = match source {
+        Source::Receiving(count) => pen.app.receiving_thumb(&id, count, record),
+        Source::Finished(path) | Source::Sending(path) => {
+            let id = if matches!(source, Source::Sending(_)) {
+                format!("sending/{id}")
+            } else {
+                id
+            };
+            let seen = pen.app.transfer_thumb(&id, path);
+            (id, seen)
+        }
+    };
+    match seen {
         Seen::Loading => pen
             .frame
             .rect_clipped(area, 6.0, pen.app.palette.border, clip),
         Seen::Lost(_) => {
-            let label = match &record.goods {
-                Goods::File { name, .. } if media::video(name) => {
-                    pen.hits.push((visible, TransferHit::Open(path.to_owned())));
-                    name.as_str()
-                }
-                _ => t!("agent-picture-broken"),
+            let label = match source {
+                Source::Finished(path) => match &record.goods {
+                    Goods::File { name, .. } if media::video(name) => {
+                        pen.hits.push((visible, TransferHit::Open(path.to_owned())));
+                        name.clone()
+                    }
+                    _ => t!("agent-picture-broken").to_string(),
+                },
+                Source::Receiving(_) => size_text(record.have),
+                Source::Sending(_) => size_text(record.size()),
             };
             ui_text_small(
                 pen.frame,
                 pen.app,
                 area.x,
                 area,
-                label,
+                &label,
                 pen.app.palette.text_dim,
                 visible,
             );
@@ -72,7 +112,9 @@ pub(super) fn draw(
             let x = area.x + (area.w - w as f32 / scale) * 0.5;
             let y = area.y + (area.h - h as f32 / scale) * 0.5;
             pen.frame.pixels((x, y), w, h, &tile.rgba, visible);
-            pen.hits.push((visible, TransferHit::Open(path.to_owned())));
+            if let Source::Finished(path) = source {
+                pen.hits.push((visible, TransferHit::Open(path.to_owned())));
+            }
         }
     }
 }
@@ -82,7 +124,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_finished_local_pictures_have_previews() {
+    fn only_finished_local_pictures_can_open() {
         let file = |name: &str, leg, path| {
             Record::staged(
                 "id",
@@ -97,6 +139,20 @@ mod tests {
             )
         };
         let local = Some(std::path::PathBuf::from("photo.PNG"));
+        let mut outgoing = file("photo.PNG", Leg::Waiting, local.clone());
+        outgoing.incoming = false;
+        for leg in [Leg::Waiting, Leg::Moving] {
+            outgoing.leg = leg;
+            assert!(matches!(source(&outgoing), Some(Source::Sending(_))));
+            assert!(path(&outgoing).is_none());
+        }
+        outgoing.as_file = true;
+        assert!(source(&outgoing).is_none());
+        outgoing.as_file = false;
+        outgoing.leg = Leg::Cancelled;
+        assert!(source(&outgoing).is_none());
+        outgoing.leg = Leg::Done;
+        assert!(matches!(source(&outgoing), Some(Source::Finished(_))));
         assert!(path(&file("photo.PNG", Leg::Done, local.clone())).is_some());
         let mut plain = file("photo.PNG", Leg::Done, local.clone());
         plain.as_file = true;

@@ -35,6 +35,7 @@ private class Gallery(val pictures: List<ByteArray>) {
     val sent = mutableListOf<JsonElement>()
     var lost: String? = null
     var refuses = false
+    var replacement: ByteArray? = null
     var breaksAfter: Int? = null
 
     /** The most that was on its way without a word from the app. */
@@ -100,7 +101,7 @@ private class Gallery(val pictures: List<ByteArray>) {
                 assertTrue(from.isForFiles)
                 assertEquals(listOf("s1", "g", "e0"), listOf("session", "gen", "entry").map { args[it].text() })
                 asked += args["image"].text().take(4) + " " + args["size"].text()
-                val data = pictures.first { sha256(it) == args["image"].text() }
+                val data = replacement ?: pictures.first { sha256(it) == args["image"].text() }
                 when {
                     refuses -> respond(""""ok":false,"error":{"code":"not_found","message":""}""")
                     lost != null -> reply("""{"why":"$lost"}""")
@@ -122,6 +123,37 @@ private class Gallery(val pictures: List<ByteArray>) {
 }
 
 class PicturesTest {
+    @Test
+    fun sharesProgressAndChecksOriginalBeforeCaching() {
+        val original = ByteArray(150_000) { 7 }
+        val gallery = Gallery(listOf(original))
+        for (bad in listOf(ByteArray(150_000), ByteArray(1))) {
+            gallery.replacement = bad
+            assertEquals(listOf(PictureResult.Failed), gallery.get(0, PictureSize.Full))
+            assertNull(gallery.computer.keptPicture(gallery.image(0), PictureSize.Full))
+        }
+        gallery.replacement = null
+        val first = mutableListOf<Int>()
+        val second = mutableListOf<Int>()
+        val results = mutableListOf<PictureResult>()
+        fun observe(progress: MutableList<Int>) {
+            gallery.computer.getPicture(KEY, "e0", gallery.image(0), PictureSize.Full, {
+                progress += it
+                if (progress === first && it == 40) observe(second)
+            }) { results += it }
+        }
+        observe(first)
+        gallery.world.pass()
+        assertEquals(listOf(0, 40, 80, 99), first)
+        assertEquals(listOf(40, 80, 99), second)
+        val cached = mutableListOf<Int>()
+        observe(cached)
+        assertTrue(cached.isEmpty())
+        assertEquals(3, gallery.asked.size)
+        assertEquals(3, results.size)
+        results.forEach { assertArrayEquals(original, (it as PictureResult.Got).data) }
+    }
+
     private fun bytes(result: List<PictureResult>) = (result.single() as PictureResult.Got).data
 
     @Test

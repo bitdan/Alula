@@ -39,6 +39,7 @@ public protocol FileStore: AnyObject {
     func drop(_ item: String, keepPreview: Bool)
     /// Deletes what belongs to none of these.
     func keepOnly(_ items: Set<String>, previews: Set<String>)
+    func incomingPath(_ item: String) -> String
     func sentPreview(_ item: String) -> String?
     func destroy()
 }
@@ -53,6 +54,7 @@ public struct TransferRecord: Equatable, Sendable, Identifiable {
     public var place: String?
     /// Local thumbnail only. Never persisted or used as the original file.
     public var sentPreview: String?
+    var part: String?
     var receipt: Int64?
 
     public var id: String { item.id }
@@ -197,7 +199,7 @@ public final class Transfers {
     }
 
     private func preview(_ item: TransferItem) -> String? {
-        guard !item.isIncoming, item.state == .done, case .file = item.content else { return nil }
+        guard !item.isIncoming, !item.state.isOver || item.state == .done, case .file = item.content else { return nil }
         return files.sentPreview(item.id)
     }
 
@@ -302,6 +304,7 @@ public final class Transfers {
             case .ready(let size, let sha256):
                 change(item.id) {
                     $0.isPreparing = false
+                    $0.sentPreview = files.sentPreview(item.id)
                     $0.item.content = .file(name: safeFileName(name), size: size, sha256: sha256)
                 }
             case .lost(let loss):
@@ -518,6 +521,7 @@ public final class Transfers {
         guard files.hasSpace(id, size: file.size) else { return lose(file.item, .noSpace) }
         guard let writer = files.writer(id) else { return lose(file.item, .unwritable) }
         begin(download, id)
+        if isPreviewPhoto(file.name) { change(id) { $0.part = files.incomingPath(id) } }
         if at == file.size {
             writer.close()
             return check(file)
@@ -550,6 +554,7 @@ public final class Transfers {
             case .at(let place):
                 change(id) {
                     $0.place = place
+                    $0.part = nil
                     $0.item.have = file.size
                     if $0.item.state.isOver { $0.item.state = .done }
                 }
@@ -571,9 +576,11 @@ public final class Transfers {
     private func progress(_ lane: Lane, _ id: String, _ have: Int64) {
         lane.failures = 0
         let now = tools.uptime()
+        guard let record = find(id) else { return }
         var size: Int64?
-        if case .file(_, let whole, _) = find(id)?.item.content { size = whole }
-        if lane.shownAt != 0 && now - lane.shownAt < showEvery && have != size { return }
+        if case .file(_, let whole, _) = record.item.content { size = whole }
+        let firstPreview = record.part != nil && record.item.have < previewStart && have >= previewStart
+        if !firstPreview && lane.shownAt != 0 && now - lane.shownAt < showEvery && have != size { return }
         lane.shownAt = max(now, 1)
         change(id) {
             $0.item.state = .moving
@@ -583,7 +590,12 @@ public final class Transfers {
     }
 
     private func goOnLater(_ lane: Lane, _ id: String, _ end: MoveEnd) {
-        if find(id)?.item.state == .moving { change(id) { $0.item.state = .waiting } }
+        if find(id)?.item.state == .moving {
+            change(id) {
+                if lane === download { $0.item.have = files.have(id) }
+                $0.item.state = .waiting
+            }
+        }
         // The next connection goes on at once.
         if address == nil { return }
         let delay = moveAgainAfter[min(lane.failures, moveAgainAfter.count - 1)]
@@ -642,6 +654,7 @@ public final class Transfers {
         let thumbnail = preview(item)
         change(id) {
             $0.sentPreview = thumbnail
+            $0.part = nil
             $0.isKnown = $0.isKnown || fromComputer
             $0.item = item
             $0.isPreparing = false

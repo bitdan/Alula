@@ -22,6 +22,7 @@ private final class Gallery {
     private(set) var sent = 0
     var lost: String?
     var refuses = false
+    var replacement: [UInt8]?
     var breaksAfter: Int?
     private var passed = 0
     /// What the app has said it has.
@@ -108,7 +109,7 @@ private final class Gallery {
             #expect(from.isForFiles)
             #expect([args["session"].text, args["gen"].text, args["entry"].text] == ["s1", "g", "e0"])
             asked.append("\(args["image"].text.prefix(4)) \(args["size"].text)")
-            guard let data = pictures.first(where: { pictureId($0) == args["image"].text }) else { return }
+            guard let data = replacement ?? pictures.first(where: { pictureId($0) == args["image"].text }) else { return }
             if refuses {
                 respond(["ok": .bool(false), "error": .object(["code": .string("not_found"), "message": .string("")])])
             } else if let lost {
@@ -138,10 +139,39 @@ private final class Gallery {
 @LogicActor
 private final class Results {
     var all: [PictureResult] = []
+    var progress: [Int] = []
 }
 
 @LogicActor
 struct PicturesTests {
+    @Test func sharesProgressAndChecksOriginalBeforeCaching() throws {
+        let original = [UInt8](repeating: 7, count: 150_000)
+        let gallery = try Gallery([original])
+        for bad in [[UInt8](repeating: 0, count: 150_000), [0]] {
+            gallery.replacement = bad
+            #expect(gallery.get(0, .full) == [.failed])
+            #expect(gallery.computer.keptPicture(gallery.picture(0), .full) == nil)
+        }
+        gallery.replacement = nil
+        let first = Results()
+        let second = Results()
+        let cached = Results()
+        @LogicActor func observe(_ results: Results) {
+            gallery.computer.getPicture(key, entry: "e0", gallery.picture(0), .full, progress: { value in
+                results.progress.append(value)
+                if results === first && value == 40 { observe(second) }
+            }) { results.all.append($0) }
+        }
+        observe(first)
+        gallery.world.pass()
+        #expect(first.progress == [0, 40, 80, 99])
+        #expect(second.progress == [40, 80, 99])
+        observe(cached)
+        #expect(cached.progress.isEmpty)
+        #expect(gallery.asked.count == 3)
+        for results in [first, second, cached] { #expect(results.all == [.got(original)]) }
+    }
+
     @Test func fetchesInOneConnectionAndKeepsWhatCame() throws {
         let large = (0..<700_000).map { UInt8($0 % 251) }
         let gallery = try Gallery([[1, 2, 3], large, [4]])

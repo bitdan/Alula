@@ -413,8 +413,20 @@ pub fn file_thumbnail(path: &Path) -> Result<Pixels, Lost> {
 /// 读出并解码一张存着的图。
 fn open(path: &Path) -> Result<Pixels, Lost> {
     let bytes = std::fs::read(path).map_err(|_| Lost::Gone)?;
-    let found = check(bytes.len() as u64, &bytes)?;
-    let picture = image::load_bytes(&bytes).map_err(|_| Lost::Broken)?;
+    decode(&bytes, check(bytes.len() as u64, &bytes)?)
+}
+
+pub(crate) fn partial_jpeg(bytes: &[u8]) -> Result<Pixels, Lost> {
+    let found = check(bytes.len() as u64, bytes)?;
+    // A transfer can trigger several decodes before the final thumbnail.
+    if found.kind != Kind::Jpeg || u64::from(found.width) * u64::from(found.height) > 16_000_000 {
+        return Err(Lost::Broken);
+    }
+    decode(bytes, found).map(|pixels| shrink(pixels, THUMB_EDGE))
+}
+
+fn decode(bytes: &[u8], found: Probe) -> Result<Pixels, Lost> {
+    let picture = image::load_bytes(bytes).map_err(|_| Lost::Broken)?;
     match picture.source {
         Source::Raster(pixels) => Ok(probe::upright(pixels, found.turn)),
         Source::Vector(_) => Err(Lost::Broken),

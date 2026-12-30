@@ -35,7 +35,7 @@ private const val SHOWN_PIXELS = 16_000_000f
 private const val SHOWN_EDGE = 8192f
 
 /** Two at a time: a photo takes a lot of memory while it is decoded. */
-private val decoding = Dispatchers.Default.limitedParallelism(2)
+internal val decoding = Dispatchers.Default.limitedParallelism(2)
 
 /** With the longer side up to [edge], or as large as can be shown. Null for what is no picture or too large. */
 suspend fun decodePicture(data: ByteArray, edge: Int? = null): Bitmap? = withContext(decoding) {
@@ -111,9 +111,10 @@ internal fun saveSentPreview(copy: File, preview: File, video: Boolean) {
     }
 }
 
-private fun decode(edge: Int?, software: Boolean = false, source: () -> ImageDecoder.Source): Bitmap? {
+internal fun decode(edge: Int?, software: Boolean = false, partial: Boolean = false, source: () -> ImageDecoder.Source): Bitmap? {
     return try {
         ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
+            if (partial) decoder.setOnPartialImageListener { it.error == ImageDecoder.DecodeException.SOURCE_INCOMPLETE }
             if (software) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val width = info.size.width
             val height = info.size.height

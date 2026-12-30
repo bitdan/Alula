@@ -43,14 +43,26 @@ public final class PictureFetcher {
     @LogicActor
     private final class Job {
         let ask: PictureRequest
+        let progress: @LogicActor (Int) -> Void
         let onEnd: @LogicActor (FetchEnd) -> Void
         var id = ""
+        var percent = -1
+
+        func report() {
+            guard ask.size == .full, let size else { return }
+            let next = min(99, 100 * data.count / size)
+            if next != percent {
+                percent = next
+                progress(next)
+            }
+        }
         /// Nil until the computer has said how much comes.
         var size: Int?
         var data: [UInt8] = []
 
-        init(_ ask: PictureRequest, _ onEnd: @escaping @LogicActor (FetchEnd) -> Void) {
+        init(_ ask: PictureRequest, _ progress: @escaping @LogicActor (Int) -> Void, _ onEnd: @escaping @LogicActor (FetchEnd) -> Void) {
             self.ask = ask
+            self.progress = progress
             self.onEnd = onEnd
         }
     }
@@ -78,8 +90,8 @@ public final class PictureFetcher {
     }
 
     /// `onEnd` is called once, unless `close` comes first.
-    public func fetch(_ address: String, _ ask: PictureRequest, onEnd: @escaping @LogicActor (FetchEnd) -> Void) {
-        let job = Job(ask, onEnd)
+    public func fetch(_ address: String, _ ask: PictureRequest, progress: @escaping @LogicActor (Int) -> Void = { _ in }, onEnd: @escaping @LogicActor (FetchEnd) -> Void) {
+        let job = Job(ask, progress, onEnd)
         // The user looks at this one, while the others are only on the screen.
         if ask.size == .full { waiting.insert(job, at: 0) } else { waiting.append(job) }
         if address != self.address { hangUp() }
@@ -175,6 +187,7 @@ public final class PictureFetcher {
         case .follows(let bytes) where bytes > 0 && bytes <= maxPictureBytes:
             job.size = Int(bytes)
             job.data.reserveCapacity(Int(bytes))
+            job.report()
         case .follows:
             // What follows cannot be skipped.
             asked.removeFirst()
@@ -187,6 +200,7 @@ public final class PictureFetcher {
         guard case .content(let data) = segment else { return }
         guard let job = asked.first, let size = job.size, data.count <= size - job.data.count else { return giveUp() }
         job.data += data
+        job.report()
         received += Int64(data.count)
         if received - told >= tellEvery {
             told = received

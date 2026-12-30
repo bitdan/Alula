@@ -584,6 +584,7 @@
     <string name="album_draft">Send as album (%1$d)</string>
     <string name="picture_previous">Previous image</string>
     <string name="picture_next">Next image</string>
+    <string name="picture_downloading">Downloading original %1$d%%</string>
     <string name="picture_details">%1$d × %2$d px · %3$s</string>
     <string name="picture_place">%1$d of %2$d</string>
     <string name="picture_save">Save to album</string>

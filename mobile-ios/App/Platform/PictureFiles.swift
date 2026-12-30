@@ -89,7 +89,7 @@ actor PictureDecoder {
         return decode(source, edge: edge)
     }
 
-    private func decode(_ source: CGImageSource, edge: Int?) -> UIImage? {
+    func decode(_ source: CGImageSource, edge: Int?) -> UIImage? {
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int,
               width > 0, height > 0, width <= maxPixels / height

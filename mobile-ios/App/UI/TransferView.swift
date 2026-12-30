@@ -217,7 +217,7 @@ private struct FileBubble: View {
 
     var body: some View {
         Group {
-            if let image {
+            if let image, record.state == .done {
                 VStack(alignment: .leading, spacing: 4) {
                     let preview = Image(uiImage: image).resizable().scaledToFit()
                         .frame(maxWidth: 240, maxHeight: 180)
@@ -265,6 +265,14 @@ private struct FileBubble: View {
             (record.state == .waiting && !record.isPreparing && record.item.have > 0))
         let have = max(0, min(record.item.have, size))
         return VStack(alignment: .leading, spacing: 8) {
+            if let part = record.partialPhoto {
+                PartialPhotoView(part: part, name: name).id(part.path)
+            } else if let image, !record.state.isOver {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: 240, maxHeight: 180)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .accessibilityLabel(name)
+            }
             HStack(spacing: 10) {
                 Image(systemName: "doc.text").font(.title3).foregroundStyle(Color.appMuted)
                 VStack(alignment: .leading, spacing: 2) {

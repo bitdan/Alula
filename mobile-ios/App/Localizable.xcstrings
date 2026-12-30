@@ -5883,6 +5883,23 @@
         }
       }
     },
+    "picture_downloading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading original %1$lld%%"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载原图 %1$lld%%"
+          }
+        }
+      }
+    },
     "picture_next" : {
       "extractionState" : "manual",
       "localizations" : {

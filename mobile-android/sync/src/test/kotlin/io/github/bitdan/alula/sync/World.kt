@@ -232,6 +232,8 @@ fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").diges
 class MemoryFiles : FileStore {
     private val thumbnails = mutableSetOf<String>()
 
+    override fun incomingPath(item: String): String = "part/$item"
+
     override fun sentPreview(item: String): String? = if (item in thumbnails) "preview/$item.jpg" else null
 
     val copies = mutableMapOf<String, ByteArray>()
