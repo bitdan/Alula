@@ -180,6 +180,12 @@ private struct ItemList: View {
                     .modifier(Pill(border: isAsked ? .appAccent : .appBorder))
             }
         }
+        .onChange(of: anchor) { _, entry in
+            guard let entry, entry != position else { return }
+            if let match = items.first(where: { $0.id == entry || $0.id.hasPrefix(entry + "/") }) {
+                position = match.id
+            }
+        }
         .onChange(of: position) { anchor = isFollowing ? nil : position }
         // Whoever sends something wants to see it.
         .onChange(of: newestOutgoing) { if newestOutgoing != nil { position = endId } }

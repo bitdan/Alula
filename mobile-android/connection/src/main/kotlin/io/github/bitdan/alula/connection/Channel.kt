@@ -7,6 +7,7 @@ import io.github.bitdan.alula.protocol.KeyPair
 import io.github.bitdan.alula.protocol.MessageJoiner
 import io.github.bitdan.alula.protocol.ProtocolException
 import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.RemoteWire
 import io.github.bitdan.alula.protocol.Transport
 import io.github.bitdan.alula.protocol.decodeMessages
 import io.github.bitdan.alula.protocol.encodeRequest
@@ -36,6 +37,9 @@ public class Channel internal constructor(
     private val transport: Transport,
     private val isForFiles: Boolean = false,
 ) {
+    internal var batchLimit: Int = 1
+    internal var protobufAppend: Boolean = false
+    internal var zstd: Boolean = false
     private val joiner = MessageJoiner()
     private var events: ChannelEvents? = null
 
@@ -69,7 +73,7 @@ public class Channel internal constructor(
                 return
             }
             val allowBatch = !isForFiles && joiner.isEmpty
-            joiner.add(segment)?.let { decodeMessages(it, allowBatch) ?: return close() }
+            joiner.add(segment, !isForFiles && protobufAppend, !isForFiles && zstd)?.let { decodeMessages(it, allowBatch, batchLimit) ?: return close() }
         } catch (_: ProtocolException) {
             return close()
         }
@@ -84,10 +88,6 @@ public class Channel internal constructor(
         events?.closed()
     }
 }
-
-/** Where the computer listens for conversations, and for the content of files. */
-private const val PATH = "/v1"
-private const val FILES_PATH = "/v1/files"
 
 /** One address, from opening the socket until it proved to be the computer. */
 internal class Attempt(
@@ -111,7 +111,7 @@ internal class Attempt(
     val took: Long get() = tools.uptime() - started
 
     private val timeout = tools.after(HANDSHAKE_TIMEOUT) { fail(ProbeOutcome.Silent) }
-    private val socket = tools.openSocket("ws://$address${if (isForFiles) FILES_PATH else PATH}", this)
+    private val socket = tools.openSocket("ws://$address${if (isForFiles) RemoteWire.FILES_PATH else RemoteWire.PATH}", this)
 
     override fun opened() {
         if (isOver || handshake != null) return

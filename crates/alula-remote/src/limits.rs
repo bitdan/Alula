@@ -4,8 +4,7 @@ use std::time::Duration;
 
 /// 默认端口。
 pub const DEFAULT_PORT: u16 = 27866;
-/// WebSocket 的路径。
-pub(crate) const PATH: &str = "/v1";
+pub(crate) use crate::wire::{FILES_PATH, PATH};
 
 /// 从连上到收到第一条能解密的消息，最多这么久。
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -135,8 +134,6 @@ pub(crate) const PULL_BODY: usize = 64 * 1024;
 /// 设备送来的文件路径最长这么多字节。
 pub(crate) const PATH_LEN: usize = 4 * 1024;
 
-/// 互传的文件的内容走这个路径上的连接。
-pub(crate) const FILES_PATH: &str = "/v1/files";
 /// 互传的一个文件最多这么多字节。
 pub const TRANSFER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// 互传的一段文字最多这么多字节。写成 JSON 最多变成 6 倍，仍放得进一条消息。

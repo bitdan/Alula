@@ -1,5 +1,7 @@
 //! 对话里的图片：按编号取，只取得到列着的，不打断互传，也不堵住对话。
 
+mod priority;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 

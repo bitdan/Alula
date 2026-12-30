@@ -54,7 +54,7 @@ internal object TransferExamples {
     )
 
     val requests: Map<String, RemoteOperation> = mapOf(
-        "会互传的 App 打招呼" to RemoteOperation.Hello(1, "0.2.0", "100.101.2.3:27866", transfer = true),
+        "会互传的 App 打招呼" to RemoteOperation.Hello(2, "0.2.0", "100.101.2.3:27866", transfer = true),
         "看收发记录" to RemoteOperation.TransferList(),
         "往前翻和电脑之间的记录" to RemoteOperation.TransferList(TransferPlace.Computer, "3f9a"),
         "给电脑发文字" to RemoteOperation.TransferText("3f9a", TransferPlace.Computer, "会议室改到 302"),

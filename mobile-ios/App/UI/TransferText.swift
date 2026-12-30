@@ -8,7 +8,21 @@ struct TransferText: View {
     var body: some View {
         let spans = plainLinkSpans(content)
         if spans.contains(where: { $0.link != nil }) {
-            Text(attributed(spans)).multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(attributed(spans)).multilineTextAlignment(.leading)
+                if let url = spans.lazy.compactMap({ $0.link.flatMap { URL(string: $0) } }).first(where: {
+                    ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.user == nil && $0.password == nil && $0.host?.isEmpty == false
+                }), let host = url.host {
+                    Link(destination: url) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: host + (url.port.map { ":" + String($0) } ?? "")).fontWeight(.semibold)
+                            if !url.path.isEmpty && url.path != "/" {
+                                Text(verbatim: url.path(percentEncoded: true)).font(.caption)
+                            }
+                        }.lineLimit(1).padding(10).background(Color.appBackground, in: .rect(cornerRadius: 8))
+                    }
+                }
+            }
         } else {
             Button(action: copy) { Text(content).multilineTextAlignment(.leading) }
                 .buttonStyle(.plain)

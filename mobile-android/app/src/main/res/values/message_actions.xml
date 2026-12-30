@@ -1,5 +1,4 @@
 <resources>
-    <string name="media_title">Pictures and files</string>
     <string name="media_empty">No pictures or files in this chat</string>
     <string name="media_earlier">Load earlier messages</string>
     <string name="forward">Forward</string>

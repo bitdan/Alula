@@ -4,6 +4,8 @@
 //! 存的是截断后的，全文要用时再向调用方要。
 
 mod history;
+mod resume;
+mod stream;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -471,7 +473,12 @@ impl Batch {
 
     /// `session.open` 的答复。
     pub(crate) fn opened(&self) -> String {
-        self.common(Object::new()).done()
+        let out = self.common(Object::new());
+        if self.append.is_empty() {
+            return out.done();
+        }
+        out.list("append", self.append.iter().map(Append::json))
+            .done()
     }
 
     /// `entries` 事件。
@@ -544,6 +551,7 @@ pub(crate) struct Mirror {
     /// 见过的最大的版本。
     newest: u64,
     history: Option<history::History>,
+    resume: resume::Recent,
 }
 
 impl Mirror {
@@ -556,6 +564,7 @@ impl Mirror {
             by_rev: BTreeMap::new(),
             newest: 0,
             history: None,
+            resume: resume::Recent::default(),
         }
     }
 
@@ -575,6 +584,7 @@ impl Mirror {
             });
         if moved {
             self.history = None;
+            self.resume = resume::Recent::default();
             self.chain = next_chain().into();
             self.rev += 1;
             self.slots.clear();
@@ -618,6 +628,7 @@ impl Mirror {
             if same {
                 return;
             }
+            self.resume.record(at, slot, rev);
             Arc::make_mut(&mut slot.shown).grow(entry);
         } else {
             slot.shown = Arc::new(Shown::new(entry));
@@ -668,6 +679,7 @@ impl Mirror {
         let batch = match known {
             Some(since) => {
                 cursor.rev = since.rev;
+                self.resume.restore(&mut cursor);
                 self.changes(&mut cursor)
             }
             None => self.reset(&mut cursor),

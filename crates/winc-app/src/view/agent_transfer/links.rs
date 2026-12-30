@@ -60,6 +60,54 @@ fn addresses(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+pub(super) const CARD: f32 = 32.0;
+
+pub(super) fn first(text: &str) -> Option<&str> {
+    addresses(text).into_iter().next().map(|range| &text[range])
+}
+
+pub(super) fn preview(text: &str) -> Option<&str> {
+    let end = text
+        .char_indices()
+        .nth(TEXT_CHARS + 1)
+        .map_or(text.len(), |(i, _)| i);
+    let range = addresses(&text[..end]).into_iter().next()?;
+    (range.end < end || end == text.len()).then(|| &text[range])
+}
+
+pub(super) fn label(url: &str) -> &str {
+    url.split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+}
+
+pub(super) fn card(pen: &mut Pen<'_, '_>, url: &str, rect: Rect, clip: Rect) {
+    let p = std::sync::Arc::clone(&pen.app.palette);
+    let hit = rect.intersect(clip);
+    if hit.w <= 0.0 || hit.h <= 0.0 {
+        return;
+    }
+    pen.frame.rect_clipped(rect, 5.0, p.editor_bg, clip);
+    let title = ellipsize(
+        pen.frame,
+        label(url),
+        pen.app.fonts.ui_small,
+        (rect.w - 12.0).max(0.0),
+    );
+    ui_text_small(
+        pen.frame,
+        pen.app,
+        rect.x + 6.0,
+        rect,
+        &title,
+        p.accent,
+        clip,
+    );
+    pen.hits.push((hit, TransferHit::Link(url.to_owned())));
+}
+
 pub(super) fn draw(
     pen: &mut Pen<'_, '_>,
     bubble: &Bubble<'_>,
@@ -135,6 +183,14 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_keeps_destination_but_hides_parameters_and_skips_partial_urls() {
+        let url = preview("看 https://example.org:8080/a?q=secret#here").unwrap();
+        assert_eq!(label(url), "example.org:8080/a");
+        assert!(url.ends_with("?q=secret#here"));
+        assert!(preview(&format!("https://example.org/{}", "a".repeat(TEXT_CHARS))).is_none());
+    }
 
     #[test]
     fn multiple_addresses_keep_balanced_parentheses_and_drop_punctuation() {

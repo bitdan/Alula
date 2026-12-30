@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 private const val PROVIDER = "AndroidKeyStore"
-private const val ALIAS = "alula"
+private const val ALIAS = "alula-v2"
 private const val NONCE_LENGTH = 12
 
 /** Seals with a key that never leaves the Android Keystore. */

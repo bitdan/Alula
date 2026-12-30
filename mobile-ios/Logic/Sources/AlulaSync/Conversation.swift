@@ -10,8 +10,7 @@ public struct Conversation: Equatable, Sendable {
 
 /// The answer to `session.open`. Nil means the copy cannot take it: open again without one.
 func applyOpened(_ current: Conversation?, _ update: EntriesUpdate) -> Conversation? {
-    guard update.append.isEmpty else { return nil }
-    return mergeUpdate(current, update)
+    mergeWithAppends(current, update, opening: true)
 }
 
 private func mergeUpdate(_ current: Conversation?, _ update: EntriesUpdate) -> Conversation? {
@@ -34,11 +33,19 @@ private func mergeUpdate(_ current: Conversation?, _ update: EntriesUpdate) -> C
 func applyUpdate(_ current: Conversation?, _ update: EntriesUpdate) -> Conversation? {
     // Only an open reply can correct a cursor ahead of the computer. A late event cannot.
     if let current, current.gen == update.gen, update.rev <= current.rev { return current }
+    return mergeWithAppends(current, update, opening: false)
+}
+
+private func mergeWithAppends(_ current: Conversation?, _ update: EntriesUpdate, opening: Bool) -> Conversation? {
     guard var next = mergeUpdate(current, update) else { return nil }
     if update.reset { return next }
     for append in update.append {
         guard !append.id.allSatisfy(\.isWhitespace), append.base >= 0, append.rev > append.base, append.rev <= update.rev else { return nil }
-        guard let index = index(of: append.id, in: next.entries), next.entries[index].rev < append.rev else { continue }
+        guard let index = index(of: append.id, in: next.entries) else {
+            if opening { return nil }
+            continue
+        }
+        if next.entries[index].rev >= append.rev { continue }
         if next.entries[index].rev != append.base { return nil }
         add(append, to: &next.entries[index])
     }

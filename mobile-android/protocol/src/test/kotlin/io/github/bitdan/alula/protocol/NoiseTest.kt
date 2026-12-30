@@ -42,7 +42,7 @@ class NoiseTest {
             val json = example["json"].text()
             assertEquals(json, String(opened.map { it.copyOfRange(1, it.size) }.reduce(ByteArray::plus)))
             val joiner = MessageJoiner()
-            assertEquals(json(json), opened.map(joiner::add).last())
+            assertEquals(json(json), opened.map { joiner.add(it) }.last())
             val segments = splitMessage(json.toByteArray(), contentSize = opened[0].size - 1)
             assertEquals(expected, segments.map { toHex(sender.encrypt(it)) })
         }

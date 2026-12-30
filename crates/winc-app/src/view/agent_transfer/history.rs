@@ -15,7 +15,7 @@ pub(super) fn restore(
     let positions = || {
         let mut distance = 0.0;
         bubbles.iter().rev().map(move |bubble| {
-            distance += GAP + bubble.h;
+            distance += bubble.gap_after + bubble.h;
             let top = distance;
             if bubble.date.is_some() {
                 distance += DIVIDER;

@@ -18,7 +18,7 @@ class PairingLinkTest {
     fun readsAddressesIPv6AndEscapes() {
         val addresses = "192.168.1.5%3A27866%2C%5Bfd7a%3A%3A1%5D%3A27866"
         for (start in listOf("alula://pair", "ALULA://Pair/")) {
-            val link = parsePairingLink(" $start?v=1&k=$key&s=$secret&a=$addresses&new=1\n")
+            val link = parsePairingLink(" $start?v=2&k=$key&s=$secret&a=$addresses&new=1\n")
             assertArrayEquals(publicKey, link.publicKey)
             assertEquals(secret, link.secret)
             assertEquals(listOf("192.168.1.5:27866", "[fd7a::1]:27866"), link.addresses)
@@ -31,14 +31,15 @@ class PairingLinkTest {
         assertEquals(PairingLinkError.NotALink, error(""))
         assertEquals(PairingLinkError.NotALink, error("alula://pair?"))
         assertEquals(PairingLinkError.NotALink, error("alula://pairs?v=1"))
-        assertEquals(PairingLinkError.NewerVersion, error("alula://pair?v=2&k=$key"))
+        assertEquals(PairingLinkError.OlderVersion, error("alula://pair?v=1&k=$key"))
+        assertEquals(PairingLinkError.NewerVersion, error("alula://pair?v=3&k=$key"))
         assertEquals(PairingLinkError.Damaged, error("alula://pair?k=$key&s=$secret&a=a:1"))
-        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=1&k=${key.drop(1)}&s=$secret&a=a:1"))
-        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=1&k=$key&s=${secret.drop(1)}&a=a:1"))
-        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=1&k=$key&s=$secret"))
-        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=1&k=$key&s=$secret&a=" + List(9) { "a:1" }.joinToString(",")))
-        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=1&k=$key&s=$secret&a=%E0%A4%A"))
-        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=1&k=$key&s=$secret&a=a:1&new=%FF"))
+        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=2&k=${key.drop(1)}&s=$secret&a=a:1"))
+        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=2&k=$key&s=${secret.drop(1)}&a=a:1"))
+        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=2&k=$key&s=$secret"))
+        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=2&k=$key&s=$secret&a=" + List(9) { "a:1" }.joinToString(",")))
+        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=2&k=$key&s=$secret&a=%E0%A4%A"))
+        assertEquals(PairingLinkError.Damaged, error("alula://pair?v=2&k=$key&s=$secret&a=a:1&new=%FF"))
     }
 
     @Test

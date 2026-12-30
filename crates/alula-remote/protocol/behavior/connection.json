@@ -1,4 +1,33 @@
 [
+  {"name": "重连后按新上限验整包，超出时断开", "after": "online", "steps": [
+    {"pass": 5000},
+    {"cut": true},
+    {"hello": {"capabilities": {"eventBatch": 2}}},
+    {"batch": [
+      {"t": "event", "event": "future", "data": {}},
+      {"t": "event", "event": "present", "data": {"present": true}}
+    ]},
+    {"expect": {"status": "online", "present": true}},
+    {"batch": [
+      {"t": "event", "event": "present", "data": {"present": false}},
+      {"t": "event", "event": "future", "data": {}},
+      {"t": "event", "event": "future", "data": {}}
+    ]},
+    {"expect": {"status": "reconnecting"}}
+  ]},
+  {"name": "前台已确认的双向通信推迟心跳，单向事件不推迟", "after": "open", "steps": [
+    {"pass": 7000},
+    {"app": "close", "session": "claude:1"},
+    {"pass": 1000},
+    {"request": "session.close", "data": {}},
+    {"pass": 4000},
+    {"expect": {"pings": []}},
+    {"event": "future", "data": {}},
+    {"pass": 9999},
+    {"expect": {"pings": []}},
+    {"pass": 1},
+    {"expect": {"pings": [{}]}}
+  ]},
   {"name": "系统时间跳变不会改变心跳间隔或超时", "after": "online", "steps": [
     {"wall_shift": 86400000},
     {"ignore_pings": true},
@@ -285,7 +314,23 @@
   {"name": "手机上的版本太旧", "after": "online", "steps": [
     {"pass": 6000},
     {"cut": true},
-    {"request": "hello", "args": {"protocol": 1}, "error": {"code": "unsupported_version", "message": "", "min": 2, "max": 3}},
+    {"request": "hello", "args": {"protocol": 2}, "error": {"code": "unsupported_version", "message": "", "min": 3, "max": 3}},
+    {"expect": {"status": "update_app"}},
+    {"pass": 600000},
+    {"expect": {"attempts": 2}}
+  ]},
+  {"name": "拒绝成功答复中的协议版本 1", "after": "online", "steps": [
+    {"pass": 6000},
+    {"cut": true},
+    {"request": "hello", "args": {"protocol": 2}, "data": {"protocol": 1, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
+    {"expect": {"status": "update_computer"}},
+    {"pass": 600000},
+    {"expect": {"attempts": 2}}
+  ]},
+  {"name": "拒绝成功答复中的协议版本 3", "after": "online", "steps": [
+    {"pass": 6000},
+    {"cut": true},
+    {"request": "hello", "args": {"protocol": 2}, "data": {"protocol": 3, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
     {"expect": {"status": "update_app"}},
     {"pass": 600000},
     {"expect": {"attempts": 2}}
@@ -417,14 +462,14 @@
     {"app": "pair", "addresses": ["192.168.1.5:27866", "100.64.0.5:27866"]},
     {"request": "pair", "data": {"access": "operate"}},
     {"expect": {"in_use": null}},
-    {"request": "hello", "args": {"address": "192.168.1.5:27866"}, "data": {"protocol": 1, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
+    {"request": "hello", "args": {"address": "192.168.1.5:27866"}, "data": {"protocol": 2, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
     {"expect": {"in_use": "192.168.1.5:27866", "status": "online"}},
     {"pass": 6000},
     {"host": "192.168.1.5:27866", "is": "silent"},
     {"host": "100.64.0.5:27866", "is": "answering"},
     {"cut": true},
     {"expect": {"in_use": null, "addresses": ["192.168.1.5:27866", "100.64.0.5:27866"]}},
-    {"request": "hello", "args": {"address": "100.64.0.5:27866"}, "data": {"protocol": 1, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
+    {"request": "hello", "args": {"address": "100.64.0.5:27866"}, "data": {"protocol": 2, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}},
     {"expect": {"in_use": "100.64.0.5:27866", "addresses": ["192.168.1.5:27866", "100.64.0.5:27866"]}},
     {"event": "bye", "data": {"reason": "replaced"}},
     {"expect": {"in_use": null}}

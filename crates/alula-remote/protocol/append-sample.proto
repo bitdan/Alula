@@ -1,0 +1,23 @@
+// Size comparison only. This is not a wire format accepted by the server.
+syntax = "proto3";
+package sample;
+
+message Event {
+  string t = 1;
+  string event = 2;
+  Data data = 3;
+}
+message Data {
+  string session = 1;
+  string gen = 2;
+  uint64 rev = 3;
+  bool reset = 4;
+  repeated bytes entries = 5;
+  repeated Append append = 6;
+}
+message Append {
+  string id = 1;
+  uint64 base = 2;
+  uint64 rev = 3;
+  string text = 4;
+}

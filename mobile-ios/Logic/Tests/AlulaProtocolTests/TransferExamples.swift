@@ -60,7 +60,7 @@ enum TransferExamples {
     }
 
     static let requests: [String: RemoteOperation] = [
-        "会互传的 App 打招呼": .hello(protocol: 1, app: "0.2.0", address: "100.101.2.3:27866", transfer: true),
+        "会互传的 App 打招呼": .hello(protocol: 2, app: "0.2.0", address: "100.101.2.3:27866", transfer: true),
         "看收发记录": .transferList(),
         "往前翻和电脑之间的记录": .transferList(peer: .computer, before: "3f9a"),
         "给电脑发文字": .transferText(item: "3f9a", to: .computer, text: "会议室改到 302"),

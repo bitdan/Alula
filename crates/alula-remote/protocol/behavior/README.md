@@ -38,7 +38,7 @@
 | `{"cut": true}` | 连接断开 |
 | `{"batch": [{"t":"event","event":"…","data":{}}, …]}` | 电脑在同一容器中发出多个事件，按顺序处理 |
 | `{"event": "…", "data": {}}` | 电脑发出事件 |
-| `{"hello": {}}` | 下一个请求必须是 `hello`，成功。写出的字段换掉平时的：`epoch` 是 `one`，权限是 `operate`，电脑叫 `PC`，没有会话 |
+| `{"hello": {}}` | 下一个请求必须是 `hello`，成功。写出的字段换掉平时的：`epoch` 是 `one`，权限是 `operate`，电脑叫 `PC`，协商 eventBatch 为 32，没有会话 |
 | `{"request": op, "args": {}, "id": "$名字", "data": {}}` | 下一个请求必须是它，`args` 里写出的都要对上。`data` 是成功的答复，`error` 是出错的答复，都没有就不答复 |
 | `{"answer": "$名字", "data": {}}` | 现在才答复前面的请求，`error` 是出错的答复 |
 | `{"no_requests": true}` | 没有还没处理的请求 |

@@ -1,6 +1,6 @@
 import AlulaProtocol
 
-private let protocolVersion = 1
+private let protocolVersion = RemoteWire.version
 
 public enum LinkStatus: String, Sendable {
     case connecting
@@ -95,7 +95,9 @@ public final class Link {
     private var reason: LinkStatus?
     private var channel: Channel?
     private var attempt: (any Cancellable)?
-    private var waiting: [(id: String, onReply: @LogicActor (Reply) -> Void)] = []
+    private typealias Pending = (id: String, sentAt: Int64, onReply: @LogicActor (Reply) -> Void)
+    private var waiting: [Pending] = []
+    private var pingBase: Int64 = 0
     private var retryTimer: (any Cancellable)?
     private var pingTimer: (any Cancellable)?
     private var pingDeadline: (any Cancellable)?
@@ -183,7 +185,7 @@ public final class Link {
     public func request(_ operation: RemoteOperation, id: String? = nil, onReply: @escaping @LogicActor (Reply) -> Void = { _ in }) {
         let id = id ?? tools.createId()
         guard let channel, !channel.isClosed else { return onReply(.lost) }
-        waiting.append((id, onReply))
+        waiting.append((id, tools.uptime(), onReply))
         do {
             try channel.send(id: id, operation)
         } catch {
@@ -192,8 +194,8 @@ public final class Link {
         }
     }
 
-    private func takeWaiting(_ id: String) -> (@LogicActor (Reply) -> Void)? {
-        waiting.firstIndex { $0.id == id }.map { waiting.remove(at: $0).onReply }
+    private func takeWaiting(_ id: String) -> Pending? {
+        waiting.firstIndex { $0.id == id }.map { waiting.remove(at: $0) }
     }
 
     /// In the background, and not allowed to go on there.
@@ -227,7 +229,7 @@ public final class Link {
         ))
         startPingDeadline(pingTimeout * 2)
         let address = channel.address
-        request(.hello(protocol: protocolVersion, app: options.appVersion, address: address, transfer: true, batch: true)) { [weak self] reply in
+        request(.hello(protocol: protocolVersion, app: options.appVersion, address: address, transfer: true)) { [weak self] reply in
             switch reply {
             case .success(let data): self?.greeted(decodeHello(data), at: address)
             case .failure(let error): self?.refused(error)
@@ -237,6 +239,13 @@ public final class Link {
     }
 
     private func greeted(_ hello: Hello, at address: String) {
+        guard hello.protocol == Int64(protocolVersion) else {
+            end(hello.protocol < Int64(protocolVersion) ? .updateComputer : .updateApp)
+            return
+        }
+        channel?.batchLimit = hello.batchLimit
+        channel?.protobufAppend = hello.protobufAppend
+        channel?.zstd = hello.zstd
         stopPingDeadline()
         onlineSince = tools.uptime()
         status = .online
@@ -256,7 +265,11 @@ public final class Link {
     private func receive(_ message: ComputerMessage) {
         switch message {
         case .response(let id, let outcome):
-            guard let onReply = takeWaiting(id) else { return }
+            guard let pending = takeWaiting(id) else { return }
+            let onReply = pending.onReply
+            if isForeground, status == .online, pingDeadline == nil, pending.sentAt > pingBase {
+                schedulePing(from: pending.sentAt)
+            }
             switch outcome {
             case .success(let data): onReply(.success(data))
             case .failure(let error): onReply(.failure(error))
@@ -340,10 +353,12 @@ public final class Link {
         return unanswered
     }
 
-    private func schedulePing() {
+    private func schedulePing(from sentAt: Int64? = nil) {
         pingTimer?.cancel()
         if isForeground {
-            pingTimer = tools.after(pingInterval) { [weak self] in self?.ping(pingTimeout) }
+            pingBase = sentAt ?? tools.uptime()
+            let remaining = max(0, pingInterval - (tools.uptime() - pingBase))
+            pingTimer = tools.after(remaining) { [weak self] in self?.ping(pingTimeout) }
         } else if isKeptAlive {
             pingTimer = tools.after(backgroundPingInterval) { [weak self] in self?.ping(backgroundPingTimeout) }
         }

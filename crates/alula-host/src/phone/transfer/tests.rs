@@ -848,7 +848,7 @@ fn a_revoked_device_leaves_nothing_behind() {
         "not_paired"
     );
     assert_eq!(stranger.next(), Err(Closed));
-    let state = computer.dir.path().join("state").join("transfers");
+    let state = computer.dir.path().join("state").join("transfers-v2");
     assert_eq!(files_and_folders(&state), [format!("{}.json", other.id)]);
     // 撤销到一半退出的，下次启动时清掉。
     std::fs::write(state.join(format!("{}.json", phone.id)), "{}").unwrap();
@@ -911,7 +911,7 @@ fn an_old_app_hears_nothing_new_and_a_phone_sees_only_its_own() {
     let args = format!(r#"{{"item":"t","to":{to},"text":"x"}}"#);
     assert_eq!(client.err("transfer.text", &args), "not_possible");
     assert_eq!(client.err("transfer.put", &item("x")), "bad_request");
-    let hello = files.ask("hello", r#"{"protocol":1}"#);
+    let hello = files.ask("hello", r#"{"protocol":2}"#);
     assert_eq!(code(&hello), "bad_request");
 }
 

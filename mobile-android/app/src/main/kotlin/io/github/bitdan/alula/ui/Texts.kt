@@ -57,6 +57,7 @@ fun describe(status: LinkStatus): Int = when (status) {
 @StringRes
 fun describe(error: PairingLinkError): Int = when (error) {
     PairingLinkError.NotALink -> R.string.link_not_a_link
+    PairingLinkError.OlderVersion -> R.string.status_update_computer
     PairingLinkError.NewerVersion -> R.string.link_newer_version
     PairingLinkError.Damaged -> R.string.link_damaged
 }

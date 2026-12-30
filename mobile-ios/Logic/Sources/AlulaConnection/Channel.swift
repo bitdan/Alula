@@ -21,6 +21,9 @@ public final class Channel {
     private let socket: any Socket
     private let transport: Transport
     private let isForFiles: Bool
+    var batchLimit = 1
+    var protobufAppend = false
+    var zstd = false
     private let joiner = MessageJoiner()
     private var events: ChannelEvents?
 
@@ -63,13 +66,13 @@ public final class Channel {
                 events?.receivedSegment(part)
                 return
             }
-            joined = try joiner.add(segment)
+            joined = try joiner.add(segment, protobufAppend: !isForFiles && protobufAppend, zstd: !isForFiles && zstd)
         } catch {
             return close()
         }
         events?.active()
         guard let joined else { return }
-        guard let messages = decodeMessages(joined, allowBatch: allowBatch) else { return close() }
+        guard let messages = decodeMessages(joined, allowBatch: allowBatch, batchLimit: batchLimit) else { return close() }
         for message in messages {
             if isClosed { return }
             events?.received(message)
@@ -127,7 +130,7 @@ final class Attempt: SocketEvents, Cancellable {
     func start() {
         started = tools.uptime()
         timeout = tools.after(handshakeTimeout) { self.fail(.silent) }
-        socket = tools.openSocket("ws://\(address)/v1\(isForFiles ? "/files" : "")", self)
+        socket = tools.openSocket("ws://\(address)\(isForFiles ? RemoteWire.filesPath : RemoteWire.path)", self)
     }
 
     func opened() {

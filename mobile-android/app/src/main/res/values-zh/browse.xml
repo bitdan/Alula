@@ -1,0 +1,15 @@
+<resources>
+    <string name="browse_messages">搜索消息</string>
+    <string name="browse_device">搜索消息和文件</string>
+    <string name="browse_empty">已加载的消息中没有匹配结果</string>
+    <string name="browse_all">全部</string>
+    <string name="browse_photos">图片</string>
+    <string name="browse_videos">视频</string>
+    <string name="browse_files">文件</string>
+    <string name="browse_links">链接</string>
+    <string name="browse_title">聊天记录</string>
+    <string name="browse_none">该分类暂无内容</string>
+    <string name="browse_cache">互传缩略图</string>
+    <string name="browse_cache_note">清理内存中的图片和视频预览，保留接收的文件。</string>
+    <string name="browse_cleared">缩略图缓存已清理</string>
+</resources>

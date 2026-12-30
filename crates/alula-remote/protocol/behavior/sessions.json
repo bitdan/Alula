@@ -1,4 +1,21 @@
 [
+  {"name": "重开答复的追加基准不匹配，保留副本再取快照", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 4, "reset": false, "entries": [], "append": [{"id": "e0", "base": 3, "rev": 4, "text": "错"}]}},
+    {"request": "session.open", "args": {"gen": "g1", "rev": 1}, "data": {"gen": "g1", "rev": 4, "reset": false, "entries": [], "append": [{"id": "e0", "base": 3, "rev": 4, "text": "错"}]}},
+    {"expect": {"entries": {"claude:1": ["问题"]}}},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 4, "reset": true, "more": false, "entries": [{"id": "e0", "at": 0, "rev": 4, "kind": "agent", "text": "修复"}]}},
+    {"expect": {"entries": {"claude:1": ["修复"]}, "views": {"claude:1": "current"}}},
+    {"no_requests": true}
+  ]},
+  {"name": "重开会话只补断线期间增长的正文", "after": "open", "steps": [
+    {"event": "entries", "data": {"session": "s1", "gen": "g1", "rev": 2, "reset": false, "entries": [{"id": "e1", "at": 1, "rev": 2, "kind": "agent", "text": "找到"}]}},
+    {"app": "close", "session": "claude:1"},
+    {"request": "session.close", "data": {}},
+    {"app": "open", "session": "claude:1"},
+    {"request": "session.open", "data": {"gen": "g1", "rev": 4, "reset": false, "entries": [], "append": [{"id": "e1", "base": 2, "rev": 4, "text": "原因了"}]}},
+    {"expect": {"entries": {"claude:1": ["问题", "找到原因了"]}, "views": {"claude:1": "current"}}},
+    {"no_requests": true}
+  ]},
   {"name": "容器内按顺序处理流式增量，忽略未知事件", "after": "open", "steps": [
     {"batch": [
       {"t":"event","event":"entries","data":{"session":"s1","gen":"g1","rev":2,"reset":false,"entries":[{"id":"e1","at":1,"rev":2,"kind":"agent","text":"新"}]}},

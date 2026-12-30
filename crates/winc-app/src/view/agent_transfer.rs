@@ -162,7 +162,7 @@ fn draw_in(
     let mut caret = None;
     panel.bubbles.clear();
     match (&status, &device) {
-        (Status::On, Some(_)) if panel.media => media::draw(&mut pen, panel, body),
+        (Status::On, Some(_)) if panel.media => caret = media::draw(&mut pen, panel, body),
         (Status::On, Some(device)) => {
             let top = folder(&mut pen, panel, body);
             let rest = Rect::new(body.x, top, body.w, (body.bottom() - top).max(0.0));
@@ -218,7 +218,7 @@ fn folder(pen: &mut Pen<'_, '_>, panel: &TransferPanel, body: Rect) -> f32 {
         right -= pen.small(open) + 16.0 + 6.0;
         pen.chip((right, y), open, TransferHit::OpenFolder, body);
     }
-    let label = t!("agent-message-media");
+    let label = t!("agent-transfer-browse");
     let width = pen.small(label) + 16.0;
     let another = right - width - 6.0 < body.x + PAD + 40.0;
     let at = if another {
@@ -341,6 +341,8 @@ fn chat(
 /// 排好的一条记录。
 struct Bubble<'a> {
     record: &'a Record,
+    gap_after: f32,
+    link: Option<&'a str>,
     date: Option<String>,
     preview: Option<&'a Path>,
     /// 文字的各行；文件只有一行名字。
@@ -368,7 +370,7 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
     let widest = ((list.w - 2.0 * PAD) * 0.82).max(0.0);
     let local = time::local_clock();
     let mut previous = None;
-    let bubbles: Vec<Bubble<'_>> = (panel.records[from..].iter())
+    let mut bubbles: Vec<Bubble<'_>> = (panel.records[from..].iter())
         .map(|record| {
             let stamp = time::Stamp::new(record.at, previous, &local);
             let date = stamp.divider(previous);
@@ -377,10 +379,19 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
             lay_out(pen, record, widest, stamp.clock(), date, copied)
         })
         .collect();
+    for index in 1..bubbles.len() {
+        let before = bubbles[index - 1].record;
+        let current = bubbles[index].record;
+        if bubbles[index].date.is_none()
+            && time::continues(before.at, current.at, before.incoming == current.incoming)
+        {
+            bubbles[index - 1].gap_after = 3.0;
+        }
+    }
     let earlier = if from > 0 { CHIP + GAP } else { 0.0 };
     let height = bubbles
         .iter()
-        .map(|b| b.h + GAP + if b.date.is_some() { DIVIDER } else { 0.0 })
+        .map(|b| b.h + b.gap_after + if b.date.is_some() { DIVIDER } else { 0.0 })
         .sum::<f32>()
         + earlier
         + GAP;
@@ -421,7 +432,7 @@ fn records(pen: &mut Pen<'_, '_>, panel: &mut TransferPanel, list: Rect) {
             false => list.right() - PAD - bubble.w,
         };
         let rect = Rect::new(x, y, bubble.w, bubble.h);
-        y += bubble.h + GAP;
+        y += bubble.h + bubble.gap_after;
         if rect.bottom() > list.y && rect.y < list.bottom() {
             panel
                 .bubbles
@@ -550,7 +561,17 @@ fn lay_out<'a>(
         w = w.max(inner.min(preview::WIDTH));
         h += preview::HEIGHT + 6.0;
     }
+    let link = match &record.goods {
+        Goods::Text(text) => links::preview(text),
+        _ => None,
+    };
+    if link.is_some() {
+        w = w.max(inner.min(240.0));
+        h += links::CARD;
+    }
     Bubble {
+        link,
+        gap_after: GAP,
         record,
         date,
         preview,
@@ -595,6 +616,15 @@ fn draw_bubble(
         // Link targets are registered first and take precedence over copying the message.
         let body = Rect::new(left, top, right - left, y - top).intersect(clip);
         pen.hits.push((body, TransferHit::Copy(record.id.clone())));
+    }
+    if let Some(url) = bubble.link {
+        links::card(
+            pen,
+            url,
+            Rect::new(left, y, right - left, links::CARD - 4.0),
+            clip,
+        );
+        y += links::CARD;
     }
     if progress(record) {
         let track = Rect::new(left, y + 3.0, right - left, 4.0);

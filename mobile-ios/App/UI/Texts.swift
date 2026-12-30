@@ -18,6 +18,7 @@ func describe(_ status: LinkStatus) -> String {
 func key(of error: PairingLinkError) -> String {
     switch error {
     case .notALink: "link_not_a_link"
+    case .olderVersion: "status_update_computer"
     case .newerVersion: "link_newer_version"
     case .damaged: "link_damaged"
     }

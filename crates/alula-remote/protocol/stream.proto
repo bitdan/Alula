@@ -1,0 +1,14 @@
+syntax = "proto2";
+package alula.v2;
+
+// One entries event with reset=false, entries=[] and one plain text append.
+// Version 1 uses ascending field order, minimal varints and no extra fields.
+message TextAppend {
+  required string session = 1;
+  required string gen = 2;
+  required uint64 rev = 3;
+  required string id = 4;
+  required uint64 base = 5;
+  required uint64 entry_rev = 6;
+  required string text = 7;
+}

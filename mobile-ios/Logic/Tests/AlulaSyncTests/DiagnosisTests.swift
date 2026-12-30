@@ -24,7 +24,7 @@ struct DiagnosisTests {
         let known = addresses.map { "\"\($0)\"" }.joined(separator: ", ")
         let saved = #"{"computers": [{"id": "\#(id)", "name": "Secret PC", "addresses": [\#(known)]}], "selected": "\#(id)"}"#
         storage.open(nil).write("computers", [UInt8](saved.utf8))
-        let data = try parseJson([UInt8](#"{"protocol": 1, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}"#.utf8))
+        let data = try parseJson([UInt8](#"{"protocol": 2, "epoch": "one", "access": "operate", "computer": {"name": "PC"}, "sessions": []}"#.utf8))
         world.onRequest = { [requests] connection, request in
             let fields = JSONValue?(request).fields
             requests.ops.append(fields["op"].text)

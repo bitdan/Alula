@@ -81,6 +81,9 @@ pub(crate) struct TransferPanel {
     /// 哪一台设备。
     pub device: Option<String>,
     pub media: bool,
+    pub media_search: TextField,
+    pub media_query: String,
+    pub media_groups: Option<[Vec<usize>; 5]>,
     pub media_scroll: f32,
     pub media_max: f32,
     pub bubbles: Vec<(Rect, String)>,
@@ -366,6 +369,8 @@ impl App {
         panel.anchor = None;
         panel.newer = false;
         panel.media = false;
+        panel.media_search = TextField::default();
+        panel.media_groups = None;
         panel.media_scroll = 0.0;
         panel.hits.clear();
         panel.bubbles.clear();
@@ -406,6 +411,7 @@ impl App {
             return;
         };
         let (Some(transfers), Some(device)) = (&transfers, &panel.device) else {
+            panel.media_groups = None;
             (panel.records, panel.version) = (Vec::new(), None);
             return;
         };
@@ -421,6 +427,7 @@ impl App {
                 panel.newer |= added > 0;
                 panel.shown = (panel.shown + added).min(records.len().max(PAGE));
             }
+            panel.media_groups = None;
             (panel.records, panel.version) = (records, version);
         }
         let due = panel.looked.is_none_or(|last| last.elapsed() >= LOOK);
@@ -592,10 +599,12 @@ impl App {
         if let Some(hit) = hit_at(&panel.hits, x, y) {
             return self.press_transfer(hit);
         }
-        if panel.media {
-            return;
-        }
-        let typing = panel.input.view.area.contains(x, y);
+        let field = if panel.media {
+            &panel.media_search
+        } else {
+            &panel.input
+        };
+        let typing = field.view.area.contains(x, y);
         self.set_focus(Focus::Agent(AgentFocus::Transfer));
         if typing {
             self.click_field(x, y);
@@ -621,7 +630,8 @@ impl App {
             Key::Named(NamedKey::Escape) => return self.show_talk(),
             Key::Named(NamedKey::PageDown) => self.wheel_transfer_list(300.0),
             Key::Named(NamedKey::PageUp) => self.wheel_transfer_list(-300.0),
-            _ if panel.media => return,
+            Key::Named(NamedKey::Enter) if panel.media => return,
+            _ if panel.media => self.on_key_field(event, base, cmd),
             Key::Named(NamedKey::Enter) if shift => self.edit_field(|f| f.insert("\n")),
             Key::Named(NamedKey::Enter) if event.repeat => return,
             Key::Named(NamedKey::Enter) => self.send_transfer_input(),

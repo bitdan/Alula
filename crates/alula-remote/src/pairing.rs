@@ -67,7 +67,7 @@ impl Pairing {
     /// 配对链接。`addresses` 是「主机:端口」，按推荐顺序。
     pub(crate) fn link(&self, key: &PublicKey, addresses: &[String]) -> PairingLink {
         let mut link = Zeroizing::new(String::with_capacity(512));
-        link.push_str("alula://pair?v=1&k=");
+        link.push_str(crate::wire::PAIR_PREFIX);
         link.push_str(&encode_key(key));
         link.push_str("&s=");
         link.push_str(&Zeroizing::new(encode_key(&*self.secret)));

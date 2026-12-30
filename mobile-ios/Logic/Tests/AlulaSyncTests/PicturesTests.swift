@@ -90,7 +90,7 @@ private final class Gallery {
         switch request["op"].text {
         case "hello":
             reply("""
-            {"protocol":1,"epoch":"e","access":"operate","computer":{"name":"PC"},"images":{"count":6,"bytes":2097152},
+            {"protocol":2,"epoch":"e","access":"operate","computer":{"name":"PC"},"images":{"count":6,"bytes":2097152},
             "sessions":[{"id":"s1","record":"\(key)","title":"t","agent":"claude","state":"idle"}]}
             """)
         case "session.open":

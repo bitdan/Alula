@@ -14,6 +14,7 @@ mod guard;
 mod images;
 mod media;
 mod mirror;
+mod priority;
 mod replica;
 
 const SPEC: &str = include_str!("../protocol/README.md");

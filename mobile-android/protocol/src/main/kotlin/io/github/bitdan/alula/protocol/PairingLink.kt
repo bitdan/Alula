@@ -11,11 +11,11 @@ private val ADDRESS = Regex("(\\[[0-9A-Fa-f:.]+(?:%[0-9A-Za-z_.-]+)?]|[0-9A-Za-z
 
 public class PairingLink(public val publicKey: ByteArray, public val secret: String, public val addresses: List<String>)
 
-public enum class PairingLinkError { NotALink, NewerVersion, Damaged }
+public enum class PairingLinkError { NotALink, OlderVersion, NewerVersion, Damaged }
 
 public class PairingLinkException(public val error: PairingLinkError) : Exception(error.name)
 
-/** Reads `alula://pair?v=1&k=…&s=…&a=…`, or throws [PairingLinkException]. */
+/** Reads `alula://pair?v=2&k=…&s=…&a=…`, or throws [PairingLinkException]. */
 public fun parsePairingLink(text: String): PairingLink {
     val link = text.trim()
     val query = link.drop(PREFIX.length).removePrefix("/")
@@ -29,7 +29,8 @@ public fun parsePairingLink(text: String): PairingLink {
         values[pair.take(equals)] = percentDecode(pair.drop(equals + 1)) ?: throw PairingLinkException(PairingLinkError.Damaged)
     }
     val version = values["v"]
-    if (version != null && version != "1") throw PairingLinkException(PairingLinkError.NewerVersion)
+    if (version == "1") throw PairingLinkException(PairingLinkError.OlderVersion)
+    if (version != null && version != RemoteWire.VERSION.toString()) throw PairingLinkException(PairingLinkError.NewerVersion)
     val publicKey = values["k"]?.let(::fromBase64Url)
     val secret = values["s"].orEmpty()
     val addresses = values["a"].orEmpty().split(",").filter { it.isNotEmpty() }

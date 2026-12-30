@@ -626,7 +626,7 @@ fn only_a_trusted_device_turns_on_full_auto_and_revoking_takes_it_back() {
             assert_eq!(operator.bye(), "revoked");
             assert_eq!(owner.bye(), "revoked");
             let mut again = trusted.dial();
-            let hello = again.ask("hello", r#"{"protocol":1,"app":"test"}"#);
+            let hello = again.ask("hello", r#"{"protocol":2,"app":"test"}"#);
             assert_eq!(code(&hello.unwrap()), "not_paired");
         });
         assert_eq!(desk.hub(|hub| hub.phone.devices.len()), 1);
@@ -726,7 +726,7 @@ fn a_busy_port_and_damaged_files_are_explained() {
     winc.close_phone_for_test();
 
     // 存着的私钥坏了：不启动，也不悄悄换一把；用户决定重置以后才换。
-    let file = state.path().join("phone-key.bin");
+    let file = state.path().join("phone-key-v2.bin");
     if cfg!(target_os = "macos") && !file.exists() {
         return;
     }

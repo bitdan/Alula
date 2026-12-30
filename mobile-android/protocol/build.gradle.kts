@@ -18,6 +18,8 @@ java {
 }
 
 dependencies {
+    compileOnly(libs.zstd.jni)
+    testImplementation(libs.zstd.jni)
     api(libs.serialization.json)
     implementation(libs.bouncycastle)
     testImplementation(libs.junit)

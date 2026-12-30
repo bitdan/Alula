@@ -32,7 +32,7 @@ public sealed interface RemoteOperation {
     public class Pair(public val secret: String, public val name: String, public val platform: Platform) : RemoteOperation
 
     /** [address] is the one that led to the computer, which cannot always tell. [transfer]: this app can send and take files. */
-    public data class Hello(val protocol: Int, val app: String, val address: String, val transfer: Boolean = false, val batch: Boolean = false) : RemoteOperation
+    public data class Hello(val protocol: Int, val app: String, val address: String, val transfer: Boolean = false) : RemoteOperation
 
     public data class Ping(val background: Boolean = false) : RemoteOperation
 
@@ -208,7 +208,15 @@ public fun encodeRequest(id: String, operation: RemoteOperation): ByteArray {
 private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject> = with(operation) {
     when (this) {
         is RemoteOperation.Pair -> "pair" to record("secret" to text(secret), "name" to text(name), "platform" to text(platform.wire))
-        is RemoteOperation.Hello -> "hello" to record("protocol" to number(protocol), "app" to text(app), "address" to text(address), "transfer" to trueOrLeftOut(transfer), "batch" to trueOrLeftOut(batch))
+        is RemoteOperation.Hello -> "hello" to record(
+            "protocol" to number(protocol), "app" to text(app), "address" to text(address),
+            "transfer" to trueOrLeftOut(transfer),
+            "capabilities" to record(
+                RemoteWire.BATCH_CAPABILITY to number(RemoteWire.BATCH_LIMIT),
+                RemoteWire.APPEND_CAPABILITY to trueOrLeftOut(true),
+                RemoteWire.ZSTD_CAPABILITY to trueOrLeftOut(true),
+            ),
+        )
         is RemoteOperation.Ping -> "ping" to record("background" to trueOrLeftOut(background))
         is RemoteOperation.SessionOpen ->
             "session.open" to record("session" to text(session), "gen" to text(known?.gen), "rev" to number(known?.rev), "progress" to trueOrLeftOut(progress))

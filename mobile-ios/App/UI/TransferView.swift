@@ -35,7 +35,7 @@ struct ComputerView: View {
         .background(Color.appBackground)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { Button("chat_media", systemImage: "photo.on.rectangle") { showsMedia = true } }
+            ToolbarItem(placement: .topBarTrailing) { Button("browse_title", systemImage: "photo.on.rectangle") { showsMedia = true } }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(verbatim: computerName(paired)).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
@@ -97,7 +97,7 @@ private struct RecordList: View {
         let records = transfers.observed.records
         let following = position == nil || position == "end"
         ScrollView {
-            LazyVStack(spacing: 8) {
+            LazyVStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     if records.isEmpty { Text("transfer_empty") }
                     Text("transfer_folder")
@@ -107,12 +107,19 @@ private struct RecordList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id("about")
                 ForEach(Array(records.enumerated()), id: \.element.id) { index, record in
+                    let previous = index > 0 ? records[index - 1].item : nil
+                    let divider = transferDivider(record.item.at, previous?.at, zone: zone)
+                    let grouped = divider == nil && previous.map { older in
+                        older.isIncoming == record.item.isIncoming && older.at > 0 &&
+                            record.item.at >= older.at && record.item.at - older.at <= 120_000
+                    } == true
                     VStack(spacing: 8) {
-                        if let date = transferDivider(record.item.at, index > 0 ? records[index - 1].item.at : nil, zone: zone) {
+                        if let date = divider {
                             Text(date).font(.caption).foregroundStyle(Color.appMuted).padding(.vertical, 8)
                         }
                         RecordRow(record: record, queue: queue, transfers: transfers, quote: quote, zone: zone)
                     }
+                    .padding(.top, grouped ? 3 : 8)
                     .id(record.id)
                 }
                 Color.clear.frame(height: 1).id("end").accessibilityHidden(true)
@@ -216,8 +223,15 @@ private struct FileBubble: View {
                         .frame(maxWidth: 240, maxHeight: 180)
                         .clipShape(.rect(cornerRadius: 12))
                         .accessibilityLabel(name)
-                    if let file = record.imageURL {
-                        Button { open(file) } label: { preview }.buttonStyle(.plain)
+                    if let file = record.imageURL ?? record.videoURL {
+                        Button { open(file) } label: {
+                            preview.overlay {
+                                if record.videoURL != nil {
+                                    Image(systemName: "play.circle.fill").font(.largeTitle).foregroundStyle(.white).shadow(radius: 3)
+                                }
+                            }
+                        }.buttonStyle(.plain)
+                        if record.videoURL != nil { Text(verbatim: name).font(.caption).lineLimit(1) }
                     } else {
                         preview
                     }
@@ -230,7 +244,12 @@ private struct FileBubble: View {
         .task(id: record.previewURL) {
             image = nil
             guard let file = record.previewURL else { return }
-            let thumbnail = await PictureDecoder.shared.receivedThumbnail(file, id: record.id)
+            let thumbnail: UIImage?
+            if record.videoURL != nil {
+                thumbnail = await PictureDecoder.shared.videoThumbnail(file, id: record.id)
+            } else {
+                thumbnail = await PictureDecoder.shared.receivedThumbnail(file, id: record.id)
+            }
             if !Task.isCancelled { image = thumbnail }
         }
         .quickLookPreview($shown)

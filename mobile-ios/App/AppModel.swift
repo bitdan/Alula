@@ -169,11 +169,11 @@ private final class LastNetwork {
 
 @LogicActor
 private func makePaired(_ queue: LogicQueue) -> (PairedComputers, Notifier) {
-    let folder = URL.applicationSupportDirectory.appending(path: "sealed")
-    let transfers = URL.applicationSupportDirectory.appending(path: "transfers")
+    let folder = URL.applicationSupportDirectory.appending(path: "sealed-v2")
+    let transfers = URL.applicationSupportDirectory.appending(path: "transfers-v2")
     try? FileManager.default.createDirectory(at: transfers, withIntermediateDirectories: true)
     keepOutOfBackup(transfers)
-    let storage = SealedStorage(folder: folder, keychain: Keychain(service: "io.github.bitdan.alula")) { name in
+    let storage = SealedStorage(folder: folder, keychain: Keychain(service: "io.github.bitdan.alula.v2")) { name in
         TransferFiles(folder: transfers.appending(path: name), destination: .documentsDirectory, queue: queue)
     }
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""

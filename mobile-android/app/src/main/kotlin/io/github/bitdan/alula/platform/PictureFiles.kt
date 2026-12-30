@@ -46,6 +46,27 @@ private val thumbnails = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
+private var thumbnailGeneration = 0L
+
+internal fun clearTransferThumbnails() {
+    synchronized(thumbnails) {
+        thumbnailGeneration++
+        thumbnails.evictAll()
+    }
+}
+
+private inline fun cachedThumbnail(key: String, load: () -> Bitmap?): Bitmap? {
+    val generation = synchronized(thumbnails) {
+        thumbnails.get(key)?.let { return it }
+        thumbnailGeneration
+    }
+    val bitmap = load() ?: return null
+    synchronized(thumbnails) {
+        if (generation == thumbnailGeneration) thumbnails.put(key, bitmap)
+    }
+    return bitmap
+}
+
 /** A clipboard preview belongs only to the confirmation dialog. */
 internal suspend fun pastePreview(resolver: ContentResolver, uri: Uri): Bitmap? = withContext(decoding) {
     decode(480) { ImageDecoder.createSource(resolver, uri) }
@@ -53,7 +74,18 @@ internal suspend fun pastePreview(resolver: ContentResolver, uri: Uri): Bitmap? 
 
 internal suspend fun receivedThumbnail(resolver: ContentResolver, uri: Uri, id: String): Bitmap? = withContext(decoding) {
     val key = "$id/$uri"
-    thumbnails.get(key) ?: decode(480) { ImageDecoder.createSource(resolver, uri) }?.also { thumbnails.put(key, it) }
+    cachedThumbnail(key) { decode(480) { ImageDecoder.createSource(resolver, uri) } }
+}
+
+internal suspend fun receivedVideoThumbnail(resolver: ContentResolver, uri: Uri, id: String): Bitmap? = withContext(decoding) {
+    val key = "video/$id/$uri"
+    try {
+        cachedThumbnail(key) { resolver.loadThumbnail(uri, android.util.Size(480, 480), null) }
+    } catch (_: IOException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    }
 }
 
 /** Called on the transfer worker, while the private copy still exists. */

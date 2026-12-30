@@ -453,7 +453,7 @@ fn a_phone_goes_all_the_way_without_a_window() {
     (service.host()).phone_action(PhoneAction::Revoke(device));
     service.serve(|| {
         assert_eq!(client.bye(), "revoked");
-        let hello = phone.dial().ask("hello", r#"{"protocol":1,"app":"test"}"#);
+        let hello = phone.dial().ask("hello", r#"{"protocol":2,"app":"test"}"#);
         assert_eq!(code(&hello.unwrap()), "not_paired");
     });
     assert!(service.devices().is_empty());

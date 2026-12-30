@@ -190,11 +190,13 @@ impl AgentState {
         match focus {
             // 在 `Overlays` 里，见 [`App::agent_field_mut`]。
             AgentFocus::Pull(_) | AgentFocus::Issue(_) | AgentFocus::Overview => None,
-            AgentFocus::Transfer => self
-                .transfer
-                .as_mut()
-                .filter(|p| !p.media)
-                .map(|p| &mut p.input),
+            AgentFocus::Transfer => self.transfer.as_mut().map(|p| {
+                if p.media {
+                    &mut p.media_search
+                } else {
+                    &mut p.input
+                }
+            }),
             AgentFocus::Input => Some(&mut self.view.input),
             AgentFocus::Find => self.view.find.as_mut().map(|f| &mut f.field),
             AgentFocus::Sessions => Some(&mut self.tasks.search),
@@ -320,7 +322,13 @@ impl App {
         let device = self.agent.transfer.as_ref();
         let texting = self.agent.overview.is_none() && self.agent_panel_shown();
         [
-            device.map(|p| (AgentFocus::Transfer, texting && !p.media, &p.input)),
+            device.map(|p| {
+                (
+                    AgentFocus::Transfer,
+                    texting,
+                    if p.media { &p.media_search } else { &p.input },
+                )
+            }),
             Some((AgentFocus::Input, chat, &view.input)),
             Some((
                 AgentFocus::Sessions,

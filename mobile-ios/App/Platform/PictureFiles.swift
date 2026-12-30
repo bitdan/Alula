@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import Photos
@@ -22,6 +23,13 @@ actor PictureDecoder {
         return cache
     }()
 
+    private var thumbnailGeneration = 0
+
+    func clearTransferThumbnails() {
+        thumbnailGeneration &+= 1
+        thumbnails.removeAllObjects()
+    }
+
     func saveSentPreview(_ copy: URL, to preview: URL) {
         guard let data = thumbnail(copy, edge: 384)?.jpegData(compressionQuality: 0.7),
               data.count <= 64 * 1024 else { return }
@@ -33,6 +41,20 @@ actor PictureDecoder {
         if let cached = thumbnails.object(forKey: key) { return cached }
         guard !Task.isCancelled, let image = thumbnail(file), let pixels = image.cgImage else { return nil }
         thumbnails.setObject(image, forKey: key, cost: pixels.bytesPerRow * pixels.height)
+        return image
+    }
+
+    func videoThumbnail(_ file: URL, id: String) async -> UIImage? {
+        guard file.isFileURL, !Task.isCancelled else { return nil }
+        let key = "video/\(id)/\(file.path)" as NSString
+        if let cached = thumbnails.object(forKey: key) { return cached }
+        let generation = thumbnailGeneration
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+        generator.maximumSize = CGSize(width: 480, height: 480)
+        generator.appliesPreferredTrackTransform = true
+        guard let frame = try? await generator.image(at: .zero), generation == thumbnailGeneration, !Task.isCancelled else { return nil }
+        let image = UIImage(cgImage: frame.image)
+        thumbnails.setObject(image, forKey: key, cost: frame.image.bytesPerRow * frame.image.height)
         return image
     }
 

@@ -139,13 +139,16 @@ private fun RecordList(transfers: Transfers, modifier: Modifier, zone: ZoneId, l
     Box(modifier.fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize(), list, PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 7.dp),
-            reverseLayout = true, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+            reverseLayout = true, verticalArrangement = Arrangement.Bottom,
         ) {
             // Keep a stable first item at the bottom. Elsewhere the visible record's key anchors the list.
             item(key = "end") { Spacer(Modifier.size(1.dp)) }
             itemsIndexed(records, { _, record -> record.id }) { index, record ->
-                val date = transferDivider(record.item.at, records.getOrNull(index + 1)?.item?.at, zone)
-                Column {
+                val previous = records.getOrNull(index + 1)?.item
+                val date = transferDivider(record.item.at, previous?.at, zone)
+                val grouped = date == null && previous != null && previous.isIncoming == record.item.isIncoming &&
+                    previous.at > 0 && record.item.at >= previous.at && record.item.at - previous.at <= 120_000L
+                Column(Modifier.padding(top = if (grouped) 3.dp else 8.dp)) {
                     if (date != null) {
                         Text(date, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp), color = palette.muted, fontSize = 12.sp)
                     }
@@ -189,7 +192,7 @@ fun RecordRow(record: TransferRecord, transfers: Transfers, quote: (String) -> U
             .clip(RoundedCornerShape(16.dp)).background(if (isIncoming) palette.card else palette.bubble)
         Column(bubble.padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(3.dp)) {
             when (val content = record.item.content) {
-                is TransferContent.Text -> Box {
+                is TransferContent.Text -> Column {
                     Text(
                         transferText(content.text),
                         Modifier.combinedClickable(
@@ -201,6 +204,7 @@ fun RecordRow(record: TransferRecord, transfers: Transfers, quote: (String) -> U
                         fontSize = 16.sp,
                         lineHeight = 23.sp,
                     )
+                    LinkCard(content.text)
                     DropdownMenu(open, close, containerColor = palette.surface) {
                         MenuItem(R.string.quote, onClose = close) { quote(content.text) }
                         MenuItem(R.string.copy, onClose = close) { copy(content.text) }
@@ -247,6 +251,7 @@ private fun FileBubble(record: TransferRecord, file: TransferContent.File, modif
     if (image != null) {
         Column(modifier, Arrangement.spacedBy(4.dp)) {
             Image(image.asImageBitmap(), safeFileName(file.name), Modifier.size(240.dp, 180.dp).clip(RoundedCornerShape(12.dp)))
+            if (record.videoUri != null) Text("▶ " + safeFileName(file.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(transferSize(file.size), Modifier.padding(horizontal = 6.dp), color = palette.muted, fontSize = 13.sp)
         }
         return

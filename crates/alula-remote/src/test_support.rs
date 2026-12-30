@@ -30,6 +30,7 @@ pub struct Client {
     pub(crate) ws: WebSocket<TcpStream>,
     pub(crate) channel: Channel,
     /// 等答复时先收到的事件。
+    pending: VecDeque<Json>,
     pub events: VecDeque<Json>,
     next: u32,
 }
@@ -87,7 +88,7 @@ pub(crate) fn send(ws: &mut WebSocket<TcpStream>, bytes: Vec<u8>) {
 impl Client {
     /// 连上并握手，返回的第二项是第一条握手消息。
     pub(crate) fn dial(port: u16, me: &Identity, computer: &PublicKey) -> (Self, Vec<u8>) {
-        Self::dial_at(port, "/v1", me, computer)
+        Self::dial_at(port, "/v2", me, computer)
     }
 
     pub(crate) fn dial_at(
@@ -110,6 +111,7 @@ impl Client {
         let client = Self {
             ws,
             channel: Channel::new(state).unwrap(),
+            pending: VecDeque::new(),
             events: VecDeque::new(),
             next: 0,
         };
@@ -138,6 +140,31 @@ impl Client {
 
     /// 下一条消息。
     pub fn next(&mut self) -> Result<Json, Closed> {
+        if let Some(event) = self.pending.pop_front() {
+            return Ok(event);
+        }
+        let packet = self.next_packet()?;
+        if text(&packet, "t") != "batch" {
+            return Ok(packet);
+        }
+        self.pending.extend(
+            packet
+                .get("messages")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .cloned(),
+        );
+        Ok(self.pending.pop_front().expect("nonempty batch"))
+    }
+
+    pub fn next_packet(&mut self) -> Result<Json, Closed> {
+        let text = String::from_utf8(self.next_payload()?).unwrap();
+        Ok(Json::parse(&text).expect("是 JSON"))
+    }
+
+    pub fn next_payload(&mut self) -> Result<Vec<u8>, Closed> {
         loop {
             let bytes = receive(&mut self.ws)?;
             let limit = crate::limits::COMPUTER_MESSAGE;
@@ -146,8 +173,7 @@ impl Client {
                 .open(&bytes, limit)
                 .expect("能解密、不超过上限");
             if let Some(message) = message {
-                let text = String::from_utf8(message).unwrap();
-                return Ok(Json::parse(&text).expect("是 JSON"));
+                return Ok(message);
             }
         }
     }
@@ -184,12 +210,16 @@ impl Client {
     }
 
     pub fn hello(&mut self) -> Json {
-        self.ok("hello", r#"{"protocol":1,"app":"test"}"#)
+        self.ok(
+            "hello",
+            r#"{"protocol":2,"app":"test","capabilities":{"eventBatch":32}}"#,
+        )
     }
 
     /// 同 [`Client::hello`]，说自己会互传。
     pub fn hello_with_transfer(&mut self) -> Json {
-        let args = r#"{"protocol":1,"app":"test","transfer":true}"#;
+        let args =
+            r#"{"protocol":2,"app":"test","capabilities":{"eventBatch":32},"transfer":true}"#;
         self.ok("hello", args)
     }
 

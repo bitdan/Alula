@@ -9,10 +9,11 @@ import io.github.bitdan.alula.protocol.Outcome
 import io.github.bitdan.alula.protocol.ProtocolException
 import io.github.bitdan.alula.protocol.RemoteError
 import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.RemoteWire
 import io.github.bitdan.alula.protocol.decodeHello
 import kotlinx.serialization.json.JsonElement
 
-private const val PROTOCOL_VERSION = 1
+private const val PROTOCOL_VERSION = RemoteWire.VERSION
 
 public enum class LinkStatus {
     Connecting,
@@ -101,7 +102,10 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
     private var reason: LinkStatus? = null
     private var channel: Channel? = null
     private var attempt: Cancellable? = null
-    private var waiting = LinkedHashMap<String, (Reply) -> Unit>()
+    private class Pending(val sentAt: Long, val onReply: (Reply) -> Unit)
+
+    private var waiting = LinkedHashMap<String, Pending>()
+    private var pingBase = 0L
     private var retryTimer: Cancellable? = null
     private var pingTimer: Cancellable? = null
     private var pingDeadline: Cancellable? = null
@@ -179,7 +183,7 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
     public fun request(operation: RemoteOperation, id: String = tools.createId(), onReply: (Reply) -> Unit = {}) {
         val channel = channel
         if (channel == null || channel.isClosed) return onReply(Reply.Lost)
-        waiting[id] = onReply
+        waiting[id] = Pending(tools.uptime(), onReply)
         try {
             channel.send(id, operation)
         } catch (_: ProtocolException) {
@@ -217,7 +221,7 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
             override fun closed() = lost(channel)
         })
         startPingDeadline(PING_TIMEOUT * 2)
-        request(RemoteOperation.Hello(PROTOCOL_VERSION, options.appVersion, channel.address, transfer = true, batch = true)) { reply ->
+        request(RemoteOperation.Hello(PROTOCOL_VERSION, options.appVersion, channel.address, transfer = true)) { reply ->
             when (reply) {
                 is Reply.Success -> greeted(decodeHello(reply.data), channel.address)
                 is Reply.Failure -> refused(reply.error)
@@ -227,6 +231,13 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
     }
 
     private fun greeted(hello: Hello, address: String) {
+        if (hello.protocol != PROTOCOL_VERSION.toLong()) {
+            end(if (hello.protocol < PROTOCOL_VERSION) LinkStatus.UpdateComputer else LinkStatus.UpdateApp)
+            return
+        }
+        channel?.batchLimit = hello.batchLimit
+        channel?.protobufAppend = hello.protobufAppend
+        channel?.zstd = hello.zstd
         stopPingDeadline()
         onlineSince = tools.uptime()
         status = LinkStatus.Online
@@ -247,7 +258,11 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
     private fun receive(message: ComputerMessage) {
         when (message) {
             is ComputerMessage.Response -> {
-                val onReply = waiting.remove(message.id) ?: return
+                val pending = waiting.remove(message.id) ?: return
+                val onReply = pending.onReply
+                if (isForeground && status == LinkStatus.Online && pingDeadline == null && pending.sentAt > pingBase) {
+                    schedulePing(pending.sentAt)
+                }
                 when (val outcome = message.outcome) {
                     is Outcome.Success -> onReply(Reply.Success(outcome.data))
                     is Outcome.Failure -> onReply(Reply.Failure(outcome.error))
@@ -321,7 +336,7 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
         stopPingDeadline()
         val attempt = attempt
         val channel = channel
-        val unanswered = waiting.values.toList()
+        val unanswered = waiting.values.map { it.onReply }
         this.attempt = null
         this.channel = null
         waiting = LinkedHashMap()
@@ -331,10 +346,13 @@ public class Link(private val options: LinkOptions, private val tools: Connectio
         return unanswered
     }
 
-    private fun schedulePing() {
+    private fun schedulePing(base: Long = tools.uptime()) {
         pingTimer?.cancel()
-        if (isForeground) pingTimer = tools.after(PING_INTERVAL) { ping(PING_TIMEOUT) }
-        else if (isKeptAlive) pingTimer = tools.after(BACKGROUND_PING_INTERVAL) { ping(BACKGROUND_PING_TIMEOUT) }
+        if (isForeground) {
+            pingBase = base
+            val remaining = (PING_INTERVAL - (tools.uptime() - base)).coerceAtLeast(0L)
+            pingTimer = tools.after(remaining) { ping(PING_TIMEOUT) }
+        } else if (isKeptAlive) pingTimer = tools.after(BACKGROUND_PING_INTERVAL) { ping(BACKGROUND_PING_TIMEOUT) }
     }
 
     private fun ping(timeout: Long) {

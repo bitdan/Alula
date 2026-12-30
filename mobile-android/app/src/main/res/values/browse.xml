@@ -1,0 +1,15 @@
+<resources>
+    <string name="browse_messages">Search messages</string>
+    <string name="browse_device">Search messages and files</string>
+    <string name="browse_empty">No matches in loaded messages</string>
+    <string name="browse_all">All</string>
+    <string name="browse_photos">Pictures</string>
+    <string name="browse_videos">Videos</string>
+    <string name="browse_files">Files</string>
+    <string name="browse_links">Links</string>
+    <string name="browse_title">Chat history</string>
+    <string name="browse_none">Nothing in this category</string>
+    <string name="browse_cache">Transfer thumbnails</string>
+    <string name="browse_cache_note">Clear image and video previews from memory. Received files are kept.</string>
+    <string name="browse_cleared">Thumbnail cache cleared</string>
+</resources>

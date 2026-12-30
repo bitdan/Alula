@@ -11,6 +11,12 @@ class DecodingTest {
     fun validatesTheWholeBatchBeforeDelivery() {
         val event = """{"t":"event","event":"future"}"""
         fun batch(items: String) = json("""{"t":"batch","messages":[$items]}""")
+        fun limit(value: String) = decodeHello(json("""{"capabilities":{"eventBatch":$value}}""")).batchLimit
+        assertEquals(1, decodeHello(null).batchLimit)
+        for (invalid in listOf("0", "-1", "2.5", "33", "true", "\"2\"")) assertEquals(1, limit(invalid))
+        assertEquals(2, decodeMessages(batch("$event,$event"), true, limit("2"))?.size)
+        assertEquals(null, decodeMessages(batch("$event,$event"), true, 1))
+        assertEquals(null, decodeMessages(batch("$event,$event,$event"), true, 2))
         assertEquals(32, decodeMessages(batch(List(32) { event }.joinToString()), true)?.size)
         assertEquals(null, decodeMessages(batch(List(33) { event }.joinToString()), true))
         assertEquals(null, decodeMessages(batch("$event,$event"), false))
@@ -252,7 +258,10 @@ class DecodingTest {
         "配对成功" to Answer(Access.Operate, ::decodePaired),
         "打招呼的答复" to Answer(
             Hello(
-                protocol = 1,
+                protocol = 2,
+                batchLimit = 32,
+                protobufAppend = true,
+                zstd = true,
                 epoch = "b1f0",
                 access = Access.Operate,
                 computer = ComputerInfo("WORK-PC", "0.3.1030", "windows"),
@@ -461,7 +470,7 @@ class DecodingTest {
 
     @Test
     fun knowsWhatAnOlderComputerCannotDo() {
-        val hello = decodeHello(json("""{"protocol":1,"sessions":[{"id":"s1"}]}"""))
+        val hello = decodeHello(json("""{"protocol":2,"sessions":[{"id":"s1"}]}"""))
         assertEquals(null, hello.images)
         assertEquals(null, hello.addresses)
         assertEquals(false, hello.present)

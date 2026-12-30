@@ -164,6 +164,48 @@ fn any_mix_of_changes_ends_up_the_same_on_the_app() {
 }
 
 #[test]
+fn reopening_resumes_growth_until_rewritten_or_evicted() {
+    let (mut talk, mut side, mut app) = (Talk::default(), Side::new(), Replica::default());
+    talk.say("开头".repeat(5000));
+    side.sync(&talk);
+    side.open(&mut app);
+    let open = |side: &Side, app: &Replica| {
+        let since = Since {
+            chain: app.chain.clone(),
+            rev: app.rev,
+        };
+        side.mirror.open(Some(&since)).0.opened()
+    };
+    for part in ["增加", "一行"] {
+        talk.stream(part);
+        side.sync(&talk);
+    }
+    let reply = open(&side, &app);
+    assert!(reply.len() < 300);
+    assert_eq!(items(&json(&reply), "append").len(), 1);
+    assert!(app.merge(&json(&reply)));
+    assert!(app.matches(&talk));
+
+    talk.stream("先追加");
+    side.sync(&talk);
+    talk.edit(0, |e| e.text = "重写".into());
+    side.sync(&talk);
+    let reply = json(&open(&side, &app));
+    assert_eq!(items(&reply, "entries").len(), 1);
+    assert!(app.merge(&reply));
+    assert!(app.matches(&talk));
+
+    for _ in 0..257 {
+        talk.stream("增");
+        side.sync(&talk);
+    }
+    let reply = json(&open(&side, &app));
+    assert_eq!(items(&reply, "entries").len(), 1);
+    assert!(app.merge(&reply));
+    assert!(app.matches(&talk));
+}
+
+#[test]
 fn streaming_only_sends_and_reads_what_was_added() {
     /// 数一数读了几个条目的内容。
     struct Counting<'a>(&'a Talk, Cell<usize>);

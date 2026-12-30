@@ -197,7 +197,7 @@ private final class Desk {
             #expect(args["transfer"].flag)
             chats.append(from)
             var hello: [String: JSONValue] = [
-                "protocol": .number(1), "epoch": .string("e"), "access": .string("read"), "computer": .object(["name": .string("PC")]),
+                "protocol": .number(2), "epoch": .string("e"), "access": .string("read"), "computer": .object(["name": .string("PC")]),
                 "sessions": .array([]),
             ]
             if canTransfer { hello["transfer"] = .object(["bytes": .number(1_000_000), "text": .number(20), "window": .number(Double(window))]) }
