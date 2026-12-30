@@ -231,3 +231,23 @@ fn saving_over_the_source_keeps_the_original_bytes() {
     assert!(Library::export(&missing, &file).is_err());
     assert_eq!(std::fs::read(&file).unwrap(), b"original");
 }
+
+#[test]
+fn oversized_cached_thumbnail_is_rebuilt_without_replacing_the_original() {
+    let (_base, library) = library();
+    let original = turned(&jpeg(3000, 1000), 6);
+    let (stored, path) = library.add(&original).unwrap();
+    let cache = library.dir.join(format!("{}.thumb", stored.id));
+    std::fs::write(&cache, &original).unwrap();
+    let thumb = library.thumb_pixels(&stored.id).unwrap();
+    assert_eq!((thumb.width, thumb.height), (160, 480));
+    assert_eq!(size_of(&std::fs::read(&cache).unwrap()), Some((160, 480)));
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    File::create(&cache).unwrap().set_len(BYTES + 1).unwrap();
+    assert!(thumbnail::cached(&cache).is_none());
+    assert!(matches!(file_thumbnail(&cache), Err(Lost::Broken)));
+    assert_eq!(
+        size_of(&library.thumb(&stored.id).unwrap()),
+        Some((160, 480))
+    );
+}

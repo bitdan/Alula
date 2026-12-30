@@ -15,6 +15,7 @@
 mod probe;
 #[cfg(test)]
 mod tests;
+mod thumbnail;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -256,13 +257,10 @@ impl Library {
     pub fn thumb(&self, id: &str) -> Result<Vec<u8>, Lost> {
         let original = self.find(id).ok_or(Lost::Gone)?;
         let path = self.dir.join(format!("{id}.thumb"));
-        if let Ok(ready) = std::fs::read(&path)
-            && ready.starts_with(&[0xff, 0xd8])
-        {
+        if let Some(ready) = thumbnail::cached(&path) {
             return Ok(ready);
         }
-        let pixels = open(&original)?;
-        let jpeg = encode(&shrink(pixels, THUMB_EDGE)).ok_or(Lost::Broken)?;
+        let jpeg = encode(&thumbnail::open(&original)?).ok_or(Lost::Broken)?;
         // 存不下只是下次再生成一遍。
         let _ = self.write(&path, &jpeg);
         Ok(jpeg)
@@ -274,11 +272,7 @@ impl Library {
     ///
     /// 同 [`Library::thumb`]。
     pub fn thumb_pixels(&self, id: &str) -> Result<Pixels, Lost> {
-        let picture = image::load_bytes(&self.thumb(id)?).map_err(|_| Lost::Broken)?;
-        match picture.source {
-            Source::Raster(pixels) => Ok(pixels),
-            Source::Vector(_) => Err(Lost::Broken),
-        }
+        image::thumbnail::decode_bytes(&self.thumb(id)?, THUMB_EDGE).map_err(|_| Lost::Broken)
     }
 
     /// 解码整张图，方向已经转正；很大的缩到长边 2560 像素。
@@ -413,10 +407,7 @@ fn touch(path: &Path, meta: &std::fs::Metadata) {
 ///
 /// 文件丢失、超出限制或无法解码时返回对应的原因。
 pub fn file_thumbnail(path: &Path) -> Result<Pixels, Lost> {
-    if std::fs::metadata(path).map_err(|_| Lost::Gone)?.len() > BYTES {
-        return Err(Lost::Broken);
-    }
-    open(path).map(|pixels| shrink(pixels, THUMB_EDGE))
+    thumbnail::open(path)
 }
 
 /// 读出并解码一张存着的图。

@@ -14,6 +14,7 @@ use std::thread;
 use crate::svg::Drawing;
 
 mod animation;
+pub mod thumbnail;
 pub use animation::Gif;
 #[cfg(target_os = "macos")]
 mod imageio;
@@ -513,6 +514,7 @@ fn decode_png(bytes: &[u8], max: u32) -> Result<(Pixels, (u32, u32)), String> {
     let (width, height) = (info.width, info.height);
     check_size(width, height)?;
     let (color, _) = reader.output_color_type();
+    let max = thumbnail::png_limit(width, height, info.interlaced, max);
     let kept = kept_size(width, height, max);
 
     if info.interlaced && kept != (width, height) {
