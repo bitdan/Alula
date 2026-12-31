@@ -384,6 +384,8 @@ pub struct RateLimit {
 /// 对话的进展。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    /// 下条用户消息的候选文字，只给当前窗口，不属于对话记录。
+    Suggestion(String),
     /// 应用确认后执行，用 [`Chat::answer_tool`] 答复。
     HostToolCall {
         /// 控制请求编号。
@@ -693,6 +695,10 @@ pub(crate) trait Protocol: Send {
     /// 启动后马上要发的消息（握手、建立会话）；`resume` 是要续上的会话。
     fn opening(&mut self, cwd: &Path, resume: Option<&str>) -> Vec<String>;
 
+    fn enable_suggestions(&mut self) {}
+    fn request_suggestion(&mut self) -> Option<String> {
+        None
+    }
     fn set_host_tools(&mut self, _tools: Vec<HostTool>) {}
     fn answer_tool(&mut self, _id: &Json, _result: Result<String, String>) -> Option<String> {
         None
@@ -880,6 +886,7 @@ impl Chat {
             program,
             Vec::new(),
             None,
+            false,
             wake,
         )
     }
@@ -898,6 +905,7 @@ impl Chat {
         program: Option<&Path>,
         tools: Vec<HostTool>,
         add_dir: Option<&Path>,
+        suggestions: bool,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
         if !tools.is_empty() && !backend.supports(Capability::HostTools) {
@@ -906,6 +914,9 @@ impl Chat {
         let mut args = chat_args(backend, resume, false, None);
         crate::claude::add_host_args(&mut args, &tools, add_dir.and_then(Path::to_str));
         let open = |protocol: &mut dyn Protocol| {
+            if suggestions {
+                protocol.enable_suggestions();
+            }
             protocol.set_host_tools(tools);
             protocol.opening(cwd, resume)
         };
@@ -1099,6 +1110,14 @@ impl Chat {
     pub fn ask_with_note(&self, input: Vec<Input>, note: Option<LeadNote>) -> bool {
         let send = self.shared.protocol().ask_with_note(input, note);
         self.shared.send(send)
+    }
+
+    /// 请支持按需预测的后端给出刚结束一轮的后续提示，不提交用户消息。
+    pub fn request_suggestion(&self) {
+        let line = self.shared.protocol().request_suggestion();
+        if let Some(line) = line {
+            self.shared.send(vec![line]);
+        }
     }
 
     /// 请求最新的上下文用量，结果见 [`Event::Context`]。

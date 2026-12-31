@@ -473,6 +473,7 @@ impl Session {
             self.thought();
         }
         match event {
+            Event::Suggestion(_) => {}
             // `note_fault` 记下了，属于下一个事件。
             Event::Cause(_) => {}
             Event::Context(usage) => self.context = Some(usage),

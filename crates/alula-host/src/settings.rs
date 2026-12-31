@@ -16,6 +16,8 @@ use crate::Tools;
 pub struct AgentSettings {
     /// Agent 模块开着。
     pub enabled: bool,
+    /// 桌面对话允许原生后续建议。
+    pub suggestions: bool,
     /// 指定的各 Agent 的程序。
     programs: Vec<(Backend, PathBuf)>,
     /// 手机远程的端口；手机远程关着时为 `None`。
@@ -41,6 +43,7 @@ impl AgentSettings {
     pub fn new(config: &Config, home: Option<PathBuf>) -> Self {
         let agent = &config.agent;
         Self {
+            suggestions: agent.suggestions == Some(true),
             enabled: config.agent_enabled == Some(true),
             programs: (Backend::ALL.iter())
                 .filter_map(|&backend| Some((backend, program(agent, backend)?)))

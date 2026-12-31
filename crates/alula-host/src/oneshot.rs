@@ -1,5 +1,7 @@
 //! 借 Agent 面板里选的 Agent 问一个问题（见 `alula_agent::oneshot`），例如生成提交信息。
 
+mod prediction;
+
 use std::path::PathBuf;
 use std::time::Duration;
 

@@ -21,6 +21,7 @@ use winc_editor::git::SnapshotBranch;
 /// Agent 送回主线程的事件。
 #[derive(Debug)]
 pub enum AgentEvent {
+    Prediction(std::sync::Weak<()>, Option<String>),
     /// 临时只读追问的结果。
     Aside(Box<super::chat::aside::Reply>),
     /// A read-only model check finished or the queue drained.
@@ -88,6 +89,7 @@ impl App {
     /// 处理送到本窗口的 Agent 事件。
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
+            AgentEvent::Prediction(ticket, text) => self.finish_prediction(&ticket, text),
             AgentEvent::Aside(reply) => self.receive_aside(*reply),
             AgentEvent::Fingerprint(update) => self.receive_check(*update),
             AgentEvent::CodexQuota(started, before, result) => {

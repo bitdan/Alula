@@ -33,6 +33,10 @@ pub enum AgentSetting {
     Images,
     /// 清理当前窗口的缩略图。清理不改变保留天数。
     ClearThumbnails,
+    /// Claude Code 和 Codex 原生后续建议。
+    Suggestions,
+    /// 为 Antigravity 单独请求 Claude 预测。
+    Predict,
     /// 关掉最后一个窗口后留在托盘（`agent.stayInTray`），只在 Windows 上列出。
     Tray,
     /// 手机远程的开关（`agent.phoneRemote`）。
@@ -63,6 +67,8 @@ impl AgentSetting {
             Self::Module => "agent.enabled",
             Self::Archive => "agent.autoArchiveDays",
             Self::Images => "agent.keepImageDays",
+            Self::Suggestions => "agent.promptSuggestions",
+            Self::Predict => "agent.predictWithClaude",
             Self::Tray => "agent.stayInTray",
             Self::Phone => "agent.phoneRemote",
             Self::PhonePort => "agent.phonePort",
@@ -86,6 +92,8 @@ impl AgentSetting {
             Self::ScheduleZone => t!("schedule-zone"),
             Self::ClearThumbnails => t!("settings-agent-thumbnails"),
             Self::Images => t!("settings-agent-images"),
+            Self::Suggestions => t!("settings-agent-suggestions"),
+            Self::Predict => t!("settings-agent-predict"),
             Self::Tray => t!("settings-agent-tray"),
             Self::Phone => t!("settings-agent-phone"),
             Self::PhonePort => t!("settings-agent-phone-port"),
@@ -108,6 +116,8 @@ impl AgentSetting {
             Self::ScheduleZone => t!("schedule-zone-help"),
             Self::ClearThumbnails => t!("settings-agent-thumbnails-desc"),
             Self::Images => t!("settings-agent-images-desc"),
+            Self::Suggestions => t!("settings-agent-suggestions-desc"),
+            Self::Predict => t!("settings-agent-predict-desc"),
             Self::Tray => t!("settings-agent-tray-desc"),
             Self::Phone => t!("settings-agent-phone-desc"),
             Self::PhonePort => t!("settings-agent-phone-port-desc"),
@@ -124,7 +134,12 @@ impl AgentSetting {
     /// 见 [`Setting::control`]。
     pub(super) fn control(self) -> SettingControl {
         match self {
-            Self::Prewarm | Self::Module | Self::Tray | Self::Phone => SettingControl::Switch,
+            Self::Prewarm
+            | Self::Module
+            | Self::Suggestions
+            | Self::Predict
+            | Self::Tray
+            | Self::Phone => SettingControl::Switch,
             Self::PhonePort => SettingControl::Stepper,
             Self::ScheduleZone | Self::ClearThumbnails | Self::PhonePair | Self::PhoneDevices => {
                 SettingControl::Button
@@ -193,6 +208,8 @@ impl Setting {
             Self::Agent(AgentSetting::Prewarm) => "settings-agent-prewarm",
             Self::Agent(AgentSetting::Module) => "settings-agent-module",
             Self::Agent(AgentSetting::ScheduleZone) => "schedule-zone",
+            Self::Agent(AgentSetting::Suggestions) => "settings-agent-suggestions",
+            Self::Agent(AgentSetting::Predict) => "settings-agent-predict",
             Self::Agent(AgentSetting::Tray) => "settings-agent-tray",
             Self::Agent(AgentSetting::Archive) => "settings-agent-archive",
             Self::Agent(AgentSetting::ClearThumbnails) => "settings-agent-thumbnails",
@@ -237,6 +254,8 @@ pub(super) fn sections() -> Vec<Section> {
             // 其他系统上没有可靠的托盘。
             [
                 AgentSetting::ScheduleZone,
+                AgentSetting::Suggestions,
+                AgentSetting::Predict,
                 AgentSetting::Prewarm,
                 AgentSetting::Archive,
                 AgentSetting::Images,

@@ -405,6 +405,16 @@ impl Session {
         program: Option<PathBuf>,
         resume: Option<&str>,
     ) -> Result<(), String> {
+        self.launch_chat(wake, program, resume, false)
+    }
+
+    pub(crate) fn launch_chat(
+        &mut self,
+        wake: Wake,
+        program: Option<PathBuf>,
+        resume: Option<&str>,
+        suggestions: bool,
+    ) -> Result<(), String> {
         use alula_agent::chat::Capability;
 
         let wake = self.commands_watch.share(wake);
@@ -432,19 +442,23 @@ impl Session {
         } else if let Some(source) = self.pending_fork() {
             let cut = self.flow.fork_cut.as_ref();
             Chat::fork(backend, &self.dir, &settings, source, cut, program, wake)
-        } else if self.can_lead() && self.links.leads {
+        } else {
+            let lead = self.can_lead() && self.links.leads;
             Chat::start_with_tools(
                 backend,
                 &self.dir,
                 &settings,
                 resume,
                 program,
-                crate::chat::lead::tools(),
-                self.links.parent.as_deref(),
+                if lead {
+                    crate::chat::lead::tools()
+                } else {
+                    Vec::new()
+                },
+                self.links.parent.as_deref().filter(|_| lead),
+                suggestions,
                 wake,
             )
-        } else {
-            Chat::start(backend, &self.dir, &settings, resume, program, wake)
         };
         match started {
             Ok(chat) => {

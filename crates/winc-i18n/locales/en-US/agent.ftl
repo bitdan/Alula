@@ -44,6 +44,7 @@ agent-chat-not-found = Can't find the { $agent } CLI ({ $program }): it isn't in
 agent-chat-path-missing = The { $agent } program set in { $key } doesn't exist: { $path }
 agent-chat-retrying = { $agent } is retrying: { $error }
 agent-chat-export = Export to editor
+agent-chat-suggestion = Tab to fill · { $text }
 agent-chat-placeholder = Ask { $agent }… (Enter to send, Shift+Enter for a new line, @ to mention a file)
 agent-chat-hello = What would you like to work on?
 agent-chat-empty = Select code, then ask below; the selection is sent to { $agent } with your question.

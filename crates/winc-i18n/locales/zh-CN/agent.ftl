@@ -44,6 +44,7 @@ agent-chat-not-found = 找不到 { $agent } 的命令行程序 { $program }：�
 agent-chat-path-missing = 设置里 { $key } 指定的 { $agent } 程序不存在：{ $path }
 agent-chat-retrying = { $agent } 正在重试：{ $error }
 agent-chat-export = 导出到编辑器
+agent-chat-suggestion = Tab 填入 · { $text }
 agent-chat-placeholder = 向 { $agent } 提问…（Enter 发送，Shift+Enter 换行，@ 引用文件）
 agent-chat-hello = 今天想做点什么？
 agent-chat-empty = 选中代码后在下面提问，选中的代码会一起发给 { $agent }。

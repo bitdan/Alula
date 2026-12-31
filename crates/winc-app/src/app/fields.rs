@@ -132,6 +132,7 @@ impl App {
                 Focus::Setting => self.settings_live_font(),
                 Focus::LogFilter => self.log_filter_changed(),
                 Focus::TreeFilter => self.tree_filter_changed(),
+                Focus::Agent(agent::AgentFocus::Input) => self.dismiss_suggestion(),
                 Focus::Agent(agent::AgentFocus::Sessions) => self.session_search_changed(),
                 Focus::LogBranchSearch => self.log_branch_search_changed(),
                 Focus::TerminalFind => self.terminal_find_changed(),

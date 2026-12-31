@@ -54,8 +54,11 @@ fn reply(control: &Json, id: Json, result: Result<Json, Json>) -> String {
 }
 
 impl Server {
-    pub fn initialize(&self) -> Json {
+    pub fn initialize(&self, suggestions: bool) -> Json {
         let mut fields = vec![("subtype", Json::String("initialize".into()))];
+        if suggestions {
+            fields.push(("promptSuggestions", Json::Bool(true)));
+        }
         if !self.tools.is_empty() {
             fields.push((
                 "sdkMcpServers",
