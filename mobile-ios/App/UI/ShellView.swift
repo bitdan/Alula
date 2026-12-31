@@ -249,7 +249,8 @@ struct ShellView: View {
 
     /// Next to each other, the list says it all. The user may have hidden it there, which the system does not tell.
     private var inView: InView {
-        guard width == .compact, let visible else { return .everything }
+        if tab == .chats && (width != .compact || visible == nil) { return .everything }
+        guard let visible else { return .nothing }
         switch visible {
         case .session(let computer, let key): return .only(SessionPlace(computer: computer, session: key))
         case .computer(let computer): return .chat(computer: computer)

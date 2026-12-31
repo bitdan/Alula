@@ -1,6 +1,7 @@
 //! 桌面这个外壳怎么推着 Agent 的核心走（见 `alula_host::host`）：把事件和收尾交给它，告诉用户后台的
 //! 进展。核心要窗口帮忙的事在 [`shell`]。
 
+mod presence;
 mod shell;
 mod tray;
 
@@ -100,6 +101,11 @@ impl Winc {
         if pairing && !self.shows_devices() {
             Host::new(self).phone_action(PhoneAction::StopPairing);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn simulate_presence(&self, present: Option<bool>) {
+        presence::SIMULATED.set(present);
     }
 
     /// 记下最近一次操作键盘或鼠标的时刻，用来判断人在不在电脑前。

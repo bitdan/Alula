@@ -189,6 +189,8 @@ public data class Session(
     val pulls: PullSummary? = null,
     /** One line for lists. Null when there is nothing to say beyond the [state]. */
     val brief: Brief? = null,
+    val resultAt: Long? = null,
+    val quietDone: Boolean = false,
 )
 
 /** What a session waits for, does, or said last, depending on its state. [step] of [steps] of a plan come together. */

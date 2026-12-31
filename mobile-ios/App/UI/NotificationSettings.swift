@@ -29,7 +29,23 @@ struct NotificationSettings: View {
         } footer: {
             Text("notifications_hint")
         }
-        // Changed outside the app.
         .task(id: phase) { isBlocked = await areNoticesBlocked() }
+        Section {
+            DisclosureGroup("notification_status") {
+                let computers = paired.observed.state.computers
+                if computers.isEmpty { Text("notice_unpaired") }
+                ForEach(computers, id: \.id) { one in
+                    let computer = one.computer.observed
+                    VStack(alignment: .leading) {
+                        Text(computer.name)
+                        Group {
+                            if computer.status != .online { Text("notice_disconnected") }
+                            else if computer.isPresent { Text("notice_present") }
+                            else { Text("notice_away") }
+                        }.font(.footnote).foregroundStyle(Color.appMuted)
+                    }
+                }
+            }
+        }
     }
 }

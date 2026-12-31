@@ -18,6 +18,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.bitdan.alula.R
+import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.platform.askForBackground
 import io.github.bitdan.alula.platform.openNotificationSettings
 import io.github.bitdan.alula.platform.readBackgroundLimits
@@ -79,6 +81,21 @@ fun NotificationSettings(paired: PairedComputers, settings: PairedSettings) {
                 SwitchRow(stringResource(R.string.notifies_received), isOn = settings.notifiesReceived) { isOn ->
                     logic.post { paired.changeSettings { it.copy(notifiesReceived = isOn) } }
                 }
+            }
+        }
+        var diagnostics by rememberSaveable { mutableStateOf(false) }
+        SideButton(stringResource(R.string.notification_status)) { diagnostics = !diagnostics }
+        if (diagnostics) {
+            val state by paired.state.collectAsState()
+            if (state.computers.isEmpty()) Hint(stringResource(R.string.notice_unpaired))
+            for (one in state.computers) {
+                val computer by one.computer.state.collectAsState()
+                val reason = when {
+                    computer.status != LinkStatus.Online -> R.string.notice_disconnected
+                    computer.isPresent -> R.string.notice_present
+                    else -> R.string.notice_away
+                }
+                Hint(computer.name + " · " + stringResource(reason))
             }
         }
         if (settings.staysConnected) {

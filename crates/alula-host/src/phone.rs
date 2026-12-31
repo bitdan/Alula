@@ -135,6 +135,7 @@ type Listed = (RequestKey, Result<Reply, Failure>);
 pub(crate) struct Shown {
     /// 告诉过它的最近一次有动静的时刻。
     pub touched: u64,
+    pub done: Option<(Instant, bool)>,
     /// 见 `Session::talk_stamp`。
     pub talk: (usize, u64),
 }
@@ -168,13 +169,14 @@ pub struct Phone {
     pub woken: Arc<AtomicBool>,
     /// 上次送状态的时刻。
     pub(crate) published: Option<Instant>,
+    pub(crate) probed: Option<Instant>,
     /// 攒着没送的最晚什么时候送。
     pub due: Option<Instant>,
     /// 上次送给服务的各段会话。
     pub(crate) shown: HashMap<u64, Shown>,
     /// 最近一次在 Alula 的窗口里操作键盘或鼠标。
     pub touched: Option<Instant>,
-    /// 告诉过设备有人在用这台电脑上的 Alula。
+    /// 告诉过设备有人在用这台电脑。
     pub present: bool,
     /// 有会话没做完时不让电脑休眠；服务停止时随整个状态一起丢弃。
     pub awake: Option<awake::Awake>,
@@ -220,6 +222,7 @@ impl Default for Phone {
             stopping: None,
             woken: Arc::default(),
             published: None,
+            probed: None,
             due: None,
             shown: HashMap::new(),
             touched: None,

@@ -202,6 +202,8 @@ public struct Session: Equatable, Sendable {
     public var state: SessionState
     public var since: Int64?
     public var touched: Int64
+    public var resultAt: Int64? = nil
+    public var quietDone: Bool = false
     public var mode: String
     public var fullAuto: Bool
     public var modes: [PermissionMode]

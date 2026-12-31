@@ -86,6 +86,10 @@ pub struct Session {
     pub since: Option<u64>,
     /// 最近一次有动静的时间，Unix 毫秒。
     pub touched: u64,
+    /// 本轮结果的时间，其他活动不会改变它。
+    pub result_at: Option<u64>,
+    /// 答完时人在电脑前。
+    pub quiet_done: bool,
     /// 现在的权限模式，[`Mode::id`]。
     pub mode: String,
     /// 现在是全自动。
@@ -553,6 +557,8 @@ impl Published {
             .maybe_raw("brief", session.brief.as_ref().map(Brief::json))
             .maybe_number("since", session.since)
             .number("touched", session.touched)
+            .maybe_number("result_at", session.result_at)
+            .maybe_raw("quiet_done", session.quiet_done.then(|| "true".to_owned()))
             .text("mode", &session.mode)
             .flag("full_auto", session.full_auto)
             .list("modes", session.modes.iter().map(Mode::json))

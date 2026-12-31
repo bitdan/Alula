@@ -163,6 +163,8 @@ fn read_session(json: &Json) -> Session {
                 .map(|(at, all)| (at as usize, all as usize)),
         }),
         since: number(json, "since"),
+        result_at: None,
+        quiet_done: false,
         touched: number(json, "touched").unwrap(),
         mode: owned(json, "mode"),
         full_auto: flag(json, "full_auto"),
