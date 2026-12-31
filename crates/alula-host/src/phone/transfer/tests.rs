@@ -509,7 +509,7 @@ fn a_download_goes_on_after_a_break_and_after_a_restart() {
     assert!(got == bytes);
     // 全收到了，说收好以前又断了：从末尾要也行。
     files.drop_line();
-    assert_eq!(get(&mut phone.files(), &id, bytes.len(), bytes.len()), []);
+    assert!(get(&mut phone.files(), &id, bytes.len(), bytes.len()).is_empty());
     assert_eq!(done(&mut client, "transfer.finish", &item(&id)), "done");
 }
 

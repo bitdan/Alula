@@ -17,6 +17,7 @@
 mod add;
 mod attach;
 pub(crate) mod find;
+pub(crate) mod fingerprint;
 pub(crate) mod fold;
 mod mention;
 mod menu_keys;

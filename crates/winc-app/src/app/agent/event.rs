@@ -21,6 +21,8 @@ use winc_editor::git::SnapshotBranch;
 /// Agent 送回主线程的事件。
 #[derive(Debug)]
 pub enum AgentEvent {
+    /// A read-only model check finished or the queue drained.
+    Fingerprint(Box<super::chat::fingerprint::Update>),
     CodexQuota(std::time::Instant, Vec<RateLimit>, Option<Vec<RateLimit>>),
     /// Agent（Claude Code）发来了要界面处理的请求（见 [`super`]）。
     Request,
@@ -84,6 +86,7 @@ impl App {
     /// 处理送到本窗口的 Agent 事件。
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
+            AgentEvent::Fingerprint(update) => self.receive_check(*update),
             AgentEvent::CodexQuota(started, before, result) => {
                 if let Some(panel) = &mut self.agent.overview
                     && panel.reading_quota == Some(started)

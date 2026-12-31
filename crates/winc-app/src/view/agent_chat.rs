@@ -1041,7 +1041,8 @@ fn menu_width(app: &App, frame: &mut Frame<'_>, menu: &ChatMenu) -> f32 {
         text += if item.icon.is_some() { 24.0 } else { 0.0 };
         width = width.max(text + 20.0);
     }
-    (width + 30.0).ceil()
+    let shield = menu.kind == MenuKind::Model && app.can_check_models();
+    (width + if shield { 56.0 } else { 30.0 }).ceil()
 }
 
 /// 画出菜单 `menu` 的卡片底，返回卡片的位置。`beside` 是它的上一级菜单：二级菜单贴在它旁边
@@ -1059,12 +1060,18 @@ fn menu_card(
     let natural = menu_width(app, frame, menu);
     let seps = menu.items.iter().filter(|i| i.separator).count() as f32;
     let note = if menu.note.is_empty() { 0.0 } else { NOTE_H };
-    let full = rows.max(first) + seps * SEP_H + note + 8.0;
+    let checks = menu.kind == MenuKind::Model && app.can_check_models();
+    let full = rows.max(first) + seps * SEP_H + note + 8.0 + if checks { 32.0 } else { 0.0 };
     let card = match beside {
         None => {
             let above = menu.anchor.y - 4.0 - area.y - 4.0;
             let below = area.bottom() - menu.anchor.bottom() - 8.0;
-            let w = natural.clamp(180.0, 300.0).min(area.w - 2.0 * PAD);
+            let limit = if menu.kind == MenuKind::Fingerprint {
+                420.0
+            } else {
+                300.0
+            };
+            let w = natural.clamp(180.0, limit).min(area.w - 2.0 * PAD);
             let w = w.max(menu.anchor.w);
             let x = menu.anchor.x.min(area.right() - PAD - w).max(area.x + PAD);
             // 上方放不下、下方更宽敞时（顶栏的菜单）往下弹。
@@ -1140,6 +1147,33 @@ fn draw_menu_items(
         frame.text(small, (card.x + 12.0, base), &note, p.text_dim, card);
         line
     };
+    let checks = menu.kind == MenuKind::Model && app.can_check_models();
+    let bottom = if checks {
+        let footer = Rect::new(card.x + 4.0, bottom - 30.0, card.w - 8.0, 30.0);
+        hover_fill(app, frame, footer);
+        frame.rect(
+            Rect::new(card.x + 8.0, footer.y - 1.0, card.w - 16.0, 1.0),
+            p.border,
+        );
+        crate::icons::stroke(
+            frame,
+            crate::icons::Icon::ShieldCheck,
+            (footer.x + 16.0, footer.y + 15.0),
+            p.accent,
+            card,
+        );
+        frame.text(
+            small,
+            (footer.x + 31.0, footer.y + 15.0 + size * 0.36),
+            &app.check_tip(None),
+            p.accent,
+            card,
+        );
+        hits.push((footer, ChatHit::CheckModel(None)));
+        footer.y - 2.0
+    } else {
+        bottom
+    };
     let mut y = card.y + 4.0;
     for (index, item) in menu.items.iter().enumerate() {
         let keyed = menu.cursor == Some(index);
@@ -1184,6 +1218,23 @@ fn draw_menu_items(
             let center = (right - 6.0, row.y + row.h / 2.0);
             crate::icons::check(frame, center, 12.0, p.accent, card);
             right -= 18.0;
+        }
+        if checks && !item.submenu {
+            let button = Rect::new(row.right() - 54.0, row.y, 28.0, row.h);
+            right = button.x;
+            let hovered = button.contains(mx, my);
+            if row.contains(mx, my) || keyed {
+                crate::icons::draw(
+                    frame,
+                    crate::icons::Icon::ShieldCheck,
+                    (button.x + 14.0, button.y + button.h / 2.0),
+                    16.0,
+                    1.5,
+                    if hovered { p.accent } else { p.text_muted },
+                    card,
+                );
+            }
+            hits.push((button, ChatHit::CheckModel(Some(index))));
         }
         let left = row.x + 10.0 + if item.icon.is_some() { 24.0 } else { 0.0 };
         if let Some(backend) = item.icon {
