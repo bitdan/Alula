@@ -582,7 +582,7 @@ impl RowPen<'_, '_> {
                 crate::app::agent::chat::took_text(since.elapsed())
             }
             (TaskState::Running | TaskState::Preparing, ..) | (.., None) => String::new(),
-            (.., Some(touched)) => ago(touched.elapsed().as_secs(), 0),
+            (.., Some(touched)) => Self::ago(touched),
         };
         let marks = Marks {
             pulls: &live.pulls,

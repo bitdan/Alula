@@ -254,6 +254,7 @@ impl Session {
         self.cancel_carry(t!("agent-chat-carry-stale-session"));
         self.links = Default::default();
         self.flow = Flow::default();
+        self.touched = None;
         self.commands_watch.reset();
         self.reset_faults();
         self.reset_session_options();
@@ -408,6 +409,7 @@ impl Session {
             // 消息已经出队。普通会话照旧等 Exited，执行者另设兜底期限。
             self.wait_worker_exit();
         } else {
+            self.touched = Some(super::saved::now());
             if let Some(note) = note {
                 self.note_sent(note);
             }

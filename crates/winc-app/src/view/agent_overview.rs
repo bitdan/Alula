@@ -64,7 +64,7 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
         app.watch_elapsed(row.since);
     }
     for at in (digest.asking.iter().chain(&digest.done)).filter_map(|row| row.touched) {
-        app.watch_ago(at.elapsed().as_secs());
+        app.watch_ago(saved_now().saturating_sub(at));
     }
     use crate::app::agent::overview::schedule::View;
     let title =
@@ -237,8 +237,8 @@ impl Pen<'_, '_> {
         let first = Rect::new(left, rect.y + 4.0, right - left, 20.0);
         let time = match (row.state, row.since, row.touched) {
             (TaskState::Running, Some(since), _) => took_text(since.elapsed()),
-            (TaskState::Running | TaskState::Preparing, ..) | (.., None) => String::new(),
-            (.., Some(at)) => ago(at.elapsed().as_secs(), 0),
+            (TaskState::Running | TaskState::Preparing, ..) | (.., None | Some(0)) => String::new(),
+            (.., Some(at)) => ago(saved_now(), at),
         };
         let time_w = self.frame.measure(self.small(), &time).ceil();
         self.text((right - time_w, time_w + 1.0), first, &time, p.text_dim);

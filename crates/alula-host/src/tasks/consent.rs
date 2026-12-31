@@ -101,7 +101,7 @@ impl Session {
             }),
         });
         self.queue_first(first);
-        self.touched = Some(std::time::Instant::now());
+        self.touched = Some(crate::chat::saved_now());
     }
 
     fn consent(&self) -> Option<&Consent> {

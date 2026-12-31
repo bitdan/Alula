@@ -1,7 +1,7 @@
 //! 「新聊天」卡片：列哪些项目、选了以后在哪里开始、各个入口都点得到。
 
 use super::*;
-use crate::app::agent::chat::{EntryKind, Session, saved};
+use crate::app::agent::chat::{EntryKind, Session, saved, saved_now};
 use crate::app::agent::tasks::{TaskHit, TaskState, live_row};
 use crate::app::snapshot::{blank_app, shoot_if_asked, shoot_sized};
 
