@@ -138,6 +138,18 @@ pub(super) fn collab(item: &Json, done: bool, out: &mut Handled) {
                 title: title.chars().take(160).collect(),
                 done,
             });
+            use crate::chat::AgentDetail;
+            if title.chars().count() > 160 {
+                out.agent_detail(id, AgentDetail::Prompt, title);
+            }
+            if let Some(state) = states.and_then(|s| s.get(id)) {
+                let kind = if done.is_some() {
+                    AgentDetail::Output
+                } else {
+                    AgentDetail::Activity
+                };
+                out.agent_detail(id, kind, field(state, "message"));
+            }
         }
     };
     for (id, state) in states.into_iter().flatten() {
@@ -182,6 +194,7 @@ pub(super) fn sub_agent(item: &Json, out: &mut Handled) {
         title: title.to_owned(),
         done,
     });
+    out.agent_detail(id, crate::chat::AgentDetail::Output, field(item, "message"));
 }
 
 #[cfg(test)]
@@ -235,11 +248,13 @@ mod tests {
                     title: String::new(),
                     done: Some(true)
                 },
+                Event::SubAgentDetail("a".into(), crate::chat::AgentDetail::Output("OK".into())),
                 Event::SubAgent {
                     id: "b".into(),
                     title: String::new(),
                     done: Some(false)
                 },
+                Event::SubAgentDetail("b".into(), crate::chat::AgentDetail::Output("oops".into())),
             ]
         );
     }

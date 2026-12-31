@@ -699,6 +699,7 @@ impl Session {
             }
             Event::Plan(plan) => self.set_plan(plan),
             Event::Background(update) => self.background_update(update),
+            Event::SubAgentDetail(id, detail) => self.agent_detail(&id, detail),
             Event::SubAgent { id, title, done } => self.agent_run(id, title, done),
             // 列会话时另外去读，见 `records`。
             Event::Sessions(_) | Event::SessionDeleted | Event::SessionChanged => {}

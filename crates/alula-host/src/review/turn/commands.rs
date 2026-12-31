@@ -90,6 +90,7 @@ fn uses_tool(event: &Event) -> bool {
         Event::ToolActivity { .. }
         | Event::CommandDone { .. }
         | Event::CommandDelta { .. }
+        | Event::SubAgentDetail(..)
         | Event::SubAgent { .. }
         | Event::Files(_) => true,
         Event::Step { text, .. } => {

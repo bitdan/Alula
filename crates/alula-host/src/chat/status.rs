@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use alula_agent::chat::{Past, PlanStep, StepStatus, TurnEnd};
+use alula_agent::chat::{AgentDetail, Past, PlanStep, StepStatus, TurnEnd};
 use winc_i18n::t;
 
 use super::{EntryKind, Session};
@@ -36,6 +36,12 @@ pub struct AgentRun {
     pub started: Instant,
     /// 结束时一共用了多久。
     pub took: Option<Duration>,
+    /// 交给子代理的任务全文。
+    pub prompt: String,
+    /// 最近的工具调用和进度。
+    pub activity: std::collections::VecDeque<String>,
+    /// 返回的结果或错误。
+    pub output: String,
 }
 
 impl AgentRun {
@@ -43,7 +49,11 @@ impl AgentRun {
     pub(super) fn set_done(&mut self, done: Option<bool>) {
         match (self.done, done) {
             (None, Some(_)) => self.took = Some(self.started.elapsed()),
-            (Some(_), None) => (self.started, self.took) = (Instant::now(), None),
+            (Some(_), None) => {
+                (self.started, self.took) = (Instant::now(), None);
+                self.activity.clear();
+                self.output.clear();
+            }
             _ => {}
         }
         self.done = done;
@@ -130,8 +140,31 @@ impl Session {
                 id,
                 done,
                 started: Instant::now(),
+                prompt: String::new(),
+                activity: Default::default(),
+                output: String::new(),
                 took: done.map(|_| Duration::ZERO),
             }),
+        }
+    }
+
+    pub(super) fn agent_detail(&mut self, id: &str, detail: AgentDetail) {
+        let Some(run) = self.agents.iter_mut().find(|a| a.id == id) else {
+            return;
+        };
+        // 重复的状态通知不重复显示。保留任务说明，限制长时间运行的记录量。
+        match detail {
+            AgentDetail::Prompt(text) => run.prompt = text,
+            AgentDetail::Output(text) => run.output = text,
+            AgentDetail::Activity(text) => {
+                if run.activity.back() == Some(&text) {
+                    return;
+                }
+                if run.activity.len() >= 64 {
+                    run.activity.pop_front();
+                }
+                run.activity.push_back(text);
+            }
         }
     }
 
@@ -199,6 +232,28 @@ pub fn ago(now: u64, then: u64) -> String {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn subagent_details_stay_with_their_run() {
+        let mut chat = Session::default();
+        chat.agent_run("a".into(), "build".into(), None);
+        chat.agent_run("b".into(), "test".into(), None);
+        chat.agent_detail("a", AgentDetail::Prompt("build app".into()));
+        for i in 0..70 {
+            chat.agent_detail("a", AgentDetail::Activity(i.to_string()));
+        }
+        chat.agent_detail("a", AgentDetail::Activity("69".into()));
+        chat.agent_run("a".into(), String::new(), Some(true));
+        chat.agent_detail("a", AgentDetail::Output("ok".into()));
+        assert_eq!(chat.agents[0].activity.len(), 64);
+        assert_eq!(chat.agents[0].activity[0], "6");
+        assert_eq!(chat.agents[0].output, "ok");
+        assert!(chat.agents[1].activity.is_empty());
+        chat.agent_run("a".into(), String::new(), None);
+        assert!(chat.agents[0].activity.is_empty());
+        assert!(chat.agents[0].output.is_empty());
+        assert_eq!(chat.agents[0].prompt, "build app");
+    }
 
     #[test]
     fn unnamed_codex_agent_uses_its_id_until_it_gets_a_title() {
