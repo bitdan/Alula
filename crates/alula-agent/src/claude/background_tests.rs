@@ -186,6 +186,16 @@ fn a_background_agent_stays_running_after_its_call_returns() {
         })
         .collect();
     assert_eq!(agents, [("a", None), ("a", None)], "还没做完");
+    let progress = session.handle(
+        r#"{"type":"system","subtype":"task_progress","task_id":"k","description":"Running x"}"#,
+    );
+    assert!(
+        matches!(&progress.events[..], [Event::SubAgentDetail(id, crate::chat::AgentDetail::Activity(text))] if id == "a" && text == "Running x")
+    );
+    let reply = session.handle(r#"{"type":"assistant","parent_tool_use_id":"a","message":{"content":[{"type":"text","text":"Tests passed"}]}}"#);
+    assert!(
+        matches!(&reply.events[..], [Event::SubAgentDetail(id, crate::chat::AgentDetail::Output(text))] if id == "a" && text == "Tests passed")
+    );
     let events = feed(
         &mut session,
         &[

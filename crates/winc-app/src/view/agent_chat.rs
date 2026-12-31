@@ -47,6 +47,7 @@ mod positions;
 mod quota;
 mod side;
 mod status;
+mod subagents;
 
 use markdown::{CELL_PAD, Row, RowKind, Sizes, Span, Style};
 pub(super) use quota::draw_quota;
@@ -529,22 +530,35 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
 
     // 状态条：计划、子代理、改动；展开的一项画在它上方。
     let strip_top = status::draw_strip(app, frame, (col, bottom), &mut hits);
+    app.agent.view.strip_card = None;
     app.agent.view.background.card = None;
+    app.agent.view.subagents.card = None;
     if strip_top < bottom {
         bottom = strip_top - 4.0;
         let strip = app.agent.chat.get().open_strip(app.agent.view.strip);
-        match strip {
+        let card_bottom = bottom;
+        let card_top = match strip {
+            Some(crate::app::agent::chat::Strip::Agents) => {
+                subagents::draw(app, frame, (col, bottom, area.y + BAR + 8.0), &mut hits)
+            }
             Some(crate::app::agent::chat::Strip::Changes) => {
-                bottom = draw_changes(app, frame, (col, bottom), &mut hits) - 6.0;
+                draw_changes(app, frame, (col, bottom), &mut hits)
             }
             Some(crate::app::agent::chat::Strip::Background) => {
                 let top = area.y + BAR + 8.0;
-                bottom = background::draw(app, frame, (col, bottom, top), &mut hits) - 6.0;
+                background::draw(app, frame, (col, bottom, top), &mut hits)
             }
-            Some(item) => {
-                bottom = status::draw_list(app, frame, item, (col, bottom), &mut hits) - 6.0;
-            }
-            None => {}
+            Some(item) => status::draw_list(app, frame, item, (col, bottom), &mut hits),
+            None => card_bottom,
+        };
+        if card_top < card_bottom {
+            app.agent.view.strip_card = Some(Rect::new(
+                col.x + PAD,
+                card_top,
+                col.w - 2.0 * PAD,
+                card_bottom - card_top,
+            ));
+            bottom = card_top - 6.0;
         }
     }
 

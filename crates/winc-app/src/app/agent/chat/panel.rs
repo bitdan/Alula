@@ -65,6 +65,9 @@ pub(crate) struct ChatView {
     pub mention_closed: Option<usize>,
     /// 状态条上展开着的一项。
     pub strip: Option<Strip>,
+    /// 上一帧状态条上方的整张卡片，包括没有按钮的正文和留白。
+    pub strip_card: Option<Rect>,
+    pub subagents: super::status::Subagents,
     /// 「后台任务」列表的滚动和展开状态。
     pub background: super::background::BackgroundView,
     /// 点了一次「全部丢弃」，等再点一次确认。
@@ -113,6 +116,8 @@ impl Default for ChatView {
             mention: None,
             mention_closed: None,
             strip: None,
+            strip_card: None,
+            subagents: Default::default(),
             background: Default::default(),
             confirm_discard: false,
             context: Default::default(),
@@ -158,6 +163,8 @@ impl ChatView {
         self.delegation = None;
         self.menu = None;
         self.strip = None;
+        self.strip_card = None;
+        self.subagents = Default::default();
         self.background = Default::default();
         self.find = None;
         self.media = None;

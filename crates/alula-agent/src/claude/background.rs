@@ -38,6 +38,30 @@ struct Task {
 }
 
 impl Tasks {
+    pub(super) fn agent_detail(&self, message: &Json, out: &mut Handled) {
+        use crate::chat::AgentDetail;
+        let task = self.0.get(field(message, "task_id"));
+        let tool = match task {
+            Some(t) if t.kind == BackgroundKind::Agent => &t.tool,
+            Some(_) => return,
+            None => field(message, "tool_use_id"),
+        };
+        match field(message, "subtype") {
+            "task_progress" => {
+                out.agent_detail(tool, AgentDetail::Activity, field(message, "description"))
+            }
+            "task_notification" => {
+                out.agent_detail(tool, AgentDetail::Activity, field(message, "summary"))
+            }
+            "task_updated" => {
+                if let Some(patch) = message.get("patch") {
+                    out.agent_detail(tool, AgentDetail::Output, field(patch, "error"));
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// 工具调用 `tool` 开始的子代理还在后台运行：调用已经返回，但它还没做完。
     pub(super) fn agent_running(&self, tool: &str) -> bool {
         (self.0.values()).any(|t| t.tool == tool && t.shown && t.running)
