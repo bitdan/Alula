@@ -646,6 +646,15 @@ agent-acp-incompatible = Antigravity uses an incompatible protocol version or ca
 agent-acp-too-large = An Antigravity message was too large. The connection was closed.
 
 ## Follow-up questions about a diff
+agent-aside-title = Ask on the side
+agent-aside-tip = Ask about this answer without interrupting the main task
+agent-aside-note = Read-only · Only this turn is quoted. Closing clears this side chat.
+agent-aside-input = Follow-up (Enter to send, Shift+Enter for a new line)
+agent-aside-send = Send
+agent-aside-waiting = Answering…
+agent-aside-copy = Copy latest answer
+agent-aside-unavailable = Could not guarantee read-only access. Check the agent sandbox. No question was sent.
+agent-aside-you = You
 agent-side-title = Follow-up
 agent-side-note = Read-only, separate from the main session
 agent-side-back = Back to Diff

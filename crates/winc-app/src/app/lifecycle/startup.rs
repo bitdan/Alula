@@ -193,6 +193,7 @@ impl App {
                 definitions: None,
             },
             overlays: crate::app::input::Overlays {
+                aside: None,
                 issues: None,
                 pulls: None,
                 new_chat: None,

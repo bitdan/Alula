@@ -26,6 +26,7 @@ use winc_keymap::Action;
 use winc_layout::{drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use winc_theme::*;
 
+mod agent_aside;
 mod agent_card;
 pub(crate) mod agent_chat;
 mod agent_issue_panel;
@@ -474,6 +475,7 @@ fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
     agent_new_chat::draw(app, frame);
     agent_phone::draw(app, frame);
     agent_picture::draw(app, frame);
+    agent_aside::draw(app, frame);
     agent_issue_panel::draw(app, frame);
     agent_pull_panel::draw(app, frame);
     popup_menu::draw(app, frame);
