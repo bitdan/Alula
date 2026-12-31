@@ -259,6 +259,10 @@ pub fn check() {
 /// 成功后状态为 [`UpdateState::Ready`]。没有找到过更新包、已有检查或下载在进行、当前安装不由
 /// 应用自己更新时不执行任何操作。
 pub fn install() {
+    install_target(None);
+}
+
+pub(crate) fn install_target(expected: Option<&str>) {
     let Some(updater) = UPDATER.get() else {
         return;
     };
@@ -270,6 +274,9 @@ pub fn install() {
         check();
         return;
     };
+    if expected.is_some_and(|v| v != item.version) {
+        return;
+    }
     // 已经准备好的更新不重新下载：退出时运行的是那份核对过的文件。
     if work(|w| w.ready.is_some()) || !begin() {
         return;

@@ -19,6 +19,7 @@ mod brief;
 mod carry;
 mod codec;
 mod conn;
+pub mod desktop;
 mod device;
 mod files;
 mod finish;

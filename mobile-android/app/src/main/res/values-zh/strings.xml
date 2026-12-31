@@ -709,4 +709,24 @@
     <string name="sched_day5">周五</string>
     <string name="sched_day6">周六</string>
     <string name="sched_day7">周日</string>
+    <string name="du_title">桌面端更新</string>
+    <string name="du_check">检查更新</string>
+    <string name="du_install">更新并重启</string>
+    <string name="du_confirm">仅重启桌面应用，不会重启电脑。有任务运行时会停止更新，需等任务结束后重新确认。</string>
+    <string name="du_notes">本次更新</string>
+    <string name="du_busy">有任务运行或桌面有待处理事项，请处理后重新确认。</string>
+    <string name="du_manual">请在电脑上更新。</string>
+    <string name="du_failed">更新失败，请重新检查。</string>
+    <string name="du_checking">正在检查…</string>
+    <string name="du_downloading">正在下载</string>
+    <string name="du_latest">已是最新版本</string>
+    <string name="du_found">发现新版</string>
+    <string name="du_ready">已就绪，等待重启</string>
+    <string name="du_restarting">等待桌面应用重启并重新连接…</string>
+    <string name="du_success">已重连，确认更新成功。</string>
+    <string name="du_timeout">未能确认更新结果，请检查电脑上的版本。</string>
+    <string name="du_access">安装需要「可开全自动」权限。</string>
+    <string name="du_offline">电脑离线</string>
+    <string name="du_off">当前桌面端不支持更新</string>
+    <string name="du_idle">当前版本</string>
 </resources>

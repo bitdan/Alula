@@ -18,6 +18,12 @@ hello 请求和成功答复的 capabilities 可分别声明 protobufAppend 和 z
 - 原始负载至少 1024 字节才试 Zstd 等级 1，含头至少节省 32 字节才发送。每条独立一个带内容长度、无字典的标准帧。拒绝尾随数据、未知长度、解压长度不符或超过 4 MiB。批量 JSON 解压后仍限单段。握手、心跳、文件内容不压缩。
 - 两个手机端通过相同的共享样例检查字节。字段修改后运行 generate.mjs 更新三端。
 
+## 桌面应用更新
+
+`desktop.update` 是当前连接的一次性请求，不进离线队列。参数 action 为 status（读取）、check（检查）、prepare（下载并校验）、restart（退出安装并重启应用）。target 为用户确认的版本号，前两项传空串。仅可开全自动的设备能 prepare、restart。电脑只接受自身更新器找到的版本，重启前重新核对版本、权限、前后台任务和退出条件。忙时拒绝，不预约。
+
+答复 current、target、state、progress（百分比字符串）、notes 均为字符串。state 为 off、idle、checking、latest、found、downloading、ready、busy、restarting、failed 或 manual。检查和下载期间查询 status。只在本次确认的版本准备好时发一次 restart。断线按原有连接策略自动重连，重新读取 current 与目标核对，断线本身不代表成功。
+
 ## 原则
 
 - 会话只有一份，在电脑上。App 显示的是副本，断线后以电脑为准。
@@ -221,6 +227,7 @@ App 收到不认识的权限时按 `read`。
 | `pair` | 改 | 未配对 | `secret` `name` `platform` | `access` |
 | `hello` | | `read` | `protocol` `app` `address`? `transfer`? `capabilities`? | 见下 |
 | `ping` | | `read` | `background`? | |
+| `desktop.update` | | `read`，安装需 `full_auto` | `action` `target` | 见「桌面应用更新」 |
 | `session.open` | | `read` | `session` `gen`? `rev`? `progress`? | 见「对话的同步」和「进度」 |
 | `session.close` | | `read` | `session` | |
 | `session.before` | | `read` | `session` `gen` `before` | `entries` `more` |

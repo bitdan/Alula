@@ -882,6 +882,10 @@ public final class Computer {
         ask(.startOptions, onResult, decodeStartOptions)
     }
 
+    public func desktopUpdate(action: String, target: String, onResult: @escaping @LogicActor (Answer<DesktopUpdate>) -> Void) {
+        ask(.desktopUpdate(action: action, target: target), onResult, decodeDesktopUpdate)
+    }
+
     public func schedules(action: String, id: String?, plan: SchedulePlan?, onResult: @escaping @LogicActor (Answer<Schedules>) -> Void) {
         ask(.schedule(action: action, id: id, plan: plan), onResult, decodeSchedules)
     }

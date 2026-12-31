@@ -18,7 +18,8 @@ mod priority;
 mod replica;
 
 const SPEC: &str = include_str!("../protocol/README.md");
-const EXAMPLES: [&str; 8] = [
+const EXAMPLES: [&str; 9] = [
+    include_str!("../protocol/examples/desktop-update.json"),
     include_str!("../protocol/examples/connect.json"),
     include_str!("../protocol/examples/conversation.json"),
     include_str!("../protocol/examples/actions.json"),

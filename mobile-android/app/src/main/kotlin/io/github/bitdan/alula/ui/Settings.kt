@@ -87,13 +87,15 @@ fun SettingsPages(paired: PairedComputers, state: PairedState, page: SettingsPag
                 null -> Group {
                     GroupRows(SettingsPage.entries) { PageRow(it, noteOf(it, state)) { onPage(it) } }
                 }
-                SettingsPage.Computers -> Group {
+                SettingsPage.Computers -> {
                     val logic = LocalLogic.current
                     for (item in state.computers) {
-                        PairedRow(item, onRemove = { logic.post { paired.forget(item.id) } }, onDiagnose = { onDiagnose(item) })
-                        GroupLine()
+                        androidx.compose.runtime.key(item.id) {
+                            Group { DesktopUpdateCard(item) }
+                            Group { PairedRow(item, onRemove = { logic.post { paired.forget(item.id) } }, onDiagnose = { onDiagnose(item) }) }
+                        }
                     }
-                    PlainButton(stringResource(R.string.add_computer), Modifier.fillMaxWidth().heightIn(min = 52.dp), onClick = onAddComputer)
+                    Group { PlainButton(stringResource(R.string.add_computer), Modifier.fillMaxWidth().heightIn(min = 52.dp), onClick = onAddComputer) }
                 }
                 SettingsPage.Notices -> NotificationSettings(paired, state.settings)
                 SettingsPage.Look -> LookSettings(paired, state.settings)

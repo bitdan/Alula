@@ -331,6 +331,7 @@ pub(crate) enum Op {
         session: String,
         what: Manage,
     },
+    Desktop(crate::desktop::Action),
     Schedule(Box<crate::schedule::Command>),
     Quota,
     Archived,
@@ -640,6 +641,17 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
             forever: switch("forever")?,
             warned: switch("warned")?,
         })?,
+        "desktop.update" => {
+            use crate::desktop::Action;
+            let target = within("target", 96)?;
+            Op::Desktop(match text("action")?.as_str() {
+                "status" if target.is_empty() => Action::Status,
+                "check" if target.is_empty() => Action::Check,
+                "prepare" if !target.is_empty() => Action::Prepare(target),
+                "restart" if !target.is_empty() => Action::Restart(target),
+                _ => return Err(bad("invalid desktop update")),
+            })
+        }
         "schedule.manage" => Op::Schedule(Box::new(crate::schedule::parse(text)?)),
         "quota.get" => Op::Quota,
         "archive.list" => Op::Archived,

@@ -710,4 +710,24 @@
     <string name="sched_day5">Fri</string>
     <string name="sched_day6">Sat</string>
     <string name="sched_day7">Sun</string>
+    <string name="du_title">Desktop update</string>
+    <string name="du_check">Check for updates</string>
+    <string name="du_install">Update and restart</string>
+    <string name="du_confirm">Only the desktop app will restart. If work is in progress, try again when it finishes.</string>
+    <string name="du_notes">What’s new</string>
+    <string name="du_busy">Tasks are running or the desktop needs attention. Finish work and confirm again.</string>
+    <string name="du_manual">Update on the desktop.</string>
+    <string name="du_failed">Update failed. Check again.</string>
+    <string name="du_checking">Checking…</string>
+    <string name="du_downloading">Downloading</string>
+    <string name="du_latest">Up to date</string>
+    <string name="du_found">Update available</string>
+    <string name="du_ready">Ready to restart</string>
+    <string name="du_restarting">Waiting for the desktop app to reconnect…</string>
+    <string name="du_success">Reconnected and verified the new version.</string>
+    <string name="du_timeout">Could not verify the update. Check the desktop version.</string>
+    <string name="du_access">Full auto access is required to install.</string>
+    <string name="du_offline">Computer offline</string>
+    <string name="du_off">Desktop updates unavailable</string>
+    <string name="du_idle">Current version</string>
 </resources>

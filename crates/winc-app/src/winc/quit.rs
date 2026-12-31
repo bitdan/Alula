@@ -44,6 +44,11 @@ impl Winc {
             return !self.shared.lsp.borrow().running()
                 && !crate::app::plugins::code::launching_plugins();
         }
+        #[cfg(not(target_os = "macos"))]
+        if self.phone_restart_blocked() {
+            self.cancel_quit();
+            return false;
+        }
         if self.quitting.is_none() {
             if !self
                 .windows
@@ -193,6 +198,8 @@ impl Winc {
         crate::relaunch::cancel();
         #[cfg(not(target_os = "macos"))]
         crate::updates::cancel_restart();
+        #[cfg(not(target_os = "macos"))]
+        self.clear_phone_restart();
         for slot in &mut self.windows {
             slot.app.closing.quit_requested = false;
             slot.app.closing.approved.clear();

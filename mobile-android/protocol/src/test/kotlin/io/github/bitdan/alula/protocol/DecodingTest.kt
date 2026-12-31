@@ -402,6 +402,7 @@ class DecodingTest {
             ::decodePulls,
         ),
         "回到列表里了" to Answer("s11", ::decodeStarted),
+        "下载进度" to Answer(DesktopUpdate("0.4.0", "0.4.1", "downloading", "30", ""), ::decodeDesktopUpdate),
     ) + FinishExamples.answers + IssueExamples.answers + ScheduleExamples.answers + TransferExamples.answers + PictureExamples.answers
 
     @Test

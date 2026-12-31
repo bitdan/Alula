@@ -501,6 +501,13 @@ impl<S: Shell> Host<'_, S> {
     ) -> Result<Reply, Failure> {
         let id = call.session().unwrap_or_default().to_owned();
         let (op, mode) = match call {
+            Call::Desktop(action) => {
+                if action.installs() && !full_auto() {
+                    return Err(forbidden());
+                }
+                self.count_active();
+                return Ok(Reply::Desktop(self.0.desktop_update(action)));
+            }
             Call::StartOptions => return Ok(self.phone_start_options()),
             Call::Schedule(command) => return self.phone_schedule(*command),
             Call::Quota => {

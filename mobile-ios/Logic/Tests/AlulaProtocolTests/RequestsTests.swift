@@ -66,6 +66,7 @@ struct RequestsTests {
         "回答提问": .answerCard(session: "s7", card: "c18", answer: .answer([QuestionAnswer(options: [0], text: "")])),
         "自己写答案": .answerCard(session: "s7", card: "c18", answer: .answer([QuestionAnswer(options: [], text: "只改后端")])),
         "跳过提问": .answerCard(session: "s7", card: "c18", answer: .skip),
+        "下载桌面更新": .desktopUpdate(action: "prepare", target: "0.4.1"),
     ]
 
     @Test func writesEveryExample() throws {
