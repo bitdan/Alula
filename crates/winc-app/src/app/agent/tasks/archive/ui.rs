@@ -6,7 +6,7 @@ use std::time::Instant;
 use winc_i18n::t;
 
 use crate::app::agent::AgentEvent;
-use crate::app::agent::chat::{Restore, saved};
+use crate::app::agent::chat::saved;
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, UserEvent};
 
@@ -83,9 +83,7 @@ impl App {
         let Some(id) = self.agent.chat.get().archive() else {
             return;
         };
-        let mut next = self.agent.chat.get().fresh();
-        next.restore = Restore::Nothing;
-        next.dir = self.agent_cwd();
+        let next = self.blank_agent_session(self.agent_cwd(), self.agent.chat.get().backend);
         let mut old = self.swap_agent_session(next);
         old.stop();
         self.sync_archive(old.backend, &id, true);

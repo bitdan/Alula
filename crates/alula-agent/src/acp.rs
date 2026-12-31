@@ -27,6 +27,7 @@ pub(crate) struct Session {
     fork: Option<String>,
     id: Option<String>,
     options: SessionOptions,
+    initial_edits: bool,
     images: bool,
     history: history::History,
     /// 只列历史会话，不建立会话。
@@ -174,6 +175,21 @@ impl Session {
         self.id = Some(id.clone());
         out.events.push(Event::Session(id));
         self.options.update(result, out);
+        if self.initial_edits && self.options.current.mode.as_deref() == Some("default") {
+            let changes = self.change_options(&Settings {
+                mode: Some(options::ACCEPT_EDITS.into()),
+                ..Settings::default()
+            });
+            if !changes.is_empty() {
+                out.send.extend(changes);
+                return;
+            }
+        }
+        self.ready(out);
+    }
+
+    fn ready(&mut self, out: &mut Handled) {
+        self.initial_edits = false;
         out.events.push(Event::Ready {
             model: self.options.current.model.clone().unwrap_or_default(),
         });
@@ -219,6 +235,10 @@ impl Session {
                 }
                 Pending::Mode(_) => {
                     self.options.mode_answered(None, out);
+                    if self.initial_edits {
+                        self.ready(out);
+                        return;
+                    }
                     out.events.push(Event::Error(reason));
                 }
                 Pending::Configure(id) => {
@@ -238,7 +258,12 @@ impl Session {
                 self.options.answered(&id);
                 self.options.update(result, out);
             }
-            Pending::Mode(mode) => self.options.mode_answered(Some(mode), out),
+            Pending::Mode(mode) => {
+                self.options.mode_answered(Some(mode), out);
+                if self.initial_edits {
+                    self.ready(out);
+                }
+            }
             Pending::Prompt(_) => {
                 let usage = result.get("usage").and_then(crate::chat::TurnUsage::acp);
                 if self.turn.is_some()
@@ -362,7 +387,7 @@ impl Protocol for Session {
     }
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {
-        if self.id.is_none() {
+        if self.id.is_none() || self.initial_edits {
             self.queued = Some(input);
             return vec![];
         }
@@ -431,6 +456,9 @@ impl Protocol for Session {
     }
 
     fn configure(&mut self, settings: &Settings) -> Vec<String> {
+        if self.id.is_none() && self.resume.is_none() && self.fork.is_none() {
+            self.initial_edits = settings.mode.as_deref() == Some(options::ACCEPT_EDITS);
+        }
         self.change_options(settings)
     }
 

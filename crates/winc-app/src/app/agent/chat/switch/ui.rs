@@ -31,13 +31,11 @@ impl App {
         let draft =
             !self.agent.view.input.text().is_empty() || !self.agent.view.attachments.is_empty();
         if self.agent.chat.get().untouched() && !draft {
-            self.agent.chat.get_mut().restore = Restore::Nothing;
+            self.skip_agent_restore();
             self.request_redraw();
             return;
         }
-        let mut next = self.agent.chat.get().fresh();
-        next.restore = Restore::Nothing;
-        next.dir = self.agent_cwd();
+        let next = self.blank_agent_session(self.agent_cwd(), self.agent.chat.get().backend);
         self.show_and_warm(next);
     }
 
@@ -46,13 +44,21 @@ impl App {
         let draft =
             !self.agent.view.input.text().is_empty() || !self.agent.view.attachments.is_empty();
         if self.agent.chat.get().untouched() && !draft {
-            self.agent.chat.get_mut().restore = Restore::Nothing;
+            self.skip_agent_restore();
             self.switch_agent(backend);
             return;
         }
         let next = self.blank_agent_session(self.agent_cwd(), backend);
         self.show_agent_session(next);
         self.save_agent_choices();
+    }
+
+    fn skip_agent_restore(&mut self) {
+        let mut chat = self.agent.chat.get_mut();
+        if chat.restore == Restore::Latest {
+            chat.select_automatic_mode();
+        }
+        chat.restore = Restore::Nothing;
     }
 
     /// 目录 `dir` 里一段空白的会话，设置同正在看的这一段。
@@ -67,6 +73,7 @@ impl App {
         if next.backend != backend {
             next.switch_to(backend);
         }
+        next.select_automatic_mode();
         next
     }
 

@@ -8,7 +8,7 @@ use super::{Event, Handled, Json, Pending, Session, Settings, array, string, tex
 pub const FULL_AUTO: &str = "bypassPermissions";
 
 /// 全自动时 Agent 实际所在的模式；它没有这个模式时不提供全自动。
-const ACCEPT_EDITS: &str = "accept-edits";
+pub(super) const ACCEPT_EDITS: &str = "accept-edits";
 
 /// 由服务端命名的一个选项。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -850,6 +850,42 @@ fn failed_commands_keep_their_exit_code_live_and_on_replay() {
 const REAL_MODES: &str = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[
 {"id":"mode","type":"select","currentValue":"MODE","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"},{"value":"plan","name":"Plan"}]}]}}"#;
 
+#[test]
+fn initial_edits_waits_for_confirmation_before_prompting() {
+    for (reply, expected) in [
+        (r#"{"id":3,"result":{}}"#, "accept-edits"),
+        (r#"{"id":3,"error":{"message":"unsupported"}}"#, "default"),
+    ] {
+        let mut s = opening(None);
+        s.configure(&choose("accept-edits"));
+        s.ask(input());
+        let out = s.handle(&REAL_MODES.replace("MODE", "default"));
+        assert_eq!(out.send.len(), 1);
+        assert!(out.send[0].contains("session/set_mode"));
+        let out = s.handle(reply);
+        assert_eq!(s.options.current.mode.as_deref(), Some(expected));
+        assert!(!s.options.approves());
+        assert!(out.send[0].contains("session/prompt"));
+    }
+}
+
+#[test]
+fn initial_edits_preserves_resume_plan_and_unsupported_modes() {
+    for (resume, result, expected) in [
+        (Some("s"), REAL_MODES.replace("MODE", "default"), "default"),
+        (None, REAL_MODES.replace("MODE", "plan"), "plan"),
+        (None, OPENED.replace("ask", "default"), "default"),
+    ] {
+        let mut s = opening(resume);
+        s.configure(&choose("accept-edits"));
+        s.ask(input());
+        let out = s.handle(&result);
+        assert_eq!(s.options.current.mode.as_deref(), Some(expected));
+        assert_eq!(out.send.len(), 1);
+        assert!(out.send[0].contains("session/prompt"));
+    }
+}
+
 fn choose(mode: &str) -> Settings {
     Settings {
         mode: Some(mode.into()),

@@ -11,6 +11,21 @@ fn has(app: &App, find: impl Fn(&NewChatHit) -> bool) -> bool {
 }
 
 #[test]
+fn opening_without_a_recent_chat_selects_automatic_mode_once() {
+    let state = tempfile::tempdir().unwrap();
+    saved::use_file_for_test(Some(state.path().join("agent-chat.json")));
+    let mut app = blank_app(false);
+    app.load_agent_saved();
+    app.agent.chat.get_mut().backend = Backend::Claude;
+    assert_eq!(app.take_restore(), None);
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("acceptEdits"));
+    app.agent.chat.get_mut().own_mode = Some(Some("plan".into()));
+    app.new_agent_session();
+    assert_eq!(app.agent.chat.get().mode().as_deref(), Some("plan"));
+    saved::use_file_for_test(None);
+}
+
+#[test]
 fn it_lists_projects_and_every_other_way_to_start() {
     let state = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(state.path().join("agent-chat.json")));
@@ -85,6 +100,7 @@ fn it_starts_with_the_chosen_agent_in_the_chosen_folder() {
     let chat = app.agent.chat.get();
     assert_ne!(chat.id, old);
     assert_eq!(chat.backend, Backend::Codex);
+    assert_eq!(chat.mode().as_deref(), Some("auto"));
     assert!(chat.entries.is_empty());
     drop(chat);
     let hub = |app: &App| {

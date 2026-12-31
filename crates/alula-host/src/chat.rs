@@ -5,6 +5,7 @@
 
 pub mod acp;
 pub mod activity;
+mod automatic;
 pub mod background;
 pub mod brief;
 pub mod context;

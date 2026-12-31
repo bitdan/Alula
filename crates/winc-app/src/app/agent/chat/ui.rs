@@ -212,6 +212,8 @@ impl App {
         };
         if auto && let Some(id) = &resume {
             saved::opened(self.agent.chat.get().backend, id);
+        } else if auto && self.agent.chat.get().untouched() {
+            self.agent.chat.get_mut().select_automatic_mode();
         }
         self.agent.chat.get_mut().flow.auto_resume = auto && resume.is_some();
         resume
@@ -280,6 +282,7 @@ impl App {
             return;
         }
         chat.switch_to(backend);
+        chat.select_automatic_mode();
         self.agent.view.forget_conversation();
         drop(chat);
         self.save_agent_choices();
@@ -295,6 +298,7 @@ impl App {
         chat.stop();
         chat.reset_conversation();
         chat.entries.clear();
+        chat.select_automatic_mode();
         drop(chat);
         self.forget_agent_page();
         self.request_redraw();

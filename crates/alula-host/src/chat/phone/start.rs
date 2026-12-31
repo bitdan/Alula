@@ -75,6 +75,7 @@ pub(crate) fn start_options(
     let agent = |backend: Backend| {
         let mut session = base.fresh();
         session.backend = backend;
+        session.select_automatic_mode();
         session.load_cached_models();
         let missing = missing(backend);
         remote::Agent {
@@ -106,6 +107,7 @@ pub(crate) fn start_options(
 pub(crate) fn started(agent: &str, dir: PathBuf) -> Option<Session> {
     let mut session = blank();
     session.backend = Backend::ALL.into_iter().find(|b| b.key() == agent)?;
+    session.select_automatic_mode();
     session.load_cached_models();
     session.dir = dir;
     Some(session)
