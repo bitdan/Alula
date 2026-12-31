@@ -424,7 +424,7 @@ impl Session {
             (self.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error));
         self.flow.restore_history = (self.pending_fork().is_some() && self.no_talk())
             || (resume.is_some() && self.session.is_none() && blank);
-        let settings = self.settings();
+        let settings = self.launch_settings(resume);
         let program = program.as_deref();
         let started = if self.side {
             self.note_side_restart();
