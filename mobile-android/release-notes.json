@@ -1,4 +1,8 @@
 {
+  "0.1.5": {
+    "zh": "建议同时更新电脑端 Alula 到 0.4.0-2 或更新版本。\n\n- 定时任务入口从概览移到聊天列表，按电脑管理任务\n- 电脑端自动查询 Codex 额度，手机概览可查看剩余额度",
+    "en": "Update Alula on your computer to 0.4.0-2 or later for best results.\n\n- Manage scheduled tasks for each computer from the chat list instead of Overview\n- View remaining Codex quota in Overview as your computer checks it automatically"
+  },
   "0.1.4": {
     "zh": "请同时将电脑端 Alula 更新到 0.4.0-1。两端使用协议 v3，旧版无法连接。\n\n- 在概览中按电脑查看、新建和编辑定时任务，按电脑时区运行\n- 暂停、恢复或立即执行任务，打开执行记录查看结果并处理审批\n- 改进图片预览、断线恢复和文件传输期间的操作响应，部分照片保存失败时给出提示",
     "en": "Update Alula on your computer to 0.4.0-1 at the same time. Both devices require protocol v3 and cannot connect to older versions.\n\n- View, create and edit scheduled tasks by computer in Overview, using the computer’s time zone\n- Pause, resume or run tasks now, open run history to view results and respond to approvals\n- Improved image previews, reconnection and responsiveness during file transfers. See when only some photos were saved."
