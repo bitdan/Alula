@@ -20,6 +20,8 @@ use crate::field::TextField;
 /// Agent 的哪个输入框持有焦点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentFocus {
+    /// 旁路提问的输入框。
+    Aside,
     /// 「从 Issue 新建」卡片的输入框，见 `agent::issues`。
     Issue(IssueField),
     /// 「PR」卡片的表单，见 `agent::pulls`。
@@ -191,7 +193,10 @@ impl AgentState {
     pub(in crate::app) fn field_mut(&mut self, focus: AgentFocus) -> Option<&mut TextField> {
         match focus {
             // 在 `Overlays` 里，见 [`App::agent_field_mut`]。
-            AgentFocus::Pull(_) | AgentFocus::Issue(_) | AgentFocus::Overview => None,
+            AgentFocus::Aside
+            | AgentFocus::Pull(_)
+            | AgentFocus::Issue(_)
+            | AgentFocus::Overview => None,
             AgentFocus::Transfer => self.transfer.as_mut().map(|p| {
                 if p.media {
                     &mut p.media_search
@@ -211,6 +216,7 @@ impl Overlays {
     /// Agent 的模态卡片开着。
     pub(in crate::app) fn agent_panel(&self) -> bool {
         self.phone.is_some()
+            || self.aside.is_some()
             || self.picture.is_some()
             || self.new_chat.is_some()
             || self.pulls.is_some()
@@ -223,6 +229,7 @@ impl App {
     /// 在卡片打开时按下鼠标，返回是否处理了。
     pub(in crate::app) fn click_agent_panel(&mut self, left: bool, x: f32, y: f32) -> bool {
         self.click_phone_panel(left, x, y)
+            || self.click_aside(left, x, y)
             || self.click_viewer(left, x, y)
             || self.click_new_chat(left, x, y)
             || self.click_pull_panel(left, x, y)
@@ -237,6 +244,7 @@ impl App {
         cmd: bool,
     ) -> bool {
         self.phone_panel_key(&event.logical_key)
+            || self.aside_key(event, base, cmd)
             || self.picture_key(event, base, cmd)
             || self.new_chat_key(&event.logical_key)
             || self.pull_panel_key(event, base, cmd)
@@ -246,6 +254,7 @@ impl App {
     /// 在卡片上滚动，返回是否处理了。
     pub(in crate::app) fn wheel_agent_panel(&mut self, dy: f32) -> bool {
         self.wheel_phone_panel(dy)
+            || self.wheel_aside(dy)
             || self.wheel_picture(dy)
             || self.wheel_new_chat(dy)
             || self.wheel_pull_panel(dy)
@@ -257,6 +266,7 @@ impl App {
     /// `focus` 对应的输入框；没有打开时为 `None`。
     pub(in crate::app) fn agent_field_mut(&mut self, focus: AgentFocus) -> Option<&mut TextField> {
         match focus {
+            AgentFocus::Aside => Some(&mut self.overlays.aside.as_mut()?.input),
             AgentFocus::Issue(field) => self.overlays.issues.as_mut()?.field_mut(field),
             AgentFocus::Pull(field) => self.overlays.pulls.as_mut()?.field_mut(field),
             focus => self.agent.field_mut(focus),
@@ -273,7 +283,7 @@ impl App {
     ) {
         match focus {
             // 卡片是模态的，按键在 `agent_panel_key` 里就处理了。
-            AgentFocus::Pull(_) | AgentFocus::Issue(_) => {}
+            AgentFocus::Aside | AgentFocus::Pull(_) | AgentFocus::Issue(_) => {}
             AgentFocus::Transfer => self.on_key_transfer(event, base, cmd),
             AgentFocus::Overview => self.on_key_overview(event),
             AgentFocus::Input => self.on_key_agent_input(event, base, cmd),
@@ -291,6 +301,7 @@ impl App {
             return;
         };
         match focus {
+            AgentFocus::Aside if self.overlays.aside.is_none() => self.focus = Focus::Editor,
             AgentFocus::Issue(_) if self.agent_field_mut(focus).is_none() => {
                 let before = self.overlays.issues.as_ref().map(|panel| panel.before());
                 self.focus = before.unwrap_or(Focus::Editor);
@@ -370,6 +381,7 @@ impl App {
     pub(in crate::app) fn hover_agent_overlay(&mut self, from: (f32, f32)) -> bool {
         self.hover_agent_pane(from);
         self.hover_phone_panel()
+            || self.hover_aside()
             || self.hover_picture()
             || self.hover_new_chat()
             || self.hover_pull_panel()

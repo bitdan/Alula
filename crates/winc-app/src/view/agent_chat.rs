@@ -332,9 +332,13 @@ fn draw_footer(
     let mut button = Rect::new(x - 5.0, line.y, BUTTON_H, BUTTON_H);
     let (mx, my) = app.mouse_position();
     let fork = fork.then_some(ChatHit::ForkAnswer(index));
-    for hit in [Some(ChatHit::CopyAnswer(index)), fork]
-        .into_iter()
-        .flatten()
+    for hit in [
+        Some(ChatHit::CopyAnswer(index)),
+        Some(ChatHit::Aside(index)),
+        fork,
+    ]
+    .into_iter()
+    .flatten()
     {
         let ink = if button.contains(mx, my) {
             frame.rounded(button, 5.0, p.hover);
@@ -345,6 +349,8 @@ fn draw_footer(
         let center = (button.x + BUTTON_H / 2.0, button.y + BUTTON_H / 2.0);
         if hit == ChatHit::CopyAnswer(index) {
             crate::icons::copy(frame, center, ink, clip);
+        } else if hit == ChatHit::Aside(index) {
+            crate::icons::chats(frame, center, ink, clip);
         } else {
             crate::icons::branch_small(frame, center, ink, clip);
         }

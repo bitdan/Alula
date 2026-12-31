@@ -93,6 +93,7 @@ pub(crate) enum ChatHit {
     EditAttachment(usize),
     /// 回到对话的最下面。
     ToBottom,
+    Aside(usize),
     /// 复制第几段所在这一轮的回答。
     CopyAnswer(usize),
     /// 从第几段回答处分叉。
@@ -434,6 +435,7 @@ impl App {
                 self.agent.view.follow = true;
                 self.agent.view.release_find();
             }
+            ChatHit::Aside(index) => self.open_aside(index),
             ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
             ChatHit::ForkAnswer(index) => self.fork_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),

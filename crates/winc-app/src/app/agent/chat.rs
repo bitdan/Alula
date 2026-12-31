@@ -15,6 +15,7 @@
 //! 同名目录的 `ui.rs` 里，只服务于面板的模块各是一个文件。
 
 mod add;
+pub(crate) mod aside;
 mod attach;
 pub(crate) mod find;
 pub(crate) mod fingerprint;

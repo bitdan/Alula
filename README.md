@@ -30,6 +30,7 @@
 - Choose the model, effort and permission mode; attach selected code, files and images, or paste and drop them.
 - Answer commands, edits, plans and questions from the agent on cards.
 - Queue the next message during an answer, or add to it right away. Each turn ends with copy and fork buttons, its duration and its usage.
+- Click the speech bubble below an answer to ask a read-only follow-up in a separate panel (Claude and Codex). Closing it clears the follow-ups without changing the main chat.
 - See the output of background tasks and stop them one by one (Claude and Codex).
 - The status bar shows the Claude and Codex limits; when one is used up, you can choose to continue automatically after it resets.
 
