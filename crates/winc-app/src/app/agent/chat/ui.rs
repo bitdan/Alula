@@ -16,6 +16,7 @@ use crate::field::TextField;
 /// 聊天面板上能点的地方。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChatHit {
+    CheckModel(Option<usize>),
     /// 顶栏的 PR 图标：打开这段会话的「PR」卡片，见 `agent::pulls`。
     Pulls,
     /// 点指挥标记打开会话菜单。
@@ -359,6 +360,7 @@ impl App {
                 }
             }
             ChatHit::Pick(index) => self.pick_agent_menu(index),
+            ChatHit::CheckModel(index) => self.open_check(index),
             ChatHit::MenuBody => {}
             ChatHit::ContextGroup(index) => self.toggle_context_group(index),
             ChatHit::Compact => self.compact_agent_chat(),
@@ -760,6 +762,7 @@ impl App {
             hit,
             Some(
                 ChatHit::Pick(_)
+                    | ChatHit::CheckModel(_)
                     | ChatHit::SubPick(_)
                     | ChatHit::Menu(_)
                     | ChatHit::ContextGroup(_)

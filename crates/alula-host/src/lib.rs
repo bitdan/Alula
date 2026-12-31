@@ -13,6 +13,7 @@
 
 pub mod chat;
 pub mod data;
+pub mod fingerprint;
 pub mod host;
 pub mod hub;
 pub mod inside;

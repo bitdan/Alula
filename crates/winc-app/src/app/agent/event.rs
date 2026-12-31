@@ -21,6 +21,8 @@ use winc_editor::git::SnapshotBranch;
 /// Agent 送回主线程的事件。
 #[derive(Debug)]
 pub enum AgentEvent {
+    /// A read-only model check finished or the queue drained.
+    Fingerprint(Box<super::chat::fingerprint::Update>),
     /// Agent（Claude Code）发来了要界面处理的请求（见 [`super`]）。
     Request,
     /// 核心送回主线程的（会话来了事件、手机有请求、后台删除和同步的结果），由 `winc` 交给核心。
@@ -83,6 +85,7 @@ impl App {
     /// 处理送到本窗口的 Agent 事件。
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
+            AgentEvent::Fingerprint(update) => self.receive_check(*update),
             AgentEvent::Request => self.poll_agent(),
             // 由 `Winc` 处理，不会送到窗口。
             AgentEvent::Tray(_) => {}

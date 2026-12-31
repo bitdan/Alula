@@ -13,6 +13,7 @@ use crate::app::agent::AgentFocus;
 /// 哪一个下拉菜单。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuKind {
+    Fingerprint,
     /// 换 Agent。
     Agent,
     /// 权限模式。
@@ -167,6 +168,7 @@ impl App {
             return (items, String::new());
         }
         match kind {
+            MenuKind::Fingerprint => (self.check_items(), String::new()),
             MenuKind::Agent => {
                 let items = (Backend::ALL.iter())
                     .map(|&b| MenuItem {
@@ -295,6 +297,16 @@ impl App {
             .view
             .menu
             .as_ref()
+            .is_some_and(|m| m.kind == MenuKind::Fingerprint)
+        {
+            self.pick_check(index);
+            return;
+        }
+        if self
+            .agent
+            .view
+            .menu
+            .as_ref()
             .and_then(|m| m.items.get(index))
             .is_some_and(|i| i.disabled)
         {
@@ -324,6 +336,7 @@ impl App {
     /// 按菜单 `kind` 的第 `index` 项改设置。
     pub(in crate::app::agent::chat) fn apply_agent_menu(&mut self, kind: MenuKind, index: usize) {
         match kind {
+            MenuKind::Fingerprint => {}
             MenuKind::Agent => {
                 if let Some(&backend) = Backend::ALL.get(index) {
                     self.switch_agent(backend);

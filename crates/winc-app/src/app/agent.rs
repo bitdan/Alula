@@ -109,6 +109,7 @@ pub(crate) fn terminal_env(port: Option<u16>) -> Vec<(Vec<u8>, Vec<u8>)> {
 /// 本窗口的 Agent 接入状态。
 #[derive(Debug, Default)]
 pub(crate) struct AgentState {
+    pub(crate) checks: chat::fingerprint::Checks,
     /// 上一帧可见的用时下一次变化的时刻。
     pub(in crate::app) elapsed_at: Option<std::time::Instant>,
     /// 运行中的服务；关闭时为 `None`。

@@ -13,6 +13,7 @@ pub(crate) fn has_tip(hit: ChatHit) -> bool {
     matches!(
         hit,
         ChatHit::Pulls
+            | ChatHit::CheckModel(_)
             | ChatHit::New
             | ChatHit::Background(BackgroundHit::Stop(_) | BackgroundHit::Clear)
             | ChatHit::Lead
@@ -58,6 +59,7 @@ impl App {
         let chat = self.agent.chat.get();
         let rect = self.agent.view.hits.iter().find(|(_, h)| *h == hit)?.0;
         let text = match hit {
+            ChatHit::CheckModel(index) => self.check_tip(index),
             ChatHit::Pulls => super::super::pulls::entry_label(self.chat_pulls()?).into(),
             ChatHit::Lead => t!("agent-lead-detail").into(),
             ChatHit::BackToLead => t!("agent-lead-back").into(),
