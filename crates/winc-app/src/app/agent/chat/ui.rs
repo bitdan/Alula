@@ -1,5 +1,7 @@
 //! 聊天面板的点击、按键和滚轮，以及面板的开关：把它们变成会话的操作，再做会话要窗口做的事。
 
+mod prewarm;
+
 use alula_agent::chat::{Backend, Decision, Event, Input};
 use winc_i18n::t;
 
@@ -190,6 +192,9 @@ impl App {
             self.agent.chat.get_mut().load_cached_models();
         }
         let resume = self.take_restore();
+        if !self.should_warm_agent_chat(resume.as_deref()) {
+            return;
+        }
         self.start_agent_chat(resume.as_deref());
     }
 

@@ -99,7 +99,7 @@ You can check desktop downloads against `SHA256SUMS` on the same page. The insta
 ## Getting started
 
 1. Install and sign in to the agent you want to use: [Claude Code](https://claude.com/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`) or [Antigravity](https://antigravity.google/) (`agy`). Accounts and costs are handled by those services.
-2. The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. Program paths, session archiving and commit messages are in Settings → Agent.
+2. The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. Program paths, session archiving and commit messages are in Settings → Agent. Turn off “Prewarm Agent” there to avoid starting an agent when you open a blank chat.
 3. To use your phone, turn on “Allow phones to connect” in Settings → Agent → Phone Remote, then scan the QR code with the app. Update both devices to the latest release. Both must use the [same protocol version](crates/alula-remote/protocol/README.md#版本策略).
 
 ## Status and limits
