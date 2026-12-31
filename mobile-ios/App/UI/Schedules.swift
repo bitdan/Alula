@@ -149,11 +149,13 @@ private struct ScheduleList: View {
         let active = task.runs.contains { ["Running", "Asking"].contains($0.outcome) }
         VStack(alignment: .leading, spacing: 5) {
             Text(p.name.isEmpty ? p.prompt : p.name).font(.headline).lineLimit(2)
-            Text(p.agent + " · " + scheduleLabel(p.recurrence) + " · " + p.time)
+            Text(p.time + "  ·  " + scheduleLabel(p.recurrence)).font(.headline).foregroundStyle(Color.accentColor)
+            Text([p.agent, scheduleLabel(p.mode), p.model, p.effort].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline)
+            DisclosureGroup("sched_prompt") { Text(p.prompt).font(.body).textSelection(.enabled) }
             Text(p.project).font(.footnote).foregroundStyle(.secondary)
             if task.archived { Text("sched_archived") }
             if task.paused { Text("sched_paused") }
-            if !task.next.isEmpty { Text(String(localized: "sched_next") + " · " + task.next) }
+            if !task.paused && !task.next.isEmpty { Text(String(localized: "sched_next") + " · " + task.next) }
             if restricted { Text("sched_computer") }
         }
         HStack {

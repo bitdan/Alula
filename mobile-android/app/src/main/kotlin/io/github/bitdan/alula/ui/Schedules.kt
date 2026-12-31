@@ -137,15 +137,21 @@ private fun ScheduleRow(task: ScheduleTask, paired: PairedComputer, enabled: Boo
     val sessions by paired.computer.state.watch { it.sessions }
     val active = task.runs.any { it.outcome == "Running" || it.outcome == "Asking" }
     val restricted = p.mode in listOf("full-access", "bypassPermissions")
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(task.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(p.name.ifBlank { p.prompt }, maxLines = 2, style = MaterialTheme.typography.titleMedium)
-            Text(p.agent + " · " + label(p.repeat) + " · " + p.time)
+            Text(p.time + "  ·  " + label(p.repeat), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+            Text(listOf(p.agent, label(p.mode), p.model, p.effort).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            var promptOpen by remember(task.id) { mutableStateOf(false) }
+            TextButton({ promptOpen = !promptOpen }) {
+                Text(stringResource(R.string.sched_prompt) + if (promptOpen) " ▴" else " ▾")
+            }
+            if (promptOpen) Text(p.prompt, style = MaterialTheme.typography.bodyMedium)
             Text(p.project, style = MaterialTheme.typography.bodySmall)
             if (task.archived) Text(stringResource(R.string.sched_archived))
             if (task.paused) Text(stringResource(R.string.sched_paused))
-            if (task.next.isNotBlank()) Text(stringResource(R.string.sched_next) + " · " + task.next)
+            if (!task.paused && task.next.isNotBlank()) Text(stringResource(R.string.sched_next) + " · " + task.next)
             if (restricted) Text(stringResource(R.string.sched_computer))
             FlowRow {
                 if (!restricted || !task.paused) TextButton({ act(if (task.paused) "resume" else "pause") }, enabled = enabled) {

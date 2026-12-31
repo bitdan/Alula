@@ -1,4 +1,5 @@
 //! 总览内编辑定时任务；提交前所有改动只在本窗口里。
+mod adjust;
 use crate::app::{App, TextField};
 use alula_agent::chat::{Backend, ModelInfo};
 use alula_host::schedule::{Date, Error, Plan, Repeat, Run, parse_time};
@@ -6,6 +7,7 @@ use winc_i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Field {
+    Adjust,
     Search,
     Zone,
     Name,
@@ -17,6 +19,7 @@ pub(crate) enum Field {
 impl Field {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::Adjust => t!("schedule-adjust"),
             Self::Search => t!("schedule-manage-query"),
             Self::Zone => t!("schedule-zone-search"),
             Self::Name => t!("schedule-name"),
@@ -28,6 +31,7 @@ impl Field {
     }
     pub(crate) fn hint(self) -> &'static str {
         match self {
+            Self::Adjust => t!("schedule-adjust-hint"),
             Self::Search => t!("schedule-manage-query"),
             Self::Zone => t!("schedule-zone-search"),
             Self::Name => t!("schedule-name-hint"),
@@ -95,6 +99,7 @@ pub(crate) struct Zones {
 
 #[derive(Debug)]
 pub(crate) struct Editor {
+    pub adjusting: Option<u64>,
     pub models: Vec<ModelInfo>,
     pub id: Option<u64>,
     pub plan: Plan,
@@ -125,7 +130,7 @@ impl Editor {
     pub fn value(&self, field: Field) -> String {
         let p = &self.plan;
         match field {
-            Field::Search | Field::Zone => String::new(),
+            Field::Adjust | Field::Search | Field::Zone => String::new(),
             Field::Name => p.name.clone(),
             Field::Prompt => p.prompt.clone(),
             Field::Project => p.project.display().to_string(),
@@ -176,9 +181,14 @@ impl App {
         let Some(editor) = panel.editor.as_mut() else {
             return;
         };
+        editor.adjusting = None;
         let p = &mut editor.plan;
         panel.problem = None;
         match field {
+            Field::Adjust => {
+                self.adjust_schedule(value);
+                return;
+            }
             Field::Search | Field::Zone => return,
             Field::Name => p.name = value,
             Field::Prompt => p.prompt = value,
@@ -309,6 +319,7 @@ impl App {
                         alula_host::chat::cached_models(backend)
                     },
                     plan,
+                    adjusting: None,
                     confirm_delete: false,
                 });
                 panel.scroll = 0.;
@@ -320,6 +331,7 @@ impl App {
                         id: Some(id),
                         models: alula_host::chat::cached_models(task.plan.backend),
                         plan: task.plan.clone(),
+                        adjusting: None,
                         confirm_delete: false,
                     });
                     panel.scroll = 0.;
@@ -370,6 +382,7 @@ impl App {
                 let Some(editor) = panel.editor.as_mut() else {
                     return;
                 };
+                editor.adjusting = None;
                 let p = &mut editor.plan;
                 if !matches!(other, Action::Delete(_)) {
                     editor.confirm_delete = false;

@@ -53,7 +53,7 @@ impl Pen<'_, '_> {
             &zone_title(&self.app.link.shared.agents.borrow().schedule.zone_label()),
             p.text,
         );
-        self.line(t!("schedule-zone-help"), p.text_dim);
+        self.line(t!("schedule-zone-help"), p.text_muted);
         let query = if zones.filter.is_empty() {
             t!("schedule-zone-search")
         } else {
@@ -81,7 +81,7 @@ impl Pen<'_, '_> {
             }
         }
         if !found {
-            self.line(t!("schedule-zone-empty"), p.text_dim);
+            self.line(t!("schedule-zone-empty"), p.text_muted);
         }
     }
     pub(super) fn choices(&mut self, choices: &[(&str, Action)]) {
@@ -100,6 +100,39 @@ impl Pen<'_, '_> {
         }
         self.y += BUTTON + 7.;
     }
+    fn toolbar(&mut self, actions: &[(&str, Action)]) {
+        let p = std::sync::Arc::clone(&self.app.palette);
+        let mut x = self.x;
+        for (label, action) in actions {
+            let width = (self.frame.measure(self.small(), label) + 26.).min(self.w);
+            if x > self.x && x + width > self.x + self.w {
+                x = self.x;
+                self.y += BUTTON + 6.;
+            }
+            let rect = Rect::new(x, self.y, width, BUTTON);
+            let primary = matches!(
+                action,
+                Action::Run(_) | Action::Retry(..) | Action::Open(_) | Action::Input(Field::Adjust)
+            );
+            let bg = if self.over(rect) {
+                p.hover
+            } else if primary {
+                p.accent.alpha(0.14)
+            } else {
+                p.text_muted.alpha(0.09)
+            };
+            self.frame.rect_clipped(rect, 7., bg, self.clip);
+            self.text(
+                (x + 12., width - 20.),
+                rect,
+                label,
+                if primary { p.accent } else { p.text },
+            );
+            self.hit(rect, OverviewHit::Schedule(action.clone()));
+            x += width + 7.;
+        }
+        self.y += BUTTON + 8.;
+    }
     fn history(&mut self, run: &Run, ordinal: usize) {
         let label = format!(
             "{} · {}",
@@ -114,7 +147,7 @@ impl Pen<'_, '_> {
             );
         }
         if run.session.is_some() || run.record.is_some() {
-            self.choices(&[(t!("schedule-result"), Action::Open(run.clone()))]);
+            self.toolbar(&[(t!("schedule-result"), Action::Open(run.clone()))]);
         }
     }
     pub(super) fn schedules(
@@ -129,7 +162,7 @@ impl Pen<'_, '_> {
             self.head(t!("schedule-title"), "", p.text);
         }
         if !schedule.ready() || schedule.write_failed() {
-            self.line(t!("schedule-storage"), p.text_dim);
+            self.line(t!("schedule-storage"), p.text_muted);
         }
         if !schedule.ready() {
             return;
@@ -139,9 +172,9 @@ impl Pen<'_, '_> {
                 self.choices(&[(t!("schedule-title"), Action::Task(id))]);
                 if let Some(task) = schedule.tasks().iter().find(|t| t.id == id) {
                     self.head(t!("schedule-history"), &task.runs.len().to_string(), p.text);
-                    self.line(&task.plan.title(), p.text_dim);
+                    self.line(&task.plan.title(), p.text_muted);
                     if task.runs.is_empty() {
-                        self.line(t!("schedule-no-runs"), p.text_dim);
+                        self.line(t!("schedule-no-runs"), p.text_muted);
                     }
                     for (index, run) in task.runs.iter().take(count).enumerate() {
                         let ordinal = task.runs.len() - index;
@@ -167,7 +200,9 @@ impl Pen<'_, '_> {
                     Action::Zones,
                 )]);
             }
-            View::Task(_) => self.choices(&[(t!("agent-chats-manage"), Action::Manage)]),
+            View::Task(_) => {
+                self.toolbar(&[(&format!("‹  {}", t!("agent-chats-manage")), Action::Manage)])
+            }
             _ => self.choices(&[(t!("schedule-new"), Action::New)]),
         }
         let tasks: Vec<_> = schedule
@@ -223,7 +258,7 @@ impl Pen<'_, '_> {
                         t!("schedule-effort"),
                         effort(plan.effort.as_deref())
                     ),
-                    p.text_dim,
+                    p.text_muted,
                 );
                 self.line(
                     &format!(
@@ -232,7 +267,7 @@ impl Pen<'_, '_> {
                         plan.time % 60,
                         zone_title(&schedule.zone_label())
                     ),
-                    p.text_dim,
+                    p.text_muted,
                 );
             }
             self.line(
@@ -240,19 +275,8 @@ impl Pen<'_, '_> {
                     "{} · {when}",
                     winc_editor::git::repo_name(&task.plan.project)
                 ),
-                p.text_dim,
+                p.text_muted,
             );
-            if view != View::Overview {
-                let label = if task.archived {
-                    t!("agent-chats-restore")
-                } else {
-                    t!("agent-session-archive")
-                };
-                self.choices(&[
-                    (t!("schedule-edit"), Action::Edit(task.id)),
-                    (label, Action::Archive(task.id, !task.archived)),
-                ]);
-            }
             let toggle = if task.paused {
                 t!("schedule-resume")
             } else {
@@ -274,18 +298,39 @@ impl Pen<'_, '_> {
                     Action::Run(task.id)
                 },
             );
+
+            let mut actions = vec![run];
             if task.next.is_some() || task.paused {
-                self.choices(&[(toggle, Action::Pause(task.id, !task.paused)), run]);
-            } else {
-                self.choices(&[run]);
+                actions.push((toggle, Action::Pause(task.id, !task.paused)));
             }
+            if view != View::Overview {
+                actions.push((t!("schedule-edit"), Action::Edit(task.id)));
+                actions.push((
+                    if task.archived {
+                        t!("agent-chats-restore")
+                    } else {
+                        t!("agent-session-archive")
+                    },
+                    Action::Archive(task.id, !task.archived),
+                ));
+            }
+            self.y += 6.;
+            self.toolbar(&actions);
             if view == View::Task(task.id) {
-                self.choices(&[(
+                self.head(t!("schedule-prompt"), "", p.text);
+                self.line(&task.plan.prompt, p.text);
+                self.y += 14.;
+                self.frame.rect_clipped(
+                    Rect::new(self.x, self.y, self.w, 1.),
+                    0.,
+                    p.border,
+                    self.clip,
+                );
+                self.y += 12.;
+                self.toolbar(&[(
                     &format!("{} ({})  ›", t!("schedule-history"), task.runs.len()),
                     Action::History(task.id, 10),
                 )]);
-                self.head(t!("schedule-prompt"), "", p.text);
-                self.line(&task.plan.prompt, p.text_dim);
             }
             if let Some(last) = task.runs.first() {
                 self.history(last, task.runs.len());
@@ -304,7 +349,12 @@ impl Pen<'_, '_> {
             "",
             p.text,
         );
-        self.line(t!("schedule-help"), p.text_dim);
+        self.line(t!("schedule-help"), p.text_muted);
+        if editor.adjusting.is_some() {
+            self.line(t!("schedule-adjust-busy"), p.accent);
+        } else {
+            self.toolbar(&[(t!("schedule-adjust"), Action::Input(Field::Adjust))]);
+        }
         let input = |pen: &mut Self, field: Field| {
             let value = editor.value(field);
             let value = if value.is_empty() {
@@ -319,6 +369,9 @@ impl Pen<'_, '_> {
         };
         input(self, Field::Name);
         input(self, Field::Prompt);
+        if !plan.prompt.is_empty() {
+            self.line(&plan.prompt, p.text);
+        }
         input(self, Field::Project);
         let mode = alula_host::chat::mode_label(Some(&plan.mode));
         self.choices(&[
@@ -347,7 +400,7 @@ impl Pen<'_, '_> {
                 .collect::<Vec<_>>(),
         );
         if editor.models.is_empty() {
-            self.line(t!("schedule-model-help"), p.text_dim);
+            self.line(t!("schedule-model-help"), p.text_muted);
         }
         let repeat = frequency(plan.repeat);
         self.choices(&[(
@@ -364,7 +417,7 @@ impl Pen<'_, '_> {
         input(self, Field::Time);
         self.line(
             &zone_title(&self.app.link.shared.agents.borrow().schedule.zone_label()),
-            p.text_dim,
+            p.text_muted,
         );
         self.choices(&[
             (t!("schedule-save"), Action::Save),
