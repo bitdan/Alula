@@ -168,7 +168,15 @@ impl Pen<'_, '_> {
                 )]);
             }
             View::Task(_) => self.choices(&[(t!("agent-chats-manage"), Action::Manage)]),
-            _ => self.choices(&[(t!("schedule-new"), Action::New)]),
+            View::Overview => {
+                self.overview_links(&[
+                    (
+                        t!("agent-chats-manage"),
+                        OverviewHit::Schedule(Action::Manage),
+                    ),
+                    (t!("schedule-new"), OverviewHit::Schedule(Action::New)),
+                ]);
+            }
         }
         let tasks: Vec<_> = schedule
             .tasks()
@@ -193,6 +201,40 @@ impl Pen<'_, '_> {
             } else {
                 t!("schedule-ended").to_owned()
             };
+            let toggle = if task.paused {
+                t!("schedule-resume")
+            } else {
+                t!("schedule-pause")
+            };
+            let retry = task
+                .runs
+                .first()
+                .is_some_and(|r| matches!(r.outcome, Outcome::Failed | Outcome::Interrupted));
+            let run = (
+                if retry {
+                    t!("schedule-retry")
+                } else {
+                    t!("schedule-now")
+                },
+                if retry {
+                    Action::Retry(task.id, task.runs.len())
+                } else {
+                    Action::Run(task.id)
+                },
+            );
+            if view == View::Overview {
+                let mut buttons = vec![run];
+                if task.next.is_some() || task.paused {
+                    buttons.push((toggle, Action::Pause(task.id, !task.paused)));
+                }
+                if let Some(last) = task.runs.first()
+                    && (last.session.is_some() || last.record.is_some())
+                {
+                    buttons.push((t!("schedule-result"), Action::Open(last.clone())));
+                }
+                self.schedule_summary(task, &when, buttons);
+                continue;
+            }
             let title = format!("{} · {}", task.plan.title(), task.plan.backend.name());
             self.y += 6.;
             if let Some(m) = manager {
@@ -253,27 +295,6 @@ impl Pen<'_, '_> {
                     (label, Action::Archive(task.id, !task.archived)),
                 ]);
             }
-            let toggle = if task.paused {
-                t!("schedule-resume")
-            } else {
-                t!("schedule-pause")
-            };
-            let retry = task
-                .runs
-                .first()
-                .is_some_and(|r| matches!(r.outcome, Outcome::Failed | Outcome::Interrupted));
-            let run = (
-                if retry {
-                    t!("schedule-retry")
-                } else {
-                    t!("schedule-now")
-                },
-                if retry {
-                    Action::Retry(task.id, task.runs.len())
-                } else {
-                    Action::Run(task.id)
-                },
-            );
             if task.next.is_some() || task.paused {
                 self.choices(&[(toggle, Action::Pause(task.id, !task.paused)), run]);
             } else {

@@ -229,8 +229,20 @@ fn retries_limits_and_failed_servers_are_reported_once() {
         resets: Some(1_797_512_400),
         rejected: false,
     };
-    assert_eq!(seen, [Event::RateLimit(wanted)]);
-    assert_eq!(events(&mut s, &[&limit("rejected")]).len(), 1);
+    let quota = Event::Quota(vec![wanted.clone()]);
+    assert_eq!(
+        seen,
+        [
+            quota.clone(),
+            quota.clone(),
+            Event::RateLimit(wanted),
+            quota
+        ]
+    );
+    let rejected = events(&mut s, &[&limit("rejected")]);
+    assert!(
+        matches!(rejected.as_slice(), [Event::Quota(q), Event::RateLimit(l)] if l.rejected && q.as_slice() == std::slice::from_ref(l))
+    );
 }
 
 #[test]

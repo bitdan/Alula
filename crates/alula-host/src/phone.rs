@@ -154,6 +154,8 @@ pub struct Phone {
     pub server: Option<Arc<Server>>,
     /// 设备互传的记录，服务开着时有。
     pub transfers: Option<transfer::Transfers>,
+    /// 手机上次主动查询 Codex 额度的时间。
+    pub(crate) quota_read: Option<Instant>,
     /// 上次看它们等没等太久的时刻。
     pub(crate) swept: Option<Instant>,
     /// 界面上次重画时它们是第几版。
@@ -211,6 +213,7 @@ impl Default for Phone {
             pairing: Pairing::default(),
             server: None,
             transfers: None,
+            quota_read: None,
             swept: None,
             transfers_seen: 0,
             tried: None,

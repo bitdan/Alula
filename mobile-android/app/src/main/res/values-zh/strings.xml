@@ -606,7 +606,7 @@
     <string name="overview_running">正在进行</string>
     <string name="overview_finished">刚做完</string>
     <string name="overview_quota">剩余额度</string>
-    <string name="quota_none">Claude 或 Codex 回答过一次以后才知道还剩多少。</string>
+    <string name="quota_none">暂无额度数据。电脑会自动查询 Codex，Claude 的用量由会话提供。</string>
     <string name="quota_offline">连上电脑后才能看。</string>
     <string name="quota_window">%1$s剩 %2$d%%</string>
     <string name="resets_minutes">%1$d 分钟后重置</string>
