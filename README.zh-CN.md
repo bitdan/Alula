@@ -100,7 +100,7 @@ Issue 和 PR 只支持 github.com，要装好并登录 [GitHub CLI](https://cli.
 ## 开始使用
 
 1. 安装并登录要用的 Agent：[Claude Code](https://claude.com/claude-code)（`claude`）、[Codex](https://github.com/openai/codex)（`codex`）或 [Antigravity](https://antigravity.google/)（`agy`）。账号和费用由各自的服务管理。
-2. Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。程序路径、会话归档和提交信息在「设置 → Agent」中配置。
+2. Agent 功能默认关闭，在「设置 → 模块 → Agent 接入」中打开。程序路径、会话归档和提交信息在「设置 → Agent」中配置。在这里关闭「预热 Agent」，打开空白会话时就不会提前启动 Agent。
 3. 要用手机时，在「设置 → Agent → 手机远程」打开「允许手机连接」，再用 App 扫描二维码。请将电脑和手机都更新到最新版。两端必须使用[相同的协议版本](crates/alula-remote/protocol/README.md#版本策略)。
 
 ## 现状和限制

@@ -1,6 +1,17 @@
 use super::*;
 
 #[test]
+fn agent_prewarm_round_trips() {
+    for on in [true, false] {
+        let json = format!(r#"{{"agent":{{"prewarm":{on}}}}}"#);
+        let (config, problems) = Config::parse(&json);
+        assert!(problems.is_empty());
+        assert_eq!(config.agent.prewarm, Some(on));
+        assert_eq!(Config::parse(&config.to_json()).0.agent.prewarm, Some(on));
+    }
+}
+
+#[test]
 fn only_user_settings_can_select_agent_programs() {
     let path = Path::new("config.json");
     let json =

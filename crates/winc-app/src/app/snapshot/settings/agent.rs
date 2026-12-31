@@ -68,6 +68,7 @@ fn agent_settings_pages() {
     let listed = &app.settings.listed;
     let modules = app.settings_modules();
     for (setting, cn, en) in [
+        (S::Agent(A::Prewarm), "预热 Agent", "Prewarm Agent"),
         (
             S::Agent(A::ScheduleZone),
             "定时任务时区",
@@ -109,6 +110,12 @@ fn agent_settings_pages() {
             );
         }
     }
+    let prewarm = S::Agent(A::Prewarm);
+    app.settings_toggle(prewarm);
+    assert_eq!(app.config.agent.prewarm, Some(false));
+    assert_eq!(app.config.agent_enabled, Some(true));
+    app.settings_reset(prewarm);
+    assert_eq!(app.config.agent.prewarm, None);
     let mut config = app.config.clone();
     config.agent.archive_days = Some(30);
     config.git_generate_commit_message = Some(true);
