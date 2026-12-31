@@ -177,7 +177,6 @@ fn draw_digest(
             .for_each(|row| pen.terminal(row));
     }
     pen.usage(panel);
-    pen.schedules(crate::app::agent::overview::schedule::View::Overview, None);
 }
 
 impl Pen<'_, '_> {

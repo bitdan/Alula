@@ -227,6 +227,7 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
                 }
             }
             if (projects.isEmpty() && pinned.isEmpty()) item(key = "empty") { Hint(stringResource(R.string.no_chats), Modifier.padding(vertical = 14.dp)) }
+            items(state.computers, { "schedule/${it.id}" }) { ScheduleEntry(it, ways) }
             for (paired in state.computers) archive(paired, if (several) paired.computer.state.value.name else null, ways)
         }
     }

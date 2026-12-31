@@ -254,9 +254,12 @@ fn schedule_filtered_batch() {
     }
     app.link.shared.agents.borrow_mut().schedule = schedule;
     shoot_sized(&mut app, (1280., 900.), "overview-tasks");
-    press(&mut app, |h| {
-        matches!(h, OverviewHit::Schedule(Action::Manage))
-    });
+    assert!(
+        !hits(&app)
+            .iter()
+            .any(|(_, hit)| matches!(hit, OverviewHit::Schedule(_)))
+    );
+    app.open_agent_line(&crate::app::agent::tasks::Line::Schedules);
     assert_eq!(app.agent.overview.as_ref().unwrap().schedules, View::Manage);
     let click = |app: &mut App, cmd: Command, name: &str| {
         shoot_sized(app, (1280., 900.), name);
@@ -325,6 +328,7 @@ fn schedule_editor_round_trip() {
             |h| matches!(h, OverviewHit::Schedule(a) if a == &action),
         );
     };
+    app.open_agent_line(&crate::app::agent::tasks::Line::Schedules);
     click(&mut app, Action::New, "schedule-empty");
     app.schedule_input(Field::Prompt, "检查项目最近的改动".into());
     let editor = app

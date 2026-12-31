@@ -1,7 +1,5 @@
-//! 总览中的分组、额度和任务摘要。
+//! 总览中的分组和额度。
 use super::*;
-use crate::app::agent::overview::schedule::Action;
-use alula_host::schedule::Task;
 
 impl Pen<'_, '_> {
     pub(super) fn group(&mut self, rows: usize, extra: f32) {
@@ -45,7 +43,7 @@ impl Pen<'_, '_> {
         right
     }
 
-    pub(super) fn overview_links(&mut self, links: &[(&str, OverviewHit)]) {
+    fn overview_links(&mut self, links: &[(&str, OverviewHit)]) {
         let row = Rect::new(self.x, self.y - HEAD, self.w, HEAD);
         self.links(row, links, 100.);
     }
@@ -144,47 +142,5 @@ impl Pen<'_, '_> {
             }
             self.y += ROW + extra;
         }
-    }
-
-    pub(super) fn schedule_summary(
-        &mut self,
-        task: &Task,
-        when: &str,
-        buttons: Vec<(&str, Action)>,
-    ) {
-        let p = std::sync::Arc::clone(&self.app.palette);
-        let rect = Rect::new(self.x, self.y, self.w, ROW);
-        self.card(rect, false);
-        let actions: Vec<_> = buttons
-            .into_iter()
-            .map(|(label, a)| (label, OverviewHit::Schedule(a)))
-            .collect();
-        let right = self.links(rect.inset(4., 0.), &actions, 170.);
-        let title = Rect::new(rect.x, rect.y, right - rect.x, ROW);
-        if self.over(title) {
-            self.frame
-                .rect_clipped(title, RADIUS_ROW, p.hover, self.clip);
-        }
-        self.hit(title, OverviewHit::Schedule(Action::Task(task.id)));
-        icons::agent(
-            self.frame,
-            task.plan.backend,
-            (rect.x + INSET + 9., rect.y + ROW / 2.),
-            18.,
-            p.text,
-            self.clip,
-        );
-        let left = rect.x + INSET + 28.;
-        let mut line = Rect::new(left, rect.y + 5., right - left - 6., 20.);
-        self.text((left, line.w), line, &task.plan.title(), p.text);
-        line.y += 20.;
-        let project = winc_editor::git::repo_name(&task.plan.project);
-        self.text(
-            (left, line.w),
-            line,
-            &format!("{project} · {when}"),
-            p.text_muted,
-        );
-        self.y += ROW + 6.;
     }
 }
