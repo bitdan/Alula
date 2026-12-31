@@ -22,7 +22,8 @@ pub struct OneShot {
 
 /// 没有得到回答。
 #[derive(Debug)]
-pub(super) enum AskError {
+pub enum AskError {
+    /// 请求已取消。
     Cancelled,
     /// 这个 Agent 在这台电脑上保证不了只读。
     NotReadOnly,
@@ -64,7 +65,11 @@ impl OneShot {
     }
 
     /// 同 [`Self::ask`]，但保证改不了文件，见 [`oneshot::ask_read_only`]。
-    pub(super) fn ask_read_only(
+    ///
+    /// # Errors
+    ///
+    /// 返回取消、无法保证只读或具体的失败原因。
+    pub fn ask_read_only(
         &self,
         prompt: String,
         timeout: Duration,

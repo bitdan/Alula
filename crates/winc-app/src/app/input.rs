@@ -86,6 +86,7 @@ pub(crate) struct Overlays {
     /// 在应用内的面板中选目录期间收起的对话框（新建工作树、克隆的「位置」，见
     /// `App::browse_local_folders`）：面板关闭时放回。
     pub(crate) parked_dialog: Option<git::form::FormDialog>,
+    pub(crate) aside: Option<Box<agent::chat::aside::Panel>>,
     /// 「从 Issue 新建」卡片，未打开时为 `None`。
     pub(crate) issues: Option<agent::issues::IssuePanel>,
     /// 会话的「PR」卡片，未打开时为 `None`。

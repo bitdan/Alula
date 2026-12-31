@@ -30,6 +30,7 @@
 - Choose the model, effort and permission mode; attach selected code, files and images, or paste and drop them.
 - Answer commands, edits, plans and questions from the agent on cards.
 - Queue the next message during an answer, or add to it right away. Each turn ends with copy and fork buttons, its duration and its usage.
+- Click the speech bubble below an answer to ask a read-only follow-up in a separate panel (Claude and Codex). Closing it clears the follow-ups without changing the main chat.
 - See the output of background tasks and stop them one by one (Claude and Codex).
 - The status bar shows the Claude and Codex limits; when one is used up, you can choose to continue automatically after it resets.
 
@@ -99,7 +100,7 @@ You can check desktop downloads against `SHA256SUMS` on the same page. The insta
 ## Getting started
 
 1. Install and sign in to the agent you want to use: [Claude Code](https://claude.com/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`) or [Antigravity](https://antigravity.google/) (`agy`). Accounts and costs are handled by those services.
-2. The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. Program paths, session archiving and commit messages are in Settings → Agent.
+2. The agent features are off by default. Turn them on in Settings → Modules → Agent Integration. Program paths, session archiving and commit messages are in Settings → Agent. Turn off “Prewarm Agent” there to avoid starting an agent when you open a blank chat.
 3. To use your phone, turn on “Allow phones to connect” in Settings → Agent → Phone Remote, then scan the QR code with the app. Update both devices to the latest release. Both must use the [same protocol version](crates/alula-remote/protocol/README.md#版本策略).
 
 ## Status and limits

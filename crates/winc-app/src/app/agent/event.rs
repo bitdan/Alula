@@ -22,6 +22,8 @@ use winc_editor::git::SnapshotBranch;
 #[derive(Debug)]
 pub enum AgentEvent {
     Prediction(std::sync::Weak<()>, Option<String>),
+    /// 临时只读追问的结果。
+    Aside(Box<super::chat::aside::Reply>),
     /// A read-only model check finished or the queue drained.
     Fingerprint(Box<super::chat::fingerprint::Update>),
     CodexQuota(std::time::Instant, Vec<RateLimit>, Option<Vec<RateLimit>>),
@@ -88,6 +90,7 @@ impl App {
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::Prediction(ticket, text) => self.finish_prediction(&ticket, text),
+            AgentEvent::Aside(reply) => self.receive_aside(*reply),
             AgentEvent::Fingerprint(update) => self.receive_check(*update),
             AgentEvent::CodexQuota(started, before, result) => {
                 if let Some(panel) = &mut self.agent.overview

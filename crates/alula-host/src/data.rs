@@ -20,7 +20,14 @@ const FILE: &str = "agent.lock";
 /// 占着状态目录，丢弃时放开。
 #[derive(Debug)]
 pub struct Claim {
-    _file: File,
+    file: File,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // Unix 上并发启动的子进程在 exec 前可能还持有同一文件，不能只靠关闭文件解锁。
+        let _ = self.file.unlock();
+    }
 }
 
 impl Claim {
@@ -53,7 +60,7 @@ impl Claim {
             .write(true)
             .open(dir.join(FILE))?;
         match lock(&file) {
-            Ok(()) => Ok(Some(Self { _file: file })),
+            Ok(()) => Ok(Some(Self { file })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(error),
         }
@@ -78,23 +85,15 @@ pub(crate) fn testing() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
     use super::*;
 
-    /// 刚放开的锁，等到能拿到为止，太久就失败。
-    ///
-    /// Unix 上锁跟着打开的文件走。别的测试同时在启动子进程时，子进程在 `exec` 之前也拿着这个文件，
-    /// 这里放开后锁还会留一小会儿。
-    fn released(take: impl Fn() -> io::Result<Option<Claim>>) -> Claim {
-        let start = Instant::now();
-        loop {
-            if let Some(claim) = take().unwrap() {
-                return claim;
-            }
-            assert!(start.elapsed() < Duration::from_secs(10), "都退出了");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+    #[test]
+    fn dropping_claim_unlocks_even_with_a_duplicate_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let claim = Claim::alone(dir.path()).unwrap().unwrap();
+        let _duplicate = claim.file.try_clone().unwrap();
+        drop(claim);
+        assert!(Claim::alone(dir.path()).unwrap().is_some());
     }
 
     #[test]
@@ -106,10 +105,10 @@ mod tests {
         drop(one);
         assert!(Claim::alone(&dir).unwrap().is_none());
         drop(two);
-        let service = released(|| Claim::alone(&dir));
+        let service = Claim::alone(&dir).unwrap().expect("桌面版都已退出");
         assert!(Claim::alone(&dir).unwrap().is_none());
         assert!(Claim::shared(&dir).unwrap().is_none());
         drop(service);
-        released(|| Claim::shared(&dir));
+        assert!(Claim::shared(&dir).unwrap().is_some());
     }
 }

@@ -605,6 +605,15 @@ agent-acp-incompatible = Antigravity 的协议版本不兼容，或无法加载�
 agent-acp-too-large = Antigravity 的消息过长，连接已关闭。
 
 ## 对着差异追问
+agent-aside-title = 旁路提问
+agent-aside-tip = 针对这轮回答旁路提问，不打断主任务
+agent-aside-note = 只读 · 仅引用这轮问答，关闭后清除旁路记录
+agent-aside-input = 追问（Enter 发送，Shift+Enter 换行）
+agent-aside-send = 发送
+agent-aside-waiting = 正在回答…
+agent-aside-copy = 复制最新回答
+agent-aside-unavailable = 无法保证只读，未发送问题。请检查 Agent 的沙箱配置。
+agent-aside-you = 你
 agent-side-title = 追问
 agent-side-note = 只读，不影响主会话
 agent-side-back = 返回差异

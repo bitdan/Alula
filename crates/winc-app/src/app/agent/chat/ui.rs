@@ -1,5 +1,7 @@
 //! 聊天面板的点击、按键和滚轮，以及面板的开关：把它们变成会话的操作，再做会话要窗口做的事。
 
+mod prewarm;
+
 use alula_agent::chat::{Backend, Decision, Event, Input};
 use winc_i18n::t;
 
@@ -94,6 +96,7 @@ pub(crate) enum ChatHit {
     EditAttachment(usize),
     /// 回到对话的最下面。
     ToBottom,
+    Aside(usize),
     /// 复制第几段所在这一轮的回答。
     CopyAnswer(usize),
     /// 从第几段回答处分叉。
@@ -191,6 +194,9 @@ impl App {
             self.agent.chat.get_mut().load_cached_models();
         }
         let resume = self.take_restore();
+        if !self.should_warm_agent_chat(resume.as_deref()) {
+            return;
+        }
         self.start_agent_chat(resume.as_deref());
     }
 
@@ -436,6 +442,7 @@ impl App {
                 self.agent.view.follow = true;
                 self.agent.view.release_find();
             }
+            ChatHit::Aside(index) => self.open_aside(index),
             ChatHit::CopyAnswer(index) => self.copy_agent_answer(index),
             ChatHit::ForkAnswer(index) => self.fork_agent_answer(index),
             ChatHit::DismissLive => self.dismiss_agent_live(),

@@ -42,6 +42,7 @@ impl App {
         match setting {
             AgentSetting::Suggestions => self.config.agent.suggestions == Some(true),
             AgentSetting::Predict => self.config.agent.predict == Some(true),
+            AgentSetting::Prewarm => self.config.agent.prewarm != Some(false),
             AgentSetting::Tray => self.config.agent.tray != Some(false),
             AgentSetting::Phone => self.config.agent.phone == Some(true),
             _ => self.config.agent_enabled == Some(true),
@@ -53,6 +54,7 @@ impl App {
         match setting {
             AgentSetting::Suggestions => self.config.agent.suggestions = Some(on),
             AgentSetting::Predict => self.config.agent.predict = Some(on),
+            AgentSetting::Prewarm => self.config.agent.prewarm = Some(on),
             AgentSetting::Tray => self.config.agent.tray = Some(on),
             AgentSetting::Phone => self.config.agent.phone = Some(on),
             _ => self.config.agent_enabled = Some(on),
