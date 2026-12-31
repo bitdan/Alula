@@ -313,7 +313,12 @@
     <string name="notifications">Notifications</string>
     <string name="stays_connected">Stay connected in the background</string>
     <string name="notifies_done">Also notify when done</string>
-    <string name="stays_connected_hint">Notifies when an agent needs you or fails, but not while you are using Alula on the computer. Stops when you swipe the app away.</string>
+    <string name="stays_connected_hint">Task alerts pause while you use the computer, even in other apps. Lock the screen, close all Alula windows or stop using the computer for 2 minutes to resume alerts. Pending requests and errors are checked again. Swiping away the app disconnects it.</string>
+    <string name="notification_status">Notification status</string>
+    <string name="notice_disconnected">Offline · Reconnect to check unread results</string>
+    <string name="notice_present">Online · Computer in use, task alerts paused</string>
+    <string name="notice_away">Online · Eligible for task alerts</string>
+    <string name="notice_unpaired">No paired computers</string>
     <string name="notifications_blocked">Notifications of Alula are off in the system settings, so nothing can be shown.</string>
     <string name="open_notification_settings">Open notification settings</string>
     <string name="background_limited">To save battery, the system may cut off the connection when the screen is locked. Notifications then come late or not at all.</string>

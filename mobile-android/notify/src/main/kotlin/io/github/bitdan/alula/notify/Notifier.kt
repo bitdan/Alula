@@ -54,7 +54,7 @@ public sealed interface InView {
 
 /** Decides what to tell the user, from the sessions as they are now. */
 public class Notifier(private val paired: PairedComputers, private val sink: NoticeSink) : PairedWatcher {
-    private data class News(val kind: NoticeKind, val cards: List<String>)
+    private data class News(val kind: NoticeKind, val cards: List<String>, val resultAt: Long?)
 
     /** What was told already, or was in view. */
     private val known = HashMap<SessionPlace, News>()
@@ -116,7 +116,7 @@ public class Notifier(private val paired: PairedComputers, private val sink: Not
             withdraw(place)
             return
         }
-        val news = News(kind, session.cards.map { it.id })
+        val news = News(kind, session.cards.map { it.id }, session.resultAt.takeUnless { kind == NoticeKind.Asking })
         if (known[place] == news) return
         // Whatever is still shown is about something else that is over.
         withdraw(place)
@@ -124,7 +124,7 @@ public class Notifier(private val paired: PairedComputers, private val sink: Not
         // Someone at the computer sees it there. If they leave without dealing with it, it is told then.
         if (!isInView && isPresent && kind != NoticeKind.Done) return
         known[place] = news
-        if (isInView || isPresent || (kind == NoticeKind.Done && !paired.state.value.settings.notifiesDone)) return
+        if (isInView || isPresent || (kind == NoticeKind.Done && (session.quietDone || !paired.state.value.settings.notifiesDone))) return
         shown += place
         sink.show(SessionNotice(place, kind, session.agent, session.title, session.cards.firstOrNull()?.content))
     }

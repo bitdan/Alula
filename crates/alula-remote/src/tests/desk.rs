@@ -199,6 +199,8 @@ pub(super) fn session(id: &str) -> Session {
         state: State::Idle,
         brief: None,
         since: None,
+        result_at: None,
+        quiet_done: false,
         touched: 1,
         mode: "default".to_owned(),
         full_auto: false,

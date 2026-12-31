@@ -279,6 +279,8 @@ public fun decodeSession(value: JsonElement?): Session {
         state = known<SessionState>(session["state"]) ?: SessionState.Idle,
         since = session["since"].numberOrNull(),
         touched = session["touched"].count(),
+        resultAt = session["result_at"].numberOrNull(),
+        quietDone = session["quiet_done"].flag(),
         mode = session["mode"].text(),
         fullAuto = session["full_auto"].flag(),
         modes = session["modes"].list().map(::decodeMode),

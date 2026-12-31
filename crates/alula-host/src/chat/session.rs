@@ -57,6 +57,8 @@ pub struct Session {
     pub saved_brief: Option<String>,
     /// 一轮结束或出错以后用户还没看过：`Some(true)` 是出错，`Some(false)` 是答完了。见 `tasks`。
     pub unseen: Option<bool>,
+    /// 本轮结果的时刻，后续状态变化不改它，供手机重连时区分轮次。
+    pub result_at: Option<Instant>,
     /// 定时任务首轮的结果，查看会话清除未读标记时保留。
     pub scheduled: Option<crate::schedule::Outcome>,
     /// 最近一次有动静的时刻：总览里组内按它排。
@@ -169,6 +171,7 @@ impl Default for Session {
             saved_title: None,
             saved_brief: None,
             unseen: None,
+            result_at: None,
             scheduled: None,
             touched: None,
             task: None,
@@ -417,12 +420,14 @@ impl Session {
         match &event {
             Event::TurnStarted => {
                 self.links.stopped = false;
+                self.result_at = None;
                 self.unseen = None;
             }
             Event::TurnDone { status, error } => {
                 if self.backend == Backend::Claude && (status != "completed" || error.is_some()) {
                     self.links.stopped = true;
                 }
+                self.result_at = self.touched;
                 self.unseen = match (status.as_str(), error) {
                     ("interrupted", _) => None,
                     (_, Some(_)) => Some(true),
@@ -431,6 +436,7 @@ impl Session {
                 };
             }
             Event::OpenFailed(_) | Event::WindowsSandboxNotConfigured | Event::Exited(Some(_)) => {
+                self.result_at = self.touched;
                 self.unseen = Some(true);
             }
             _ => {}

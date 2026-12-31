@@ -94,6 +94,11 @@ pub trait Shell {
 
     // ---- 以下只有窗口才有 ----
 
+    /// 系统锁屏和空闲状态。取不到时退回窗口焦点和最近输入。
+    fn system_present(&self) -> Option<bool> {
+        None
+    }
+
     /// 有窗口正对着用户。没有窗口时始终不算有人在用这台电脑。
     fn focused(&self) -> bool {
         false

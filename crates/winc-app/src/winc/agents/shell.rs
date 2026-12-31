@@ -82,6 +82,14 @@ impl Shell for Winc {
         home_dir()
     }
 
+    fn system_present(&self) -> Option<bool> {
+        if self.windows.is_empty() {
+            Some(false)
+        } else {
+            super::presence::current()
+        }
+    }
+
     fn focused(&self) -> bool {
         (self.windows.iter()).any(|slot| slot.app.window.focused)
     }
@@ -262,7 +270,12 @@ impl Shell for Winc {
     fn overview(&mut self) -> Overview {
         let mut overview = Overview::default();
         for slot in &mut self.windows {
-            slot.app.mark_agent_seen();
+            if slot.app.window.focused
+                && slot.app.agent.chat.get().unseen.is_some()
+                && super::presence::current() != Some(false)
+            {
+                slot.app.mark_agent_seen();
+            }
             overview.sessions.extend(slot.app.agent_task_row());
             overview.terminals.extend(slot.app.agent_terminal_rows());
         }

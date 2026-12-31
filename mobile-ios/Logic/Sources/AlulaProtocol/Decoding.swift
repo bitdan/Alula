@@ -331,6 +331,8 @@ public func decodeSession(_ value: JSONValue?) -> Session {
         state: known(session["state"]) ?? .idle,
         since: session["since"].numberOrNil,
         touched: session["touched"].count,
+        resultAt: session["result_at"].numberOrNil,
+        quietDone: session["quiet_done"].flag,
         mode: session["mode"].text,
         fullAuto: session["full_auto"].flag,
         modes: session["modes"].list.map(decodeMode),

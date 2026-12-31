@@ -60,6 +60,7 @@ public final class Notifier: PairedWatcher {
     private struct News: Equatable {
         let kind: NoticeKind
         let cards: [String]
+        let resultAt: Int64?
     }
 
     private let paired: PairedComputers
@@ -132,7 +133,7 @@ public final class Notifier: PairedWatcher {
             withdraw(place)
             return
         }
-        let news = News(kind: kind, cards: session.cards.map(\.id))
+        let news = News(kind: kind, cards: session.cards.map(\.id), resultAt: kind == .asking ? nil : session.resultAt)
         if known[place] == news { return }
         // Whatever is still shown is about something else that is over.
         withdraw(place)
@@ -140,7 +141,7 @@ public final class Notifier: PairedWatcher {
         // Someone at the computer sees it there. If they leave without dealing with it, it is told then.
         if !isInView && isPresent && kind != .done { return }
         known[place] = news
-        if isInView || isPresent || (kind == .done && !paired.state.settings.notifiesDone) { return }
+        if isInView || isPresent || (kind == .done && (session.quietDone || !paired.state.settings.notifiesDone)) { return }
         shown.append(place)
         sink.show(SessionNotice(place: place, kind: kind, agent: session.agent, title: session.title, card: session.cards.first?.content))
     }

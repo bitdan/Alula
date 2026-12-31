@@ -1099,7 +1099,40 @@ fn sessions_belong_to_their_repository() {
     }
 }
 
-/// 窗口有焦点、刚操作过才算人在；过了两分钟，或者切走了，就算不在。
+/// 系统状态优先于焦点。活动时答完的那一轮，离开后重连也不补发。
+#[test]
+fn system_presence_follows_the_desktop_across_apps_and_results() {
+    use alula_agent::chat::Event;
+    let mut desk = Desk::new(false, &[]);
+    desk.winc.app(desk.first).window.focused = false;
+    desk.winc.simulate_presence(Some(true));
+    let id = desk.session();
+    let (_, mut client, hello) = desk.pair(Access::Read);
+    assert!(flag(&hello, "present"));
+    let finish = |desk: &mut Desk, client: &mut Client| {
+        desk.look(|s| {
+            s.apply(Event::TurnStarted);
+            s.apply(Event::TurnDone {
+                status: "completed".into(),
+                error: None,
+            });
+        });
+        desk.while_phone(|| until(client, &id, |s| text(s, "state") == "done"))
+    };
+    let first = finish(&mut desk, &mut client);
+    assert!(flag(&first, "quiet_done"));
+    // 锁屏时系统仍可能把正在显示会话的窗口报告为有焦点。
+    desk.winc.app(desk.first).window.focused = true;
+    desk.winc.simulate_presence(Some(false));
+    let away = desk.while_phone(|| client.event("present"));
+    assert!(!flag(&away, "present"));
+    let second = finish(&mut desk, &mut client);
+    assert!(second.get("quiet_done").is_none());
+    assert_ne!(first.get("result_at"), second.get("result_at"));
+    desk.winc.simulate_presence(None);
+}
+
+/// 取不到系统状态时，窗口有焦点、刚操作过才算人在。
 #[test]
 fn a_device_hears_when_the_user_leaves_the_computer() {
     let mut desk = Desk::new(false, &[]);

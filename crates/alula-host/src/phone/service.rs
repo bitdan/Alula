@@ -242,27 +242,41 @@ impl<S: Shell> Host<'_, S> {
 
     // ---- 送状态 ----
 
+    fn refresh_presence(&mut self, server: &Server, at: Instant) {
+        let present = self.0.system_present().unwrap_or_else(|| {
+            self.0.focused()
+                && self
+                    .hub()
+                    .phone
+                    .touched
+                    .is_some_and(|last| at < last + AWAY)
+        });
+        let mut hub = self.hub();
+        hub.phone.probed = Some(at);
+        hub.phone.present = present;
+        server.set_present(present);
+    }
+
     /// 把会话现在的样子告诉服务；离上次不到 [`PUBLISH`] 时先记着，到点再送。
     fn publish_phone(&mut self, now: bool) {
         let Some(server) = self.phone_server() else {
             return;
         };
         let at = Instant::now();
-        let focused = self.0.focused();
-        let post = self.0.post();
-        let mut hub = self.hub();
-        let hub = &mut *hub;
-        if let Some(next) = (hub.phone.published)
+        let last = self.hub().phone.published;
+        if let Some(next) = last
             .map(|last| last + PUBLISH)
             .filter(|next| at < *next && !now)
         {
-            hub.phone.due = Some(next);
+            self.hub().phone.due = Some(next);
             return;
         }
+        // 会话同时变了时，设备按新的在场状态决定要不要提醒。
+        self.refresh_presence(&server, at);
+        let post = self.0.post();
+        let mut hub = self.hub();
+        let hub = &mut *hub;
         (hub.phone.published, hub.phone.due) = (Some(at), None);
-        // 先说人在不在：会话同时变了时，设备按新的决定要不要提醒。
-        hub.phone.present = focused && (hub.phone.touched).is_some_and(|last| at < last + AWAY);
-        server.set_present(hub.phone.present);
         let base = hub.phone.base;
         let live = (hub.open().filter_map(Session::record_key))
             .chain(hub.being_deleted().iter().cloned())
@@ -296,7 +310,26 @@ impl<S: Shell> Host<'_, S> {
                 }
                 let talk = session.talk_stamp();
                 let touched = view.touched;
-                shown.insert(session.id, Shown { touched, talk });
+                let done = session
+                    .result_at
+                    .filter(|_| view.state == alula_remote::State::Done)
+                    .map(|end| {
+                        let quiet = known
+                            .get(&session.id)
+                            .and_then(|old| old.done)
+                            .filter(|(last, _)| *last == end)
+                            .map_or(hub.phone.present, |(_, quiet)| quiet);
+                        view.quiet_done = quiet;
+                        (end, quiet)
+                    });
+                shown.insert(
+                    session.id,
+                    Shown {
+                        touched,
+                        talk,
+                        done,
+                    },
+                );
                 view
             })
             .chain(hub.phone.shelf.views().map(|(key, mut view)| {
@@ -342,14 +375,22 @@ impl<S: Shell> Host<'_, S> {
     /// 每次等待事件之前：到点了就把攒着的变化送出去，返回下一次要来的时刻。
     pub(crate) fn phone_tick(&mut self, now: Instant) -> Option<Instant> {
         let next = |phone: &Phone| {
-            let away = phone.touched.filter(|_| phone.present);
-            phone.due.into_iter().chain(away.map(|at| at + AWAY)).min()
+            let poll = phone
+                .probed
+                .filter(|_| phone.server.is_some())
+                .map(|at| at + Duration::from_secs(2));
+            phone.due.into_iter().chain(poll).min()
         };
         let due = next(&self.hub().phone)?;
         if now < due {
             return Some(due);
         }
-        self.publish_phone(true);
+        let publish = self.hub().phone.due.is_some_and(|at| at <= now);
+        if publish {
+            self.publish_phone(true);
+        } else if let Some(server) = self.phone_server() {
+            self.refresh_presence(&server, now);
+        }
         next(&self.hub().phone)
     }
 

@@ -143,7 +143,8 @@ fun Shell(
         val isListShown = hasTwoPanes || shown == Pane.None
         val sidebar = if (hasTwoPanes) Modifier.width((maxWidth * 0.36f).coerceIn(240.dp, 360.dp)) else Modifier.fillMaxWidth()
         val inView = when {
-            isListShown -> InView.Everything
+            isListShown && tab == Tab.Chats -> InView.Everything
+            shown == Pane.None -> InView.Nothing
             shown == Pane.Computer -> InView.Chat(selected.id)
             else -> InView.Only(SessionPlace(selected.id, shownKey.orEmpty()))
         }

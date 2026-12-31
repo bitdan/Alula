@@ -5866,19 +5866,104 @@
         }
       }
     },
+    "notification_status" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification status"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知诊断"
+          }
+        }
+      }
+    },
+    "notice_disconnected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline · Reconnect to check unread results"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未连接，重连后检查未读结果"
+          }
+        }
+      }
+    },
+    "notice_present" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Online · Computer in use, task alerts paused"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接，电脑正在使用，暂停任务提醒"
+          }
+        }
+      }
+    },
+    "notice_away" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Online · Eligible for task alerts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接，电脑已离开，可接收任务提醒"
+          }
+        }
+      }
+    },
+    "notice_unpaired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No paired computers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未配对电脑"
+          }
+        }
+      }
+    },
     "notifications_hint" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notifies when an agent needs you or fails, but not while you are using Alula on the computer. Only while this app is open: iOS ends the connection soon after you leave it."
+            "value" : "Task alerts pause while you use the computer, even in other apps. Lock the screen, close all Alula windows or stop using the computer for 2 minutes to resume alerts. Pending requests and errors are checked again. iOS disconnects shortly after you leave the app."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "等你处理或出错时提醒。你正在电脑前用 Alula 时不提醒。只在 App 开着时有：离开 App 后不久，iOS 就会断开连接。"
+            "value" : "使用电脑时，即使切到其他应用，手机也不提醒任务。锁屏、关闭所有 Alula 窗口或停用电脑 2 分钟后恢复提醒。仍待处理的请求和错误会补提醒，之前已答完的不补。离开 App 后不久 iOS 就会断开连接。"
           }
         }
       }
