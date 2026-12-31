@@ -116,6 +116,7 @@ struct ChatListView: View {
         } header: {
             if !pinned.isEmpty { Text("projects_and_devices") }
         }
+        ForEach(state.computers) { ScheduleEntry(queue: queue, paired: $0, ways: ways) }
         ForEach(state.computers) { ArchiveRow(paired: $0, showsComputer: isSeveral, ways: ways) }
     }
 

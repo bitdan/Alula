@@ -66,7 +66,7 @@ fn it_lists_what_waits_runs_and_finished() {
         limit("seven_day", 0.4, 400_000),
         limit("five_hour", 0.82, 3700),
     ];
-    super::super::quota::record(Backend::Codex, limits);
+    use super::super::{AgentEvent, quota};
     for (dark, name) in [(false, "overview"), (true, "overview-dark")] {
         let mut running = live_row(2, "F:/code/app", "重构登录", TaskState::Running);
         running.since = Some(Instant::now());
@@ -87,6 +87,19 @@ fn it_lists_what_waits_runs_and_finished() {
         let idle = live_row(5, "F:/code/app", "聊聊", TaskState::Idle);
         let rows = vec![asking(1, "npm install", true), running, done, failed, idle];
         let mut app = staged(dark, rows);
+        let dir = tempfile::tempdir().unwrap();
+        app.link.shared.agents.borrow_mut().schedule =
+            alula_host::schedule::Schedule::for_test(dir.path().join("schedules")).unwrap();
+        let started = Instant::now();
+        app.agent.overview.as_mut().unwrap().reading_quota = Some(started);
+        let before = quota::latest(Backend::Codex);
+        app.agent_event(AgentEvent::CodexQuota(
+            started,
+            before,
+            Some(limits.clone()),
+        ));
+        assert_eq!(quota::latest(Backend::Codex), limits);
+        assert!(app.agent.overview.as_ref().unwrap().reading_quota.is_none());
         app.link.shared.agents.borrow_mut().overview.terminals = vec![TermRow {
             window: WindowId(7),
             tab: 1,
@@ -106,7 +119,23 @@ fn it_lists_what_waits_runs_and_finished() {
         assert_eq!(answers(&app, 1), 2);
         let terminal = |(_, hit): &(Rect, OverviewHit)| matches!(hit, OverviewHit::Terminal(_));
         assert!(hits(&app).iter().any(terminal));
-        shoot_sized(&mut app, (900.0, 480.0), &format!("{name}-small"));
+        app.terminal.width = 360.;
+        shoot_sized(&mut app, (1200.0, 900.0), &format!("{name}-small"));
+        assert!(
+            hits(&app)
+                .iter()
+                .any(|(_, hit)| *hit == OverviewHit::RefreshQuota)
+        );
+        let next = started + std::time::Duration::from_secs(1);
+        app.agent.overview.as_mut().unwrap().reading_quota = Some(next);
+        app.agent_event(AgentEvent::CodexQuota(started, limits.clone(), None));
+        assert_eq!(
+            app.agent.overview.as_ref().unwrap().reading_quota,
+            Some(next)
+        );
+        app.agent_event(AgentEvent::CodexQuota(next, limits.clone(), None));
+        assert!(app.agent.overview.as_ref().unwrap().quota_failed);
+        assert_eq!(quota::latest(Backend::Codex), limits);
     }
 }
 
@@ -161,7 +190,11 @@ fn the_sidebar_opens_and_closes_it_and_the_session_stays() {
             .map(|(_, hit)| hit.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(open(&app), [OverviewHit::Close], "没有内容的几节不出现");
+    assert_eq!(
+        open(&app),
+        [OverviewHit::RefreshQuota, OverviewHit::Close],
+        "空总览也能刷新额度"
+    );
     // 盖着的会话收不到点击。
     let area = app.agent.view.area;
     assert!(
@@ -220,7 +253,14 @@ fn schedule_filtered_batch() {
             .unwrap();
     }
     app.link.shared.agents.borrow_mut().schedule = schedule;
-    app.agent.overview.as_mut().unwrap().schedules = View::Manage;
+    shoot_sized(&mut app, (1280., 900.), "overview-tasks");
+    assert!(
+        !hits(&app)
+            .iter()
+            .any(|(_, hit)| matches!(hit, OverviewHit::Schedule(_)))
+    );
+    app.open_agent_line(&crate::app::agent::tasks::Line::Schedules);
+    assert_eq!(app.agent.overview.as_ref().unwrap().schedules, View::Manage);
     let click = |app: &mut App, cmd: Command, name: &str| {
         shoot_sized(app, (1280., 900.), name);
         press(
@@ -288,6 +328,7 @@ fn schedule_editor_round_trip() {
             |h| matches!(h, OverviewHit::Schedule(a) if a == &action),
         );
     };
+    app.open_agent_line(&crate::app::agent::tasks::Line::Schedules);
     click(&mut app, Action::New, "schedule-empty");
     app.schedule_input(Field::Prompt, "检查项目最近的改动".into());
     let editor = app

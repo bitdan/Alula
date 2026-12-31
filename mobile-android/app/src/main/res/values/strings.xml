@@ -606,7 +606,7 @@
     <string name="overview_running">In progress</string>
     <string name="overview_finished">Just finished</string>
     <string name="overview_quota">What is left</string>
-    <string name="quota_none">Known once Claude or Codex has answered.</string>
+    <string name="quota_none">No quota data yet. Your computer checks Codex automatically. Claude reports usage during chats.</string>
     <string name="quota_offline">Shown once the computer is connected.</string>
     <string name="quota_window">%1$s: %2$d%% left</string>
     <string name="resets_minutes">resets in %1$d min</string>

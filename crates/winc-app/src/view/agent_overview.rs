@@ -2,10 +2,11 @@
 //!
 //! 从上往下排，边排边画；前三节没有内容时不占地方。
 
+mod digest;
 mod manage;
 mod schedule;
 use alula_agent::chat::{Backend, Decision};
-use alula_host::quota::{self, Quota};
+use alula_host::quota;
 use cpui_render::{Color, Font, Frame, Rect};
 use winc_i18n::t;
 
@@ -22,7 +23,7 @@ const COLUMN: f32 = 780.0;
 /// 小标题的高度。
 const HEAD: f32 = 30.0;
 /// 一段会话两行字的高度。
-const ROW: f32 = 46.0;
+const ROW: f32 = 50.0;
 /// 命令、问题每行的高度。
 const LINE: f32 = 18.0;
 const BUTTON: f32 = 28.0;
@@ -101,11 +102,14 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
             (panel.schedules == View::Manage).then_some(&panel.manager),
         );
     } else {
-        draw_digest(&mut pen, &digest);
+        draw_digest(&mut pen, &digest, panel);
     }
 
     let height = pen.y - start + 16.0;
     let mut hits = pen.hits;
+    if panel.schedules == View::Overview && panel.editor.is_none() && panel.zones.is_none() {
+        app.watch_ago(saved_now() % 60);
+    }
     hits.push((close, OverviewHit::Close));
     panel.hits = hits;
     panel.most = (height - clip.h).max(0.0);
@@ -122,7 +126,11 @@ fn draw_in(app: &mut App, frame: &mut Frame<'_>, panel: &mut OverviewPanel, area
     }
 }
 
-fn draw_digest(pen: &mut Pen<'_, '_>, digest: &crate::app::agent::overview::Digest) {
+fn draw_digest(
+    pen: &mut Pen<'_, '_>,
+    digest: &crate::app::agent::overview::Digest,
+    panel: &OverviewPanel,
+) {
     let p = std::sync::Arc::clone(&pen.app.palette);
     let waiting = digest.asking.len() + digest.asking_terminals.len();
     if waiting > 0 {
@@ -131,17 +139,26 @@ fn draw_digest(pen: &mut Pen<'_, '_>, digest: &crate::app::agent::overview::Dige
             pen.asking(row);
         }
         for row in &digest.asking_terminals {
+            pen.group(1, 0.);
             pen.terminal(row);
         }
     } else {
         pen.y += 10.0;
         pen.line(t!("agent-overview-calm"), p.text_dim);
     }
-    if !(digest.running.is_empty()
-        && digest.running_terminals.is_empty()
-        && digest.moving.is_empty())
-    {
-        pen.head(t!("agent-overview-running"), "", p.text);
+    let running = digest.running.len() + digest.running_terminals.len() + digest.moving.len();
+    if running > 0 {
+        pen.head(t!("agent-overview-running"), &running.to_string(), p.text);
+        let bars = digest
+            .running
+            .iter()
+            .filter(|row| {
+                row.state == TaskState::Running
+                    && row.brief.as_ref().is_some_and(|b| b.step.is_some())
+            })
+            .count()
+            + digest.moving.len();
+        pen.group(running, 8. * bars as f32);
         digest.running.iter().for_each(|row| pen.session(row));
         digest
             .running_terminals
@@ -149,21 +166,17 @@ fn draw_digest(pen: &mut Pen<'_, '_>, digest: &crate::app::agent::overview::Dige
             .for_each(|row| pen.terminal(row));
         digest.moving.iter().for_each(|file| pen.moving(file));
     }
-    pen.schedules(crate::app::agent::overview::schedule::View::Overview, None);
+
     if !(digest.done.is_empty() && digest.done_terminals.is_empty()) {
         pen.head(t!("agent-overview-done"), "", p.text);
+        pen.group(digest.done.len() + digest.done_terminals.len(), 0.);
         digest.done.iter().for_each(|row| pen.session(row));
         digest
             .done_terminals
             .iter()
             .for_each(|row| pen.terminal(row));
     }
-    pen.head(t!("agent-overview-quota"), "", p.text);
-    let quotas = quota::left(saved_now());
-    if quotas.is_empty() {
-        pen.line(t!("agent-overview-quota-none"), p.text_dim);
-    }
-    quotas.iter().for_each(|quota| pen.quota(quota));
+    pen.usage(panel);
 }
 
 impl Pen<'_, '_> {
@@ -261,7 +274,7 @@ impl Pen<'_, '_> {
         let step = step.filter(|_| row.state == TaskState::Running);
         let h = if step.is_some() { ROW + 8.0 } else { ROW };
         let rect = Rect::new(self.x, self.y, self.w, h);
-        self.card(rect, self.over(rect));
+        self.group_row(rect);
         let ink = match row.state {
             TaskState::Failed => p.error,
             _ => p.text_muted,
@@ -273,7 +286,7 @@ impl Pen<'_, '_> {
             self.track(rect, done);
         }
         self.hit(rect, OverviewHit::Open(Box::new(row.clone())));
-        self.y += h + 8.0;
+        self.y += h;
     }
 
     /// `rect` 底下的进度条。
@@ -289,7 +302,7 @@ impl Pen<'_, '_> {
     fn terminal(&mut self, row: &TermRow) {
         let p = std::sync::Arc::clone(&self.app.palette);
         let rect = Rect::new(self.x, self.y, self.w, ROW);
-        self.card(rect, self.over(rect));
+        self.group_row(rect);
         let mark = Rect::new(rect.x + INSET, rect.y + 9.0, 26.0, 26.0);
         self.frame.rect_clipped(mark, 7.0, p.hover, self.clip);
         icons::terminal(self.frame, center(mark), p.text_muted, self.clip);
@@ -308,14 +321,14 @@ impl Pen<'_, '_> {
             p.text_dim,
         );
         self.hit(rect, OverviewHit::Terminal(row.clone()));
-        self.y += ROW + 8.0;
+        self.y += ROW;
     }
 
     fn moving(&mut self, file: &Moving) {
         let p = std::sync::Arc::clone(&self.app.palette);
         let h = ROW + 8.0;
         let rect = Rect::new(self.x, self.y, self.w, h);
-        self.card(rect, self.over(rect));
+        self.group_row(rect);
         let mark = Rect::new(rect.x + INSET, rect.y + 9.0, 26.0, 26.0);
         self.frame.rect_clipped(mark, 13.0, p.hover, self.clip);
         icons::phone(self.frame, center(mark), p.text_muted, self.clip);
@@ -337,7 +350,7 @@ impl Pen<'_, '_> {
         self.text((left, room), second, &about, p.text_muted);
         self.track(rect, share(record));
         self.hit(rect, OverviewHit::Device(file.device.clone()));
-        self.y += h + 8.0;
+        self.y += h;
     }
 
     /// 等用户处理的一段会话：写出要批准的全文，能就地答复时有「允许」「拒绝」。
@@ -445,53 +458,7 @@ impl Pen<'_, '_> {
         self.hit(title, OverviewHit::Open(Box::new(row.clone())));
         self.y += h + 8.0;
     }
-
-    /// 一家 Agent 的剩余额度：最紧的一种画成条，别的写在下面。
-    fn quota(&mut self, quota: &Quota) {
-        let p = std::sync::Arc::clone(&self.app.palette);
-        let Some((first, rest)) = quota.windows.split_first() else {
-            return;
-        };
-        let backend = Backend::ALL
-            .into_iter()
-            .find(|backend| backend.key() == quota.agent);
-        let h = if rest.is_empty() { 44.0 } else { 62.0 };
-        let rect = Rect::new(self.x, self.y, self.w, h);
-        self.card(rect, false);
-        let (left, right) = (rect.x + INSET, rect.right() - INSET);
-        let row = Rect::new(left, rect.y + 6.0, right - left, 20.0);
-        let middle = row.y + row.h / 2.0;
-        let mut x = left;
-        if let Some(backend) = backend {
-            let at = (left + 8.0, middle);
-            icons::agent(self.frame, backend, at, 14.0, p.text, self.clip);
-            x += 24.0;
-        }
-        let name = backend.map_or(quota.agent.as_str(), |backend| backend.name());
-        x += self.text((x, right - x), row, name, p.text) + 10.0;
-        let ink = match first.left {
-            0..=10 => p.error,
-            11..=25 => p.warning,
-            _ => p.text_muted,
-        };
-        let left_text = window_text(first);
-        let w = self.frame.measure(self.small(), &left_text).ceil();
-        let from = (right - w).max(x);
-        self.text((from, right - from + 1.0), row, &left_text, ink);
-        let track = Rect::new(left, rect.y + 30.0, right - left, 4.0);
-        self.frame.rect_clipped(track, 2.0, p.border, self.clip);
-        let fill = if first.left <= 25 { ink } else { p.accent };
-        let bar = Rect::new(left, track.y, track.w * f32::from(first.left) / 100.0, 4.0);
-        self.frame.rect_clipped(bar, 2.0, fill, self.clip);
-        if !rest.is_empty() {
-            let others: Vec<String> = rest.iter().map(window_text).collect();
-            let row = Rect::new(left, rect.y + 38.0, right - left, 18.0);
-            self.text((left, right - left), row, &others.join(" · "), p.text_dim);
-        }
-        self.y += h + 8.0;
-    }
 }
-
 /// 一种额度：还剩多少，和什么时候恢复。
 fn window_text(window: &quota::QuotaWindow) -> String {
     let (name, percent) = (window.name.as_str(), u64::from(window.left));

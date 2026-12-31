@@ -92,34 +92,46 @@ impl Session {
     /// 额度快用完（`allowed_warning`）或用完了（`rejected`）。
     pub(super) fn rate_limit(&mut self, info: &Json, out: &mut Handled) {
         // 各种额度的用量：每次请求都报，`unifiedWindows` 里每种一项。
+        let parse = |window: &str, w: &Json| RateLimit {
+            window: window.to_owned(),
+            used: w.get("utilization").and_then(Json::as_number),
+            resets: w
+                .get("resetsAt")
+                .and_then(Json::as_number)
+                .map(|at| at as u64),
+            rejected: field(w, "status") == "rejected",
+        };
+        let mut quota = Vec::new();
         if let Some(windows) = info.get("unifiedWindows").and_then(Json::as_object) {
-            let quota: Vec<_> = (windows.iter())
-                .map(|(window, w)| RateLimit {
-                    window: window.clone(),
-                    used: w.get("utilization").and_then(Json::as_number),
-                    resets: (w.get("resetsAt").and_then(Json::as_number)).map(|at| at as u64),
-                    rejected: field(w, "status") == "rejected",
-                })
-                .collect();
-            if !quota.is_empty() {
-                out.events.push(Event::Quota(quota));
-            }
+            quota.extend(
+                windows
+                    .iter()
+                    .map(|(key, w)| parse(key, w))
+                    .filter(|w| w.used.is_some() || w.rejected),
+            );
+        }
+        let window = field(info, "rateLimitType");
+        let current = parse(window, info);
+        if !window.is_empty()
+            && (current.used.is_some() || current.rejected)
+            && !quota.iter().any(|w| w.window == window)
+        {
+            quota.push(current.clone());
+        }
+        if !quota.is_empty() {
+            out.events.push(Event::Quota(quota));
         }
         let status = field(info, "status");
         if !matches!(status, "allowed_warning" | "rejected") {
             return;
         }
-        let number = |key: &str| info.get(key).and_then(Json::as_number);
-        let window = field(info, "rateLimitType").to_owned();
-        let step = number("surpassedThreshold").unwrap_or(0.0);
+        let step = info
+            .get("surpassedThreshold")
+            .and_then(Json::as_number)
+            .unwrap_or(0.0);
         let key = format!("{window} {status} {step}");
         if self.said.insert(("limit", key)) {
-            out.events.push(Event::RateLimit(RateLimit {
-                window,
-                used: number("utilization"),
-                resets: number("resetsAt").map(|at| at as u64),
-                rejected: status == "rejected",
-            }));
+            out.events.push(Event::RateLimit(current));
         }
     }
 

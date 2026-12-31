@@ -736,7 +736,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
             {"agent": "codex", "windows": [{"name": "每周", "left": 85, "resets": 1798300800000}]}]}
 ```
 
-- 只有报过额度的 Agent：Claude 和 Codex 在 Alula 启动后答过一次才有，Antigravity 没有这个数据。都没有时 `agents` 是空的。
+- 只返回有额度数据的 Agent。电脑会在后台查询 Codex，短时间内重复请求或查询失败时沿用缓存。Claude 的额度来自会话，Antigravity 没有这个数据。都没有时 `agents` 是空的。
 - `windows` 是它的各种额度，剩得最少的在前，最多 16 种。`name` 是显示用的名字，已经是电脑的界面语言；`left` 是剩下百分之几，0 到 100；
   `resets` 是恢复的时间，不知道时没有。
 - 有变化时没有事件，App 打开「总览」时和停在上面时隔一会儿重新问。
