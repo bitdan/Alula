@@ -502,7 +502,7 @@ pub fn remember(session: &Session, replaces: Option<&str>) {
         title: session.default_title().unwrap_or_default(),
         name: session.name.clone(),
         brief: session.last_said(),
-        updated: now(),
+        updated: session.touched.unwrap_or_else(now),
         settings: Some(Box::new(session.fork_settings())),
         own_mode: session.own_mode.is_some(),
         raised_by: session.kept_raiser(),
@@ -596,9 +596,7 @@ pub fn import(record: &Record) {
         .iter()
         .any(|r| r.backend == record.backend && r.session == record.session)
     {
-        let mut record = record.clone();
-        record.updated = now();
-        saved.put(record, None);
+        saved.put(record.clone(), None);
         saved.store();
     }
 }
@@ -850,6 +848,36 @@ mod tests {
             unread: false,
             task: None,
         }
+    }
+
+    #[test]
+    fn opening_history_preserves_activity_until_a_message_is_sent() {
+        use alula_agent::chat::Event;
+
+        let dir = tempfile::tempdir().unwrap();
+        use_file_for_test(Some(dir.path().join("agent-chat.json")));
+        let old = record("F:/a", "x", "first");
+        import(&old);
+        assert_eq!(Saved::load().sessions[0].updated, old.updated);
+        let mut chat = Session::default().resuming(&old);
+        chat.apply(Event::Session(old.session.clone()));
+        chat.apply(Event::History(Vec::new()));
+        chat.apply(Event::Ready { model: "m".into() });
+        chat.apply(Event::Commands(Vec::new()));
+        assert_eq!(chat.row(None).touched, Some(old.updated));
+        remember(&chat, None);
+        assert_eq!(Saved::load().sessions[0].updated, old.updated);
+
+        chat.queue_for_test("next");
+        assert!(chat.send_next(|_, _, _| true));
+        assert!(chat.touched.unwrap() > old.updated);
+        chat.apply(Event::TurnDone {
+            status: "completed".into(),
+            error: None,
+        });
+        remember(&chat, None);
+        assert_eq!(Saved::load().sessions[0].updated, chat.touched.unwrap());
+        use_file_for_test(None);
     }
 
     #[test]

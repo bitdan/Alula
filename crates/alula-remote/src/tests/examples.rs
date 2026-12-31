@@ -792,6 +792,8 @@ fn unknown_fields_are_ignored_and_broken_requests_are_not_fatal() {
         r#"{"t":"req","id":"1","op":"hello","args":{"protocol":-1}}"#,
         r#"{"t":"req","id":"1","op":"hello","args":[]}"#,
         r#"{"t":"req","id":"1","op":"session.open"}"#,
+        r#"{"t":"req","id":"1","op":"desktop.update","args":{"action":"restart","target":""}}"#,
+        r#"{"t":"req","id":"1","op":"desktop.update","args":{"action":"force","target":"1"}}"#,
         r#"{"t":"req","id":"1","op":"message.send","args":{"session":"s","text":" ","when":"now"}}"#,
         r#"{"t":"req","id":"1","op":"message.send","args":{"session":"s","text":"x","when":"soon"}}"#,
         r#"{"t":"req","id":"1","op":"message.send","args":{"session":"s","text":"x","when":"now","images":"a"}}"#,

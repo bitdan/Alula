@@ -8,7 +8,6 @@ use cpui_render::Rect;
 use winit::keyboard::{Key, NamedKey};
 
 use super::AgentPick;
-use super::chat::saved_now;
 use super::pane::hit_at;
 use super::tasks::TaskAction;
 use super::tasks::list::folder_key;
@@ -75,11 +74,12 @@ impl App {
             let known = repo.or_else(|| records.project(&folder_key(dir)));
             known.map_or_else(|| dir.to_path_buf(), PathBuf::clone)
         };
-        let now = saved_now();
         let hub = self.link.shared.agents.borrow();
         let live = hub.overview().sessions.iter().map(|row| {
-            let ago = row.touched.map_or(u64::MAX, |at| at.elapsed().as_secs());
-            (now.saturating_sub(ago), home(&row.dir, row.repo.as_ref()))
+            (
+                row.touched.unwrap_or_default(),
+                home(&row.dir, row.repo.as_ref()),
+            )
         });
         let saved = records.list.iter().filter(|r| !r.archived).map(|r| {
             let repo = r.task.as_ref().map(|task| &task.repo);

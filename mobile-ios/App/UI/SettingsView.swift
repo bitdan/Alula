@@ -64,16 +64,17 @@ struct SettingsView: View {
     @ViewBuilder private func content(_ page: SettingsPage) -> some View {
         switch page {
         case .computers:
-            Section {
-                ForEach(state.computers) { item in
+            ForEach(state.computers) { item in
+                Section { DesktopUpdateCard(queue: queue, paired: item) }
+                Section {
                     ComputerRow(item: item) {
                         queue.post { [paired] in paired.forget(item.id) }
                     } onDiagnose: {
                         onDiagnose(item.id)
                     }
                 }
-                Button("add_computer", systemImage: "plus", action: onAddComputer)
             }
+            Section { Button("add_computer", systemImage: "plus", action: onAddComputer) }
         case .notices: NotificationSettings(queue: queue, paired: paired)
         case .look:
             Section("colors") {

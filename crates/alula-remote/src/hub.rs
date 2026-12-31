@@ -232,6 +232,8 @@ pub enum Call {
     },
     /// 各 Agent 剩下多少额度。答复 [`Reply::Quota`]。
     Quota,
+    /// Query or update the desktop application.
+    Desktop(crate::desktop::Action),
     /// Manage scheduled tasks on the host.
     Schedule(Box<crate::schedule::Command>),
     /// 有哪些已经归档的会话。答复 [`Reply::Archive`]。
@@ -284,6 +286,7 @@ impl std::fmt::Debug for Call {
             Call::Carry { .. } => "Carry",
             Call::Fork { .. } => "Fork",
             Call::Manage { .. } => "Manage",
+            Call::Desktop(_) => "Desktop",
             Call::Schedule(_) => "Schedule",
             Call::Quota => "Quota",
             Call::Archived => "Archived",
@@ -328,7 +331,8 @@ impl Call {
             | Call::Fork { session, .. }
             | Call::Manage { session, .. }
             | Call::Seen { session } => Some(session),
-            Call::Schedule(_)
+            Call::Desktop(_)
+            | Call::Schedule(_)
             | Call::Quota
             | Call::StartOptions
             | Call::Folders { .. }
@@ -385,6 +389,8 @@ pub enum Reply {
     Finish(Finished),
     /// 各 Agent 剩下的额度。
     Quota(Vec<Quota>),
+    /// Desktop update status.
+    Desktop(crate::desktop::Status),
     /// Current scheduled tasks.
     Schedule(crate::schedule::Snapshot),
     /// 已经归档的会话。
@@ -414,6 +420,12 @@ impl Reply {
             Reply::Output(output) => return output.json(),
             Reply::Pulls(pulls) => return pulls_json(pulls),
             Reply::Finish(finished) => return finished.json(),
+            Reply::Desktop(s) => out
+                .text("current", &s.current)
+                .text("target", &s.target)
+                .text("state", s.state)
+                .text("progress", &s.progress.to_string())
+                .text("notes", &s.notes),
             Reply::Schedule(snapshot) => return snapshot.json(),
             Reply::Quota(quotas) => return quotas_json(quotas),
             Reply::Archive(archive) => return archive.json(),
@@ -1864,6 +1876,17 @@ impl Hub {
                     issue,
                 };
                 (call, Want::Once(conn), Access::Operate)
+            }
+            Op::Desktop(action) => {
+                let required = if action.installs() {
+                    Access::FullAuto
+                } else {
+                    Access::Read
+                };
+                if access < required {
+                    return refuse(&needs(required));
+                }
+                (Call::Desktop(action), Want::Once(conn), required)
             }
             Op::Schedule(command) => {
                 if access < Access::Operate {

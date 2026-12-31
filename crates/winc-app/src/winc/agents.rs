@@ -1,6 +1,8 @@
 //! 桌面这个外壳怎么推着 Agent 的核心走（见 `alula_host::host`）：把事件和收尾交给它，告诉用户后台的
 //! 进展。核心要窗口帮忙的事在 [`shell`]。
 
+#[cfg(not(target_os = "macos"))]
+mod desktop_update;
 mod presence;
 mod shell;
 mod tray;

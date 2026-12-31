@@ -212,8 +212,8 @@ pub struct TaskRow {
     pub state: TaskState,
     /// 这一轮从什么时候开始的（运行中时）。
     pub since: Option<Instant>,
-    /// 最近一次有动静的时刻。
-    pub touched: Option<Instant>,
+    /// 最近一次对话活动的 Unix 秒。
+    pub touched: Option<u64>,
     /// 列表里的一行进展，见 `chat::brief`。
     pub brief: Option<alula_remote::Brief>,
     /// 等着答复的，最前面的一个。

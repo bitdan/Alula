@@ -371,6 +371,7 @@ impl Session {
 
     /// 按记录 `r` 恢复指挥开关、任务和报告。
     pub fn restore_links(&mut self, r: &Record) {
+        self.touched = Some(r.updated);
         self.links.leads = self.can_lead() && r.leads;
         self.links.announced = self.can_lead() && r.announced;
         self.links.last_task = r.last_task;

@@ -455,6 +455,7 @@ struct DecodingTests {
         checks["输出读不了"] = answer(TaskOutput(task: "1", mark: "77e0", output: "", isUnreadable: true)) { decodeTaskOutput($0) }
         checks["开过的 PR，新的在前"] = answer(pulls(), decodePulls)
         checks["回到列表里了"] = answer("s11", decodeStarted)
+        checks["下载进度"] = answer(DesktopUpdate(current: "0.4.0", target: "0.4.1", state: "downloading", progress: "30", notes: ""), decodeDesktopUpdate)
         return checks.merging(FinishExamples.answers()) { one, _ in one }.merging(IssueExamples.answers()) { one, _ in one }
             .merging(ScheduleExamples.answers()) { one, _ in one }
             .merging(TransferExamples.answers()) { one, _ in one }

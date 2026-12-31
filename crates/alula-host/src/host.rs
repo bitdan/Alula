@@ -63,6 +63,17 @@ pub struct Lent<'a, H> {
 ///
 /// 核心调用外壳时不会还借着状态，外壳的方法里可以放心地借。
 pub trait Shell {
+    /// Headless hosts cannot update the desktop application.
+    fn desktop_update(
+        &mut self,
+        _: alula_remote::desktop::Action,
+    ) -> alula_remote::desktop::Status {
+        alula_remote::desktop::Status {
+            state: "off",
+            ..Default::default()
+        }
+    }
+
     /// 准备命令的批准记录。
     type Approvals: SetupApprovals;
 

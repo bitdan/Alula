@@ -36,6 +36,14 @@ impl Winc {
 }
 
 impl Shell for Winc {
+    #[cfg(not(target_os = "macos"))]
+    fn desktop_update(
+        &mut self,
+        action: alula_remote::desktop::Action,
+    ) -> alula_remote::desktop::Status {
+        self.phone_update(action)
+    }
+
     /// 批准记录在状态里，每个窗口的都一样。
     type Approvals = App;
 

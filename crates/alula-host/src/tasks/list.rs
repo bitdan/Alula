@@ -28,7 +28,6 @@
 //! - 归档独立展开，跨项目显示。命令行页按 Agent 列出本项目还没接入的会话。
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use alula_agent::chat::Backend;
 use winc_i18n::t;
@@ -401,11 +400,6 @@ fn follow_leads(groups: &mut Groups<'_>, rows: &mut Vec<Line>) {
     }
 }
 
-/// 时刻 `then` 换成 Unix 秒，`now` 是现在。
-fn seconds(now: u64, then: Option<Instant>) -> u64 {
-    then.map_or(0, |then| now.saturating_sub(then.elapsed().as_secs()))
-}
-
 impl TaskRow {
     /// 列表里的一行进展：等着答复什么、计划第几步、最后一段回答的开头，没有时是状态。
     pub fn progress(&self) -> String {
@@ -416,9 +410,9 @@ impl TaskRow {
 
     /// 按最近排时用的时刻，Unix 秒。运行中的按这一轮开始的时候算，免得每来一点回答就换位置。
     fn at(&self, now: u64) -> u64 {
-        match self.state {
-            TaskState::Running => seconds(now, self.since.or(self.touched)),
-            _ => seconds(now, self.touched),
+        match (self.state, self.since) {
+            (TaskState::Running, Some(since)) => now.saturating_sub(since.elapsed().as_secs()),
+            _ => self.touched.unwrap_or_default(),
         }
     }
 }

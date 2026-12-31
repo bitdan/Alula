@@ -387,7 +387,7 @@ impl Session {
                     }
                 }
             };
-            self.touched = Some(std::time::Instant::now());
+            self.touched = Some(crate::chat::saved_now());
             if let Some(result) = self.prep_step(step) {
                 return result;
             }

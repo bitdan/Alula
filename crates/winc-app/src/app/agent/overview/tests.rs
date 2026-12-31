@@ -24,7 +24,7 @@ fn asking(id: u64, text: &str, answerable: bool) -> TaskRow {
             step: 0,
         }),
     });
-    row.touched = Some(Instant::now());
+    row.touched = Some(super::super::chat::saved_now());
     row
 }
 

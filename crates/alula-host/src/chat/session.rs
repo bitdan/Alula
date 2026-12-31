@@ -61,8 +61,8 @@ pub struct Session {
     pub result_at: Option<Instant>,
     /// 定时任务首轮的结果，查看会话清除未读标记时保留。
     pub scheduled: Option<crate::schedule::Outcome>,
-    /// 最近一次有动静的时刻：总览里组内按它排。
-    pub touched: Option<Instant>,
+    /// 最近一次对话活动的 Unix 秒，续上时沿用记录里的时间。
+    pub touched: Option<u64>,
     /// 这段会话是工作树任务：在哪个仓库、哪个分支，见 `tasks::new`。
     pub task: Option<crate::tasks::TaskInfo>,
     /// 这是对着差异的「追问」：只读，不进记录和总览，审批一律拒绝。见 `review::side`。
@@ -416,7 +416,19 @@ impl Session {
         self.commands_watch.saw(&event);
         self.saw_pulls(&event, &mut effects);
         self.worker_event(&event);
-        self.touched = Some(Instant::now());
+        // 续上时的历史、配置和就绪通知不算新消息。
+        if self.flow.in_turn
+            || matches!(
+                event,
+                Event::TurnStarted
+                    | Event::TurnDone { .. }
+                    | Event::Text(_)
+                    | Event::Approval(_)
+                    | Event::Question(_)
+            )
+        {
+            self.touched = Some(super::saved::now());
+        }
         match &event {
             Event::TurnStarted => {
                 self.links.stopped = false;
@@ -427,7 +439,7 @@ impl Session {
                 if self.backend == Backend::Claude && (status != "completed" || error.is_some()) {
                     self.links.stopped = true;
                 }
-                self.result_at = self.touched;
+                self.result_at = Some(Instant::now());
                 self.unseen = match (status.as_str(), error) {
                     ("interrupted", _) => None,
                     (_, Some(_)) => Some(true),
@@ -436,7 +448,7 @@ impl Session {
                 };
             }
             Event::OpenFailed(_) | Event::WindowsSandboxNotConfigured | Event::Exited(Some(_)) => {
-                self.result_at = self.touched;
+                self.result_at = Some(Instant::now());
                 self.unseen = Some(true);
             }
             _ => {}

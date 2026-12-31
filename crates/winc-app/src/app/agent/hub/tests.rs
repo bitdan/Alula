@@ -139,6 +139,15 @@ fn a_background_task_keeps_the_agent_running_and_counts_when_quitting() {
     let id = app.agent.chat.get().id;
     winc.settle_for_test();
     assert_eq!(winc.app(b).agents_to_interrupt(), 1);
+    #[cfg(not(target_os = "macos"))]
+    {
+        use alula_host::host::Shell;
+        use alula_remote::desktop::Action;
+        for action in [Action::Prepare("1".into()), Action::Restart("1".into())] {
+            assert_eq!(winc.desktop_update(action).state, "busy");
+            assert!(!winc.app(b).closing.quit_requested);
+        }
+    }
 
     // 关掉窗口，会话停放起来：进程留着，照样收到结束的消息。
     winc.app(a).request_close_window();

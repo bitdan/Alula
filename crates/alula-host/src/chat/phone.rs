@@ -101,7 +101,7 @@ impl Session {
             },
             brief: self.brief(),
             since: (self.worker_started().or_else(|| self.turn_started())).map(millis),
-            touched: self.touched.map_or(0, millis),
+            touched: self.touched.map_or(0, alula_remote::utc::from_seconds),
             result_at: self.result_at.filter(|_| self.unseen.is_some()).map(millis),
             quiet_done: false,
             mode: self.phone_mode(),

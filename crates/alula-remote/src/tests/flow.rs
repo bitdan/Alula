@@ -566,6 +566,11 @@ fn access_decides_what_a_device_can_do() {
     let (_, mut client) = desk.join(Access::Operate);
     client.ok("mode.set", r#"{"session":"s1","mode":"default"}"#);
     assert_eq!(client.err("mode.set", FULL), "forbidden");
+    for action in ["prepare", "restart"] {
+        let args = format!(r#"{{"action":"{action}","target":"0.4.1"}}"#);
+        assert_eq!(client.err("desktop.update", &args), "forbidden");
+        assert_eq!(reader.err("desktop.update", &args), "forbidden");
+    }
     let nowhere = r#"{"session":"s1","mode":"nowhere"}"#;
     assert_eq!(client.err("mode.set", nowhere), "bad_request");
     assert_eq!(client.err("turn.stop", r#"{"session":"s9"}"#), "not_found");
