@@ -244,14 +244,7 @@ private fun Page(pictures: Pictures, picture: ViewedPicture, zoom: Zoom?, onLoad
     val bitmap = (shown as? Shown.Picture)?.bitmap
     Box(Modifier.fillMaxSize().clipToBounds().then(if (zoom == null) Modifier else Modifier.zoomable(zoom)), Alignment.Center) {
         if (bitmap != null) {
-            val layer = if (zoom == null) Modifier else Modifier.graphicsLayer {
-                scaleX = zoom.scale
-                scaleY = zoom.scale
-                translationX = zoom.offset.x
-                translationY = zoom.offset.y
-            }
-            Image(remember(bitmap) { bitmap.asImageBitmap() }, stringResource(R.string.picture), Modifier.fillMaxSize().then(layer), contentScale = ContentScale.Fit)
-            SideEffect { zoom?.picture = Size(bitmap.width.toFloat(), bitmap.height.toFloat()) }
+            ZoomedBitmap(bitmap, zoom)
         }
         val trouble = problem
         if (trouble != null) {
@@ -264,6 +257,41 @@ private fun Page(pictures: Pictures, picture: ViewedPicture, zoom: Zoom?, onLoad
             Text(label, Modifier.background(Button, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp), Color.White, fontSize = 14.sp)
         }
     }
+}
+
+
+@Composable
+internal fun FilePicture(preview: String) {
+    var shown by remember(preview) { mutableStateOf<Shown>(Shown.Loading) }
+    val zoom = remember(preview) { Zoom() }
+    LaunchedEffect(preview) {
+        val data = try {
+            java.util.Base64.getDecoder().decode(preview)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        val decoded = data?.takeIf { it.size <= 256 * 1024 }?.let { decodePicture(it) }
+        shown = if (decoded == null) Shown.Nothing(R.string.picture_broken) else Shown.Picture(decoded)
+    }
+    Box(Modifier.fillMaxSize().clipToBounds().zoomable(zoom), Alignment.Center) {
+        when (val state = shown) {
+            is Shown.Picture -> ZoomedBitmap(state.bitmap, zoom)
+            is Shown.Nothing -> Hint(stringResource(state.reason))
+            Shown.Loading -> androidx.compose.material3.CircularProgressIndicator()
+        }
+    }
+}
+
+@Composable
+private fun ZoomedBitmap(bitmap: Bitmap, zoom: Zoom?) {
+    val layer = if (zoom == null) Modifier else Modifier.graphicsLayer {
+        scaleX = zoom.scale
+        scaleY = zoom.scale
+        translationX = zoom.offset.x
+        translationY = zoom.offset.y
+    }
+    Image(remember(bitmap) { bitmap.asImageBitmap() }, stringResource(R.string.picture), Modifier.fillMaxSize().then(layer), contentScale = ContentScale.Fit)
+    SideEffect { zoom?.picture = Size(bitmap.width.toFloat(), bitmap.height.toFloat()) }
 }
 
 /** How far a page is enlarged, around its middle, and where it was moved to. */

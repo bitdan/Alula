@@ -184,7 +184,12 @@ private func decodeContent(_ data: JSONValue?, _ name: String) -> FileContent {
     let content = data.fields
     let text = content[name].textOrNil
     let unseen: Unseen? = text == nil ? known(content["why"]) ?? .other : nil
-    return FileContent(path: content["path"].text, text: text ?? "", cut: content["cut"].numberOrNil, unseen: unseen)
+    var preview: String?
+    if name == "text", unseen == .binary, let encoded = content["preview"].textOrNil,
+       (1...349528).contains(encoded.utf8.count) {
+        preview = encoded
+    }
+    return FileContent(path: content["path"].text, text: text ?? "", cut: content["cut"].numberOrNil, unseen: unseen, preview: preview)
 }
 
 private func decodeChangedFile(_ value: JSONValue?) -> ChangedFile {

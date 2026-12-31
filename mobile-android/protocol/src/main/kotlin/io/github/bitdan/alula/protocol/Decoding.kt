@@ -157,7 +157,10 @@ private fun decodeContent(data: JsonElement?, name: String): FileContent {
     val content = data.fields()
     val text = content[name].textOrNull()
     val unseen = if (text == null) known<Unseen>(content["why"]) ?: Unseen.Other else null
-    return FileContent(content["path"].text(), text.orEmpty(), content["cut"].numberOrNull(), unseen)
+    val preview = if (name == "text" && unseen == Unseen.Binary) {
+        content["preview"].textOrNull()?.takeIf { it.length in 1..349528 }
+    } else null
+    return FileContent(content["path"].text(), text.orEmpty(), content["cut"].numberOrNull(), unseen, preview)
 }
 
 private fun decodeChangedFile(value: JsonElement): ChangedFile {

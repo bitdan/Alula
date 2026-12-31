@@ -148,6 +148,7 @@ public struct FileContent: Equatable, Sendable {
     public var cut: Int64?
     /// Not nil when there is no text.
     public var unseen: Unseen?
+    public var preview: String? = nil
 }
 
 public struct PermissionRequest: Equatable, Sendable {

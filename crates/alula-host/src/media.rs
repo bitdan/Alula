@@ -382,6 +382,23 @@ fn name(bytes: &[u8]) -> String {
     id
 }
 
+/// 小图保留原文件（尤其是透明截图），大图缩小后再发到手机。
+pub(crate) fn file_preview(bytes: &[u8], limit: usize) -> Option<String> {
+    let found = check(bytes.len() as u64, bytes).ok()?;
+    if bytes.len() <= limit {
+        return Some(data_encoding::BASE64.encode(bytes));
+    }
+    let mut pixels = decode(bytes, found).ok()?;
+    for edge in [1600, 960, THUMB_EDGE] {
+        pixels = shrink(pixels, edge);
+        let jpeg = encode(&pixels)?;
+        if jpeg.len() <= limit {
+            return Some(data_encoding::BASE64.encode(&jpeg));
+        }
+    }
+    None
+}
+
 /// 一共 `len` 字节、以 `head` 开头的图片能不能收。
 fn check(len: u64, head: &[u8]) -> Result<Probe, Lost> {
     let found = (len <= BYTES).then(|| probe(head)).flatten();

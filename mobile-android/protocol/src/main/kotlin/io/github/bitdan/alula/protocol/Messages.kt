@@ -108,6 +108,7 @@ public data class FileContent(
     val cut: Long?,
     /** Not null when there is no text. */
     val unseen: Unseen?,
+    val preview: String? = null,
 )
 
 public data class PermissionRequest(val kind: String, val path: String?)

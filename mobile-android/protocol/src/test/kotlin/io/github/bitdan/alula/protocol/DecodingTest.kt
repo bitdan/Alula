@@ -385,6 +385,7 @@ class DecodingTest {
         "差异看不了" to Answer(FileContent("assets/logo.png", "", null, Unseen.Binary), ::decodeDiff),
         "文件的内容" to Answer(FileContent("src/login.rs", "fn login() {\n    retry();\n}\n", null, null), ::decodeFile),
         "文件只有开头一段" to Answer(FileContent("big.log", "first line\n", 9000000, null), ::decodeFile),
+        "图片文件预览" to Answer(FileContent("assets/logo.png", "", null, Unseen.Binary, "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), ::decodeFile),
         "文件是二进制的" to Answer(FileContent("assets/logo.png", "", null, Unseen.Binary), ::decodeFile),
         "输出的末尾" to Answer(written) { decodeTaskOutput(it) },
         "输出没有变" to Answer(written) { decodeTaskOutput(it, written) },

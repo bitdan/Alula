@@ -212,7 +212,9 @@ private struct ContentView: View {
     }
 
     var body: some View {
-        if let unseen = content.unseen {
+        if let preview = content.preview {
+            FilePicture(preview: preview).id(preview)
+        } else if let unseen = content.unseen {
             hint(unseen == .other ? "unseen_other" : "unseen_\(unseen.rawValue)")
         } else if lines.isEmpty {
             hint(whenEmpty)

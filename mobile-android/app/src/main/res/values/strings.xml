@@ -370,7 +370,7 @@
     <string name="content_cut">This is too long (%1$s in all). Only the beginning is shown.</string>
     <string name="file_missing">Not found. It may be gone, or outside the folder of this session.</string>
     <string name="unseen_binary">This is a binary file and cannot be shown.</string>
-    <string name="unseen_large">The file is too large to show its changes here.</string>
+    <string name="unseen_large">This file is too large to preview.</string>
     <string name="unseen_unknown">What it was before is not known, so its changes cannot be shown.</string>
     <string name="unseen_other">This cannot be shown here.</string>
     <string name="strip_plan">Plan %1$d/%2$d</string>

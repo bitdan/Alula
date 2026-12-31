@@ -370,7 +370,7 @@
     <string name="content_cut">内容太长（共 %1$s），只显示了开头一部分。</string>
     <string name="file_missing">找不到。它可能已经不在，或者不在这段会话的文件夹里。</string>
     <string name="unseen_binary">这是二进制文件，不能显示。</string>
-    <string name="unseen_large">文件太大，不能在这里看差异。</string>
+    <string name="unseen_large">文件太大，无法预览。</string>
     <string name="unseen_unknown">不知道改之前是什么，显示不了差异。</string>
     <string name="unseen_other">不能在这里显示。</string>
     <string name="strip_plan">计划 %1$d/%2$d</string>

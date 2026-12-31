@@ -570,6 +570,7 @@ fn rewrite_files(json: &Json) -> Option<String> {
             path: owned(json, "path"),
             size,
             text: text("text"),
+            preview: maybe(json, "preview"),
             cut: json.get("cut").is_some(),
         };
         return Some(file.json());

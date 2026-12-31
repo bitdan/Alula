@@ -206,6 +206,19 @@ fn files_are_read_up_to_the_limit() {
     assert_eq!(read("empty", b""), (Ok(String::new()), 0, false));
     assert_eq!(read("bin", b"a\0b"), (Err(Unseen::Binary), 3, false));
     assert_eq!(read("gbk", b"\xc4\xe3\n"), (Err(Unseen::Binary), 3, false));
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let bytes = data_encoding::BASE64.decode(png.as_bytes()).unwrap();
+    assert_eq!(read("ready.png", &bytes).0, Err(Unseen::Binary));
+    let plain = "BMP is a file format for raster images";
+    assert_eq!(read("readme", plain.as_bytes()).0.unwrap(), plain);
+    let mut oversized = bytes.clone();
+    oversized.resize(winc_backend::fs::MAX_READ as usize + 1, 0);
+    assert_eq!(read("large.png", &oversized).0, Err(Unseen::Large));
+    assert_eq!(
+        place.read("ready.png").unwrap().preview.as_deref(),
+        Some(png)
+    );
+    assert!(place.read("bin").unwrap().preview.is_none());
     // 正好截在一个字的中间。
     let long = format!("a{}", "字".repeat(FILE_TEXT / 3 + 10));
     let (text, size, cut) = read("long", long.as_bytes());

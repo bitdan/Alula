@@ -93,6 +93,33 @@ impl Place {
         let size = winc_backend::fs::metadata(&real).ok()?.len;
         let most = u32::try_from(FILE_TEXT).ok()?;
         let (mut bytes, end) = winc_backend::fs::read_range(&real, 0, most).ok()?;
+        // BM、GIF8 也可能是普通文本的开头。
+        if crate::media::size_of(&bytes).is_some()
+            && (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err())
+        {
+            const MAX_IMAGE: u32 = winc_backend::fs::MAX_READ;
+            let preview = if end {
+                crate::media::file_preview(&bytes, FILE_TEXT)
+            } else if size <= u64::from(MAX_IMAGE) {
+                winc_backend::fs::read_range(&real, 0, MAX_IMAGE)
+                    .ok()
+                    .filter(|(_, complete)| *complete)
+                    .and_then(|(data, _)| crate::media::file_preview(&data, FILE_TEXT))
+            } else {
+                None
+            };
+            return Some(FileText {
+                path: path.to_owned(),
+                size,
+                text: Err(if preview.is_none() && !end {
+                    Unseen::Large
+                } else {
+                    Unseen::Binary
+                }),
+                preview,
+                cut: false,
+            });
+        }
         if !end {
             // 可能正好截在一个字的中间。
             let tail = bytes.len().saturating_sub(4);
@@ -108,6 +135,7 @@ impl Place {
             path: path.to_owned(),
             size,
             text: text_of(bytes),
+            preview: None,
             cut: !end,
         })
     }

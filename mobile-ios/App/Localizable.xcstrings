@@ -11312,13 +11312,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The file is too large to show its changes here."
+            "value" : "This file is too large to preview."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件太大，不能在这里看差异。"
+            "value" : "文件太大，无法预览。"
           }
         }
       }

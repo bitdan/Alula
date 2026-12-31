@@ -193,6 +193,7 @@ private fun DiffPage(diff: Loaded<FileContent>, file: ChangedFile, onOpen: (() -
 @Composable
 private fun TextPage(file: Loaded<FileContent>, line: Int?) {
     val content = file.value
+    content?.preview?.let { return FilePicture(it) }
     val lines = remember(content) { textLines(content?.text.orEmpty()) }
     // A few lines above it, to see where it is.
     val list = remember(content) { LazyListState(maxOf(0, lines.indexOfFirst { it.number == line } - 3)) }
