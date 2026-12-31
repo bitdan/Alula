@@ -134,6 +134,29 @@ impl AgentPick {
 }
 
 impl App {
+    /// 只收起卡片，不吞掉这次点击。状态条按钮自己负责切换，避免先关再开。
+    pub(in crate::app) fn dismiss_agent_strip_outside(&mut self, button: MouseButton) {
+        if button != MouseButton::Left
+            || self.agent.view.strip.is_none()
+            || !self.agent_chat_shown()
+        {
+            return;
+        }
+        let (x, y) = self.pointer.mouse;
+        if self.agent.view.strip_card.is_some_and(|r| r.contains(x, y))
+            || matches!(self.agent_chat_hit(x, y), Some(ChatHit::Strip(_)))
+        {
+            return;
+        }
+        let view = &mut self.agent.view;
+        view.strip = None;
+        view.strip_card = None;
+        view.subagents = Default::default();
+        view.background.card = None;
+        view.confirm_discard = false;
+        self.request_redraw();
+    }
+
     /// 对话框从哪个目录开始。
     pub(in crate::app) fn agent_pick_dir(&self, pick: &AgentPick) -> Option<std::path::PathBuf> {
         match pick {

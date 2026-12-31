@@ -35,6 +35,7 @@ pub(crate) enum ChatHit {
     SubPick(usize),
     /// 展开或收起状态条上的一项。
     Strip(Strip),
+    Subagent(Option<usize>),
     /// 「后台任务」列表上的，见 `background`。
     Background(super::background::BackgroundHit),
     /// 发送；回答中是停止。
@@ -410,6 +411,7 @@ impl App {
             ChatHit::Fold(index) => self.toggle_agent_fold(index),
             ChatHit::AutoResume => self.toggle_agent_auto_resume(),
             ChatHit::Diff(index) => self.open_agent_tool_diff(index),
+            ChatHit::Subagent(index) => self.select_subagent(index),
             ChatHit::Changes => self.toggle_agent_strip(Strip::Changes),
             ChatHit::Strip(item) => self.toggle_agent_strip(item),
             ChatHit::Background(hit) => self.press_agent_background(hit),
@@ -691,7 +693,10 @@ impl App {
                 -(p.y as f32) / scale
             }
         };
-        if self.scroll_context_panel((x, y), dy) || self.scroll_agent_background((x, y), dy) {
+        if self.scroll_context_panel((x, y), dy)
+            || self.scroll_subagents((x, y), dy)
+            || self.scroll_agent_background((x, y), dy)
+        {
             return true;
         }
         // 补全列表上滚动的是列表。

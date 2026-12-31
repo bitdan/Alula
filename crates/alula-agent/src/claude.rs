@@ -37,6 +37,7 @@ mod history;
 mod host;
 #[cfg(test)]
 mod host_tests;
+mod subagent;
 pub(crate) use host::add_host_args;
 pub(crate) mod image;
 mod notes;
@@ -401,7 +402,10 @@ impl Protocol for Session {
         };
         let text = |key: &str| message.get(key).and_then(Json::as_str).unwrap_or("");
         match text("type") {
-            "system" => self.system(&message, &mut out),
+            "system" => {
+                self.background.agent_detail(&message, &mut out);
+                self.system(&message, &mut out);
+            }
             "rate_limit_event" => {
                 let info = message.get("rate_limit_info").unwrap_or(&Json::Null);
                 self.rate_limit(info, &mut out);
@@ -416,7 +420,15 @@ impl Protocol for Session {
                 if text("parent_tool_use_id").is_empty() {
                     self.answer = history::answer_id(&message);
                 }
+                let parent = text("parent_tool_use_id");
                 for block in blocks(&message) {
+                    if !parent.is_empty() && field(block, "type") == "text" {
+                        out.agent_detail(
+                            parent,
+                            crate::chat::AgentDetail::Output,
+                            field(block, "text"),
+                        );
+                    }
                     if field(block, "type") == "tool_use" {
                         let input = block.get("input").cloned().unwrap_or(Json::Null);
                         let name = field(block, "name").to_owned();
@@ -429,6 +441,7 @@ impl Protocol for Session {
                                 done: None,
                             });
                         }
+                        subagent::tool(parent, &id, &name, &input, &mut out);
                         self.tools.insert(id, (name, input));
                     }
                 }
@@ -451,6 +464,7 @@ impl Protocol for Session {
                                 continue;
                             }
                             self.task_output(result, &mut out);
+                            let output = result_text(block.get("content"));
                             // 放到后台的子代理刚开始，做完了另有通知。
                             if is_agent(&name) && !self.background.agent_running(id) {
                                 out.events.push(Event::SubAgent {
@@ -458,8 +472,8 @@ impl Protocol for Session {
                                     title: field(&input, "description").to_owned(),
                                     done: Some(!failed),
                                 });
+                                out.agent_detail(id, crate::chat::AgentDetail::Output, &output);
                             }
-                            let output = result_text(block.get("content"));
                             let done = Done {
                                 ok: !failed,
                                 output,

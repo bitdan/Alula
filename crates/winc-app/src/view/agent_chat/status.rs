@@ -132,7 +132,7 @@ fn draw_turn_buttons(
 
 /// 展开的计划或子代理列表：状态条上方一张卡片，每项一行。返回卡片的上边。
 pub(super) fn draw_list(
-    app: &App,
+    app: &mut App,
     frame: &mut Frame<'_>,
     item: Strip,
     (area, bottom): (Rect, f32),
@@ -171,6 +171,16 @@ pub(super) fn draw_list(
         .position(|r| r.0 == Mark::Active)
         .map_or(0, |i| i.saturating_sub(ROWS / 2))
         .min(rows.len() - shown);
+    let first = if item == Strip::Agents {
+        let view = &mut app.agent.view.subagents;
+        view.card = Some(card);
+        view.max = (rows.len() - shown) as f32 * ROW_H;
+        let offset = view.list.get_or_insert(first as f32 * ROW_H);
+        *offset = offset.min(view.max);
+        (*offset / ROW_H).round() as usize
+    } else {
+        first
+    };
     for (i, (mark, text, dim)) in rows.iter().skip(first).take(shown).enumerate() {
         let row = Rect::new(
             card.x + 4.0,
@@ -178,6 +188,18 @@ pub(super) fn draw_list(
             card.w - 8.0,
             ROW_H,
         );
+        if item == Strip::Agents {
+            hover_fill(app, frame, row);
+            hits.push((row, ChatHit::Subagent(Some(first + i))));
+            crate::icons::chevron(
+                frame,
+                (row.right() - 10.0, row.y + ROW_H / 2.0),
+                8.0,
+                crate::icons::Direction::Right,
+                p.text_dim,
+                card,
+            );
+        }
         let base = (row.y + row.h / 2.0 + size * 0.36).round();
         let center = (row.x + 12.0, row.y + row.h / 2.0);
         match mark {
@@ -199,7 +221,8 @@ pub(super) fn draw_list(
                 frame.rounded(dot, 3.5, p.popup_bg);
             }
         }
-        let text = ellipsize(frame, small, text, (row.w - 32.0).max(0.0));
+        let pad = if item == Strip::Agents { 46.0 } else { 32.0 };
+        let text = ellipsize(frame, small, text, (row.w - pad).max(0.0));
         let ink = if *dim { p.text_dim } else { p.text };
         let font = if *mark == Mark::Active {
             small.bold()
@@ -208,8 +231,9 @@ pub(super) fn draw_list(
         };
         frame.text(font, (row.x + 26.0, base), &text, ink, card);
     }
-    // 点卡片收起。
-    hits.push((card, ChatHit::Strip(item)));
+    if item == Strip::Plan {
+        hits.push((card, ChatHit::Strip(item)));
+    }
     card.y
 }
 

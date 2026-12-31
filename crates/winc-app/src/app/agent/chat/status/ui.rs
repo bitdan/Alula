@@ -12,6 +12,7 @@ impl App {
         } else {
             Some(item)
         };
+        view.subagents = Default::default();
         view.confirm_discard = false;
         self.request_redraw();
     }

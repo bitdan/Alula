@@ -13,6 +13,7 @@ impl App {
         // 按住修饰键点击不算单按修饰键。
         self.input.taps = Default::default();
         self.dismiss_tooltip();
+        self.dismiss_agent_strip_outside(button);
         if self.pointer.drag == Drag::PageCanvas && self.canvas_press(button, 1) {
             return;
         }

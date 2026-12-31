@@ -23,6 +23,8 @@ use winc_config::Json;
 
 mod access;
 mod background;
+mod subagent;
+pub use subagent::AgentDetail;
 mod capabilities;
 pub mod context;
 mod cut;
@@ -533,6 +535,8 @@ pub enum Event {
         /// 结束时是否成功。
         done: Option<bool>,
     },
+    /// 子代理的执行记录，编号同 `SubAgent`。
+    SubAgentDetail(String, AgentDetail),
     /// 后台任务的进展。
     Background(Background),
     /// 这个目录下的历史会话，新的在前；见 [`crate::sessions`]。

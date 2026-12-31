@@ -221,7 +221,9 @@ pub(crate) mod saved {
 }
 
 mod status {
+    mod subagents;
     pub(crate) use alula_host::chat::status::*;
+    pub(crate) use subagents::Subagents;
 
     mod ui;
 

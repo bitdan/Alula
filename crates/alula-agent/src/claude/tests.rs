@@ -278,14 +278,24 @@ fn todos_tasks_and_sub_agents_become_plan_and_agent_events() {
     let agent = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Agent","input":{"description":"查调用方","prompt":"…"}}]}}"#;
     assert_eq!(
         s.handle(agent).events,
-        vec![Event::SubAgent {
-            id: "a1".into(),
-            title: "查调用方".into(),
-            done: None
-        }]
+        vec![
+            Event::SubAgent {
+                id: "a1".into(),
+                title: "查调用方".into(),
+                done: None
+            },
+            Event::SubAgentDetail("a1".into(), crate::chat::AgentDetail::Prompt("…".into()))
+        ]
+    );
+    let child = r#"{"type":"assistant","parent_tool_use_id":"a1","message":{"content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"lib.rs"}}]}}"#;
+    assert!(
+        matches!(&s.handle(child).events[..], [Event::SubAgentDetail(id, crate::chat::AgentDetail::Activity(text))] if id == "a1" && text == "Read lib.rs")
     );
     let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"找到了"}]}}"#;
     let events = s.handle(result).events;
+    assert!(
+        matches!(&events[1], Event::SubAgentDetail(id, crate::chat::AgentDetail::Output(text)) if id == "a1" && text == "找到了")
+    );
     assert_eq!(
         events[0],
         Event::SubAgent {
