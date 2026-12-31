@@ -445,6 +445,7 @@ struct DecodingTests {
         checks["差异看不了"] = answer(FileContent(path: "assets/logo.png", text: "", unseen: .binary), decodeDiff)
         checks["文件的内容"] = answer(FileContent(path: "src/login.rs", text: "fn login() {\n    retry();\n}\n"), decodeFile)
         checks["文件只有开头一段"] = answer(FileContent(path: "big.log", text: "first line\n", cut: 9_000_000), decodeFile)
+        checks["图片文件预览"] = answer(FileContent(path: "assets/logo.png", text: "", unseen: .binary, preview: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), decodeFile)
         checks["文件是二进制的"] = answer(FileContent(path: "assets/logo.png", text: "", unseen: .binary), decodeFile)
         let written = TaskOutput(task: "3", mark: "9f2c61d0", command: "npm run dev", output: "ready in 420 ms\nGET / 200", isCut: true)
         checks["输出的末尾"] = answer(written) { decodeTaskOutput($0) }

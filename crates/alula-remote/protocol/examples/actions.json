@@ -67,6 +67,7 @@
   {"name": "文件的内容", "from": "computer", "message": {"t": "res", "id": "req-file-read", "ok": true, "data": {"path": "src/login.rs", "size": 29, "text": "fn login() {\n    retry();\n}\n"}}},
   {"name": "文件只有开头一段", "from": "computer", "message": {"t": "res", "id": "req-file-read", "ok": true, "data": {"path": "big.log", "size": 9000000, "text": "first line\n", "cut": 9000000}}},
   {"name": "文件是二进制的", "from": "computer", "message": {"t": "res", "id": "req-file-read", "ok": true, "data": {"path": "assets/logo.png", "size": 5120, "why": "binary"}}},
+  {"name": "图片文件预览", "from": "computer", "message": {"t": "res", "id": "req-file-read", "ok": true, "data": {"path": "assets/logo.png", "size": 68, "why": "binary", "preview": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}}},
   {"name": "文件不在，或者不在会话的目录里", "from": "computer", "message": {"t": "res", "id": "req-file-read", "ok": false, "error": {"code": "not_found", "message": "no such file in the folder of the session"}}},
   {"name": "后台任务的输出", "from": "app", "message": {"t": "req", "id": "req-task-output", "op": "task.output", "args": {"session": "s7", "task": "3"}}},
   {"name": "输出的末尾", "from": "computer", "message": {"t": "res", "id": "req-task-output", "ok": true, "data": {"task": "3", "mark": "9f2c61d0", "command": "npm run dev", "output": "ready in 420 ms\nGET / 200", "cut": true}}},

@@ -272,6 +272,34 @@ private struct Plate: ViewModifier {
     }
 }
 
+/// A preview from file.read uses the same zoom gestures as a conversation picture.
+struct FilePicture: View {
+    let preview: String
+    @State private var image: UIImage?
+    @State private var broken = false
+
+    var body: some View {
+        Group {
+            if let image {
+                ZoomingPicture(image: image).accessibilityElement().accessibilityLabel("picture").accessibilityAddTraits(.isImage)
+            } else if broken {
+                Text("picture_broken").foregroundStyle(Color.appMuted)
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            guard let data = Data(base64Encoded: preview), data.count <= 256 * 1024,
+                  let decoded = await PictureDecoder.shared.decode(Array(data)) else {
+                broken = true
+                return
+            }
+            image = decoded
+        }
+    }
+}
+
 /// Two fingers or a double tap enlarge it. At its edge a finger turns the page.
 private struct ZoomingPicture: UIViewRepresentable {
     let image: UIImage

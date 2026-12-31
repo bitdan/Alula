@@ -41,6 +41,8 @@ targets:
       - target: AlulaShare
     settings:
       base:
+        # Xcode 26.6 diagnoses libzstd's own header defaults when Swift imports AlulaProtocol.
+        OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -Wno-config-macros"
         PRODUCT_BUNDLE_IDENTIFIER: io.github.bitdan.alula
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"

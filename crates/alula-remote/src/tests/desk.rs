@@ -398,6 +398,7 @@ impl Fake {
                 path,
                 size: 9,
                 text: Err(Unseen::Binary),
+                preview: None,
                 cut: false,
             })),
             Call::Output { task, .. } if task == "gone" => {

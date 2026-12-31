@@ -74,6 +74,8 @@ pub struct FileText {
     pub size: u64,
     /// 内容，或者为什么没有。只给开头的 [`FILE_TEXT`] 字节就够了。
     pub text: Result<String, Unseen>,
+    /// 图片预览的标准 Base64；不写入调试输出。
+    pub preview: Option<String>,
     /// `text` 只是开头的一段。
     pub cut: bool,
 }
@@ -153,6 +155,9 @@ impl FileText {
             .text("path", &self.path)
             .number("size", self.size);
         match &self.text {
+            Err(Unseen::Binary) => out
+                .text("why", "binary")
+                .maybe_text("preview", self.preview.as_deref()),
             Ok(text) => {
                 let shown = match self.cut {
                     // 已经是开头的一段：最后一行多半不完整。

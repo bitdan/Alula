@@ -21,6 +21,22 @@ fn jpeg(width: u32, height: u32) -> Vec<u8> {
     .unwrap()
 }
 
+#[test]
+fn file_preview_preserves_small_images_and_bounds_large_ones() {
+    let jpeg = jpeg(1800, 300);
+    let limit = alula_remote::FILE_TEXT;
+    let preview = |bytes: &[u8]| {
+        let encoded = file_preview(bytes, limit).unwrap();
+        data_encoding::BASE64.decode(encoded.as_bytes()).unwrap()
+    };
+    assert_eq!(preview(&jpeg), jpeg);
+    let mut padded = jpeg;
+    padded.resize(limit + 1, 0);
+    let small = preview(&padded);
+    assert!(small.len() <= limit);
+    assert_eq!(size_of(&small).unwrap().0, 1600);
+}
+
 /// 在 `jpeg` 开头加上记着方向的 EXIF。
 fn turned(jpeg: &[u8], turn: u8) -> Vec<u8> {
     let mut exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
