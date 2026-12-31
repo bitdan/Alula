@@ -7793,13 +7793,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Known once Claude or Codex has answered."
+            "value" : "No quota data yet. Your computer checks Codex automatically. Claude reports usage during chats."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 或 Codex 回答过一次以后才知道还剩多少。"
+            "value" : "暂无额度数据。电脑会自动查询 Codex，Claude 的用量由会话提供。"
           }
         }
       }

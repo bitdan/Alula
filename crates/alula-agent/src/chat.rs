@@ -712,6 +712,10 @@ pub(crate) trait Protocol: Send {
     fn listing(&mut self, _cwd: &Path) -> Vec<String> {
         Vec::new()
     }
+
+    fn read_quota(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// 代替 [`Protocol::opening`]：只握手，永久删除会话 `id`；没有正式办法的返回空。
     fn deleting(&mut self, _id: &str) -> Vec<String> {
         Vec::new()

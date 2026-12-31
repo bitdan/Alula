@@ -16,6 +16,7 @@ use crate::app::App;
 /// 总览上能点的地方。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum OverviewHit {
+    RefreshQuota,
     Schedule(schedule::Action),
     Close,
     /// 打开会话。
@@ -31,6 +32,8 @@ pub(crate) enum OverviewHit {
 /// 打开着的总览。
 #[derive(Debug, Default)]
 pub(crate) struct OverviewPanel {
+    pub reading_quota: Option<std::time::Instant>,
+    pub quota_failed: bool,
     pub manager: manage::Manager,
     pub zones: Option<schedule::Zones>,
     pub schedules: schedule::View,
@@ -68,11 +71,45 @@ pub(crate) struct Digest {
 impl App {
     /// 打开总览，盖在正在看的会话或设备上。
     pub(crate) fn open_overview(&mut self) {
+        self.show_overview_panel();
+        self.refresh_codex_quota();
+    }
+
+    pub(super) fn show_overview_panel(&mut self) {
         self.agent.tasks.pull_card = None;
         self.close_agent_menu();
         self.agent.overview.get_or_insert_default().scroll = 0.0;
         self.reveal_agent_pane();
         self.request_redraw();
+    }
+
+    fn refresh_codex_quota(&mut self) {
+        use super::AgentEvent;
+        use crate::app::UserEvent;
+        use alula_agent::chat::Backend;
+        let Some(proxy) = self.link.proxy.clone() else {
+            return;
+        };
+        let Some(panel) = &mut self.agent.overview else {
+            return;
+        };
+        if panel.reading_quota.is_some() {
+            return;
+        }
+        let started = std::time::Instant::now();
+        panel.reading_quota = Some(started);
+        panel.quota_failed = false;
+        let before = super::quota::latest(Backend::Codex);
+        let program = self.agent_program(Backend::Codex);
+        self.request_redraw();
+        winc_editor::background::spawn_blocking(move || {
+            let result = alula_agent::sessions::codex_quota(program.as_deref())
+                .ok()
+                .filter(|q| !q.is_empty());
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::CodexQuota(
+                started, before, result,
+            )));
+        });
     }
 
     /// 侧栏的「总览」：正显示着时关掉。
@@ -134,6 +171,7 @@ impl App {
         self.focus_agent_input();
         let hit = (self.agent.overview.as_ref()).and_then(|p| hit_at(&p.hits, x, y));
         match hit {
+            Some(OverviewHit::RefreshQuota) => self.refresh_codex_quota(),
             Some(OverviewHit::Schedule(action)) => self.schedule_action(action),
             Some(OverviewHit::Close)
                 if self

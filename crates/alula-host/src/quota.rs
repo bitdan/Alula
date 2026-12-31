@@ -36,10 +36,29 @@ pub fn latest(backend: Backend) -> Vec<RateLimit> {
         .unwrap_or_default()
 }
 
+/// 后台查询返回时，保留期间会话或另一个总览收到的新额度。
+pub fn update_codex(before: &[RateLimit], limits: Vec<RateLimit>) {
+    if limits.is_empty() {
+        return;
+    }
+    let mut all = QUOTA
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match all
+        .iter_mut()
+        .find(|(backend, _)| *backend == Backend::Codex)
+    {
+        Some((_, current)) if current == before => *current = limits,
+        None if before.is_empty() => all.push((Backend::Codex, limits)),
+        _ => {}
+    }
+}
+
 /// 各 Agent 剩下多少：只有报过额度的 Agent，最紧的一种在前。`now` 是现在的 Unix 秒。
 pub fn left(now: u64) -> Vec<Quota> {
     let of = |backend: Backend| {
         let mut windows: Vec<QuotaWindow> = (latest(backend).iter())
+            .filter(|limit| limit.used.is_some() || limit.rejected)
             .map(|limit| {
                 let stale = limit.resets.is_some_and(|at| at <= now);
                 let used = match limit.used {
@@ -178,6 +197,10 @@ mod tests {
                 limit("five_hour", 0.27, 5000, false),
                 limit("seven_day", 0.9, 9000, false),
                 limit("seven_day_opus", 0.4, 9000, true),
+                RateLimit {
+                    used: None,
+                    ..limit("unknown", 0., 5000, false)
+                },
             ],
         );
         let of = |now| {

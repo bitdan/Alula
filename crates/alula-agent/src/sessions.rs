@@ -15,6 +15,32 @@ use crate::chat::{Backend, Capability, Event, SessionInfo};
 /// 最多等这么久。
 const WAIT: Duration = Duration::from_secs(20);
 
+/// 在后台读取 Codex 账户额度，不建立会话。
+///
+/// # Errors
+///
+/// 程序不可用、请求失败或超时，同 [list]。
+pub fn codex_quota(program: Option<&Path>) -> io::Result<Vec<crate::chat::RateLimit>> {
+    ask(
+        Backend::Codex,
+        &std::env::temp_dir(),
+        program,
+        |p| p.read_quota(),
+        |event| match event {
+            Event::Quota(limits) => Some(limits),
+            _ => None,
+        },
+    )
+}
+
+#[test]
+#[ignore = "requires a signed-in Codex CLI"]
+fn real_codex_quota() {
+    let limits = codex_quota(None).unwrap();
+    assert!(!limits.is_empty());
+    eprintln!("{} windows", limits.len());
+}
+
 /// 目录 `cwd` 下 `backend` 自己存的会话，最近用过的在前。会启动程序、读文件，要放在后台线程上。
 /// `program` 是设置里指定的程序路径，为 `None` 时在 `PATH` 里找。
 ///

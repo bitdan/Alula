@@ -113,7 +113,7 @@ pub(super) fn sections(
 
 impl App {
     pub(in crate::app::agent::tasks) fn show_schedule_list(&mut self, id: Option<u64>) {
-        self.open_overview();
+        self.show_overview_panel();
         let panel = self.agent.overview.as_mut().unwrap();
         panel.zones = None;
         panel.editor = None;

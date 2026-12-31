@@ -90,7 +90,6 @@ fun OverviewPage(state: PairedState, selected: PairedComputer, showsStatus: Bool
             if (waiting.isEmpty()) item(key = "calm") { Hint(stringResource(R.string.overview_calm), Modifier.padding(vertical = 6.dp)) }
             if (waiting.isNotEmpty()) item(key = "waiting") { Title(R.string.waiting_for_you, waiting.size) }
             items(waiting, { "${it.first.id}/${it.second.key}" }) { (paired, local) -> WaitingCard(paired, local, now, several, ways) }
-            items(state.computers, { "schedule/${it.id}" }) { ScheduleEntry(it, ways) }
             val count = running.size + moving.size
             if (count > 0) item(key = "running") { Title(R.string.overview_running, count) }
             itemsIndexed(running, { _, it -> "${it.first.id}/${it.second.key}" }) { index, (paired, local) ->

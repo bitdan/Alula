@@ -7,7 +7,7 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use alula_agent::chat::{Backend, SessionInfo};
+use alula_agent::chat::{Backend, RateLimit, SessionInfo};
 use alula_host::host::Event;
 
 use super::chat::handoff::PendingCarry;
@@ -23,6 +23,7 @@ use winc_editor::git::SnapshotBranch;
 pub enum AgentEvent {
     /// A read-only model check finished or the queue drained.
     Fingerprint(Box<super::chat::fingerprint::Update>),
+    CodexQuota(std::time::Instant, Vec<RateLimit>, Option<Vec<RateLimit>>),
     /// Agent（Claude Code）发来了要界面处理的请求（见 [`super`]）。
     Request,
     /// 核心送回主线程的（会话来了事件、手机有请求、后台删除和同步的结果），由 `winc` 交给核心。
@@ -86,6 +87,21 @@ impl App {
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::Fingerprint(update) => self.receive_check(*update),
+            AgentEvent::CodexQuota(started, before, result) => {
+                if let Some(panel) = &mut self.agent.overview
+                    && panel.reading_quota == Some(started)
+                {
+                    panel.reading_quota = None;
+                    // 请求期间会话发来了新额度，优先用会话的。
+                    if super::quota::latest(Backend::Codex) == before {
+                        panel.quota_failed = result.is_none();
+                        if let Some(limits) = result {
+                            super::quota::update_codex(&before, limits);
+                        }
+                    }
+                    self.request_redraw();
+                }
+            }
             AgentEvent::Request => self.poll_agent(),
             // 由 `Winc` 处理，不会送到窗口。
             AgentEvent::Tray(_) => {}

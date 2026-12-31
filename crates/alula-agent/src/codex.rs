@@ -57,6 +57,7 @@ use crate::chat::{
 /// 本端发出、还在等答复的请求。
 #[derive(Debug)]
 enum Pending {
+    ReadQuota,
     Initialize,
     SideConfig(Json),
     ThreadStart,
@@ -667,6 +668,12 @@ impl Session {
                     });
                 }
             }
+            Pending::ReadQuota => {
+                self.rate_limits(result, out);
+                if out.events.is_empty() {
+                    out.events.push(Event::Quota(Vec::new()));
+                }
+            }
             Pending::Sessions => {
                 let threads = result.get("data").and_then(Json::as_array).unwrap_or(&[]);
                 let list = (threads.iter())
@@ -1115,6 +1122,12 @@ impl Protocol for Session {
 
     fn opening_one_shot(&mut self, cwd: &Path) -> Vec<String> {
         self.open(cwd, Opening::New { ephemeral: true })
+    }
+
+    fn read_quota(&mut self) -> Vec<String> {
+        let mut out = self.handshake();
+        out.push(self.request("account/rateLimits/read", Json::Null, Pending::ReadQuota));
+        out
     }
 
     fn listing(&mut self, cwd: &Path) -> Vec<String> {

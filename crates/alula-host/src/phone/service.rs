@@ -9,6 +9,7 @@ mod finish;
 mod issues;
 mod manage;
 mod progress;
+mod quota;
 mod schedules;
 mod start;
 mod transfer;
@@ -432,6 +433,12 @@ impl<S: Shell> Host<'_, S> {
                 server.reply(key, Err(why));
             }
             return;
+        }
+        if matches!(call, Call::Quota)
+            && !testing()
+            && quota::due(&mut self.hub().phone.quota_read, Instant::now())
+        {
+            return self.phone_quota(key);
         }
         if let Call::Folders { path } = call {
             return self.phone_browse(key, path);

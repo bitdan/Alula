@@ -77,6 +77,27 @@ impl Session {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reads_limits_without_starting_a_thread() {
+        use crate::chat::Protocol;
+        for snapshot in [
+            r#"{"primary":{"usedPercent":27,"windowDurationMins":300}}"#,
+            "{}",
+        ] {
+            let mut session = Session::default();
+            let sent = session.read_quota();
+            assert_eq!(sent.len(), 3);
+            assert!(sent[0].contains("initialize") && sent[1].contains("initialized"));
+            assert!(sent[2].contains("account/rateLimits/read"));
+            let id = session.next_id;
+            let reply = format!(r#"{{"id":{id},"result":{{"rateLimits":{snapshot}}}}}"#);
+            let events = session.handle(&reply).events;
+            assert!(
+                matches!(events.as_slice(), [Event::Quota(q)] if q.first().and_then(|l| l.used) == (snapshot != "{}").then_some(0.27))
+            );
+        }
+    }
+
     fn update(primary: u32, secondary: u32, reached: bool) -> String {
         let reached = if reached {
             r#""rate_limit_reached""#
