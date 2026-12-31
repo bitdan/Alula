@@ -27,6 +27,7 @@ mod paste;
 pub(crate) mod pictures;
 pub(crate) mod refs;
 mod select;
+mod suggestion;
 mod tips;
 mod ui;
 pub(crate) mod viewer;

@@ -44,6 +44,7 @@ mod history;
 mod limits;
 mod manage;
 mod modes;
+mod prediction;
 mod revert;
 mod turns;
 
@@ -57,6 +58,7 @@ use crate::chat::{
 /// 本端发出、还在等答复的请求。
 #[derive(Debug)]
 enum Pending {
+    Prediction,
     ReadQuota,
     Initialize,
     SideConfig(Json),
@@ -158,6 +160,7 @@ enum Opening<'a> {
 /// Codex 的协议状态。
 #[derive(Debug, Default)]
 pub(crate) struct Session {
+    prediction: prediction::Prediction,
     read_only: bool,
     require_windows_sandbox: bool,
     compacted_turn: Option<String>,
@@ -318,6 +321,7 @@ impl Session {
 
     /// 提问：会话已建立时发出，否则排队。
     pub(crate) fn ask(&mut self, input: Vec<Input>) -> Vec<String> {
+        self.prediction = Default::default();
         let Some(thread) = self.thread.clone() else {
             self.queued.push(input);
             return Vec::new();
@@ -451,7 +455,7 @@ impl Session {
             // 旧版本没有这些请求：不知道登录没有、支持什么，不打扰。
             if matches!(
                 kind,
-                Pending::Account | Pending::Modes | Pending::Background(_)
+                Pending::Prediction | Pending::Account | Pending::Modes | Pending::Background(_)
             ) {
                 return;
             }
@@ -707,6 +711,7 @@ impl Session {
             | Pending::Compact
             | Pending::Account
             | Pending::Name(_)
+            | Pending::Prediction
             | Pending::Other => {}
         }
     }
@@ -724,6 +729,7 @@ impl Session {
             return;
         }
         match method {
+            "thread/prediction/updated" => self.predicted(params, out),
             "warning"
             | "configWarning"
             | "deprecationNotice"
@@ -765,6 +771,7 @@ impl Session {
                 out.events.push(Event::Thinking("\n\n".to_owned()));
             }
             "turn/started" => {
+                self.prediction = Default::default();
                 let turn = params.get("turn").and_then(|t| t.get("id"));
                 // 审查的内层一轮不能顶掉外层的编号，否则等不到它结束；答复还没到时也先不认。
                 let reviewing = self.review_turn.is_some()
@@ -797,6 +804,7 @@ impl Session {
                 self.keep_background(out);
                 let turn = params.get("turn").unwrap_or(&Json::Null);
                 let status = turn.get("status").and_then(Json::as_str).unwrap_or("");
+                self.prediction.finished(turn, status);
                 let cause = turn.get("error").and_then(crate::failure::codex);
                 let error = turn.get("error").and_then(|e| e.get("message"));
                 if let Some(usage) = self.tokens.finish() {
@@ -1154,6 +1162,10 @@ impl Protocol for Session {
 
     fn rename(&mut self, name: &str) -> Option<String> {
         self.rename_thread(name)
+    }
+
+    fn request_suggestion(&mut self) -> Option<String> {
+        self.predict()
     }
 
     fn ask(&mut self, input: Vec<Input>) -> Vec<String> {

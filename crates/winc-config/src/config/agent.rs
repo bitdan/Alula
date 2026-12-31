@@ -16,6 +16,10 @@ pub struct AgentConfig {
     pub claude_path: Option<String>,
     /// Agent 面板启动 Codex 用的程序路径；没写时在 `PATH` 里找 `codex`。
     pub codex_path: Option<String>,
+    /// Claude Code 和 Codex 原生后续建议，默认关。
+    pub suggestions: Option<bool>,
+    /// 为 Antigravity 单独请求 Claude 预测，默认关。
+    pub predict: Option<bool>,
     /// 关掉最后一个窗口后，有会话没做完或开着手机远程时留在托盘（Windows），默认开。
     pub tray: Option<bool>,
     /// 手机远程的开关（见 `alula-remote`），默认关。
@@ -94,6 +98,22 @@ pub(super) const AGENT: &[Field] = &[
                 read_number(value, name, 0.0..=3650.0, label, problems).map(|n| n.round() as u16);
         },
         write: |config| config.agent.image_days.map(|n| Json::Number(n.into())),
+    },
+    Field {
+        key: "promptSuggestions",
+        hint: Hint::Bool,
+        read: |config, value, name, problems| {
+            config.agent.suggestions = read_bool(value, name, problems)
+        },
+        write: |config| config.agent.suggestions.map(Json::Bool),
+    },
+    Field {
+        key: "predictWithClaude",
+        hint: Hint::Bool,
+        read: |config, value, name, problems| {
+            config.agent.predict = read_bool(value, name, problems)
+        },
+        write: |config| config.agent.predict.map(Json::Bool),
     },
     Field {
         key: "stayInTray",

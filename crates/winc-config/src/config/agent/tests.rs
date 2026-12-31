@@ -113,3 +113,15 @@ fn only_the_user_chooses_where_received_files_go() {
     let saved = Config::parse(json).0.to_json();
     assert_eq!(read(&saved, false).0.as_deref(), Some("D:/inbox"));
 }
+
+#[test]
+fn suggestion_requests_are_user_opt_in_only() {
+    let json = r#"{"agent":{"promptSuggestions":true,"predictWithClaude":true}}"#;
+    let (user, problems) = Config::parse(json);
+    assert!(problems.is_empty());
+    let agent = Config::parse(&user.to_json()).0.agent;
+    assert_eq!((agent.suggestions, agent.predict), (Some(true), Some(true)));
+    let (project, _) = Config::parse_at(Path::new("config.json"), json, true);
+    let agent = project.unwrap().agent;
+    assert_eq!((agent.suggestions, agent.predict), (None, None));
+}

@@ -36,6 +36,7 @@ pub(crate) struct ChatView {
     pub right: bool,
     /// 输入框。
     pub input: TextField,
+    pub(super) suggestion: Option<super::suggestion::Suggestion>,
     /// 对话的滚动量（距顶部的逻辑像素）。
     pub scroll: f32,
     /// 审批编号、卡片范围、滚动上限和当前位置。
@@ -108,6 +109,7 @@ impl Default for ChatView {
             menu: None,
             attachments: Vec::new(),
             live_dismissed: None,
+            suggestion: None,
             mention: None,
             mention_closed: None,
             strip: None,
@@ -151,6 +153,7 @@ impl ChatView {
 
     /// 换了一段对话：收起属于上一段的列表和确认。
     pub(super) fn forget_conversation(&mut self) {
+        self.suggestion = None;
         self.layout = Default::default();
         self.delegation = None;
         self.menu = None;

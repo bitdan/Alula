@@ -240,7 +240,12 @@ impl Launcher {
         let follow = self.follow_record && !session.side && session.pending_fork().is_none();
         let resume = (resume.or_else(|| session.record_id().filter(|_| follow))).map(str::to_owned);
         session
-            .launch(waker.session(session.id), program, resume.as_deref())
+            .launch_chat(
+                waker.session(session.id),
+                program,
+                resume.as_deref(),
+                self.usual && settings.suggestions,
+            )
             .map_err(Refused::NotStarted)?;
         if follow {
             // 续的就是选的那段，续不上时不能悄悄另起一段。

@@ -473,6 +473,9 @@ impl App {
         if !shift && !cmd && self.agent_mention_key(&event.logical_key) {
             return;
         }
+        if !shift && !cmd && self.suggestion_key(&event.logical_key) {
+            return;
+        }
         match &event.logical_key {
             Key::Named(NamedKey::Enter) if shift => {
                 self.edit_field(|f| f.insert("\n"));
@@ -581,6 +584,7 @@ impl App {
 
     /// 消息交出去了：清空输入框和附件，滚到最底下。
     fn clear_agent_input(&mut self) {
+        self.dismiss_suggestion();
         let view = &mut self.agent.view;
         view.input = TextField::multiline();
         view.mention = None;
@@ -601,7 +605,14 @@ impl App {
         if matches!(event, Event::Files(_) | Event::TurnDone { .. }) {
             self.agent.view.refs.forget_missing();
         }
+        let suggest = self.observe_suggestion(&event);
+        if matches!(event, Event::Suggestion(_)) {
+            return;
+        }
         let effects = self.agent.chat.get_mut().apply(event);
+        if suggest {
+            self.begin_suggestion();
+        }
         for effect in effects {
             match effect {
                 Effect::Flash(message) => self.flash(message),
@@ -667,6 +678,7 @@ impl App {
         {
             self.agent.tasks.records.refresh_list();
         }
+        self.update_suggestion();
         self.update_agent_mention();
         self.poll_agent_refs();
         self.update_turn_marks();

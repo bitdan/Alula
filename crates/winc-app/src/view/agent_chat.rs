@@ -490,7 +490,9 @@ pub(in crate::view) fn draw_agent_chat(app: &mut App, frame: &mut Frame<'_>) {
         .get()
         .backend
         .supports(alula_agent::chat::Capability::Steer);
-    let placeholder = if app.agent.chat.get().plan_waiting() {
+    let placeholder = if let Some(text) = app.suggestion_text() {
+        t!("agent-chat-suggestion", text = text)
+    } else if app.agent.chat.get().plan_waiting() {
         t!("agent-chat-revise-hint").to_owned()
     } else if app.agent.chat.get().busy() && app.agent.chat.get().questions.is_empty() {
         if steer {

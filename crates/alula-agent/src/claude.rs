@@ -107,6 +107,7 @@ const DETAIL_LIMIT: usize = 120;
 /// Claude Code 的协议状态。
 #[derive(Debug, Default)]
 pub(crate) struct Session {
+    suggestions: bool,
     host: host::Server,
     busy: bool,
     next_id: u64,
@@ -249,6 +250,10 @@ fn user_line(input: Vec<Input>, note: Option<LeadNote>, uuid: Option<&str>) -> S
 }
 
 impl Protocol for Session {
+    fn enable_suggestions(&mut self) {
+        self.suggestions = true;
+    }
+
     fn set_host_tools(&mut self, tools: Vec<crate::chat::HostTool>) {
         self.host.tools = tools;
     }
@@ -263,7 +268,7 @@ impl Protocol for Session {
 
     fn opening(&mut self, _cwd: &Path, _resume: Option<&str>) -> Vec<String> {
         // 会话建立的 `system/init` 随第一次提问到来；控制请求不用等它。
-        let request = self.host.initialize();
+        let request = self.host.initialize(self.suggestions);
         vec![self.control_request(INIT_ID, request)]
     }
 
@@ -401,6 +406,12 @@ impl Protocol for Session {
         };
         let text = |key: &str| message.get(key).and_then(Json::as_str).unwrap_or("");
         match text("type") {
+            "prompt_suggestion"
+                if self.suggestions && !self.busy && text("parent_tool_use_id").is_empty() =>
+            {
+                out.events
+                    .push(Event::Suggestion(text("suggestion").to_owned()));
+            }
             "system" => self.system(&message, &mut out),
             "rate_limit_event" => {
                 let info = message.get("rate_limit_info").unwrap_or(&Json::Null);

@@ -56,6 +56,7 @@ fn only_claude_supports_host_tools() {
             None,
             tools(),
             None,
+            false,
             || {},
         );
         assert_eq!(started.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
@@ -280,4 +281,20 @@ fn calls_outside_the_turn_stay_open() {
     assert!(s.interrupt().is_empty());
     s.handle(r#"{"type":"result"}"#);
     assert!(s.answer_tool(&id, Ok(String::new())).is_some());
+}
+
+#[test]
+fn suggestions_are_opt_in_and_not_answers() {
+    let mut s = Session::default();
+    let suggestion = r#"{"type":"prompt_suggestion","suggestion":"Explain the tests"}"#;
+    assert!(s.handle(suggestion).events.is_empty());
+    s.enable_suggestions();
+    assert!(s.opening(Path::new("."), None)[0].contains("promptSuggestions"));
+    s.ask(vec![Input::Text("hello".into())]);
+    assert!(s.handle(suggestion).events.is_empty());
+    s.handle(r#"{"type":"result","subtype":"success"}"#);
+    assert_eq!(
+        s.handle(suggestion).events,
+        [Event::Suggestion("Explain the tests".into())]
+    );
 }
