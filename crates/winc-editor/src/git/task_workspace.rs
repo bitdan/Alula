@@ -7,6 +7,48 @@ pub fn admin(root: &Path) -> Option<PathBuf> {
 }
 
 impl Git {
+    pub(super) fn task_removal_risks(
+        &self,
+        root: &Path,
+        cancel: &Cancel,
+    ) -> Result<WorktreeCheck, String> {
+        let read = |args: &[&str]| {
+            let mut cmd = self.command(root);
+            cmd.args(args);
+            self.run(&mut cmd, STATUS_TIMEOUT, cancel)
+        };
+        let ignored = read(&[
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+        ])?
+        .iter()
+        .filter(|&&b| b == 0)
+        .count();
+        let hidden = read(&["ls-files", "-v", "-z"])?
+            .split(|&b| b == 0)
+            .filter(|entry| {
+                entry
+                    .first()
+                    .is_some_and(|tag| *tag == b'S' || tag.is_ascii_lowercase())
+            })
+            .count();
+        let count = read(&["rev-list", "--count", "HEAD", "--not", "--remotes"])?;
+        let local_only = String::from_utf8_lossy(&count)
+            .trim()
+            .parse::<usize>()
+            .map_err(|e| e.to_string())?;
+        Ok(WorktreeCheck {
+            ignored,
+            hidden,
+            local_only,
+            ..Default::default()
+        })
+    }
+
     /// 暂存区相对 HEAD 的原始条目，包含完整对象号和文件模式。
     ///
     /// # Errors

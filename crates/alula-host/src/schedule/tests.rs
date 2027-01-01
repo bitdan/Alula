@@ -1,10 +1,10 @@
 mod history;
 use super::*;
 
-fn at(s: &str) -> Minute {
+pub(super) fn at(s: &str) -> Minute {
     Minute::parse(s).unwrap()
 }
-fn plan(dir: &std::path::Path) -> Plan {
+pub(super) fn plan(dir: &std::path::Path) -> Plan {
     Plan {
         name: String::new(),
         prompt: "检查工作区".into(),

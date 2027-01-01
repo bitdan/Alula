@@ -140,12 +140,15 @@ fn idle(app: &App) -> bool {
 
 #[test]
 fn removing_a_task_asks_what_to_do_with_its_branch() {
-    // Enter 移除工作树，留下分支。
+    // 有仅在本地的提交时，Enter 取消，明确选择后才移除工作树。
     let c = Case::new();
     let (mut app, row) = c.open(&c.repo, &c.base);
     let detail = ask(&mut app, &row);
     assert!(detail.contains(&t!("agent-task-remove-unmerged", branch = BRANCH)));
     app.alert_key(&Key::Named(NamedKey::Enter), false);
+    assert!(app.overlays.alert.is_none() && idle(&app) && c.dir.exists());
+    ask(&mut app, &row);
+    app.press_alert_for_test(t!("agent-task-remove-keep-branch"));
     wait(&mut app, "移除", |app| idle(app) && !c.dir.exists());
     assert!(c.branch_left());
 
@@ -256,7 +259,7 @@ fn the_agent_goes_on_until_the_removal_is_confirmed() {
         .apply(alula_agent::chat::Event::TurnStarted);
     let busy = app.agent_task_row().unwrap();
     app.link.shared.agents.borrow_mut().overview.sessions[0] = busy;
-    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    app.press_alert_for_test(t!("agent-task-remove-keep-branch"));
     assert_eq!(app.notices.text(), Some(t!("agent-task-stop-first")));
     assert!(c.dir.exists());
     assert_eq!(running(&app), (true, true, 0));
@@ -272,11 +275,11 @@ fn the_agent_goes_on_until_the_removal_is_confirmed() {
     app.link.shared.agents.borrow_mut().overview.sessions[0] = app.agent_task_row().unwrap();
     app.trash = |_| Err(std::io::Error::other("in use"));
     ask(&mut app, &row);
-    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    app.press_alert_for_test(t!("agent-task-remove-keep-branch"));
     assert_eq!(running(&app), (false, false, 0));
     app.trash = |path| std::fs::remove_dir_all(path);
     ask(&mut app, &row);
-    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    app.press_alert_for_test(t!("agent-task-remove-keep-branch"));
     wait(&mut app, "移除", |app| idle(app) && !c.dir.exists());
     assert_eq!(running(&app).2, 2, "目录没了以后一起去掉");
 }
@@ -305,7 +308,7 @@ fn a_session_shown_in_another_window_ends_before_its_worktree_goes() {
     assert!(row.window.is_some());
     ask(winc.app(main), &row);
     assert!(winc.app(other).agent.chat.get().chat.is_some());
-    (winc.app(main)).alert_key(&Key::Named(NamedKey::Enter), false);
+    (winc.app(main)).press_alert_for_test(t!("agent-task-remove-keep-branch"));
     assert!(c.dir.exists(), "先等那个窗口里的结束");
     winc.settle_for_test();
     wait(winc.app(main), "移除", |app| idle(app) && !c.dir.exists());

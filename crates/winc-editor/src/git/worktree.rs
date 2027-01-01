@@ -46,6 +46,12 @@ pub struct WorktreeCheck {
     ///
     /// 移除工作树时连同它的引用日志一起清掉，这些提交将无法找回。
     pub unreachable: usize,
+    /// Ignored files or directories.
+    pub ignored: usize,
+    /// Assume-unchanged or skip-worktree index entries.
+    pub hidden: usize,
+    /// Commits unreachable from local remote-tracking refs.
+    pub local_only: usize,
 }
 
 /// 返回仓库的名字：主工作树的目录名，裸仓库去掉 `.git` 后缀（`winc.git` → `winc`）。
@@ -316,7 +322,7 @@ impl Git {
         // 不进入子模块：其配置不在信任检查的范围内。
         command.args(["--untracked-files=all", "--ignore-submodules=dirty"]);
         let stdout = self.run(&mut command, STATUS_TIMEOUT, cancel)?;
-        let mut check = WorktreeCheck::default();
+        let mut check = self.task_removal_risks(&worktree.path, cancel)?;
         for entry in stdout.split(|&b| b == 0).filter(|e| !e.is_empty()) {
             if entry.starts_with(b"??") {
                 check.untracked += 1;

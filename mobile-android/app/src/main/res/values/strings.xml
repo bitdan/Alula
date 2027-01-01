@@ -180,6 +180,8 @@
     <string name="own_answer">Write your own</string>
     <string name="multi_hint">Choose any number</string>
     <string name="folder">Folder: %1$s</string>
+    <string name="worktree_chats">Worktrees</string>
+    <string name="all_chats">All chats</string>
     <string name="new_worktree">New worktree</string>
     <string name="change_add">New</string>
     <string name="change_update">Changed</string>
@@ -493,6 +495,9 @@
     <string name="tree_for_good">This computer has no trash: the folder of the worktree is deleted at once and cannot be brought back.</string>
     <string name="tree_changed">Changed files not committed: %1$d</string>
     <string name="tree_untracked">Files not in Git: %1$d</string>
+    <string name="tree_ignored">Ignored files or folders to remove: %1$d</string>
+    <string name="tree_hidden">Index entries that may hide changes: %1$d</string>
+    <string name="tree_local_only">Commits absent from all remote-tracking branches: %1$d</string>
     <string name="tree_unreachable">Commits on no branch, which cannot be found again: %1$d</string>
     <string name="tree_background">Background tasks are running in it and will stop.</string>
     <string name="tree_merged">The branch “%1$s” is merged.</string>

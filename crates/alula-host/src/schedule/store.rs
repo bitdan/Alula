@@ -155,6 +155,7 @@ impl Task {
             paused,
             next,
             last,
+            waiting: false,
             manual: false,
             retry_prompt: None,
             runs: j

@@ -270,7 +270,7 @@ pub(in crate::app::agent) fn entry_label(pulls: &[Pull]) -> &'static str {
 }
 
 /// 先看哪一个：还开着的最新的，都关掉了时为 `None`。还没查到状态的当作开着。
-fn current(pulls: &[Pull]) -> Option<&Pull> {
+pub(super) fn current(pulls: &[Pull]) -> Option<&Pull> {
     (pulls.iter().rev()).find(|p| !matches!(p.state(), Some(PullState::Merged | PullState::Closed)))
 }
 

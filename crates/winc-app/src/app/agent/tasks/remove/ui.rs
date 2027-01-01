@@ -16,6 +16,26 @@ use crate::app::agent::tasks::{TaskAction, TaskRow};
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, NoticeKind, UserEvent};
 
+pub(crate) fn removal_warnings(check: &WorktreeCheck, detail: &mut String) -> bool {
+    let mut risk = false;
+    if check.ignored > 0 {
+        risk = true;
+        detail.push_str("\n\n");
+        detail.push_str(&t!("workspace-ignored", count = check.ignored));
+    }
+    if check.hidden > 0 {
+        risk = true;
+        detail.push_str("\n\n");
+        detail.push_str(&t!("workspace-hidden", count = check.hidden));
+    }
+    if check.local_only > 0 {
+        risk = true;
+        detail.push_str("\n\n");
+        detail.push_str(&t!("workspace-local-only", count = check.local_only));
+    }
+    risk
+}
+
 /// 移除进行到哪一步。
 #[derive(Debug, Default)]
 pub(crate) struct Removal {
@@ -95,6 +115,7 @@ impl App {
         }
         let name = winc_editor::git::repo_name(&c.path);
         let mut detail = t!("git-worktree-remove-confirm-detail").to_owned();
+        let risks = removal_warnings(&c.check, &mut detail);
         let mut add = |text: &str| {
             detail.push_str("\n\n");
             detail.push_str(text);
@@ -138,7 +159,7 @@ impl App {
         if branch.is_some() {
             buttons.push(danger(t!("agent-task-remove-with-branch")));
         }
-        let dirty = changed + untracked + c.check.unreachable > 0;
+        let dirty = risks || changed + untracked + c.check.unreachable > 0;
         buttons.insert(if dirty { 0 } else { buttons.len() }, cancel);
         let first = usize::from(dirty);
         let message = t!("git-worktree-remove-confirm", name = name.as_str());
@@ -184,6 +205,12 @@ impl App {
         };
         // 确认框弹着的时候可能又开始回答了。
         let row = self.agent_task_by_id(row.id).unwrap_or(row);
+        if let (Some(repo), Some(expected)) = (&row.repo, &row.branch)
+            && !alula_workspace::matches_task(repo, &root, expected)
+        {
+            self.notify(NoticeKind::Warning, t!("workspace-mismatch").to_owned());
+            return false;
+        }
         let found = removable(
             &row,
             &root,

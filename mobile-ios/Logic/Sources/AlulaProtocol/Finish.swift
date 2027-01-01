@@ -156,6 +156,9 @@ public struct TreeCheck: Equatable, Sendable {
     public var losesBranch = false
     /// False when it is deleted for good.
     public var goesToTrash: Bool
+    public var ignored: Int64 = 0
+    public var hidden: Int64 = 0
+    public var localOnly: Int64 = 0
 }
 
 /// Nil when it was done.
@@ -255,6 +258,9 @@ public func decodeTreeCheck(_ data: JSONValue?) -> TreeCheck {
         canDeleteBranch: check["delete"].flag,
         kept: check["kept"].textOrNil,
         losesBranch: check["unmerged_delete"].flag,
-        goesToTrash: check["trash"].flag
+        goesToTrash: check["trash"].flag,
+        ignored: check["ignored"].count,
+        hidden: check["hidden"].count,
+        localOnly: check["local_only"].count
     )
 }

@@ -145,6 +145,9 @@ public data class TreeCheck(
     val losesBranch: Boolean,
     /** False when it is deleted for good. */
     val goesToTrash: Boolean,
+    val ignored: Long = 0,
+    val hidden: Long = 0,
+    val localOnly: Long = 0,
 )
 
 /** Null when it was done. */
@@ -237,5 +240,8 @@ public fun decodeTreeCheck(data: JsonElement?): TreeCheck {
         kept = check["kept"].textOrNull(),
         losesBranch = check["unmerged_delete"].flag(),
         goesToTrash = check["trash"].flag(),
+        ignored = check["ignored"].count(),
+        hidden = check["hidden"].count(),
+        localOnly = check["local_only"].count(),
     )
 }

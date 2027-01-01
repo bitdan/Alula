@@ -123,7 +123,7 @@ pub struct RemoveJob {
 
 /// 移除以后有东西找不回来。
 fn loses(check: &WorktreeCheck) -> bool {
-    check.changed + check.untracked + check.unreachable > 0
+    check.changed + check.untracked + check.unreachable + check.ignored + check.hidden > 0
 }
 
 /// 要丢的内容用户看过没有。
@@ -200,6 +200,14 @@ impl RemoveCheck {
         let (repo, root) = (self.repo, self.root);
         let worktrees = (git.worktrees(&repo, &cancel)).map_err(RemoveError::Failed)?;
         let i = movable(&root, &worktrees, None).map_err(RemoveError::No)?;
+        if self
+            .row
+            .branch
+            .as_deref()
+            .is_some_and(|expected| worktrees[i].branch() != Some(expected))
+        {
+            return Err(RemoveError::Failed(t!("workspace-mismatch").to_owned()));
+        }
         // 先记下样子再数：中间变了的，动手以前会看出来。
         let looked = look(&git, &root)?;
         let check = check(&git, &repo, &root, &worktrees)?;

@@ -80,12 +80,32 @@ fn copies_ignored_files_and_checks_before_removing() {
     assert_eq!(
         check,
         WorktreeCheck {
+            ignored: 3,
+            hidden: 0,
+            local_only: 1,
             changed: 1,
             untracked: 1,
             merged: true,
             unreachable: 0,
         }
     );
+    sh(&[
+        "-C",
+        linked.to_str().unwrap(),
+        "update-index",
+        "--assume-unchanged",
+        "README",
+    ]);
+    sh(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let guarded = git.check_worktree(&main, &list[1], &cancel).unwrap();
+    assert_eq!((guarded.hidden, guarded.local_only), (1, 0));
+    sh(&[
+        "-C",
+        linked.to_str().unwrap(),
+        "update-index",
+        "--no-assume-unchanged",
+        "README",
+    ]);
     // 游离地提交两次：这两个提交不在任何分支上，移除工作树后无法再找回。
     let commit = |dir: &Path| {
         let ok = Command::new("git")

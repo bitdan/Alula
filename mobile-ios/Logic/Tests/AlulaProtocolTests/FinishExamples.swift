@@ -78,7 +78,7 @@ enum FinishExamples {
         checks["退好了"] = DecodingTests.answer("登录为什么会超时？", decodeReverted)
         checks["里面有什么会丢"] = DecodingTests.answer(TreeCheck(
             mark: "e02b", branch: "fix/login", changed: 2, untracked: 1, unreachable: 0, isMerged: false,
-            hasBackground: true, sessions: 1, canDeleteBranch: false, kept: "分支「fix/login」还没合并，会保留。", goesToTrash: true
+            hasBackground: true, sessions: 1, canDeleteBranch: false, kept: "分支「fix/login」还没合并，会保留。", goesToTrash: true, ignored: 3, hidden: 1, localOnly: 2
         ), decodeTreeCheck)
         checks["能连分支一起删"] = DecodingTests.answer(TreeCheck(
             mark: "e02c", branch: "agent/login", changed: 0, untracked: 0, unreachable: 1, isMerged: false,

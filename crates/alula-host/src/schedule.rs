@@ -1,5 +1,6 @@
 //! 定时任务。每次到点预先持久化运行记录和下次时刻，再启动一段普通会话。
 //! 一个状态目录只有一个调度者。错过的时刻只记一笔，不补跑。
+mod worktrees;
 mod zone;
 pub use zone::zones;
 mod calendar;
@@ -127,6 +128,7 @@ pub struct Task {
     pub archived: bool,
     /// 新的在前，正文由各次执行的 Agent 会话保存。
     pub runs: Vec<Run>,
+    waiting: bool,
     manual: bool,
     retry_prompt: Option<String>,
     last: Option<Minute>,
@@ -147,7 +149,7 @@ impl Task {
     }
 
     fn busy(&self) -> bool {
-        self.manual || self.runs.iter().any(|r| r.outcome.active())
+        self.manual || self.waiting || self.runs.iter().any(|r| r.outcome.active())
     }
     fn advance(&mut self, now: Minute, zone: &zone::Zone, stamp: jiff::Timestamp) -> bool {
         let due = self.next.filter(|at| *at <= now);
@@ -158,10 +160,11 @@ impl Task {
         let current =
             due.is_some() && self.plan.time == now.time && self.plan.repeat.matches(now.date);
         let manual = self.manual;
-        let start = manual || current;
+        let waiting = std::mem::take(&mut self.waiting);
+        let start = manual || current || waiting;
         self.manual = false;
         if let Some(at) = due {
-            if at < now && start {
+            if at < now && start && !waiting {
                 self.record(at, Outcome::Missed, false, zone.snapshot(at, stamp));
             }
             self.last = Some(if current { now } else { at });
@@ -174,7 +177,11 @@ impl Task {
         } else {
             Outcome::Running
         };
-        let at = if start { now } else { due.unwrap_or(now) };
+        let at = if start && !waiting {
+            now
+        } else {
+            due.unwrap_or(now)
+        };
         self.record(at, outcome, manual, zone.snapshot(at, stamp));
         outcome == Outcome::Running
     }
@@ -269,6 +276,7 @@ impl Schedule {
                         .ok_or(Error::Invalid)?;
                     task.next = (!task.paused).then_some(next);
                 }
+                task.waiting = false;
                 task.plan = plan;
             } else {
                 let next = plan.repeat.next(plan.time, now).ok_or(Error::Invalid)?;
@@ -280,6 +288,7 @@ impl Schedule {
                     paused: false,
                     archived: false,
                     runs: vec![],
+                    waiting: false,
                     manual: false,
                     retry_prompt: None,
                     last: None,
@@ -342,6 +351,7 @@ impl Schedule {
                             .ok_or(Error::Invalid)?,
                     )
                 };
+                t.waiting = false;
                 t.paused = paused;
             }
             Ok(())
