@@ -22,6 +22,7 @@ const PROJECTS: usize = 8;
 pub(crate) enum NewChatHit {
     Close,
     Agent(Backend),
+    Existing(PathBuf, String),
     Project(PathBuf),
     Folder,
     Issue,
@@ -102,18 +103,25 @@ impl App {
 
     /// 在 `dir` 里和 `backend` 新开一段会话；不是本窗口的目录时在它的窗口里开。
     pub(in crate::app::agent) fn start_chat_in(&mut self, dir: &Path, backend: Backend) {
+        self.start_chat_at(dir, backend, None);
+    }
+
+    fn start_chat_at(&mut self, dir: &Path, backend: Backend, branch: Option<String>) {
+        let existing = branch.map(|name| (dir.to_path_buf(), name));
         self.reset_session_page();
         if winc_editor::same_folder(dir, &self.agent_cwd()) {
             self.sync_agent_folder();
             self.load_agent_saved();
             self.begin_agent_session(backend);
+            self.agent.chat.get_mut().existing_tree = existing;
             self.open_agent_chat();
             return;
         }
         if !self.session_dir_exists(dir) {
             return;
         }
-        let next = self.blank_agent_session(dir.to_path_buf(), backend);
+        let mut next = self.blank_agent_session(dir.to_path_buf(), backend);
+        next.existing_tree = existing;
         let action = TaskAction::Show {
             id: next.id,
             dir: dir.to_path_buf(),
@@ -189,6 +197,7 @@ impl App {
         self.close_new_chat();
         match hit {
             NewChatHit::Close | NewChatHit::Agent(_) => {}
+            NewChatHit::Existing(dir, branch) => self.start_chat_at(&dir, backend, Some(branch)),
             NewChatHit::Project(dir) => self.start_chat_in(&dir, backend),
             NewChatHit::Folder => self.pick(Pick::Agent(AgentPick::Project(backend))),
             NewChatHit::Issue => self.open_issue_panel(),

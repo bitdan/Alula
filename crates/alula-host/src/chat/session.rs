@@ -65,6 +65,10 @@ pub struct Session {
     pub touched: Option<u64>,
     /// 这段会话是工作树任务：在哪个仓库、哪个分支，见 `tasks::new`。
     pub task: Option<crate::tasks::TaskInfo>,
+    /// 新聊天选定的已有工作树和分支，首问前再次核对。
+    pub existing_tree: Option<(PathBuf, String)>,
+    /// 用户选择在当前工作树里开始时的状态，随会话停放。
+    pub workspace_start: Option<(PathBuf, std::sync::Arc<alula_workspace::Snapshot>)>,
     /// 这是对着差异的「追问」：只读，不进记录和总览，审批一律拒绝。见 `review::side`。
     pub side: bool,
     /// 正在准备工作树。
@@ -175,6 +179,8 @@ impl Default for Session {
             scheduled: None,
             touched: None,
             task: None,
+            existing_tree: None,
+            workspace_start: None,
             side: false,
             prep: None,
             flow: flow::Flow::default(),

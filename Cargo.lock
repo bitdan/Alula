@@ -77,6 +77,7 @@ version = "0.0.0"
 dependencies = [
  "alula-agent",
  "alula-remote",
+ "alula-workspace",
  "data-encoding",
  "jiff",
  "jpeg-encoder",
@@ -139,6 +140,18 @@ dependencies = [
  "winc-config",
  "zeroize",
  "zstd",
+]
+
+[[package]]
+name = "alula-workspace"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "winc-config",
+ "winc-editor",
 ]
 
 [[package]]
@@ -4543,6 +4556,7 @@ dependencies = [
  "alula-host",
  "alula-preview",
  "alula-remote",
+ "alula-workspace",
  "arboard",
  "block2 0.6.2",
  "cpui-icons",

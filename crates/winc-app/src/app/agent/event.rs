@@ -23,6 +23,9 @@ use winc_editor::git::SnapshotBranch;
 pub enum AgentEvent {
     #[cfg(windows)]
     Preview(u64, alula_preview::Event),
+    Workspaces(PathBuf, Result<Vec<alula_workspace::Tree>, String>),
+    WorkspaceReport(u64, String),
+    WorkspaceStart(u64, PathBuf, Result<Box<alula_workspace::Snapshot>, String>),
     Prediction(std::sync::Weak<()>, Option<String>),
     /// 临时只读追问的结果。
     Aside(Box<super::chat::aside::Reply>),
@@ -120,6 +123,11 @@ impl App {
             AgentEvent::ReviewDiscard(ok) => self.review_discard_answered(ok),
             AgentEvent::Setup(answer) => self.agent_setup_answered(*answer),
             AgentEvent::ImageSaved(result) => self.agent_image_saved(result),
+            AgentEvent::Workspaces(root, result) => self.workspaces_found(root, result),
+            AgentEvent::WorkspaceStart(id, root, result) => {
+                self.workspace_started(id, root, result)
+            }
+            AgentEvent::WorkspaceReport(id, text) => self.workspace_report(id, text),
             AgentEvent::ProjectsFound(found) => self.agent_projects_found(found),
             AgentEvent::Issue(answer) => self.issue_answered(*answer),
             AgentEvent::Pull(answer) => self.pull_answered(*answer),

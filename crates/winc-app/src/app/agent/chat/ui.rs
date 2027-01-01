@@ -543,6 +543,9 @@ impl App {
             self.agent.view.input.set_text("");
             return;
         }
+        if self.workspace_blocked() {
+            return;
+        }
         if self.agent.chat.get().flow.failed {
             self.retry_agent_open(false);
             return;
@@ -552,6 +555,9 @@ impl App {
             && let Some(repo) = self.worktree_main_path().map(std::path::Path::to_path_buf)
             && self.ask_agent_setup(&repo, false)
         {
+            return;
+        }
+        if self.prepare_current_workspace(steer) {
             return;
         }
         let attachments = self.agent_attachments_to_send();
@@ -571,8 +577,11 @@ impl App {
         // 正在回答的会话不会要新工作树，追加和新建任务碰不到一起。
         if self.agent_wants_worktree() {
             input.extend(self.agent.chat.get().skill_input(&text));
-            self.clear_agent_input();
-            self.start_agent_task(&text, shown, input);
+            if self.start_agent_task(&text, shown, input) {
+                self.clear_agent_input();
+            } else {
+                self.flash(t!("workspace-unavailable"));
+            }
             self.request_redraw();
             return;
         }
@@ -611,6 +620,9 @@ impl App {
     /// 把 Agent 的一个事件交给会话，再做它要窗口做的事。
     pub(super) fn agent_chat_event(&mut self, event: Event) {
         // 改过文件、一轮结束：回答里说的文件可能刚建出来。
+        if matches!(event, Event::TurnDone { .. }) {
+            self.finish_workspace_turn();
+        }
         if matches!(event, Event::Files(_) | Event::TurnDone { .. }) {
             self.agent.view.refs.forget_missing();
         }

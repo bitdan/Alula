@@ -907,7 +907,7 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         (MenuKind::Mode, mode),
     ];
     let place = app.agent_task_place_shown().then(|| {
-        if app.agent.view.new_worktree {
+        if app.workspace_selected() {
             t!("agent-task-place-worktree")
         } else {
             t!("agent-task-place-here")
@@ -946,7 +946,7 @@ fn draw_options(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     // 左边：在当前目录还是新工作树里做（见 `tasks::new`），只在会话还没开始时有。
     let mut left = bar.x;
     if let Some(label) = place {
-        let worktree = app.agent.view.new_worktree;
+        let worktree = app.workspace_selected();
         let room = (x - bar.x - space.dropdown() - space.gap).max(0.0);
         let label = ellipsize(frame, small, label, room);
         let w = frame.measure(small, &label) + space.dropdown();

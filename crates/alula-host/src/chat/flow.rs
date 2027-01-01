@@ -369,6 +369,14 @@ impl Session {
         {
             return false;
         }
+        if matches!(self.flow.delivery, Delivery::Automatic | Delivery::SendOne)
+            && !self.flow.waiting.is_empty()
+            && !self.workspace_valid()
+        {
+            self.flow.pause();
+            self.push(EntryKind::Error, t!("workspace-mismatch"));
+            return false;
+        }
         self.send_next(|s, input, note| {
             s.chat
                 .as_ref()

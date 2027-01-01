@@ -11,6 +11,27 @@ fn has(app: &App, find: impl Fn(&NewChatHit) -> bool) -> bool {
 }
 
 #[test]
+fn an_existing_tree_overrides_isolation_for_one_session() {
+    let mut app = blank_app(false);
+    app.agent.chat.get_mut().saved_loaded = true;
+    assert!(app.workspace_selected());
+    app.open_new_chat();
+    let cwd = app.agent_cwd();
+    app.press_new_chat(NewChatHit::Existing(cwd.clone(), "topic".into()));
+    assert!(!app.workspace_selected());
+    assert_eq!(
+        app.agent.chat.get().existing_tree,
+        Some((cwd, "topic".into()))
+    );
+    app.new_agent_session();
+    assert!(app.workspace_selected());
+    app.config.agent.isolate = Some(false);
+    assert!(!app.workspace_selected());
+    app.pick_place_for_test(1);
+    assert!(app.workspace_selected());
+}
+
+#[test]
 fn opening_without_a_recent_chat_selects_automatic_mode_once() {
     let state = tempfile::tempdir().unwrap();
     saved::use_file_for_test(Some(state.path().join("agent-chat.json")));

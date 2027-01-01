@@ -11,17 +11,22 @@ impl App {
     /// 输入框下面能选「新工作树」：Agent 开着、本机目录在 Git 仓库里、这段会话还什么都没问过
     /// （打开面板时预先启动的 Agent 不算；建工作树失败后留下的说明也不算，这样再发一次还是去建）。
     pub(crate) fn agent_task_place_shown(&self) -> bool {
-        let chat = self.agent.chat.get();
         self.agent_wanted()
             && self
                 .git
                 .root
                 .as_deref()
                 .is_some_and(|r| !winc_backend::is_remote(r))
-            && (chat.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error))
+            && self.blank_workspace_chat()
+    }
+
+    pub(in crate::app::agent) fn blank_workspace_chat(&self) -> bool {
+        let chat = self.agent.chat.get();
+        (chat.entries.iter()).all(|e| matches!(e.kind, EntryKind::Note | EntryKind::Error))
             && !chat.busy()
             && chat.prep.is_none()
             && chat.pending_fork().is_none()
+            && chat.flow.resume.is_none()
             && chat.task.is_none()
             && !chat.side
             && chat.links.worker.is_none()
@@ -29,7 +34,7 @@ impl App {
 
     /// 选了「新工作树」，发出问题时建工作树（见本模块）。
     pub(crate) fn agent_wants_worktree(&self) -> bool {
-        self.agent.view.new_worktree && self.agent_task_place_shown()
+        self.workspace_selected() && self.agent_task_place_shown()
     }
 
     /// 主目录有没提交的改动：新工作树里看不到它们，菜单里写明。
@@ -58,7 +63,7 @@ impl App {
         let Some(repo) = self.worktree_main_path().map(Path::to_path_buf) else {
             return false;
         };
-        // 基准：当前分支；分离的 `HEAD` 或还不知道时用 `HEAD`。
+        // 后台优先查 origin 的默认分支，这里只准备没有本地远端引用时的基准。
         let base = match self.git.status.as_ref().and_then(|s| s.head.as_ref()) {
             Some(winc_editor::git::Head::Branch(name)) => name.clone(),
             _ => "HEAD".to_owned(),
@@ -83,7 +88,7 @@ impl App {
         let mut chat = self.agent.chat.get_mut();
         let job = chat.begin_tree_task(Some(waker.clone()), &settings, prompt, task, dir, setup);
         chat.flow.enqueue(shown, input);
-        self.agent.view.new_worktree = false;
+        self.agent.view.place_session = None;
 
         job.spawn(&settings, Some(waker));
         true
@@ -98,6 +103,7 @@ impl App {
             self.agent.view.input.set_text(&prompt);
             let end = self.agent.view.input.text().chars().count();
             self.agent.view.input.set_caret(end, false);
+            self.agent.view.place_session = Some(self.agent.chat.get().id);
             self.agent.view.new_worktree = true;
         }
     }

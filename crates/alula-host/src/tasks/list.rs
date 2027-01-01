@@ -51,6 +51,13 @@ pub enum Page {
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "各字段是什么写在每一项的说明里")]
 pub enum Line {
+    /// Git 工作树，包括没有会话的外部工作树。
+    Workspace {
+        path: PathBuf,
+        title: String,
+        detail: String,
+        missing: bool,
+    },
     /// 设备、项目分区标题。
     Section(&'static str),
     /// 任务管理入口。
@@ -174,6 +181,8 @@ impl SavedLine {
 /// 认一行用的：列表变了以后键盘还停在同一段会话上。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum LineKey {
+    /// 工作树目录。
+    Workspace(PathBuf),
     /// 管理定时任务。
     Schedules,
     /// 定时任务编号。
@@ -199,6 +208,7 @@ impl Line {
     pub fn key(&self) -> Option<LineKey> {
         Some(match self {
             Line::Section(_) | Line::Hint(_) | Line::Empty(_) => return None,
+            Line::Workspace { path, .. } => LineKey::Workspace(path.clone()),
             Line::Schedules => LineKey::Schedules,
             Line::Schedule { id, .. } => LineKey::Schedule(*id),
             Line::Project { key, .. } => LineKey::Project(key.clone()),

@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+alula-workspace = { path = "../alula-workspace" }
 winc-emoji.workspace = true
 winc-backend.workspace = true
 winc-config.workspace = true

@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+alula-workspace = { path = "../alula-workspace" }
 lmfpd = "0.4.0"
 alula-agent.workspace = true
 # 手机远程：加密的服务，和配对的二维码（MIT，没有依赖）。

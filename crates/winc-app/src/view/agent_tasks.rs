@@ -52,7 +52,11 @@ fn line_height(line: &Line, hint: usize) -> f32 {
     match line {
         Line::Hint(_) => hint as f32 * HINT_LINE + 8.0,
         Line::Project { .. } | Line::Device(_) => CHAT_H,
-        Line::Schedule { .. } | Line::Live(_) | Line::Saved(_) | Line::Terminal { .. } => ROW_H,
+        Line::Workspace { .. }
+        | Line::Schedule { .. }
+        | Line::Live(_)
+        | Line::Saved(_)
+        | Line::Terminal { .. } => ROW_H,
         _ => HEAD_H,
     }
 }
@@ -270,6 +274,17 @@ impl RowPen<'_, '_> {
         let p = self.app.palette.clone();
         match line {
             Line::Section(title) => self.head(None, title, "", p.text_muted, true),
+            Line::Workspace {
+                title,
+                detail,
+                missing,
+                ..
+            } => self.lines(
+                (self.clip.x + PAD, 3.),
+                (self.clip.right() - PAD, self.clip.right() - PAD),
+                (title, true, ""),
+                (detail, if *missing { p.text_dim } else { p.text_muted }),
+            ),
             Line::Schedules => self.head(
                 None,
                 t!("schedule-title"),
