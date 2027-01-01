@@ -13,16 +13,20 @@ use crate::app::{App, Focus};
 /// 「＋」菜单的各项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AddItem {
+    #[cfg(windows)]
+    Preview,
     File,
     Folder,
     Mention,
     Command,
 }
 
-const ITEMS: [AddItem; 4] = [
+const ITEMS: &[AddItem] = &[
     AddItem::File,
     AddItem::Folder,
     AddItem::Mention,
+    #[cfg(windows)]
+    AddItem::Preview,
     AddItem::Command,
 ];
 
@@ -45,6 +49,8 @@ pub(super) fn available_items(commands: bool) -> Vec<MenuItem> {
         .filter(|&&kind| commands || kind != AddItem::Command)
         .map(|kind| {
             let (label, key) = match kind {
+                #[cfg(windows)]
+                AddItem::Preview => (t!("agent-preview-add"), ""),
                 AddItem::File => (t!("agent-chat-add-file"), ""),
                 AddItem::Folder => (t!("agent-chat-add-folder"), ""),
                 AddItem::Mention => (t!("agent-chat-add-mention"), "@"),
@@ -63,6 +69,8 @@ impl App {
     /// 选了「＋」菜单的第 `index` 项。
     pub(super) fn pick_add_item(&mut self, index: usize) {
         match ITEMS.get(index) {
+            #[cfg(windows)]
+            Some(AddItem::Preview) => self.open_web_preview(None),
             Some(AddItem::File) => self.pick(Pick::Agent(AgentPick::Attach { folder: false })),
             Some(AddItem::Folder) => self.pick(Pick::Agent(AgentPick::Attach { folder: true })),
             Some(AddItem::Mention) => self.type_into_agent_input("@", false),
@@ -110,10 +118,14 @@ mod tests {
         app.pick_add_item(2);
         assert_eq!(app.agent.view.input.text(), "看看 @");
         app.agent.view.input.set_text("修一下");
-        app.pick_add_item(3);
+        let command = ITEMS
+            .iter()
+            .position(|item| *item == AddItem::Command)
+            .unwrap();
+        app.pick_add_item(command);
         assert_eq!(app.agent.view.input.text(), "/修一下");
         assert_eq!(app.agent.view.input.caret(), 1);
-        app.pick_add_item(3);
+        app.pick_add_item(command);
         assert_eq!(app.agent.view.input.text(), "/修一下", "已经有了不再加");
         assert_eq!(add_items().len(), ITEMS.len());
         assert!(add_items()[2].separator && !add_items()[1].separator);
