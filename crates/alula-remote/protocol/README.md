@@ -663,6 +663,7 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 ```
 
 - `changed` 是改过没提交的文件数，`untracked` 是没跟踪的，`unreachable` 是没有分支指着、移除后找不回的提交数。有一样不是 0，App 就要醒目地说明。
+- `ignored` 是被忽略的文件或目录数，`hidden` 是索引标记为 assume-unchanged 或 skip-worktree 的路径数，`local_only` 是 HEAD 中本地远程跟踪引用均未包含的提交数（没有远程跟踪引用时包括全部可达历史）。字段可省略，旧版电脑未检查。只传数量，不传文件名或内容。
 - `merged`：分支合并了没有。`delete` 为真时能连分支一起删，为假时 `kept` 是原因，照原文显示，App 不给「连分支一起删除」。没有 `branch` 时没有签出分支。
   `unmerged_delete` 为真时分支还没并入，删了就找不回，App 要写明。
 - `background`：里面有后台任务在跑，移除会停止它们。`sessions` 是会跟着去掉的会话有几段。

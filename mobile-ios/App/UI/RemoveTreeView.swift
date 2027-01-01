@@ -94,6 +94,9 @@ struct RemoveTreeView: View {
         if seen.goesToTrash { say(text("tree_to_trash")) } else { say(text("tree_for_good"), .appDanger) }
         if seen.changed > 0 { say(text("tree_changed", seen.changed), .appWarning) }
         if seen.untracked > 0 { say(text("tree_untracked", seen.untracked), .appWarning) }
+        if seen.ignored > 0 { say(text("tree_ignored", seen.ignored), .appWarning) }
+        if seen.hidden > 0 { say(text("tree_hidden", seen.hidden), .appWarning) }
+        if seen.localOnly > 0 { say(text("tree_local_only", seen.localOnly), .appWarning) }
         if seen.unreachable > 0 { say(text("tree_unreachable", seen.unreachable), .appWarning) }
         if seen.hasBackground { say(text("tree_background"), .appWarning) }
         if let branch = seen.branch { say(text(seen.isMerged ? "tree_merged" : "tree_not_merged", branch)) }

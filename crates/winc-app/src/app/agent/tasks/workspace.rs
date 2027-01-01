@@ -227,7 +227,27 @@ impl App {
                 Some(n) => t!("workspace-count", count = n),
                 None => t!("workspace-unavailable").to_owned(),
             };
-            let detail = format!("{status} · {}", tree.branch);
+            let records = &self.agent.tasks.records;
+            let pulls = match live {
+                Some(row) if row.branch.as_ref() == Some(&tree.branch) => records.pulls(row),
+                Some(_) => &[],
+                None => saved
+                    .filter(|r| r.task.as_ref().is_some_and(|t| t.branch == tree.branch))
+                    .map_or(&[][..], |r| r.pulls.as_slice()),
+            };
+            let mut detail = format!("{status} · {}", tree.branch);
+            if let Some(pr) = crate::app::agent::pulls::current(pulls).or_else(|| pulls.last()) {
+                let label = if pr.state() == Some(alula_host::pulls::PullState::Merged) {
+                    if tree.changes == Some(0) {
+                        t!("workspace-pr-review")
+                    } else {
+                        t!("workspace-pr-check")
+                    }
+                } else {
+                    ""
+                };
+                detail = format!("PR #{} {label} · {detail}", pr.link.number());
+            }
             if !words.all_in(&format!("{title} {detail} {}", tree.path.display())) {
                 continue;
             }

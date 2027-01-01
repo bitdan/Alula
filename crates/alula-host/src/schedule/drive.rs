@@ -33,10 +33,20 @@ impl Schedule {
         self.reserve_at(now, jiff::Timestamp::now())
     }
 
+    #[cfg(test)]
     pub(super) fn reserve_at(
         &mut self,
         now: Minute,
         stamp: jiff::Timestamp,
+    ) -> Result<Vec<(u64, Plan)>, Error> {
+        self.reserve_free(now, stamp, &[])
+    }
+
+    pub(super) fn reserve_free(
+        &mut self,
+        now: Minute,
+        stamp: jiff::Timestamp,
+        active: &[PathBuf],
     ) -> Result<Vec<(u64, Plan)>, Error> {
         let mut launches = vec![];
         if self
@@ -44,9 +54,13 @@ impl Schedule {
             .iter()
             .any(|t| t.manual || t.next.is_some_and(|at| at <= now))
         {
+            let ready = worktrees::ready(&mut self.tasks, now, active);
+            if ready.is_empty() {
+                return Ok(launches);
+            }
             self.change(|s| {
                 for t in &mut s.tasks {
-                    if t.advance(now, &s.zone, stamp) {
+                    if ready.contains(&t.id) && t.advance(now, &s.zone, stamp) {
                         let mut plan = t.plan.clone();
                         if let Some(prompt) = &t.runs[0].prompt {
                             plan.prompt.clone_from(prompt);
@@ -180,7 +194,15 @@ impl<S: Shell> Host<'_, S> {
                     .iter()
                     .any(|t| t.manual || t.next.is_some_and(|at| at <= local))
         };
-        let launches = self.hub().schedule.reserve_at(local, stamp);
+        let launches = {
+            let mut hub = self.hub();
+            let active = hub
+                .open()
+                .filter(|s| s.has_work())
+                .map(|s| s.dir.clone())
+                .collect::<Vec<_>>();
+            hub.schedule.reserve_free(local, stamp, &active)
+        };
         if let Ok(plans) = launches {
             for (id, plan) in plans {
                 let session = self.launch_schedule(plan);

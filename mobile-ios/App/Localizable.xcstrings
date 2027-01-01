@@ -5679,6 +5679,40 @@
         }
       }
     },
+    "worktree_chats" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作树"
+          }
+        }
+      }
+    },
+    "all_chats" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All chats"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部会话"
+          }
+        }
+      }
+    },
     "new_worktree" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11591,6 +11625,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作树的目录会移到电脑的废纸篓，这段会话从列表里去掉。"
+          }
+        }
+      }
+    },
+    "tree_ignored" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignored files or folders to remove: %1$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将移除 %1$lld 个被忽略的文件或目录。"
+          }
+        }
+      }
+    },
+    "tree_hidden" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index entries that may hide changes: %1$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %1$lld 个索引项可能隐藏了改动。"
+          }
+        }
+      }
+    },
+    "tree_local_only" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commits absent from all remote-tracking branches: %1$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %1$lld 个提交不在任何远程跟踪分支上。"
           }
         }
       }

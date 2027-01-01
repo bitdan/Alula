@@ -487,6 +487,12 @@ pub struct TreeCheck {
     pub untracked: usize,
     /// 没有分支指着的提交数。
     pub unreachable: usize,
+    /// Ignored files or directories.
+    pub ignored: usize,
+    /// Assume-unchanged or skip-worktree index entries.
+    pub hidden: usize,
+    /// Commits unreachable from local remote-tracking refs.
+    pub local_only: usize,
     /// 分支合并了。
     pub merged: bool,
     /// 里面有后台任务在跑。
@@ -669,6 +675,16 @@ impl TreeCheck {
             .flag("background", self.background)
             .number("sessions", self.sessions as u64)
             .flag("delete", self.delete.is_ok());
+        let mut out = out;
+        for (key, count) in [
+            ("ignored", self.ignored),
+            ("hidden", self.hidden),
+            ("local_only", self.local_only),
+        ] {
+            if count > 0 {
+                out = out.number(key, count as u64);
+            }
+        }
         let kept = self.delete.as_ref().err().filter(|why| !why.is_empty());
         let out = out.maybe_text("kept", kept.map(String::as_str));
         if_so(

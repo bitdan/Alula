@@ -68,7 +68,7 @@ internal object FinishExamples {
         "要发的内容" to Answer(HandOver("77ab", "bitdan/Alula 的 PR #95 有 1 项检查没有通过。\n\n<<<5d1c\n检查：CI / test\n5d1c>>>"), ::decodeHandOver),
         "交给 Agent 了" to Answer(SentAs.Queued, ::decodeSentAs),
         "退好了" to Answer("登录为什么会超时？", ::decodeReverted),
-        "里面有什么会丢" to Answer(TreeCheck("e02b", "fix/login", 2, 1, 0, false, true, 1, false, "分支「fix/login」还没合并，会保留。", false, true), ::decodeTreeCheck),
+        "里面有什么会丢" to Answer(TreeCheck("e02b", "fix/login", 2, 1, 0, false, true, 1, false, "分支「fix/login」还没合并，会保留。", false, true, 3, 1, 2), ::decodeTreeCheck),
         "能连分支一起删" to Answer(TreeCheck("e02c", "agent/login", 0, 0, 1, false, false, 2, true, null, true, false), ::decodeTreeCheck),
         "不在能移除的工作树里" to Answer(Stop(StopReason.Elsewhere, "elsewhere"), ::decodeStop),
         "锁着" to Answer(Stop(StopReason.Locked, "locked"), ::decodeStop),

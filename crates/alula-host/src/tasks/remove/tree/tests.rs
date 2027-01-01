@@ -119,6 +119,23 @@ fn a_clean_worktree_goes_to_the_trash_and_its_branch_only_when_asked() {
 }
 
 #[test]
+fn hidden_files_need_confirmation_and_branch_switch_blocks_removal() {
+    let mut case = Case::new();
+    std::fs::write(case.repo.join(".git/info/exclude"), ".env\n").unwrap();
+    std::fs::write(case.dir.join(".env"), "private").unwrap();
+    git(&case.dir, &["update-index", "--skip-worktree", "a"]);
+    let plan = case.plan().unwrap();
+    assert_eq!((plan.check.ignored, plan.check.hidden), (1, 1));
+    assert!(matches!(
+        case.begin(RemoveConsent::default()),
+        Err(RemoveError::Unconfirmed(_))
+    ));
+    git(&case.dir, &["checkout", "-qb", "other"]);
+    assert!(matches!(case.plan(), Err(RemoveError::Failed(_))));
+    case.untouched();
+}
+
+#[test]
 fn an_unmerged_branch_is_kept_even_when_asked_to_delete_it() {
     let mut case = Case::new();
     std::fs::write(case.dir.join("b"), "new").unwrap();

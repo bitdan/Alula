@@ -192,6 +192,9 @@ private fun Losses(seen: TreeCheck, hasUnsent: Boolean) = Column(verticalArrange
     if (seen.goesToTrash) Say(stringResource(R.string.tree_to_trash)) else State(stringResource(R.string.tree_for_good), palette.danger)
     if (seen.changed > 0) Warning(stringResource(R.string.tree_changed, seen.changed))
     if (seen.untracked > 0) Warning(stringResource(R.string.tree_untracked, seen.untracked))
+    if (seen.ignored > 0) Warning(stringResource(R.string.tree_ignored, seen.ignored))
+    if (seen.hidden > 0) Warning(stringResource(R.string.tree_hidden, seen.hidden))
+    if (seen.localOnly > 0) Warning(stringResource(R.string.tree_local_only, seen.localOnly))
     if (seen.unreachable > 0) Warning(stringResource(R.string.tree_unreachable, seen.unreachable))
     if (seen.hasBackground) Warning(stringResource(R.string.tree_background))
     seen.branch?.let { Say(stringResource(if (seen.isMerged) R.string.tree_merged else R.string.tree_not_merged, it)) }

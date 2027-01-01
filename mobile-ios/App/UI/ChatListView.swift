@@ -81,18 +81,24 @@ struct ChatListView: View {
     let state: PairedState
     let selected: PairedComputer
     let ways: ChatWays
+    @State private var treesOnly = false
     @State private var query = ""
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { time in
             List {
-                if query.isEmpty { everything(time.date) } else { found(time.date) }
+                if !treesOnly && query.isEmpty { everything(time.date) } else { found(time.date) }
             }
             .modifier(ChatListStyle())
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
         .navigationTitle("chats")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { treesOnly.toggle() } label: {
+                    if treesOnly { Text("all_chats") } else { Text("worktree_chats") }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { Button("new_chat", systemImage: "plus") { ways.onNew(selected, nil) } }
         }
     }
@@ -121,8 +127,8 @@ struct ChatListView: View {
     }
 
     @ViewBuilder private func found(_ now: Date) -> some View {
-        let computers = state.computers.filter { matches(query, computerName($0)) }
-        let sessions = mixed(state.computers) { paired in paired.computer.observed.sessions.filter { matches($0.session, query) } }
+        let computers = state.computers.filter { !treesOnly && matches(query, computerName($0)) }
+        let sessions = mixed(state.computers) { paired in paired.computer.observed.sessions.filter { (!treesOnly || $0.session.branch != nil) && (query.isEmpty || matches($0.session, query)) } }
         ForEach(computers) { ComputerRow(paired: $0, seen: state.seenReceived[$0.id] ?? 0, now: now, ways: ways) }
         SessionRows(queue: queue, sessions: sessions, isInProject: false, showsComputer: isSeveral, now: now, ways: ways)
         if computers.isEmpty && sessions.isEmpty { Text("nothing_found").foregroundStyle(Color.appMuted) }
@@ -251,7 +257,7 @@ private struct SessionRow: View {
     private var line: String {
         let session = local.session
         let said = sessionLine(local)
-        let words = said.isEmpty ? [agentName(session.agent), session.branch ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") : said
+        let words = [session.branch ?? "", said.isEmpty ? agentName(session.agent) : said].filter { !$0.isEmpty }.joined(separator: " · ")
         if isInProject { return words }
         let place = [session.project?.name ?? session.folder, showsComputer ? computerName(paired) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
         return text("line_in", place, words)

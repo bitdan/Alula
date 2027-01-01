@@ -64,7 +64,7 @@ mod remove {
     pub(crate) use alula_host::tasks::remove::*;
 
     mod ui;
-    pub(crate) use ui::Removal;
+    pub(crate) use ui::{Removal, removal_warnings};
 
     #[cfg(test)]
     mod tests;
@@ -82,6 +82,7 @@ pub(crate) use menu::COMPARE_WAIT;
 pub use menu::TaskCommand;
 pub(crate) use pulls::PullCard;
 pub(in crate::app::agent) use pulls::menu as pull_menu;
+pub(crate) use remove::removal_warnings;
 pub(crate) use setup::SetupAnswer;
 pub(crate) use ui::{TaskHit, TasksView};
 

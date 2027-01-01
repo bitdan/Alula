@@ -40,7 +40,7 @@
   {"name": "退好了", "from": "computer", "message": {"t": "res", "id": "req-session-revert", "ok": true, "data": {"question": "登录为什么会超时？"}}},
   {"name": "Agent 没有退成", "from": "computer", "message": {"t": "res", "id": "req-session-revert", "ok": false, "error": {"code": "failed", "message": "the agent did not go back"}}},
   {"name": "工作树能不能移除", "from": "app", "message": {"t": "req", "id": "req-tree-check", "op": "tree.check", "args": {"session": "s7"}}},
-  {"name": "里面有什么会丢", "from": "computer", "message": {"t": "res", "id": "req-tree-check", "ok": true, "data": {"mark": "e02b", "branch": "fix/login", "changed": 2, "untracked": 1, "unreachable": 0, "merged": false, "background": true, "sessions": 1, "delete": false, "kept": "分支「fix/login」还没合并，会保留。", "trash": true}}},
+  {"name": "里面有什么会丢", "from": "computer", "message": {"t": "res", "id": "req-tree-check", "ok": true, "data": {"mark": "e02b", "branch": "fix/login", "changed": 2, "untracked": 1, "unreachable": 0, "ignored": 3, "hidden": 1, "local_only": 2, "merged": false, "background": true, "sessions": 1, "delete": false, "kept": "分支「fix/login」还没合并，会保留。", "trash": true}}},
   {"name": "能连分支一起删", "from": "computer", "message": {"t": "res", "id": "req-tree-check", "ok": true, "data": {"mark": "e02c", "branch": "agent/login", "changed": 0, "untracked": 0, "unreachable": 1, "merged": false, "background": false, "sessions": 2, "delete": true, "unmerged_delete": true, "trash": false}}},
   {"name": "不在能移除的工作树里", "from": "computer", "message": {"t": "res", "id": "req-tree-check", "ok": true, "data": {"stop": {"why": "elsewhere"}}}},
   {"name": "锁着", "from": "computer", "message": {"t": "res", "id": "req-tree-check", "ok": true, "data": {"stop": {"why": "locked"}}}},

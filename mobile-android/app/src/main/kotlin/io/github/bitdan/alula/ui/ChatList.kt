@@ -153,6 +153,7 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
     val inProject = project?.let { place -> state.computers.find { it.id == place.computer } }
     val group = inProject?.let { paired -> sessions.find { it.first == paired }?.second?.let(::groupSessions)?.projects?.find { it.key == project.key } }
     var pullsOf by remember { mutableStateOf<Pair<PairedComputer, String>?>(null) }
+    var treesOnly by remember { mutableStateOf(false) }
     val query = if (memory.isSearching) memory.query.text.toString() else ""
     val endSearch = {
         memory.isSearching = false
@@ -182,6 +183,9 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
         }
         BackHandler(memory.isSearching, endSearch)
         ListHeader(stringResource(R.string.chats)) {
+            androidx.compose.material3.TextButton(onClick = { treesOnly = !treesOnly }) {
+                androidx.compose.material3.Text(stringResource(if (treesOnly) R.string.all_chats else R.string.worktree_chats))
+            }
             SymbolButton(R.drawable.ic_search, stringResource(R.string.search)) { if (memory.isSearching) endSearch() else memory.isSearching = true }
             SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat)) { ways.onNew(selected, null) }
         }
@@ -203,9 +207,9 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
         val updater = LocalUpdater.current
         LazyColumn(Modifier.weight(1f), memory.scroll, ListPadding) {
             if (updater != null) item(key = "update") { UpdateCard(updater, Modifier.padding(horizontal = 6.dp, vertical = 6.dp), isBrief = true) }
-            if (query.isNotEmpty()) {
-                val computers = state.computers.filter { matches(query, it.computer.state.value.name) }
-                val found = sessions.flatMap { (paired, all) -> all.filter { matches(it.session, query) }.map { paired to it } }.sortedByDescending { it.second.session.placedAt }
+            if (treesOnly || query.isNotEmpty()) {
+                val computers = state.computers.filter { !treesOnly && matches(query, it.computer.state.value.name) }
+                val found = sessions.flatMap { (paired, all) -> all.filter { (!treesOnly || it.session.branch != null) && (query.isEmpty() || matches(it.session, query)) }.map { paired to it } }.sortedByDescending { it.second.session.placedAt }
                 items(computers, { "computer/${it.id}" }) { ComputerRow(it, state, now, ways) }
                 items(found, { "${it.first.id}/${it.second.key}" }) { (paired, local) -> row(paired, local, false) }
                 if (computers.isEmpty() && found.isEmpty()) item(key = "empty") { Hint(stringResource(R.string.nothing_found), Modifier.padding(vertical = 14.dp)) }
@@ -417,7 +421,7 @@ private fun SessionRow(paired: PairedComputer, local: LocalSession, now: Long, i
     // On the computer nothing is left to do something with.
     val openMenu = { isMenuOpen = true }.takeUnless { local.isGone }
     val place = if (isInProject) null else listOfNotNull(session.project?.name ?: session.folder, nameOf(paired).takeIf { showsComputer }).joinToString(" · ")
-    val line = lineOf(local, resources).ifEmpty { listOfNotNull(agentName(session.agent), session.branch).joinToString(" · ") }
+    val line = listOfNotNull(session.branch, lineOf(local, resources).ifEmpty { agentName(session.agent) }).joinToString(" · ")
     Box {
         ChatRow(
             session.title,
