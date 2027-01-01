@@ -98,6 +98,7 @@ pub(crate) fn start_options(
         agents: Backend::ALL.into_iter().map(agent).collect(),
         agent: base.backend.key().to_owned(),
         worktree: true,
+        reuse: true,
         images: true,
         issues: true,
     }

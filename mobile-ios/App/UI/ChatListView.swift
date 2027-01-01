@@ -76,28 +76,54 @@ private enum ChatEntry: Identifiable {
     }
 }
 
+private enum ChatFilter: String, CaseIterable {
+    case all = "all_chats", unread, waiting = "waiting_for_you", running = "overview_running", trees = "worktree_chats"
+
+    func accepts(_ session: Session) -> Bool {
+        switch self {
+        case .all: true
+        case .unread: session.isUnseen
+        case .waiting: session.needsUser
+        case .running: session.state == .running || session.state == .preparing
+        case .trees: session.branch != nil
+        }
+    }
+}
+
+private struct FilterMenu: View {
+    @Binding var filter: ChatFilter
+
+    var body: some View {
+        Menu {
+            Picker("chat_filter", selection: $filter) {
+                ForEach(ChatFilter.allCases, id: \.self) { Text(text($0.rawValue)).tag($0) }
+            }
+        } label: {
+            Label("chat_filter", systemImage: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+    }
+}
+
 struct ChatListView: View {
     let queue: LogicQueue
     let state: PairedState
     let selected: PairedComputer
     let ways: ChatWays
-    @State private var treesOnly = false
+    @State private var filter = ChatFilter.all
     @State private var query = ""
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { time in
             List {
-                if !treesOnly && query.isEmpty { everything(time.date) } else { found(time.date) }
+                if filter == .all && query.isEmpty { everything(time.date) } else { found(time.date) }
             }
             .modifier(ChatListStyle())
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
-        .navigationTitle("chats")
+        .navigationTitle(text(filter == .all ? "chats" : filter.rawValue))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { treesOnly.toggle() } label: {
-                    if treesOnly { Text("all_chats") } else { Text("worktree_chats") }
-                }
+                FilterMenu(filter: $filter)
             }
             ToolbarItem(placement: .topBarTrailing) { Button("new_chat", systemImage: "plus") { ways.onNew(selected, nil) } }
         }
@@ -130,8 +156,8 @@ struct ChatListView: View {
     }
 
     @ViewBuilder private func found(_ now: Date) -> some View {
-        let computers = state.computers.filter { !treesOnly && matches(query, computerName($0)) }
-        let sessions = mixed(state.computers) { paired in paired.computer.observed.sessions.filter { (!treesOnly || $0.session.branch != nil) && (query.isEmpty || matches($0.session, query)) } }
+        let computers = state.computers.filter { filter == .all && matches(query, computerName($0)) }
+        let sessions = mixed(state.computers) { paired in paired.computer.observed.sessions.filter { filter.accepts($0.session) && (query.isEmpty || matches($0.session, query)) } }
         ForEach(computers) { ComputerRow(paired: $0, seen: state.seenReceived[$0.id] ?? 0, now: now, ways: ways) }
         SessionRows(queue: queue, sessions: sessions, isInProject: false, showsComputer: isSeveral, now: now, ways: ways)
         if computers.isEmpty && sessions.isEmpty { Text("nothing_found").foregroundStyle(Color.appMuted) }
@@ -152,15 +178,17 @@ struct ProjectView: View {
     let paired: PairedComputer
     let key: String
     let ways: ChatWays
+    @State private var filter = ChatFilter.all
 
     var body: some View {
         let computer = paired.computer.observed
         let group = groupSessions(computer.sessions).projects.first { $0.key == key }
         TimelineView(.periodic(from: .now, by: 30)) { time in
             List {
-                let sessions = (group?.sessions ?? []).map { PlacedSession(paired: paired, local: $0) }
+                let sessions = (group?.sessions ?? []).filter { filter.accepts($0.session) }.map { PlacedSession(paired: paired, local: $0) }
                 SessionRows(queue: queue, sessions: sessions, isInProject: true, showsComputer: false, now: time.date, ways: ways)
                 // The last session of a project may leave while its page is open.
+                if group != nil && sessions.isEmpty { Text("nothing_found").foregroundStyle(Color.appMuted) }
                 if group == nil { Text("project_empty").foregroundStyle(Color.appMuted) }
                 ArchiveRow(paired: paired, showsComputer: false, ways: ways)
             }
@@ -169,6 +197,7 @@ struct ProjectView: View {
         .navigationTitle(group?.name ?? key.split { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? key)
         .modifier(BackButton { ways.onProject(nil) })
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { FilterMenu(filter: $filter) }
             if computer.access != .read, let group, let latest = group.sessions.first?.session {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(text("new_chat_in", group.name), systemImage: "plus") { ways.onNew(paired, NewChatStart(project: latest.project)) }
@@ -279,7 +308,7 @@ private struct ProjectRow: View {
     let onTap: () -> Void
 
     var body: some View {
-        let said = sessionLine(group.top)
+        let said = [group.top.session.branch ?? "", sessionLine(group.top)].filter { !$0.isEmpty }.joined(separator: " · ")
         let title = group.top.session.title
         ChatRow(
             title: showsComputer ? "\(group.name) · \(computerName(paired))" : group.name,

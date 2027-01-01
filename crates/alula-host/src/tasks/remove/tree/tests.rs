@@ -192,6 +192,27 @@ fn a_locked_main_foreign_or_open_worktree_is_refused() {
 }
 
 #[test]
+fn sharing_a_tree_does_not_allow_overlapping_turns() {
+    let mut case = Case::new();
+    let mut other = session(&case.repo, &case.dir);
+    let id = other.id;
+    assert!(case.hub.tree_available(&case.dir));
+    other.apply(Event::TurnStarted);
+    case.hub.park(other);
+    assert!(!case.hub.tree_available(&case.dir));
+    assert!(case.hub.shared_tree_busy(case.id));
+    assert!(!case.hub.shared_tree_busy(id));
+    case.hub.take_id(id).unwrap();
+    assert!(case.hub.tree_available(&case.dir));
+    case.hub.removing.push(Removing {
+        dir: case.dir.clone(),
+        id: case.id,
+        since: Instant::now(),
+    });
+    assert!(!case.hub.tree_available(&case.dir));
+}
+
+#[test]
 fn a_session_still_at_work_anywhere_inside_stops_it() {
     let mut case = Case::new();
     let plan = case.plan().unwrap();

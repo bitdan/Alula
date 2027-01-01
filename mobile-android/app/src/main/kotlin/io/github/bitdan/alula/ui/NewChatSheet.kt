@@ -40,6 +40,7 @@ import io.github.bitdan.alula.protocol.StopReason
 import io.github.bitdan.alula.sync.ActionResult
 import io.github.bitdan.alula.sync.Answer
 import io.github.bitdan.alula.sync.Computer
+import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.NEW_CHAT
 import io.github.bitdan.alula.sync.NewChat
 import io.github.bitdan.alula.sync.NewChatStart
@@ -72,8 +73,8 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
     val access by computer.state.watch { it.access }
     val isOnline by computer.state.watch { it.status == LinkStatus.Online }
     var page by remember { mutableStateOf(ChatPage.Main) }
-    var options by remember { mutableStateOf<StartOptions?>(null) }
-    var chat by remember { mutableStateOf<NewChat?>(null) }
+    var options by remember(computer) { mutableStateOf<StartOptions?>(null) }
+    var chat by remember(computer) { mutableStateOf<NewChat?>(null) }
     // The way to an issue leads over its project.
     var wantsIssue by remember { mutableStateOf(first == NewChatFirst.Issue) }
     var isFailed by remember { mutableStateOf(false) }
@@ -90,12 +91,17 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
     // Like the text, the pictures go with the sheet.
     DisposableEffect(computer) { onDispose { logic.post { computer.deleteDraft(NEW_CHAT) } } }
 
-    LaunchedEffect(isOnline, isFailed) {
+    LaunchedEffect(computer, isOnline, isFailed) {
+        if (!isOnline) {
+            options = null
+            page = ChatPage.Main
+        }
         if (options != null || isFailed || !isOnline) return@LaunchedEffect
         when (val answer = logic.ask<Answer<StartOptions>> { computer.getStartOptions(it) }) {
             is Answer.Failed -> isFailed = answer.result is ActionResult.Refused
             is Answer.Got -> {
                 options = answer.value
+                if (chat != null) return@LaunchedEffect
                 chat = firstChoice(answer.value, start, access)
                 if (chat != null && first != null) page = if (first == NewChatFirst.Folder) ChatPage.Folder else ChatPage.Project
             }
@@ -104,6 +110,9 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
 
     val known = options
     val choice = chat
+    val sessions by computer.state.watch { it.sessions }
+    val trees = choice?.trees(known, sessions).orEmpty()
+    val validPlace = choice?.validPlace(trees) != false && (choice?.isWorktree != true || known?.canUseWorktree == true)
     val back = { page = if (page == ChatPage.Folder) ChatPage.Project else ChatPage.Main }
     val choose = { next: NewChat ->
         // Words that nobody touched go with the issue they are about.
@@ -116,7 +125,7 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
     val chooseIssue = { issue: IssueView ->
         if (text.text.isBlank() || text.text.toString() == choice?.issue?.ask) text.setTextAndPlaceCursorAtEnd(issue.ask)
         branch.setTextAndPlaceCursorAtEnd(issue.branch)
-        choice?.let { choose(it.copy(issue = issue)) }
+        choice?.let { choose(it.copy(issue = issue, reuse = null)) }
         Unit
     }
     val send = {
@@ -135,10 +144,12 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
                                 is Answer.Got -> chat = choice.copy(issue = again.value)
                                 is Answer.Failed -> problem = describe(again.result, resources, R.string.project_gone)
                             }
+                        } else if (choice.reuse != null && answer.result == ActionResult.Refused(ErrorCode.NotPossible)) {
+                            problem = resources.getString(R.string.reuse_gone)
                         } else if (stop != null) {
                             problem = describe(answer.result, resources)
                         } else {
-                            whyNotStarted(answer.result, choice.isWorktree || seen != null)?.let(notice)
+                            whyNotStarted(answer.result, choice.isWorktree || choice.reuse != null || seen != null)?.let(notice)
                         }
                     }
                     is Answer.Got -> {
@@ -184,14 +195,15 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
                 // Leaving this page would drop the pictures that are not ready yet.
                 val open = { next: ChatPage -> if (!isAdding && !isStarting) page = next }
                 if (issue != null) IssueCard(issue, enabled = !isStarting, onRead = { open(ChatPage.IssueText) }) { choose(choice.copy(issue = null)) }
-                if (known != null && choice != null) Summary(known, choice, open)
+                if (known != null && choice != null) Summary(known, choice, trees, open)
+                if (known != null && !validPlace) Failure(stringResource(R.string.reuse_gone))
                 if (issue != null) BranchField(branch, enabled = !isStarting)
                 problem?.let { Failure(it) }
                 val hasContent = text.text.isNotBlank() || images.isNotEmpty()
-                val canStart = hasContent && !isAdding && choice?.project != null && isOnline && !isStarting
+                val canStart = known != null && validPlace && hasContent && !isAdding && choice?.project != null && isOnline && !isStarting
                 MainButton(stringResource(if (isStarting) R.string.starting else R.string.start), Modifier.fillMaxWidth(), canStart, send)
             }
-            else -> SheetPage { Choices(page, known, choice, access, onFolder = { page = ChatPage.Folder }, choose) }
+            else -> SheetPage { Choices(page, known, choice, trees, access, onFolder = { page = ChatPage.Folder }, choose) }
         }
     }
 }
@@ -211,7 +223,7 @@ private fun Message(text: TextFieldState, images: @Composable ColumnScope.() -> 
     }
 
 @Composable
-private fun Summary(options: StartOptions, chat: NewChat, onOpen: (ChatPage) -> Unit) {
+private fun Summary(options: StartOptions, chat: NewChat, trees: List<LocalSession>, onOpen: (ChatPage) -> Unit) {
     val usual = stringResource(R.string.usual)
     val agent = options.agents.find { it.id == chat.agent } ?: return
     val model = agent.options.models.find { it.id == chat.model }
@@ -219,7 +231,9 @@ private fun Summary(options: StartOptions, chat: NewChat, onOpen: (ChatPage) -> 
     val rows = listOfNotNull(
         ChatPage.Project to (chat.project?.name ?: stringResource(R.string.choose_folder)),
         if (options.canUseIssues && chat.project != null) ChatPage.Issue to (chat.issue?.let { "#${it.number}" } ?: stringResource(R.string.issue_none_chosen)) else null,
-        if (options.canUseWorktree) ChatPage.Place to stringResource(if (chat.isWorktree || chat.issue != null) R.string.new_worktree else R.string.project_folder) else null,
+        if (options.canUseWorktree || chat.isWorktree || trees.isNotEmpty() || chat.reuse != null || chat.issue != null) {
+            ChatPage.Place to (chat.reuse?.session?.branch ?: stringResource(if (chat.isWorktree || chat.issue != null) R.string.new_worktree else R.string.project_folder))
+        } else null,
         ChatPage.Agent to agentName(agent.id),
         if (agent.options.models.isEmpty()) null else ChatPage.Model to (model?.name ?: usual),
         if (model?.efforts.isNullOrEmpty()) null else ChatPage.Effort to (model.efforts.find { it.id == chat.effort }?.name ?: usual),
@@ -237,7 +251,7 @@ private fun Summary(options: StartOptions, chat: NewChat, onOpen: (ChatPage) -> 
 }
 
 @Composable
-private fun ColumnScope.Choices(page: ChatPage, options: StartOptions, chat: NewChat, access: Access, onFolder: () -> Unit, onChoose: (NewChat) -> Unit) {
+private fun ColumnScope.Choices(page: ChatPage, options: StartOptions, chat: NewChat, trees: List<LocalSession>, access: Access, onFolder: () -> Unit, onChoose: (NewChat) -> Unit) {
     val agent = options.agents.find { it.id == chat.agent }
     val models = agent?.options?.models.orEmpty()
     when (page) {
@@ -254,9 +268,17 @@ private fun ColumnScope.Choices(page: ChatPage, options: StartOptions, chat: New
             }
         }
         ChatPage.Place -> Group {
-            GroupRow(stringResource(R.string.project_folder), note = stringResource(R.string.project_folder_note), isChosen = !chat.isWorktree) { onChoose(chat.copy(isWorktree = false)) }
-            GroupLine()
-            GroupRow(stringResource(R.string.new_worktree), note = stringResource(R.string.new_worktree_note), isChosen = chat.isWorktree) { onChoose(chat.copy(isWorktree = true)) }
+            GroupRow(stringResource(R.string.project_folder), note = stringResource(R.string.project_folder_note), isChosen = !chat.isWorktree && chat.reuse == null) { onChoose(chat.copy(isWorktree = false, reuse = null)) }
+            if (options.canUseWorktree) {
+                GroupLine()
+                GroupRow(stringResource(R.string.new_worktree), note = stringResource(R.string.new_worktree_note), isChosen = chat.isWorktree) { onChoose(chat.copy(isWorktree = true, reuse = null)) }
+            }
+            for (tree in trees) {
+                GroupLine()
+                GroupRow(tree.session.branch.orEmpty(), note = stringResource(R.string.reuse_note), isChosen = chat.reuse?.key == tree.key) {
+                    onChoose(chat.copy(isWorktree = false, reuse = tree))
+                }
+            }
         }
         ChatPage.Agent -> Group {
             GroupRows(options.agents) {

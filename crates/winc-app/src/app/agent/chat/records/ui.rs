@@ -123,7 +123,6 @@ impl App {
         records.refresh_list();
         records.enter(dir);
         self.look_up_agent_projects();
-        self.scan_workspaces();
     }
 
     /// 在后台查还没查过的目录属于哪个仓库：目录可能在网络盘或远端，不能在界面线程上查。

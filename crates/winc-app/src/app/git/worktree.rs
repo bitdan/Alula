@@ -638,8 +638,9 @@ impl App {
                 t!("git-worktree-remove-confirm-detail").to_owned()
             };
             // 有没提交的改动、游离的提交时没有默认按钮（↩ 不会误删）。
-            let dirty = crate::app::agent::tasks::removal_warnings(&check, &mut detail)
-                || check.changed + check.untracked + check.unreachable > 0;
+            let dirty =
+                crate::app::agent::tasks::removal_warnings(self, &path, &check, &mut detail)
+                    || check.changed + check.untracked + check.unreachable > 0;
             if check.unreachable > 0 {
                 detail.push_str("\n\n");
                 let count = check.unreachable;

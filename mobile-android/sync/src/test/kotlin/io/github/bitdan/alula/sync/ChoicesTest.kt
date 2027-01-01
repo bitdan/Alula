@@ -6,7 +6,10 @@ import io.github.bitdan.alula.protocol.Project
 import io.github.bitdan.alula.protocol.Question
 import io.github.bitdan.alula.protocol.count
 import io.github.bitdan.alula.protocol.decodeAccess
+import io.github.bitdan.alula.protocol.decodeSession
 import io.github.bitdan.alula.protocol.decodeStartOptions
+import io.github.bitdan.alula.protocol.encodeRequest
+import kotlinx.serialization.json.Json
 import io.github.bitdan.alula.protocol.fields
 import io.github.bitdan.alula.protocol.flag
 import io.github.bitdan.alula.protocol.list
@@ -68,6 +71,30 @@ class ChoicesTest {
 
     @Test
     fun knowsWhenOneIssueIsMeant() = casesOf("issue_names").forEach { (typed, isOne) -> assertEquals(typed.text(), isOne.flag(), namesIssue(typed.text())) }
+
+    @Test
+    fun reusesOnlyCurrentProjectTrees() {
+        val project = Project("F:/a", "a")
+        val session = decodeSession(null).copy(project = project, id = "s7", branch = "feature")
+        val tree = LocalSession("stable", session)
+        val other = Project("F:/b", "b")
+        val all = listOf(tree.copy(isGone = true), tree.copy(session = session.copy(project = other)), tree, tree.copy(key = "another"))
+        val options = decodeStartOptions(Json.parseToJsonElement("""{"reuse":true}"""))
+        val chat = NewChat(project, "codex", null, null, null, reuse = tree)
+        assertEquals(emptyList<LocalSession>(), chat.trees(decodeStartOptions(null), all))
+        assertEquals(listOf(tree), chat.trees(options, all))
+        val busy = LocalSession("busy", session.copy(background = true))
+        assertEquals(emptyList<LocalSession>(), chat.trees(options, all + busy))
+        assertEquals(listOf(tree), chat.trees(options, all.reversed()))
+        assertEquals(false, chat.validPlace(listOf(tree.copy(session = session.copy(id = "s8")))))
+        assertNull(chat.withProject(other).reuse)
+        val operation = requireNotNull(chat.start("go")).copy(images = listOf("picture"))
+        val args = Json.parseToJsonElement(encodeRequest("1", operation).decodeToString()).fields()["args"].fields()
+        assertEquals("s7", args["reuse"].text())
+        assertEquals(project.path, args["project"].text())
+        assertNull(args["worktree"])
+        assertNull(args["issue"])
+    }
 
     @Test
     fun startsFromAnIssue() {

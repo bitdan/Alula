@@ -58,7 +58,6 @@ pub(crate) enum TaskHit {
 #[derive(Debug, Default)]
 pub(crate) struct TasksView {
     pub(super) starting: Option<super::workspace::Pending>,
-    pub(super) workspaces: super::workspace::Scan,
     /// 上一帧画出的可点的地方。
     pub hits: Vec<(cpui_render::Rect, TaskHit)>,
     /// 列表的滚动量（逻辑像素）。

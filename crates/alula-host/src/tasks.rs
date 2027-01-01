@@ -479,6 +479,8 @@ pub mod archive;
 pub(crate) mod consent;
 pub mod delete;
 pub mod list;
+mod reuse;
+pub use reuse::recorded_tree;
 pub mod new;
 pub mod new_by_phone;
 pub mod remove;

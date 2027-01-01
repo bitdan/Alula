@@ -49,6 +49,7 @@ mod side;
 mod status;
 mod subagents;
 mod timeline;
+mod workspace;
 
 use markdown::{CELL_PAD, Row, RowKind, Sizes, Span, Style};
 pub(super) use quota::draw_quota;
@@ -775,6 +776,7 @@ fn draw_bar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, C
         hits.push((rect, hit));
         right = rect.x - 2.0;
     }
+    right = workspace::button(app, frame, bar, right, hits);
     if let Some(hit) = lead_badge(&chat) {
         let font = Font::ui(app.fonts.ui_small);
         let label = if hit == ChatHit::Lead {

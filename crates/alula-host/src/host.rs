@@ -296,6 +296,9 @@ impl<'a, S: Shell> Host<'a, S> {
     ///
     /// 没做时返回原因。
     pub fn op(&mut self, id: u64, op: Op) -> Result<Done, Refused> {
+        if matches!(op, Op::Send(_) | Op::SendNext) && self.hub().shared_tree_busy(id) {
+            return Err(Refused::Unavailable);
+        }
         if let Op::Approve {
             decision: Decision::Allow,
             ..

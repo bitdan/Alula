@@ -11,6 +11,84 @@ fn has(app: &App, find: impl Fn(&NewChatHit) -> bool) -> bool {
 }
 
 #[test]
+fn both_new_chat_entries_offer_the_same_workspace_choices() {
+    use crate::app::agent::chat::ChatHit;
+    let mut app = blank_app(false);
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.config.agent.isolate = Some(false);
+    app.press_agent_chat(ChatHit::New);
+    let cwd = app.agent_cwd();
+    let dir = cwd.join("feature");
+    let tree = alula_workspace::Tree {
+        path: dir.clone(),
+        branch: "topic".into(),
+        changes: Some(2),
+        missing: false,
+    };
+    app.workspaces_found(cwd.clone(), ProjectTrees::Git(vec![tree]));
+    app.workspaces_found(dir.clone(), ProjectTrees::Folder);
+    shoot_sized(&mut app, (1280.0, 800.0), "new-chat-workspaces");
+    for hit in [
+        NewChatHit::Project(cwd.clone()),
+        NewChatHit::NewTree(cwd.clone()),
+        NewChatHit::Existing(dir, "topic".into()),
+    ] {
+        assert!(has(&app, |h| *h == hit), "{hit:?}");
+    }
+    app.press_new_chat(NewChatHit::NewTree(cwd.clone()));
+    assert!(app.workspace_selected());
+    assert!(app.agent.chat.get().task.is_none());
+    app.config.agent.isolate = Some(true);
+    app.open_new_chat();
+    app.press_new_chat(NewChatHit::Project(cwd));
+    assert!(!app.workspace_selected());
+}
+
+#[test]
+fn a_tree_being_removed_cannot_be_reused() {
+    let mut app = blank_app(false);
+    app.agent.chat.get_mut().saved_loaded = true;
+    let cwd = app.agent_cwd();
+    app.link
+        .shared
+        .agents
+        .borrow_mut()
+        .removing
+        .push(alula_host::tasks::Removing {
+            id: 99,
+            dir: cwd.clone(),
+            since: std::time::Instant::now(),
+        });
+    app.open_new_chat();
+    app.press_new_chat(NewChatHit::Existing(cwd, "topic".into()));
+    assert!(app.agent.chat.get().existing_tree.is_none());
+}
+
+#[test]
+fn chat_branch_opens_the_live_task_menu() {
+    use crate::app::agent::chat::ChatHit;
+    let mut app = blank_app(false);
+    app.agent.chat.get_mut().saved_loaded = true;
+    app.show_agent_chat_tab();
+    let dir = app.agent_cwd();
+    let id = app.agent.chat.get().id;
+    app.agent.chat.get_mut().task = Some(alula_host::tasks::TaskInfo {
+        repo: dir.clone(),
+        branch: "topic".into(),
+        base: "main".into(),
+    });
+    let mut row = live_row(id, &dir.to_string_lossy(), "task", TaskState::Idle);
+    row.branch = Some("topic".into());
+    row.base = Some("main".into());
+    app.link.shared.agents.borrow_mut().overview.sessions = vec![row];
+    shoot_if_asked(&mut app, "chat-workspace-branch");
+    let hit = ChatHit::Workspace(id);
+    assert!(app.agent_chat_tip(hit).unwrap().1.contains("topic"));
+    app.press_agent_chat(hit);
+    assert!(app.overlays.context_menu.is_some());
+}
+
+#[test]
 fn an_existing_tree_overrides_isolation_for_one_session() {
     let mut app = blank_app(false);
     app.agent.chat.get_mut().saved_loaded = true;
@@ -151,6 +229,7 @@ fn it_starts_with_the_chosen_agent_in_the_chosen_folder() {
     };
     assert_eq!(*to, dir);
     let next = hub.take_id(*id).unwrap();
+    assert_eq!(next.workspace_isolate, Some(false));
     assert_eq!((next.backend, next.dir), (Backend::Antigravity, dir));
     drop(hub);
     saved::use_file_for_test(None);

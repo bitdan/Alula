@@ -47,6 +47,30 @@ impl<S: Shell> Host<'_, S> {
         full_auto: impl Fn() -> bool,
     ) -> Result<Reply, Failure> {
         let project = self.phone_project(&start.project)?;
+        let existing = if let Some(id) = &start.reuse {
+            if start.worktree || start.issue.is_some() {
+                return Err(Failure::new(
+                    Code::BadRequest,
+                    "conflicting worktree choices",
+                ));
+            }
+            let source = self.with_seen(id, |s| {
+                let task = s.task.as_ref()?;
+                (s.links.worker.is_none()
+                    && s.prep.is_none()
+                    && winc_editor::same_folder(&project, &task.repo)
+                    && s.workspace_valid())
+                .then(|| (s.dir.clone(), task.clone()))
+            })?;
+            let (dir, task) =
+                source.ok_or_else(|| Failure::new(Code::NotPossible, "worktree unavailable"))?;
+            if !self.hub().tree_available(&dir) {
+                return Err(Failure::new(Code::NotPossible, "worktree in use"));
+            }
+            Some((dir, task))
+        } else {
+            None
+        };
         let (issue, first) = match &start.issue {
             None => (None, first),
             Some(_) if !start.worktree => {
@@ -64,6 +88,10 @@ impl<S: Shell> Host<'_, S> {
         };
         let mut session = started(&start.agent, project)
             .ok_or_else(|| Failure::new(Code::BadRequest, "unknown agent"))?;
+        if let Some((dir, task)) = existing {
+            session.dir = dir;
+            session.task = Some(task);
+        }
         let unasked = session.starts_unasked(start.mode.as_deref());
         if unasked && !full_auto() {
             return Err(forbidden());

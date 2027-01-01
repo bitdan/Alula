@@ -350,6 +350,39 @@ fn remove(id: &str, check: &Json, delete: bool) -> String {
 }
 
 #[test]
+fn reuse_starts_a_fresh_chat_in_the_recorded_tree_only() {
+    let mut t = Tree::new();
+    let (_, mut client, _) = t.service.pair(Access::Operate);
+    let args = format!(r#""text":"Review","reuse":"{}""#, t.id);
+    let start = t.service.start(&t.repo, &args);
+    let wrong = t.service.start(&t.dir, &args);
+    let conflict = t
+        .service
+        .start(&t.repo, &format!(r#"{args},"worktree":true"#));
+    let task = crate::tasks::recorded_tree(&t.dir, "fix/login").unwrap();
+    assert_eq!(task.base, "main");
+    t.service.serve(|| {
+        assert!(on(&client.ok("start.options", "{}"), "reuse"));
+        assert_eq!(client.err("session.start", &wrong), "not_possible");
+        assert_eq!(client.err("session.start", &conflict), "bad_request");
+    });
+    git(&t.dir, &["switch", "-c", "other"]);
+    assert!(crate::tasks::recorded_tree(&t.dir, "fix/login").is_none());
+    assert_eq!(
+        t.service.serve(|| client.err("session.start", &start)),
+        "not_possible"
+    );
+    assert_eq!(t.service.shell.hub.parked().count(), 0);
+    git(&t.dir, &["switch", "fix/login"]);
+    let answer = t.service.serve(|| client.ok("session.start", &start));
+    assert_ne!(text(&answer, "session"), t.id);
+    let chat = t.service.shell.hub.parked().next().unwrap();
+    assert_eq!(chat.dir, t.dir);
+    assert_eq!(chat.task.as_ref(), Some(&task));
+    assert_ne!(chat.record_id(), Some("one"));
+}
+
+#[test]
 fn a_worktree_goes_only_when_it_is_still_what_was_seen() {
     let mut t = Tree::new();
     let (_, mut client, _) = t.service.pair(Access::Operate);

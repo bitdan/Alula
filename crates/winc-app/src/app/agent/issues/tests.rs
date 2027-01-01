@@ -124,6 +124,23 @@ fn both_pages_fit_in_both_themes() {
 }
 
 #[test]
+fn new_chat_passes_the_selected_project_and_agent_to_issues() {
+    let (mut app, dir) = staged(false);
+    let project = dir.path().join("other");
+    app.open_new_chat();
+    app.press_new_chat(NewChatHit::Agent(Backend::Codex));
+    app.press_new_chat(NewChatHit::Select(project.clone()));
+    app.press_new_chat(NewChatHit::Issue);
+    assert_eq!(panel(&mut app).project, project);
+    answer(&mut app, What::Read(Ok(issue(9))));
+    assert_eq!(
+        panel(&mut app).confirm.as_ref().unwrap().backend,
+        Backend::Codex
+    );
+    saved::use_file_for_test(None);
+}
+
+#[test]
 fn there_are_two_visible_ways_in() {
     let (mut app, _dir) = staged(false);
     app.show_agent_tasks();

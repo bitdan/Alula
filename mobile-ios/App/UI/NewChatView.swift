@@ -49,6 +49,8 @@ struct NewChatView: View {
     @State private var isAdding = false
     @State private var notice: Notice?
 
+    private var trees: [LocalSession] { chat?.trees(options, computer.observed.sessions) ?? [] }
+    private var validPlace: Bool { chat?.validPlace(trees) != false && (chat?.isWorktree != true || options?.canUseWorktree == true) }
     private var isOnline: Bool { computer.observed.status == .online }
     private var images: [LocalImage] { computer.observed.drafts[newChatKey]?.images ?? [] }
     private var trimmed: String { message.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -74,6 +76,7 @@ struct NewChatView: View {
                 if chat?.issue != nil {
                     Section("issue_branch") { TextField("issue_branch", text: $branch).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 }
+                if options != nil && !validPlace { Section { Failure(words: text("reuse_gone")) } }
                 if let problem { Section { Failure(words: problem) } }
             }
             .modifier(OptionsPage(title: "new_chat", isEnabled: !isStarting))
@@ -100,7 +103,7 @@ struct NewChatView: View {
     }
 
     private var canStart: Bool {
-        chat?.project != nil && isOnline && !isStarting && !isAdding && !(trimmed.isEmpty && images.isEmpty)
+        options != nil && validPlace && chat?.project != nil && isOnline && !isStarting && !isAdding && !(trimmed.isEmpty && images.isEmpty)
     }
 
     @ViewBuilder private var pictures: some View {
@@ -127,8 +130,8 @@ struct NewChatView: View {
             if chat.issue != nil {
                 // An issue is always worked on in a worktree of its own.
                 LabeledContent("work_in") { Text("new_worktree") }
-            } else if options.canUseWorktree {
-                ValueRow(label: text("work_in"), value: text(chat.isWorktree ? "new_worktree" : "project_folder"), page: Page.place)
+            } else if options.canUseWorktree || chat.isWorktree || !trees.isEmpty || chat.reuse != nil {
+                ValueRow(label: text("work_in"), value: chat.reuse?.session.branch ?? text(chat.isWorktree ? "new_worktree" : "project_folder"), page: Page.place)
             }
             ValueRow(label: text("agent"), value: agentName(chat.agent), page: Page.agent)
             if let agent, !agent.options.models.isEmpty { ValueRow(label: text("model"), value: model?.name ?? text("usual"), page: Page.model) }
@@ -156,8 +159,28 @@ struct NewChatView: View {
             if let issue = chat.issue { IssueText(issue: issue).modifier(OptionsPage(title: "issue_text", isEnabled: true)) }
         case .place:
             List {
-                ChoiceRow(label: text("project_folder"), note: text("project_folder_note"), isChosen: !chat.isWorktree) { choose { $0.isWorktree = false } }
-                ChoiceRow(label: text("new_worktree"), note: text("new_worktree_note"), isChosen: chat.isWorktree) { choose { $0.isWorktree = true } }
+                ChoiceRow(label: text("project_folder"), note: text("project_folder_note"), isChosen: !chat.isWorktree && chat.reuse == nil) {
+                    choose {
+                        $0.isWorktree = false
+                        $0.reuse = nil
+                    }
+                }
+                if options.canUseWorktree {
+                    ChoiceRow(label: text("new_worktree"), note: text("new_worktree_note"), isChosen: chat.isWorktree) {
+                        choose {
+                            $0.isWorktree = true
+                            $0.reuse = nil
+                        }
+                    }
+                }
+                ForEach(trees) { tree in
+                    ChoiceRow(label: tree.session.branch ?? "", note: text("reuse_note"), isChosen: chat.reuse?.key == tree.key) {
+                        choose {
+                            $0.isWorktree = false
+                            $0.reuse = tree
+                        }
+                    }
+                }
             }
             .modifier(OptionsPage(title: "work_in", isEnabled: true))
         case .agent:
@@ -219,16 +242,25 @@ struct NewChatView: View {
     private func chooseIssue(_ issue: IssueView) {
         if trimmed.isEmpty || message == chat?.issue?.ask { message = issue.ask }
         branch = issue.branch
-        choose { $0.issue = issue }
+        choose {
+            $0.issue = issue
+            $0.reuse = nil
+        }
     }
 
     private func load() async {
-        if options != nil || isFailed || !isOnline { return }
+        if !isOnline {
+            options = nil
+            pages = []
+            return
+        }
+        if options != nil || isFailed { return }
         let answer: Answer<StartOptions> = await queue.ask { [computer] in computer.getStartOptions(onResult: $0) }
         if Task.isCancelled { return }
         switch answer {
         case .got(let found):
             options = found
+            if chat != nil { return }
             chat = firstChoice(found, start, access: access)
             switch first {
             case .folder: pages = [.project, .folder]
@@ -260,7 +292,8 @@ struct NewChatView: View {
                 } else {
                     problem = fullReason(of: .stopped(stop))
                 }
-            case .failed(let result): notice = whyNotStarted(result, isWorktree: sent.isWorktree || sent.issue != nil)
+            case .failed(.refused(.notPossible)) where sent.reuse != nil: problem = text("reuse_gone")
+            case .failed(let result): notice = whyNotStarted(result, isWorktree: sent.isWorktree || sent.reuse != nil || sent.issue != nil)
             }
         }
     }

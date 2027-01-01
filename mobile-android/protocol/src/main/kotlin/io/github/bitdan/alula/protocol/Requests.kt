@@ -138,6 +138,7 @@ public sealed interface RemoteOperation {
         val images: List<String> = emptyList(),
         /** Only together with [worktree]. */
         val issue: StartIssue? = null,
+        val reuse: String? = null,
     ) : RemoteOperation
 
     public data class SessionCarry(val session: String, val agent: String) : RemoteOperation
@@ -281,6 +282,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
             "effort" to text(effort),
             "mode" to text(mode),
             "worktree" to trueOrLeftOut(worktree),
+            "reuse" to text(reuse),
             "images" to idsOrLeftOut(images),
             "issue" to issue?.let { record("mark" to text(it.mark), "branch" to text(it.branch)) },
         )

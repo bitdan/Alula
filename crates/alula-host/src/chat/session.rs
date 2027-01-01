@@ -65,6 +65,8 @@ pub struct Session {
     pub touched: Option<u64>,
     /// 这段会话是工作树任务：在哪个仓库、哪个分支，见 `tasks::new`。
     pub task: Option<crate::tasks::TaskInfo>,
+    /// 新聊天卡片选定的隔离方式；跨窗口传递，到首问为止。
+    pub workspace_isolate: Option<bool>,
     /// 新聊天选定的已有工作树和分支，首问前再次核对。
     pub existing_tree: Option<(PathBuf, String)>,
     /// 用户选择在当前工作树里开始时的状态，随会话停放。
@@ -179,6 +181,7 @@ impl Default for Session {
             scheduled: None,
             touched: None,
             task: None,
+            workspace_isolate: None,
             existing_tree: None,
             workspace_start: None,
             side: false,

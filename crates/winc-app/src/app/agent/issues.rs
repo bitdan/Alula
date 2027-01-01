@@ -68,11 +68,11 @@ pub(crate) struct Confirm {
 }
 
 impl Confirm {
-    fn new(issue: Issue) -> Self {
+    fn new(issue: Issue, backend: Backend) -> Self {
         let mut confirm = Self {
             ask: TextField::multiline(),
             branch: TextField::default(),
-            backend: start::usual_agent(),
+            backend,
             unasked: false,
             error: None,
             issue,
@@ -98,6 +98,7 @@ pub(crate) struct IssuePanel {
     pub loading: bool,
     /// 在哪个项目里。
     project: PathBuf,
+    backend: Backend,
     /// 打开以前的焦点，关掉时还回去。
     before: Focus,
     pub search: TextField,
@@ -173,11 +174,16 @@ enum What {
 impl App {
     /// 打开卡片，列出项目的 Issue。
     pub(in crate::app::agent) fn open_issue_panel(&mut self) {
+        self.open_issue_at(self.agent_cwd(), start::usual_agent());
+    }
+
+    pub(in crate::app::agent) fn open_issue_at(&mut self, project: PathBuf, backend: Backend) {
         self.agent.tasks.pull_card = None;
         self.overlays.issues = Some(IssuePanel {
             job: 0,
             loading: false,
-            project: self.agent_cwd(),
+            project,
+            backend,
             before: self.focus,
             search: TextField::default(),
             searched: String::new(),
@@ -261,7 +267,7 @@ impl App {
             }
             What::Listed(_, Err(stop)) | What::Read(Err(stop)) => panel.error = Some(stop),
             What::Read(Ok(issue)) => {
-                panel.confirm = Some(Box::new(Confirm::new(issue)));
+                panel.confirm = Some(Box::new(Confirm::new(issue, panel.backend)));
                 self.set_focus(Focus::Agent(AgentFocus::Issue(IssueField::Ask)));
             }
         }

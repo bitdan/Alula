@@ -184,7 +184,7 @@ impl App {
                 self.send_selected_files(device, vec![path], as_file)
             }
             AgentPick::TransferFolder => self.set_transfer_folder(path),
-            AgentPick::Project(backend) => self.start_chat_in(&path, backend),
+            AgentPick::Project(backend) => self.show_new_chat_at(path, backend),
             AgentPick::SaveAlbum(ids) => self.save_album(ids, path),
             AgentPick::SaveChatFile(from) | AgentPick::SavePicture(from) => {
                 self.save_picture(from, path)

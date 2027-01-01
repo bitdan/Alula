@@ -30,6 +30,7 @@ public struct NewChat: Equatable, Sendable {
     public var issue: IssueView?
     /// The branch for the `issue`. Blank is what the computer proposed.
     public var branch = ""
+    public var reuse: LocalSession?
 
     /// Another agent has other models and modes.
     public func with(_ agent: AgentOptions, access: Access) -> NewChat {
@@ -57,16 +58,39 @@ public struct NewChat: Equatable, Sendable {
     public func withProject(_ project: Project) -> NewChat {
         var next = self
         next.project = project
-        if project.path != self.project?.path { next.issue = nil }
+        if project.path != self.project?.path {
+            next.issue = nil
+            next.reuse = nil
+        }
         return next
+    }
+
+    public func trees(_ options: StartOptions?, _ sessions: [LocalSession]) -> [LocalSession] {
+        guard let project, options?.canReuse == true, issue == nil else { return [] }
+        var seen = Set<String>()
+        let candidates = sessions.filter { !$0.isGone && $0.session.project?.path == project.path }
+        let busy = Set(candidates.filter {
+            $0.session.background || [.running, .asking, .preparing].contains($0.session.state)
+        }.compactMap { $0.session.branch })
+        // Activity can reorder sessions sharing a branch. Keep the selected source first.
+        let selected = candidates.first { $0.key == reuse?.key }
+        return ([selected].compactMap { $0 } + candidates).filter { local in
+            guard let branch = local.session.branch, !branch.isEmpty, !busy.contains(branch) else { return false }
+            return seen.insert(branch).inserted
+        }
+    }
+
+    public func validPlace(_ trees: [LocalSession]) -> Bool {
+        guard let reuse else { return true }
+        return trees.contains { $0.key == reuse.key && $0.session.id == reuse.session.id && $0.session.branch == reuse.session.branch }
     }
 
     /// Nil without a project.
     public func start(_ text: String) -> RemoteOperation? {
         project.map {
             .sessionStart(
-                project: $0.path, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: isWorktree || issue != nil,
-                issue: startIssue
+                project: $0.path, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: issue != nil || (isWorktree && reuse == nil),
+                issue: startIssue, reuse: issue == nil ? reuse?.session.id : nil
             )
         }
     }

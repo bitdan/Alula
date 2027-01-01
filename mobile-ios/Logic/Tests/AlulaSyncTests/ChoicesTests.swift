@@ -67,6 +67,37 @@ struct ChoicesTests {
         for one in cases(of: "issue_names") { #expect(namesIssue(one[0].text) == one[1].flag, "\(one[0].text)") }
     }
 
+    @Test func reusesOnlyCurrentProjectTrees() throws {
+        let project = Project(path: "F:/a", name: "a")
+        var session = decodeSession(nil)
+        session.project = project
+        session.id = "s7"
+        session.branch = "feature"
+        let tree = LocalSession(key: "stable", session: session)
+        let other = Project(path: "F:/b", name: "b")
+        var different = tree
+        different.session.project = other
+        let all = [LocalSession(key: "gone", session: session, isGone: true), different, tree, LocalSession(key: "another", session: session)]
+        let options = decodeStartOptions(try parseJson(Array(#"{"reuse":true}"#.utf8)))
+        let chat = NewChat(project: project, agent: "codex", reuse: tree)
+        #expect(chat.trees(decodeStartOptions(nil), all).isEmpty)
+        #expect(chat.trees(options, all) == [tree])
+        var busy = LocalSession(key: "busy", session: session)
+        busy.session.background = true
+        #expect(chat.trees(options, all + [busy]).isEmpty)
+        #expect(chat.trees(options, Array(all.reversed())) == [tree])
+        var changed = tree
+        changed.session.id = "s8"
+        #expect(!chat.validPlace([changed]))
+        #expect(chat.withProject(other).reuse == nil)
+        let operation = try #require(chat.start("go")).with(images: ["picture"])
+        let args = JSONValue?(try parseJson(encodeRequest(id: "1", operation))).fields["args"].fields
+        #expect(args["reuse"].text == "s7")
+        #expect(args["project"].text == project.path)
+        #expect(args["worktree"] == nil)
+        #expect(args["issue"] == nil)
+    }
+
     @Test func startsFromAnIssue() throws {
         let issue = decodeIssue(try parseJson(Array(#"{"mark":"m","repo":"li/app","number":7,"branch":"agent/issue-7"}"#.utf8)))
         for item in cases["issue_starts"].list {
@@ -75,7 +106,7 @@ struct ChoicesTests {
             chat.issue = issue
             chat.branch = one["branch"].text
             if let path = one["project"].textOrNil { chat = chat.withProject(Project(path: path, name: path)) }
-            guard case .sessionStart(_, _, let text, _, _, _, let worktree, _, let start) = chat.start(one["text"].text) else {
+            guard case .sessionStart(_, _, let text, _, _, _, let worktree, _, let start, _) = chat.start(one["text"].text) else {
                 Issue.record("No start")
                 continue
             }

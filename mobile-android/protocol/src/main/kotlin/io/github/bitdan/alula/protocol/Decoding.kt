@@ -128,6 +128,7 @@ public fun decodeStartOptions(data: JsonElement?): StartOptions {
         canUseWorktree = options["worktree"].flag(),
         canUseImages = options["images"].flag(),
         canUseIssues = options["issues"].flag(),
+        canReuse = options["reuse"].flag(),
     )
 }
 

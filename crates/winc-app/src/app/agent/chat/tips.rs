@@ -12,7 +12,8 @@ use crate::app::App;
 pub(crate) fn has_tip(hit: ChatHit) -> bool {
     matches!(
         hit,
-        ChatHit::Pulls
+        ChatHit::Workspace(_)
+            | ChatHit::Pulls
             | ChatHit::CheckModel(_)
             | ChatHit::New
             | ChatHit::Background(BackgroundHit::Stop(_) | BackgroundHit::Clear)
@@ -60,6 +61,14 @@ impl App {
         let chat = self.agent.chat.get();
         let rect = self.agent.view.hits.iter().find(|(_, h)| *h == hit)?.0;
         let text = match hit {
+            ChatHit::Workspace(id) if id == chat.id => {
+                let branch = self.chat_workspace_branch()?;
+                format!(
+                    "{branch} · {} · {}",
+                    chat.dir.display(),
+                    t!("workspace-actions")
+                )
+            }
             ChatHit::CheckModel(index) => self.check_tip(index),
             ChatHit::Pulls => super::super::pulls::entry_label(self.chat_pulls()?).into(),
             ChatHit::Lead => t!("agent-lead-detail").into(),

@@ -87,6 +87,8 @@ pub struct StartOptions {
     pub agent: String,
     /// 能不能在新工作树里做（[`Start::worktree`]）。
     pub worktree: bool,
+    /// 可通过已有会话编号复用工作树。
+    pub reuse: bool,
     /// 第一条消息能不能带图片（[`crate::Call::Start`] 的 `images`）。
     pub images: bool,
     /// 能不能从 Issue 新建（[`Start::issue`]、[`crate::Call::Issues`]）。
@@ -110,6 +112,8 @@ pub struct Start {
     pub text: String,
     /// 在新工作树里做，不在 `project` 里直接开始。
     pub worktree: bool,
+    /// 复用这段会话的工作树，不能和新工作树或 Issue 同时指定。
+    pub reuse: Option<String>,
     /// 处理一个 Issue：`text` 是用户写的要求，一定在新工作树里做。
     pub issue: Option<StartIssue>,
 }
@@ -190,6 +194,7 @@ impl StartOptions {
             .list("agents", agents)
             .text("agent", &self.agent)
             .flag("worktree", self.worktree)
+            .flag("reuse", self.reuse)
             .flag("images", self.images)
             .flag("issues", self.issues)
             .done()

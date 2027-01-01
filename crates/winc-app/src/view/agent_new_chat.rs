@@ -7,7 +7,7 @@ use winc_i18n::t;
 
 use super::agent_card::{Card, Item, show};
 use crate::app::App;
-use crate::app::agent::new_chat::NewChatHit;
+use crate::app::agent::new_chat::{NewChatHit, ProjectTrees};
 
 /// 一行的高度。
 const ROW: f32 = 30.0;
@@ -41,9 +41,80 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         x += w + 6.0;
     }
     column.gap(26.0 + 8.0);
+    let project = &panel.project;
+    column.lines(&project.display().to_string(), p.text_muted, true, 2);
+    let git = matches!(panel.trees, ProjectTrees::Git(_));
+    let isolate = git && app.config.agent.isolate != Some(false);
+    let here = NewChatHit::Project(project.clone());
+    let new = NewChatHit::NewTree(project.clone());
+    let default = t!("workspace-default");
+    row(
+        &mut column,
+        t!("workspace-project"),
+        if git && !isolate { default } else { "" },
+        here,
+    );
+    if git {
+        let detail = if isolate {
+            format!("{default} · {}", t!("workspace-new-detail"))
+        } else {
+            t!("workspace-new-detail").to_owned()
+        };
+        row(&mut column, t!("agent-task-place-worktree"), &detail, new);
+        column.lines(
+            t!("agent-task-place-worktree-detail"),
+            p.text_muted,
+            true,
+            2,
+        );
+        if app.agent_task_dirty()
+            && app
+                .git
+                .root
+                .as_ref()
+                .is_some_and(|root| project.starts_with(root))
+        {
+            column.lines(t!("agent-task-place-dirty"), p.warning, true, 2);
+        }
+    }
+    match &panel.trees {
+        ProjectTrees::Loading => column.text(t!("workspace-checking"), p.text_muted, true),
+        ProjectTrees::Failed => column.text(t!("workspace-unavailable"), p.warning, true),
+        ProjectTrees::Git(trees) if !trees.is_empty() => {
+            column.rule();
+            column.text(t!("workspace-existing"), p.text_muted, true);
+            for tree in trees {
+                let (title, detail) = app.workspace_detail(tree);
+                if tree.missing {
+                    column.lines(&format!("{} · {detail}", tree.branch), p.warning, true, 2);
+                    continue;
+                }
+                let hit = NewChatHit::Existing(tree.path.clone(), tree.branch.clone());
+                row(&mut column, &tree.branch, &detail, hit);
+                column.lines(&tree.path.display().to_string(), p.text_muted, true, 2);
+                if let Some(title) = title {
+                    row(
+                        &mut column,
+                        &title,
+                        t!("workspace-resume"),
+                        NewChatHit::Resume(tree.path.clone()),
+                    );
+                }
+            }
+        }
+        ProjectTrees::Folder | ProjectTrees::Git(_) => {}
+    }
+    column.rule();
+    column.text(t!("workspace-projects"), p.text_muted, true);
     for (name, dir) in &panel.projects {
-        let hit = NewChatHit::Project(dir.clone());
-        row(&mut column, name, &dir.display().to_string(), hit);
+        if dir != project {
+            row(
+                &mut column,
+                name,
+                &dir.display().to_string(),
+                NewChatHit::Select(dir.clone()),
+            );
+        }
     }
     row(
         &mut column,
@@ -51,23 +122,6 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         "",
         NewChatHit::Folder,
     );
-    let mut heading = false;
-    for tree in &app.git.worktrees {
-        let Some(branch) = tree.branch() else {
-            continue;
-        };
-        if tree.prunable || winc_backend::is_remote(&tree.path) {
-            continue;
-        }
-        if !heading {
-            column.rule();
-            column.text(t!("workspace-existing"), p.text_muted, true);
-            column.gap(4.0);
-            heading = true;
-        }
-        let hit = NewChatHit::Existing(tree.path.clone(), branch.to_owned());
-        row(&mut column, branch, &tree.path.display().to_string(), hit);
-    }
     if !devices.is_empty() {
         column.rule();
         column.text(t!("agent-chats-new-device"), p.text_muted, true);

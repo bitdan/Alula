@@ -180,6 +180,9 @@
     <string name="own_answer">自己写</string>
     <string name="multi_hint">可以选多个</string>
     <string name="folder">文件夹：%1$s</string>
+    <string name="chat_filter">筛选会话</string>
+    <string name="reuse_note">使用已有工作树，共享文件和分支，对话记录独立。</string>
+    <string name="reuse_gone">这个工作树已不可用，请重新选择运行位置。</string>
     <string name="worktree_chats">工作树</string>
     <string name="all_chats">全部会话</string>
     <string name="new_worktree">新工作树</string>
@@ -251,7 +254,7 @@
     <string name="project">项目</string>
     <string name="no_projects">还没有用过的项目，选一个文件夹开始。</string>
     <string name="choose_folder">选择文件夹</string>
-    <string name="work_in">在哪里做</string>
+    <string name="work_in">运行位置</string>
     <string name="project_folder">项目文件夹</string>
     <string name="project_folder_note">直接改项目里的文件</string>
     <string name="new_worktree_note">新建一个分支，在单独的文件夹里做，不动项目里的文件。没提交的改动不带过去。</string>

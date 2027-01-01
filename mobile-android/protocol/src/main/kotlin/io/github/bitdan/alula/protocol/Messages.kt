@@ -51,6 +51,7 @@ public data class StartOptions(
     val canUseWorktree: Boolean,
     val canUseImages: Boolean = false,
     val canUseIssues: Boolean = false,
+    val canReuse: Boolean = false,
 )
 
 /** [images]: how many pictures it has. */

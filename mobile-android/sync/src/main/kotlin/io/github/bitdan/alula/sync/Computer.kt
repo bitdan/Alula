@@ -238,6 +238,7 @@ public class Computer(
         { onChange() },
     )
     private var epoch = ""
+    private var canReuse = false
     private val openSessions = LinkedHashSet<String>()
     private val pendingOpens = mutableMapOf<String, Any>()
     private val actions = LinkedHashMap<String, PendingAction>()
@@ -606,6 +607,9 @@ public class Computer(
         if (!isOnline) return onResult(Answer.Failed(ActionResult.Offline))
         uploadForStart(pictures) { failure ->
             if (failure != null) return@uploadForStart onResult(Answer.Failed(failure))
+            if (chat.reuse != null && (!canReuse || state.value.sessions.none { !it.isGone && it.session.id == chat.reuse && it.session.project?.path == chat.project && it.session.branch != null })) {
+                return@uploadForStart onResult(Answer.Failed(ActionResult.Refused(ErrorCode.NotPossible)))
+            }
             perform(null, { chat }) { result, data ->
                 val isMissing = result == ActionResult.Refused(ErrorCode.ImageMissing)
                 if (isMissing && losses < MAX_IMAGE_LOSSES) return@perform startWith(pictures, chat, losses + 1, onResult)
@@ -822,7 +826,10 @@ public class Computer(
 
     public fun getPulls(key: String, onResult: (Answer<PullRequests>) -> Unit): Unit = askAbout(key, RemoteOperation::PullList, onResult, ::decodePulls)
 
-    public fun getStartOptions(onResult: (Answer<StartOptions>) -> Unit): Unit = ask(RemoteOperation.StartOptions, onResult, ::decodeStartOptions)
+    public fun getStartOptions(onResult: (Answer<StartOptions>) -> Unit): Unit = ask(RemoteOperation.StartOptions, { answer ->
+        if (answer is Answer.Got) canReuse = answer.value.canReuse
+        onResult(answer)
+    }, ::decodeStartOptions)
 
     /** Without a path, the top: the home folder and the drives. */
     public fun getFolders(path: String?, onResult: (Answer<Folders>) -> Unit): Unit = ask(RemoteOperation.FolderList(path), onResult, ::decodeFolders)
@@ -890,6 +897,7 @@ public class Computer(
         val sameProgress = sessions.filter { now -> isSameRun && hello.canSeeProgress && previous.any { it.key == now.key && it.session.id == now.session.id } }
             .mapTo(HashSet()) { it.key }
         epoch = hello.epoch
+        canReuse = false
         val kept = sessions.mapTo(HashSet()) { it.key }
         val left = previous.filter { it.key !in kept }
         // Online first: opening and sending below depend on it.

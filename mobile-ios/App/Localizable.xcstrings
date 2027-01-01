@@ -5815,6 +5815,57 @@
         }
       }
     },
+    "chat_filter" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter chats"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "筛选会话"
+          }
+        }
+      }
+    },
+    "reuse_note" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this worktree and share its files and branch. Chat history stays separate."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用已有工作树，共享文件和分支，对话记录独立。"
+          }
+        }
+      }
+    },
+    "reuse_gone" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This worktree is unavailable. Choose where to run again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个工作树已不可用，请重新选择运行位置。"
+          }
+        }
+      }
+    },
     "worktree_chats" : {
       "extractionState": "manual",
       "localizations": {
@@ -12247,13 +12298,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Work in"
+            "value" : "Run in"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在哪里做"
+            "value" : "运行位置"
           }
         }
       }

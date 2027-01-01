@@ -56,7 +56,8 @@ Use **Pick** for an element or **Area** for a rectangle. Check **Clip** before s
 
 ### Worktrees, issues and pull requests
 
-- Let an agent work in its own Git worktree and branch, leaving your main folder alone. A project setup command can run first.
+- Start a chat in the project folder, a new worktree or an existing one. A new worktree isolates changes and can run a project setup command first.
+- Start fresh in an existing worktree to keep the branch and uncommitted changes without copying messages. Archiving or deleting a chat leaves the worktree in place.
 - Pick a GitHub issue, read it, write what to do, and start in a new worktree.
 - Open a pull request from a session, see its checks and reviews, and hand failed checks and comments to the agent.
 - Let Claude assign tasks and Codex carry them out, up to 3 at a time, each in its own worktree.
@@ -67,7 +68,7 @@ Issues and pull requests work with github.com only and need the [GitHub CLI](htt
 
 Away from the computer, use your phone to read sessions, answer approvals and keep asking. The code, agents and accounts stay on the computer.
 
-- Send messages and pictures, start chats and worktree tasks, switch model, permissions and agent, and manage sessions.
+- Send messages and pictures, start chats in the project folder, a new worktree or another chat’s worktree, switch model, permissions and agent, and manage sessions.
 - See plans, subagents, background tasks, changes and files; open pull requests, see checks, and remove worktrees.
 - Get notified when a session needs you, fails or finishes, and tap to go straight to it.
 - The phone connects directly to the computer over the local network or Tailscale, end-to-end encrypted and without a server of ours. Each device can be read-only, able to operate, or also allowed full auto. Read-only devices can view sessions and images and exchange files, but cannot approve requests, control agents or read full project files.
