@@ -6365,13 +6365,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notifications of Alula are off in the system settings, so nothing can be shown."
+            "value" : "System notifications are off"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统关掉了 Alula 的通知，现在什么都提醒不了。"
+            "value" : "系统通知已关闭"
           }
         }
       }
@@ -6467,13 +6467,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Task alerts pause while you use the computer, even in other apps. Lock the screen, close all Alula windows or stop using the computer for 2 minutes to resume alerts. Pending requests and errors are checked again. iOS disconnects shortly after you leave the app."
+            "value" : "Task alerts pause while you use the computer. They resume when you lock it, close all Alula windows or leave it idle for 2 minutes. iOS disconnects shortly after you leave the app."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用电脑时，即使切到其他应用，手机也不提醒任务。锁屏、关闭所有 Alula 窗口或停用电脑 2 分钟后恢复提醒。仍待处理的请求和错误会补提醒，之前已答完的不补。离开 App 后不久 iOS 就会断开连接。"
+            "value" : "使用电脑时暂停任务提醒。锁屏、关闭所有 Alula 窗口或闲置 2 分钟后恢复。切到后台后，iOS 很快会断开连接。"
           }
         }
       }

@@ -26,8 +26,6 @@ struct NotificationSettings: View {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
             }
-        } footer: {
-            Text("notifications_hint")
         }
         .task(id: phase) { isBlocked = await areNoticesBlocked() }
         Section {
@@ -45,6 +43,7 @@ struct NotificationSettings: View {
                         }.font(.footnote).foregroundStyle(Color.appMuted)
                     }
                 }
+                Text("notifications_hint").font(.footnote).foregroundStyle(Color.appMuted)
             }
         }
     }
