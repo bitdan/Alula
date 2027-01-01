@@ -216,18 +216,20 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
             if (pinned.isNotEmpty()) {
                 item(key = "pinned") { ListTitle(R.string.pinned) }
                 items(pinned, { "${it.first.id}/${it.second.key}" }) { (paired, local) -> row(paired, local, false) }
-                item(key = "others") { ListTitle(R.string.projects_and_devices) }
             }
             val projects = groups.flatMap { (paired, all) -> all.projects.map { ChatEntry.Project(paired, it) } }
             val computers = lastSent.map { (paired, at) -> ChatEntry.Computer(paired, at) }
-            items((projects + computers).sortedByDescending { it.at }, { it.id }) { entry ->
-                when (entry) {
-                    is ChatEntry.Project -> ProjectRow(entry.paired, entry.group, now, several) { ways.onProject(ProjectPlace(entry.paired.id, entry.group.key)) }
-                    is ChatEntry.Computer -> ComputerRow(entry.paired, state, now, ways)
-                }
+            item(key = "devices") { ListTitle(R.string.sched_devices) }
+            items(computers.sortedByDescending { it.at }, { it.id }) { ComputerRow(it.paired, state, now, ways) }
+            items(state.computers, { "schedule/" + it.id }) { ScheduleEntry(it, ways, several) }
+            item(key = "projects") {
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = palette.border)
+                ListTitle(R.string.sched_projects)
+            }
+            items(projects.sortedByDescending { it.at }, { it.id }) { entry ->
+                ProjectRow(entry.paired, entry.group, now, several) { ways.onProject(ProjectPlace(entry.paired.id, entry.group.key)) }
             }
             if (projects.isEmpty() && pinned.isEmpty()) item(key = "empty") { Hint(stringResource(R.string.no_chats), Modifier.padding(vertical = 14.dp)) }
-            items(state.computers, { "schedule/${it.id}" }) { ScheduleEntry(it, ways) }
             for (paired in state.computers) archive(paired, if (several) paired.computer.state.value.name else null, ways)
         }
     }
@@ -260,6 +262,7 @@ fun ListTitle(@StringRes title: Int) =
 private fun LazyListScope.archive(paired: PairedComputer, computer: String?, ways: ChatWays) = item(key = "archive/${paired.id}") {
     val canSee by paired.computer.state.watch { it.canSeeArchive }
     if (!canSee) return@item
+    androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = palette.border)
     Row(
         Modifier.fillMaxWidth().padding(top = 6.dp).clip(RowShape).clickable(role = Role.Button) { ways.onArchive(paired) }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
         Arrangement.spacedBy(8.dp),

@@ -10,23 +10,36 @@ use std::collections::BTreeSet;
 impl Pen<'_, '_> {
     pub(super) fn filters(&mut self, manager: &Manager, all: &[Task], rows: &[&Task]) -> bool {
         let list = Action::List;
-        let tab = |archived, label: &str| {
-            if archived == manager.archived {
-                format!("●  {label}")
-            } else {
-                label.to_owned()
+        let p = std::sync::Arc::clone(&self.app.palette);
+        let track = Rect::new(self.x, self.y, self.w, BUTTON + 6.);
+        self.frame
+            .rect_clipped(track, 9., p.text_muted.alpha(0.1), self.clip);
+        let width = ((self.w - 9.) / 2.).max(1.);
+        for (archived, label) in [
+            (false, t!("schedule-manage-active")),
+            (true, t!("agent-sessions-archive-title")),
+        ] {
+            let x = self.x + 3. + if archived { width + 3. } else { 0. };
+            let rect = Rect::new(x, self.y + 3., width, BUTTON);
+            let selected = archived == manager.archived;
+            if selected || self.over(rect) {
+                self.frame.rect_clipped(
+                    rect,
+                    7.,
+                    if selected { p.editor_bg } else { p.hover },
+                    self.clip,
+                );
             }
-        };
-        self.choices(&[
-            (
-                &tab(false, t!("schedule-manage-active")),
-                list(Command::Scope(false)),
-            ),
-            (
-                &tab(true, t!("agent-sessions-archive-title")),
-                list(Command::Scope(true)),
-            ),
-        ]);
+            let inset = ((width - self.frame.measure(self.small(), label)) / 2.).max(5.);
+            self.text(
+                (x + inset, width - 2. * inset),
+                rect,
+                label,
+                if selected { p.accent } else { p.text_muted },
+            );
+            self.hit(rect, OverviewHit::Schedule(list(Command::Scope(archived))));
+        }
+        self.y += track.h + 9.;
         let query = if manager.query.is_empty() {
             t!("schedule-manage-query")
         } else {
@@ -85,7 +98,7 @@ impl Pen<'_, '_> {
         true
     }
 
-    pub(super) fn selectable_task(&mut self, id: u64, title: &str, selected: bool) {
+    pub(super) fn task_selection(&mut self, id: u64, selected: bool) -> f32 {
         let width = (self.w * 0.3).min(100.);
         let rect = Rect::new(self.x, self.y + 2., width, BUTTON);
         self.card(rect, selected || self.over(rect));
@@ -104,10 +117,6 @@ impl Pen<'_, '_> {
             rect,
             OverviewHit::Schedule(Action::List(Command::Toggle(id))),
         );
-        self.x += width + 6.;
-        self.w -= width + 6.;
-        self.choices(&[(title, Action::Task(id))]);
-        self.x -= width + 6.;
-        self.w += width + 6.;
+        width + 6.
     }
 }

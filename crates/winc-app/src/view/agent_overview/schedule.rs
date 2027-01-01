@@ -112,7 +112,12 @@ impl Pen<'_, '_> {
             let rect = Rect::new(x, self.y, width, BUTTON);
             let primary = matches!(
                 action,
-                Action::Run(_) | Action::Retry(..) | Action::Open(_) | Action::Input(Field::Adjust)
+                Action::New
+                    | Action::Save
+                    | Action::Run(_)
+                    | Action::Retry(..)
+                    | Action::Open(_)
+                    | Action::Input(Field::Adjust)
             );
             let bg = if self.over(rect) {
                 p.hover
@@ -139,7 +144,13 @@ impl Pen<'_, '_> {
             t!("schedule-number", count = ordinal),
             outcome(run)
         );
-        self.line(&label, self.app.palette.text);
+        let p = &self.app.palette;
+        let ink = match run.outcome {
+            Outcome::Asking | Outcome::Failed | Outcome::Interrupted => p.warning,
+            Outcome::Running | Outcome::Done => p.accent,
+            _ => p.text_muted,
+        };
+        self.line(&label, ink);
         if let Some(zone) = &run.zone {
             self.line(
                 &format!("{} · {}", run.backend.name(), zone_title(zone)),
@@ -149,6 +160,91 @@ impl Pen<'_, '_> {
         if run.session.is_some() || run.record.is_some() {
             self.toolbar(&[(t!("schedule-result"), Action::Open(run.clone()))]);
         }
+    }
+    fn task_summary(
+        &mut self,
+        task: &alula_host::schedule::Task,
+        title: &str,
+        when: &str,
+        offset: f32,
+    ) {
+        let p = std::sync::Arc::clone(&self.app.palette);
+        let area = Rect::new(self.x + offset, self.y, (self.w - offset).max(1.), 78.);
+        self.card(area, self.over(area));
+        let toggle = (task.paused || task.next.is_some()).then(|| {
+            (
+                if task.paused {
+                    t!("schedule-resume")
+                } else {
+                    t!("schedule-pause")
+                },
+                Action::Pause(task.id, !task.paused),
+            )
+        });
+        let secondary = (offset > 0.).then(|| {
+            if task.archived {
+                (t!("agent-chats-restore"), Action::Archive(task.id, false))
+            } else {
+                (t!("schedule-edit"), Action::Edit(task.id))
+            }
+        });
+        let actions = [toggle, secondary];
+        let w = actions
+            .iter()
+            .flatten()
+            .map(|(label, _)| self.frame.measure(self.small(), label) + 20.)
+            .fold(0., f32::max)
+            .min(area.w * 0.42);
+        let width = (area.w - w - 8.).max(0.);
+        for (i, (label, action)) in actions.into_iter().flatten().enumerate() {
+            let button = Rect::new(area.x + width, area.y + 6. + i as f32 * 36., w, BUTTON);
+            let bg = if self.over(button) {
+                p.hover
+            } else {
+                p.accent.alpha(0.09)
+            };
+            self.frame.rect_clipped(button, 7., bg, self.clip);
+            self.text((button.x + 10., w - 16.), button, label, p.accent);
+            self.hit(button, OverviewHit::Schedule(action));
+        }
+        let row = |y| Rect::new(area.x, area.y + y, area.w, 22.);
+        let room = (area.x + 12., width - 18.);
+        self.text(room, row(6.), title, p.text);
+        let plan = &task.plan;
+        let repeat = match plan.repeat {
+            Repeat::Weekly(n) => weekday(n).to_owned(),
+            Repeat::Once(date) => date.to_string(),
+            other => frequency(other).to_owned(),
+        };
+        let info = format!(
+            "{repeat} {:02}:{:02} · {} · {when}",
+            plan.time / 60,
+            plan.time % 60,
+            winc_editor::git::repo_name(&plan.project)
+        );
+        self.text(
+            room,
+            row(28.),
+            &info,
+            if task.paused { p.text_muted } else { p.accent },
+        );
+        let last = task.runs.first();
+        let status = last.map_or_else(|| t!("schedule-no-runs").to_owned(), outcome);
+        self.text(
+            room,
+            row(50.),
+            &status,
+            if last.is_some_and(|r| matches!(r.outcome, Outcome::Asking | Outcome::Running)) {
+                p.accent
+            } else {
+                p.text_muted
+            },
+        );
+        self.hit(
+            Rect::new(area.x, area.y, width, area.h),
+            OverviewHit::Schedule(Action::Task(task.id)),
+        );
+        self.y += area.h + 4.;
     }
     pub(super) fn schedules(
         &mut self,
@@ -190,15 +286,17 @@ impl Pen<'_, '_> {
                 return;
             }
             View::Manage => {
-                self.choices(&[(t!("schedule-new"), Action::New)]);
-                self.choices(&[(
-                    &format!(
-                        "{} · {}  ›",
-                        t!("schedule-zone"),
-                        zone_title(&schedule.zone_label())
+                self.toolbar(&[
+                    (t!("schedule-new"), Action::New),
+                    (
+                        &format!(
+                            "{} · {}  ›",
+                            t!("schedule-zone"),
+                            zone_title(&schedule.zone_label())
+                        ),
+                        Action::Zones,
                     ),
-                    Action::Zones,
-                )]);
+                ]);
             }
             View::Task(_) => {
                 self.toolbar(&[(&format!("‹  {}", t!("agent-chats-manage")), Action::Manage)])
@@ -230,14 +328,12 @@ impl Pen<'_, '_> {
             };
             let title = format!("{} · {}", task.plan.title(), task.plan.backend.name());
             self.y += 6.;
-            if let Some(m) = manager {
-                self.selectable_task(
-                    task.id,
-                    &format!("{title}  ›"),
-                    m.selected.contains(&task.id),
-                );
-            } else if view != View::Task(task.id) {
-                self.choices(&[(&format!("{title}  ›"), Action::Task(task.id))]);
+            if view != View::Task(task.id) {
+                let offset = manager.map_or(0., |m| {
+                    self.task_selection(task.id, m.selected.contains(&task.id))
+                });
+                self.task_summary(task, &title, &when, offset);
+                continue;
             } else {
                 let heading = ellipsize(self.frame, &title, self.app.fonts.ui_small, self.w);
                 self.head(&heading, "", p.text);
@@ -357,15 +453,28 @@ impl Pen<'_, '_> {
         }
         let input = |pen: &mut Self, field: Field| {
             let value = editor.value(field);
-            let value = if value.is_empty() {
-                field.hint()
+            let rect = Rect::new(pen.x, pen.y, pen.w, BUTTON + 4.);
+            let label_width = (pen.w * 0.38).min(155.);
+            pen.card(rect, pen.over(rect));
+            pen.text(
+                (rect.x + 10., label_width - 14.),
+                rect,
+                field.label(),
+                p.text_muted,
+            );
+            let (text, ink) = if value.is_empty() {
+                (field.hint(), p.text_dim)
             } else {
-                &value
+                (value.as_str(), p.text)
             };
-            pen.choices(&[(
-                &format!("{}   ·   {value}", field.label()),
-                Action::Input(field),
-            )]);
+            pen.text(
+                (rect.x + label_width, rect.w - label_width - 10.),
+                rect,
+                text,
+                ink,
+            );
+            pen.hit(rect, OverviewHit::Schedule(Action::Input(field)));
+            pen.y += rect.h + 6.;
         };
         input(self, Field::Name);
         input(self, Field::Prompt);
@@ -419,7 +528,7 @@ impl Pen<'_, '_> {
             &zone_title(&self.app.link.shared.agents.borrow().schedule.zone_label()),
             p.text_muted,
         );
-        self.choices(&[
+        self.toolbar(&[
             (t!("schedule-save"), Action::Save),
             (t!("schedule-cancel"), Action::Cancel),
         ]);

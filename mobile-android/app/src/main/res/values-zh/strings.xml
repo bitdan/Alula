@@ -656,7 +656,6 @@
     <string name="notice_received">%1$s 发来 %2$d 项</string>
     <string name="picture_tap">点一下加载</string>
     <string name="background_running">有后台任务在运行</string>
-    <string name="projects_and_devices">项目和设备</string>
     <plurals name="pictures">
         <item quantity="other">%1$d 张图片</item>
     </plurals>
@@ -729,4 +728,12 @@
     <string name="du_offline">电脑离线</string>
     <string name="du_off">当前桌面端不支持更新</string>
     <string name="du_idle">当前版本</string>
+    <string name="sched_current">未归档</string>
+    <string name="sched_search">任务、项目或提示词</string>
+    <string name="sched_never">尚未运行</string>
+    <string name="sched_none">没有符合条件的任务</string>
+    <string name="sched_all_projects">全部项目</string>
+    <string name="sched_devices">设备</string>
+    <string name="sched_projects">项目</string>
+    <string name="sched_manage">管理</string>
 </resources>

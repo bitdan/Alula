@@ -104,19 +104,22 @@ struct ChatListView: View {
         if !pinned.isEmpty {
             Section("pinned") { SessionRows(queue: queue, sessions: pinned, isInProject: false, showsComputer: isSeveral, now: now, ways: ways) }
         }
-        Section {
+        Section("sched_devices") {
             ForEach(entries) { entry in
-                switch entry {
-                case .project(let paired, let group):
+                if case .computer(let paired, _) = entry {
+                    ComputerRow(paired: paired, seen: state.seenReceived[paired.id] ?? 0, now: now, ways: ways)
+                }
+            }
+        }
+        ForEach(state.computers) { ScheduleEntry(queue: queue, paired: $0, ways: ways, several: isSeveral) }
+        Section("sched_projects") {
+            ForEach(entries) { entry in
+                if case .project(let paired, let group) = entry {
                     ProjectRow(paired: paired, group: group, showsComputer: isSeveral, now: now) { ways.onProject(ProjectPlace(computer: paired.id, key: group.key)) }
-                case .computer(let paired, _): ComputerRow(paired: paired, seen: state.seenReceived[paired.id] ?? 0, now: now, ways: ways)
                 }
             }
             if pinned.isEmpty && entries.count == state.computers.count { Text("no_chats").foregroundStyle(Color.appMuted) }
-        } header: {
-            if !pinned.isEmpty { Text("projects_and_devices") }
         }
-        ForEach(state.computers) { ScheduleEntry(queue: queue, paired: $0, ways: ways) }
         ForEach(state.computers) { ArchiveRow(paired: $0, showsComputer: isSeveral, ways: ways) }
     }
 
