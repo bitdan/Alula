@@ -23,6 +23,10 @@ use winc_editor::git::SnapshotBranch;
 pub enum AgentEvent {
     ScheduleAdjustment(u64, Option<String>),
     /// Web content notification for one preview panel.
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "只有 Windows 上的 WebView2 发送预览事件")
+    )]
     Preview(u64, alula_preview::Event),
     Workspaces(PathBuf, Result<Vec<alula_workspace::Tree>, String>),
     WorkspaceReport(u64, String),
