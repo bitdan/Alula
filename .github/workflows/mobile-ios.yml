@@ -80,6 +80,9 @@ jobs:
           status=0
           TEST_RUNNER_ALULA_FAKE_LINK="$link" xcodebuild test -project Alula.xcodeproj -scheme Alula \
             -destination "id=$SIMULATOR" -derivedDataPath DerivedData -resultBundlePath "$RUNNER_TEMP/chat.xcresult" -quiet || status=$?
+          if [[ "$status" != 0 ]]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/chat.xcresult" || true
+          fi
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/chat.xcresult" --output-path "$RUNNER_TEMP/screenshots/chat"
           exit $status
 

@@ -23,7 +23,8 @@ final class ChatTests: XCTestCase {
 
         let session = row("重构同步层，消息不丢不重")
         let project = row("Winc")
-        XCTAssert(project.waitForExistence(timeout: 20))
+        // Pairing and the first sync can take over 45 seconds on a busy simulator.
+        XCTAssert(project.waitForExistence(timeout: 90))
         keepPicture("2-chats")
         checkAddresses()
         checkTransfer()
