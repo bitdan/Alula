@@ -84,7 +84,25 @@ fun NotificationSettings(paired: PairedComputers, settings: PairedSettings) {
             }
         }
         var diagnostics by rememberSaveable { mutableStateOf(false) }
-        SideButton(stringResource(R.string.notification_status)) { diagnostics = !diagnostics }
+        Group {
+            if (settings.staysConnected) {
+                GroupRow(
+                    stringResource(R.string.open_notification_settings),
+                    note = if (limits.canNotify) null else stringResource(R.string.notifications_blocked),
+                ) { openNotificationSettings(context) }
+                GroupLine()
+                if (limits.isLimited) {
+                    GroupRow(stringResource(R.string.allow_background), note = stringResource(R.string.background_limited)) {
+                        askForBackground(context)
+                    }
+                    GroupLine()
+                }
+            }
+            GroupRow(
+                stringResource(R.string.notification_status),
+                icon = if (diagnostics) R.drawable.ic_unfolded else R.drawable.ic_folded,
+            ) { diagnostics = !diagnostics }
+        }
         if (diagnostics) {
             val state by paired.state.collectAsState()
             if (state.computers.isEmpty()) Hint(stringResource(R.string.notice_unpaired))
@@ -97,19 +115,11 @@ fun NotificationSettings(paired: PairedComputers, settings: PairedSettings) {
                 }
                 Hint(computer.name + " · " + stringResource(reason))
             }
-        }
-        if (settings.staysConnected) {
-            Hint(stringResource(R.string.stays_connected_hint))
-            if (!limits.canNotify) {
-                Hint(stringResource(R.string.notifications_blocked))
+            if (settings.staysConnected) {
+                Hint(stringResource(R.string.stays_connected_hint))
+                // Its own battery manager stops apps all the same, and does not tell them.
+                if (Build.MANUFACTURER.equals("vivo", ignoreCase = true)) Hint(stringResource(R.string.background_vivo))
             }
-            SideButton(stringResource(R.string.open_notification_settings)) { openNotificationSettings(context) }
-            if (limits.isLimited) {
-                Hint(stringResource(R.string.background_limited))
-                SideButton(stringResource(R.string.allow_background)) { askForBackground(context) }
-            }
-            // Its own battery manager stops apps all the same, and does not tell them.
-            if (Build.MANUFACTURER.equals("vivo", ignoreCase = true)) Hint(stringResource(R.string.background_vivo))
         }
     }
 }
