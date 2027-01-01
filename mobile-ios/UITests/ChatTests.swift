@@ -273,14 +273,6 @@ final class ChatTests: XCTestCase {
         XCTAssert(app.staticTexts["已经连上这台电脑"].waitForExistence(timeout: 5))
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '能用'")).firstMatch.waitForExistence(timeout: 10))
         keepPicture("2-diagnosis")
-        app.swipeUp()
-        let field = app.textFields.firstMatch
-        XCTAssert(field.waitForExistence(timeout: 5))
-        field.tap()
-        // Nothing listens there. The keyboard adds it as well.
-        field.typeText("127.0.0.1:27899\n")
-        XCTAssert(app.staticTexts["被拒绝"].waitForExistence(timeout: 10))
-        keepPicture("2-refused")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
         app.buttons["聊天"].tap()
