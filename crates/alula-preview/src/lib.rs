@@ -5,7 +5,53 @@ use url::{Host, Url};
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
-pub use desktop::{Action, Browser, Event};
+pub use desktop::Browser;
+mod notes;
+pub use notes::{Note, Picture, draft};
+
+/// The only messages a page backend can deliver to the editor.
+#[derive(Debug)]
+pub enum Event {
+    /// Selected evidence and optional normalized crop, scoped to the document.
+    Selection(u64, String, Option<[f64; 4]>),
+    /// A document began loading.
+    Navigation(u64),
+    /// Display URL, stripped of query and fragment.
+    Loaded(u64, String),
+    /// Base64 JPEG (empty on error).
+    Capture(u64, String),
+}
+
+/// Interactive selection tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Select a DOM element.
+    Element,
+    /// Drag a rectangle.
+    Region,
+}
+
+/// Only the web content is platform-specific. Coordinates are logical pixels.
+pub trait Page {
+    /// Set the content bounds; an empty rectangle hides the page.
+    fn arrange(&mut self, area: [f32; 4]);
+    /// Current navigation generation.
+    fn epoch(&self) -> u64;
+    /// Current loopback address.
+    fn url(&self) -> Option<String>;
+    /// Start a user-requested local navigation.
+    fn navigate(&self, raw: &str) -> bool;
+    /// Reload the page.
+    fn reload(&self);
+    /// Move through same-origin history.
+    fn history(&self, forward: bool);
+    /// Return keyboard focus to the editor window.
+    fn focus_editor(&self);
+    /// Arm or cancel the page selection overlay.
+    fn pick(&self, mode: Option<Mode>);
+    /// Request a viewport screenshot.
+    fn capture(&self);
+}
 
 /// Accept only credential-free loopback HTTP(S) addresses.
 pub fn local_url(raw: &str) -> Option<Url> {

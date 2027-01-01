@@ -20,6 +20,10 @@ use crate::field::TextField;
 /// Agent 的哪个输入框持有焦点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentFocus {
+    /// Local preview URL.
+    PreviewAddress,
+    /// Preview annotation text.
+    PreviewNote,
     /// 旁路提问的输入框。
     Aside,
     /// 「从 Issue 新建」卡片的输入框，见 `agent::issues`。
@@ -215,6 +219,8 @@ impl AgentState {
     /// `focus` 对应的输入框；没有打开时为 `None`。
     pub(in crate::app) fn field_mut(&mut self, focus: AgentFocus) -> Option<&mut TextField> {
         match focus {
+            AgentFocus::PreviewAddress => Some(&mut self.preview.as_mut()?.address),
+            AgentFocus::PreviewNote => Some(&mut self.preview.as_mut()?.text),
             // 在 `Overlays` 里，见 [`App::agent_field_mut`]。
             AgentFocus::Aside
             | AgentFocus::Pull(_)
@@ -276,7 +282,8 @@ impl App {
 
     /// 在卡片上滚动，返回是否处理了。
     pub(in crate::app) fn wheel_agent_panel(&mut self, dy: f32) -> bool {
-        self.wheel_phone_panel(dy)
+        self.wheel_preview(dy)
+            || self.wheel_phone_panel(dy)
             || self.wheel_aside(dy)
             || self.wheel_picture(dy)
             || self.wheel_new_chat(dy)
@@ -305,6 +312,9 @@ impl App {
         cmd: bool,
     ) {
         match focus {
+            AgentFocus::PreviewAddress | AgentFocus::PreviewNote => {
+                self.preview_key(event, base, cmd)
+            }
             // 卡片是模态的，按键在 `agent_panel_key` 里就处理了。
             AgentFocus::Aside | AgentFocus::Pull(_) | AgentFocus::Issue(_) => {}
             AgentFocus::Transfer => self.on_key_transfer(event, base, cmd),
@@ -324,6 +334,18 @@ impl App {
             return;
         };
         match focus {
+            AgentFocus::PreviewAddress | AgentFocus::PreviewNote if !self.preview_shown() => {
+                self.focus = Focus::Editor
+            }
+            AgentFocus::PreviewNote
+                if self
+                    .agent
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| !p.expanded || p.large) =>
+            {
+                self.focus = Focus::Agent(AgentFocus::PreviewAddress)
+            }
             AgentFocus::Aside if self.overlays.aside.is_none() => self.focus = Focus::Editor,
             AgentFocus::Issue(_) if self.agent_field_mut(focus).is_none() => {
                 let before = self.overlays.issues.as_ref().map(|panel| panel.before());
@@ -358,6 +380,17 @@ impl App {
         let device = self.agent.transfer.as_ref();
         let texting = self.agent.overview.is_none() && self.agent_panel_shown();
         [
+            self.agent
+                .preview
+                .as_ref()
+                .map(|p| (AgentFocus::PreviewAddress, self.preview_shown(), &p.address)),
+            self.agent.preview.as_ref().map(|p| {
+                (
+                    AgentFocus::PreviewNote,
+                    self.preview_shown() && p.expanded && !p.large,
+                    &p.text,
+                )
+            }),
             device.map(|p| {
                 (
                     AgentFocus::Transfer,
@@ -409,6 +442,7 @@ impl App {
             || self.hover_new_chat()
             || self.hover_pull_panel()
             || self.hover_issue_panel()
+            || self.hover_preview(from)
             || self.hover_pull_card(from)
     }
 
@@ -420,7 +454,7 @@ impl App {
         x: f32,
         y: f32,
     ) -> bool {
-        if self.click_pull_card(button, x, y) {
+        if self.click_preview(button, x, y) || self.click_pull_card(button, x, y) {
             return true;
         }
         if self.settings.open || self.overlays.has_dialog() || !self.over_review_card(x, y) {

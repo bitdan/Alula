@@ -22,7 +22,11 @@ use winc_editor::git::SnapshotBranch;
 #[derive(Debug)]
 pub enum AgentEvent {
     ScheduleAdjustment(u64, Option<String>),
-    #[cfg(windows)]
+    /// Web content notification for one preview panel.
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "只有 Windows 上的 WebView2 发送预览事件")
+    )]
     Preview(u64, alula_preview::Event),
     Workspaces(PathBuf, Result<Vec<alula_workspace::Tree>, String>),
     WorkspaceReport(u64, String),
@@ -96,7 +100,6 @@ impl App {
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::ScheduleAdjustment(id, reply) => self.finish_schedule_adjustment(id, reply),
-            #[cfg(windows)]
             AgentEvent::Preview(id, event) => self.preview_event(id, event),
             AgentEvent::Prediction(ticket, text) => self.finish_prediction(&ticket, text),
             AgentEvent::Aside(reply) => self.receive_aside(*reply),

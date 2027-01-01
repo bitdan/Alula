@@ -118,6 +118,7 @@ name = "alula-preview"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "image",
  "serde_json",
  "url",
  "webview2-com",
@@ -1827,6 +1828,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

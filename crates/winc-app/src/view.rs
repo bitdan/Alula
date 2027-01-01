@@ -35,6 +35,7 @@ mod agent_overview;
 mod agent_pane;
 mod agent_phone;
 mod agent_picture;
+mod agent_preview;
 mod agent_pull_panel;
 mod agent_pulls;
 mod agent_review;
@@ -338,6 +339,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     editor::color_picker::draw_color_picker(app, frame);
     agent_pulls::draw(app, frame);
     agent_review::draw(app, frame);
+    agent_preview::draw(app, frame);
 
     if layout.search.h > 0.0 {
         draw_search(app, frame);
