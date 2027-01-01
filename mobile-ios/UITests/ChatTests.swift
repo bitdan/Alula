@@ -243,7 +243,8 @@ final class ChatTests: XCTestCase {
         let data = app.staticTexts["数据与存储"]
         XCTAssert(data.waitForExistence(timeout: 5))
         keepPicture("2-settings")
-        app.buttons["电脑"].firstMatch.tap()
+        // The button label also includes the computer name and connection status.
+        app.staticTexts["电脑"].tap()
         let diagnosis = app.buttons["连接诊断"]
         XCTAssert(diagnosis.waitForExistence(timeout: 5))
         diagnosis.tap()
