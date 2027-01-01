@@ -153,6 +153,7 @@ public final class Computer {
     /// Text and files, apart from the conversations.
     public nonisolated let transfers: Transfers
     private var epoch = ""
+    private var canReuse = false
     private var openSessions: [String] = []
     private final class OpenRequest: Sendable {}
     private var pendingOpens: [String: OpenRequest] = [:]
@@ -615,7 +616,13 @@ public final class Computer {
         guard isOnline else { return onResult(.failed(.offline)) }
         uploadForStart(pictures[...]) { [weak self] failure in
             if let failure { return onResult(.failed(failure)) }
-            self?.perform(nil, { _ in chat }) { [weak self] result, data in
+            guard let self else { return }
+            if case .sessionStart(let project, _, _, _, _, _, _, _, _, let source?) = chat {
+                guard canReuse, state.sessions.contains(where: {
+                    !$0.isGone && $0.session.id == source && $0.session.project?.path == project && $0.session.branch != nil
+                }) else { return onResult(.failed(.refused(.notPossible))) }
+            }
+            perform(nil, { _ in chat }) { [weak self] result, data in
                 guard let self else { return }
                 if result == .refused(.imageMissing) && losses < maxImageLosses {
                     return start(chat, pictures, losses: losses + 1, onResult)
@@ -879,7 +886,10 @@ public final class Computer {
     }
 
     public func getStartOptions(onResult: @escaping @LogicActor (Answer<StartOptions>) -> Void) {
-        ask(.startOptions, onResult, decodeStartOptions)
+        ask(.startOptions, { [weak self] answer in
+            if case .got(let options) = answer { self?.canReuse = options.canReuse }
+            onResult(answer)
+        }, decodeStartOptions)
     }
 
     public func desktopUpdate(action: String, target: String, onResult: @escaping @LogicActor (Answer<DesktopUpdate>) -> Void) {
@@ -971,6 +981,7 @@ public final class Computer {
             isSameRun && hello.canSeeProgress && previous.contains { $0.key == now.key && $0.session.id == now.session.id }
         }.map(\.key))
         epoch = hello.epoch
+        canReuse = false
         let kept = Set(sessions.map(\.key))
         let left = previous.filter { !kept.contains($0.key) }
         // Online first: opening and sending below depend on it.

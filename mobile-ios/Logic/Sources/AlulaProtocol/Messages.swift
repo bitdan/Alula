@@ -75,6 +75,7 @@ public struct StartOptions: Equatable, Sendable {
     public var canUseWorktree: Bool
     public var canUseImages = false
     public var canUseIssues = false
+    public var canReuse = false
 }
 
 public struct QueuedMessage: Equatable, Sendable {

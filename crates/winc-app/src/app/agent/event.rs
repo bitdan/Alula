@@ -28,9 +28,13 @@ pub enum AgentEvent {
         expect(dead_code, reason = "只有 Windows 上的 WebView2 发送预览事件")
     )]
     Preview(u64, alula_preview::Event),
-    Workspaces(PathBuf, Result<Vec<alula_workspace::Tree>, String>),
+    Workspaces(PathBuf, super::new_chat::ProjectTrees),
     WorkspaceReport(u64, String),
-    WorkspaceStart(u64, PathBuf, Result<Box<alula_workspace::Snapshot>, String>),
+    WorkspaceStart(
+        u64,
+        PathBuf,
+        Result<Box<(alula_workspace::Snapshot, Option<super::tasks::TaskInfo>)>, String>,
+    ),
     Prediction(std::sync::Weak<()>, Option<String>),
     /// 临时只读追问的结果。
     Aside(Box<super::chat::aside::Reply>),

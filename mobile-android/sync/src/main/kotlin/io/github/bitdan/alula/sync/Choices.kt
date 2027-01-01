@@ -8,6 +8,7 @@ import io.github.bitdan.alula.protocol.Project
 import io.github.bitdan.alula.protocol.Question
 import io.github.bitdan.alula.protocol.QuestionAnswer
 import io.github.bitdan.alula.protocol.RemoteOperation
+import io.github.bitdan.alula.protocol.SessionState
 import io.github.bitdan.alula.protocol.StartIssue
 import io.github.bitdan.alula.protocol.StartOptions
 
@@ -34,6 +35,7 @@ public data class NewChat(
     val issue: IssueView? = null,
     /** The branch for the [issue]. Blank is what the computer proposed. */
     val branch: String = "",
+    val reuse: LocalSession? = null,
 ) {
     /** Another agent has other models and modes. */
     public fun with(agent: AgentOptions, access: Access): NewChat {
@@ -50,11 +52,34 @@ public data class NewChat(
     }
 
     /** An issue belongs to its project. */
-    public fun withProject(next: Project): NewChat = copy(project = next, issue = issue?.takeIf { next.path == project?.path })
+    public fun withProject(next: Project): NewChat = if (next.path == project?.path) copy(project = next) else copy(project = next, issue = null, reuse = null)
+
+    public fun trees(options: StartOptions?, sessions: List<LocalSession>): List<LocalSession> {
+        val path = project?.path ?: return emptyList()
+        if (options?.canReuse != true || issue != null) return emptyList()
+        val candidates = sessions.filter { !it.isGone && it.session.project?.path == path && !it.session.branch.isNullOrBlank() }
+        val busy = candidates.filter { local ->
+            val session = local.session
+            session.background || session.state == SessionState.Running || session.state == SessionState.Asking || session.state == SessionState.Preparing
+        }.mapTo(HashSet()) { it.session.branch }
+        val available = candidates.filterNot { it.session.branch in busy }
+        // Activity can reorder sessions sharing a branch. Keep the selected source first.
+        val selected = available.find { it.key == reuse?.key }
+        return (listOfNotNull(selected) + available).distinctBy { it.session.branch }
+    }
+
+    public fun validPlace(trees: List<LocalSession>): Boolean = reuse == null || trees.any {
+        it.key == reuse.key && it.session.id == reuse.session.id && it.session.branch == reuse.session.branch
+    }
 
     /** Null without a project. */
     public fun start(text: String): RemoteOperation.SessionStart? =
-        project?.let { RemoteOperation.SessionStart(it.path, agent, text, model, effort, mode, isWorktree || issue != null, issue = startIssue) }
+        project?.let {
+            RemoteOperation.SessionStart(
+                it.path, agent, text, model, effort, mode, worktree = issue != null || (isWorktree && reuse == null),
+                issue = startIssue, reuse = reuse?.session?.id?.takeIf { issue == null },
+            )
+        }
 
     private val startIssue get() = issue?.let { StartIssue(it.mark, branch.trim().ifEmpty { it.branch }) }
 }

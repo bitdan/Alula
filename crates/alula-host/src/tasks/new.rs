@@ -348,6 +348,7 @@ impl Session {
         self.flow.opening = false;
         self.flow.failed = false;
         self.flow.resume = None;
+        self.workspace_isolate = None;
         self.existing_tree = None;
         self.workspace_start = None;
         self.dir.clone_from(&dir);

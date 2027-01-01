@@ -150,7 +150,8 @@ public func decodeStartOptions(_ data: JSONValue?) -> StartOptions {
         agent: options["agent"].text,
         canUseWorktree: options["worktree"].flag,
         canUseImages: options["images"].flag,
-        canUseIssues: options["issues"].flag
+        canUseIssues: options["issues"].flag,
+        canReuse: options["reuse"].flag
     )
 }
 

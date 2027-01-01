@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,6 +44,7 @@ import io.github.bitdan.alula.sync.FileLink
 import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.NewChatStart
 import io.github.bitdan.alula.sync.SessionAction
+import io.github.bitdan.alula.sync.actionsFor
 import io.github.bitdan.alula.sync.composeMessage
 import io.github.bitdan.alula.sync.isUnseen
 
@@ -83,7 +86,7 @@ fun ChatPane(
     val progress by computer.state.watch { it.conversations[sessionKey]?.progress }
     val open = remember { { file: FileLink -> files = FilesPage.Text(file) } }
     Column {
-        Header(local, onShowList, { media.isOpen = true }, { files = FilesPage.List }.takeIf { canSeeFiles }) { isChoosing = true }
+        Header(local, access, isOnline, onShowList, { media.isOpen = true }, { files = FilesPage.List }.takeIf { canSeeFiles }, onAction) { isChoosing = true }
         StatusBanner(computer, onDiagnose)
         val canAct = access != Access.Read && local?.isGone == false
         CompositionLocalProvider(LocalMedia provides media, LocalOpenFile provides open.takeIf { canSeeFiles && canAct }) {
@@ -129,13 +132,25 @@ fun FullAutoMark() {
 }
 
 @Composable
-private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onMedia: () -> Unit, onChanges: (() -> Unit)?, onOptions: () -> Unit) {
+private fun Header(
+    local: LocalSession?,
+    access: Access,
+    isOnline: Boolean,
+    onShowList: (() -> Unit)?,
+    onMedia: () -> Unit,
+    onChanges: (() -> Unit)?,
+    onAction: (LocalSession, SessionAction) -> Unit,
+    onOptions: () -> Unit,
+) {
     val session = local?.session
+    val branch = session?.branch?.takeUnless { local.isGone }
+    var expanded by remember(branch) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp)) {
             if (onShowList != null) SymbolButton(R.drawable.ic_back, stringResource(R.string.sessions), onClick = onShowList)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val title = if (branch == null) Modifier else Modifier.clickable { expanded = true }
+        Column(Modifier.weight(1f).then(title).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 session?.title.orEmpty(),
                 Modifier.semantics { heading() },
@@ -147,7 +162,16 @@ private fun Header(local: LocalSession?, onShowList: (() -> Unit)?, onMedia: () 
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (session?.fullAuto == true) FullAutoMark()
-                Text(session?.let(::placeOf).orEmpty(), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(branch ?: session?.let(::placeOf).orEmpty(), Modifier.weight(1f, fill = false), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (branch != null) Icon(painterResource(R.drawable.ic_unfolded), null, Modifier.size(14.dp), palette.muted)
+            }
+            if (branch != null) DropdownMenu(expanded, { expanded = false }, containerColor = palette.surface) {
+                Text(placeOf(local.session), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = palette.muted)
+                if (onChanges != null) MenuItem(R.string.changes, onClose = { expanded = false }, onClick = onChanges)
+                val actions = actionsFor(local.session, access, isInView = true)
+                for (action in actions.filter { it == SessionAction.OpenPull || it == SessionAction.RemoveTree }) {
+                    MenuItem(nameOf(action), isDangerous = action.isDangerous, enabled = isOnline, onClose = { expanded = false }) { onAction(local, action) }
+                }
             }
         }
         SymbolButton(R.drawable.ic_media, stringResource(R.string.browse_title), onClick = onMedia)

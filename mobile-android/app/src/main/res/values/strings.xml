@@ -180,6 +180,9 @@
     <string name="own_answer">Write your own</string>
     <string name="multi_hint">Choose any number</string>
     <string name="folder">Folder: %1$s</string>
+    <string name="chat_filter">Filter chats</string>
+    <string name="reuse_note">Use this worktree and share its files and branch. Chat history stays separate.</string>
+    <string name="reuse_gone">This worktree is unavailable. Choose where to run again.</string>
     <string name="worktree_chats">Worktrees</string>
     <string name="all_chats">All chats</string>
     <string name="new_worktree">New worktree</string>
@@ -251,7 +254,7 @@
     <string name="project">Project</string>
     <string name="no_projects">No projects yet. Choose a folder to start in.</string>
     <string name="choose_folder">Choose a folder</string>
-    <string name="work_in">Work in</string>
+    <string name="work_in">Run in</string>
     <string name="project_folder">Project folder</string>
     <string name="project_folder_note">Changes the files of the project directly</string>
     <string name="new_worktree_note">Works on a new branch in a folder of its own and leaves the project alone. Uncommitted changes are not included.</string>

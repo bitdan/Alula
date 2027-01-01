@@ -614,6 +614,7 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
                     None | Some(Json::Null) => false,
                     Some(flag) => flag.as_bool().ok_or_else(|| bad("wrong worktree"))?,
                 },
+                reuse: args.get("reuse").map(|_| text("reuse")).transpose()?,
                 issue: issue()?,
             }),
             images: parse_images(args.get("images"))?,

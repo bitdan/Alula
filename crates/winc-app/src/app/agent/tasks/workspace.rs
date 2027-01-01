@@ -1,24 +1,10 @@
-//! 侧栏只读缓存。Git 查询和文件指纹都在后台计算。
-use super::{
-    Line, TaskState,
-    list::{Words, folder_key},
-};
+//! 新聊天卡片按选中的项目发现工作树。Git 查询和文件指纹都在后台计算。
+use super::{TaskInfo, TaskState, list::folder_key};
+use crate::app::agent::new_chat::ProjectTrees;
 use crate::app::{App, UserEvent, agent::AgentEvent};
 use alula_workspace::{Snapshot, Tree};
-use std::{
-    path::{Path, PathBuf},
-    time::{Duration, Instant},
-};
+use std::path::{Path, PathBuf};
 use winc_i18n::t;
-
-#[derive(Debug, Default)]
-pub(super) struct Scan {
-    root: PathBuf,
-    trees: Vec<Tree>,
-    pending: bool,
-    failed: bool,
-    next: Option<Instant>,
-}
 
 #[derive(Debug)]
 pub(super) struct Pending {
@@ -56,12 +42,18 @@ impl App {
             attachments: self.agent_attachments_to_send(),
             steer,
         });
+        let existing = self.agent.chat.get().existing_tree.clone();
         let tools = self.agent_settings().tools;
         winc_editor::background::spawn_blocking(move || {
             let result = tools
                 .git()
                 .and_then(|git| Snapshot::capture(&git, &root))
-                .map(Box::new);
+                .map(|start| {
+                    let task = existing
+                        .as_ref()
+                        .and_then(|(dir, branch)| alula_host::tasks::recorded_tree(dir, branch));
+                    Box::new((start, task))
+                });
             let _ = proxy.send_event(UserEvent::Agent(AgentEvent::WorkspaceStart(
                 id, root, result,
             )));
@@ -73,7 +65,7 @@ impl App {
         &mut self,
         id: u64,
         root: PathBuf,
-        result: Result<Box<Snapshot>, String>,
+        result: Result<Box<(Snapshot, Option<TaskInfo>)>, String>,
     ) {
         if self
             .agent
@@ -100,6 +92,13 @@ impl App {
             self.flash(t!("workspace-unavailable"));
             return;
         };
+        if self.agent.chat.get().existing_tree.is_some()
+            && !self.link.shared.agents.borrow().tree_available(&root)
+        {
+            self.flash(t!("workspace-busy"));
+            return;
+        }
+        let (start, task) = *start;
         let cwd = self.agent_cwd();
         let mut chat = self.agent.chat.get_mut();
         if !cwd.starts_with(&root)
@@ -112,159 +111,171 @@ impl App {
             self.flash(t!("workspace-mismatch"));
             return;
         }
+        if chat.existing_tree.is_some() {
+            chat.task = task;
+        }
         chat.existing_tree = None;
+        chat.workspace_isolate = None;
         chat.dir = cwd;
         chat.workspace_start = Some((root, start.into()));
         drop(chat);
         self.send_agent_input(p.steer);
     }
 
+    pub(crate) fn chat_workspace_branch(&self) -> Option<String> {
+        let chat = self.agent.chat.get();
+        chat.task
+            .as_ref()
+            .map(|task| task.branch.clone())
+            .or_else(|| {
+                chat.existing_tree
+                    .as_ref()
+                    .map(|(_, branch)| branch.clone())
+            })
+            .or_else(|| {
+                chat.workspace_start
+                    .as_ref()
+                    .and_then(|(_, start)| start.branch.clone())
+            })
+    }
+
+    pub(crate) fn chat_workspace_has_menu(&self, id: u64) -> bool {
+        self.link
+            .shared
+            .agents
+            .borrow()
+            .overview()
+            .sessions
+            .iter()
+            .any(|r| r.id == id)
+    }
+
     pub(crate) fn workspace_selected(&self) -> bool {
         let view = &self.agent.view;
         if view.place_session == Some(self.agent.chat.get().id) {
             view.new_worktree
-        } else if self.agent.chat.get().existing_tree.is_some() {
+        } else if self.agent.chat.get().existing_tree.is_some()
+            || self.agent.chat.get().workspace_start.is_some()
+        {
             false
         } else {
-            self.config.agent.isolate != Some(false)
+            self.agent
+                .chat
+                .get()
+                .workspace_isolate
+                .or(self.config.agent.isolate)
+                != Some(false)
         }
     }
 
-    pub(in crate::app::agent) fn scan_workspaces(&mut self) {
-        let Some(proxy) = self.link.proxy.clone() else {
-            return;
-        };
-        let Some(root) = self
-            .git
-            .root
+    pub(in crate::app::agent) fn scan_workspaces(&mut self, project: PathBuf) {
+        let Some(proxy) = self
+            .link
+            .proxy
             .clone()
-            .filter(|r| !winc_backend::is_remote(r))
+            .filter(|_| !winc_backend::is_remote(&project))
         else {
-            self.agent.tasks.workspaces = Scan::default();
+            self.workspaces_found(project, ProjectTrees::Folder);
             return;
         };
-        let scan = &mut self.agent.tasks.workspaces;
-        if scan.root != root {
-            *scan = Scan {
-                root: root.clone(),
-                ..Default::default()
-            };
-        }
-        if scan.pending {
-            return;
-        }
-        if let Some(next) = scan.next.filter(|n| *n > Instant::now()) {
-            self.agent.elapsed_at = Some(self.agent.elapsed_at.map_or(next, |at| at.min(next)));
-            return;
-        }
-        scan.pending = true;
         let tools = self.agent_settings().tools;
         winc_editor::background::spawn_blocking(move || {
-            let result = tools
-                .git()
-                .and_then(|git| alula_workspace::discover(&git, &root));
-            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Workspaces(root, result)));
+            let result = match winc_editor::git::find_root(&project) {
+                None => ProjectTrees::Folder,
+                Some(root) => tools
+                    .git()
+                    .and_then(|git| {
+                        let mut trees = alula_workspace::discover(&git, &root)?;
+                        // 游离 HEAD 没有可在首问时校验的分支。
+                        trees.retain(|tree| {
+                            tree.missing
+                                || winc_editor::git::task_workspace::admin(&tree.path)
+                                    .and_then(|dir| {
+                                        winc_backend::fs::read_to_string(dir.join("HEAD")).ok()
+                                    })
+                                    .is_some_and(|head| {
+                                        head.trim() == format!("ref: refs/heads/{}", tree.branch)
+                                    })
+                        });
+                        Ok(trees)
+                    })
+                    .map_or(ProjectTrees::Failed, ProjectTrees::Git),
+            };
+            let _ = proxy.send_event(UserEvent::Agent(AgentEvent::Workspaces(project, result)));
         });
     }
 
     pub(in crate::app::agent) fn workspaces_found(
         &mut self,
-        root: PathBuf,
-        result: Result<Vec<Tree>, String>,
+        project: PathBuf,
+        result: ProjectTrees,
     ) {
-        let scan = &mut self.agent.tasks.workspaces;
-        if scan.root != root {
-            return;
+        if let Some(panel) = &mut self.overlays.new_chat
+            && panel.project == project
+        {
+            panel.trees = result;
+            self.request_redraw();
         }
-        scan.pending = false;
-        scan.failed = result.is_err();
-        scan.trees = result.unwrap_or_default();
-        scan.next = Some(Instant::now() + Duration::from_secs(15));
-        self.request_redraw();
     }
 
-    pub(super) fn workspace_lines(&self, words: &Words, lines: &mut Vec<Line>) {
-        let scan = &self.agent.tasks.workspaces;
-        if self.git.root.as_ref() != Some(&scan.root) {
-            return;
-        }
-        if scan.failed {
-            lines.push(Line::Hint(t!("workspace-unavailable")));
-            return;
-        }
+    pub(crate) fn workspace_detail(&self, tree: &Tree) -> (Option<String>, String) {
         let hub = self.link.shared.agents.borrow();
-        let mut heading = false;
-        for tree in &scan.trees {
-            let key = folder_key(&tree.path);
-            let live = hub
-                .overview()
-                .sessions
-                .iter()
-                .filter(|r| folder_key(&r.dir) == key)
-                .max_by_key(|r| r.touched);
-            let saved = self
-                .agent
-                .tasks
-                .records
-                .list
-                .iter()
-                .find(|r| !r.archived && folder_key(Path::new(&r.dir)) == key);
-            let title = live
-                .map(|r| format!("{} · {}", r.backend.name(), r.title))
-                .or_else(|| {
-                    saved.map(|r| {
-                        format!(
-                            "{} · {}",
-                            r.backend.name(),
-                            r.name.as_ref().unwrap_or(&r.title)
-                        )
-                    })
+        let key = folder_key(&tree.path);
+        let live = hub
+            .overview()
+            .sessions
+            .iter()
+            .filter(|r| folder_key(&r.dir) == key)
+            .max_by_key(|r| r.touched);
+        let saved = self
+            .agent
+            .tasks
+            .records
+            .list
+            .iter()
+            .find(|r| !r.archived && folder_key(Path::new(&r.dir)) == key);
+        let title = live
+            .map(|r| format!("{} · {}", r.backend.name(), r.title))
+            .or_else(|| {
+                saved.map(|r| {
+                    format!(
+                        "{} · {}",
+                        r.backend.name(),
+                        r.name.as_ref().unwrap_or(&r.title)
+                    )
                 })
-                .unwrap_or_else(|| winc_editor::git::repo_name(&tree.path));
-            let status = match tree.changes {
-                _ if tree.missing => t!("workspace-missing").to_owned(),
-                Some(0) => t!("workspace-clean").to_owned(),
-                Some(n) => t!("workspace-count", count = n),
-                None => t!("workspace-unavailable").to_owned(),
-            };
-            let records = &self.agent.tasks.records;
-            let pulls = match live {
-                Some(row) if row.branch.as_ref() == Some(&tree.branch) => records.pulls(row),
-                Some(_) => &[],
-                None => saved
-                    .filter(|r| r.task.as_ref().is_some_and(|t| t.branch == tree.branch))
-                    .map_or(&[][..], |r| r.pulls.as_slice()),
-            };
-            let mut detail = format!("{status} · {}", tree.branch);
-            if let Some(pr) = crate::app::agent::pulls::current(pulls).or_else(|| pulls.last()) {
-                let label = if pr.state() == Some(alula_host::pulls::PullState::Merged) {
-                    if tree.changes == Some(0) {
-                        t!("workspace-pr-review")
-                    } else {
-                        t!("workspace-pr-check")
-                    }
-                } else {
-                    ""
-                };
-                detail = format!("PR #{} {label} · {detail}", pr.link.number());
-            }
-            if !words.all_in(&format!("{title} {detail} {}", tree.path.display())) {
-                continue;
-            }
-            if !heading {
-                lines.push(Line::Section(t!("workspace-heading")));
-                heading = true;
-            }
-            lines.push(Line::Workspace {
-                path: tree.path.clone(),
-                title,
-                detail,
-                missing: tree.missing,
             });
+        let status = match tree.changes {
+            _ if tree.missing => t!("workspace-missing").to_owned(),
+            Some(0) => t!("workspace-clean").to_owned(),
+            Some(n) => t!("workspace-count", count = n),
+            None => t!("workspace-unavailable").to_owned(),
+        };
+        let records = &self.agent.tasks.records;
+        let pulls = match live {
+            Some(row) if row.branch.as_ref() == Some(&tree.branch) => records.pulls(row),
+            Some(_) => &[],
+            None => saved
+                .filter(|r| r.task.as_ref().is_some_and(|t| t.branch == tree.branch))
+                .map_or(&[][..], |r| r.pulls.as_slice()),
+        };
+        let mut detail = status;
+        if let Some(pr) = crate::app::agent::pulls::current(pulls).or_else(|| pulls.last()) {
+            let label = if pr.state() == Some(alula_host::pulls::PullState::Merged) {
+                if tree.changes == Some(0) {
+                    t!("workspace-pr-review")
+                } else {
+                    t!("workspace-pr-check")
+                }
+            } else {
+                ""
+            };
+            detail = format!("PR #{} {label} · {detail}", pr.link.number());
         }
+        (title, detail)
     }
 
-    pub(super) fn open_workspace(&mut self, path: &Path, missing: bool) {
+    pub(in crate::app::agent) fn open_workspace(&mut self, path: &Path, missing: bool) {
         if missing || !self.session_dir_exists(path) {
             self.flash(t!("workspace-missing"));
             return;
@@ -305,6 +316,21 @@ impl App {
         }
     }
 
+    fn workspace_busy(&self, dir: &Path, except: u64) -> bool {
+        let hub = self.link.shared.agents.borrow();
+        let key = folder_key(dir);
+        hub.removing.iter().any(|r| folder_key(&r.dir) == key)
+            || hub.overview().sessions.iter().any(|r| {
+                r.id != except
+                    && folder_key(&r.dir) == key
+                    && (r.integrating
+                        || matches!(
+                            r.state,
+                            TaskState::Running | TaskState::Preparing | TaskState::Asking
+                        ))
+            })
+    }
+
     pub(in crate::app::agent) fn workspace_blocked(&mut self) -> bool {
         if self.agent_wants_worktree() {
             return false;
@@ -332,28 +358,14 @@ impl App {
         } else if (chat.task.is_some()
             || chat.workspace_start.is_some()
             || self.agent_task_place_shown())
-            && self
-                .link
-                .shared
-                .agents
-                .borrow()
-                .overview()
-                .sessions
-                .iter()
-                .any(|r| {
-                    r.id != chat.id
-                        && folder_key(&r.dir) == folder_key(&dir)
-                        && matches!(
-                            r.state,
-                            TaskState::Running | TaskState::Preparing | TaskState::Asking
-                        )
-                })
+            && self.workspace_busy(&dir, chat.id)
         {
             t!("workspace-busy")
         } else if self.workspace_selected()
             && chat.task.is_none()
             && self.git.root.is_none()
-            && (self.agent.view.place_session == Some(chat.id)
+            && (chat.workspace_isolate == Some(true)
+                || self.agent.view.place_session == Some(chat.id)
                 || (self.blank_workspace_chat() && winc_editor::git::find_root(&dir).is_some()))
         {
             t!("workspace-unavailable")
@@ -366,7 +378,6 @@ impl App {
     }
 
     pub(in crate::app::agent) fn finish_workspace_turn(&mut self) {
-        self.agent.tasks.workspaces.next = None;
         let Some(proxy) = self.link.proxy.clone() else {
             return;
         };

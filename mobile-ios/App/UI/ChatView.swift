@@ -41,7 +41,22 @@ struct ChatView: View {
             .background(Color.appBackground)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { 
-                ToolbarItem(placement: .principal) { ChatTitle(session: local?.session) }
+                ToolbarItem(placement: .principal) {
+                    if let local, !local.isGone, let branch = local.session.branch {
+                        Menu {
+                            Text(place(of: local.session))
+                            if canSeeFiles { Button("changes", systemImage: "plus.forwardslash.minus") { files = .list } }
+                            let actions = actionsFor(local.session, access: computer.observed.access, isInView: true)
+                            SessionMenu(actions: actions.filter { $0 == .openPull || $0 == .removeTree }) { onAction(local, $0) }
+                                .disabled(computer.observed.status != .online)
+                        } label: {
+                            ChatTitle(session: local.session, branch: branch)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        ChatTitle(session: local?.session)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) { Button("browse_title", systemImage: "photo.on.rectangle") { showsMedia = true } }
                 if canSeeFiles {
                     ToolbarItem(placement: .topBarTrailing) { Button("changes", systemImage: "plus.forwardslash.minus") { files = .list } }
@@ -106,13 +121,15 @@ struct ChatView: View {
 
 private struct ChatTitle: View {
     let session: Session?
+    var branch: String? = nil
 
     var body: some View {
         VStack(spacing: 1) {
             Text(session?.title ?? "").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
             HStack(spacing: 4) {
                 if session?.fullAuto == true { FullAutoMark() }
-                Text(session.map { place(of: $0) } ?? "").foregroundStyle(Color.appMuted).lineLimit(1)
+                Text(branch ?? session.map { place(of: $0) } ?? "").foregroundStyle(Color.appMuted).lineLimit(1)
+                if branch != nil { Image(systemName: "chevron.down").foregroundStyle(Color.appMuted) }
             }
             .font(.caption)
         }

@@ -18,6 +18,7 @@ use crate::field::TextField;
 /// 聊天面板上能点的地方。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChatHit {
+    Workspace(u64),
     CheckModel(Option<usize>),
     /// 顶栏的 PR 图标：打开这段会话的「PR」卡片，见 `agent::pulls`。
     Pulls,
@@ -408,7 +409,15 @@ impl App {
                 }
             }
             ChatHit::New if self.agent.chat.get().flow.failed => self.retry_agent_open(true),
-            ChatHit::New => self.new_agent_session(),
+            ChatHit::New => self.open_new_chat(),
+            ChatHit::Workspace(id) => {
+                if self.agent.chat.get().id == id
+                    && let Some(anchor) = self.agent_hit_rect(hit)
+                {
+                    let target = crate::app::input::context_menu::MenuTarget::AgentTask(id);
+                    self.open_context_menu(target, (anchor.x, anchor.bottom()));
+                }
+            }
             ChatHit::Title => {
                 let id = self.agent.chat.get().id;
                 self.ask_rename_task(id);

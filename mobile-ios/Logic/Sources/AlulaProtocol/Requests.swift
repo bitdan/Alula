@@ -103,7 +103,8 @@ public enum RemoteOperation: Equatable, Sendable {
         mode: String? = nil,
         worktree: Bool = false,
         images: [String] = [],
-        issue: StartIssue? = nil
+        issue: StartIssue? = nil,
+        reuse: String? = nil
     )
     case sessionCarry(session: String, agent: String)
     /// `entry` is the last answer of a turn. Without it and `gen` it is the whole session.
@@ -251,7 +252,7 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
         ("tree.check", ["session": text(session)])
     case .treeRemove(let session, let mark, let deletesBranch):
         ("tree.remove", ["session": text(session), "mark": text(mark), "delete_branch": .bool(deletesBranch)])
-    case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images, let issue):
+    case .sessionStart(let project, let agent, let message, let model, let effort, let mode, let worktree, let images, let issue, let reuse):
         ("session.start", [
             "project": text(project),
             "agent": text(agent),
@@ -260,6 +261,7 @@ private func describe(_ operation: RemoteOperation) -> (String, [String: JSONVal
             "effort": text(effort),
             "mode": text(mode),
             "worktree": trueOrLeftOut(worktree),
+            "reuse": text(reuse),
             "images": idsOrLeftOut(images),
             "issue": issue.map { record(["mark": text($0.mark), "branch": text($0.branch)]) },
         ])
@@ -358,10 +360,10 @@ func number(_ value: (some BinaryInteger)?) -> JSONValue? {
 extension RemoteOperation {
     /// A `sessionStart` with these images. Everything else stays as it is.
     public func with(images: [String]) -> RemoteOperation {
-        guard case .sessionStart(let project, let agent, let text, let model, let effort, let mode, let worktree, _, let issue) = self else { return self }
+        guard case .sessionStart(let project, let agent, let text, let model, let effort, let mode, let worktree, _, let issue, let reuse) = self else { return self }
         return .sessionStart(
             project: project, agent: agent, text: text, model: model, effort: effort, mode: mode, worktree: worktree, images: images,
-            issue: issue
+            issue: issue, reuse: reuse
         )
     }
 }

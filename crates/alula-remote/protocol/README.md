@@ -256,7 +256,7 @@ App 收到不认识的权限时按 `read`。
 | `pull.checks` | | `read` | `session` `url` | 见「检查结果和评审意见」 |
 | `pull.hand` | | `operate` | `session` `mark` `what` | 同上 |
 | `pull.send` | 改 | `operate` | `session` `hand` | 同上 |
-| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? `issue`? | `session` |
+| `session.start` | 改 | `operate`，见下 | `project` `agent` `text` `model`? `effort`? `mode`? `worktree`? `images`? `issue`? `reuse`? | `session` |
 | `session.carry` | 改 | `operate` | `session` `agent` | `session` |
 | `session.fork` | 改 | `operate` | `session` `gen`? `entry`? | `session` |
 | `session.revert` | 改 | `operate` | `session` `gen` `entry` | 见「回退对话」 |
@@ -374,6 +374,7 @@ App 收到不认识的权限时按 `read`。
   `effort` 和 `mode` 也是平时用的。
 - `missing` 为真时电脑上没装这家 Agent，不能选。这时 `help` 是一句说明，写着要在哪台电脑上做什么，照原文显示。
 - `worktree` 为真时，`session.start` 能选在新工作树里做。
+- `reuse` 为真时，`session.start` 可以传 `reuse`（已有工作树对话的会话编号字符串），`project` 仍传原项目路径。新对话共享文件和分支，不复制消息。与 `worktree: true`、`issue` 互斥。源会话失效、工作树已变或有任务在运行时拒绝，不回退到项目目录。旧电脑不声明能力时不可发送。
 - `images` 为真时，`session.start` 能带图片，张数和大小的上限在 `hello` 的 `images` 里。
 - `issues` 为真时能从 Issue 新建，见「从 Issue 新建」。
 - `models`、`modes` 是空的：要启动以后才知道，用它的默认，开始以后再换。

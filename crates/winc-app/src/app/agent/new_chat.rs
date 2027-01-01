@@ -22,6 +22,9 @@ const PROJECTS: usize = 8;
 pub(crate) enum NewChatHit {
     Close,
     Agent(Backend),
+    Select(PathBuf),
+    NewTree(PathBuf),
+    Resume(PathBuf),
     Existing(PathBuf, String),
     Project(PathBuf),
     Folder,
@@ -31,6 +34,15 @@ pub(crate) enum NewChatHit {
     Pair,
 }
 
+/// 没有可复用分支的 Git 项目仍然可以创建新工作树。
+#[derive(Debug)]
+pub enum ProjectTrees {
+    Loading,
+    Folder,
+    Git(Vec<alula_workspace::Tree>),
+    Failed,
+}
+
 /// 开着的卡片。
 #[derive(Debug)]
 pub(crate) struct NewChat {
@@ -38,6 +50,8 @@ pub(crate) struct NewChat {
     pub backend: Backend,
     /// 名字和目录，本窗口的在前，其余最近用过的在前。
     pub projects: Vec<(String, PathBuf)>,
+    pub project: PathBuf,
+    pub trees: ProjectTrees,
     /// 上一帧画出的能点的地方。
     pub hits: Vec<(Rect, NewChatHit)>,
     /// 上一帧卡片的位置。
@@ -51,14 +65,22 @@ impl App {
     pub(crate) fn open_new_chat(&mut self) {
         self.agent.tasks.pull_card = None;
         self.refresh_agent_records();
+        let backend = self.agent.chat.get().backend;
+        self.show_new_chat_at(self.agent_cwd(), backend);
+    }
+
+    pub(in crate::app::agent) fn show_new_chat_at(&mut self, project: PathBuf, backend: Backend) {
         self.overlays.new_chat = Some(NewChat {
-            backend: self.agent.chat.get().backend,
+            project: project.clone(),
+            trees: ProjectTrees::Loading,
+            backend,
             projects: self.agent_projects(),
             hits: Vec::new(),
             card: Rect::default(),
             scroll: 0.0,
             most: 0.0,
         });
+        self.scan_workspaces(project);
         self.request_redraw();
     }
 
@@ -102,11 +124,13 @@ impl App {
     }
 
     /// 在 `dir` 里和 `backend` 新开一段会话；不是本窗口的目录时在它的窗口里开。
-    pub(in crate::app::agent) fn start_chat_in(&mut self, dir: &Path, backend: Backend) {
-        self.start_chat_at(dir, backend, None);
-    }
-
-    fn start_chat_at(&mut self, dir: &Path, backend: Backend, branch: Option<String>) {
+    pub(in crate::app::agent) fn start_chat_at(
+        &mut self,
+        dir: &Path,
+        backend: Backend,
+        isolate: bool,
+        branch: Option<String>,
+    ) {
         let existing = branch.map(|name| (dir.to_path_buf(), name));
         self.reset_session_page();
         if winc_editor::same_folder(dir, &self.agent_cwd()) {
@@ -114,6 +138,7 @@ impl App {
             self.load_agent_saved();
             self.begin_agent_session(backend);
             self.agent.chat.get_mut().existing_tree = existing;
+            self.agent.chat.get_mut().workspace_isolate = Some(isolate);
             self.open_agent_chat();
             return;
         }
@@ -122,6 +147,7 @@ impl App {
         }
         let mut next = self.blank_agent_session(dir.to_path_buf(), backend);
         next.existing_tree = existing;
+        next.workspace_isolate = Some(isolate);
         let action = TaskAction::Show {
             id: next.id,
             dir: dir.to_path_buf(),
@@ -194,13 +220,27 @@ impl App {
             panel.backend = backend;
             return self.request_redraw();
         }
+        if let NewChatHit::Select(dir) = hit {
+            return self.show_new_chat_at(dir, backend);
+        }
+        if let NewChatHit::Existing(dir, _) = &hit
+            && !self.link.shared.agents.borrow().tree_available(dir)
+        {
+            self.flash(winc_i18n::t!("workspace-busy"));
+            return;
+        }
+        let project = panel.project.clone();
         self.close_new_chat();
         match hit {
-            NewChatHit::Close | NewChatHit::Agent(_) => {}
-            NewChatHit::Existing(dir, branch) => self.start_chat_at(&dir, backend, Some(branch)),
-            NewChatHit::Project(dir) => self.start_chat_in(&dir, backend),
+            NewChatHit::Close | NewChatHit::Agent(_) | NewChatHit::Select(_) => {}
+            NewChatHit::Resume(dir) => self.open_workspace(&dir, false),
+            NewChatHit::NewTree(dir) => self.start_chat_at(&dir, backend, true, None),
+            NewChatHit::Existing(dir, branch) => {
+                self.start_chat_at(&dir, backend, false, Some(branch))
+            }
+            NewChatHit::Project(dir) => self.start_chat_at(&dir, backend, false, None),
             NewChatHit::Folder => self.pick(Pick::Agent(AgentPick::Project(backend))),
-            NewChatHit::Issue => self.open_issue_panel(),
+            NewChatHit::Issue => self.open_issue_at(project, backend),
             NewChatHit::Cli => self.open_cli_sessions(),
             NewChatHit::Device(id) => self.open_device_chat(id),
             NewChatHit::Pair => self.open_phone_panel(true),

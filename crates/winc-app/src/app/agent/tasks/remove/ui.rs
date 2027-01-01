@@ -16,8 +16,33 @@ use crate::app::agent::tasks::{TaskAction, TaskRow};
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, NoticeKind, UserEvent};
 
-pub(crate) fn removal_warnings(check: &WorktreeCheck, detail: &mut String) -> bool {
-    let mut risk = false;
+pub(crate) fn removal_warnings(
+    app: &App,
+    path: &Path,
+    check: &WorktreeCheck,
+    detail: &mut String,
+) -> bool {
+    use alula_host::tasks::list::folder_key;
+    let key = folder_key(path);
+    let hub = app.link.shared.agents.borrow();
+    let live: Vec<_> = hub
+        .overview()
+        .sessions
+        .iter()
+        .filter(|s| folder_key(&s.dir) == key)
+        .collect();
+    let saved = alula_host::chat::saved::Saved::load();
+    let count = live.len()
+        + saved
+            .sessions
+            .iter()
+            .filter(|r| folder_key(Path::new(&r.dir)) == key && !live.iter().any(|s| s.matches(r)))
+            .count();
+    let mut risk = count > 0;
+    if risk {
+        detail.push_str("\n\n");
+        detail.push_str(&t!("workspace-linked-chats", count = count));
+    }
     if check.ignored > 0 {
         risk = true;
         detail.push_str("\n\n");
@@ -115,7 +140,7 @@ impl App {
         }
         let name = winc_editor::git::repo_name(&c.path);
         let mut detail = t!("git-worktree-remove-confirm-detail").to_owned();
-        let risks = removal_warnings(&c.check, &mut detail);
+        let risks = removal_warnings(self, &c.path, &c.check, &mut detail);
         let mut add = |text: &str| {
             detail.push_str("\n\n");
             detail.push_str(text);

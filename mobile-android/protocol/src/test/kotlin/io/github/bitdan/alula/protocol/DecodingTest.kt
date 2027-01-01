@@ -325,6 +325,7 @@ class DecodingTest {
                 canUseWorktree = true,
                 canUseImages = true,
                 canUseIssues = true,
+                canReuse = true,
             ),
             ::decodeStartOptions,
         ),

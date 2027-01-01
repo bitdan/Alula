@@ -35,6 +35,7 @@ pub(crate) const COMPARE_WAIT: Duration = Duration::from_secs(30);
 /// 右键菜单里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskCommand {
+    NewInTree,
     Message(crate::app::agent::transfer::messages::Action),
     Open,
     OpenWindow,
@@ -61,6 +62,7 @@ pub enum TaskCommand {
 impl TaskCommand {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            TaskCommand::NewInTree => t!("workspace-new-here"),
             TaskCommand::Message(action) => action.label(),
             TaskCommand::Pin(on) => SessionCommand::Pin(on).label(),
             TaskCommand::Unread(on) => SessionCommand::Unread(on).label(),
@@ -149,8 +151,15 @@ impl App {
         menu.extend([
             item(TaskCommand::Open, true),
             open_in(item(TaskCommand::OpenWindow, !here)),
-            MenuEntry::Separator,
         ]);
+        if row.branch.is_some()
+            && row.worker.is_none()
+            && !busy
+            && row.state != TaskState::Preparing
+        {
+            menu.push(item(TaskCommand::NewInTree, !row.integrating));
+        }
+        menu.push(MenuEntry::Separator);
         let record = self
             .agent
             .tasks
@@ -216,6 +225,20 @@ impl App {
             return;
         };
         match command {
+            TaskCommand::NewInTree => {
+                if let (Some(repo), Some(branch)) = (&row.repo, &row.branch)
+                    && row.worker.is_none()
+                    && row.state != TaskState::Preparing
+                {
+                    if !self.link.shared.agents.borrow().tree_available(&row.dir) {
+                        self.flash(t!("workspace-busy"));
+                    } else if !alula_workspace::matches_task(repo, &row.dir, branch) {
+                        self.flash(t!("workspace-mismatch"));
+                    } else {
+                        self.start_chat_at(&row.dir, row.backend, false, Some(branch.clone()));
+                    }
+                }
+            }
             TaskCommand::Integrate => self.agent_integrate_menu(id),
             TaskCommand::Cleanup => {
                 self.link
