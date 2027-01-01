@@ -45,7 +45,11 @@ final class ChatTests: XCTestCase {
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
         // The end of the conversation is on the screen, not its beginning.
-        XCTAssert(app.staticTexts["第 150 个问题：断线以后怎么补齐？"].waitForExistence(timeout: 10) || app.buttons.matching(NSPredicate(format: "label CONTAINS '12 passed'")).firstMatch.exists)
+        let list = app.scrollViews["conversation_list"]
+        let lastQuestion = list.staticTexts["第 150 个问题：断线以后怎么补齐？"]
+        let result = list.buttons.matching(NSPredicate(format: "label CONTAINS '12 passed'")).firstMatch
+        XCTAssert(lastQuestion.waitForExistence(timeout: 10) || result.exists,
+                  "Long conversation did not show its tail. Texts: \(list.staticTexts.count), buttons: \(list.buttons.count)")
         XCTAssertFalse(app.buttons["回到最新"].exists)
         keepPicture("3-conversation")
 
