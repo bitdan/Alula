@@ -21,6 +21,7 @@ use winc_editor::git::SnapshotBranch;
 /// Agent 送回主线程的事件。
 #[derive(Debug)]
 pub enum AgentEvent {
+    ScheduleAdjustment(u64, Option<String>),
     #[cfg(windows)]
     Preview(u64, alula_preview::Event),
     Workspaces(PathBuf, Result<Vec<alula_workspace::Tree>, String>),
@@ -94,6 +95,7 @@ impl App {
     /// 处理送到本窗口的 Agent 事件。
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
+            AgentEvent::ScheduleAdjustment(id, reply) => self.finish_schedule_adjustment(id, reply),
             #[cfg(windows)]
             AgentEvent::Preview(id, event) => self.preview_event(id, event),
             AgentEvent::Prediction(ticket, text) => self.finish_prediction(&ticket, text),

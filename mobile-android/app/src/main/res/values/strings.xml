@@ -661,7 +661,6 @@
     <string name="notice_received">%1$s sent you: %2$d</string>
     <string name="picture_tap">Tap to load</string>
     <string name="background_running">A background task is running</string>
-    <string name="projects_and_devices">Projects and devices</string>
     <plurals name="pictures">
         <item quantity="one">%1$d image</item>
         <item quantity="other">%1$d images</item>
@@ -735,4 +734,12 @@
     <string name="du_offline">Computer offline</string>
     <string name="du_off">Desktop updates unavailable</string>
     <string name="du_idle">Current version</string>
+    <string name="sched_current">Unarchived</string>
+    <string name="sched_search">Task, project or prompt</string>
+    <string name="sched_never">Not run yet</string>
+    <string name="sched_none">No matching tasks</string>
+    <string name="sched_all_projects">All projects</string>
+    <string name="sched_devices">Devices</string>
+    <string name="sched_projects">Projects</string>
+    <string name="sched_manage">Manage</string>
 </resources>

@@ -140,12 +140,14 @@ private struct ItemList: View {
         self.onOpen = onOpen
         _anchor = anchor
         let last = anchor.wrappedValue
-        _position = State(initialValue: items.contains { $0.id == last } ? last : endId)
+        // Let defaultScrollAnchor lay out the first page before targeting the lazy stack's end marker.
+        _position = State(initialValue: items.contains { $0.id == last } ? last : nil)
     }
+
+    private var isFollowing: Bool { position == nil || position == endId }
 
     var body: some View {
         let isAskingToRevert = Binding { reverting != nil } set: { if !$0 { reverting = nil } }
-        let isFollowing = position == nil || position == endId
         // Whoever may only read can not quote either.
         let places: Set<String> = canQuote ? forkable(view?.conversation?.entries ?? [], session?.fork ?? .nowhere) : []
         ScrollView {
@@ -325,7 +327,7 @@ private struct ItemList: View {
     /// The first entry, when those before it are wanted now.
     private var earlierThan: String? {
         guard let view, let conversation = view.conversation, conversation.more, view.state == .current, !view.isLoadingEarlier else { return nil }
-        let isNear = items.prefix(loadAhead).contains { $0.id == position } || (position == endId && items.count < loadAhead)
+        let isNear = items.prefix(loadAhead).contains { $0.id == position } || (isFollowing && items.count < loadAhead)
         return isNear ? conversation.entries.first?.id : nil
     }
 

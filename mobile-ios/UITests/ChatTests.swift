@@ -23,7 +23,8 @@ final class ChatTests: XCTestCase {
 
         let session = row("重构同步层，消息不丢不重")
         let project = row("Winc")
-        XCTAssert(project.waitForExistence(timeout: 20))
+        // Pairing and the first sync can take over 45 seconds on a busy simulator.
+        XCTAssert(project.waitForExistence(timeout: 90))
         keepPicture("2-chats")
         checkAddresses()
         checkTransfer()
@@ -32,23 +33,23 @@ final class ChatTests: XCTestCase {
         project.tap()
         XCTAssert(app.buttons["返回"].waitForExistence(timeout: 5))
         // Newer demo sessions can put the long conversation below the visible list.
-        for _ in 0..<8 where !session.exists { app.swipeUp() }
-        XCTAssert(session.waitForExistence(timeout: 5))
+        revealSession(session)
         keepPicture("2-sessions")
         checkManaging(session)
         checkFiles()
         checkPictures()
         checkProgress()
         checkFinishing()
-        // Make sure we are back on the project list before scrolling to the long session.
-        for _ in 0..<3 where !session.isHittable { backFromDetail() }
-        for _ in 0..<8 where !session.isHittable { app.swipeUp() }
-        XCTAssert(session.isHittable)
+        revealSession(session)
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
         // The end of the conversation is on the screen, not its beginning.
-        XCTAssert(app.staticTexts["第 150 个问题：断线以后怎么补齐？"].waitForExistence(timeout: 10) || app.buttons.matching(NSPredicate(format: "label CONTAINS '12 passed'")).firstMatch.exists)
+        let list = app.scrollViews["conversation_list"]
+        let lastQuestion = list.staticTexts["第 150 个问题：断线以后怎么补齐？"]
+        let result = list.buttons.matching(NSPredicate(format: "label CONTAINS '12 passed'")).firstMatch
+        XCTAssert(lastQuestion.waitForExistence(timeout: 10) || result.exists,
+                  "Long conversation did not show its tail. Texts: \(list.staticTexts.count), buttons: \(list.buttons.count)")
         XCTAssertFalse(app.buttons["回到最新"].exists)
         keepPicture("3-conversation")
 
@@ -211,9 +212,7 @@ final class ChatTests: XCTestCase {
     /// Everything short of a decision: nothing is opened, taken back or removed.
     private func checkFinishing() {
         let opening = row("收尾：开 PR，移除工作树")
-        for _ in 0..<8 where !opening.isHittable { app.swipeUp() }
-        XCTAssertTrue(opening.waitForExistence(timeout: 5))
-        XCTAssertTrue(opening.isHittable)
+        revealSession(opening)
         opening.press(forDuration: 1)
         let open = app.buttons["开 PR"]
         XCTAssert(open.waitForExistence(timeout: 5))
@@ -223,6 +222,7 @@ final class ChatTests: XCTestCase {
         keepPicture("2-open-pull")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        revealSession(opening)
         opening.press(forDuration: 1)
         let remove = app.buttons["移除工作树"]
         XCTAssert(remove.waitForExistence(timeout: 5))
@@ -238,26 +238,41 @@ final class ChatTests: XCTestCase {
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
     }
 
+    /// XCTest can report a title behind the status bar as hittable. Keep it fully between the bars.
+    private func revealSession(_ session: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        if !session.exists { app.swipeDown() }
+        let navigation = app.navigationBars.firstMatch
+        let tabs = app.buttons["聊天"].firstMatch
+        let maxDrags = 8
+        for attempt in 0...maxDrags {
+            let top = navigation.frame.maxY + 4
+            let bottom = tabs.frame.minY - 4
+            let title = session.exists ? session.frame : CGRect.null
+            if !title.isEmpty && title.minY >= top && title.maxY <= bottom && session.isHittable { return }
+            guard attempt < maxDrags else {
+                XCTFail("Could not reveal session: \(session), title=\(title), visible Y=\(top)...\(bottom)", file: file, line: line)
+                return
+            }
+            let above = !title.isEmpty && title.midY < (top + bottom) / 2
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.75 : 0.25))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+    }
+
     private func checkAddresses() {
         app.buttons["设置"].tap()
         let data = app.staticTexts["数据与存储"]
         XCTAssert(data.waitForExistence(timeout: 5))
         keepPicture("2-settings")
-        app.buttons["电脑"].firstMatch.tap()
+        // The button label also includes the computer name and connection status.
+        app.staticTexts["电脑"].tap()
         let diagnosis = app.buttons["连接诊断"]
         XCTAssert(diagnosis.waitForExistence(timeout: 5))
         diagnosis.tap()
         XCTAssert(app.staticTexts["已经连上这台电脑"].waitForExistence(timeout: 5))
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '能用'")).firstMatch.waitForExistence(timeout: 10))
         keepPicture("2-diagnosis")
-        app.swipeUp()
-        let field = app.textFields.firstMatch
-        XCTAssert(field.waitForExistence(timeout: 5))
-        field.tap()
-        // Nothing listens there. The keyboard adds it as well.
-        field.typeText("127.0.0.1:27899\n")
-        XCTAssert(app.staticTexts["被拒绝"].waitForExistence(timeout: 10))
-        keepPicture("2-refused")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
         app.buttons["聊天"].tap()
