@@ -79,6 +79,14 @@ agent-chat-fold-thoughts = { $count ->
     [one] thought once
    *[other] thought { $count } times
 }
+agent-chat-fold-reads = { $count ->
+    [one] Read 1 file
+   *[other] Read { $count } files
+}
+agent-chat-fold-searches = { $count ->
+    [one] Searched once
+   *[other] Searched { $count } times
+}
 agent-chat-fold-steps = { $count ->
     [one] 1 other step
    *[other] { $count } other steps
@@ -478,7 +486,8 @@ agent-chat-send-next = Send next
 agent-chat-steer = Send now
 agent-chat-queue = Queue
 agent-chat-queue-hint-plain = Enter queues it until the answer ends; Shift+Enter for a new line
-agent-chat-queue-hint = Enter to queue, Ctrl+Enter to send now, Shift+Enter for a new line
+agent-chat-queue-hint = Enter to send now, Ctrl+Enter to queue, Shift+Enter for a new line
+agent-chat-queued-not-steerable = Could not send now. The message is still queued.
 agent-chat-not-steerable = No active turn yet. Your input is still here.
 agent-chat-open-failed = Could not open the chat. Pending messages are saved here. Retry or start a new chat. { $error }
 agent-chat-retry = Retry

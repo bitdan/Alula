@@ -44,6 +44,7 @@ pub(crate) enum ChatHit {
     Send,
     Steer,
     Queue,
+    SteerNext,
     RemoveNext,
     SendNext,
     RetryOpen,
@@ -385,6 +386,13 @@ impl App {
             ChatHit::Login => self.prefill_agent_login(),
             ChatHit::RetryOpen => self.retry_agent_open(false),
             ChatHit::FreshSession => self.retry_agent_open(true),
+            ChatHit::SteerNext => {
+                if self.agent.chat.get_mut().steer_next() {
+                    self.agent.view.follow = true;
+                } else {
+                    self.flash(t!("agent-chat-queued-not-steerable"));
+                }
+            }
             ChatHit::RemoveNext => {
                 let s = &mut *self.agent.chat.get_mut();
                 if let Some(next) = s.flow.waiting.front()
@@ -464,6 +472,12 @@ impl App {
         self.request_redraw();
     }
 
+    /// 回答中默认追加，按住 Ctrl（macOS 上是 Command）才排队。
+    pub(super) fn submit_agent_input(&mut self, cmd: bool) {
+        let steer = !cmd && self.agent.chat.get().busy();
+        self.send_agent_input(steer);
+    }
+
     /// 输入框里的按键：`Enter` 发送，`Shift+Enter` 换行，`Esc` 回到编辑区。
     pub(in crate::app) fn on_key_agent_input(
         &mut self,
@@ -489,9 +503,7 @@ impl App {
             Key::Named(NamedKey::Enter) if shift => {
                 self.edit_field(|f| f.insert("\n"));
             }
-            Key::Named(NamedKey::Enter) => {
-                self.send_agent_input(cmd && self.agent.chat.get().busy())
-            }
+            Key::Named(NamedKey::Enter) => self.submit_agent_input(cmd),
             Key::Named(NamedKey::Escape) if self.agent.view.media.is_some() => {
                 self.toggle_chat_media()
             }

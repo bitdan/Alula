@@ -33,6 +33,7 @@ pub mod rewind;
 pub mod saved;
 mod session;
 pub mod status;
+mod steer;
 pub mod summary;
 pub mod switch;
 pub mod tools;
