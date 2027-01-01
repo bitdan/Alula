@@ -20,6 +20,8 @@ pub(crate) mod new_chat;
 pub(crate) mod overview;
 pub(crate) mod pane;
 pub(crate) mod phone;
+#[cfg(windows)]
+mod preview;
 pub(crate) mod pulls;
 pub(crate) mod review;
 pub(crate) mod tasks;
@@ -109,6 +111,8 @@ pub(crate) fn terminal_env(port: Option<u16>) -> Vec<(Vec<u8>, Vec<u8>)> {
 /// 本窗口的 Agent 接入状态。
 #[derive(Debug, Default)]
 pub(crate) struct AgentState {
+    #[cfg(windows)]
+    preview: Option<preview::Panel>,
     pub(crate) checks: chat::fingerprint::Checks,
     /// 上一帧可见的用时下一次变化的时刻。
     pub(in crate::app) elapsed_at: Option<std::time::Instant>,
@@ -225,6 +229,8 @@ impl App {
 
     /// 每帧绘制前：服务开着时推送选区的变化、发现已关掉的差异标签（视为拒绝）。
     pub(in crate::app) fn agent_tick(&mut self) {
+        #[cfg(windows)]
+        self.layout_web_preview();
         self.sync_agent_folder();
         self.agent.elapsed_at = None;
         self.agent_chat_tick();

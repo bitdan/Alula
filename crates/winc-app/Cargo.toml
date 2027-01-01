@@ -86,6 +86,7 @@ arboard = { workspace = true, features = ["wayland-data-control"] }
 # 回收站（`SHFileOperationW`）、滚轮设置（`SystemParametersInfoW`）等系统接口；版本与 `rfd` 保持
 # 一致，避免重复链接同一个库。
 [target.'cfg(windows)'.dependencies]
+alula-preview.workspace = true
 rfd = { version = "0.15", default-features = false }
 # 目录监视，版本与其他系统不同，原因见根目录的 `Cargo.toml`。
 notify = { version = "9.0.1", default-features = false }

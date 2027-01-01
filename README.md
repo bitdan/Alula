@@ -34,6 +34,12 @@
 - See the output of background tasks and stop them one by one (Claude and Codex).
 - The status bar shows the Claude and Codex limits; when one is used up, you can choose to continue automatically after it resets.
 
+### Preview and annotate a web page (Windows)
+
+Start a development server in a local terminal and Ctrl-click its loopback URL. Alternatively, choose **Preview and annotate a web page** from the agent's **+** menu and enter a full URL such as `http://localhost:5173`. Requires WebView2.
+
+Use **Pick** for an element or **Area** for a rectangle. Check **Clip** before selecting to include a cropped screenshot. Write a note and save it to annotate more areas. **Add to chat** appends the notes and optional images to the original conversation draft. Review screenshots for sensitive data before sending. Switching files hides the preview. Reopen it from **+**. Closing the preview discards notes that haven't been added to chat.
+
 ### Review changes
 
 - See the diff of a turn or of the whole session, and keep or discard changes one by one or all at once. Files changed by commands are listed too.

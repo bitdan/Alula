@@ -33,6 +33,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     (
         "winc-app",
         &[
+            "alula-preview",
             "alula-agent",
             "alula-host",
             "alula-remote",
@@ -114,6 +115,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-version",
         ],
     ),
+    ("alula-preview", &[]),
     ("alula-remote", &["winc-config"]),
     // 产品名取自 `winc-version`。
     ("winc-i18n", &["winc-version"]),
