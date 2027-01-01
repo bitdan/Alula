@@ -139,7 +139,7 @@ impl App {
     }
 
     /// 这次要发的全部附件：加上的，加上跟着编辑器的。
-    pub(super) fn agent_attachments_to_send(&self) -> Vec<Attachment> {
+    pub(in crate::app::agent) fn agent_attachments_to_send(&self) -> Vec<Attachment> {
         let mut all = self.agent.view.attachments.clone();
         all.extend(self.agent_shown_live());
         all

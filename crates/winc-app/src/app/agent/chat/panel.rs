@@ -27,6 +27,7 @@ pub(crate) struct ChatView {
     /// 辅助栏里有这个标签。
     pub open: bool,
     /// 输入框下面选了「新工作树」：第一个问题发出时建工作树，见 `tasks::new`。
+    pub place_session: Option<u64>,
     pub new_worktree: bool,
     /// 这一次不运行准备命令（在确认框里选了跳过），见 `tasks::setup`。
     pub(in crate::app::agent) skip_setup: bool,
@@ -96,6 +97,7 @@ impl Default for ChatView {
         let nowhere = Rect::new(0.0, 0.0, 0.0, 0.0);
         Self {
             open: false,
+            place_session: None,
             new_worktree: false,
             skip_setup: false,
             in_panel: false,

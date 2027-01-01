@@ -13,6 +13,7 @@
 mod menu;
 mod pulls;
 mod ui;
+mod workspace;
 
 mod archive {
     mod ui;

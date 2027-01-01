@@ -31,6 +31,8 @@ impl App {
         let draft =
             !self.agent.view.input.text().is_empty() || !self.agent.view.attachments.is_empty();
         if self.agent.chat.get().untouched() && !draft {
+            self.agent.chat.get_mut().existing_tree = None;
+            self.agent.view.place_session = None;
             self.skip_agent_restore();
             self.request_redraw();
             return;
@@ -44,6 +46,8 @@ impl App {
         let draft =
             !self.agent.view.input.text().is_empty() || !self.agent.view.attachments.is_empty();
         if self.agent.chat.get().untouched() && !draft {
+            self.agent.chat.get_mut().existing_tree = None;
+            self.agent.view.place_session = None;
             self.skip_agent_restore();
             self.switch_agent(backend);
             return;

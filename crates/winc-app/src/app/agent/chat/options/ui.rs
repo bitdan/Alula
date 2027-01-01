@@ -270,7 +270,7 @@ impl App {
 
     /// 「当前目录 / 新工作树」菜单。
     fn agent_place_items(&self) -> Vec<MenuItem> {
-        let worktree = self.agent.view.new_worktree;
+        let worktree = self.workspace_selected();
         let mut detail = t!("agent-task-place-worktree-detail").to_owned();
         if self.agent_task_dirty() {
             detail = format!("{detail} {}", t!("agent-task-place-dirty"));
@@ -354,6 +354,7 @@ impl App {
             // 见 `agent_place_items`。
             MenuKind::Place if index == 2 => self.open_issue_panel(),
             MenuKind::Place => {
+                self.agent.view.place_session = Some(self.agent.chat.get().id);
                 self.agent.view.new_worktree = index == 1;
                 self.set_focus(crate::app::Focus::Agent(AgentFocus::Input));
                 self.request_redraw();

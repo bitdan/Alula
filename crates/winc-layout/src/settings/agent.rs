@@ -23,6 +23,8 @@ fn days_label(days: u16) -> &'static str {
 pub enum AgentSetting {
     /// 打开空白会话时提前启动 Agent（`agent.prewarm`）。
     Prewarm,
+    /// 新聊天默认使用独立工作树。
+    Isolate,
     /// 全部定时任务的时区。
     ScheduleZone,
     /// Agent 接入的开关（`agent.enabled`），列在「模块」页。
@@ -64,6 +66,7 @@ impl AgentSetting {
     pub(super) fn key(self) -> Option<&'static str> {
         Some(match self {
             Self::Prewarm => "agent.prewarm",
+            Self::Isolate => "agent.isolate",
             Self::Module => "agent.enabled",
             Self::Archive => "agent.autoArchiveDays",
             Self::Images => "agent.keepImageDays",
@@ -87,6 +90,7 @@ impl AgentSetting {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Prewarm => t!("settings-agent-prewarm"),
+            Self::Isolate => t!("settings-agent-isolate"),
             Self::Module => t!("settings-agent-module"),
             Self::Archive => t!("settings-agent-archive"),
             Self::ScheduleZone => t!("schedule-zone"),
@@ -111,6 +115,7 @@ impl AgentSetting {
     pub(super) fn description(self) -> &'static str {
         match self {
             Self::Prewarm => t!("settings-agent-prewarm-desc"),
+            Self::Isolate => t!("settings-agent-isolate-desc"),
             Self::Module => t!("settings-agent-module-desc"),
             Self::Archive => t!("settings-agent-archive-desc"),
             Self::ScheduleZone => t!("schedule-zone-help"),
@@ -135,6 +140,7 @@ impl AgentSetting {
     pub(super) fn control(self) -> SettingControl {
         match self {
             Self::Prewarm
+            | Self::Isolate
             | Self::Module
             | Self::Suggestions
             | Self::Predict
@@ -206,6 +212,7 @@ impl Setting {
     pub(super) fn matches_other_locale(self, query: &str) -> bool {
         let id = match self {
             Self::Agent(AgentSetting::Prewarm) => "settings-agent-prewarm",
+            Self::Agent(AgentSetting::Isolate) => "settings-agent-isolate",
             Self::Agent(AgentSetting::Module) => "settings-agent-module",
             Self::Agent(AgentSetting::ScheduleZone) => "schedule-zone",
             Self::Agent(AgentSetting::Suggestions) => "settings-agent-suggestions",
@@ -257,6 +264,7 @@ pub(super) fn sections() -> Vec<Section> {
                 AgentSetting::Suggestions,
                 AgentSetting::Predict,
                 AgentSetting::Prewarm,
+                AgentSetting::Isolate,
                 AgentSetting::Archive,
                 AgentSetting::Images,
                 AgentSetting::ClearThumbnails,

@@ -57,6 +57,8 @@ pub(crate) enum TaskHit {
 /// 侧栏「会话」视图在一个窗口里的显示状态。
 #[derive(Debug, Default)]
 pub(crate) struct TasksView {
+    pub(super) starting: Option<super::workspace::Pending>,
+    pub(super) workspaces: super::workspace::Scan,
     /// 上一帧画出的可点的地方。
     pub hits: Vec<(cpui_render::Rect, TaskHit)>,
     /// 列表的滚动量（逻辑像素）。
@@ -166,6 +168,7 @@ impl App {
             Line::Archived(..) => {
                 self.agent.tasks.archive_open ^= true;
             }
+            Line::Workspace { path, missing, .. } => self.open_workspace(path, *missing),
             Line::Schedules => self.show_schedule_list(None),
             Line::Schedule { id, .. } => self.show_schedule_list(Some(*id)),
             Line::Section(_) => {}

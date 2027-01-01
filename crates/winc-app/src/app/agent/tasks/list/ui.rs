@@ -178,6 +178,7 @@ impl App {
         if normal {
             push_pinned(&mut groups, &mut lines);
         }
+        self.workspace_lines(&words, &mut lines);
         super::sidebar::sections(devices, hub.schedule.tasks(), &chat, &words, &mut lines);
         tasks.push_chats(groups, &words, &mut lines);
         nest_workers(&mut lines);

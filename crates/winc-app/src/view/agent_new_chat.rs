@@ -51,6 +51,23 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         "",
         NewChatHit::Folder,
     );
+    let mut heading = false;
+    for tree in &app.git.worktrees {
+        let Some(branch) = tree.branch() else {
+            continue;
+        };
+        if tree.prunable || winc_backend::is_remote(&tree.path) {
+            continue;
+        }
+        if !heading {
+            column.rule();
+            column.text(t!("workspace-existing"), p.text_muted, true);
+            column.gap(4.0);
+            heading = true;
+        }
+        let hit = NewChatHit::Existing(tree.path.clone(), branch.to_owned());
+        row(&mut column, branch, &tree.path.display().to_string(), hit);
+    }
     if !devices.is_empty() {
         column.rule();
         column.text(t!("agent-chats-new-device"), p.text_muted, true);

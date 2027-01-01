@@ -172,6 +172,16 @@ impl TreeJob {
             let TaskInfo { branch, base, .. } = self.task.clone();
             let _ = (self.sender).send(Step::Snapshot(branch, base, self.dir.clone()));
             (self.wake)();
+        } else if self.snapshot.is_none()
+            && let Some(base) = git.task_base(&self.task.repo)
+        {
+            self.task.base.clone_from(&base);
+            let _ = self.sender.send(Step::Snapshot(
+                self.task.branch.clone(),
+                base,
+                self.dir.clone(),
+            ));
+            (self.wake)();
         }
         let TaskInfo { repo, branch, base } = &self.task;
         let dir = &self.dir;
@@ -232,6 +242,7 @@ impl TreeJob {
                 &[
                     "worktree",
                     "add",
+                    "--no-track",
                     "-b",
                     branch,
                     "--end-of-options",
@@ -241,15 +252,38 @@ impl TreeJob {
             )?;
             repo
         };
-        Ok(match git.copy_ignored(source, dir, globs, &self.cancel) {
+        let mut note = match git.copy_ignored(source, dir, globs, &self.cancel) {
             Ok(0) => String::new(),
             Ok(n) => t!("git-worktree-copied-ignored", count = n),
             Err(e) => e,
-        })
+        };
+        if self.snapshot.is_none()
+            && !crate::data::testing()
+            && alula_workspace::Snapshot::capture(git, dir)
+                .and_then(|s| s.save(dir, branch).map_err(|e| e.to_string()))
+                .is_err()
+        {
+            if !note.is_empty() {
+                note.push(' ');
+            }
+            note.push_str(t!("workspace-no-snapshot"));
+        }
+        Ok(note)
     }
 }
 
 impl Session {
+    /// 普通会话和指挥派下的快照工作由各自的启动流程管理。
+    pub fn workspace_valid(&self) -> bool {
+        self.workspace_start
+            .as_ref()
+            .is_none_or(|(root, start)| self.dir.starts_with(root) && start.still_here(root))
+            && self.task.as_ref().is_none_or(|task| {
+                self.links.worker.is_some()
+                    || alula_workspace::matches_task(&task.repo, &self.dir, &task.branch)
+            })
+    }
+
     pub(super) fn prepare_tree(
         &mut self,
         waker: Option<Waker>,
@@ -314,12 +348,10 @@ impl Session {
         self.flow.opening = false;
         self.flow.failed = false;
         self.flow.resume = None;
+        self.existing_tree = None;
+        self.workspace_start = None;
         self.dir.clone_from(&dir);
-        let creating = t!(
-            "agent-task-creating",
-            branch = task.branch.as_str(),
-            base = task.base.as_str()
-        );
+        let creating = t!("agent-task-creating", branch = task.branch.as_str());
         self.task = Some(task);
         let job = self.prepare_tree(waker, settings, prompt, dir, setup, None);
         self.saved_title = prompt.lines().next().map(str::to_owned);
@@ -417,6 +449,13 @@ impl Session {
     ) -> Result<(), String> {
         use alula_agent::chat::Capability;
 
+        if !self.workspace_valid() {
+            let message = t!("workspace-mismatch");
+            self.flow.failed = true;
+            self.flow.resume = resume.map(str::to_owned);
+            self.push(EntryKind::Error, message);
+            return Err(message.to_owned());
+        }
         let wake = self.commands_watch.share(wake);
         let backend = self.backend;
         // 对话还在（会话停下了）：续上同一个会话，Agent 才记得前面说过什么。
@@ -494,8 +533,15 @@ mod tests {
         let (sender, steps) = mpsc::channel();
         let mut session = Session::default();
         session.dir = dir.to_path_buf();
+        let repo = dir.join("fixture");
+        let admin = repo.join(".git/worktrees/task");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(dir.join(".git"), "gitdir: fixture/.git/worktrees/task").unwrap();
+        std::fs::write(admin.join("HEAD"), "ref: refs/heads/agent/fix").unwrap();
+        std::fs::write(admin.join("commondir"), "../..").unwrap();
+        std::fs::write(admin.join("gitdir"), dir.join(".git").to_str().unwrap()).unwrap();
         session.task = Some(TaskInfo {
-            repo: dir.to_path_buf(),
+            repo,
             branch: "agent/fix".into(),
             base: "dev".into(),
         });
@@ -536,6 +582,22 @@ mod tests {
         );
         assert!(session.entries[0].text.contains("copied 2 files"));
         assert_eq!(session.task_state(), TaskState::Running);
+    }
+
+    #[test]
+    fn switched_branch_blocks_launch_and_keeps_the_first_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut session, sender) = preparing(dir.path());
+        std::fs::write(
+            dir.path().join("fixture/.git/worktrees/task/HEAD"),
+            "ref: refs/heads/other",
+        )
+        .unwrap();
+        sender.send(Step::Ready).unwrap();
+        session.poll_prep();
+        assert!(session.chat.is_none());
+        assert!(session.flow.failed);
+        assert!(session.flow.next_label().is_some());
     }
 
     #[test]

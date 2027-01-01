@@ -487,6 +487,11 @@ pub fn remember(session: &Session, replaces: Option<&str>) {
     let Some(id) = session.session.clone() else {
         return;
     };
+    if !crate::data::testing()
+        && let Some((_, start)) = &session.workspace_start
+    {
+        let _ = start.save_session(&session.dir, session.backend.key(), &id);
+    }
     let mut saved = Saved::load();
     let record = Record {
         leads: session.links.leads,
@@ -713,6 +718,16 @@ pub fn now() -> u64 {
 impl Session {
     /// 续上 `record`：换 Agent 时收紧过的权限模式接着用，不换回平时给这个 Agent 选的。
     pub fn restore_mode(&mut self, record: &Record) {
+        if !crate::data::testing()
+            && record.task.is_none()
+            && let Some(start) = alula_workspace::Snapshot::load_session(
+                Path::new(&record.dir),
+                record.backend.key(),
+                &record.session,
+            )
+        {
+            self.workspace_start = Some((start.root.clone(), start.into()));
+        }
         self.own_mode = (record.settings.as_ref())
             .filter(|_| record.own_mode)
             .map(|s| s.mode.clone());

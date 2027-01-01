@@ -8,6 +8,8 @@ use super::*;
 /// `agent` 一节中模块开关以外的设置；开关见 [`Config::agent_enabled`]。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AgentConfig {
+    /// 新聊天默认使用独立工作树。
+    pub isolate: Option<bool>,
     /// 打开空白聊天面板时提前启动 Agent，默认开。
     pub prewarm: Option<bool>,
     /// 闲置多少天后归档会话，0 表示从不。
@@ -75,6 +77,14 @@ pub(super) const AGENT: &[Field] = &[
             config.agent_enabled = read_bool(value, name, problems)
         },
         write: |config| config.agent_enabled.map(Json::Bool),
+    },
+    Field {
+        key: "isolate",
+        hint: Hint::Bool,
+        read: |config, value, name, problems| {
+            config.agent.isolate = read_bool(value, name, problems)
+        },
+        write: |config| config.agent.isolate.map(Json::Bool),
     },
     Field {
         key: "prewarm",

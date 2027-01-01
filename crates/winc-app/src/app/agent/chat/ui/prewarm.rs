@@ -4,6 +4,11 @@ use crate::app::App;
 
 impl App {
     pub(super) fn should_warm_agent_chat(&self, resume: Option<&str>) -> bool {
+        if resume.is_none()
+            && (self.agent_wants_worktree() || self.agent.chat.get().existing_tree.is_some())
+        {
+            return false;
+        }
         if self.config.agent.prewarm != Some(false) || resume.is_some() {
             return true;
         }
