@@ -37,7 +37,7 @@ private struct BlockView: View {
         case .items(let start, let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(items.indices, id: \.self) { index in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .top, spacing: 6) {
                         Text(mark(of: items[index], start: start, index: index, depth: depth))
                             .foregroundStyle(Color.appMuted)
                             .frame(minWidth: 16, alignment: .leading)

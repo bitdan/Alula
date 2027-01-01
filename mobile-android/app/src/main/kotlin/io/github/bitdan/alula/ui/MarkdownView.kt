@@ -92,9 +92,10 @@ private fun BlockView(block: Block, depth: Int) {
 
 @Composable
 private fun ItemView(mark: String, item: Item, depth: Int) {
-    Row {
-        DisableSelection { Text(mark, Modifier.alignByBaseline().widthIn(min = 20.dp).padding(end = 6.dp), color = palette.muted, style = MessageStyle) }
-        Box(Modifier.weight(1f).alignByBaseline()) { MarkdownView(item.blocks, depth + 1) }
+    // Reading the nested baseline during LazyColumn prefetch can place detached text nodes (#155).
+    Row(verticalAlignment = Alignment.Top) {
+        DisableSelection { Text(mark, Modifier.widthIn(min = 20.dp).padding(end = 6.dp), color = palette.muted, style = MessageStyle) }
+        Box(Modifier.weight(1f)) { MarkdownView(item.blocks, depth + 1) }
     }
 }
 
