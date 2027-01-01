@@ -1,0 +1,20 @@
+[package]
+name = "alula-preview"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+url = "2"
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+base64 = "0.23"
+wry = { version = "0.57.4", default-features = false }
+winit.workspace = true

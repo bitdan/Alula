@@ -405,6 +405,11 @@ impl App {
             Target::Url(url) => {
                 // 远端终端里指向回环地址的网址：先把端口转发到本机，转发完再打开。
                 let remote = self.terminal_remote_target(link.tab);
+                #[cfg(windows)]
+                if remote.is_none() && alula_preview::local_url(&url).is_some() {
+                    self.open_web_preview(Some(&url));
+                    return true;
+                }
                 if !remote.is_some_and(|target| self.open_remote_url(target, &url))
                     && let Err(e) = system::open_url(&url)
                 {

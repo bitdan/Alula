@@ -22,6 +22,8 @@ use winc_editor::git::SnapshotBranch;
 #[derive(Debug)]
 pub enum AgentEvent {
     ScheduleAdjustment(u64, Option<String>),
+    #[cfg(windows)]
+    Preview(u64, alula_preview::Event),
     Prediction(std::sync::Weak<()>, Option<String>),
     /// 临时只读追问的结果。
     Aside(Box<super::chat::aside::Reply>),
@@ -91,6 +93,8 @@ impl App {
     pub(in crate::app) fn agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::ScheduleAdjustment(id, reply) => self.finish_schedule_adjustment(id, reply),
+            #[cfg(windows)]
+            AgentEvent::Preview(id, event) => self.preview_event(id, event),
             AgentEvent::Prediction(ticket, text) => self.finish_prediction(&ticket, text),
             AgentEvent::Aside(reply) => self.receive_aside(*reply),
             AgentEvent::Fingerprint(update) => self.receive_check(*update),
