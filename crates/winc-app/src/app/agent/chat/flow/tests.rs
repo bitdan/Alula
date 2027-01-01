@@ -66,6 +66,16 @@ fn claude_can_queue_or_steer_while_answering() {
         .get_mut()
         .flow
         .enqueue("再加一个测试".into(), vec![Input::Text("x".into())]);
+    shoot_if_asked(&mut app, "claude-queued");
+    assert!(
+        app.agent
+            .view
+            .hits
+            .iter()
+            .any(|(_, hit)| *hit == ChatHit::SteerNext)
+    );
+    // 没有进程接受追加，原消息必须留在队首。
+    app.press_agent_chat(ChatHit::SteerNext);
     app.flush_agent_queue();
     assert!(
         app.agent.chat.get().flow.next_label().is_some(),

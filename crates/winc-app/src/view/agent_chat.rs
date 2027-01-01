@@ -25,7 +25,7 @@ const PAD: f32 = 12.0;
 /// 小字和代码的行高。
 pub(crate) const SMALL_LINE: f32 = 17.0;
 /// 段与段的间距。
-const GAP: f32 = 12.0;
+const GAP: f32 = 15.0;
 /// 挨着的工具块之间的距离：成一组，比段间距小。
 const TOOL_GAP: f32 = 2.0;
 /// 对话和输入框最宽多少；面板更宽时居中，一行字不至于太长。
@@ -48,6 +48,7 @@ mod quota;
 mod side;
 mod status;
 mod subagents;
+mod timeline;
 
 use markdown::{CELL_PAD, Row, RowKind, Sizes, Span, Style};
 pub(super) use quota::draw_quota;
@@ -253,6 +254,11 @@ fn layout_entry(app: &App, frame: &mut Frame<'_>, entry: &Entry, width: f32) -> 
         small: app.fonts.ui_small,
     };
     let mut measure = |font: Font, text: &str| frame.measure(font, text);
+    let width = if entry.kind == EntryKind::Tool {
+        (width - 2. * timeline::INSET).max(1.)
+    } else {
+        width
+    };
     match entry.kind {
         EntryKind::User => markdown::layout(&entry.text, ask_width(width), sizes, &mut measure),
         EntryKind::Agent => markdown::layout(&entry.text, width, sizes, &mut measure),
@@ -281,7 +287,7 @@ fn layout_entry(app: &App, frame: &mut Frame<'_>, entry: &Entry, width: f32) -> 
 }
 
 /// 工具块标题行的高度。
-const TOOL_H: f32 = 24.0;
+const TOOL_H: f32 = 32.0;
 
 /// 一段的高度（不含段间距）。
 fn entry_height(entry: &Entry, rows: &[Row], width: f32) -> f32 {
@@ -704,10 +710,11 @@ fn draw_actions(
         );
         row(&text, &[(&label, ChatHit::AutoResume, false)]);
     } else if chat.busy() && !app.agent.view.input.text().trim().is_empty() {
-        let mut buttons = vec![(t!("agent-chat-queue"), ChatHit::Queue, true)];
+        let mut buttons = Vec::new();
         if steer {
-            buttons.push((t!("agent-chat-steer"), ChatHit::Steer, false));
+            buttons.push((t!("agent-chat-steer"), ChatHit::Steer, true));
         }
+        buttons.push((t!("agent-chat-queue"), ChatHit::Queue, !steer));
         row("", &buttons);
     }
     if let Some(text) = chat.summary_progress() {
@@ -716,7 +723,9 @@ fn draw_actions(
     }
     if let Some(text) = chat.flow.next_label() {
         let mut buttons = vec![(t!("agent-chat-remove-next"), ChatHit::RemoveNext, false)];
-        if !chat.busy() && chat.flow.can_resume() {
+        if chat.can_steer_next() {
+            buttons.push((t!("agent-chat-steer"), ChatHit::SteerNext, true));
+        } else if !chat.busy() && chat.flow.can_resume() {
             buttons.push((t!("agent-chat-send-next"), ChatHit::SendNext, true));
         }
         row(&text, &buttons);
@@ -1836,7 +1845,12 @@ fn draw_transcript(
     }
     let positions = &cache.positions;
     let blocks = &positions.blocks;
-    let mut y = positions.height;
+    let plan_h = if busy {
+        timeline::plan_height(app, area.h)
+    } else {
+        0.
+    };
+    let mut y = positions.height + plan_h;
     if busy {
         y += SMALL_LINE + GAP;
     }
@@ -1894,6 +1908,13 @@ fn draw_transcript(
                 draw_work(app, frame, card, rect, area, hits);
             }
         }
+        timeline::tools(
+            app,
+            frame,
+            &entries,
+            visible_blocks,
+            (col.x + PAD, area.y - scroll, width),
+        );
         for (fold, top) in &positions.summaries {
             let y = area.y + top - scroll;
             if y + TOOL_H < area.y || y > area.bottom() {
@@ -1925,6 +1946,8 @@ fn draw_transcript(
                 && let Some(tool) = entry.tool.as_deref()
             {
                 let found = cache.found(i, finding.as_ref());
+                let x = x + timeline::INSET;
+                let width = (width - 2. * timeline::INSET).max(1.);
                 draw_tool(app, frame, (i, tool, found), (x, y, width), area, hits);
                 let pick = Pick {
                     entry: i,
@@ -1980,14 +2003,20 @@ fn draw_transcript(
         if busy {
             let y = area.y + total - scroll - SMALL_LINE - GAP;
             let x = col.x + PAD;
-            draw_working(frame, (x + 6.0, y + SMALL_LINE / 2.0), p.accent, area);
-            let mut text = t!("agent-chat-working").to_owned();
-            if let Some(since) = started {
-                text.push_str(" · ");
-                text.push_str(&crate::app::agent::chat::took_text(since.elapsed()));
+            if plan_h > 0. && y - plan_h < area.bottom() {
+                timeline::plan(app, frame, col, y);
             }
-            let at = (x + 20.0, baseline(y, SMALL_LINE));
-            frame.text(small, at, &text, p.text_muted, area);
+            draw_working(frame, (x + 7.0, y + SMALL_LINE / 2.0), p.accent, area);
+            let text =
+                timeline::current(app).unwrap_or_else(|| t!("agent-chat-working").to_owned());
+            let elapsed = started
+                .map(|since| crate::app::agent::chat::took_text(since.elapsed()))
+                .unwrap_or_default();
+            let room = (width - 34. - frame.measure(small, &elapsed)).max(0.);
+            let text = ellipsize(frame, small, &text, room);
+            let base = baseline(y, SMALL_LINE);
+            let end = frame.text(small, (x + 24., base), &text, p.text_muted, area);
+            frame.text(small, (end + 10., base), &elapsed, p.text_dim, area);
             if y < area.bottom() {
                 app.watch_working();
             }
@@ -2261,18 +2290,16 @@ fn draw_fold(
     let small = Font::ui(size);
     let base = (y + TOOL_H / 2.0 + size * 0.36).round();
     let hovered = row.contains(mx, my) && clip.contains(mx, my);
-    let center = (x + 6.0, y + TOOL_H / 2.0);
-    crate::icons::stroke(frame, crate::icons::Icon::Wrench, center, p.text_dim, clip);
     let mut right = row.right() - 6.0;
     if let Some(failed) = fold.failed_text() {
         let w = frame.measure(small, &failed);
         frame.text(small, (right - w, base), &failed, p.error, clip);
         right -= w + 8.0;
     }
-    let room = Rect::new(x + TOOL_X, y, (right - x - TOOL_X).max(0.0), TOOL_H).intersect(clip);
+    let room = Rect::new(x, y, (right - x).max(0.0), TOOL_H).intersect(clip);
     let summary = ellipsize(frame, small, &fold.summary(), (room.w - 16.0).max(0.0));
     let ink = if hovered { p.text } else { p.text_muted };
-    let end = frame.text(small, (x + TOOL_X, base), &summary, ink, room);
+    let end = frame.text(small, (x, base), &summary, ink, room);
     draw_arrow(app, frame, (end + 10.0, y + TOOL_H / 2.0), open, clip);
     if let Some(live) = live {
         let at = end + 24.0;
@@ -2331,8 +2358,8 @@ fn draw_tool(
     };
     let arrow_w = if has_detail { 16.0 } else { 0.0 };
     right -= result_w + arrow_w;
-    // 思考块的标题是一句话，不是命令。
-    let font = if tool.thinking {
+    // 只给命令使用等宽字体。
+    let font = if !tool.title.starts_with("$ ") {
         small
     } else {
         Font::mono(size)

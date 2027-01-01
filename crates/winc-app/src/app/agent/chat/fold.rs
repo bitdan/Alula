@@ -20,6 +20,8 @@ pub(crate) struct Fold {
     pub commands: usize,
     pub thoughts: usize,
     pub steps: usize,
+    reads: usize,
+    searches: usize,
     pub failed: usize,
 }
 
@@ -52,6 +54,8 @@ pub(crate) fn folds(entries: &[Entry]) -> Vec<Fold> {
             commands: 0,
             thoughts: 0,
             steps: 0,
+            reads: 0,
+            searches: 0,
             failed: 0,
         };
         let mut count = 0;
@@ -66,6 +70,18 @@ pub(crate) fn folds(entries: &[Entry]) -> Vec<Fold> {
                     fold.commands += 1;
                 } else {
                     fold.steps += 1;
+                    let name = tool.title.split_whitespace().next().unwrap_or_default();
+                    if name == t!("agent-tool-read") {
+                        fold.reads += 1;
+                    } else if [
+                        t!("agent-tool-grep"),
+                        t!("agent-tool-glob"),
+                        t!("agent-tool-search"),
+                    ]
+                    .contains(&name)
+                    {
+                        fold.searches += 1;
+                    }
                 }
                 fold.failed += usize::from(!tool.ok);
                 fold.end = j + 1;
@@ -92,8 +108,15 @@ impl Fold {
         if self.thoughts > 0 {
             parts.push(t!("agent-chat-fold-thoughts", count = self.thoughts));
         }
-        if self.steps > 0 {
-            parts.push(t!("agent-chat-fold-steps", count = self.steps));
+        if self.reads > 0 {
+            parts.push(t!("agent-chat-fold-reads", count = self.reads));
+        }
+        if self.searches > 0 {
+            parts.push(t!("agent-chat-fold-searches", count = self.searches));
+        }
+        let other = self.steps - self.reads - self.searches;
+        if other > 0 {
+            parts.push(t!("agent-chat-fold-steps", count = other));
         }
         parts.join(" · ")
     }
@@ -277,6 +300,65 @@ mod tests {
             .filter(|(_, h)| matches!(h, super::super::ChatHit::Toggle(_)))
             .count();
         assert!(toggles >= 4, "{:?}", app.agent.view.hits);
+    }
+
+    #[test]
+    fn live_steps_follow_tools_in_both_themes() {
+        use crate::app::snapshot::{blank_app, shoot_if_asked};
+        use alula_agent::chat::{Event, PlanStep, StepStatus};
+        for (dark, name) in [(false, "chat-steps-light"), (true, "chat-steps-dark")] {
+            let mut app = blank_app(dark);
+            app.agent.chat.get_mut().saved_loaded = true;
+            app.show_agent_chat_tab();
+            app.agent
+                .chat
+                .get_mut()
+                .push(EntryKind::User, "回答时，按回车直接追加消息。");
+            app.agent.chat.get_mut().flow.begin_turn();
+            app.agent_chat_event(Event::Text(
+                "我会保留排队入口，同时检查追加失败时草稿是否还在。".into(),
+            ));
+            for text in [
+                "Read chat/ui.rs",
+                "Read chat/flow.rs",
+                "Grep submit_agent_input",
+            ] {
+                app.agent_chat_event(Event::Step {
+                    text: text.into(),
+                    ok: true,
+                    output: "ok".into(),
+                });
+            }
+            app.agent_chat_event(Event::Text("快捷键已调整，正在检查队列和草稿。".into()));
+            app.agent_chat_event(Event::Plan(vec![
+                PlanStep {
+                    text: "核对发送入口".into(),
+                    status: StepStatus::Done,
+                },
+                PlanStep {
+                    text: "验证追加与排队行为".into(),
+                    status: StepStatus::Active,
+                },
+                PlanStep {
+                    text: "检查中英文提示".into(),
+                    status: StepStatus::Pending,
+                },
+            ]));
+            let groups = folds(&app.agent.chat.get().entries);
+            assert_eq!((groups[0].reads, groups[0].searches), (2, 1));
+            let index = groups[0].start;
+            app.toggle_agent_fold(index);
+            shoot_if_asked(&mut app, name);
+            let hit = |action| {
+                app.agent
+                    .view
+                    .hits
+                    .iter()
+                    .any(|(rect, hit)| *hit == action && rect.h > 0.)
+            };
+            assert!(hit(super::super::ChatHit::Fold(index)));
+            assert!(hit(super::super::ChatHit::Toggle(index)));
+        }
     }
 
     #[test]

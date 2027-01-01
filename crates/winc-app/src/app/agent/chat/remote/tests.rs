@@ -198,6 +198,32 @@ fn messages_are_sent_or_queued_without_touching_the_draft() {
 }
 
 #[test]
+fn enter_steers_and_modified_enter_queues_until_promoted() {
+    let mut stage = Stage::running(false, &[]);
+    let app = stage.winc.app(stage.first);
+    let submit = |app: &mut App, text: &str, cmd| {
+        app.agent.view.input.set_text(text);
+        app.submit_agent_input(cmd);
+        assert!(app.agent.view.input.text().is_empty());
+    };
+    submit(app, "问", false);
+    submit(app, "排队一", true);
+    submit(app, "排队二", true);
+    submit(app, "本轮补充", false);
+    assert_eq!(app.agent.chat.get().flow.waiting.len(), 2);
+    app.agent.view.input.set_text("草稿");
+    app.press_agent_chat(super::super::ChatHit::SteerNext);
+    assert_eq!(app.agent.view.input.text(), "草稿");
+    let session = app.agent.chat.get();
+    assert_eq!(session.flow.waiting.len(), 1);
+    assert_eq!(session.flow.waiting[0].shown, "排队二");
+    assert!(session.flow.automatic());
+    let said = says(&session);
+    let texts: Vec<_> = said.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(texts, ["以前问的", "问", "本轮补充", "排队一"]);
+}
+
+#[test]
 fn a_message_can_join_the_turn_only_while_it_runs() {
     let steer = |text: &str| {
         Op::Send(Message {

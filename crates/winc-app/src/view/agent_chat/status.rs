@@ -16,6 +16,10 @@ const ROW_H: f32 = 24.0;
 /// 列表最多显示几行。
 const ROWS: usize = 8;
 
+pub(super) fn plan_height(count: usize) -> f32 {
+    (count.min(ROWS) + 1) as f32 * ROW_H + 16.
+}
+
 /// 画状态条，返回它的上边；没有内容时什么都不画，返回 `bottom`。
 pub(super) fn draw_strip(
     app: &App,
@@ -160,11 +164,34 @@ pub(super) fn draw_list(
         Strip::Background | Strip::Changes => return bottom,
     };
     let shown = rows.len().min(ROWS);
-    let h = shown as f32 * ROW_H + 8.0;
+    let plan = item == Strip::Plan;
+    let h = if plan {
+        plan_height(shown)
+    } else {
+        shown as f32 * ROW_H + 8.0
+    };
     let card = Rect::new(area.x + PAD, bottom - h, area.w - 2.0 * PAD, h);
-    super::popup(app, frame, card);
     let size = app.fonts.ui_small;
     let small = Font::ui(size);
+    if plan {
+        super::timeline::outline(app, frame, card);
+        let title = ellipsize(
+            frame,
+            small.bold(),
+            &chat.strip_label(item),
+            (card.w - 24.).max(0.),
+        );
+        frame.text(
+            small.bold(),
+            (card.x + 12., card.y + 8. + ROW_H / 2. + size * 0.36),
+            &title,
+            p.text,
+            card,
+        );
+    } else {
+        super::popup(app, frame, card);
+    }
+    let offset = if plan { ROW_H + 8. } else { 4. };
     // 计划较长时让正在做的那一步露出来。
     let first = rows
         .iter()
@@ -184,7 +211,7 @@ pub(super) fn draw_list(
     for (i, (mark, text, dim)) in rows.iter().skip(first).take(shown).enumerate() {
         let row = Rect::new(
             card.x + 4.0,
-            card.y + 4.0 + i as f32 * ROW_H,
+            card.y + offset + i as f32 * ROW_H,
             card.w - 8.0,
             ROW_H,
         );
@@ -203,6 +230,14 @@ pub(super) fn draw_list(
         let base = (row.y + row.h / 2.0 + size * 0.36).round();
         let center = (row.x + 12.0, row.y + row.h / 2.0);
         match mark {
+            Mark::Done if plan => {
+                frame.rounded(
+                    Rect::new(center.0 - 5., center.1 - 5., 10., 10.),
+                    5.,
+                    p.text_muted,
+                );
+                crate::icons::check(frame, center, 7., p.editor_bg, card);
+            }
             Mark::Done => crate::icons::check(frame, center, 11.0, p.git_added, card),
             Mark::Failed => crate::icons::close(frame, center, 9.0, p.error, card),
             Mark::Active => {
@@ -229,7 +264,10 @@ pub(super) fn draw_list(
         } else {
             small
         };
-        frame.text(font, (row.x + 26.0, base), &text, ink, card);
+        let end = frame.text(font, (row.x + 26.0, base), &text, ink, card);
+        if plan && *dim && end > row.x + 26. {
+            frame.rect(Rect::new(row.x + 26., center.1, end - row.x - 26., 1.), ink);
+        }
     }
     if item == Strip::Plan {
         hits.push((card, ChatHit::Strip(item)));
