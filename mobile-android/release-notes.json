@@ -1,4 +1,8 @@
 {
+  "0.1.6": {
+    "zh": "建议同时更新电脑端 Alula 到 0.4.0-3 或更新版本。\n\n- 在手机上检查并更新已配对的电脑端，安装前会检查是否有任务正在运行\n- 在聊天中查看定时任务，用 AI 调整任务草稿\n- 在文件页预览图片\n- 使用电脑时暂停手机任务提醒，锁屏或闲置两分钟后恢复。通知设置更简洁",
+    "en": "Update Alula on your computer to 0.4.0-3 or later for best results.\n\n- Check for and install updates on paired computers from your phone. Alula checks for active tasks before installing\n- View scheduled tasks in chat and use AI to adjust task drafts\n- Preview images in the file viewer\n- Phone alerts pause while you use your computer and resume when it locks or after two minutes of inactivity. Notification settings are simpler"
+  },
   "0.1.5": {
     "zh": "建议同时更新电脑端 Alula 到 0.4.0-2 或更新版本。\n\n- 定时任务入口从概览移到聊天列表，按电脑管理任务\n- 电脑端自动查询 Codex 额度，手机概览可查看剩余额度",
     "en": "Update Alula on your computer to 0.4.0-2 or later for best results.\n\n- Manage scheduled tasks for each computer from the chat list instead of Overview\n- View remaining Codex quota in Overview as your computer checks it automatically"
