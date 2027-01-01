@@ -33,18 +33,14 @@ final class ChatTests: XCTestCase {
         project.tap()
         XCTAssert(app.buttons["返回"].waitForExistence(timeout: 5))
         // Newer demo sessions can put the long conversation below the visible list.
-        for _ in 0..<8 where !session.exists { app.swipeUp() }
-        XCTAssert(session.waitForExistence(timeout: 5))
+        revealSession(session)
         keepPicture("2-sessions")
         checkManaging(session)
         checkFiles()
         checkPictures()
         checkProgress()
         checkFinishing()
-        // Make sure we are back on the project list before scrolling to the long session.
-        for _ in 0..<3 where !session.isHittable { backFromDetail() }
-        for _ in 0..<8 where !session.isHittable { app.swipeUp() }
-        XCTAssert(session.isHittable)
+        revealSession(session)
         session.tap()
         let input = app.textViews["消息"]
         XCTAssert(input.waitForExistence(timeout: 10))
@@ -212,9 +208,7 @@ final class ChatTests: XCTestCase {
     /// Everything short of a decision: nothing is opened, taken back or removed.
     private func checkFinishing() {
         let opening = row("收尾：开 PR，移除工作树")
-        for _ in 0..<8 where !opening.isHittable { app.swipeUp() }
-        XCTAssertTrue(opening.waitForExistence(timeout: 5))
-        XCTAssertTrue(opening.isHittable)
+        revealSession(opening)
         opening.press(forDuration: 1)
         let open = app.buttons["开 PR"]
         XCTAssert(open.waitForExistence(timeout: 5))
@@ -237,6 +231,19 @@ final class ChatTests: XCTestCase {
         app.alerts.buttons["取消"].tap()
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+    }
+
+    /// A loaded row can be hidden behind either bar. Use short drags so we don't skip it.
+    private func revealSession(_ session: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        if !session.exists { app.swipeDown() }
+        for _ in 0..<8 {
+            if session.exists && session.isHittable { return }
+            let above = session.exists && session.frame.midY < app.frame.midY
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.75 : 0.25))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(session.exists && session.isHittable, "Could not reveal session: \(session)", file: file, line: line)
     }
 
     private func checkAddresses() {
