@@ -218,6 +218,7 @@ final class ChatTests: XCTestCase {
         keepPicture("2-open-pull")
         app.buttons["关闭"].tap()
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
+        revealSession(opening)
         opening.press(forDuration: 1)
         let remove = app.buttons["移除工作树"]
         XCTAssert(remove.waitForExistence(timeout: 5))
@@ -233,17 +234,26 @@ final class ChatTests: XCTestCase {
         XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
     }
 
-    /// A loaded row can be hidden behind either bar. Use short drags so we don't skip it.
+    /// XCTest can report a title behind the status bar as hittable. Keep it fully between the bars.
     private func revealSession(_ session: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         if !session.exists { app.swipeDown() }
-        for _ in 0..<8 {
-            if session.exists && session.isHittable { return }
-            let above = session.exists && session.frame.midY < app.frame.midY
+        let navigation = app.navigationBars.firstMatch
+        let tabs = app.buttons["聊天"].firstMatch
+        let maxDrags = 8
+        for attempt in 0...maxDrags {
+            let top = navigation.frame.maxY + 4
+            let bottom = tabs.frame.minY - 4
+            let title = session.exists ? session.frame : CGRect.null
+            if !title.isEmpty && title.minY >= top && title.maxY <= bottom && session.isHittable { return }
+            guard attempt < maxDrags else {
+                XCTFail("Could not reveal session: \(session), title=\(title), visible Y=\(top)...\(bottom)", file: file, line: line)
+                return
+            }
+            let above = !title.isEmpty && title.midY < (top + bottom) / 2
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.75 : 0.25))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        XCTAssertTrue(session.exists && session.isHittable, "Could not reveal session: \(session)", file: file, line: line)
     }
 
     private func checkAddresses() {
