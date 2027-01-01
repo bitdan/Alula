@@ -123,7 +123,10 @@ impl App {
         if self.popup().is_some() {
             return ScrollTarget::Popup;
         }
-        if self.overlays.agent_panel() || self.overlays.plugin_input.is_some() {
+        if self.over_preview(x, y)
+            || self.overlays.agent_panel()
+            || self.overlays.plugin_input.is_some()
+        {
             return ScrollTarget::Dialog;
         }
         if self.overlays.form_dialog.is_some() {
