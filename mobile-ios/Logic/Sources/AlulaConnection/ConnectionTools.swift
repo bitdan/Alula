@@ -35,9 +35,7 @@ public protocol Cancellable: AnyObject {
 }
 
 @LogicActor
-public protocol ConnectionTools: AnyObject {
-    /// Keeps `events` until the socket has closed.
-    func openSocket(_ url: String, _ events: any SocketEvents) -> any Socket
+public protocol ConnectionTools: ChannelTransport {
     /// Must come from the system's secure random source.
     func randomBytes(_ length: Int) -> [UInt8]
     func createId() -> String

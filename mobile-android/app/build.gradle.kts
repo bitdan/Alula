@@ -54,7 +54,7 @@ android {
     buildTypes {
         debug {
             // Goes next to the released app.
-            applicationIdSuffix = ".dev"
+            applicationIdSuffix = if (providers.gradleProperty("quicProbe").isPresent) ".dev.quic" else ".dev"
             manifestPlaceholders["appName"] = "Alula Dev"
         }
         release {
@@ -164,6 +164,8 @@ dependencies {
     implementation(libs.camera.compose)
     implementation(libs.zxing)
     testImplementation(libs.junit)
+    testImplementation(libs.kwik)
+    androidTestImplementation(libs.kwik)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }

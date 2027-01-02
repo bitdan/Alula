@@ -212,9 +212,8 @@ final class AppTools: ConnectionTools {
         if isRunning { action() }
     }
 
-    func openSocket(_ url: String, _ events: any SocketEvents) -> any Socket {
-        let isForFiles = url.hasSuffix("/v3/files")
-        let address = String(url.dropFirst("ws://".count).dropLast((isForFiles ? "/v3/files" : "/v3").count))
+    func openChannel(_ address: String, _ kind: ChannelKind, _ events: any SocketEvents) -> any Socket {
+        let isForFiles = kind == .files
         if !isForFiles { world.opened.append(address) }
         let connection = Connection(world, address, isForFiles: isForFiles, self, events)
         connection.open()

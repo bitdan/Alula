@@ -8,6 +8,7 @@ import io.github.bitdan.alula.connection.CloseReason
 import io.github.bitdan.alula.connection.ConnectionTools
 import io.github.bitdan.alula.connection.Socket
 import io.github.bitdan.alula.connection.SocketEvents
+import io.github.bitdan.alula.connection.WebSocketTransport
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
@@ -27,7 +28,7 @@ import okio.ByteString.Companion.toByteString
 private const val NORMAL_CLOSE = 1000
 
 /** Brings the network and the clock to the logic thread. */
-class AndroidConnectionTools(private val thread: LogicThread, private val timers: Timers) : ConnectionTools {
+class AndroidConnectionTools(private val thread: LogicThread, private val timers: Timers) : ConnectionTools, WebSocketTransport {
     private val random = SecureRandom()
 
     // The logic has its own limits for connecting and for silence.

@@ -39,9 +39,7 @@ public fun interface Cancellable {
     public fun cancel()
 }
 
-public interface ConnectionTools {
-    public fun openSocket(url: String, events: SocketEvents): Socket
-
+public interface ConnectionTools : ChannelTransport {
     /** Must come from the system's secure random source. */
     public fun randomBytes(length: Int): ByteArray
 

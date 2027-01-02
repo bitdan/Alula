@@ -2,6 +2,7 @@ package io.github.bitdan.alula.sync
 
 import io.github.bitdan.alula.connection.Cancellable
 import io.github.bitdan.alula.connection.CloseReason
+import io.github.bitdan.alula.connection.ChannelKind
 import io.github.bitdan.alula.connection.ConnectionTools
 import io.github.bitdan.alula.connection.Socket
 import io.github.bitdan.alula.connection.SocketEvents
@@ -151,9 +152,8 @@ class World {
             if (isRunning) action()
         }
 
-        override fun openSocket(url: String, events: SocketEvents): Socket {
-            val isForFiles = url.endsWith("/v3/files")
-            val address = url.removePrefix("ws://").removeSuffix(if (isForFiles) "/v3/files" else "/v3")
+        override fun openChannel(address: String, kind: ChannelKind, events: SocketEvents): Socket {
+            val isForFiles = kind == ChannelKind.Files
             if (!isForFiles) opened += address
             return Connection(address, isForFiles, this, events).also { it.open() }
         }
