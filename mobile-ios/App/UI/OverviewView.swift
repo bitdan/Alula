@@ -4,8 +4,6 @@ import SwiftUI
 
 /// The computer says nothing when this changes.
 private let quotaAskedEvery = Duration.seconds(60)
-/// In percent.
-private let few = 10
 
 /// How many sessions wait for the user, on all computers.
 @MainActor
@@ -187,7 +185,7 @@ private struct FileLine: View {
 }
 
 /// The words next to it say the same.
-private struct Bar: View {
+struct Bar: View {
     let share: Double
     var color = Color.appAccent
 
@@ -229,41 +227,5 @@ private struct QuotaCard: View {
 
     private func hint(_ key: LocalizedStringKey) -> some View {
         Text(key).font(.subheadline).foregroundStyle(Color.appMuted)
-    }
-}
-
-private struct QuotaRow: View {
-    let quota: Quota
-    let now: Date
-
-    var body: some View {
-        // The one that ends first counts.
-        if let first = quota.windows.first {
-            let isLow = first.left <= few
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(verbatim: agentName(quota.agent)).fontWeight(.medium)
-                    Spacer()
-                    Text(verbatim: describe(first)).font(.footnote).foregroundStyle(isLow ? Color.appDanger : .appMuted)
-                }
-                Bar(share: Double(first.left) / 100, color: isLow ? .appDanger : .appAccent)
-                ForEach(quota.windows.dropFirst(), id: \.name) { Text(verbatim: describe($0)).font(.footnote).foregroundStyle(Color.appMuted) }
-            }
-        }
-    }
-
-    private func describe(_ window: QuotaWindow) -> String {
-        let left = text("quota_window", window.name, window.left)
-        guard let resets = window.resets else { return left }
-        let minutes = (resets - Int64(now.timeIntervalSince1970 * 1000)) / 60_000
-        if minutes < 1 { return left }
-        let when = if minutes < 60 {
-            text("resets_minutes", minutes)
-        } else if minutes < 48 * 60 {
-            text("resets_hours", minutes / 60)
-        } else {
-            text("resets_days", minutes / (24 * 60))
-        }
-        return "\(left) · \(when)"
     }
 }

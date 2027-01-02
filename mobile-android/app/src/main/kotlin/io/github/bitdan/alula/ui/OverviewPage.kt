@@ -1,6 +1,5 @@
 package io.github.bitdan.alula.ui
 
-import android.content.res.Resources
 import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -44,7 +43,6 @@ import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Quota
-import io.github.bitdan.alula.protocol.QuotaWindow
 import io.github.bitdan.alula.protocol.TransferContent
 import io.github.bitdan.alula.sync.Answer
 import io.github.bitdan.alula.sync.LocalSession
@@ -211,37 +209,4 @@ private fun QuotaCard(paired: PairedComputer, now: Long, showsComputer: Boolean)
             else -> for (quota in known) QuotaRow(quota, now)
         }
     }
-}
-
-@Composable
-private fun QuotaRow(quota: Quota, now: Long) = Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
-    val resources = LocalResources.current
-    // The one that ends first counts.
-    val first = quota.windows.first()
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(agentName(quota.agent), Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        Text(describe(first, now, resources), color = if (first.left <= FEW) palette.danger else palette.muted, fontSize = 13.sp)
-    }
-    LinearProgressIndicator(
-        { first.left / 100f },
-        Modifier.fillMaxWidth().clearAndSetSemantics {},
-        color = if (first.left <= FEW) palette.danger else palette.accent,
-        trackColor = palette.border,
-    )
-    for (window in quota.windows.drop(1)) Small(describe(window, now, resources))
-}
-
-/** In percent. */
-private const val FEW = 10
-
-private fun describe(window: QuotaWindow, now: Long, resources: Resources): String {
-    val left = resources.getString(R.string.quota_window, window.name, window.left)
-    val minutes = ((window.resets ?: return left) - now) / 60_000
-    val resets = when {
-        minutes < 1 -> return left
-        minutes < 60 -> resources.getString(R.string.resets_minutes, minutes)
-        minutes < 48 * 60 -> resources.getString(R.string.resets_hours, minutes / 60)
-        else -> resources.getString(R.string.resets_days, minutes / (24 * 60))
-    }
-    return "$left · $resets"
 }

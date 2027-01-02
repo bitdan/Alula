@@ -621,10 +621,7 @@
     <string name="overview_quota">What is left</string>
     <string name="quota_none">No quota data yet. Your computer checks Codex automatically. Claude reports usage during chats.</string>
     <string name="quota_offline">Shown once the computer is connected.</string>
-    <string name="quota_window">%1$s: %2$d%% left</string>
-    <string name="resets_minutes">resets in %1$d min</string>
-    <string name="resets_hours">resets in %1$d h</string>
-    <string name="resets_days">resets in %1$d d</string>
+    <string name="quota_reset">Resets %1$s</string>
     <string name="file_from">From %1$s · %2$s</string>
     <string name="file_to">To %1$s · %2$s</string>
     <string name="new_for_agent">Put an agent to work</string>

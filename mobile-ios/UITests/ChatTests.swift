@@ -108,6 +108,10 @@ final class ChatTests: XCTestCase {
         allow.tap()
         XCTAssert(app.staticTexts["没有要你处理的"].waitForExistence(timeout: 10))
         XCTAssert(app.staticTexts["剩余额度"].exists)
+        for (period, left) in [("5 小时", "62%"), ("每周", "84%"), ("每周", "9%")] {
+            let row = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", period, left)
+            XCTAssert(app.descendants(matching: .any).matching(row).firstMatch.waitForExistence(timeout: 5))
+        }
         keepPicture("2-overview-calm")
         app.buttons["聊天"].tap()
     }

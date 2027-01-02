@@ -8467,19 +8467,19 @@
         }
       }
     },
-    "quota_window" : {
+    "quota_reset" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@: %2$lld%% left"
+            "value" : "Resets %1$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@剩 %2$lld%%"
+            "value" : "%1$@ 恢复"
           }
         }
       }
@@ -8820,57 +8820,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重发"
-          }
-        }
-      }
-    },
-    "resets_days" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "resets in %1$lld d"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld 天后重置"
-          }
-        }
-      }
-    },
-    "resets_hours" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "resets in %1$lld h"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld 小时后重置"
-          }
-        }
-      }
-    },
-    "resets_minutes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "resets in %1$lld min"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld 分钟后重置"
           }
         }
       }
