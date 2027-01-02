@@ -9,6 +9,9 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+quinn = { version = "0.11", optional = true, default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring", "crypto"] }
+tokio = { version = "1", optional = true, features = ["rt", "time"] }
 zstd = { version = "0.13", default-features = false }
 # JSON 用 winc-config 自带的最小实现，不引入 serde。
 winc-config.workspace = true
@@ -36,6 +39,7 @@ zeroize = "1"
 data-encoding = "2"
 
 [features]
+quic-probe = ["dep:quinn", "dep:rcgen", "dep:tokio"]
 # 测试用的加密客户端，给 winc-app 的测试用。
 test-support = []
 

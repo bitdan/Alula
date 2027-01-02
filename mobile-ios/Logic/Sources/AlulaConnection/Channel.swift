@@ -130,7 +130,7 @@ final class Attempt: SocketEvents, Cancellable {
     func start() {
         started = tools.uptime()
         timeout = tools.after(handshakeTimeout) { self.fail(.silent) }
-        socket = tools.openSocket("ws://\(address)\(isForFiles ? RemoteWire.filesPath : RemoteWire.path)", self)
+        socket = tools.openChannel(address, isForFiles ? .files : .chat, self)
     }
 
     func opened() {

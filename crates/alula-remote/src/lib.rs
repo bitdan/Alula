@@ -14,6 +14,9 @@
 //!
 //! 和 `alula-agent` 一样不用异步运行时：一个线程接受连接，每个连接一个线程。
 
+#[cfg(all(test, feature = "quic-probe"))]
+mod quic;
+
 mod batch;
 mod brief;
 mod carry;

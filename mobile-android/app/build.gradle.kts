@@ -54,7 +54,7 @@ android {
     buildTypes {
         debug {
             // Goes next to the released app.
-            applicationIdSuffix = ".dev"
+            applicationIdSuffix = if (providers.gradleProperty("quicProbe").isPresent) ".dev.quic" else ".dev"
             manifestPlaceholders["appName"] = "Alula Dev"
         }
         release {
@@ -90,6 +90,9 @@ android {
     sourceSets {
         getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
         getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
+        if (providers.gradleProperty("quicProbe").isPresent) {
+            getByName("androidTest").jniLibs.srcDir(layout.buildDirectory.dir("quinn/jniLibs").get().asFile)
+        }
     }
 
     testOptions.unitTests.all {

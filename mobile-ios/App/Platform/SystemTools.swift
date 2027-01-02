@@ -4,7 +4,7 @@ import Security
 
 /// Brings the network and the clock to the logic.
 @LogicActor
-final class SystemTools: ConnectionTools {
+final class SystemTools: ConnectionTools, WebSocketTransport {
     private let queue: LogicQueue
     private let session: URLSession
     private let clock = ContinuousClock()

@@ -7,7 +7,6 @@ import io.github.bitdan.alula.protocol.KeyPair
 import io.github.bitdan.alula.protocol.MessageJoiner
 import io.github.bitdan.alula.protocol.ProtocolException
 import io.github.bitdan.alula.protocol.RemoteOperation
-import io.github.bitdan.alula.protocol.RemoteWire
 import io.github.bitdan.alula.protocol.Transport
 import io.github.bitdan.alula.protocol.decodeMessages
 import io.github.bitdan.alula.protocol.encodeRequest
@@ -111,7 +110,7 @@ internal class Attempt(
     val took: Long get() = tools.uptime() - started
 
     private val timeout = tools.after(HANDSHAKE_TIMEOUT) { fail(ProbeOutcome.Silent) }
-    private val socket = tools.openSocket("ws://$address${if (isForFiles) RemoteWire.FILES_PATH else RemoteWire.PATH}", this)
+    private val socket = tools.openChannel(address, if (isForFiles) ChannelKind.Files else ChannelKind.Chat, this)
 
     override fun opened() {
         if (isOver || handshake != null) return
