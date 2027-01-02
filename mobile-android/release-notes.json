@@ -1,4 +1,8 @@
 {
+  "0.1.7": {
+    "zh": "建议同时更新电脑端 Alula 到 0.4.0-4 或更新版本。\n\n- 在聊天中管理 Git 工作树\n- 为每台已配对的电脑分别记住聊天默认设置\n- 按用量周期查看剩余额度\n- 修复滚动聊天记录时可能出现的崩溃",
+    "en": "Update Alula on your computer to 0.4.0-4 or later for best results.\n\n- Manage Git worktrees in chat\n- Remember chat defaults separately for each paired computer\n- See remaining quota for each usage window\n- Fixed a crash that could occur while scrolling through chat history"
+  },
   "0.1.6": {
     "zh": "建议同时更新电脑端 Alula 到 0.4.0-3 或更新版本。\n\n- 在手机上检查并更新已配对的电脑端，安装前会检查是否有任务正在运行\n- 在聊天中查看定时任务，用 AI 调整任务草稿\n- 在文件页预览图片\n- 使用电脑时暂停手机任务提醒，锁屏或闲置两分钟后恢复。通知设置更简洁",
     "en": "Update Alula on your computer to 0.4.0-3 or later for best results.\n\n- Check for and install updates on paired computers from your phone. Alula checks for active tasks before installing\n- View scheduled tasks in chat and use AI to adjust task drafts\n- Preview images in the file viewer\n- Phone alerts pause while you use your computer and resume when it locks or after two minutes of inactivity. Notification settings are simpler"
