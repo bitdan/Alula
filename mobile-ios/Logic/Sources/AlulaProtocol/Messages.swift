@@ -374,6 +374,19 @@ public struct ArchivedSession: Equatable, Sendable {
     public var branch: String?
     public var touched: Int64
     public var abilities: Set<Ability>
+    public var summary: String? = nil
+    public var preview = false
+}
+
+public struct ArchivePreview: Equatable, Sendable {
+    public struct Message: Equatable, Sendable {
+        public enum Role: String, Sendable { case user, agent }
+        public let role: Role
+        public let text: String
+    }
+
+    public let messages: [Message]
+    public let more: Bool
 }
 
 public struct Archive: Equatable, Sendable {

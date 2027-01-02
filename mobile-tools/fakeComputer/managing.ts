@@ -20,10 +20,37 @@ export function abilitiesOf(session: FakeSession): string[] {
   return ['rename', ...(isKept ? ['pin'] : []), ...(isKept && !isBusy ? ['fork_all', 'unread', 'archive'] : []), ...(isBusy ? [] : waysToDelete(session))];
 }
 
+function prefix(text: string, bytes: number) {
+  const data = Buffer.from(text);
+  if (data.length <= bytes) return text;
+  while (bytes && (data[bytes]! & 0xc0) === 0x80) bytes--;
+  return data.subarray(0, bytes).toString();
+}
+
+export function previewArchive(fake: FakeComputer, record: unknown): Outcome {
+  if (typeof record !== 'string') return refuse('bad_request');
+  const session = fake.archive.find((one) => one.session.record === record)?.session;
+  if (!session) return refuse('not_found');
+  if (session.agent === 'antigravity') return refuse('not_possible');
+  const messages: { role: string; text: string }[] = [];
+  let remaining = 64 * 1024;
+  for (const entry of [...session.entries].reverse()) {
+    if (!['user', 'agent'].includes(entry.kind) || !entry.text.trim()) continue;
+    const text = prefix(entry.text, remaining);
+    if (messages.length === 100 || !text.trim()) return done({ messages, more: true });
+    messages.unshift({ role: entry.kind, text });
+    if (text !== entry.text) return done({ messages, more: true });
+    remaining -= Buffer.byteLength(text);
+  }
+  return done({ messages, more: false });
+}
+
 export const describeArchive = (fake: FakeComputer) => ({
   sessions: fake.archive.map(({ session }) => {
     const { record, title, agent, folder, project, branch, touched } = session;
-    return { record, title, agent, folder, project, branch, touched, can: waysToDelete(session) };
+    const last = [...session.entries].reverse().find((entry) => entry.kind === 'agent');
+    const summary = last && prefix(last.text, 512);
+    return { record, title, agent, folder, project, branch, touched, summary, preview: agent !== 'antigravity', can: waysToDelete(session) };
   }),
   more: false,
 });

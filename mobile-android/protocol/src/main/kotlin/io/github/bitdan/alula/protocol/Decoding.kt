@@ -327,7 +327,19 @@ private fun decodeArchived(value: JsonElement): ArchivedSession {
         branch = session["branch"].textOrNull(),
         touched = session["touched"].count(),
         abilities = decodeAbilities(session["can"]),
+        summary = session["summary"].textOrNull()?.takeIf { it.isNotBlank() },
+        preview = session["preview"].flag(),
     )
+}
+
+public fun decodeArchivePreview(data: JsonElement?): ArchivePreview {
+    val messages = data.fields()["messages"].list().mapNotNull {
+        val message = it.fields()
+        val role = message["role"].text()
+        val text = message["text"].text()
+        if ((role == "user" || role == "agent") && text.isNotBlank()) ArchiveMessage(role == "user", text) else null
+    }
+    return ArchivePreview(messages, data.fields()["more"].flag())
 }
 
 private fun decodeAbilities(value: JsonElement?): Set<Ability> = value.list().mapNotNullTo(LinkedHashSet()) { known<Ability>(it) }

@@ -161,6 +161,8 @@ public sealed interface RemoteOperation {
 
     public data object ArchiveList : RemoteOperation
 
+    public data class ArchivePreview(val record: String) : RemoteOperation
+
     public class DesktopUpdate(public val action: String, public val target: String) : RemoteOperation
     public class Schedule(public val action: String, public val id: String?, public val plan: SchedulePlan?) : RemoteOperation
 
@@ -295,6 +297,7 @@ private fun describe(operation: RemoteOperation): kotlin.Pair<String, JsonObject
         is RemoteOperation.SessionDelete ->
             "session.delete" to record("session" to text(session), "forever" to JsonPrimitive(forever), "warned" to JsonPrimitive(warned))
         is RemoteOperation.ArchiveList -> "archive.list" to record()
+        is RemoteOperation.ArchivePreview -> "archive.preview" to record("record" to text(record))
         is RemoteOperation.DesktopUpdate -> "desktop.update" to record("action" to text(action), "target" to text(target))
         is RemoteOperation.Schedule -> "schedule.manage" to record(
             "action" to text(action), "id" to text(id),

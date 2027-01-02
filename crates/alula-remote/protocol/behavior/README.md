@@ -55,7 +55,7 @@
 （取全文）、`draft`、`send`（`when`，`times` 是把文字重复几遍）、`retry_message`、`discard_message`、`stop_turn`、
 `next_queued`、`seen`、`answer_card`（`card`，`answer` 和约定里的写法一样）、`mode`、`model`（`model` 或 `effort`）、`mute`、
 `model_options`、`start_options`、`folders`（`path`）、`issues`（`project`、`repo`、`search`）、`issue`（`project`、`repo`、`issue`）、`start`（可以带 `issue`）、`carry`、`fork`（`entry`）、`fork_all`、
-`pin`（`pinned`）、`unread`（`unread`）、`rename`（`name`）、`archive`（`warned`）、`delete`（`forever`、`warned`）、`archive_list`、`restore`（`record`）、
+`pin`（`pinned`）、`unread`（`unread`）、`rename`（`name`）、`archive`（`warned`）、`delete`（`forever`、`warned`）、`archive_list`、`archive_preview`（`record`，结果为消息正文数组）、`restore`（`record`）、
 `delete_archived`（`record`、`forever`）、`changes`、`diff`（`path`）、`file`（`path`）、`task_output`（`task`，
 `known` 是哪个结果里的，当作手里的）、`stop_task`（`task`）、`pulls`、`prepare_pull`、`write_pull`（`mark`）、
 `create_pull`（`mark`、`title`、`body`、`base`、`draft`）、`pull_checks`（`url`）、`prepare_hand`（`mark`，`what` 是 `checks` 或

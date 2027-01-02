@@ -13,31 +13,45 @@ struct ArchiveView: View {
 
     let queue: LogicQueue
     let computer: Computer
+    let projectKey: String?
     let actions: SessionActions
+    let onPreview: (ArchivedSession) -> Void
     @State private var archive: Archive?
     @State private var failure: String?
     @State private var tries = 0
     @State private var query = ""
-    @State private var now = Date.now
 
     private var isOnline: Bool { computer.observed.status == .online }
 
     var body: some View {
-        let sessions = archive?.sessions ?? []
-        let found = sessions.filter { matches(query, $0.title, $0.folder, $0.project?.name ?? "", $0.branch ?? "") }
-        List {
-            Section {
-                if sessions.count >= searchedFrom { SearchRow(query: $query) }
-                ForEach(found, id: \.record) { session in
-                    ArchivedRow(session: session, now: now, actions: actions).disabled(!isOnline || computer.observed.access == .read)
+        let sessions = (archive?.sessions ?? []).filter { projectKey == nil || ($0.project?.path ?? $0.folder) == projectKey }
+        let found = sessions.filter { matches(query, $0.title, $0.folder, $0.project?.name ?? "", $0.branch ?? "", $0.summary ?? "") }
+        TimelineView(.periodic(from: .now, by: 30)) { time in
+            List {
+                Section {
+                    ForEach(found, id: \.record) { session in
+                        ArchivedRow(session: session, now: time.date, actions: actions, mayChange: computer.observed.access != .read) {
+                            onPreview(session)
+                        }
+                        .disabled(!isOnline)
+                    }
+                } footer: {
+                    if let words = hint(isEmpty: sessions.isEmpty, isFound: !found.isEmpty) { Text(text(words)) }
+                    if archive?.more == true { Text("more_archived") }
                 }
-            } footer: {
-                if let words = hint(isEmpty: sessions.isEmpty, isFound: !found.isEmpty) { Text(text(words)) }
+                if failure != nil && isOnline { Button("retry") { tries += 1 } }
             }
-            if failure != nil && isOnline { Button("retry") { tries += 1 } }
+            .modifier(ChatListStyle())
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.appGrouped)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // A navigation bar search can clear its binding when a preview covers the list.
+            SearchRow(query: $query)
+                .padding(9)
+                .background(Color.appBackground, in: .rect(cornerRadius: 10))
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+                .background(Color.appGrouped)
+        }
         .navigationTitle("archived")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: Question(changes: actions.archiveChanges, isOnline: isOnline, tries: tries)) { await load() }
@@ -48,7 +62,7 @@ struct ArchiveView: View {
         if archive == nil { return "loading_short" }
         if isEmpty { return "no_archived" }
         if !isFound { return "nothing_found" }
-        return archive?.more == true && query.isEmpty ? "more_archived" : nil
+        return nil
     }
 
     private func load() async {
@@ -63,31 +77,66 @@ struct ArchiveView: View {
     }
 }
 
-/// There is nothing to see behind it, so a tap opens the menu right away.
 private struct ArchivedRow: View {
     let session: ArchivedSession
     let now: Date
     let actions: SessionActions
+    let mayChange: Bool
+    let onPreview: () -> Void
 
     var body: some View {
-        Menu {
-            Button("unarchive_and_open", systemImage: "arrow.up.right.square") { actions.restore(session, opens: true) }
-            Button("unarchive", systemImage: "tray.and.arrow.up") { actions.restore(session, opens: false) }
-            if session.abilities.contains(.delete) {
-                Button("delete_session", systemImage: "trash", role: .destructive) { actions.askToDelete(session) }
+        Group {
+            if session.preview {
+                HStack(spacing: 0) {
+                    Button(action: onPreview) { label }
+                        .buttonStyle(.plain)
+                        .contextMenu { if mayChange { commands } }
+                    if mayChange {
+                        Menu { commands } label: {
+                            Image(systemName: "ellipsis").frame(width: 44, height: 44).accessibilityLabel("archive_actions")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            } else {
+                Menu { commands } label: { label }.disabled(!mayChange)
             }
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(session.title).foregroundStyle(Color.appText).lineLimit(1)
-                Text(place).font(.footnote).foregroundStyle(Color.appMuted).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private var commands: some View {
+        Button("unarchive_and_open", systemImage: "arrow.up.right.square") { actions.restore(session, opens: true) }
+        Button("unarchive", systemImage: "tray.and.arrow.up") { actions.restore(session, opens: false) }
+        if session.abilities.contains(.delete) {
+            Button("delete_session", systemImage: "trash", role: .destructive) { actions.askToDelete(session) }
         }
     }
 
-    private var place: String {
-        let parts = [agentName(session.agent), session.project?.name ?? session.folder, session.branch ?? "", describeAgo(session.touched, now: now)]
+    private var label: some View {
+        let summary = session.summary?.split(whereSeparator: \.isNewline).joined(separator: " ") ?? ""
+        return ChatRow(title: session.title, time: timestamp, line: summary.isEmpty ? details : summary, details: summary.isEmpty ? nil : details) {
+            AgentIcon(agent: session.agent)
+        } ends: {
+            if !session.preview { Image(systemName: "ellipsis").foregroundStyle(Color.appMuted).accessibilityHidden(true) }
+        }
+    }
+
+    private var timestamp: String {
+        guard session.touched > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: Double(session.touched) / 1000)
+        let calendar = Calendar(identifier: .gregorian)
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let clock = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        if calendar.isDate(date, inSameDayAs: now) { return clock }
+        let day = String(format: "%02d-%02d", parts.month ?? 0, parts.day ?? 0)
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) { return "\(day) \(clock)" }
+        return "\(parts.year ?? 0)-\(day) \(clock)"
+    }
+
+    private var details: String {
+        let parts = [agentName(session.agent), session.project?.name ?? session.folder, session.branch ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

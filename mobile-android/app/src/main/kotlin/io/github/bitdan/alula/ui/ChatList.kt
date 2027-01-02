@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.ui
 
+import android.content.Context
 import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Access
@@ -108,7 +111,41 @@ class ChatListMemory {
     internal var filter by mutableStateOf(ChatFilter.All)
     val query = TextFieldState()
     var isSearching by mutableStateOf(false)
-    val scroll = LazyListState()
+    private val list = LazyListState()
+    private var results = LazyListState()
+    val scroll get() = if (isSearching) results else list
+
+    fun endSearch() {
+        isSearching = false
+        filter = ChatFilter.All
+        query.clearText()
+        results = LazyListState()
+    }
+}
+
+@Composable
+internal fun SearchHeader(
+    memory: ChatListMemory,
+    title: String,
+    onBack: (() -> Unit)? = null,
+    canFilter: Boolean = true,
+    buttons: @Composable RowScope.() -> Unit = {},
+) {
+    val back = if (memory.isSearching) memory::endSearch else onBack
+    BackHandler(enabled = back != null) { back?.invoke() }
+    ListHeader(if (memory.filter == ChatFilter.All) title else stringResource(memory.filter.label), onBack = back) {
+        if (memory.isSearching) {
+            if (canFilter) FilterMenu(memory.filter) { memory.filter = it }
+        } else {
+            SymbolButton(R.drawable.ic_search, stringResource(R.string.search)) { memory.isSearching = true }
+            buttons()
+        }
+    }
+    if (memory.isSearching) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(memory) { if (memory.query.text.isEmpty() && memory.filter == ChatFilter.All) focus.requestFocus() }
+        SearchBox(memory.query, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).focusRequester(focus))
+    }
 }
 
 /** One project of one computer. */
@@ -174,26 +211,33 @@ fun <T> fromEach(computers: List<PairedComputer>, select: (ComputerState) -> T):
 fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemory, project: ProjectPlace?, showsStatus: Boolean, ways: ChatWays) {
     val now = rememberNow()
     val several = state.computers.size > 1
+    val prefs = LocalContext.current.getSharedPreferences("chat_list", Context.MODE_PRIVATE)
+    var archiveAtBottom by remember { mutableStateOf(prefs.getBoolean("archive_at_bottom", false)) }
+    val moveArchive = {
+        archiveAtBottom = !archiveAtBottom
+        // Do not let LazyColumn follow the moved row to the bottom.
+        memory.scroll.requestScrollToItem(0)
+        prefs.edit { putBoolean("archive_at_bottom", archiveAtBottom) }
+    }
+    fun LazyListScope.archives(bottom: Boolean, computers: List<PairedComputer>) {
+        if (!memory.isSearching && bottom == archiveAtBottom) {
+            for (paired in computers) archive(paired, computers.size > 1, ways, bottom, moveArchive)
+        }
+    }
     val sessions = fromEach(state.computers) { it.sessions }
     val inProject = project?.let { place -> state.computers.find { it.id == place.computer } }
     val group = inProject?.let { paired -> sessions.find { it.first == paired }?.second?.let(::groupSessions)?.projects?.find { it.key == project.key } }
     var pullsOf by remember { mutableStateOf<Pair<PairedComputer, String>?>(null) }
     val filter = memory.filter
-    var projectFilter by remember(project) { mutableStateOf(ChatFilter.All) }
-    val query = if (memory.isSearching) memory.query.text.toString() else ""
-    val endSearch = {
-        memory.isSearching = false
-        memory.query.clearText()
-    }
+    val query = memory.query.text.toString()
+    val accepts = { session: Session -> filter.accepts(session) && (query.isEmpty() || matches(session, query)) }
     val row = @Composable { paired: PairedComputer, local: LocalSession, isInProject: Boolean ->
         SessionRow(paired, local, now, isInProject, several, ways) { pullsOf = paired to local.key }
     }
     Column {
         // The last session of a project may leave while its page is open.
         if (inProject != null) {
-            BackHandler { ways.onProject(null) }
-            ListHeader(group?.name ?: project.key.substringAfterLast('\\').substringAfterLast('/'), onBack = { ways.onProject(null) }) {
-                FilterMenu(projectFilter) { projectFilter = it }
+            SearchHeader(memory, group?.name ?: project.key.substringAfterLast('\\').substringAfterLast('/'), { ways.onProject(null) }) {
                 val latest = group?.sessions?.firstOrNull()?.session
                 val canStart by inProject.computer.state.watch { it.access != Access.Read }
                 if (canStart && latest != null) {
@@ -201,26 +245,18 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
                 }
             }
             if (showsStatus) StatusBanner(inProject.computer) { ways.onDiagnose(inProject) }
-            LazyColumn(Modifier.weight(1f), contentPadding = ListPadding) {
-                val visible = group?.sessions.orEmpty().filter { projectFilter.accepts(it.session) }
+            LazyColumn(Modifier.weight(1f), memory.scroll, ListPadding) {
+                archives(false, listOf(inProject))
+                val visible = group?.sessions.orEmpty().filter { accepts(it.session) }
                 if (group != null && visible.isEmpty()) item { Hint(stringResource(R.string.nothing_found)) }
                 items(visible, { it.key }) { row(inProject, it, true) }
                 if (group == null) item(key = "empty") { Hint(stringResource(R.string.project_empty), Modifier.padding(vertical = 14.dp)) }
-                archive(inProject, null, ways)
+                archives(true, listOf(inProject))
             }
             return@Column
         }
-        BackHandler(memory.isSearching, endSearch)
-        ListHeader(stringResource(if (filter == ChatFilter.All) R.string.chats else filter.label)) {
-            FilterMenu(filter) { memory.filter = it }
-            SymbolButton(R.drawable.ic_search, stringResource(R.string.search)) { if (memory.isSearching) endSearch() else memory.isSearching = true }
+        SearchHeader(memory, stringResource(R.string.chats)) {
             SymbolButton(R.drawable.ic_add, stringResource(R.string.new_chat)) { ways.onNew(selected, null) }
-        }
-        if (memory.isSearching) {
-            val focus = remember { FocusRequester() }
-            // Coming back to what was found, there is nothing to type.
-            LaunchedEffect(Unit) { if (memory.query.text.isEmpty()) focus.requestFocus() }
-            SearchBox(memory.query, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).focusRequester(focus))
         }
         val statuses = fromEach(state.computers) { it.status }
         // With one of several there, it is enough that the others say so in their row.
@@ -236,12 +272,13 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
             if (updater != null) item(key = "update") { UpdateCard(updater, Modifier.padding(horizontal = 6.dp, vertical = 6.dp), isBrief = true) }
             if (filter != ChatFilter.All || query.isNotEmpty()) {
                 val computers = state.computers.filter { filter == ChatFilter.All && matches(query, it.computer.state.value.name) }
-                val found = sessions.flatMap { (paired, all) -> all.filter { filter.accepts(it.session) && (query.isEmpty() || matches(it.session, query)) }.map { paired to it } }.sortedByDescending { it.second.session.placedAt }
+                val found = sessions.flatMap { (paired, all) -> all.filter { accepts(it.session) }.map { paired to it } }.sortedByDescending { it.second.session.placedAt }
                 items(computers, { "computer/${it.id}" }) { ComputerRow(it, state, now, ways) }
                 items(found, { "${it.first.id}/${it.second.key}" }) { (paired, local) -> row(paired, local, false) }
                 if (computers.isEmpty() && found.isEmpty()) item(key = "empty") { Hint(stringResource(R.string.nothing_found), Modifier.padding(vertical = 14.dp)) }
                 return@LazyColumn
             }
+            archives(false, state.computers)
             val groups = sessions.map { (paired, all) -> paired to groupSessions(all) }
             val pinned = groups.flatMap { (paired, all) -> all.pinned.map { paired to it } }.sortedByDescending { it.second.session.placedAt }
             if (pinned.isNotEmpty()) {
@@ -261,7 +298,7 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
                 ProjectRow(entry.paired, entry.group, now, several) { ways.onProject(ProjectPlace(entry.paired.id, entry.group.key)) }
             }
             if (projects.isEmpty() && pinned.isEmpty()) item(key = "empty") { Hint(stringResource(R.string.no_chats), Modifier.padding(vertical = 14.dp)) }
-            for (paired in state.computers) archive(paired, if (several) paired.computer.state.value.name else null, ways)
+            archives(true, state.computers)
         }
     }
     pullsOf?.let { (paired, key) ->
@@ -274,7 +311,7 @@ fun ChatList(state: PairedState, selected: PairedComputer, memory: ChatListMemor
     }
 }
 
-private val ListPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 12.dp)
+internal val ListPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 12.dp)
 
 /** Above a list that fills the page. */
 @Composable
@@ -290,21 +327,33 @@ fun ListHeader(title: String, onBack: (() -> Unit)? = null, buttons: @Composable
 fun ListTitle(@StringRes title: Int) =
     Text(stringResource(title), Modifier.padding(start = 12.dp, top = 10.dp, bottom = 4.dp).semantics { heading() }, color = palette.muted, fontSize = 13.sp)
 
-private fun LazyListScope.archive(paired: PairedComputer, computer: String?, ways: ChatWays) = item(key = "archive/${paired.id}") {
+private fun LazyListScope.archive(paired: PairedComputer, several: Boolean, ways: ChatWays, bottom: Boolean, move: () -> Unit) = item(key = "archive/${paired.id}") {
     val canSee by paired.computer.state.watch { it.canSeeArchive }
     if (!canSee) return@item
-    androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = palette.border)
-    Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RowShape).clickable(role = Role.Button) { ways.onArchive(paired) }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
-        Arrangement.spacedBy(8.dp),
-        Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_archive), null, Modifier.size(18.dp), palette.muted)
-        Text(listOfNotNull(stringResource(R.string.archived), computer).joinToString(" · "), color = palette.muted, fontSize = 15.sp)
+    var menu by remember { mutableStateOf(false) }
+    val label = if (bottom) R.string.archive_to_top else R.string.archive_to_bottom
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RowShape).combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = stringResource(label),
+                onLongClick = { menu = true },
+                onClick = { ways.onArchive(paired) },
+            ).heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_archive), null, Modifier.size(18.dp), palette.muted)
+            val title = stringResource(R.string.archived)
+            Text(if (several) "$title · ${nameOf(paired)}" else title, color = palette.muted, fontSize = 15.sp)
+        }
+        DropdownMenu(menu, { menu = false }, containerColor = palette.surface) {
+            MenuItem(label, onClose = { menu = false }) { move() }
+        }
     }
 }
 
-private val RowShape = RoundedCornerShape(12.dp)
+internal val RowShape = RoundedCornerShape(12.dp)
 
 /** The white letter in it is large enough to be read on each of these. */
 private val ProjectColor = Color(0xff4a6078)
@@ -326,14 +375,19 @@ fun Avatar(name: String, color: Color, isRound: Boolean = true, dot: Color? = nu
 
 @Composable
 fun AgentAvatar(session: Session, isGone: Boolean = false) {
-    val color = when (session.agent) {
+    AgentAvatar(session.agent, colorOf(session).takeUnless { isGone || (session.state == SessionState.Idle && !session.unread) })
+}
+
+@Composable
+internal fun AgentAvatar(agent: String, dot: Color? = null) {
+    val color = when (agent) {
         "claude" -> Color(0xffc2683f)
         "codex" -> Color(0xff3f7d5c)
         "antigravity" -> Color(0xff4d7fa8)
         else -> ProjectColor
     }
-    val letter = if (session.agent == "codex") "X" else agentName(session.agent)
-    Avatar(letter, color, dot = colorOf(session).takeUnless { isGone || (session.state == SessionState.Idle && !session.unread) })
+    val letter = if (agent == "codex") "X" else agentName(agent)
+    Avatar(letter, color, dot = dot)
 }
 
 @Composable
@@ -375,6 +429,7 @@ fun ChatRow(
     modifier: Modifier = Modifier,
     lineColor: Color = palette.muted,
     isStrong: Boolean = false,
+    details: String? = null,
     ends: @Composable RowScope.() -> Unit = {},
 ) = Row(modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 10.dp, vertical = 9.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
     avatar()
@@ -387,6 +442,7 @@ fun ChatRow(
             Text(line, Modifier.weight(1f), color = lineColor, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             ends()
         }
+        if (details != null) Text(details, color = palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

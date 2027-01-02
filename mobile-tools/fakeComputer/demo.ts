@@ -124,6 +124,7 @@ export function startDemo(fake: FakeComputer): void {
   for (const [index, agent] of ['claude', 'codex', 'claude'].entries()) {
     const old = fake.addSession({ id: `old${index}`, record: `${agent}:old${index}`, title: `去年的第 ${index + 1} 件事`, agent, branch: index === 0 ? 'fix/old' : undefined, touched: Date.now() - (index + 20) * 86_400_000 });
     fake.addEntry(old, { kind: 'user', text: old.title });
+    fake.addEntry(old, { kind: 'agent', text: '已整理修改记录并运行测试。' });
     fake.archive.push({ session: old });
     fake.removeSession(old.id);
   }

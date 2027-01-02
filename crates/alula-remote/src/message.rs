@@ -334,6 +334,9 @@ pub(crate) enum Op {
     Desktop(crate::desktop::Action),
     Schedule(Box<crate::schedule::Command>),
     Quota,
+    PreviewArchived {
+        record: String,
+    },
     Archived,
     Restore {
         record: String,
@@ -655,6 +658,9 @@ fn parse_op(op: &str, args: &Json) -> Result<Op, Failure> {
         }
         "schedule.manage" => Op::Schedule(Box::new(crate::schedule::parse(text)?)),
         "quota.get" => Op::Quota,
+        "archive.preview" => Op::PreviewArchived {
+            record: text("record")?,
+        },
         "archive.list" => Op::Archived,
         "archive.restore" => Op::Restore {
             record: text("record")?,

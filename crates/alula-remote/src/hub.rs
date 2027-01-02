@@ -236,6 +236,11 @@ pub enum Call {
     Desktop(crate::desktop::Action),
     /// Manage scheduled tasks on the host.
     Schedule(Box<crate::schedule::Command>),
+    /// 只读预览，答复 [`Reply::ArchivePreview`]。
+    PreviewArchived {
+        /// [`crate::Archived::record`]，没核对过。
+        record: String,
+    },
     /// 有哪些已经归档的会话。答复 [`Reply::Archive`]。
     Archived,
     /// 取消归档。答复 [`Reply::Started`]，是它在列表里的编号。
@@ -289,6 +294,7 @@ impl std::fmt::Debug for Call {
             Call::Desktop(_) => "Desktop",
             Call::Schedule(_) => "Schedule",
             Call::Quota => "Quota",
+            Call::PreviewArchived { .. } => "PreviewArchived",
             Call::Archived => "Archived",
             Call::Restore { .. } => "Restore",
             Call::DeleteArchived { .. } => "DeleteArchived",
@@ -338,6 +344,7 @@ impl Call {
             | Call::Folders { .. }
             | Call::Start { .. } => None,
             Call::Issues { .. } | Call::Issue { .. } => None,
+            Call::PreviewArchived { .. } => None,
             Call::Archived | Call::Restore { .. } | Call::DeleteArchived { .. } => None,
         }
     }
@@ -395,6 +402,8 @@ pub enum Reply {
     Schedule(crate::schedule::Snapshot),
     /// 已经归档的会话。
     Archive(Archive),
+    /// 只读预览。
+    ArchivePreview(crate::ArchivePreview),
     /// 新的那段会话的编号。答复以前先用 [`crate::Server::set_sessions`] 送出它，设备才能马上打开。
     Started(String),
 }
@@ -428,6 +437,7 @@ impl Reply {
                 .text("notes", &s.notes),
             Reply::Schedule(snapshot) => return snapshot.json(),
             Reply::Quota(quotas) => return quotas_json(quotas),
+            Reply::ArchivePreview(preview) => return preview.json(),
             Reply::Archive(archive) => return archive.json(),
             Reply::Started(session) => out.text("session", session),
         }
@@ -1895,6 +1905,11 @@ impl Hub {
                 (Call::Schedule(command), Want::Once(conn), Access::Operate)
             }
             Op::Quota => (Call::Quota, Want::Once(conn), Access::Read),
+            Op::PreviewArchived { record } => (
+                Call::PreviewArchived { record },
+                Want::Once(conn),
+                Access::Read,
+            ),
             Op::Archived => (Call::Archived, Want::Once(conn), Access::Read),
             Op::Entry {
                 session,

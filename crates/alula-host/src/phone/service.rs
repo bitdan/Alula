@@ -409,6 +409,7 @@ impl<S: Shell> Host<'_, S> {
                 self.hub().phone.addresses = Some(found);
                 self.0.redraw();
             }
+            self.answer_preview(&server);
             self.answer_browsed(&server);
             while let Some(request) = server.try_recv() {
                 self.phone_request(&server, request);
@@ -446,6 +447,10 @@ impl<S: Shell> Host<'_, S> {
 
     fn phone_request(&mut self, server: &Server, request: Request) {
         let Request { key, device, call } = request;
+        if let Call::PreviewArchived { record } = call {
+            let wake = self.phone_waker();
+            return self.phone_preview(server, key, device, &record, wake);
+        }
         let Some((key, call)) = self.phone_manage(server, key, call) else {
             return;
         };
@@ -541,6 +546,7 @@ impl<S: Shell> Host<'_, S> {
             | Call::Finish { .. }
             | Call::Fork { .. }
             | Call::Manage { .. }
+            | Call::PreviewArchived { .. }
             | Call::Archived
             | Call::Restore { .. }
             | Call::DeleteArchived { .. } => {

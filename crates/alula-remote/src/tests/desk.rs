@@ -456,6 +456,10 @@ impl Fake {
                 }
             }),
             Call::Quota => Ok(Reply::Quota(Vec::new())),
+            Call::PreviewArchived { record } => Ok(Reply::ArchivePreview(crate::ArchivePreview {
+                messages: vec![(true, record)],
+                more: false,
+            })),
             Call::Archived => Ok(Reply::Archive(Archive {
                 sessions: Vec::new(),
                 more: false,

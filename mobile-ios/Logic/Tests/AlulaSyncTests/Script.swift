@@ -257,6 +257,7 @@ final class Script {
         case "archive": computer.archiveSession(session, isWarned: step["warned"].flag, onResult: report)
         case "delete":
             computer.deleteSession(session, forever: step["forever"].flag, isWarned: step["warned"].flag, onResult: report)
+        case "archive_preview": computer.previewArchived(step["record"].text, onResult: reportAnswer(step) { list(of: $0.messages.map(\.text)) })
         case "archive_list": computer.getArchive(onResult: reportAnswer(step) { list(of: $0.sessions.map(\.record)) })
         case "restore": computer.restoreArchived(step["record"].text, onResult: reportAnswer(step) { .string($0) })
         case "delete_archived": computer.deleteArchived(step["record"].text, forever: step["forever"].flag, onResult: report)

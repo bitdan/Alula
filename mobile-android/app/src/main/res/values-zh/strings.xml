@@ -220,6 +220,12 @@
     <string name="archive">归档</string>
     <string name="archive_confirm">要归档「%1$s」吗？</string>
     <string name="archive_background">这段会话还有后台任务在运行，归档会停止它们。</string>
+    <string name="archive_to_top">移到列表顶部</string>
+    <string name="archive_to_bottom">移到列表底部</string>
+    <string name="archive_preview">已归档 · 只读预览</string>
+    <string name="archive_partial">仅显示部分对话内容。</string>
+    <string name="archive_empty">没有可预览的文字。</string>
+    <string name="archive_you">你</string>
     <string name="archived">已归档</string>
     <string name="no_archived">没有已归档的会话。</string>
     <string name="more_archived">更早的没有列出，请到电脑上看。</string>

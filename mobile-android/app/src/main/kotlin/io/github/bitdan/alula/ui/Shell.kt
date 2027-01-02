@@ -96,6 +96,8 @@ fun Shell(
     var isChoosingChat by rememberSaveable { mutableStateOf(false) }
     var newChat by remember { mutableStateOf<NewChatRequest?>(null) }
     val listMemory = remember { ChatListMemory() }
+    val projectMemory = remember(projectOf, projectKey) { ChatListMemory() }
+    val archiveMemory = remember(archiveOf) { ChatListMemory() }
 
     val open = { one: PairedComputer, key: String ->
         logic.post {
@@ -180,14 +182,25 @@ fun Shell(
                     val project = projectOf?.takeIf { id -> state.computers.any { it.id == id } }?.let { ProjectPlace(it, projectKey) }
                     Box(Modifier.weight(1f)) {
                         when (tab) {
-                            Tab.Chats -> ChatList(state, selected, listMemory, project, showsStatus, ways)
+                            Tab.Chats -> {
+                                val archived = state.computers.find { it.id == archiveOf }
+                                if (archived == null) {
+                                    ChatList(state, selected, if (project == null) listMemory else projectMemory, project, showsStatus, ways)
+                                } else {
+                                    ArchivePage(archived.computer, actions.getValue(archived.id), project?.key, archiveMemory) { archiveOf = null }
+                                }
+                            }
                             Tab.Overview -> OverviewPage(state, selected, showsStatus, ways)
                             Tab.Settings -> SettingsPages(paired, state, settingsPage, { settingsPage = it }, onAddComputer) { diagnosed = it.id }
                         }
                     }
                     TabBar(tab, waitingOn(state)) { next ->
                         // Once more leads back to the first page.
-                        if (next == Tab.Chats && tab == next) projectOf = null
+                        if (next == Tab.Chats && tab == next) {
+                            archiveOf = null
+                            projectOf = null
+                            listMemory.endSearch()
+                        }
                         if (next == Tab.Settings) settingsPage = null
                         tab = next
                     }
@@ -242,10 +255,6 @@ fun Shell(
         )
     }
     newChat?.let { request -> NewChatSheet(request.paired, request.start, request.first, onClose = { newChat = null }) { open(request.paired, it) } }
-    state.computers.find { it.id == archiveOf }?.let { one ->
-        val close = { archiveOf = null }
-        Sheet(stringResource(R.string.archived), close) { ArchivePage(one.computer, actions.getValue(one.id)) }
-    }
     state.computers.find { it.id == diagnosed }?.let { one ->
         val close = { diagnosed = null }
         Sheet(stringResource(R.string.diagnosis), close) { DiagnosisPage(paired, one) }

@@ -305,7 +305,13 @@ public data class ArchivedSession(
     val branch: String?,
     val touched: Long,
     val abilities: Set<Ability>,
+    val summary: String? = null,
+    val preview: Boolean = false,
 )
+
+public data class ArchiveMessage(val isUser: Boolean, val text: String)
+
+public data class ArchivePreview(val messages: List<ArchiveMessage>, val more: Boolean)
 
 public data class Archive(val sessions: List<ArchivedSession>, val more: Boolean)
 
