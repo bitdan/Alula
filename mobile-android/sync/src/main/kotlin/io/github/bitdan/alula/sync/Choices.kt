@@ -23,6 +23,8 @@ public data class NewChatStart(
     val agent: String? = null,
 )
 
+public data class ChatDefaults(val agent: String, val model: String?, val effort: String?, val mode: String?)
+
 /** What a new chat will be. What is null is as usual on the computer. */
 public data class NewChat(
     val project: Project?,
@@ -85,11 +87,18 @@ public data class NewChat(
 }
 
 /** Null when no agent is installed. */
-public fun firstChoice(options: StartOptions, start: NewChatStart, access: Access): NewChat? {
+public fun firstChoice(options: StartOptions, start: NewChatStart, access: Access, last: ChatDefaults? = null): NewChat? {
     val project = start.project ?: options.projects.firstOrNull()
     val installed = options.agents.filterNot { it.isMissing }
-    val agent = installed.find { it.id == start.agent } ?: installed.find { it.id == options.agent } ?: installed.firstOrNull() ?: return null
-    return NewChat(project, agent.id, null, null, null).with(agent, access)
+    val agent = installed.find { it.id == start.agent } ?: installed.find { it.id == last?.agent }
+        ?: installed.find { it.id == options.agent } ?: installed.firstOrNull() ?: return null
+    val usual = NewChat(project, agent.id, null, null, null).with(agent, access)
+    if (last == null || last.agent != agent.id) return usual
+    val mode = agent.modes.find { it.id == last.mode && mayUse(it, access) }
+    val choice = usual.copy(mode = mode?.id ?: usual.mode)
+    val model = agent.options.models.find { it.id == last.model } ?: return choice
+    val effort = last.effort?.takeIf { id -> model.efforts.any { it.id == id } }
+    return choice.copy(model = model.id, effort = effort)
 }
 
 private val ISSUE_NAME = Regex("""([^\s/#]+/[^\s/#]+)?#?[1-9][0-9]*""")

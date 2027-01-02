@@ -132,7 +132,7 @@ struct ShellView: View {
         .sheet(item: $newChat) {
             if let newChatOn { queue.post { newChatOn.deleteDraft(newChatKey) } }
         } content: { request in
-            NewChatView(queue: queue, computer: request.paired.computer, start: request.start, first: request.first) {
+            NewChatView(queue: queue, paired: request.paired, start: request.start, first: request.first) {
                 open(.session(computer: request.paired.id, key: $0))
             }
         }

@@ -241,7 +241,7 @@ fun Shell(
             },
         )
     }
-    newChat?.let { request -> NewChatSheet(request.paired.computer, request.start, request.first, onClose = { newChat = null }) { open(request.paired, it) } }
+    newChat?.let { request -> NewChatSheet(request.paired, request.start, request.first, onClose = { newChat = null }) { open(request.paired, it) } }
     state.computers.find { it.id == archiveOf }?.let { one ->
         val close = { archiveOf = null }
         Sheet(stringResource(R.string.archived), close) { ArchivePage(one.computer, actions.getValue(one.id)) }

@@ -29,7 +29,9 @@ private enum Page: Hashable {
 
 struct NewChatView: View {
     let queue: LogicQueue
-    let computer: Computer
+    let paired: PairedComputer
+    private var computer: Computer { paired.computer }
+    private var defaultsKey: String { "new_chat.\(paired.id)" }
     let start: NewChatStart
     let first: NewChatFirst?
     /// Gets the new session, once the computer lists it.
@@ -261,7 +263,8 @@ struct NewChatView: View {
         case .got(let found):
             options = found
             if chat != nil { return }
-            chat = firstChoice(found, start, access: access)
+            let last = UserDefaults.standard.data(forKey: defaultsKey).flatMap { try? JSONDecoder().decode(ChatDefaults.self, from: $0) }
+            chat = firstChoice(found, start, access: access, last: last)
             switch first {
             case .folder: pages = [.project, .folder]
             case .issue: pages = [.project]
@@ -284,6 +287,9 @@ struct NewChatView: View {
             let answer: Answer<String> = await queue.ask { [computer] in computer.startSession(operation, onResult: $0) }
             switch answer {
             case .got(let key):
+                if let data = try? JSONEncoder().encode(ChatDefaults(sent)) {
+                    UserDefaults.standard.set(data, forKey: defaultsKey)
+                }
                 dismiss()
                 onOpen(key)
             case .failed(.stopped(let stop)):
