@@ -621,10 +621,7 @@
     <string name="overview_quota">剩余额度</string>
     <string name="quota_none">暂无额度数据。电脑会自动查询 Codex，Claude 的用量由会话提供。</string>
     <string name="quota_offline">连上电脑后才能看。</string>
-    <string name="quota_window">%1$s剩 %2$d%%</string>
-    <string name="resets_minutes">%1$d 分钟后重置</string>
-    <string name="resets_hours">%1$d 小时后重置</string>
-    <string name="resets_days">%1$d 天后重置</string>
+    <string name="quota_reset">%1$s 恢复</string>
     <string name="file_from">来自%1$s · %2$s</string>
     <string name="file_to">发给%1$s · %2$s</string>
     <string name="new_for_agent">让 Agent 做事</string>
