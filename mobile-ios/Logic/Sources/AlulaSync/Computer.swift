@@ -711,6 +711,10 @@ public final class Computer {
         }) { .sessionDelete(session: $0, forever: forever, warned: isWarned) }
     }
 
+    public func previewArchived(_ record: String, onResult: @escaping @LogicActor (Answer<ArchivePreview>) -> Void) {
+        ask(.archivePreview(record: record), onResult, decodeArchivePreview)
+    }
+
     public func getArchive(onResult: @escaping @LogicActor (Answer<Archive>) -> Void) {
         ask(.archiveList, onResult, decodeArchive)
     }

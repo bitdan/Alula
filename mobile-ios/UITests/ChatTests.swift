@@ -31,8 +31,7 @@ final class ChatTests: XCTestCase {
         checkOverview()
         checkNewChat()
         project.tap()
-        XCTAssert(app.buttons["返回"].waitForExistence(timeout: 5))
-        // Newer demo sessions can put the long conversation below the visible list.
+        XCTAssert(app.navigationBars["Winc"].waitForExistence(timeout: 5))
         revealSession(session)
         keepPicture("2-sessions")
         checkManaging(session)
@@ -136,14 +135,24 @@ final class ChatTests: XCTestCase {
         app.alerts.buttons["取消"].tap()
 
         let archived = app.buttons["已归档"]
-        for _ in 0..<4 where !archived.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !archived.isHittable { app.swipeDown() }
         archived.tap()
-        XCTAssert(app.buttons["关闭"].waitForExistence(timeout: 5))
-        XCTAssert(app.staticTexts["去年的第 1 件事"].waitForExistence(timeout: 10) || app.buttons["去年的第 1 件事"].exists)
+        let navigation = app.navigationBars["已归档"]
+        XCTAssert(navigation.waitForExistence(timeout: 5))
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS '去年的第 1 件事'")).firstMatch
+        XCTAssert(first.waitForExistence(timeout: 10))
         keepPicture("2-archive")
-        app.buttons["关闭"].tap()
-        XCTAssert(app.buttons["关闭"].waitForNonExistence(timeout: 5))
-        for _ in 0..<6 where !session.isHittable { app.swipeDown() }
+        first.tap()
+        let preview = app.navigationBars["去年的第 1 件事"]
+        XCTAssert(preview.waitForExistence(timeout: 5))
+        XCTAssert(app.descendants(matching: .any)["archive_preview_message"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textViews["消息"].exists)
+        preview.buttons.firstMatch.tap()
+        XCTAssert(navigation.waitForExistence(timeout: 5))
+        XCTAssert(first.waitForExistence(timeout: 5))
+        navigation.buttons.firstMatch.tap()
+        XCTAssert(app.navigationBars["Winc"].waitForExistence(timeout: 5))
+        revealSession(session)
     }
 
     private func checkFiles() {

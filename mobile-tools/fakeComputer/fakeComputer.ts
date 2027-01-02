@@ -5,7 +5,7 @@ import { describeBrief, type FakeQuota } from './brief';
 import { answerFiles, FILING, type FakeFiles } from './files';
 import { finish, FINISHING, FINISHING_ONCE, finishesOf, type FakeTree } from './finishing';
 import { answerIssues, ISSUING, startFrom } from './issues';
-import { abilitiesOf, describeArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
+import { abilitiesOf, describeArchive, previewArchive, isManaging, manage, MANAGING, type FakeArchived } from './managing';
 import { FakePictures, type FakeImage } from './pictures';
 import { CONTENT, FakeTransfers, HAVE, type FileConnection } from './transfers';
 import { answerProgress, describeProgress, describePulls, PROGRESSING, type FakeProgress, type FakePull, type FakeTask } from './progress';
@@ -538,6 +538,7 @@ export class FakeComputer {
       return manage(this, device.access, request.op, args);
     }
     if (request.op === 'quota.get') return done({ agents: this.quotas });
+    if (request.op === 'archive.preview') return previewArchive(this, args.record);
     if (request.op === 'archive.list') return done(describeArchive(this));
     if (request.op === 'image.put') return this.putImage(device, args);
     const session = this.sessions.find((candidate) => candidate.id === args.session);

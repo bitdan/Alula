@@ -107,6 +107,10 @@ impl std::fmt::Debug for Manage {
 pub struct Archived {
     /// 记录的编号。
     pub record: String,
+    /// 最后回答的开头。
+    pub summary: Option<String>,
+    /// 能否只读预览。
+    pub preview: bool,
     /// 标题。
     pub title: String,
     /// `claude`、`codex` 或 `antigravity`。
@@ -134,7 +138,9 @@ impl std::fmt::Debug for Archived {
 
 impl Archived {
     fn json(&self) -> String {
-        Object::new()
+        let summary = self.summary.as_deref().map(|s| clip_line(s, 512));
+        crate::write::if_so(Object::new(), "preview", self.preview)
+            .maybe_text("summary", summary.as_deref())
             .text("record", &self.record)
             .text("title", &clip_line(&self.title, LINE))
             .text("agent", &self.agent)

@@ -29,8 +29,6 @@ struct Doomed {
 final class SessionActions {
     @ObservationIgnored private let queue: LogicQueue
     @ObservationIgnored private let computer: Computer
-    /// The system shows a question only on top of everything, so it has to know what is open.
-    var isArchiveOpen = false
     /// Goes up when the archive may have changed.
     private(set) var archiveChanges = 0
     /// Where to go next. Whoever goes there clears it.
@@ -167,17 +165,14 @@ final class SessionActions {
     }
 }
 
-/// The questions that some actions ask first. In the archive and below it, because only what is on top may ask.
+/// The questions that some actions ask first, shared by the lists and archive.
 struct SessionDialogs: ViewModifier {
     @Bindable var actions: SessionActions
-    let isInArchive: Bool
-
-    private var isOnTop: Bool { actions.isArchiveOpen == isInArchive }
 
     func body(content: Content) -> some View {
-        let isRenaming = Binding { isOnTop && actions.renaming != nil } set: { if !$0 { actions.renaming = nil } }
-        let isArchiving = Binding { isOnTop && actions.archiving != nil } set: { if !$0 { actions.archiving = nil } }
-        let isDeleting = Binding { isOnTop && actions.doomed != nil } set: { if !$0 { actions.doomed = nil } }
+        let isRenaming = Binding { actions.renaming != nil } set: { if !$0 { actions.renaming = nil } }
+        let isArchiving = Binding { actions.archiving != nil } set: { if !$0 { actions.archiving = nil } }
+        let isDeleting = Binding { actions.doomed != nil } set: { if !$0 { actions.doomed = nil } }
         content
             .alert("rename_session", isPresented: isRenaming, presenting: actions.renaming) { local in
                 TextField("session_name", text: $actions.newName)
@@ -201,9 +196,9 @@ struct SessionDialogs: ViewModifier {
             } message: { doomed in
                 Text(explain(doomed))
             }
-            .sheet(item: isInArchive ? .constant(nil) : $actions.openingPull) { actions.openPull($0) }
-            .sheet(item: isInArchive ? .constant(nil) : $actions.removingTree) { actions.removeTree($0) }
-            .notice(Binding { isOnTop ? actions.notice : nil } set: { actions.notice = $0 })
+            .sheet(item: $actions.openingPull) { actions.openPull($0) }
+            .sheet(item: $actions.removingTree) { actions.removeTree($0) }
+            .notice($actions.notice)
     }
 
     /// What is lost and what stays, like on the computer: nothing brings it back.

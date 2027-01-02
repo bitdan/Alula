@@ -177,13 +177,13 @@ impl AgentHub {
     /// 已经归档的会话，最近用过的在前。
     pub(crate) fn phone_archive(&self) -> remote::Archive {
         let saved = saved::Saved::load();
-        let mut listed = (saved.sessions.iter())
-            .filter(|r| r.archived && r.worker.is_none() && !r.pending_cleanup())
-            .filter(|r| !self.deleting(r.backend, &r.session));
+        let mut listed = (saved.sessions.iter()).filter(|r| self.phone_archive_visible(r));
         let sessions = (listed.by_ref().take(MOST))
             .map(|r| {
                 let place = (r.task.as_ref()).map_or(std::path::Path::new(&r.dir), |t| &t.repo);
                 remote::Archived {
+                    summary: r.brief.clone(),
+                    preview: super::archive::supported(r),
                     record: record_out(r.backend, &r.session),
                     title: (r.name.iter().chain([&r.title]))
                         .find(|title| !title.trim().is_empty())

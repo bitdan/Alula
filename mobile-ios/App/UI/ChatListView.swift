@@ -28,9 +28,9 @@ struct ChatWays {
     /// The one that is open next to the list.
     let inView: OpenChat?
     let onOpen: (OpenChat) -> Void
-    let onProject: (ProjectPlace?) -> Void
+    let onProject: (ProjectPlace) -> Void
     let onAction: (PairedComputer, LocalSession, SessionAction) -> Void
-    let onArchive: (PairedComputer) -> Void
+    let onArchive: (PairedComputer, String?) -> Void
     /// Without a start it asks what kind of chat.
     let onNew: (PairedComputer, NewChatStart?) -> Void
     let onDiagnose: (PairedComputer) -> Void
@@ -90,17 +90,38 @@ private enum ChatFilter: String, CaseIterable {
     }
 }
 
-private struct FilterMenu: View {
-    @Binding var filter: ChatFilter
+private struct ChatSearch {
+    var isPresented = false
+    var filter = ChatFilter.all
+    var query = ""
 
-    var body: some View {
-        Menu {
-            Picker("chat_filter", selection: $filter) {
-                ForEach(ChatFilter.allCases, id: \.self) { Text(text($0.rawValue)).tag($0) }
+    func accepts(_ session: Session) -> Bool {
+        filter.accepts(session) && (query.isEmpty || matches(session, query))
+    }
+}
+
+private struct ChatSearchBar: ViewModifier {
+    @Binding var search: ChatSearch
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
+                if search.isPresented {
+                    Menu {
+                        Picker("chat_filter", selection: $search.filter) {
+                            ForEach(ChatFilter.allCases, id: \.self) { Text(text($0.rawValue)).tag($0) }
+                        }
+                    } label: {
+                        Label(text(search.filter.rawValue), systemImage: "line.3.horizontal.decrease.circle")
+                            .frame(minHeight: 44)
+                    }
+                    .padding(.horizontal)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.appGrouped)
+                }
             }
-        } label: {
-            Label("chat_filter", systemImage: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-        }
+            .searchable(text: $search.query, isPresented: $search.isPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
+            .onChange(of: search.isPresented) { if !search.isPresented { search = ChatSearch() } }
     }
 }
 
@@ -109,22 +130,18 @@ struct ChatListView: View {
     let state: PairedState
     let selected: PairedComputer
     let ways: ChatWays
-    @State private var filter = ChatFilter.all
-    @State private var query = ""
+    @State private var search = ChatSearch()
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { time in
             List {
-                if filter == .all && query.isEmpty { everything(time.date) } else { found(time.date) }
+                if search.filter == .all && search.query.isEmpty { everything(time.date) } else { found(time.date) }
             }
             .modifier(ChatListStyle())
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "search")
-        .navigationTitle(text(filter == .all ? "chats" : filter.rawValue))
+        .modifier(ChatSearchBar(search: $search))
+        .navigationTitle("chats")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                FilterMenu(filter: $filter)
-            }
             ToolbarItem(placement: .topBarTrailing) { Button("new_chat", systemImage: "plus") { ways.onNew(selected, nil) } }
         }
     }
@@ -133,6 +150,7 @@ struct ChatListView: View {
         let groups = state.computers.map { ($0, groupSessions($0.computer.observed.sessions)) }
         let pinned = mixed(state.computers) { paired in groups.first { $0.0.id == paired.id }?.1.pinned ?? [] }
         let entries = entries(groups)
+        if !search.isPresented { archiveEntries(atBottom: false) }
         if !pinned.isEmpty {
             Section("pinned") { SessionRows(queue: queue, sessions: pinned, isInProject: false, showsComputer: isSeveral, now: now, ways: ways) }
         }
@@ -152,12 +170,17 @@ struct ChatListView: View {
             }
             if pinned.isEmpty && entries.count == state.computers.count { Text("no_chats").foregroundStyle(Color.appMuted) }
         }
-        ForEach(state.computers) { ArchiveRow(paired: $0, showsComputer: isSeveral, ways: ways) }
+        if !search.isPresented { archiveEntries(atBottom: true) }
+    }
+
+    private func archiveEntries(atBottom: Bool) -> some View {
+        ForEach(state.computers) { ArchiveRow(paired: $0, projectKey: nil, showsComputer: isSeveral, ways: ways, atBottom: atBottom) }
+            .id(atBottom)
     }
 
     @ViewBuilder private func found(_ now: Date) -> some View {
-        let computers = state.computers.filter { filter == .all && matches(query, computerName($0)) }
-        let sessions = mixed(state.computers) { paired in paired.computer.observed.sessions.filter { filter.accepts($0.session) && (query.isEmpty || matches($0.session, query)) } }
+        let computers = state.computers.filter { search.filter == .all && matches(search.query, computerName($0)) }
+        let sessions = mixed(state.computers) { paired in paired.computer.observed.sessions.filter { search.accepts($0.session) } }
         ForEach(computers) { ComputerRow(paired: $0, seen: state.seenReceived[$0.id] ?? 0, now: now, ways: ways) }
         SessionRows(queue: queue, sessions: sessions, isInProject: false, showsComputer: isSeveral, now: now, ways: ways)
         if computers.isEmpty && sessions.isEmpty { Text("nothing_found").foregroundStyle(Color.appMuted) }
@@ -178,26 +201,27 @@ struct ProjectView: View {
     let paired: PairedComputer
     let key: String
     let ways: ChatWays
-    @State private var filter = ChatFilter.all
+    @State private var search = ChatSearch()
 
     var body: some View {
         let computer = paired.computer.observed
         let group = groupSessions(computer.sessions).projects.first { $0.key == key }
         TimelineView(.periodic(from: .now, by: 30)) { time in
             List {
-                let sessions = (group?.sessions ?? []).filter { filter.accepts($0.session) }.map { PlacedSession(paired: paired, local: $0) }
+                let sessions = (group?.sessions ?? []).filter { search.accepts($0.session) }.map { PlacedSession(paired: paired, local: $0) }
+                if !search.isPresented { ArchiveRow(paired: paired, projectKey: key, showsComputer: false, ways: ways, atBottom: false) }
                 SessionRows(queue: queue, sessions: sessions, isInProject: true, showsComputer: false, now: time.date, ways: ways)
                 // The last session of a project may leave while its page is open.
                 if group != nil && sessions.isEmpty { Text("nothing_found").foregroundStyle(Color.appMuted) }
                 if group == nil { Text("project_empty").foregroundStyle(Color.appMuted) }
-                ArchiveRow(paired: paired, showsComputer: false, ways: ways)
+                if !search.isPresented { ArchiveRow(paired: paired, projectKey: key, showsComputer: false, ways: ways, atBottom: true) }
             }
             .modifier(ChatListStyle())
         }
         .navigationTitle(group?.name ?? key.split { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? key)
-        .modifier(BackButton { ways.onProject(nil) })
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(ChatSearchBar(search: $search))
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { FilterMenu(filter: $filter) }
             if computer.access != .read, let group, let latest = group.sessions.first?.session {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(text("new_chat_in", group.name), systemImage: "plus") { ways.onNew(paired, NewChatStart(project: latest.project)) }
@@ -221,7 +245,7 @@ struct BackButton: ViewModifier {
     }
 }
 
-private struct ChatListStyle: ViewModifier {
+struct ChatListStyle: ViewModifier {
     func body(content: Content) -> some View {
         content.listStyle(.plain).scrollContentBackground(.hidden).background(Color.appGrouped)
     }
@@ -359,18 +383,27 @@ private struct ComputerRow: View {
 
 private struct ArchiveRow: View {
     let paired: PairedComputer
+    let projectKey: String?
     let showsComputer: Bool
     let ways: ChatWays
 
+    let atBottom: Bool
+    @AppStorage("archiveAtBottom") private var archiveAtBottom = false
+
     var body: some View {
-        if paired.computer.observed.canSeeArchive {
-            Button { ways.onArchive(paired) } label: {
+        if archiveAtBottom == atBottom && paired.computer.observed.canSeeArchive {
+            Button { ways.onArchive(paired, projectKey) } label: {
                 Label {
                     Text(verbatim: showsComputer ? "\(text("archived")) · \(computerName(paired))" : text("archived"))
                 } icon: {
                     Image(systemName: "archivebox")
                 }
                 .foregroundStyle(Color.appMuted)
+            }
+            .contextMenu {
+                Button(text(atBottom ? "archive_move_top" : "archive_move_bottom"), systemImage: atBottom ? "arrow.up.to.line" : "arrow.down.to.line") {
+                    archiveAtBottom = !atBottom
+                }
             }
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -435,16 +468,7 @@ struct AgentAvatar: View {
     var body: some View {
         let session = local.session
         let isQuiet = local.isGone || (session.state == .idle && !session.unread && session.cards.isEmpty)
-        Avatar(name: session.agent == "codex" ? "X" : agentName(session.agent), color: color, dot: isQuiet ? nil : dot)
-    }
-
-    private var color: Color {
-        switch local.session.agent {
-        case "claude": .avatarClaude
-        case "codex": .avatarCodex
-        case "antigravity": .avatarAntigravity
-        default: .avatarProject
-        }
+        AgentIcon(agent: session.agent, dot: isQuiet ? nil : dot)
     }
 
     private var dot: Color {
@@ -454,6 +478,24 @@ struct AgentAvatar: View {
         case .failed: return .appDanger
         case .running: return .appAccent
         default: return session.isUnseen ? .appOk : .appMuted
+        }
+    }
+}
+
+struct AgentIcon: View {
+    let agent: String
+    var dot: Color?
+
+    var body: some View {
+        Avatar(name: agent == "codex" ? "X" : agentName(agent), color: color, dot: dot)
+    }
+
+    private var color: Color {
+        switch agent {
+        case "claude": .avatarClaude
+        case "codex": .avatarCodex
+        case "antigravity": .avatarAntigravity
+        default: .avatarProject
         }
     }
 }
@@ -488,6 +530,7 @@ struct ChatRow<Icon: View, Ends: View>: View {
     let title: String
     let time: String
     let line: String
+    var details: String? = nil
     var lineColor = Color.appMuted
     var isStrong = false
     @ViewBuilder let avatar: Icon
@@ -507,6 +550,7 @@ struct ChatRow<Icon: View, Ends: View>: View {
                     Spacer(minLength: 0)
                     ends
                 }
+                if let details { Text(verbatim: details).font(.caption).foregroundStyle(Color.appMuted).lineLimit(1) }
             }
         }
         .contentShape(.rect)

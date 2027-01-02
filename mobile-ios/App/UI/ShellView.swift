@@ -38,7 +38,19 @@ struct ShellView: View {
     let onAddComputer: () -> Void
     @Environment(\.horizontalSizeClass) private var width
     @State private var tab = ShellTab.chats
-    @State private var project: ProjectPlace?
+    private enum ChatPage: Hashable {
+        case project(ProjectPlace)
+        case archive(computer: String, projectKey: String?)
+        case preview(computer: String, record: String, title: String, agent: String)
+
+        var computer: String {
+            switch self {
+            case .project(let place): place.computer
+            case .archive(let id, _), .preview(let id, _, _, _): id
+            }
+        }
+    }
+    @State private var pages: [ChatPage] = []
     @State private var settingsPage: SettingsPage?
     @State private var chat: OpenChat?
     @State private var subscribed: OpenChat?
@@ -82,7 +94,7 @@ struct ShellView: View {
         }
         .background {
             ForEach(state.computers) { one in
-                ComputerDialogs(queue: queue, computer: one.computer, actions: actions.of(one.computer)) {
+                ComputerDialogs(actions: actions.of(one.computer)) {
                     open(.session(computer: one.id, key: $0))
                 } onLeave: {
                     if chat == .session(computer: one.id, key: $0) { showList() }
@@ -95,6 +107,9 @@ struct ShellView: View {
         .onChange(of: isKnown) { old, new in
             if old.chat == new.chat && old.isThere && !new.isThere { showList() }
         }
+        .onChange(of: state.computers.map(\.id)) {
+            pages.removeAll { computer($0.computer) == nil }
+        }
         .onChange(of: visible, initial: true) { subscribe(to: visible) }
         .onDisappear { subscribe(to: nil) }
         .onChange(of: inView, initial: true) { onLook(inView) }
@@ -103,7 +118,6 @@ struct ShellView: View {
             diagnosed = nil
             isChoosingChat = false
             newChat = nil
-            for one in state.computers { actions.of(one.computer).isArchiveOpen = false }
             let session = state.lastSessions[selected.id].map { OpenChat.session(computer: selected.id, key: $0) }
             if let place = state.opensComputer ? OpenChat.computer(selected.id) : session, isThere(place) { open(place) } else { showList() }
             queue.post { [paired] in paired.sessionOpened() }
@@ -149,10 +163,22 @@ struct ShellView: View {
     @ViewBuilder private var sidebar: some View {
         switch tab {
         case .chats:
-            if let project, let one = computer(project.computer) {
-                ProjectView(queue: queue, paired: one, key: project.key, ways: ways)
-            } else {
+            NavigationStack(path: $pages) {
                 ChatListView(queue: queue, state: state, selected: selected, ways: ways)
+                    .navigationDestination(for: ChatPage.self) { page in
+                        if let one = computer(page.computer) {
+                            switch page {
+                            case .project(let place):
+                                ProjectView(queue: queue, paired: one, key: place.key, ways: ways)
+                            case .archive(_, let key):
+                                ArchiveView(queue: queue, computer: one.computer, projectKey: key, actions: actions.of(one.computer)) { session in
+                                    pages.append(.preview(computer: one.id, record: session.record, title: session.title, agent: session.agent))
+                                }
+                            case .preview(_, let record, let title, let agent):
+                                ArchivePreviewView(queue: queue, computer: one.computer, record: record, title: title, agent: agent)
+                            }
+                        }
+                    }
             }
         case .overview: OverviewView(queue: queue, state: state, ways: ways)
         case .settings:
@@ -170,9 +196,9 @@ struct ShellView: View {
         ChatWays(
             inView: width == .compact ? nil : chat,
             onOpen: open,
-            onProject: { project = $0 },
+            onProject: { pages.append(.project($0)) },
             onAction: { actions.of($0.computer).choose($1, $2) },
-            onArchive: { actions.of($0.computer).isArchiveOpen = true },
+            onArchive: { pages.append(.archive(computer: $0.id, projectKey: $1)) },
             onNew: { one, start in if let start { startChat(one, start, nil) } else { isChoosingChat = true } },
             onDiagnose: { diagnosed = ShownComputer(id: $0.id) }
         )
@@ -180,7 +206,7 @@ struct ShellView: View {
 
     private func choose(_ next: ShellTab) {
         // Once more leads back to the first page.
-        if next == .chats && tab == next { project = nil }
+        if next == .chats && tab == next { pages.removeAll() }
         if next == .settings { settingsPage = nil }
         tab = next
     }
@@ -262,6 +288,8 @@ struct ShellView: View {
     }
 
     private func open(_ chat: OpenChat) {
+        if case .preview = pages.last { pages.removeLast() }
+        if case .archive = pages.last { pages.removeLast() }
         self.chat = chat
         column = .detail
         queue.post { [paired] in
@@ -303,11 +331,9 @@ private final class ActionsOfAll {
     }
 }
 
-/// The questions and the archive of one computer. Shows nothing by itself.
+/// The questions of one computer. Shows nothing by itself.
 private struct ComputerDialogs: View {
-    let queue: LogicQueue
-    let computer: Computer
-    @Bindable var actions: SessionActions
+    let actions: SessionActions
     let onOpen: (String) -> Void
     let onLeave: (String) -> Void
 
@@ -316,7 +342,6 @@ private struct ComputerDialogs: View {
             .onChange(of: actions.opened) {
                 guard let key = actions.opened else { return }
                 actions.opened = nil
-                actions.isArchiveOpen = false
                 onOpen(key)
             }
             .onChange(of: actions.leaving) {
@@ -324,14 +349,7 @@ private struct ComputerDialogs: View {
                 actions.leaving = nil
                 onLeave(key)
             }
-            .modifier(SessionDialogs(actions: actions, isInArchive: false))
-            .sheet(isPresented: $actions.isArchiveOpen) {
-                NavigationStack {
-                    ArchiveView(queue: queue, computer: computer, actions: actions)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("close") { actions.isArchiveOpen = false } } }
-                }
-                .modifier(SessionDialogs(actions: actions, isInArchive: true))
-            }
+            .modifier(SessionDialogs(actions: actions))
     }
 }
 

@@ -2143,6 +2143,55 @@
         }
       }
     },
+    "archive_actions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Archived chat actions" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "归档会话操作" } }
+      }
+    },
+    "archive_move_bottom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Move to bottom of list" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "移到列表底部" } }
+      }
+    },
+    "archive_move_top" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Move to top of list" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "移到列表顶部" } }
+      }
+    },
+    "archive_preview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Read-only archive preview" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "归档会话 · 只读预览" } }
+      }
+    },
+    "archive_preview_empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No messages to preview" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "没有可预览的消息" } }
+      }
+    },
+    "archive_preview_more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This preview shows only part of the conversation." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "预览仅显示部分对话内容。" } }
+      }
+    },
+    "archive_preview_you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你" } }
+      }
+    },
     "archived" : {
       "extractionState" : "manual",
       "localizations" : {

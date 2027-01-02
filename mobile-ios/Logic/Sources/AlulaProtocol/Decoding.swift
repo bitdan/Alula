@@ -383,8 +383,19 @@ private func decodeArchived(_ value: JSONValue?) -> ArchivedSession {
         project: decodeProjectOrNil(session["project"]),
         branch: session["branch"].textOrNil,
         touched: session["touched"].count,
-        abilities: decodeAbilities(session["can"])
+        abilities: decodeAbilities(session["can"]),
+        summary: session["summary"].textOrNil,
+        preview: session["preview"].flag
     )
+}
+
+public func decodeArchivePreview(_ data: JSONValue?) -> ArchivePreview {
+    let messages = data.fields["messages"].list.compactMap { item -> ArchivePreview.Message? in
+        let fields = JSONValue?(item).fields
+        guard let role = ArchivePreview.Message.Role(rawValue: fields["role"].text), !fields["text"].text.isEmpty else { return nil }
+        return ArchivePreview.Message(role: role, text: fields["text"].text)
+    }
+    return ArchivePreview(messages: messages, more: data.fields["more"].flag)
 }
 
 private func decodeAbilities(_ value: JSONValue?) -> Set<Ability> {

@@ -54,6 +54,8 @@
   {"name": "没删成", "from": "computer", "message": {"t": "res", "id": "req-session-delete-2", "ok": false, "error": {"code": "failed", "message": "the agent did not delete it"}}},
   {"name": "有哪些已归档的", "from": "app", "message": {"t": "req", "id": "req-archive-list", "op": "archive.list", "args": {}}},
   {"name": "已归档的", "from": "computer", "message": {"t": "res", "id": "req-archive-list", "ok": true, "data": {"sessions": [{"record": "claude:9a1b2c3d-0000-4000-8000-000000000002", "title": "升级依赖", "agent": "claude", "folder": "Winc", "project": {"path": "F:\\project\\Winc", "name": "Winc"}, "branch": "chore/deps", "touched": 1797012860000, "can": ["delete"]}, {"record": "codex:77e0", "title": "写说明", "agent": "codex", "folder": "site", "project": {"path": "F:\\project\\site", "name": "site"}, "touched": 0, "can": ["delete", "delete_forever"]}], "more": false}}},
+  {"name": "预览已归档的会话", "from": "app", "message": {"t": "req", "id": "req-archive-preview", "op": "archive.preview", "args": {"record": "codex:77e0"}}},
+  {"name": "已归档的会话预览", "from": "computer", "message": {"t": "res", "id": "req-archive-preview", "ok": true, "data": {"messages": [{"role": "user", "text": "写说明"}, {"role": "agent", "text": "已完成"}], "more": false}}},
   {"name": "取消归档", "from": "app", "message": {"t": "req", "id": "req-archive-restore", "op": "archive.restore", "args": {"record": "codex:77e0"}}},
   {"name": "回到列表里了", "from": "computer", "message": {"t": "res", "id": "req-archive-restore", "ok": true, "data": {"session": "s11"}}},
   {"name": "删除已归档的", "from": "app", "message": {"t": "req", "id": "req-archive-delete", "op": "archive.delete", "args": {"record": "codex:77e0", "forever": true}}},

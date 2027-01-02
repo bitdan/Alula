@@ -269,6 +269,7 @@ App 收到不认识的权限时按 `read`。
 | `session.delete` | 改 | `operate` | `session` `forever` `warned` | |
 | `quota.get` | | `read` | | 见「剩余额度」 |
 | `archive.list` | | `read` | | 见「已归档的会话」 |
+| `archive.preview` | | `read` | `record` | 见「已归档的会话」 |
 | `archive.restore` | 改 | `operate` | `record` | `session` |
 | `archive.delete` | 改 | `operate` | `record` `forever` | |
 | `session.seen` | 改 | `read` | `session` | |
@@ -765,6 +766,8 @@ Agent 放到后台运行的命令。有哪些由 `progress` 事件送来，见�
 ```
 
 - 它们不在 `sessions` 里，没有 `id`，用 `record` 指名。各字段和会话的一样；`can` 里只会有 `delete` 和 `delete_forever`。
+- 可选 `summary` 是已保存的最后回答摘要（纯文本，最多 512 字节）。可选 `preview: true` 表示可以请求只读预览；缺省时 App 只提供原有操作菜单。
+- `archive.preview` 只读已归档记录，不打开或恢复会话、不改变未读状态。返回 `{"messages":[{"role":"user","text":"升级依赖"},{"role":"agent","text":"已完成"}],"more":false}`。按时间顺序列出最近最多 100 条用户和助手的非空文本，不含工具、思考和附件，文本合计最多 64 KiB，省略或截断时 `more` 为真。无法读取时返回 `not_possible`。
 - 有变化时没有事件，App 打开这一页和自己改过以后重新问。
 - `archive.restore` 取消归档，回它在列表里的 `session` 编号，这个编号已经在之前的 `sessions` 事件里。
 - `archive.delete` 和 `session.delete` 一样，但没有 `warned`：已归档的没有后台任务。

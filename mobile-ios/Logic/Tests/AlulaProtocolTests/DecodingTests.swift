@@ -432,6 +432,9 @@ struct DecodingTests {
         checks["换好了，是新的一段"] = answer("s9", decodeStarted)
         checks["分叉好了"] = answer("s10", decodeStarted)
         checks["已归档的"] = answer(archive(), decodeArchive)
+        checks["已归档的会话预览"] = answer(ArchivePreview(messages: [
+            .init(role: .user, text: "写说明"), .init(role: .agent, text: "已完成"),
+        ], more: false), decodeArchivePreview)
         let short = QuotaWindow(name: "5 小时", left: 62, resets: 1_798_016_400_000)
         let quotas = [
             Quota(agent: "claude", windows: [short, QuotaWindow(name: "每周", left: 84)]),
@@ -541,6 +544,16 @@ struct DecodingTests {
         #expect(sent.state == .unknown)
         #expect(sent.loss == nil)
         #expect(decodeTransferItem(try json(#"{"state":"failed","why":"new"}"#)).loss == .other)
+    }
+
+    @Test func readsOptionalArchivePreview() throws {
+        let archive = decodeArchive(try json(#"{"sessions":[{"record":"old"},{"record":"new","summary":"Done","preview":true}]}"#))
+        #expect(archive.sessions.map(\.preview) == [false, true])
+        #expect(archive.sessions.map(\.summary) == [nil, "Done"])
+        let preview = decodeArchivePreview(try json(#"{"messages":[{"role":"user","text":"Hi"},{"role":"tool","text":"skip"},{"role":"agent","text":"Hello"},{"role":"agent","text":""}],"more":true}"#))
+        #expect(preview.messages.map(\.role) == [.user, .agent])
+        #expect(preview.messages.map(\.text) == ["Hi", "Hello"])
+        #expect(preview.more)
     }
 
     @Test func omittedCapabilitiesAreDisabled() throws {

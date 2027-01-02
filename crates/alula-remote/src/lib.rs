@@ -58,6 +58,8 @@ pub use finish::{
 pub use hub::{Call, Reason, Reply, Request, RequestKey, Sent};
 pub use issues::{IssueList, IssueRow, IssueView, StartIssue};
 pub use limits::{DEFAULT_PORT, FILE_TEXT, TRANSFER_BYTES, TRANSFER_TEXT};
+mod archive_preview;
+pub use archive_preview::ArchivePreview;
 pub use manage::{Archive, Archived, Can, Manage};
 pub use media::{EntryImage, Gallery, MediaSize, Missing, Shot};
 pub use message::{Answer, Choice, Code, Decision, Failure};

@@ -13,6 +13,7 @@ import io.github.bitdan.alula.connection.PictureFetcher
 import io.github.bitdan.alula.connection.Reply
 import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.Archive
+import io.github.bitdan.alula.protocol.ArchivePreview
 import io.github.bitdan.alula.protocol.CardAnswer
 import io.github.bitdan.alula.protocol.CardContent
 import io.github.bitdan.alula.protocol.Changes
@@ -53,6 +54,7 @@ import io.github.bitdan.alula.protocol.Stop
 import io.github.bitdan.alula.protocol.TaskOutput
 import io.github.bitdan.alula.protocol.TreeCheck
 import io.github.bitdan.alula.protocol.decodeArchive
+import io.github.bitdan.alula.protocol.decodeArchivePreview
 import io.github.bitdan.alula.protocol.decodeQuotas
 import io.github.bitdan.alula.protocol.decodeChanges
 import io.github.bitdan.alula.protocol.decodeCreated
@@ -684,6 +686,9 @@ public class Computer(
     }) { RemoteOperation.SessionDelete(it, forever, isWarned) }
 
     public fun getArchive(onResult: (Answer<Archive>) -> Unit): Unit = ask(RemoteOperation.ArchiveList, onResult, ::decodeArchive)
+
+    public fun previewArchived(record: String, onResult: (Answer<ArchivePreview>) -> Unit): Unit =
+        ask(RemoteOperation.ArchivePreview(record), onResult, ::decodeArchivePreview)
 
     public fun desktopUpdate(action: String, target: String, onResult: (Answer<DesktopUpdate>) -> Unit): Unit =
         ask(RemoteOperation.DesktopUpdate(action, target), onResult, ::decodeDesktopUpdate)

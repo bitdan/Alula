@@ -5,6 +5,7 @@
 //! 要做的事用 [`PhoneAction`] 交过来。
 
 pub mod address;
+mod archive;
 mod awake;
 pub(crate) mod files;
 mod finish;
@@ -184,6 +185,8 @@ pub struct Phone {
     pub(crate) shelf: shelf::Shelf,
     /// 会话的记录，看收藏和未读。
     pub(crate) records: manage::Records,
+    /// 正在后台读取的归档预览。
+    preview: Option<archive::Pending>,
     /// 手机上列着的、要查 PR 的会话。
     pub(crate) watched: Vec<crate::pulls::check::Watched>,
     /// 设备在等着永久删除做完的会话。
@@ -230,6 +233,7 @@ impl Default for Phone {
             awake: None,
             shelf: shelf::Shelf::default(),
             records: manage::Records::default(),
+            preview: None,
             watched: Vec::new(),
             deleting: Vec::new(),
             homes: homes::Homes::default(),

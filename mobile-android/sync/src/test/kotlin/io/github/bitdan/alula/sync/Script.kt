@@ -208,6 +208,7 @@ class Script(script: JsonElement) {
             "rename" -> computer.renameSession(session, step["name"].text(), report)
             "archive" -> computer.archiveSession(session, step["warned"].flag(), report)
             "delete" -> computer.deleteSession(session, step["forever"].flag(), step["warned"].flag(), report)
+            "archive_preview" -> computer.previewArchived(step["record"].text(), reportAnswer(step) { preview -> namesOf(preview.messages.map { it.text }) })
             "archive_list" -> computer.getArchive(reportAnswer(step) { archive -> namesOf(archive.sessions.map { it.record }) })
             "restore" -> computer.restoreArchived(step["record"].text(), reportAnswer(step, ::JsonPrimitive))
             "delete_archived" -> computer.deleteArchived(step["record"].text(), step["forever"].flag(), report)

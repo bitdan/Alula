@@ -46,6 +46,7 @@ struct RequestsTests {
         "从列表移除": .sessionDelete(session: "s7", forever: false, warned: false),
         "永久删除": .sessionDelete(session: "s7", forever: true, warned: true),
         "有哪些已归档的": .archiveList,
+        "预览已归档的会话": .archivePreview(record: "codex:77e0"),
         "剩下多少额度": .quotaGet,
         "取消归档": .archiveRestore(record: "codex:77e0"),
         "删除已归档的": .archiveDelete(record: "codex:77e0", forever: true),

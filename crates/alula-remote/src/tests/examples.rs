@@ -492,6 +492,8 @@ fn read_quota(json: &Json) -> Quota {
 
 fn read_archive(json: &Json) -> Archive {
     let archived = |json: &Json| Archived {
+        summary: maybe(json, "summary"),
+        preview: flag(json, "preview"),
         record: owned(json, "record"),
         title: owned(json, "title"),
         agent: owned(json, "agent"),
@@ -890,6 +892,17 @@ fn what_the_computer_writes_looks_like_the_examples() {
         {
             let quotas: Vec<Quota> = items(data, "agents").iter().map(read_quota).collect();
             assert_eq!(json(&crate::brief::quotas_json(&quotas)), *data);
+            continue;
+        }
+        if data.get("more").is_some() && data.get("messages").is_some() {
+            let preview = crate::ArchivePreview {
+                messages: items(data, "messages")
+                    .iter()
+                    .map(|m| (text(m, "role") == "user", owned(m, "text")))
+                    .collect(),
+                more: flag(data, "more"),
+            };
+            assert_eq!(json(&preview.json()), *data);
             continue;
         }
         // 已归档的，没有会话编号。

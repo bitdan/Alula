@@ -220,6 +220,12 @@
     <string name="archive">Archive</string>
     <string name="archive_confirm">Archive “%1$s”?</string>
     <string name="archive_background">This session still has background tasks running. Archiving it stops them.</string>
+    <string name="archive_to_top">Move to top of list</string>
+    <string name="archive_to_bottom">Move to bottom of list</string>
+    <string name="archive_preview">Archived · Read-only preview</string>
+    <string name="archive_partial">Only part of this chat is shown.</string>
+    <string name="archive_empty">No text to preview.</string>
+    <string name="archive_you">You</string>
     <string name="archived">Archived</string>
     <string name="no_archived">No archived sessions.</string>
     <string name="more_archived">Older ones are not listed here. Look on the computer.</string>

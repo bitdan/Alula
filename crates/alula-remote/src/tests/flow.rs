@@ -926,6 +926,7 @@ fn sessions_are_managed_only_as_far_as_they_can_be() {
         client.ok(op, args);
     }
     viewer.ok("archive.list", "{}");
+    viewer.ok("archive.preview", r#"{"record":"claude:1"}"#);
     viewer.ok("quota.get", "{}");
     // 会话的 `can` 里没有的。
     for (op, args) in [

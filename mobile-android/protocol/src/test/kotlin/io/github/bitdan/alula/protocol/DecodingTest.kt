@@ -8,6 +8,16 @@ import org.junit.Test
 /** Every example from the computer, and what it has to become in both apps. */
 class DecodingTest {
     @Test
+    fun archivedSummariesAndReadOnlyPreview() {
+        val archive = decodeArchive(json("""{"sessions":[{"summary":"done","preview":true},{}]}"""))
+        assertEquals(listOf("done", null), archive.sessions.map { it.summary })
+        assertEquals(listOf(true, false), archive.sessions.map { it.preview })
+        val data = json("""{"messages":[{"role":"user","text":"go"},{"role":"tool","text":"skip"},
+            {"role":"agent","text":" "},{"role":"agent","text":"done"}],"more":true}""")
+        assertEquals(ArchivePreview(listOf(ArchiveMessage(true, "go"), ArchiveMessage(false, "done")), true), decodeArchivePreview(data))
+    }
+
+    @Test
     fun validatesTheWholeBatchBeforeDelivery() {
         val event = """{"t":"event","event":"future"}"""
         fun batch(items: String) = json("""{"t":"batch","messages":[$items]}""")
@@ -341,6 +351,10 @@ class DecodingTest {
                 Quota("codex", listOf(QuotaWindow("每周", 85, 1798300800000))),
             ),
             ::decodeQuotas,
+        ),
+        "已归档的会话预览" to Answer(
+            ArchivePreview(listOf(ArchiveMessage(true, "写说明"), ArchiveMessage(false, "已完成")), false),
+            ::decodeArchivePreview,
         ),
         "已归档的" to Answer(
             Archive(
