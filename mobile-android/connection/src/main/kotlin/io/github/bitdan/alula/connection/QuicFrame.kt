@@ -13,9 +13,11 @@ public object QuicFrame {
         output.flush()
     }
 
-    public fun read(input: DataInputStream): ByteArray {
+    public fun length(input: DataInputStream): Int {
         val size = input.readUnsignedShort()
         if (size == 0) throw IOException("Empty QUIC frame")
-        return ByteArray(size).also(input::readFully)
+        return size
     }
+
+    public fun read(input: DataInputStream): ByteArray = ByteArray(length(input)).also(input::readFully)
 }

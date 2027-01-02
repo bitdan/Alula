@@ -90,6 +90,9 @@ android {
     sourceSets {
         getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
         getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
+        if (providers.gradleProperty("quicProbe").isPresent) {
+            getByName("androidTest").jniLibs.srcDir(layout.buildDirectory.dir("quinn/jniLibs").get().asFile)
+        }
     }
 
     testOptions.unitTests.all {
@@ -164,8 +167,6 @@ dependencies {
     implementation(libs.camera.compose)
     implementation(libs.zxing)
     testImplementation(libs.junit)
-    testImplementation(libs.kwik)
-    androidTestImplementation(libs.kwik)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }

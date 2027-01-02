@@ -8,20 +8,29 @@
 
 ## 手机互通测试
 
-测试使用 ALPN `alula-remote-probe/1`，仅传固定测试数据，不接受业务请求。运行 `cargo test -p alula-remote --features quic-probe mobile_interop -- --ignored --nocapture`，将输出的端口和临时证书分别设为 `ALULA_QUIC_PORT` 和 `ALULA_QUIC_CERT` 环境变量。在同一台机器的 `mobile-android` 目录运行 JVM 测试 `./gradlew.bat :app:testDebugUnitTest --tests '*QuicInteropTest' --rerun`，或在 macOS 的 `mobile-ios/Logic` 目录运行 `swift test --filter QuicInteropTests`。每次启动测试服务只接一个客户端，90 秒后超时。同时传入本次生成的电脑 Noise 公钥 `ALULA_QUIC_KEY`（标准 Base64）。客户端在同一连接依次打开聊天流和文件流，各自执行 Noise IK 握手。两条流使用同一个手机身份和不同的临时密钥。聊天流发送加密的 `{}` 并收到相同内容，文件流发送 65518 字节的 `1`（密文长 65535 字节），电脑解密并回复已收字节数。测试不接入业务处理器。手机端使用 Kotlin 的 Kwik 和 Swift 的 Network.framework，不需要 Rust 绑定。
+测试使用 ALPN `alula-remote-probe/1`，仅传固定测试数据，不接受业务请求。运行 `cargo test -p alula-remote --features quic-probe mobile_interop -- --ignored --nocapture`，将输出的端口和临时证书分别设为 `ALULA_QUIC_PORT` 和 `ALULA_QUIC_CERT` 环境变量。在同一台机器的 `mobile-android` 目录运行 JVM 测试 `./gradlew.bat :app:testDebugUnitTest --tests '*QuicInteropTest' --rerun`，或在 macOS 的 `mobile-ios/Logic` 目录运行 `swift test --filter QuicInteropTests`。每次启动测试服务只接一个客户端，90 秒后超时。同时传入本次生成的电脑 Noise 公钥 `ALULA_QUIC_KEY`（标准 Base64）。客户端在同一连接依次打开聊天流和文件流，各自执行 Noise IK 握手。两条流使用同一个手机身份和不同的临时密钥。聊天流发送加密的 `{}` 并收到相同内容，文件流发送 65518 字节的 `1`（密文长 65535 字节），电脑解密并回复已收字节数。测试不接入业务处理器。Android 测试通过 JNI 调用独立的 MIT 授权 `mobile-android/quinn` 模块，iOS 使用 Network.framework。JNI 只负责传输，Noise、分帧与消息验证仍由 Kotlin 完成。实验接口要求同一测试线程串行调用，打开下一条流时释放上一条流，不是正式 App 的并发实现。
+
+Windows JVM 复测前，在 `mobile-android` 目录执行以下命令，让测试进程找到宿主机动态库：
+
+```powershell
+cargo build --locked --manifest-path quinn/Cargo.toml --target-dir app/build/quinn/host
+$env:PATH = "$(Resolve-Path app/build/quinn/host/debug);$env:PATH"
+```
 
 ## MuMu 复测
 
-按 `mobile-android/README.md` 设置 JDK 和 Android SDK。在 `mobile-android` 下运行下面的 PowerShell 7 命令。`-PquicProbe` 只改变本次 Debug 构建的包名后缀，安装到 `io.github.bitdan.alula.dev.quic` 和它的测试包。先构建再安装，避免误用其他构建留下的 APK。
+按 `mobile-android/README.md` 设置 JDK 和 Android SDK。在 `mobile-android` 下运行下面的 PowerShell 7 命令。需要 Windows NDK 27.1.12297006（可通过 `-NdkVersion` 指定其他已安装版本）。`-PquicProbe` 让仪器测试 APK 加载 JNI 库，并将 Debug 应用和测试安装到 `io.github.bitdan.alula.dev.quic` 和它的测试包。先构建再安装，避免误用其他构建留下的 APK。
 
 ```powershell
 $env:ANDROID_SERIAL = '127.0.0.1:16384'
 $adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
 & $adb connect $env:ANDROID_SERIAL
-./gradlew.bat -PquicProbe :app:assembleDebug :app:assembleDebugAndroidTest &&
+rustup target add x86_64-linux-android aarch64-linux-android &&
+    ./quinn/build.ps1 &&
+    ./gradlew.bat -PquicProbe :app:assembleDebug :app:assembleDebugAndroidTest &&
     & $adb install -r app/build/outputs/apk/debug/app-debug.apk &&
     & $adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk &&
     ./quic-probe.ps1 -Serial $env:ANDROID_SERIAL
 ```
 
-安装后可单独重复运行 `./quic-probe.ps1`。脚本启动本机 Quinn 测试服务，向设备测试传入端口、临时证书和 Noise 公钥，检查客户端和服务端结果。模拟器通过 `10.0.2.2` 访问宿主机回环地址。Kwik 的 `.proxy()` 指定 UDP 目标，`.host()` 保留证书的 DNS 名称 `localhost`。直接使用 IP 作为主机名会导致 Agent15 报 `servername does not match`。不需要关闭证书检查或修改系统信任库。
+安装后可单独重复运行 `./quic-probe.ps1`。脚本启动本机 Quinn 测试服务，向设备测试传入端口、临时证书和 Noise 公钥，检查客户端和服务端结果。模拟器通过 `10.0.2.2` 访问宿主机回环地址。Quinn 使用 `localhost` 验证 TLS 服务名，信任库仅包含本次生成的测试证书。不需要关闭证书检查或修改系统信任库。

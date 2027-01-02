@@ -9,7 +9,7 @@ class QuicInteropTest {
         val port = System.getenv("ALULA_QUIC_PORT")
         assumeTrue(port != null)
         probeQuic(
-            "localhost",
+            "127.0.0.1",
             checkNotNull(port).toInt(),
             checkNotNull(System.getenv("ALULA_QUIC_CERT")),
             checkNotNull(System.getenv("ALULA_QUIC_KEY")),
