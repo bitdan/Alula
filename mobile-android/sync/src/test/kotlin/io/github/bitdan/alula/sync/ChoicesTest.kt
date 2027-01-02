@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.sync
 
+import io.github.bitdan.alula.protocol.Access
 import io.github.bitdan.alula.protocol.IssueView
 import io.github.bitdan.alula.protocol.PermissionMode
 import io.github.bitdan.alula.protocol.Project
@@ -51,6 +52,20 @@ class ChoicesTest {
 
     @Test
     fun namesFolders() = casesOf("folders").forEach { (path, name) -> assertEquals(name.text(), folderName(path.text())) }
+
+    @Test
+    fun restoresAvailableDefaults() {
+        val options = decodeStartOptions(cases["start_options"])
+        val last = ChatDefaults("claude", "haiku", "high", "full")
+        val chat = checkNotNull(firstChoice(options, NewChatStart(), Access.FullAuto, last))
+        assertEquals("haiku", chat.model)
+        assertNull(chat.effort)
+        assertEquals("full", chat.mode)
+        assertEquals("default", firstChoice(options, NewChatStart(), Access.Operate, last)?.mode)
+        assertEquals("codex", firstChoice(options, NewChatStart(agent = "codex"), Access.FullAuto, last)?.agent)
+        val stale = last.copy(model = "gone", mode = "default")
+        assertEquals(chat.copy(model = "opus", effort = "high", mode = "default"), firstChoice(options, NewChatStart(), Access.FullAuto, stale))
+    }
 
     @Test
     fun choosesFirst() {

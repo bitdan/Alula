@@ -1,5 +1,6 @@
 package io.github.bitdan.alula.ui
 
+import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -25,11 +26,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import io.github.bitdan.alula.R
 import io.github.bitdan.alula.connection.LinkStatus
 import io.github.bitdan.alula.protocol.Access
@@ -39,7 +42,8 @@ import io.github.bitdan.alula.protocol.StartOptions
 import io.github.bitdan.alula.protocol.StopReason
 import io.github.bitdan.alula.sync.ActionResult
 import io.github.bitdan.alula.sync.Answer
-import io.github.bitdan.alula.sync.Computer
+import io.github.bitdan.alula.sync.ChatDefaults
+import io.github.bitdan.alula.sync.PairedComputer
 import io.github.bitdan.alula.sync.LocalSession
 import io.github.bitdan.alula.sync.NEW_CHAT
 import io.github.bitdan.alula.sync.NewChat
@@ -66,7 +70,10 @@ enum class NewChatFirst { Folder, Issue }
 
 /** [onOpen] gets the new session, once the computer lists it. */
 @Composable
-fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? = null, onClose: () -> Unit, onOpen: (String) -> Unit) {
+fun NewChatSheet(paired: PairedComputer, start: NewChatStart, first: NewChatFirst? = null, onClose: () -> Unit, onOpen: (String) -> Unit) {
+    val computer = paired.computer
+    val defaults = LocalContext.current.getSharedPreferences("new_chat", Context.MODE_PRIVATE)
+    val key = paired.id
     val logic = LocalLogic.current
     val scope = rememberCoroutineScope()
     val notice = rememberNotice()
@@ -102,7 +109,10 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
             is Answer.Got -> {
                 options = answer.value
                 if (chat != null) return@LaunchedEffect
-                chat = firstChoice(answer.value, start, access)
+                val last = defaults.getString("$key.agent", null)?.let {
+                    ChatDefaults(it, defaults.getString("$key.model", null), defaults.getString("$key.effort", null), defaults.getString("$key.mode", null))
+                }
+                chat = firstChoice(answer.value, start, access, last)
                 if (chat != null && first != null) page = if (first == NewChatFirst.Folder) ChatPage.Folder else ChatPage.Project
             }
         }
@@ -153,6 +163,12 @@ fun NewChatSheet(computer: Computer, start: NewChatStart, first: NewChatFirst? =
                         }
                     }
                     is Answer.Got -> {
+                        defaults.edit {
+                            putString("$key.agent", choice.agent)
+                            putString("$key.model", choice.model)
+                            putString("$key.effort", choice.effort)
+                            putString("$key.mode", choice.mode)
+                        }
                         onClose()
                         onOpen(answer.value)
                     }

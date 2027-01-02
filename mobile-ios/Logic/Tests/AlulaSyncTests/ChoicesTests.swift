@@ -46,6 +46,25 @@ struct ChoicesTests {
         for one in cases(of: "folders") { #expect(folderName(one[0].text) == one[1].text) }
     }
 
+    @Test func restoresAvailableDefaults() throws {
+        let options = decodeStartOptions(cases["start_options"])
+        var previous = try #require(firstChoice(options, NewChatStart(agent: "claude"), access: .fullAuto))
+        previous.model = "haiku"
+        let last = ChatDefaults(previous)
+        let chat = try #require(firstChoice(options, NewChatStart(), access: .fullAuto, last: last))
+        #expect(chat.model == "haiku")
+        #expect(chat.effort == nil)
+        #expect(chat.mode == "full")
+        #expect(firstChoice(options, NewChatStart(), access: .operate, last: last)?.mode == "default")
+        #expect(firstChoice(options, NewChatStart(agent: "codex"), access: .fullAuto, last: last)?.agent == "codex")
+        previous.model = "gone"
+        previous.mode = "default"
+        let restored = try #require(firstChoice(options, NewChatStart(), access: .fullAuto, last: ChatDefaults(previous)))
+        #expect(restored.model == "opus")
+        #expect(restored.effort == "high")
+        #expect(restored.mode == "default")
+    }
+
     @Test func choosesFirst() throws {
         var options = decodeStartOptions(cases["start_options"])
         for item in cases["first"].list {

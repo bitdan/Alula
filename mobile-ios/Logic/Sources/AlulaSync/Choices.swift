@@ -101,13 +101,36 @@ public struct NewChat: Equatable, Sendable {
     }
 }
 
+public struct ChatDefaults: Codable, Sendable {
+    let agent: String
+    let model: String?
+    let effort: String?
+    let mode: String?
+
+    public init(_ chat: NewChat) {
+        agent = chat.agent
+        model = chat.model
+        effort = chat.effort
+        mode = chat.mode
+    }
+}
+
 /// Nil when no agent is installed.
-public func firstChoice(_ options: StartOptions, _ start: NewChatStart, access: Access) -> NewChat? {
+public func firstChoice(_ options: StartOptions, _ start: NewChatStart, access: Access, last: ChatDefaults? = nil) -> NewChat? {
     let project = start.project ?? options.projects.first
     let installed = options.agents.filter { !$0.isMissing }
-    let wanted = installed.first { $0.id == start.agent } ?? installed.first { $0.id == options.agent }
-    guard let agent = wanted ?? installed.first else { return nil }
-    return NewChat(project: project, agent: agent.id).with(agent, access: access)
+    let wanted = installed.first { $0.id == start.agent } ?? installed.first { $0.id == last?.agent }
+    guard let agent = wanted ?? installed.first(where: { $0.id == options.agent }) ?? installed.first else { return nil }
+    var choice = NewChat(project: project, agent: agent.id).with(agent, access: access)
+    guard let last, last.agent == agent.id else { return choice }
+    if let mode = agent.modes.first(where: { $0.id == last.mode && mayUse($0, access: access) }) {
+        choice.mode = mode.id
+    }
+    if let model = agent.options.models.first(where: { $0.id == last.model }) {
+        choice.model = model.id
+        choice.effort = model.efforts.first { $0.id == last.effort }?.id
+    }
+    return choice
 }
 
 /// Whether somebody means one issue, and does not look for words. The computer decides which one.
