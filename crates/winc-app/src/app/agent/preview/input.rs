@@ -7,8 +7,11 @@ use winit::{
 };
 
 impl Panel {
-    fn dirty(&self) -> bool {
-        self.current.image.is_some() || !self.text.text().is_empty() || self.editing.is_some()
+    pub(super) fn dirty(&self) -> bool {
+        self.current.mark != 0
+            || self.current.image.is_some()
+            || !self.text.text().is_empty()
+            || self.editing.is_some()
     }
     fn save(&mut self) -> bool {
         if self.text.text().trim().is_empty() {
@@ -42,7 +45,10 @@ impl Panel {
         self.mode = mode;
         self.expanded = false;
         self.large = false;
-        self.page.pick(mode);
+        if mode.is_some() {
+            self.next_mark += 1;
+        }
+        self.page.pick(mode, self.next_mark);
     }
 }
 
@@ -187,13 +193,14 @@ impl App {
             p.confirm.take()
         } else {
             p.confirm = None;
+            p.close_request = None;
             Some(hit)
         }) else {
             return;
         };
         if !confirmed
             && (match hit {
-                Close => p.dirty() || !p.items.is_empty(),
+                Close | Clear => p.dirty() || !p.items.is_empty(),
                 Edit(_) | Pick(_) => p.dirty(),
                 Remove => true,
                 _ => false,
@@ -208,9 +215,59 @@ impl App {
         }
         match hit {
             Close => {
-                self.agent.preview = None;
+                let request = p.close_request.take();
+                let doc = p.doc;
+                if let Some(request) = request {
+                    p.items.clear();
+                    p.reset();
+                    self.request_close(request);
+                } else if let Some(i) = doc.and_then(|id| self.tab_index(id)) {
+                    if let Some(p) = &mut self.agent.preview {
+                        p.items.clear();
+                        p.reset();
+                    }
+                    self.close_tab(i);
+                } else {
+                    self.agent.preview = None;
+                    self.set_focus(Focus::Editor);
+                }
+            }
+            Cancel => (),
+            More => p.more = !p.more,
+            Expand => {
+                if self.agent_chat_shown() {
+                    let dock = self.aux_tab_dock(crate::app::AuxTab::Agent);
+                    self.set_dock_open(dock, false);
+                } else {
+                    self.open_agent_chat();
+                }
+                self.relayout();
+            }
+            Annotate => {
+                p.annotating = !p.annotating;
+                p.more = false;
+                p.pick(None);
+                p.frozen = None;
+                p.expanded = p.annotating && p.dirty();
+                p.sync_marks();
                 self.set_focus(Focus::Editor);
             }
+            Resume => {
+                p.frozen = None;
+                p.expanded = false;
+                self.set_focus(Focus::Editor);
+            }
+            Clear | Undo => {
+                p.pick(None);
+                if hit == Clear {
+                    p.items.clear();
+                } else if !p.dirty() {
+                    p.items.pop();
+                }
+                p.reset();
+                self.set_focus(Focus::Editor);
+            }
+            OpenHtml => self.pick_preview_html(),
             Go => {
                 let url = p.address.text().to_owned();
                 p.navigate(&url);
@@ -223,13 +280,17 @@ impl App {
             Back | Forward => p.page.history(hit == Forward),
             Reload => p.page.reload(),
             Width => p.widths = !p.widths,
-            SetWidth(w) => p.width = w,
+            SetWidth(w) => {
+                p.width = w;
+                p.more = false;
+            }
             Clip => p.clip = !p.clip,
             Notes => {
-                let open = !p.expanded;
+                let open = !p.expanded || p.frozen.is_some();
                 if p.mode.is_some() {
                     p.pick(None);
                 }
+                p.frozen = None;
                 p.expanded = open;
                 p.large = false;
                 p.scroll = 0.;
@@ -245,7 +306,7 @@ impl App {
                 p.reset();
                 p.pick((p.mode != Some(kind)).then_some(kind));
             }
-            Capture => p.capture(None),
+            Capture => p.capture(super::PendingCapture::FullPage),
             Picture => {
                 p.large = !p.large;
                 p.scroll = 0.;
@@ -255,9 +316,13 @@ impl App {
                 p.large = false;
             }
             Save => {
-                p.save();
+                if p.save() && p.annotating {
+                    p.expanded = false;
+                    self.set_focus(Focus::Editor);
+                }
             }
             Edit(i) => {
+                p.reset();
                 let Some(item) = p.items.get(i) else {
                     return;
                 };
@@ -272,6 +337,7 @@ impl App {
             }
             Delete(i) if i < p.items.len() => {
                 p.items.remove(i);
+                p.sync_marks();
                 if p.editing == Some(i) {
                     p.reset();
                 } else if let Some(j) = p.editing

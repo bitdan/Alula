@@ -719,7 +719,11 @@ fn draw_tab(
         icon.0 + icons::FILE_WIDTH + 7.0
     } else if is_page(doc) {
         let c = (icon.0 + icons::FILE_WIDTH / 2.0, icon.1);
-        app.draw_page_tab_icon(frame, doc, c, p.text_muted, view);
+        if app.is_browser_tab(doc.id) {
+            icons::draw(frame, icons::Icon::Globe, c, 15., 1.4, p.accent, view);
+        } else {
+            app.draw_page_tab_icon(frame, doc, c, p.text_muted, view);
+        }
         icon.0 + icons::FILE_WIDTH + 7.0
     } else {
         draw_file_icon(frame, app, icon, &tab_icon_name(doc), view) + 7.0

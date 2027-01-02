@@ -79,6 +79,8 @@ pub enum AgentNotice {
 /// 用系统的对话框选什么。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentPick {
+    /// 为指定的网页预览面板选择项目中的 HTML。
+    PreviewHtml(u64),
     /// 聊天输入框的「＋」：选文件（`folder` 为假）或文件夹作为附件。
     Attach {
         /// 选文件夹。
@@ -128,6 +130,7 @@ impl AgentPick {
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(in crate::app) fn title(&self) -> &'static str {
         match self {
+            Self::PreviewHtml(_) => t!("agent-preview-html"),
             Self::Attach { folder } => super::chat::attach_title(*folder),
             Self::Transfer(..) => t!("agent-transfer-choose"),
             Self::TransferFolder => t!("agent-transfer-choose-folder"),
@@ -166,7 +169,9 @@ impl App {
     /// 对话框从哪个目录开始。
     pub(in crate::app) fn agent_pick_dir(&self, pick: &AgentPick) -> Option<std::path::PathBuf> {
         match pick {
-            AgentPick::Attach { .. } => self.editor.root().map(std::path::Path::to_path_buf),
+            AgentPick::Attach { .. } | AgentPick::PreviewHtml(_) => {
+                self.editor.root().map(std::path::Path::to_path_buf)
+            }
             AgentPick::Transfer(..)
             | AgentPick::Project(_)
             | AgentPick::SaveAlbum(_)
@@ -179,6 +184,7 @@ impl App {
     /// 对话框里选好了。
     pub(in crate::app) fn agent_picked(&mut self, pick: AgentPick, path: std::path::PathBuf) {
         match pick {
+            AgentPick::PreviewHtml(id) => self.preview_html(id, &path),
             AgentPick::Attach { .. } => self.attach_path_to_agent(&path),
             AgentPick::Transfer(device, as_file) => {
                 self.send_selected_files(device, vec![path], as_file)

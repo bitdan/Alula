@@ -177,6 +177,9 @@ impl Pick {
     /// 允许的文件类型筛选（显示名称与扩展名列表，不含点）；无筛选时返回 `None`。
     fn filter(&self) -> Option<(&'static str, Vec<&str>)> {
         match self {
+            Pick::Agent(crate::app::agent::AgentPick::PreviewHtml(_)) => {
+                Some(("HTML", vec!["html", "htm"]))
+            }
             Pick::OpenProject => Some((
                 t!("workspace-project-files"),
                 winc_config::PROJECT_EXTENSIONS.to_vec(),

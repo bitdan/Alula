@@ -118,11 +118,15 @@ name = "alula-preview"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "httparse",
  "image",
+ "percent-encoding",
  "serde_json",
+ "tempfile",
  "url",
  "webview2-com",
  "windows-core",
+ "windows-sys 0.59.0",
  "winit",
  "wry",
 ]

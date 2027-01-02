@@ -38,7 +38,11 @@
 
 Start a development server in a local terminal and Ctrl-click its loopback URL. Alternatively, choose **Preview and annotate a web page** from the agent's **+** menu and enter a full URL such as `http://localhost:5173`. Requires WebView2.
 
-Use **Pick** for an element or **Area** for a rectangle. Check **Clip** before selecting to include a cropped screenshot. Write a note and save it to annotate more areas. **Add to chat** appends the notes and optional images to the original conversation draft. Review screenshots for sensitive data before sending. Switching files hides the preview. Reopen it from **+**. Closing the preview discards notes that haven't been added to chat.
+Without a development server, click **Open HTML** in the preview toolbar and choose an `.html` or `.htm` file in the current local project. A temporary server on `127.0.0.1` serves the page and static assets such as stylesheets, scripts and images from the project. Refresh manually after edits. Closing the preview, switching projects or navigating to a different origin stops the server.
+
+You can also click a project HTML file link in chat and switch between the source and **Browser** tabs. Links with line numbers still open the source at that line. Use **⋯** to expand the preview, show chat alongside it, change the viewport width or open another file.
+
+Click **Annotate** and use the bottom toolbar to pick an element, draw with the pen, outline a rectangle or place a text note. Enable **Clip** before selecting to attach a marked screenshot of the area. Type in the comment box on the page and save to continue. Use **Notes** to review, edit or delete notes. **Add to chat** appends the notes and optional images to the original conversation draft. Review screenshots for sensitive data before sending. Reloading clears the on-page marks while keeping saved notes and screenshots in the list.
 
 ### Review changes
 

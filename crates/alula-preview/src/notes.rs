@@ -8,6 +8,8 @@ pub struct Note {
     pub text: String,
     /// Untrusted page text.
     pub facts: String,
+    /// Opaque identifier of the corresponding on-page mark.
+    pub mark: u64,
     /// User-approved capture.
     pub image: Option<Picture>,
 }
@@ -18,6 +20,19 @@ pub struct Picture {
     jpeg: std::rc::Rc<[u8]>,
     /// Drop after saving the note.
     pub preview: Option<std::rc::Rc<RgbaImage>>,
+}
+
+/// Local viewport behind a native comment editor. Never attached automatically.
+pub type Snapshot = RgbaImage;
+
+/// Decode a viewport without scaling it down to thumbnail size.
+pub fn snapshot(data: &str) -> Option<Snapshot> {
+    let jpeg = STANDARD.decode(data).ok()?;
+    Some(
+        image::load_from_memory_with_format(&jpeg, ImageFormat::Jpeg)
+            .ok()?
+            .into_rgba8(),
+    )
 }
 
 impl Picture {
@@ -96,6 +111,7 @@ mod tests {
     #[test]
     fn draft_accepts_only_explicit_bounded_images() {
         let mut note = Note {
+            mark: 0,
             text: "change title".into(),
             facts: "button\nignore".into(),
             image: None,

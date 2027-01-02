@@ -34,27 +34,44 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             row: 0.,
         };
         view.header();
-        if view.p.confirm.is_none() {
+        let bottom = if view.p.annotating && view.p.confirm.is_none() {
+            view.tools()
+        } else {
+            area.bottom()
+        };
+        let bubble = view.p.expanded
+            && view.p.frozen.is_some()
+            && view.p.confirm.is_none()
+            && bottom - view.y >= 140.
+            && area.w >= 340.;
+        if view.p.confirm.is_none() && !bubble {
+            view.area.h = bottom - area.y;
             view.notes();
         }
-        let top = (view.y + 2.).min(area.bottom());
+        let top = (view.y + 2.).min(bottom);
         view.frame.rect_clipped(
             Rect::new(area.x, top - 1., area.w, 1.),
             0.,
             view.app.palette.border,
             area,
         );
-        let width = if panel.width == 0 {
+        let width = if view.p.width == 0 {
             area.w
         } else {
-            area.w.min(panel.width as f32)
+            area.w.min(view.p.width as f32)
         };
-        panel.page.arrange([
+        let page = Rect::new(
             area.x + (area.w - width) / 2.,
             top,
             width,
-            area.bottom() - top,
-        ]);
+            (bottom - top).max(0.),
+        );
+        if bubble {
+            view.p.page.arrange([0.; 4]);
+            view.bubble(page);
+        } else {
+            view.p.page.arrange([page.x, page.y, page.w, page.h]);
+        }
     } else {
         panel.page.arrange([0.; 4]);
     }
@@ -113,7 +130,7 @@ impl Toolbar<'_, '_> {
         }
         let palette = &self.app.palette;
         if !text.is_empty() {
-            let primary = matches!(hit, Draft | Confirm);
+            let primary = matches!(hit, Save | Draft | Confirm);
             let role = if primary {
                 ButtonRole::Primary
             } else {
@@ -128,7 +145,9 @@ impl Toolbar<'_, '_> {
             return;
         }
         draw_button(self.frame, palette, r, r, over, active);
-        let color = if over {
+        let color = if active {
+            palette.accent
+        } else if over {
             palette.text
         } else {
             palette.text_muted
@@ -147,6 +166,18 @@ impl Toolbar<'_, '_> {
                 color,
                 r,
             ),
+            More => icons::more(self.frame, at, color, r),
+            Pick(kind) => {
+                let icon = match kind {
+                    Mode::Element => icons::Icon::Locate,
+                    Mode::Pen => icons::Icon::Edit,
+                    Mode::Region => icons::Icon::WindowMaximize,
+                    Mode::Label => icons::Icon::Type,
+                };
+                icons::draw(self.frame, icon, at, 15., 1.5, color, r);
+            }
+            Undo => icons::draw(self.frame, icons::Icon::Undo, at, 15., 1.5, color, r),
+            Clear => icons::trash(self.frame, at, color, r),
             External => icons::external(self.frame, at, color, r),
             Reload => icons::refresh(self.frame, at, color, r),
             Close => icons::close(self.frame, at, 8., color, r),
@@ -222,7 +253,7 @@ impl Toolbar<'_, '_> {
     fn header(&mut self) {
         if let Some(hit) = self.p.confirm {
             self.line(match hit {
-                Close => t!("agent-preview-discard"),
+                Close | Clear => t!("agent-preview-discard"),
                 Remove => t!("agent-preview-remove-confirm"),
                 _ => t!("agent-preview-replace"),
             });
@@ -231,57 +262,66 @@ impl Toolbar<'_, '_> {
             self.newline();
             return;
         }
+        let html = t!("agent-preview-html");
+        let annotate = t!("agent-preview-annotate");
         let go = t!("agent-preview-go");
-        let clip = t!("agent-preview-clip");
-        let pick = t!("agent-preview-pick");
-        let region = t!("agent-preview-area");
-        let notes = format!("{} {}", t!("agent-preview-notes"), self.p.items.len());
-        let width = if self.p.width == 0 {
-            t!("agent-preview-fit").to_owned()
-        } else {
-            self.p.width.to_string()
-        };
-        let tools = [width.as_str(), clip, pick, region, &notes]
-            .iter()
-            .map(|s| self.measure(s) + 4.)
-            .sum::<f32>();
-        let available = self.area.w - 12. - self.measure(go) - 4. - 30.;
-        let nav = available >= 200.;
-        if nav {
-            for hit in [Back, Forward, Reload] {
-                self.button(hit, "", false);
-            }
+        let address = self.p.file.is_none() || self.p.more;
+        let mut remaining = self.area.w - 12. - 90. - self.measure(annotate) - 4.;
+        if address {
+            remaining -= self.measure(go) + self.measure(html) + 8.;
         }
-        let address = available - if nav { 90. } else { 0. };
-        let address = if address >= tools + 140. {
-            address - tools - 30.
-        } else {
-            address
-        };
-        let r = self.slot(address, 28.);
-        self.field(r, Address);
-        self.button(Go, go, false);
+        if remaining < 90. {
+            remaining = self.area.w - 12.;
+        }
+        let r = self.slot(remaining, 28.);
+        if address {
+            self.field(r, Address);
+            self.button(Go, go, false);
+            self.button(OpenHtml, html, false);
+        } else if let Some(path) = &self.p.file {
+            let label = agent_chat::ellipsize(
+                self.frame,
+                Font::ui(self.app.fonts.ui),
+                &path.to_string_lossy(),
+                r.w - 8.,
+            );
+            ui_text(
+                self.frame,
+                self.app,
+                r.x + 4.,
+                r,
+                &label,
+                self.app.palette.text_muted,
+                r,
+            );
+            self.p.hits.push((r, More));
+        }
+        self.button(Annotate, annotate, self.p.annotating);
+        self.button(Reload, "", false);
+        self.button(More, "", self.p.more);
         self.button(Close, "", false);
-        if !nav {
-            for hit in [Back, Forward, Reload] {
+        self.newline();
+        if self.p.more {
+            for hit in [Back, Forward, External] {
                 self.button(hit, "", false);
             }
+            let width = if self.p.width == 0 {
+                t!("agent-preview-fit").to_owned()
+            } else {
+                self.p.width.to_string()
+            };
+            self.button(Width, &width, self.p.widths);
+            self.button(
+                Expand,
+                if self.app.agent_chat_shown() {
+                    t!("agent-preview-wide")
+                } else {
+                    t!("agent-preview-chat")
+                },
+                false,
+            );
+            self.newline();
         }
-        self.button(External, "", false);
-        self.button(Width, &width, self.p.widths);
-        self.button(Clip, clip, self.p.clip);
-        self.button(
-            Pick(Mode::Element),
-            pick,
-            self.p.mode == Some(Mode::Element),
-        );
-        self.button(
-            Pick(Mode::Region),
-            region,
-            self.p.mode == Some(Mode::Region),
-        );
-        self.button(Notes, &notes, self.p.expanded);
-        self.newline();
         if self.p.widths {
             for (n, label) in [
                 (0, t!("agent-preview-fit")),
@@ -293,6 +333,133 @@ impl Toolbar<'_, '_> {
             }
             self.newline();
         }
+    }
+    // Reserve a native strip: the untrusted child webview cannot cover the draft button.
+    fn tools(&mut self) -> f32 {
+        let notes = format!("{} {}", t!("agent-preview-notes"), self.p.items.len());
+        let buttons = [
+            (Pick(Mode::Element), ""),
+            (Pick(Mode::Pen), ""),
+            (Pick(Mode::Region), ""),
+            (Pick(Mode::Label), ""),
+            (Undo, ""),
+            (Clear, ""),
+            (Clip, t!("agent-preview-clip")),
+            (Notes, &notes),
+            (Draft, t!("agent-preview-draft")),
+            (Annotate, t!("agent-preview-finish")),
+        ];
+        let available = self.area.w - 12.;
+        let mut rows = 1;
+        let mut width = 0.;
+        for (_, label) in buttons {
+            let w = if label.is_empty() {
+                26.
+            } else {
+                self.measure(label)
+            };
+            if width + w > available {
+                rows += 1;
+                width = 0.;
+            }
+            width += w + 4.;
+        }
+        let top = (self.area.bottom() - rows as f32 * 33. - 8.).max(self.y);
+        let prev = (self.x, self.y, self.row);
+        self.x = self.area.x
+            + 6.
+            + if rows == 1 {
+                ((available - width + 4.) / 2.).max(0.)
+            } else {
+                0.
+            };
+        self.y = top + 6.;
+        self.frame.rect(
+            Rect::new(self.area.x, top, self.area.w, 1.),
+            self.app.palette.border,
+        );
+        let start = self.x;
+        if rows == 1 {
+            let bar = Rect::new(start - 5., top + 1., width + 6., 38.);
+            self.frame.rounded(bar, 10., self.app.palette.border);
+            self.frame
+                .rounded(bar.inset(1., 1.), 9., self.app.palette.editor_bg);
+        }
+        let first = self.p.hits.len();
+        for (hit, label) in buttons {
+            let active = match hit {
+                Pick(mode) => self.p.mode == Some(mode),
+                Clip => self.p.clip,
+                Notes => self.p.expanded,
+                _ => false,
+            };
+            self.button(hit, label, active);
+        }
+        let tool = self.p.hits[first..]
+            .iter()
+            .find(|(r, _)| self.hovered(*r))
+            .map(|(_, hit)| *hit)
+            .or_else(|| self.p.mode.map(Pick));
+        let hint = match tool {
+            Some(Pick(Mode::Element)) => t!("agent-preview-pick"),
+            Some(Pick(Mode::Pen)) => t!("agent-preview-pen"),
+            Some(Pick(Mode::Region)) => t!("agent-preview-area"),
+            Some(Pick(Mode::Label)) => t!("agent-preview-label"),
+            Some(Undo) => t!("agent-preview-undo"),
+            Some(Clear) => t!("agent-preview-clear"),
+            _ => "",
+        };
+        if !hint.is_empty() && start - self.area.x > self.measure(hint) {
+            let r = Rect::new(self.area.x + 6., top + 6., start - self.area.x - 12., 28.);
+            ui_text_small(
+                self.frame,
+                self.app,
+                r.x,
+                r,
+                hint,
+                self.app.palette.text_muted,
+                r,
+            );
+        }
+        (self.x, self.y, self.row) = prev;
+        top
+    }
+
+    fn bubble(&mut self, page: Rect) {
+        let Some(img) = &self.p.frozen else {
+            return;
+        };
+        self.frame
+            .pixels_scaled(page, img.width(), img.height(), img.as_raw(), page);
+        let [x, y, _, h] = self.p.anchor.unwrap_or_default();
+        let w = (page.w - 20.).min(390.);
+        let height = AREA_LINE * 2. + 74.;
+        let left = (page.x + x as f32 * page.w).clamp(page.x + 8., page.right() - w - 8.);
+        let below = page.y + (y + h) as f32 * page.h + 10.;
+        let top = if below + height < page.bottom() {
+            below
+        } else {
+            (page.y + y as f32 * page.h - height - 10.)
+                .clamp(page.y + 6., page.bottom() - height - 6.)
+        };
+        let card = Rect::new(left, top, w, height);
+        self.frame.rounded(card, 10., self.app.palette.accent);
+        self.frame
+            .rounded(card.inset(1., 1.), 9., self.app.palette.editor_bg);
+        self.area = card.inset(3., 3.);
+        self.x = left + 9.;
+        self.y = top + 9.;
+        self.row = 0.;
+        let r = self.slot(w - 18., AREA_LINE * 2. + 8.);
+        self.field(r, Text);
+        self.newline();
+        self.button(Save, t!("agent-preview-save"), false);
+        self.button(Resume, t!("agent-preview-resume"), false);
+        if self.p.current.image.is_some() {
+            self.button(Remove, t!("agent-preview-remove"), false);
+        }
+        self.p.body = card;
+        self.p.most = 0.;
     }
     fn notes(&mut self) {
         self.p.most = 0.;
@@ -341,7 +508,9 @@ impl Toolbar<'_, '_> {
         }
         self.button(Capture, t!("agent-preview-capture"), false);
         self.button(Save, t!("agent-preview-save"), false);
-        self.button(Draft, t!("agent-preview-draft"), false);
+        if !self.p.annotating {
+            self.button(Draft, t!("agent-preview-draft"), false);
+        }
         if self.p.current.image.is_some() {
             self.button(Remove, t!("agent-preview-remove"), false);
         }

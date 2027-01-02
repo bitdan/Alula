@@ -61,6 +61,7 @@ impl App {
             return;
         }
         if !first {
+            self.drop_project_preview();
             self.reset_session_page();
         }
         // 追问跟着差异走，换了目录就没有意义了。
