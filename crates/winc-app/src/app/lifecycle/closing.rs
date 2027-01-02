@@ -335,6 +335,9 @@ impl App {
     /// 退出、关闭目录窗口或切换目录时先备份未保存的内容，已备份的文档不再询问。只关闭标签且
     /// 开了 `editor.closeWithoutSaving` 时不询问，与在提示框中选择「不保存」相同。
     pub(in crate::app) fn request_close(&mut self, request: CloseRequest) {
+        if self.confirm_preview_close(&request) {
+            return;
+        }
         if !self.close_dialog_pending() {
             self.closing.keep.clear();
         }
@@ -1291,6 +1294,14 @@ impl App {
             _ => self.editor.close(index),
         };
         if let Some(doc) = &closed {
+            if self
+                .agent
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.doc == Some(doc.id))
+            {
+                self.agent.preview = None;
+            }
             self.forget_preview_tab(doc.id);
             self.debug.forget_opened(doc.id);
             if doc.terminal {

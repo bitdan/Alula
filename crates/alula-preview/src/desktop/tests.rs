@@ -4,8 +4,7 @@ use super::*;
 #[allow(deprecated)]
 fn native_preview() {
     use std::{
-        io::{Read, Write},
-        net::TcpListener,
+        fs,
         sync::mpsc,
         time::{Duration, Instant},
     };
@@ -13,18 +12,18 @@ fn native_preview() {
         event_loop::EventLoop,
         platform::{pump_events::EventLoopExtPumpEvents, windows::EventLoopBuilderExtWindows},
     };
-    let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let url = format!(
-        "http://{}/preview?secret=hidden",
-        server.local_addr().unwrap()
-    );
-    std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = server.accept() {
-            let mut buf = [0; 4096];
-            let _ = stream.read(&mut buf);
-            let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<button id='save' style='width:200px;height:80px'>Save</button>");
-        }
-    });
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::create_dir(root.join("docs")).unwrap();
+    let page = root.join("docs/preview file.html");
+    fs::write(
+        &page,
+        "<button id='save'></button><script src='../app.js'></script>",
+    )
+    .unwrap();
+    fs::write(root.join("app.js"), "const button = document.querySelector('button'); button.textContent='Save'; button.style='width:200px;height:80px';").unwrap();
+    let (_site, url) = crate::Site::open(root, &page).unwrap();
+    let url = format!("{url}?secret=hidden");
     let mut events = EventLoop::builder().with_any_thread(true).build().unwrap();
     let window = events
         .create_window(
@@ -50,26 +49,38 @@ fn native_preview() {
                 Event::Loaded(id, url) if step == 0 && id == browser.epoch() => {
                     assert!(!url.contains("hidden"));
                     browser.arrange([0., 0., 840., 600.]);
-                    browser.pick(Some(Mode::Element));
+                    browser.pick(Some(Mode::Element), 1);
                     step = 1;
                     browser.page.evaluate_script("const shield=document.documentElement.lastElementChild;shield.setPointerCapture=()=>{};for(const type of ['pointerdown','pointerup'])shield.dispatchEvent(new PointerEvent(type,{clientX:40,clientY:30}))").unwrap();
                 }
                 Event::Selection(id, detail, clip) if id == browser.epoch() => {
-                    assert!(detail.contains(if step == 1 {
-                        "Save"
-                    } else {
-                        "xywh=20,30,100,50"
+                    assert!(detail.contains(match step {
+                        1 => "Save",
+                        2 => "xywh=20,30,100,50",
+                        3 => "pen",
+                        4 => "label",
+                        _ => unreachable!(),
                     }));
                     crop = Some(clip.unwrap());
                     browser.capture();
                 }
                 Event::Capture(id, data) if id == browser.epoch() => {
                     assert!(crate::Picture::capture(&data, crop.take()).is_some());
-                    if step == 2 {
+                    if step == 3 {
+                        let image = crate::snapshot(&data).unwrap();
+                        assert!(
+                            image
+                                .pixels()
+                                .any(|p| p[0] > 180 && p[1] < 110 && p[2] < 110)
+                        );
+                    }
+                    if step == 4 {
                         return;
                     }
-                    browser.pick(Some(Mode::Region));
-                    step = 2;
+                    browser.marks(&[], true);
+                    let mode = [Mode::Region, Mode::Pen, Mode::Label][step - 1];
+                    step += 1;
+                    browser.pick(Some(mode), step as u64);
                     browser.page.evaluate_script("{const el=document.documentElement.lastElementChild;el.setPointerCapture=()=>{};el.dispatchEvent(new PointerEvent('pointerdown',{clientX:20,clientY:30}));el.dispatchEvent(new PointerEvent('pointerup',{clientX:120,clientY:80}))}").unwrap();
                 }
                 _ => {}

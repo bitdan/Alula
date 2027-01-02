@@ -7,7 +7,18 @@ mod desktop;
 #[cfg(windows)]
 pub use desktop::Browser;
 mod notes;
-pub use notes::{Note, Picture, draft};
+mod site;
+pub use notes::{Note, Picture, Snapshot, draft, snapshot};
+
+/// Project-relative display path for a static preview navigation.
+pub fn project_path(raw: &str) -> Option<std::path::PathBuf> {
+    let url = local_url(raw)?;
+    let path = percent_encoding::percent_decode_str(url.path().strip_prefix('/')?)
+        .decode_utf8()
+        .ok()?;
+    Some(std::path::PathBuf::from(path.as_ref()))
+}
+pub use site::Site;
 
 /// The only messages a page backend can deliver to the editor.
 #[derive(Debug)]
@@ -29,6 +40,10 @@ pub enum Mode {
     Element,
     /// Drag a rectangle.
     Region,
+    /// Freehand ink.
+    Pen,
+    /// Pin a text note at a point.
+    Label,
 }
 
 /// Only the web content is platform-specific. Coordinates are logical pixels.
@@ -48,7 +63,9 @@ pub trait Page {
     /// Return keyboard focus to the editor window.
     fn focus_editor(&self);
     /// Arm or cancel the page selection overlay.
-    fn pick(&self, mode: Option<Mode>);
+    fn pick(&self, mode: Option<Mode>, mark: u64);
+    /// Keep only these numbered marks. Never pass user text into the project page.
+    fn marks(&self, ids: &[u64], visible: bool);
     /// Request a viewport screenshot.
     fn capture(&self);
 }

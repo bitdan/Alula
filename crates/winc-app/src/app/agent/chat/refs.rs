@@ -301,7 +301,14 @@ impl App {
         let Some(file) = self.agent.view.refs.file(path).map(Path::to_path_buf) else {
             return;
         };
+        #[cfg(windows)]
+        let html = lines.is_none() && self.previewable_html(&file);
         self.open_path_then(&file, move |app| {
+            #[cfg(windows)]
+            if html && let Some(path) = app.editor.active().and_then(|d| d.path.clone()) {
+                app.open_project_html(&path);
+                return;
+            }
             if let Some(lines) = lines {
                 app.select_agent_lines(lines);
             }

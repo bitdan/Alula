@@ -165,21 +165,28 @@ impl Page for Browser {
     fn focus_editor(&self) {
         let _ = self.page.focus_parent();
     }
-    fn pick(&self, mode: Option<Mode>) {
+    fn pick(&self, mode: Option<Mode>, mark: u64) {
         self.picking.set(mode.is_some());
         let kind = match mode {
             Some(Mode::Element) => "element",
             Some(Mode::Region) => "region",
+            Some(Mode::Pen) => "pen",
+            Some(Mode::Label) => "label",
             None => "",
         };
         let _ = self.page.evaluate_script(&format!(
-            "window.__alulaPick?.({}, {})",
+            "window.__alulaPick?.({}, {}, {mark})",
             json!(kind),
             self.epoch.get()
         ));
         if mode.is_some() {
             let _ = self.page.focus();
         }
+    }
+    fn marks(&self, ids: &[u64], visible: bool) {
+        let _ = self
+            .page
+            .evaluate_script(&format!("window.__alulaMarks?.({}, {visible})", json!(ids)));
     }
     #[allow(
         unsafe_code,
